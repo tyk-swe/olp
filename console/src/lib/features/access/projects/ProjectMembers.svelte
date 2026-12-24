@@ -4,6 +4,7 @@
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
+  import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -71,6 +72,13 @@
   }
 
   async function remove(member: ProjectMember) {
+    const confirmed = await confirmAction({
+      title: `Remove ${member.display_name || member.email}?`,
+      body: 'They will lose access to this project immediately.',
+      confirmLabel: 'Remove member',
+      danger: true
+    });
+    if (!confirmed) return;
     await run(`remove:${member.user_id}`, () => removeProjectMember(project, member.user_id), 'Member removed');
   }
 </script>
@@ -88,6 +96,7 @@
   busy={members.isPlaceholderData}
   emptyWhen={membersEmpty}
   emptyTitle="No members yet"
+  emptyText="Add team members below to grant viewer or manager access to this project."
   columns={['Name', 'Email', 'Role', { label: 'Actions', hidden: true }]}
   pages={membersEmpty ? undefined : { state: pagination, next: members.data?.nextCursor, label: 'Member pages' }}
 >
@@ -95,19 +104,23 @@
     <td>{member.display_name}</td>
     <td>{member.email}</td>
     <td>
-      <select
-        aria-label="Role for {member.email}"
+      <SelectField
+        inline
+        label="Role for {member.email}"
         value={member.project_role}
         disabled={locked}
+        options={ROLE_LABELS}
         onchange={(event) => changeRole(member, event.currentTarget)}
-      >
-        {#each Object.entries(ROLE_LABELS) as [value, label] (value)}
-          <option {value}>{label}</option>
-        {/each}
-      </select>
+      />
     </td>
     <td class="row-actions">
-      <Button variant="danger" small disabled={locked} onclick={() => remove(member)}>
+      <Button
+        variant="danger"
+        small
+        disabled={locked}
+        busy={action.key === `remove:${member.user_id}`}
+        onclick={() => remove(member)}
+      >
         {action.key === `remove:${member.user_id}` ? 'Removing…' : 'Remove'}
       </Button>
     </td>
@@ -133,7 +146,7 @@
       .toReversed()
       .map(([value, label]) => ({ value, label }))}
   />
-  <Button type="submit" disabled={action.busy || !addUserId}>
+  <Button type="submit" disabled={action.busy || !addUserId} busy={action.key === 'add'}>
     {action.key === 'add' ? 'Adding…' : 'Add member'}
   </Button>
 </form>

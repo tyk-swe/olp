@@ -16,6 +16,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { getSAML, saveSAML, importSAML } from './api';
@@ -37,6 +38,7 @@
   const query = createQuery(() => ({ queryKey: samlKeys.configuration(), queryFn: ({ signal }) => getSAML(signal) }));
   const editable = $derived(access.allows('PUT /api/v1/saml/configuration'));
   let draft = $state(samlDraft()),
+    saved = $state.raw<ReturnType<typeof samlDraft> | null>(null),
     url = $state(''),
     etag = $state(''),
     loaded = $state(false),
@@ -45,6 +47,10 @@
     groupLines = $state(''),
     emailLineError = $state<string | undefined>(),
     groupLineError = $state<string | undefined>();
+  const dirty = $derived(
+    loaded && saved !== null && (hasChanges(saved, $state.snapshot(draft)) || Boolean(emailLineError || groupLineError))
+  );
+  guardUnsavedChanges(() => dirty);
   const saml = useAction<SamlField>();
   const fallback = 'SAML configuration could not be changed.';
 
@@ -84,11 +90,12 @@
   }
 
   function load() {
-    const saved = query.data;
-    if (saved) {
-      draft = samlDraft(saved);
-      etag = saved.etag;
+    const existing = query.data;
+    if (existing) {
+      draft = samlDraft(existing);
+      etag = existing.etag;
     } else draft.rotate = false;
+    saved = $state.snapshot(draft);
     syncLinesFromDraft();
     loaded = true;
   }
@@ -113,7 +120,7 @@
         load();
         notify('SAML configuration saved. Pending sign-ins were invalidated.');
       },
-      { fallback, serverFields: samlServerFields }
+      { key: 'save', fallback, serverFields: samlServerFields }
     );
     if (!saved) await focusProblem();
   }
@@ -125,7 +132,7 @@
         draft.metadata = data.metadata_xml;
         notify('Metadata imported. Save to publish trust.');
       },
-      { fallback, serverFields: samlImportServerFields }
+      { key: 'import', fallback, serverFields: samlImportServerFields }
     );
     if (!imported) await focusProblem();
   }
@@ -133,7 +140,7 @@
     void saml.run(
       () => query.refetch(),
       () => load(),
-      { fallback }
+      { key: 'reload', fallback }
     );
   }
 </script>
@@ -155,7 +162,9 @@
             <small>Review the imported XML before saving.</small>
           {/snippet}
         </FormField>
-        <Button disabled={!url.trim()} onclick={importMetadata}>Import metadata</Button>
+        <Button busy={saml.key === 'import'} disabled={!url.trim() || saml.busy} onclick={importMetadata}>
+          Import metadata
+        </Button>
         <TextareaField
           label="Identity provider metadata XML"
           error={saml.fieldErrors.metadata}
@@ -248,8 +257,13 @@
         {#if query.data}<CheckField bind:checked={draft.rotate} label="Replace service-provider signing key" />
           <p class="section-help">Update your IdP with the new certificate. Pending sign-ins will fail.</p>{/if}
       </fieldset>
-      <FormActions sticky submit={editable ? 'Save SAML configuration' : undefined} busy={saml.busy}>
-        <Button disabled={saml.busy} onclick={reload}>Reload saved configuration</Button>
+      <FormActions
+        sticky
+        submit={editable ? 'Save SAML configuration' : undefined}
+        busy={saml.key === 'save'}
+        disabled={saml.busy}
+      >
+        <Button busy={saml.key === 'reload'} disabled={saml.busy} onclick={reload}>Reload saved configuration</Button>
       </FormActions>
     </form>
     {#if query.data}<h3>Service provider</h3>

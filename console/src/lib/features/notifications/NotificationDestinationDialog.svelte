@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -7,6 +8,7 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { SECRETS } from '#lib/copy/glossary.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { destinationTypes, isChat } from './presentation';
   import { newDestinationDraft, type DestinationDraft } from './destinationDraft';
 
@@ -27,9 +29,12 @@
   } = $props();
 
   let draft = $state<DestinationDraft>(newDestinationDraft('webhook'));
+  let baseline = $state.raw<DestinationDraft>(untrack(() => $state.snapshot(draft)));
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
 
   function resetDestinationForm() {
     draft = newDestinationDraft(draft.type, { name: '', url: '', projectId: draft.projectId });
+    baseline = $state.snapshot(draft);
   }
 
   async function submit(event: SubmitEvent) {
@@ -42,7 +47,7 @@
   }
 </script>
 
-<Dialog title="New destination" placement="side" {onClose}>
+<Dialog title="New destination" placement="side" {dirty} {busy} dismissOnBackdrop={false} {onClose}>
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
       <fieldset disabled={busy}>

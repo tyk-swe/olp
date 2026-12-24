@@ -112,11 +112,11 @@
       maxlength={512}
       disabled={busy}
     />
-    <Button onclick={reconcile} disabled={busy}>Reconcile</Button>
+    <Button busy={controlAction.key === 'reconcile'} onclick={reconcile} disabled={busy}>Reconcile</Button>
   {/if}
   {#if canEvidence}
     <form onsubmit={submitEvidence}>
-      <Button onclick={draftEvidence} disabled={busy}>Prepare usage evidence</Button>
+      <Button busy={false} onclick={draftEvidence} disabled={busy}>Prepare usage evidence</Button>
       <TextareaField
         label="Verified usage evidence"
         error={controlAction.fieldErrors.evidence}
@@ -128,7 +128,14 @@
         required
       />
       <p class="section-help">UTC interval and SHA-256 evidence digest. Omit unknown quantities.</p>
-      <Button variant="primary" type="submit" disabled={busy || !evidence.trim()}>Record evidence</Button>
+      <Button
+        variant="primary"
+        type="submit"
+        busy={controlAction.key === 'evidence'}
+        disabled={busy || !evidence.trim()}
+      >
+        Record evidence
+      </Button>
     </form>
   {/if}
   <FormErrorSummary message={controlAction.error} />

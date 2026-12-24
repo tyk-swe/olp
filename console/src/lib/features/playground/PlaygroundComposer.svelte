@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import RoutingPreferencesForm from '#lib/features/routes/routing/RoutingPreferencesForm.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -87,14 +88,13 @@
   {#if playground.composer === 'advanced'}
     <div class="route-grid">
       <div class="form-field">
-        <label for="playground-operation">Operation</label><select
+        <label for="playground-operation">Operation</label><SelectField
+          inline
+          label="Operation"
           id="playground-operation"
           bind:value={playground.operation}
-        >
-          {#each operations as option (option.value)}<option value={option.value}>
-              {option.label}
-            </option>{/each}
-        </select>
+          options={operations}
+        />
         {#if !playground.operationKnown}<small class="field-error" role="alert">
             The selected route does not offer this operation.
           </small>{/if}
@@ -122,7 +122,7 @@
     <div class="form-field">
       <div class="label-row">
         <label for="playground-model">Route slug</label>
-        {#if playground.strictSelected}<span class="badge strict-badge">Strict</span>{/if}
+        {#if playground.strictSelected}<StatusBadge label="Strict" class="strict-badge" />{/if}
       </div>
       <input
         id="playground-model"
@@ -281,19 +281,21 @@
           {#each playground.messages as msg, index (index)}
             <div class="thread-item" data-testid={`thread-turn-${index}`}>
               <div class="thread-item-head">
-                <select
-                  aria-label={`Turn ${index + 1} role`}
+                <SelectField
+                  inline
+                  label={`Turn ${index + 1} role`}
                   value={msg.role}
+                  options={[
+                    { value: 'user', label: 'User' },
+                    { value: 'assistant', label: 'Assistant' }
+                  ]}
                   onchange={(event) => {
                     const role = event.currentTarget.value;
                     if (role === 'user' || role === 'assistant' || role === 'system') {
                       playground.updateMessage(index, { role });
                     }
                   }}
-                >
-                  <option value="user">User</option>
-                  <option value="assistant">Assistant</option>
-                </select>
+                />
                 <Button
                   variant="quiet"
                   icon
@@ -304,12 +306,14 @@
                   <NavIcon name="close" size={14} />
                 </Button>
               </div>
-              <textarea
+              <TextareaField
+                inline
+                label={`Turn ${index + 1} content`}
                 rows={2}
-                aria-label={`Turn ${index + 1} content`}
                 value={msg.content}
                 oninput={(event) => playground.updateMessage(index, { content: event.currentTarget.value })}
-                placeholder="Turn message content…"></textarea>
+                placeholder="Turn message content…"
+              />
             </div>
           {/each}
         </div>
@@ -452,16 +456,16 @@
     justify-content: space-between;
     gap: 0.5rem;
   }
-  .thread-item-head select {
+  .thread-item-head :global(select) {
     padding: 0.125rem 0.375rem;
     font-size: var(--text-caption);
   }
-  .thread-item textarea {
+  .thread-item :global(textarea) {
     width: 100%;
     font-size: var(--text-body-sm);
     resize: vertical;
   }
-  .strict-badge {
+  .label-row :global(.strict-badge) {
     font-family: var(--font-mono);
     font-size: var(--text-caption);
   }

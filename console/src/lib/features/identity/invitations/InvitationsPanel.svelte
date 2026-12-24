@@ -2,6 +2,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -146,6 +147,7 @@
   busy={invitations.isPlaceholderData}
   emptyWhen={invitationsEmpty}
   emptyTitle="No invitations yet"
+  emptyText="Send an invitation above to add a teammate to the console."
   columns={['Email / invited by', 'Role', 'Status', 'Expires / created', { label: 'Actions', hidden: true }]}
   pages={invitationsEmpty
     ? undefined
@@ -155,16 +157,18 @@
     <td>
       <strong>{invitation.email}</strong><br /><small>Invited by {invitedBy(invitation)}</small>
     </td>
-    <td><span class="badge">{stateTitle(invitation.role)}</span></td>
+    <td><StatusBadge label={stateTitle(invitation.role)} /></td>
     <td>
-      <span
-        class:success={invitation.status === 'accepted'}
-        class:warning={invitation.status === 'pending'}
-        class:danger={invitation.status === 'revoked'}
-        class="badge"
-      >
-        {stateTitle(invitation.status)}
-      </span>{#if invitation.accepted_at}<br /><small>
+      <StatusBadge
+        label={stateTitle(invitation.status)}
+        tone={invitation.status === 'accepted'
+          ? 'success'
+          : invitation.status === 'pending'
+            ? 'warning'
+            : invitation.status === 'revoked'
+              ? 'danger'
+              : 'neutral'}
+      />{#if invitation.accepted_at}<br /><small>
           Accepted {formatDate(invitation.accepted_at)}{#if invitation.accepted_by_email}
             by {invitation.accepted_by_email}{/if}
         </small>{/if}{#if invitation.revoked_at}<br /><small>
@@ -179,6 +183,7 @@
       {#if canManage && invitation.status === 'pending'}<Button
           variant="danger"
           small
+          busy={write.key === `invitation-${invitation.id}`}
           onclick={() => removeInvitation(invitation.id, invitation.email)}
           disabled={write.busy || invitations.isPlaceholderData}
         >

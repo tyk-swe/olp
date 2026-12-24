@@ -11,7 +11,8 @@ import {
   SETTINGS,
   tab,
   type NavigationItem,
-  type NavigationLeaf
+  type NavigationLeaf,
+  type NavigationSection
 } from './navigationTree.js';
 
 export { NAVIGATION_SECTIONS };
@@ -22,7 +23,19 @@ export type VisibleItem = {
   readonly tabs: readonly NavigationLeaf[];
 };
 
-export type VisibleSection = { readonly label: string; readonly items: readonly VisibleItem[] };
+export type VisibleSection = {
+  readonly id: string;
+  readonly label: string;
+  readonly defaultExpanded: boolean;
+  readonly optional: boolean;
+  readonly items: readonly VisibleItem[];
+};
+
+export type NavigationVisibility = {
+  readonly agentsActive?: boolean;
+  readonly codeModeActive?: boolean;
+  readonly includeOptional?: boolean;
+};
 
 export type PaletteEntry = {
   readonly label: string;
@@ -53,12 +66,48 @@ export function visibleItem(item: NavigationItem, grant: Grant): VisibleItem | n
   return { item, href: tabs[0].href, tabs: item.tabs ? tabs : [] };
 }
 
-export function visibleSections(grant: Grant): readonly VisibleSection[] {
+function sectionVisible(section: NavigationSection, visibility: NavigationVisibility): boolean {
+  if (!section.optional || visibility.includeOptional) return true;
+  return visibility.agentsActive === true || visibility.codeModeActive === true;
+}
+
+export function visibleSections(grant: Grant, visibility: NavigationVisibility = {}): readonly VisibleSection[] {
   return NAVIGATION_SECTIONS.flatMap((section) => {
+    if (!sectionVisible(section, visibility)) return [];
     const items = section.items
       .map((item) => visibleItem(item, grant))
       .filter((item): item is VisibleItem => item !== null);
-    return items.length ? [{ label: section.label, items }] : [];
+    return items.length
+      ? [
+          {
+            id: section.id,
+            label: section.label,
+            defaultExpanded: section.defaultExpanded !== false,
+            optional: section.optional === true,
+            items
+          }
+        ]
+      : [];
+  });
+}
+
+export function hiddenOptionalSections(grant: Grant, visibility: NavigationVisibility = {}): readonly VisibleSection[] {
+  return NAVIGATION_SECTIONS.flatMap((section) => {
+    if (!section.optional || sectionVisible(section, visibility)) return [];
+    const items = section.items
+      .map((item) => visibleItem(item, grant))
+      .filter((item): item is VisibleItem => item !== null);
+    return items.length
+      ? [
+          {
+            id: section.id,
+            label: section.label,
+            defaultExpanded: section.defaultExpanded !== false,
+            optional: true,
+            items
+          }
+        ]
+      : [];
   });
 }
 
@@ -70,7 +119,12 @@ const ALL_ITEMS: readonly NavigationItem[] = [
   PROFILE
 ];
 
-const sectionOf = (item: NavigationItem) => NAVIGATION_SECTIONS.find((section) => section.items.includes(item))?.label;
+export function sectionForItem(item: NavigationItem | undefined): NavigationSection | undefined {
+  if (!item) return undefined;
+  return NAVIGATION_SECTIONS.find((section) => section.items.includes(item));
+}
+
+const sectionOf = (item: NavigationItem) => sectionForItem(item)?.label;
 
 export function owningItem(path: string): NavigationItem | undefined {
   const scored = ALL_ITEMS.map((item) => ({
@@ -85,6 +139,10 @@ export function owningItem(path: string): NavigationItem | undefined {
     (best, entry) => (!best || entry.depth > best.depth ? entry : best),
     undefined
   )?.item;
+}
+
+export function sectionForPath(path: string): NavigationSection | undefined {
+  return sectionForItem(owningItem(path));
 }
 
 export type Crumb = { readonly label: string; readonly href?: string };
@@ -116,7 +174,7 @@ export function paletteEntries(grant: Grant): readonly PaletteEntry[] {
     .filter((item): item is VisibleItem => item !== null);
   const pages = [
     ...pinned.map((visible) => ({ section: 'Go to', visible })),
-    ...visibleSections(grant).flatMap((section) =>
+    ...visibleSections(grant, { includeOptional: true }).flatMap((section) =>
       section.items.map((visible) => ({ section: section.label, visible }))
     )
   ].flatMap(({ section, visible }) => [

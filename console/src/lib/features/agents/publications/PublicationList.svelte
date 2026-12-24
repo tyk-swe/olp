@@ -6,6 +6,7 @@
   let {
     kind,
     busy,
+    busyKey = '',
     canCreate,
     list,
     projects,
@@ -15,6 +16,7 @@
   }: {
     kind: PublicationKind;
     busy: boolean;
+    busyKey?: string;
     canCreate: boolean;
     list: {
       isPending: boolean;
@@ -29,11 +31,26 @@
     onCreate: () => void;
     onOpen: (id: string) => void;
   } = $props();
+  const emptyText: Record<PublicationKind, string> = {
+    toolsets: 'Create a toolset draft to curate MCP server tools for agent workloads.',
+    prompts: 'Create a prompt draft to version and publish reusable prompt templates.',
+    agents: 'Create an agent publication to expose a trusted A2A endpoint.'
+  };
 </script>
+
+{#snippet emptyAction()}
+  {#if canCreate}
+    <Button variant="primary" disabled={busy} busy={busyKey === 'create'} onclick={onCreate}>
+      New {kind.slice(0, -1)}
+    </Button>
+  {/if}
+{/snippet}
 
 <section class="section" aria-label="Publications">
   <div class="page-actions">
-    <Button variant="primary" disabled={busy || !canCreate} onclick={onCreate}>New {kind.slice(0, -1)}</Button>
+    <Button variant="primary" disabled={busy || !canCreate} busy={busyKey === 'create'} onclick={onCreate}>
+      New {kind.slice(0, -1)}
+    </Button>
   </div>
   <QueryTable
     query={list}
@@ -43,6 +60,8 @@
     loading="Loading publications…"
     keepOnRefreshError
     {emptyTitle}
+    emptyText={emptyText[kind]}
+    {emptyAction}
     columns={['Name', 'Project', 'Published revision', 'Inspect']}
   >
     {#snippet row(item)}
@@ -51,7 +70,9 @@
       <td>
         {#if item.revision_id}<code>{item.revision_id}</code>{:else}Draft only{/if}
       </td>
-      <td><Button small disabled={busy} onclick={() => onOpen(item.id)}>Open</Button></td>
+      <td>
+        <Button small disabled={busy} busy={busyKey === `open:${item.id}`} onclick={() => onOpen(item.id)}>Open</Button>
+      </td>
     {/snippet}
   </QueryTable>
 </section>

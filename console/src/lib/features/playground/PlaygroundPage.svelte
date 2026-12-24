@@ -5,6 +5,7 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import RoutingDecisions from '#lib/features/routes/routing/RoutingDecisions.svelte';
   import { decisionRows } from '#lib/features/routes/routing/routingExplanation.js';
@@ -53,11 +54,16 @@
         {#if playground.viewMode === 'compare'}
           <label class="surface-select-inline">
             <span class="surface-prefix">Client surface:</span>
-            <select aria-label="Compare client surface" bind:value={playground.surface}>
-              <option value="openai">OpenAI</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="gemini">Gemini</option>
-            </select>
+            <SelectField
+              inline
+              label="Compare client surface"
+              bind:value={playground.surface}
+              options={[
+                { value: 'openai', label: 'OpenAI' },
+                { value: 'anthropic', label: 'Anthropic' },
+                { value: 'gemini', label: 'Gemini' }
+              ]}
+            />
           </label>
         {/if}
         <Button small onclick={() => (playground.exportOpen = true)}>
@@ -122,7 +128,7 @@
     color: var(--foreground-muted);
     white-space: nowrap;
   }
-  .surface-select-inline select {
+  .surface-select-inline :global(select) {
     border: 0;
     background: transparent;
     padding: 0.125rem 0.25rem;

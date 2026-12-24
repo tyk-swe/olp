@@ -83,10 +83,11 @@
       (url) => {
         window.location.assign(url);
       },
-      { fallback: 'Linked identity verification could not be started.' }
+      { key: 'oidc', fallback: 'Linked identity verification could not be started.' }
     );
   }
   async function action<R>(
+    key: string,
     work: () => Promise<R>,
     complete: (value: R, current: () => boolean) => Promise<void> | void
   ) {
@@ -106,11 +107,12 @@
         await complete(outcome.value, current);
         await client.invalidateQueries({ queryKey: profileKeys.mfa() });
       },
-      { fallback: 'The security operation could not be completed.' }
+      { key, fallback: 'The security operation could not be completed.' }
     );
   }
   async function enroll() {
     await action(
+      'enroll',
       () => enrollMFA(kind, name),
       async (enrollment) => {
         await confirmMFA({ kind: 'enrollment', enrollment });
@@ -131,6 +133,7 @@
     )
       return;
     await action(
+      `remove-${factor.id}`,
       () => removeMFA(factor.id, etag),
       () => {
         notify('Authenticator removed.');
@@ -150,6 +153,7 @@
     )
       return;
     await action(
+      'regenerate',
       async () => (await recoveryMFA(etag)).recovery_codes,
       (result) => {
         codes = result;
@@ -187,6 +191,7 @@
               <Button
                 small
                 type="submit"
+                busy={mfa.key === `remove-${factor.id}`}
                 disabled={mfa.busy || (status.data.required && status.data.factors.length === 1)}
                 onclick={() => remove(factor)}
               >
@@ -197,7 +202,9 @@
         <p class="section-help">
           {status.data.recovery_codes_remaining} recovery codes left (single-use).
         </p>
-        <Button type="submit" disabled={mfa.busy} onclick={regenerate}>Replace recovery codes</Button>{/if}
+        <Button type="submit" busy={mfa.key === 'regenerate'} disabled={mfa.busy} onclick={regenerate}>
+          Replace recovery codes
+        </Button>{/if}
       {#if codes}<TextareaField
           label="New recovery codes"
           class="mono"
@@ -215,7 +222,9 @@
           I saved these codes
         </Button>{/if}
       {#if !status.data.factors.length && hasLinkedIdentity && !oidcConfirmed}
-        <Button disabled={mfa.busy} onclick={confirmLinkedIdentity}>Verify linked identity for enrollment</Button>
+        <Button busy={mfa.key === 'oidc'} disabled={mfa.busy} onclick={confirmLinkedIdentity}>
+          Verify linked identity for enrollment
+        </Button>
       {/if}
       <form
         onsubmit={(e) => {
@@ -247,8 +256,8 @@
               required
               bind:value={password}
             />{/if}
-          <Button variant="primary" type="submit">
-            {mfa.busy ? 'Confirming…' : 'Enroll authenticator'}
+          <Button variant="primary" type="submit" busy={mfa.key === 'enroll'}>
+            {mfa.key === 'enroll' ? 'Confirming…' : 'Enroll authenticator'}
           </Button>
         </fieldset>
       </form>

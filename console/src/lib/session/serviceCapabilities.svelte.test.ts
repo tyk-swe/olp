@@ -20,13 +20,28 @@ describe('service capabilities', () => {
     expect(state.pending).toBe(true);
     expect(state.localLoginEnabled).toBe(false);
     expect(state.limitsEnforced).toBe(false);
+    expect(state.agentsActive).toBe(false);
+    expect(state.codeModeActive).toBe(false);
     response.resolve(json({ local_login_enabled: true, oidc_login_enabled: false }));
     await eventually(() => expect(state.pending).toBe(false));
 
     expect(state.localLoginEnabled).toBe(true);
     expect(state.limitsEnforced).toBe(true);
     expect(state.managementNetworkRestricted).toBe(false);
+    expect(state.agentsActive).toBe(false);
+    expect(state.codeModeActive).toBe(false);
     expect(state.error).toBeNull();
+  });
+
+  it('reports active optional modules when capabilities advertise them', async () => {
+    serve(() =>
+      json({ local_login_enabled: true, oidc_login_enabled: false, agents_active: true, code_mode_active: true })
+    );
+    const state = capabilities();
+    await eventually(() => expect(state.pending).toBe(false));
+
+    expect(state.agentsActive).toBe(true);
+    expect(state.codeModeActive).toBe(true);
   });
 
   it('keeps the last known capabilities when a refresh fails', async () => {

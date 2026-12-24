@@ -5,6 +5,9 @@ import { collectAll } from '#lib/management/pagination.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 export type ApiKey = components['schemas']['ApiKeyDetailResponse'];
+export type ApiKeyStatusFilter = 'active' | 'paused' | 'expired' | 'revoked';
+
+export type ApiKeyListFilters = { q?: string; status?: ApiKeyStatusFilter; projectId?: string; createdBy?: string };
 
 export const listApiKeys = (signal?: AbortSignal): Promise<ApiKey[]> =>
   collectAll((query) => apiClient.GET('/api/v1/api-keys', { params: { query }, signal }));
@@ -12,11 +15,23 @@ export const listApiKeys = (signal?: AbortSignal): Promise<ApiKey[]> =>
 export async function listApiKeyPage(
   cursor?: string,
   signal?: AbortSignal,
-  createdBy?: string,
+  filters?: ApiKeyListFilters,
   limit = 50
 ): Promise<CursorPage<ApiKey>> {
   return unwrapPage(
-    await apiClient.GET('/api/v1/api-keys', { params: { query: { limit, cursor, created_by: createdBy } }, signal })
+    await apiClient.GET('/api/v1/api-keys', {
+      params: {
+        query: {
+          limit,
+          cursor,
+          q: filters?.q,
+          status: filters?.status,
+          project_id: filters?.projectId,
+          created_by: filters?.createdBy
+        }
+      },
+      signal
+    })
   );
 }
 
@@ -32,7 +47,16 @@ export const apiKeyKeys = {
   root,
   list: () => [...root, 'list'] as const,
   detail: (id: string) => [...root, 'detail', id] as const,
-  page: (cursor?: string, createdBy?: string) => [...root, 'page', createdBy ?? 'all', cursor ?? 'first'] as const,
+  page: (cursor?: string, filters?: ApiKeyListFilters) =>
+    [
+      ...root,
+      'page',
+      filters?.q ?? '',
+      filters?.status ?? 'all',
+      filters?.projectId ?? 'all',
+      filters?.createdBy ?? 'all',
+      cursor ?? 'first'
+    ] as const,
   pauseRollout: (id: string) => [...root, 'pause-rollout', id] as const
 };
 

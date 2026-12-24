@@ -22,6 +22,7 @@ func NewAPI(server *access.Server, overlaps *keys.OverlapRecorder, auth *secrets
 func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/api-keys", a.apiKeys)
 	a.server.Route(mux, "POST /api/v1/api-keys", a.createAPIKey)
+	a.server.Route(mux, "POST /api/v1/api-keys/bulk", a.bulkAPIKeys)
 	a.server.Route(mux, "GET /api/v1/api-keys/{api_key_id}", a.apiKey)
 	a.server.Route(mux, "PATCH /api/v1/api-keys/{api_key_id}", a.updateAPIKey)
 	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/revoke", a.revokeAPIKey)

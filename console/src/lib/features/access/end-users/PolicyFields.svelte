@@ -1,6 +1,7 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import LimitFields from '#lib/features/budgets/LimitFields.svelte';
@@ -47,16 +48,13 @@
       >
         Add digest override
       </Button>
-      <div class="form-field blocked">
-        <label for={`${prefix}-blocked`}>Blocked digests</label>
-        <textarea
-          id={`${prefix}-blocked`}
-          bind:value={form.blocked}
-          rows={3}
-          spellcheck="false"
-          aria-describedby={`${prefix}-blocked-help`}></textarea>
-        <small id={`${prefix}-blocked-help`}>One lowercase SHA-256 digest per line (max 256).</small>
-      </div>
+      <TextareaField
+        label="Blocked digests"
+        bind:value={form.blocked}
+        rows={3}
+        spellcheck={false}
+        hint="One lowercase SHA-256 digest per line (max 256)."
+      />
     </Advanced>
   {/if}
 </fieldset>

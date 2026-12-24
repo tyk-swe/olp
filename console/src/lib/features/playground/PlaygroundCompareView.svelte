@@ -239,7 +239,7 @@
       {#if compare.running}
         <Button onclick={compare.cancelAll}>Cancel all</Button>
       {/if}
-      <Button variant="primary" type="submit" disabled={compare.running}>
+      <Button variant="primary" type="submit" busy={compare.running} disabled={compare.running}>
         {compare.running ? 'Running…' : 'Run test'}
       </Button>
     </form>

@@ -1023,6 +1023,40 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Case-insensitive substring match against key name or lookup ID.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by effective lifecycle status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "paused",
+                "expired",
+                "revoked"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by project UUID, or \"installation\" for installation-wide keys.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1088,6 +1122,77 @@
                 "$ref": "#/components/headers/Location"
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/api-keys/bulk": {
+      "post": {
+        "operationId": "bulk_api_keys",
+        "parameters": [
+          {
+            "description": "Unique mutation key",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkApiKeysRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkApiKeysResponse"
+                }
+              }
+            },
+            "description": "Bulk lifecycle action processed in one transaction; an identical retry replays this response"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6461,6 +6566,62 @@
           "configuration"
         ],
         "description": " Workload issuer definitions require installation-wide access in addition to configure; this also applies to unchanged apply and replay. Identity endpoints are fetched only when newly enabled or changed, through identity egress."
+      }
+    },
+    "/api/v1/configuration/import/litellm": {
+      "post": {
+        "operationId": "import_litellm_configuration",
+        "x-olp-read-only": true,
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiteLLMImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiteLLMImportResponse"
+                }
+              }
+            },
+            "description": "Secret-free native configuration document translated from LiteLLM config.yaml, required credential slots, and warnings for unsupported directives"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "configuration"
+        ],
+        "description": "Translates a LiteLLM config.yaml document into a secret-free OpenLLMProxy configuration document validated against destination egress rules. Raw secrets are stripped and returned only as named credential slots."
       }
     },
     "/api/v1/configuration/plan": {
@@ -32803,6 +32964,14 @@
           "response_cache_configured": {
             "type": "boolean",
             "description": "Whether this process is configured with a dedicated response cache. Does not report connection health."
+          },
+          "agents_active": {
+            "type": "boolean",
+            "description": "Whether this installation has configured agent publications, MCP servers, investigations, or agent runs."
+          },
+          "code_mode_active": {
+            "type": "boolean",
+            "description": "Whether this installation has configured code mode routes, accounts, or pools."
           }
         },
         "required": [
@@ -33677,6 +33846,144 @@
           "month"
         ],
         "type": "string"
+      },
+      "BulkApiKeyFailed": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "BulkApiKeySucceeded": {
+        "properties": {
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "paused_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "etag"
+        ],
+        "type": "object"
+      },
+      "BulkApiKeyTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "etag"
+        ],
+        "type": "object"
+      },
+      "BulkApiKeysAction": {
+        "enum": [
+          "pause",
+          "resume",
+          "revoke"
+        ],
+        "type": "string"
+      },
+      "BulkApiKeysRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/BulkApiKeysAction"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BulkApiKeyTarget"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "items"
+        ],
+        "type": "object"
+      },
+      "BulkApiKeysResponse": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/BulkApiKeysAction"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/BulkApiKeyFailed"
+            },
+            "type": "array"
+          },
+          "runtime_generation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuntimeGenerationResponse"
+              }
+            ]
+          },
+          "succeeded": {
+            "items": {
+              "$ref": "#/components/schemas/BulkApiKeySucceeded"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "succeeded",
+          "failed",
+          "runtime_generation"
+        ],
+        "type": "object"
       },
       "CachePurgeRequest": {
         "type": "object",
@@ -46131,6 +46438,95 @@
           "$ref": "#/components/schemas/EndUserLimits"
         },
         "description": "Project-scoped policy ceilings; each referencing boundary keeps separate counters. Empty limits add no ceilings. Referenced templates cannot be removed."
+      },
+      "LiteLLMCredentialSlot": {
+        "description": "Named credential slot required by a translated provider. Never carries raw secret material.",
+        "properties": {
+          "credential_ref": {
+            "description": "Logical credential binding reference (e.g. openai/primary).",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Translated provider name owning this slot.",
+            "type": "string"
+          },
+          "source_env": {
+            "description": "Environment variable name referenced via os.environ/..., if any.",
+            "type": "string"
+          },
+          "inline_secret_stripped": {
+            "description": "True when an inline secret value was stripped during translation.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "credential_ref",
+          "provider",
+          "inline_secret_stripped"
+        ],
+        "type": "object"
+      },
+      "LiteLLMImportRequest": {
+        "description": "LiteLLM config.yaml payload to translate into a native OpenLLMProxy configuration document.",
+        "properties": {
+          "yaml": {
+            "description": "Raw LiteLLM config.yaml content.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml"
+        ],
+        "type": "object"
+      },
+      "LiteLLMImportResponse": {
+        "description": "Translated secret-free native configuration document, required credential slots, and warnings.",
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/ConfigurationDocument"
+          },
+          "required_credentials": {
+            "items": {
+              "$ref": "#/components/schemas/LiteLLMCredentialSlot"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/LiteLLMImportWarning"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "document",
+          "required_credentials",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "LiteLLMImportWarning": {
+        "description": "Structured warning for an unsupported LiteLLM directive or translation adjustment.",
+        "properties": {
+          "path": {
+            "description": "YAML path of the affected directive (e.g. general_settings.master_key).",
+            "type": "string"
+          },
+          "code": {
+            "description": "Machine-readable warning category.",
+            "type": "string"
+          },
+          "message": {
+            "description": "Human-readable explanation without echoing secret values.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "type": "object"
       },
       "LoginRequest": {
         "properties": {

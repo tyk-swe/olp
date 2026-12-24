@@ -17,6 +17,7 @@
     rows,
     editable,
     busy,
+    busyKey,
     loadingLabel,
     emptyText,
     removeLabel,
@@ -34,6 +35,7 @@
     rows: readonly Row[] | undefined;
     editable: boolean;
     busy: boolean;
+    busyKey?: string;
     loadingLabel: string;
     emptyText: string;
     removeLabel: (row: Row) => string;
@@ -67,6 +69,7 @@
             small
             aria-label={removeLabel(row)}
             disabled={busy}
+            busy={busyKey !== undefined ? busyKey === `remove:${row.user_id}` : false}
             onclick={() => onRemove(row)}
           >
             Remove
@@ -89,7 +92,7 @@
       {/snippet}
     </FormField>
     <SelectField label="Role" bind:value={role} disabled={busy} options={roleLabels} />
-    <Button type="submit" disabled={busy}>{submitLabel}</Button>
+    <Button type="submit" disabled={busy} busy={busyKey !== undefined ? busyKey === 'add' : busy}>{submitLabel}</Button>
   </form>{/if}
 
 <style>

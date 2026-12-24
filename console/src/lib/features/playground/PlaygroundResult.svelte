@@ -1,9 +1,11 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { formatCost, formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -64,7 +66,7 @@
       <h3>{title}</h3>
       <CopyButton {value} ariaLabel={`Copy ${title.toLowerCase()}`} class="button button-quiet button-sm" />
     </div>
-    <pre class="code-block" data-testid={testId}>{value}</pre>
+    <CodeBlock label={title} maxHeight="28rem" data-testid={testId}>{value}</CodeBlock>
   </div>
 {/snippet}
 
@@ -90,7 +92,7 @@
         </label>
       {/if}
       {#if (metrics?.latencyMs ?? latencyMs) !== null}
-        <span class="badge success">{formatInteger(metrics?.latencyMs ?? latencyMs)} ms</span>
+        <StatusBadge tone="success" label={`${formatInteger(metrics?.latencyMs ?? latencyMs)} ms`} />
       {/if}
     </div>
   </div>
@@ -154,7 +156,9 @@
       </div>
     {/if}
     {#if !hasResultContent}
-      <EmptyState title="No content returned" />
+      <EmptyState title="No content returned">
+        The route completed successfully without returning text, tool calls, or structured output.
+      </EmptyState>
     {/if}
     {#if response.response !== undefined}
       <OperationResult
@@ -280,7 +284,7 @@
       {#if active.nativeUsageRaw}
         <details>
           <summary>Native provider usage categories</summary>
-          <pre class="code-block">{active.nativeUsageRaw}</pre>
+          <CodeBlock label="Native usage" maxHeight="28rem">{active.nativeUsageRaw}</CodeBlock>
         </details>
       {/if}
       {#if calls.length}
@@ -293,7 +297,7 @@
               </div>
               <details>
                 <summary>Arguments</summary>
-                <pre class="code-block">{call.function.arguments}</pre>
+                <CodeBlock label="Tool call arguments" maxHeight="28rem">{call.function.arguments}</CodeBlock>
               </details>
               <TextareaField
                 label={`Result for call ${index + 1}`}
@@ -323,7 +327,9 @@
       ])}
     {/if}
   {:else}
-    <EmptyState title="Ready to test" />
+    <EmptyState title="Ready to test">
+      Select a route and send a request on the left to inspect its response, latency, and token usage.
+    </EmptyState>
   {/if}
 </section>
 
@@ -376,9 +382,6 @@
   }
   .output-head {
     margin-bottom: 0.5rem;
-  }
-  pre {
-    max-height: 28rem;
   }
   .branches {
     display: flex;

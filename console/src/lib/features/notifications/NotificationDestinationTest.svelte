@@ -26,7 +26,8 @@
       () => sendDestinationTest(destination.id, id),
       (value) => {
         result = value;
-      }
+      },
+      { key: 'send' }
     );
   }
 
@@ -40,7 +41,8 @@
       () => readDestinationTest(destination.id, id),
       (value) => {
         result = value;
-      }
+      },
+      { key: 'refresh' }
     );
   }
 
@@ -91,11 +93,13 @@
             </p>{/if}
         </div>
         <div class="form-actions">
-          <Button disabled={action.busy} aria-busy={action.busy} onclick={refresh}>Refresh status</Button>
+          <Button busy={action.key === 'refresh'} disabled={action.busy} onclick={refresh}>Refresh status</Button>
           {#if result?.status === 'missing' || (!result && !action.busy)}
-            <Button disabled={action.busy} onclick={() => send(actionId)}>Retry same test</Button>
+            <Button busy={action.key === 'send'} disabled={action.busy} onclick={() => send(actionId)}>
+              Retry same test
+            </Button>
           {:else if result && result.status !== 'pending'}
-            <Button disabled={action.busy} onclick={() => (confirming = true)}>Start a new test</Button>
+            <Button busy={false} disabled={action.busy} onclick={() => (confirming = true)}>Start a new test</Button>
           {/if}
         </div>
       {/if}

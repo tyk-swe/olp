@@ -15,6 +15,7 @@
     directory,
     allowed,
     busy,
+    onCreate,
     onEdit
   }: {
     query: CreateQueryResult<CursorPage<CodeBudget>>;
@@ -22,9 +23,16 @@
     directory: CodeDirectory;
     allowed: boolean;
     busy: boolean;
+    onCreate?: () => void;
     onEdit: (budget: CodeBudget) => void;
   } = $props();
 </script>
+
+{#snippet emptyAction()}
+  {#if allowed && onCreate && !paging.cursor}
+    <Button variant="primary" onclick={onCreate}>Create budget</Button>
+  {/if}
+{/snippet}
 
 <QueryTable
   {query}
@@ -40,6 +48,8 @@
     { label: 'Actions', hidden: true }
   ]}
   emptyTitle="No budgets in this project"
+  emptyText="Set daily or monthly token budgets to cap usage across routes and API keys."
+  {emptyAction}
   {busy}
   updating={query.isPlaceholderData}
   pages={paging.cursor || query.data?.nextCursor
@@ -67,7 +77,9 @@
     </td>
     <td>
       {#if allowed}
-        <div class="row-actions"><Button small disabled={busy} onclick={() => onEdit(budget)}>Edit</Button></div>
+        <div class="row-actions">
+          <Button small disabled={busy} busy={false} onclick={() => onEdit(budget)}>Edit</Button>
+        </div>
       {/if}
     </td>
   {/snippet}

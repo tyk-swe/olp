@@ -1,9 +1,8 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import NotificationDestinationTest from './NotificationDestinationTest.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -12,7 +11,6 @@
   import { errorMessage } from '#lib/management/http.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import QueryView from '#lib/components/QueryView.svelte';
   import NotificationDestinationDialog from './NotificationDestinationDialog.svelte';
   import {
     notificationQueries,
@@ -106,7 +104,7 @@
     await toggle.run(
       () => updateDestination(destination, { enabled: !destination.enabled }),
       () => queryClient.invalidateQueries({ queryKey: notificationQueries.root }),
-      { failure: (cause) => errorMessage(cause, 'The destination could not be updated.') }
+      { key: destination.id, failure: (cause) => errorMessage(cause, 'The destination could not be updated.') }
     );
   }
 </script>
@@ -137,185 +135,178 @@
   />
 {/if}
 
-<QueryView
+<QueryTable
+  emptyText="Add a destination to receive alerts by email or webhook."
   query={destinations}
+  rows={destinations.data}
+  key={(destination) => destination.id}
+  label="Notification destinations"
   loading="Loading destinations…"
   updating={destinations.isFetching}
+  busy={destinations.isFetching}
   failure="Destinations are unavailable."
   emptyWhen={!(destinations.data ?? []).length}
+  emptyTitle="No destinations yet"
+  bind:table
+  columns={[
+    'Name',
+    'Type',
+    'URL',
+    'Project',
+    'Secret',
+    'Enabled',
+    ...(canManage || installationWide ? [{ label: 'Actions', hidden: true }] : [])
+  ]}
 >
-  {#snippet empty()}
-    <EmptyState title="No destinations yet" />
+  {#snippet emptyAction()}
+    {#if canManage}
+      <Button
+        variant="primary"
+        onclick={() => {
+          create.dismiss();
+          creating = true;
+        }}
+      >
+        New destination
+      </Button>
+    {/if}
   {/snippet}
-  <ScrollTable label="Notification destinations" busy={destinations.isFetching}>
-    <table class="data-table" bind:this={table}>
-      <caption class="sr-only">Notification destinations</caption>
-      <thead>
-        <tr>
-          <th scope="col">Name</th><th scope="col">Type</th><th scope="col"> URL </th><th scope="col">Project</th><th
-            scope="col"
+  {#snippet row(destination)}
+    {#if editDestination?.id === destination.id}
+      <td>
+        <InputField
+          compact
+          label="Destination name"
+          error={edit.fieldErrors.name}
+          bind:value={editDraft.name}
+          disabled={edit.busy}
+          required
+        />
+      </td><td>
+        {destinationLabels[destination.type ?? 'webhook']}
+      </td><td>
+        <InputField
+          compact
+          label="Destination URL"
+          type="url"
+          error={edit.fieldErrors.url}
+          bind:value={editDraft.url}
+          disabled={edit.busy}
+          required
+        />
+      </td><td>
+        {destination.project_name ?? 'Installation-wide'}
+      </td><td>
+        <InputField
+          compact
+          label="Replacement secret"
+          error={edit.fieldErrors.secret}
+          bind:value={editDestSecret}
+          disabled={edit.busy}
+          placeholder={isChat(destination.type ?? 'webhook')
+            ? 'New tokenized webhook URL'
+            : destination.type === 'pagerduty'
+              ? 'New routing key'
+              : destination.type === 'email'
+                ? '{"username":"…","password":"…"}'
+                : 'Keep current'}
+        />{#if !secretRequired(destination.type ?? 'webhook') || !destination.enabled}<label
+            class="check-field clear-credential"
           >
-            Secret
-          </th><th scope="col"> Enabled </th>{#if canManage || installationWide}<th scope="col">
-              <span class="sr-only">Actions</span>
-            </th>{/if}
-        </tr>
-      </thead>
-      <tbody>
-        {#each destinations.data ?? [] as destination (destination.id)}
-          {#if editDestination?.id === destination.id}
-            <tr>
-              <td>
-                <InputField
-                  compact
-                  label="Destination name"
-                  error={edit.fieldErrors.name}
-                  bind:value={editDraft.name}
-                  disabled={edit.busy}
-                  required
-                />
-              </td><td>
-                {destinationLabels[destination.type ?? 'webhook']}
-              </td><td>
-                <InputField
-                  compact
-                  label="Destination URL"
-                  type="url"
-                  error={edit.fieldErrors.url}
-                  bind:value={editDraft.url}
-                  disabled={edit.busy}
-                  required
-                />
-              </td><td>
-                {destination.project_name ?? 'Installation-wide'}
-              </td><td>
-                <InputField
-                  compact
-                  label="Replacement secret"
-                  error={edit.fieldErrors.secret}
-                  bind:value={editDestSecret}
-                  disabled={edit.busy}
-                  placeholder={isChat(destination.type ?? 'webhook')
-                    ? 'New tokenized webhook URL'
-                    : destination.type === 'pagerduty'
-                      ? 'New routing key'
-                      : destination.type === 'email'
-                        ? '{"username":"…","password":"…"}'
-                        : 'Keep current'}
-                />{#if !secretRequired(destination.type ?? 'webhook') || !destination.enabled}<label
-                    class="check-field clear-credential"
-                  >
-                    <input type="checkbox" bind:checked={editDestClear} disabled={edit.busy} />Clear credential
-                  </label>{/if}
-                {#if editDraft.type === 'email'}<div class="form-grid email-fields">
-                    <InputField
-                      compact
-                      label="From address"
-                      bind:value={editDraft.from}
-                      disabled={edit.busy}
-                      placeholder="alerts@example.com"
-                    />
-                    <TextareaField
-                      compact
-                      label="To addresses (one per line)"
-                      bind:value={editDraft.to}
-                      disabled={edit.busy}
-                      rows={2}
-                      placeholder="One address per line"
-                    />
-                    <InputField
-                      compact
-                      label="Subject prefix"
-                      bind:value={editDraft.subjectPrefix}
-                      disabled={edit.busy}
-                      placeholder="Subject prefix"
-                    />
-                    <InputField
-                      compact
-                      label="CA certificate"
-                      bind:value={editDraft.caCertificate}
-                      disabled={edit.busy}
-                      placeholder="CA certificate (PEM)"
-                    />
-                  </div>{/if}
-              </td><td>{destination.enabled ? 'Yes' : 'No'}</td><td>
-                <div class="row-actions">
-                  <Button
-                    variant="primary"
-                    small
-                    disabled={edit.busy}
-                    aria-busy={edit.busy}
-                    onclick={() => saveDestination(destination)}
-                  >
-                    {edit.busy ? 'Saving…' : 'Save'}
-                  </Button><Button
-                    variant="quiet"
-                    small
-                    disabled={edit.busy}
-                    onclick={() => {
-                      editDestination = null;
-                      editDestSecret = '';
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </td>
-            </tr>
-          {:else}
-            <tr>
-              <td><strong>{destination.name}</strong></td><td>
-                {destinationLabels[destination.type ?? 'webhook']}
-              </td><td><span class="mono">{destination.url}</span></td><td>
-                {destination.project_name ?? 'Installation-wide'}
-              </td><td>
-                {destination.secret_configured ? 'Configured' : '—'}
-              </td><td>
-                {destination.enabled ? 'Yes' : 'No'}
-              </td>{#if canManage || installationWide}<td>
-                  {#if canChange(destination)}<div class="row-actions">
-                      <Button variant="quiet" small disabled={edit.busy} onclick={() => startDestEdit(destination)}>
-                        Edit
-                      </Button><Button
-                        variant="quiet"
-                        small
-                        disabled={toggle.busy}
-                        onclick={() => toggleDestination(destination)}
-                      >
-                        {destination.enabled ? 'Disable' : 'Enable'}
-                      </Button>
-                      {#if destination.enabled && (destination.type == null || destination.type === 'webhook' || destination.type === 'email')}
-                        <NotificationDestinationTest {destination} />
-                      {/if}
-                      {#if canDelete}<ConfirmAction
-                          small
-                          danger
-                          label="Delete destination"
-                          description={`Delete ${destination.name}. Referenced resources cannot be deleted.`}
-                          identity={`${destination.id}:${destination.etag}`}
-                          run={(requestId) => deleteDestination(destination, requestId)}
-                          done={async () => {
-                            await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
-                          }}
-                        />{/if}
-                    </div>{/if}
-                </td>{/if}
-            </tr>
-          {/if}
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-</QueryView>
-
-<style>
-  .clear-credential {
-    margin-top: var(--space-tight);
-  }
-
-  .email-fields {
-    margin-top: var(--space-tight);
-    gap: var(--space-tight);
-    min-width: 18rem;
-  }
-</style>
+            <input type="checkbox" bind:checked={editDestClear} disabled={edit.busy} />Clear credential
+          </label>{/if}
+        {#if editDraft.type === 'email'}<div class="form-grid email-fields">
+            <InputField
+              compact
+              label="From address"
+              bind:value={editDraft.from}
+              disabled={edit.busy}
+              placeholder="alerts@example.com"
+            />
+            <TextareaField
+              compact
+              label="To addresses (one per line)"
+              bind:value={editDraft.to}
+              disabled={edit.busy}
+              rows={2}
+              placeholder="One address per line"
+            />
+            <InputField
+              compact
+              label="Subject prefix"
+              bind:value={editDraft.subjectPrefix}
+              disabled={edit.busy}
+              placeholder="Subject prefix"
+            />
+            <InputField
+              compact
+              label="CA certificate"
+              bind:value={editDraft.caCertificate}
+              disabled={edit.busy}
+              placeholder="CA certificate (PEM)"
+            />
+          </div>{/if}
+      </td><td>{destination.enabled ? 'Yes' : 'No'}</td><td>
+        <div class="row-actions">
+          <Button variant="primary" small busy={edit.busy} onclick={() => saveDestination(destination)}>
+            {edit.busy ? 'Saving…' : 'Save'}
+          </Button><Button
+            variant="quiet"
+            small
+            disabled={edit.busy}
+            onclick={() => {
+              editDestination = null;
+              editDestSecret = '';
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      </td>
+    {:else}
+      <td><strong>{destination.name}</strong></td><td>
+        {destinationLabels[destination.type ?? 'webhook']}
+      </td><td><span class="mono">{destination.url}</span></td><td>
+        {destination.project_name ?? 'Installation-wide'}
+      </td><td>
+        {destination.secret_configured ? 'Configured' : '—'}
+      </td><td>
+        {destination.enabled ? 'Yes' : 'No'}
+      </td>{#if canManage || installationWide}<td>
+          {#if canChange(destination)}<div class="row-actions">
+              <Button
+                busy={false}
+                variant="quiet"
+                small
+                disabled={edit.busy}
+                onclick={() => startDestEdit(destination)}
+              >
+                Edit
+              </Button><Button
+                busy={toggle.key === destination.id}
+                variant="quiet"
+                small
+                disabled={toggle.busy}
+                onclick={() => toggleDestination(destination)}
+              >
+                {destination.enabled ? 'Disable' : 'Enable'}
+              </Button>
+              {#if destination.enabled && (destination.type == null || destination.type === 'webhook' || destination.type === 'email')}
+                <NotificationDestinationTest {destination} />
+              {/if}
+              {#if canDelete}<ConfirmAction
+                  small
+                  danger
+                  label="Delete destination"
+                  description={`Delete ${destination.name}. Referenced resources cannot be deleted.`}
+                  identity={`${destination.id}:${destination.etag}`}
+                  run={(requestId) => deleteDestination(destination, requestId)}
+                  done={async () => {
+                    await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
+                  }}
+                />{/if}
+            </div>{/if}
+        </td>{/if}
+    {/if}
+  {/snippet}
+</QueryTable>

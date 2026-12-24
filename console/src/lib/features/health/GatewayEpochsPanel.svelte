@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import { acknowledgeGatewayEpoch, type Readiness, type GatewayEpoch } from '#lib/features/health/api.js';
@@ -60,6 +61,7 @@
     ]}
     caption="Unclean request metadata gateway process epochs awaiting operator acknowledgement"
     emptyTitle="No unclean gateway epochs"
+    emptyText="All gateway metadata writer epochs shut down cleanly or have been acknowledged."
     emptyWhen={empty}
     failure={errorMessage(epochs.error, 'Gateway epochs are unavailable.')}
     compact
@@ -82,9 +84,10 @@
         </small>
       </td>
       <td>
-        <span class="badge {epoch.retrying ? 'warning' : ''}">
-          {epoch.retrying ? 'Retrying' : 'Not retrying'}
-        </span><small>
+        <StatusBadge
+          label={epoch.retrying ? 'Retrying' : 'Not retrying'}
+          tone={epoch.retrying ? 'warning' : 'neutral'}
+        /><small>
           {epoch.writer_closed ? 'Writer closed' : 'Writer open'}
         </small>
       </td>

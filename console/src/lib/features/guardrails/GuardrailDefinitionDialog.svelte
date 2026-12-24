@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
@@ -11,6 +12,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_TYPES } from '#lib/management/enums.js';
   import type { Definition } from '#lib/domain/guardrails/api.js';
@@ -55,6 +57,15 @@
   const saveMutation = useMutation<DefinitionField>();
   const activateMutation = useMutation();
   const busy = $derived(saveMutation.busy || activateMutation.busy);
+  let baseline = $state.raw<DefinitionDraft>(untrack(() => $state.snapshot(draft)));
+  let lastEditor = untrack(() => definitionEditor);
+  $effect(() => {
+    if (definitionEditor !== lastEditor) {
+      lastEditor = definitionEditor;
+      baseline = $state.snapshot(draft);
+    }
+  });
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const error = $derived(saveMutation.error || activateMutation.error);
   const external = $derived(externalDefinition(draft.type));
   const typeOptions = GUARDRAIL_TYPES.map((value) => ({ value, label: value }));
@@ -170,6 +181,7 @@
         if (!current()) return;
         if (editor === definitionEditor) {
           selected = saved;
+          baseline = $state.snapshot(draft);
           notify('Draft saved. Activate it when it is ready');
         }
         await refresh(current);
@@ -202,6 +214,9 @@
   description={selected ? `Revision ${selected.revision}` : undefined}
   placement="side"
   size="wide"
+  {dirty}
+  {busy}
+  dismissOnBackdrop={false}
   {onClose}
 >
   <form class="form-grid" onsubmit={saveDefinition}>
@@ -271,7 +286,7 @@
                     }
                   }}
                 />
-                <Button small disabled={busy || !newWord.trim()} onclick={addWord}>Add</Button>
+                <Button small busy={false} disabled={busy || !newWord.trim()} onclick={addWord}>Add</Button>
               </div>
             </div>
             <CheckField
@@ -333,6 +348,7 @@
                       )}
                   />
                   <Button
+                    busy={false}
                     small
                     variant="quiet"
                     aria-label={`Remove rule ${index + 1}`}
@@ -345,7 +361,7 @@
               {/each}
             </div>
             <div>
-              <Button small disabled={busy} onclick={addRegexRule}>Add rule</Button>
+              <Button small busy={false} disabled={busy} onclick={addRegexRule}>Add rule</Button>
             </div>
           {/if}
         {:else if draft.type === 'builtin.pii' || draft.type === 'builtin.secrets'}

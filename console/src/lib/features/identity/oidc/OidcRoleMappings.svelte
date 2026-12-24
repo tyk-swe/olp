@@ -47,7 +47,7 @@
   {#if !oidcEnabled}
     <p class="section-help">Save with OIDC enabled before linking your identity.</p>
   {/if}
-  <Button onclick={onLinkIdentity} disabled={!oidcEnabled || busy}>
+  <Button onclick={onLinkIdentity} busy={busyKey === 'oidc-link'} disabled={!oidcEnabled || busy}>
     {busyKey === 'oidc-link' ? 'Redirecting…' : 'Link my identity'}
   </Button>
 </section>

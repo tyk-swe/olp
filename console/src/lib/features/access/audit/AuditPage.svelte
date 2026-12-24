@@ -68,7 +68,7 @@
 
 <PageHeader title="Audit log">
   {#snippet actions()}
-    <Button onclick={() => audit.refetch()} disabled={audit.isFetching || Boolean(urlProblem)}>Refresh</Button>
+    <Button onclick={() => audit.refetch()} busy={audit.isFetching} disabled={Boolean(urlProblem)}>Refresh</Button>
   {/snippet}
 </PageHeader>
 <form class="filter-bar filters" aria-label="Audit filters" onsubmit={applyFilters}>
@@ -142,6 +142,7 @@
     busy={audit.isPlaceholderData}
     emptyWhen={auditEmpty}
     emptyTitle="No audit events"
+    emptyText="Administrative changes and access events will appear here as they occur."
     caption="Audit events, newest first"
     columns={['Occurred', 'Actor', 'Action', 'Resource', 'Outcome', 'Source IP', 'User agent']}
     pages={auditEmpty ? undefined : { state: listState, next: audit.data?.nextCursor, label: 'Audit pages' }}

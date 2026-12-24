@@ -11,3 +11,17 @@ export type EntitySource = () => {
 };
 
 export const named = (entity: { id: string; name: string }): EntityOption => ({ value: entity.id, label: entity.name });
+
+export function staticOptions(read: () => EntityOption[]): EntitySource {
+  return () => ({
+    get data() {
+      return read();
+    },
+    isError: false,
+    error: null,
+    isEnabled: true,
+    isPending: false,
+    isFetching: false,
+    refetch: async () => undefined
+  });
+}

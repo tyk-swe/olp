@@ -1,12 +1,12 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { SECTION_COPY } from '#lib/copy/glossary.js';
   import { formatDate, stateTitle } from '#lib/format.js';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import { getRemoteTask, cancelRemoteTask } from './activityApi.js';
@@ -74,127 +74,86 @@
     <section class="section" aria-labelledby="remote-fees">
       <h2 id="remote-fees">Remote message fees</h2>
       <p class="section-help">Unresolved exposure is reserved, not charged.</p>
-      {#if !task.data.remote_fees.length}
-        <EmptyState title="No remote message fees recorded" />
-      {:else}
-        <ScrollTable label="Remote message fees">
-          <table class="data-table">
-            <caption class="sr-only">Remote message fees</caption>
-            <thead>
-              <tr>
-                <th scope="col">Run</th>
-                <th scope="col">State</th>
-                <th scope="col">Observed cost / charge</th>
-                <th scope="col">Unresolved cost / charge</th>
-                <th scope="col">Started</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {#each task.data.remote_fees as fee (fee.dispatch_id)}
-                <tr>
-                  <td>
-                    <a class="table-link" href={resolve(`activity/runs/${fee.run_id}`)}>
-                      <code>{fee.run_id}</code>
-                    </a>
-                  </td>
-                  <td>{stateTitle(fee.state)}</td>
-                  <td aria-label="Observed cost and charge">
-                    {fee.observed_cost} / {fee.observed_charge}
-                    {fee.currency}
-                  </td>
-                  <td aria-label="Unresolved cost and charge">
-                    {fee.remaining_cost} / {fee.remaining_charge}
-                    {fee.currency}
-                  </td>
-                  <td>{formatDate(fee.created_at)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </ScrollTable>
-      {/if}
+      <QueryTable
+        emptyText="Fees appear after the remote agent sends billable messages."
+        rows={task.data.remote_fees}
+        key={(fee) => fee.dispatch_id}
+        label="Remote message fees"
+        emptyTitle="No remote message fees recorded"
+        columns={['Run', 'State', 'Observed cost / charge', 'Unresolved cost / charge', 'Started']}
+      >
+        {#snippet row(fee)}
+          <td>
+            <a class="table-link" href={resolve(`activity/runs/${fee.run_id}`)}>
+              <code>{fee.run_id}</code>
+            </a>
+          </td>
+          <td>{stateTitle(fee.state)}</td>
+          <td aria-label="Observed cost and charge">
+            {fee.observed_cost} / {fee.observed_charge}
+            {fee.currency}
+          </td>
+          <td aria-label="Unresolved cost and charge">
+            {fee.remaining_cost} / {fee.remaining_charge}
+            {fee.currency}
+          </td>
+          <td>{formatDate(fee.created_at)}</td>
+        {/snippet}
+      </QueryTable>
     </section>
     <section class="section" aria-labelledby="callback-models">
       <h2 id="callback-models">Callback model usage</h2>
-      {#if !task.data.callback_models.length}
-        <EmptyState title="No model callback accounting recorded" />
-      {:else}
-        <ScrollTable label="Callback model usage">
-          <table class="data-table">
-            <caption class="sr-only">Callback model usage</caption>
-            <thead>
-              <tr>
-                <th scope="col">Request</th><th scope="col">Pricing</th><th scope="col"> Observed cost / charge </th><th
-                  scope="col"
-                >
-                  Unresolved cost / charge
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each task.data.callback_models as model, index (model.attempt_id ?? `${model.request_id}-${index}`)}
-                <tr>
-                  <td><code>{model.request_id}</code></td><td>
-                    {stateTitle(model.state)}
-                  </td>
-                  <td>
-                    {model.observed_cost ?? 'Unknown'} / {model.observed_charge ?? 'Unknown'}
-                    {model.currency ?? ''}
-                  </td>
-                  <td>
-                    {model.remaining_cost ?? 'Unknown'} / {model.remaining_charge ?? 'Unknown'}
-                    {model.currency ?? ''}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </ScrollTable>
-      {/if}
+      <QueryTable
+        emptyText="Model callbacks appear here when this task makes inference requests."
+        rows={task.data.callback_models}
+        key={(model, index) => model.attempt_id ?? `${model.request_id}-${index}`}
+        label="Callback model usage"
+        emptyTitle="No model callback accounting recorded"
+        columns={['Request', 'Pricing', 'Observed cost / charge', 'Unresolved cost / charge']}
+      >
+        {#snippet row(model)}
+          <td><code>{model.request_id}</code></td><td>
+            {stateTitle(model.state)}
+          </td>
+          <td>
+            {model.observed_cost ?? 'Unknown'} / {model.observed_charge ?? 'Unknown'}
+            {model.currency ?? ''}
+          </td>
+          <td>
+            {model.remaining_cost ?? 'Unknown'} / {model.remaining_charge ?? 'Unknown'}
+            {model.currency ?? ''}
+          </td>
+        {/snippet}
+      </QueryTable>
     </section>
     <section class="section" aria-labelledby="callback-tools">
       <h2 id="callback-tools">Callback tool usage</h2>
-      {#if !task.data.callback_tools.length}
-        <EmptyState title="No tool callback accounting recorded" />
-      {:else}
-        <ScrollTable label="Callback tool usage">
-          <table class="data-table">
-            <caption class="sr-only">Callback tool usage</caption>
-            <thead>
-              <tr>
-                <th scope="col">Run</th>
-                <th scope="col">State</th>
-                <th scope="col">Pricing</th>
-                <th scope="col">Observed cost / charge</th>
-                <th scope="col">Unresolved cost / charge</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {#each task.data.callback_tools as tool (tool.dispatch_id)}
-                <tr>
-                  <td>
-                    <a class="table-link" href={resolve(`activity/runs/${tool.run_id}`)}>
-                      <code>{tool.run_id}</code>
-                    </a>
-                  </td>
-                  <td>{stateTitle(tool.state)}</td>
-                  <td>{stateTitle(tool.pricing_state)}</td>
-                  <td>
-                    {tool.observed_cost ?? 'Unknown'} / {tool.observed_charge ?? 'Unknown'}
-                    {tool.currency}
-                  </td>
-                  <td>
-                    {tool.remaining_cost ?? 'Unknown'} / {tool.remaining_charge ?? 'Unknown'}
-                    {tool.currency}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </ScrollTable>
-      {/if}
+      <QueryTable
+        emptyText="Tool callbacks appear here when this task invokes tools."
+        rows={task.data.callback_tools}
+        key={(tool) => tool.dispatch_id}
+        label="Callback tool usage"
+        emptyTitle="No tool callback accounting recorded"
+        columns={['Run', 'State', 'Pricing', 'Observed cost / charge', 'Unresolved cost / charge']}
+      >
+        {#snippet row(tool)}
+          <td>
+            <a class="table-link" href={resolve(`activity/runs/${tool.run_id}`)}>
+              <code>{tool.run_id}</code>
+            </a>
+          </td>
+          <td>{stateTitle(tool.state)}</td>
+          <td>{stateTitle(tool.pricing_state)}</td>
+          <td>
+            {tool.observed_cost ?? 'Unknown'} / {tool.observed_charge ?? 'Unknown'}
+            {tool.currency}
+          </td>
+          <td>
+            {tool.remaining_cost ?? 'Unknown'} / {tool.remaining_charge ?? 'Unknown'}
+            {tool.currency}
+          </td>
+        {/snippet}
+      </QueryTable>
     </section>
   {/if}
 </QueryView>
@@ -203,7 +162,11 @@
   <section class="card stack-card" aria-labelledby="remote-task">
     <h2 id="remote-task">Remote task</h2>
     <div class="page-actions">
-      <Button disabled={action.busy} onclick={() => action.run(() => getRemoteTask(taskID), acceptRemote)}>
+      <Button
+        disabled={action.busy}
+        busy={action.key === 'fetch-remote'}
+        onclick={() => action.run(() => getRemoteTask(taskID), acceptRemote, { key: 'fetch-remote' })}
+      >
         Fetch remote status
       </Button>
       <ConfirmAction
@@ -222,6 +185,6 @@
     {#if remote}<p>
         Remote state {remote.status.state}, retrieved {observedAt}
       </p>
-      <pre class="code-block">{JSON.stringify(remote, null, 2)}</pre>{/if}
+      <CodeBlock label="Remote task status">{JSON.stringify(remote, null, 2)}</CodeBlock>{/if}
   </section>
 {/if}

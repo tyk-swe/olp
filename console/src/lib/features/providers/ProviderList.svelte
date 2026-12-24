@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { providerKeys } from '#lib/domain/providers/api.js';
@@ -71,12 +72,20 @@
     updating={providers.isPlaceholderData}
     busy={providers.isPlaceholderData}
     emptyWhen={providers.data?.items.length === 0 && listState.history.length === 0}
-    emptyTitle="No providers configured"
+    emptyTitle={listState.applied ? 'No matching providers' : 'No providers configured'}
+    emptyText={listState.applied
+      ? 'Try a different search term or clear the filter to view all providers.'
+      : 'Connect an upstream model provider to start routing traffic through the gateway.'}
     columns={['Name', 'Provider', 'Status', 'Models', 'Manage']}
     pages={listState.history.length || providers.data?.nextCursor
       ? { state: listState, next: providers.data?.nextCursor, label: 'Provider pages' }
       : undefined}
   >
+    {#snippet emptyAction()}
+      {#if canManage && !listState.applied}
+        <a class="button button-primary" href={resolve('providers/new')}>Add provider</a>
+      {/if}
+    {/snippet}
     {#snippet row(item)}
       <td>
         <a class="table-link" href={resolve(`providers/${item.id}`)}>
@@ -94,9 +103,7 @@
         </span>
       </td>
       <td>
-        <span class="badge {providerStatusTone(item)}">
-          {providerStatus(item)}
-        </span>
+        <StatusBadge tone={providerStatusTone(item)} label={providerStatus(item)} />
       </td>
       <td>
         {item.enabled_model_count} enabled

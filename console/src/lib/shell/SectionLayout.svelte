@@ -33,12 +33,16 @@
   <PageHeader title={item.label} {actions} />
 {/if}
 {#if !visible}
-  <EmptyState title="Nothing here for your role" />
+  <EmptyState title="Nothing here for your role">
+    Your current role does not have permission to access this section.
+  </EmptyState>
 {:else}
   <Tabs tabs={visible.tabs} label={item?.label ?? ''} />
   {#if current}
     {@render children()}
   {:else if !isIndex}
-    <EmptyState title="Nothing here for your role" />
+    <EmptyState title="Nothing here for your role">
+      Your current role does not have permission to access this section.
+    </EmptyState>
   {/if}
 {/if}

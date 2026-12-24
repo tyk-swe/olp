@@ -29,6 +29,7 @@
   label={SECTIONS.agentToAgentTasks}
   loading={SECTION_COPY.agentToAgentTasks.loading}
   emptyTitle={SECTION_COPY.agentToAgentTasks.emptyTitle}
+  emptyText="Agent-to-agent tasks will appear here once workloads start delegating work."
   columns={['Task', 'Project', 'State', 'Callbacks', 'Started']}
   pages={{
     state: pagination,

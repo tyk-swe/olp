@@ -1,8 +1,12 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
+  import { agentPublicationOptions, toolsetOptions } from '#lib/domain/options.js';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
   import AttributionFields from '../attribution/AttributionFields.svelte';
   import PolicyFields from '../end-users/PolicyFields.svelte';
@@ -48,20 +52,32 @@
     />{/each}
 </fieldset>
 <div class="form-grid">
-  <InputField
-    label="Allowed published toolset UUIDs"
-    bind:value={form.allowedToolsets}
-    error={errors.allowedToolsets}
-    disabled={!canManage}
-    hint="Comma-separated; blank denies all."
-  />
-  <InputField
-    label="Allowed published agent UUIDs"
-    bind:value={form.allowedAgents}
-    error={errors.allowedAgents}
-    disabled={!canManage}
-    hint="Comma-separated; blank denies all."
-  />
+  <FormField label="Allowed published toolset UUIDs" error={errors.allowedToolsets} hint="Blank denies all.">
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        multiple
+        source={toolsetOptions}
+        emptyLabel="Choose published toolsets"
+        disabled={!canManage}
+        bind:value={form.allowedToolsets}
+        onchange={() => touch()}
+      />
+    {/snippet}
+  </FormField>
+  <FormField label="Allowed published agent UUIDs" error={errors.allowedAgents} hint="Blank denies all.">
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        multiple
+        source={agentPublicationOptions}
+        emptyLabel="Choose published agents"
+        disabled={!canManage}
+        bind:value={form.allowedAgents}
+        onchange={() => touch()}
+      />
+    {/snippet}
+  </FormField>
 </div>
 <fieldset class="checks">
   <legend>Provider state</legend>
@@ -91,22 +107,16 @@
   />
 </fieldset>
 <PolicyFields bind:form={form.endUserPolicy} prefix="key-end-user" disabled={!canManage} />
-<div class="form-field full">
-  <label for="key-allowed-cidrs">Allowed client networks</label>
-  <textarea
-    id="key-allowed-cidrs"
-    rows="3"
-    bind:value={form.allowedCIDRs}
-    disabled={!canManage}
-    aria-invalid={!!errors.allowedCIDRs}
-    aria-describedby={errors.allowedCIDRs ? 'key-allowed-cidrs-help key-allowed-cidrs-error' : 'key-allowed-cidrs-help'}
-    placeholder="192.0.2.0/24
-2001:db8::/32"></textarea>
-  <small id="key-allowed-cidrs-help">One IPv4/IPv6 CIDR per line. Blank allows all.</small>
-  {#if errors.allowedCIDRs}<p id="key-allowed-cidrs-error" class="field-error" role="alert">
-      {errors.allowedCIDRs}
-    </p>{/if}
-</div>
+<TextareaField
+  label="Allowed client networks"
+  full
+  rows={3}
+  bind:value={form.allowedCIDRs}
+  disabled={!canManage}
+  error={errors.allowedCIDRs}
+  hint="One IPv4/IPv6 CIDR per line. Blank allows all."
+  placeholder="192.0.2.0/24&#10;2001:db8::/32"
+/>
 <InputField
   label="Rotation reminder interval (days)"
   full

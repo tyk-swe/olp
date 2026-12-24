@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
@@ -28,17 +29,12 @@
   let editor = $state<ReturnType<typeof SinkEditor>>();
   const current = $derived(sinks.data?.find((value) => value.id === selected) ?? null);
 
-  function select(id: string) {
-    if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
+  async function select(id: string) {
+    if (editor?.isDirty() && !(await confirmDiscardChanges(true))) return;
     saveAction.reset();
     selected = id;
     editorVersion += 1;
     editorOpen = true;
-  }
-  function closeRequested() {
-    if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return false;
-    if (!saveAction.busy) saveAction.reset();
-    return true;
   }
   async function saved(value: Sink) {
     client.setQueryData<Sink[]>(sinkKeys.all, (items = []) =>
@@ -60,11 +56,16 @@
   <div class="page-actions">
     <Button busy={sinks.isFetching} onclick={refresh}>Refresh delivery counts</Button>
     {#if access.allows('POST /api/v1/sinks')}
-      <Button variant="primary" disabled={saveAction.busy} onclick={() => select('')}>New export</Button>
+      <Button variant="primary" disabled={saveAction.busy} busy={false} onclick={() => select('')}>New export</Button>
     {/if}
   </div>
 </div>
 {#if saveError && !editorOpen}<Callout tone="danger">{saveError}</Callout>{/if}
+{#snippet emptyAction()}
+  {#if access.allows('POST /api/v1/sinks')}
+    <Button variant="primary" disabled={saveAction.busy} busy={false} onclick={() => select('')}>New export</Button>
+  {/if}
+{/snippet}
 <QueryTable
   query={sinks}
   rows={sinks.data}
@@ -73,6 +74,8 @@
   loading="Loading exports…"
   caption="Signed fact exports and delivery counts"
   emptyTitle="No signed exports yet"
+  emptyText="Configure a signed export sink to deliver cryptographically verifiable fact records."
+  {emptyAction}
   columns={[
     'Export',
     'State',
@@ -88,9 +91,9 @@
       <strong>{value.name}</strong><br /><code>{value.destination}</code>
     </td>
     <td>
-      {#if value.retired_at}<span class="badge">Retired</span>
-      {:else if value.enabled}<span class="badge success">Enabled</span>
-      {:else}<span class="badge">Disabled</span>{/if}
+      {#if value.retired_at}<StatusBadge label="Retired" />
+      {:else if value.enabled}<StatusBadge tone="success" label="Enabled" />
+      {:else}<StatusBadge label="Disabled" />{/if}
     </td>
     <td class="num">{formatInteger(value.delivery.delivered)}</td>
     <td class="num">{formatInteger(value.delivery.failed)}</td>
@@ -99,7 +102,7 @@
     <td>
       <div class="page-actions">
         {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
-          <Button small disabled={saveAction.busy} onclick={() => select(value.id)}>Edit</Button>
+          <Button small disabled={saveAction.busy} busy={false} onclick={() => select(value.id)}>Edit</Button>
         {/if}
         {#if !value.retired_at && access.allows('DELETE /api/v1/sinks/{sink_id}')}
           <ConfirmAction
@@ -123,8 +126,10 @@
     title={current ? `Edit ${current.name}` : 'New signed export'}
     placement="side"
     size="wide"
-    canClose={closeRequested}
+    dirty={editor?.isDirty() ?? false}
+    dismissOnBackdrop={false}
     onClose={() => {
+      if (!saveAction.busy) saveAction.reset();
       editorOpen = false;
       selected = '';
     }}

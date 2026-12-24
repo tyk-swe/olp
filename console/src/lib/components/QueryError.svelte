@@ -25,7 +25,12 @@
   <Callout tone="danger" {title}>
     {message ?? errorMessage(query.error)}
     {#snippet actions()}
-      <Button small disabled={Boolean(query.isFetching)} onclick={() => (onRetry ? onRetry() : query.refetch())}>
+      <Button
+        small
+        busy={Boolean(query.isFetching)}
+        disabled={Boolean(query.isFetching)}
+        onclick={() => (onRetry ? onRetry() : query.refetch())}
+      >
         {retryLabel}
       </Button>
       {@render secondaryActions?.()}

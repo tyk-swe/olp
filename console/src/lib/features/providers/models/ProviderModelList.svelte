@@ -8,6 +8,7 @@
   let {
     items,
     busy,
+    busyAction = '',
     canManage = true,
     selection,
     select,
@@ -19,6 +20,7 @@
   }: {
     items: ProviderModel[];
     busy: boolean;
+    busyAction?: string;
     canManage?: boolean;
     selection?: ReadonlySet<string>;
     select?: (ids: string[], enabled: boolean) => void;
@@ -29,12 +31,17 @@
     declare: () => Promise<void>;
   } = $props();
   let search = $state('');
+  let togglingId = $state('');
+  $effect(() => {
+    if (!busy) togglingId = '';
+  });
   const query = $derived(search.trim().toLowerCase());
   const visible = $derived(
     items.filter((item) =>
       [item.display_name, item.upstream_model].some((value) => value.toLowerCase().includes(query))
     )
   );
+  const readOnly = $derived(!selection && !toggle);
   async function add(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -71,7 +78,12 @@
         <span class="muted">{selection.size} selected</span>
       {/if}
     </div>
-    <ul>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the read-only model list.) -->
+    <ul
+      tabindex={readOnly ? 0 : undefined}
+      role={readOnly ? 'region' : undefined}
+      aria-label={readOnly ? 'Provider models' : undefined}
+    >
       {#each visible as item (item.id)}
         <li>
           {#if selection}
@@ -88,7 +100,15 @@
           {/if}
           {#if item.display_name !== item.upstream_model}<small class="muted">{item.display_name}</small>{/if}
           {#if toggle}
-            <Button small disabled={!canManage || busy} onclick={() => toggle?.(item.id, !item.enabled)}>
+            <Button
+              small
+              busy={busy && togglingId === item.id}
+              disabled={!canManage || busy}
+              onclick={() => {
+                togglingId = item.id;
+                toggle?.(item.id, !item.enabled);
+              }}
+            >
               {item.enabled ? 'Disable' : 'Enable'}
             </Button>
           {/if}
@@ -111,7 +131,15 @@
           hint="One model ID per line"
           {error}
         />
-        <div><Button type="submit" disabled={busy}>Add models</Button></div>
+        <div>
+          <Button
+            type="submit"
+            busy={busyAction ? busyAction === 'declare-models' : busy && !togglingId}
+            disabled={busy}
+          >
+            Add models
+          </Button>
+        </div>
       </form>
     </Advanced>
   {/if}
@@ -121,6 +149,10 @@
   ul {
     max-height: 45vh;
     overflow: auto;
+  }
+  ul:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   li {
     display: flex;

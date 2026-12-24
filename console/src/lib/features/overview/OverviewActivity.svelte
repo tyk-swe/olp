@@ -6,6 +6,7 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import type { RequestSummary } from '#lib/domain/requests/api.js';
   import { formatDate, formatInteger, stateLabel, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import { errorMessage, type CursorPage } from '#lib/management/http.js';
@@ -48,6 +49,7 @@
       keepOnRefreshError
       compact
       emptyTitle="No requests yet"
+      emptyText="Send a request to the gateway endpoint above to see recent traffic here."
       columns={['Route', 'Operation', 'Status', { label: 'Latency', num: true }, 'Started']}
     >
       {#snippet row(request)}
@@ -62,13 +64,12 @@
         </td>
         <td class="operation">{stateTitle(request.operation)} <span class="muted">· {request.surface}</span></td>
         <td class="status">
-          <span class="badge {statusTone(request.status_code, request.error_class)}">
-            {#if request.error_class && request.status_code != null}
-              {request.status_code} {stateLabel(request.error_class)}
-            {:else}
-              {statusLabel(request.status_code, request.error_class)}
-            {/if}
-          </span>
+          <StatusBadge
+            tone={statusTone(request.status_code, request.error_class)}
+            label={request.error_class && request.status_code != null
+              ? `${request.status_code} ${stateLabel(request.error_class)}`
+              : statusLabel(request.status_code, request.error_class)}
+          />
         </td>
         <td class="num latency">
           {request.total_latency_ms == null ? 'N/A' : `${formatInteger(request.total_latency_ms)} ms`}
@@ -101,7 +102,7 @@
     color: var(--foreground-muted);
     white-space: nowrap;
   }
-  .status .badge {
+  .status :global(.badge) {
     white-space: normal;
     overflow-wrap: anywhere;
   }

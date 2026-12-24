@@ -135,6 +135,7 @@
 {#if tab === 'checks'}
   <GuardrailDefinitionTable
     query={definitions}
+    canCreate={canEdit}
     canRetire={access.allows('DELETE /api/v1/guardrails/{guardrail_id}')}
     onEdit={openDefinition}
     onRetire={retireDefinition}

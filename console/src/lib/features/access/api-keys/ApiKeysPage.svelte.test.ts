@@ -1,5 +1,6 @@
 import type { beforeNavigate } from '$app/navigation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { confirmAction } from '#lib/components/confirm.js';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { json, problem, routes, serve, validationProblem } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -15,6 +16,8 @@ import {
 import { apiKey, runtimeGeneration } from './test/fixtures';
 
 type BeforeNavigate = Parameters<Parameters<typeof beforeNavigate>[0]>[0];
+
+vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 
 const navigation = vi.hoisted(() => ({
   guards: [] as ((event: BeforeNavigate) => void)[],
@@ -191,6 +194,140 @@ describe('ApiKeysPage inventory', () => {
     }
     clickButton(target, 'Rotate key');
     await eventually(() => expect(rotations).toHaveBeenCalledExactlyOnceWith({ overlap_seconds: seconds }));
+  });
+
+  it('syncs search, status, project, and reset controls to URL query params', async () => {
+    const requestedUrls: string[] = [];
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/api/v1/auth/capabilities') return json(capabilities);
+        if (url.pathname === '/api/v1/project-memberships') {
+          return json({ items: [{ id: 'proj-1', name: 'Checkout API', role: 'manager' }] });
+        }
+        if (url.pathname === '/api/v1/users') return json({ items: [] });
+        if (url.pathname === '/api/v1/api-keys') {
+          requestedUrls.push(url.pathname + url.search);
+          return json({ items: [baseKey] });
+        }
+        return json({ items: [] });
+      },
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('browser-key'));
+
+    const statusSelect = findControl(target, 'Status', HTMLSelectElement);
+    setFieldValue(statusSelect, 'active');
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys?status=active'));
+
+    const projectSelect = findControl(target, 'Project', HTMLSelectElement);
+    await eventually(() => expect([...projectSelect.options].some((option) => option.value === 'proj-1')).toBe(true));
+    setFieldValue(projectSelect, 'proj-1');
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys?project_id=proj-1'));
+
+    const searchInput = findControl(target, 'Search', HTMLInputElement);
+    searchInput.value = 'prod-';
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys?q=prod-'));
+  });
+
+  it('runs bulk pause with confirmation, keeps failed rows selected, and tracks rollout', async () => {
+    const key2 = apiKey({
+      id: 'key-2',
+      lookup_id: 'lookup-2',
+      name: 'stale-key',
+      etag: 'etag-2',
+      expires_at: originalExpiry
+    });
+    const bulkCalls: { idempotencyKey: string | null; body: unknown }[] = [];
+    vi.mocked(confirmAction).mockResolvedValue(true);
+
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        'GET /api/v1/project-memberships': { items: [] },
+        'GET /api/v1/users': { items: [] },
+        'GET /api/v1/api-keys': { items: [baseKey, key2] },
+        'GET /api/v1/api-keys/key-1/pause-rollout': {
+          paused: true,
+          paused_at: '2026-01-01T00:00:00Z',
+          paused_authority_sequence: 2,
+          enforced: true,
+          replicas: [{ gateway_instance: 'gw-1', authority_sequence: 2 }]
+        },
+        'POST /api/v1/api-keys/bulk': async (request) => {
+          bulkCalls.push({ idempotencyKey: request.headers.get('Idempotency-Key'), body: await request.json() });
+          return {
+            action: 'pause',
+            succeeded: [{ id: baseKey.id, etag: 'etag-1-next', paused_at: '2026-01-01T00:00:00Z' }],
+            failed: [
+              {
+                id: key2.id,
+                status: 412,
+                code: 'etag_mismatch',
+                detail: 'This record changed. Reload it before saving.'
+              }
+            ],
+            runtime_generation: runtimeGeneration
+          };
+        }
+      }),
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('stale-key'));
+
+    const selectAll = target.querySelector<HTMLInputElement>('input[aria-label="Select all API keys on this page"]');
+    expect(selectAll).not.toBeNull();
+    selectAll!.click();
+
+    await eventually(() => expect(target.textContent).toContain('2 selected'));
+    expect(target.textContent).toContain('Bulk changes apply in one authority update.');
+
+    const bulkRegion = target.querySelector<HTMLElement>('[aria-label="Selected API keys"]');
+    expect(bulkRegion).not.toBeNull();
+    clickButton(bulkRegion!, 'Pause');
+
+    await eventually(() => expect(bulkCalls).toHaveLength(1));
+    expect(vi.mocked(confirmAction)).toHaveBeenCalledOnce();
+    expect(bulkCalls[0].idempotencyKey).toBeTruthy();
+    expect(bulkCalls[0].body).toEqual({
+      action: 'pause',
+      items: [
+        { id: baseKey.id, etag: baseKey.etag },
+        { id: key2.id, etag: key2.etag }
+      ]
+    });
+
+    await eventually(() => {
+      expect(target.textContent).toContain('1 selected');
+      expect(target.textContent).toContain('stale-key: This record changed. Reload it before saving.');
+      expect(target.textContent).toContain('Pause enforced across serving replicas');
+    });
+  });
+
+  it('hides row checkboxes and bulk toolbar for users without key management permission', async () => {
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        'GET /api/v1/project-memberships': { items: [] },
+        'GET /api/v1/users': { items: [] },
+        'GET /api/v1/api-keys': { items: [baseKey] }
+      }),
+      ['read']
+    );
+
+    const { target } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('browser-key'));
+
+    expect(findControl(target, 'Search', HTMLInputElement)).toBeDefined();
+    expect(findControl(target, 'Status', HTMLSelectElement)).toBeDefined();
+    expect(findControl(target, 'Project', HTMLSelectElement)).toBeDefined();
+    expect(target.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Selected API keys"]')).toBeNull();
   });
 });
 

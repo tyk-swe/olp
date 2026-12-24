@@ -77,6 +77,8 @@
 
   guardUnsavedChanges(() => unsaved);
 
+  const busyKey = $derived(pubMutation.key || pricingMutation.key || readAction.key);
+
   function clearErrors() {
     pubMutation.dismiss();
     pricingMutation.dismiss();
@@ -107,7 +109,7 @@
         draft = value ? next : { ...next, form: { ...next.form, project: projects.data?.[0]?.id ?? '' } };
         editor = true;
       },
-      { key: 'edit' }
+      { key: id ? `open:${id}` : 'create' }
     );
   }
 
@@ -176,17 +178,17 @@
   }
 
   async function inspect() {
-    if (!current) return;
+    if (!current || busy) return;
     const version = epoch;
-    const isCurrent = captureOwner();
     const id = current.id;
     const revision = draft.revisionID;
-    const result = await readResult(() => getRevision(kind, id, revision));
-    if (!result.ok) {
-      if (isCurrent() && version === epoch) readAction.check(formProblem(errorMessage(result.error)));
-      return;
-    }
-    if (isCurrent() && version === epoch && revision === draft.revisionID) inspected = result.value;
+    await readAction.run(
+      () => getRevision(kind, id, revision),
+      (value) => {
+        if (version === epoch && revision === draft.revisionID) inspected = value;
+      },
+      { key: 'inspect' }
+    );
   }
 
   async function retryRefresh() {
@@ -236,12 +238,11 @@
             credential: '',
             entraClientSecret: '',
             removeCredential: false,
-            confirmRetire: false,
             form: next.form,
             revisionID: next.revisionID
           };
         } else {
-          draft = { ...draft, credential: '', entraClientSecret: '', removeCredential: false, confirmRetire: false };
+          draft = { ...draft, credential: '', entraClientSecret: '', removeCredential: false };
           editor = false;
         }
         notify(receipt.notice);
@@ -249,7 +250,7 @@
         await client.invalidateQueries({ queryKey: publicationKeys.root }, { throwOnError: true });
         if (live() && version === epoch) pendingReceipt = null;
       },
-      { key: 'publication', acceptPrefix: 'Write saved, but refreshing failed.' }
+      { key: action, acceptPrefix: 'Write saved, but refreshing failed.' }
     );
   }
 </script>
@@ -257,7 +258,7 @@
 {#snippet problem()}
   <FormErrorSummary message={error} />
   {#if pendingReceipt}
-    <Button disabled={busy} onclick={retryRefresh}>Retry refresh</Button>
+    <Button disabled={busy} busy={busyKey === 'refresh'} onclick={retryRefresh}>Retry refresh</Button>
   {/if}
 {/snippet}
 
@@ -265,6 +266,7 @@
 <PublicationList
   {kind}
   {busy}
+  {busyKey}
   canCreate={canManage && (kind !== 'agents' || !!canTrust)}
   list={items}
   projects={projects.data ?? []}
@@ -278,6 +280,7 @@
     {kind}
     {current}
     {busy}
+    {busyKey}
     {canManage}
     {canPrice}
     {canTrust}

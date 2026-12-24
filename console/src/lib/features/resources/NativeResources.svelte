@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -189,7 +190,9 @@
     emptyWhen={!contracts.data?.length}
   >
     {#snippet empty()}
-      <EmptyState title="No resource actions" />
+      <EmptyState title="No resource actions">
+        Connect a provider that supports native resource operations to run actions here.
+      </EmptyState>
     {/snippet}
     <form class="stack" onsubmit={run}>
       <fieldset class="stack" disabled={action.busy}>
@@ -246,8 +249,7 @@
       Download file ({formatInteger(downloadBytes)} bytes)
     </a>{/if}
   {#if result}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete result.) -->
-    <pre class="code-block" aria-label="Native resource result" tabindex="0">{result}</pre>
+    <CodeBlock label="Native resource result">{result}</CodeBlock>
   {/if}
 </section>
 

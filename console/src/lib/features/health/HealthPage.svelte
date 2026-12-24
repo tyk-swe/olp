@@ -3,6 +3,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { healthQueries } from '#lib/features/health/api.js';
@@ -52,7 +53,7 @@
 
 <PageHeader title="Health">
   {#snippet actions()}
-    <Button onclick={refresh} disabled={fetching}>Refresh</Button>
+    <Button onclick={refresh} busy={fetching}>Refresh</Button>
   {/snippet}
 </PageHeader>
 <p class="inline-status" aria-live="polite">
@@ -97,6 +98,7 @@
       columns={['Generation', 'Digest', 'Activated by', 'Created', 'Gateway state']}
       caption="Recently published immutable runtime generations"
       emptyTitle="No runtime generations"
+      emptyText="Published immutable runtime generations will appear here after configuration changes."
       emptyWhen={false}
       failure={errorMessage(generations.error, 'Runtime generations are unavailable.')}
       compact
@@ -109,11 +111,10 @@
         <td>{generation.created_by_email}</td>
         <td>{formatDate(generation.created_at)}</td>
         <td>
-          {#if generation.sequence === readiness.data.generation}<span class="badge success">Loaded</span>{:else}<span
-              class="badge"
-            >
-              Historical
-            </span>{/if}
+          {#if generation.sequence === readiness.data.generation}<StatusBadge
+              tone="success"
+              label="Loaded"
+            />{:else}<StatusBadge label="Historical" />{/if}
         </td>
       {/snippet}
     </QueryTable>

@@ -59,12 +59,15 @@
     <label for="budget-group"> Shared budget group (optional) </label>{#if groups.isPending}<Skeleton
         label="Loading groups…"
         rows={1}
-      />{:else}<select id="budget-group" bind:value={form.budgetGroupId} disabled={!canManage}>
-        <option value="">No shared group</option>
-        {#each matchingGroups as group (group.id)}<option value={group.id}>
-            {group.name}
-          </option>{/each}
-      </select>{/if}
+      />{:else}<SelectField
+        inline
+        id="budget-group"
+        label="Shared budget group (optional)"
+        placeholder="No shared group"
+        bind:value={form.budgetGroupId}
+        disabled={!canManage}
+        options={matchingGroups.map((group) => ({ value: group.id, label: group.name }))}
+      />{/if}
   </div>
   <InputField
     label="Daily cost budget (optional)"

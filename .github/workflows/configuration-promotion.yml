@@ -128,7 +128,7 @@ jobs:
               .update(artifactPath)
               .digest("hex")
               .slice(0, 12);
-            process.stdout.write(`olp-plan-review-${slug}-${hash}`);
+            process.stdout.write("olp-plan-review-" + slug + "-" + hash);
           ')"
           printf 'artifact_name=%s\n' "$artifact_name" >> "$GITHUB_OUTPUT"
       - name: Upload complete review

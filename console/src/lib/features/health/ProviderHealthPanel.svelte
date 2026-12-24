@@ -6,6 +6,8 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { getProvider, providerKeys } from '#lib/domain/providers/api.js';
   import { useQueryClient, type CreateQueryResult } from '@tanstack/svelte-query';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import type { ProviderHealth } from '#lib/features/health/api.js';
   import {
     isDegradedProvider,
@@ -222,11 +224,12 @@
     <div class="header-controls">
       <label class="window-select">
         Window
-        <select bind:value={windowMinutes}>
-          {#each windowOptions as option (option.minutes)}<option value={option.minutes}>
-              {option.label}
-            </option>{/each}
-        </select>
+        <SelectField
+          inline
+          label="Window"
+          bind:value={windowMinutes}
+          options={windowOptions.map((option) => ({ value: option.minutes, label: option.label }))}
+        />
       </label>
       {#if canManage}
         <Button
@@ -249,7 +252,9 @@
     emptyWhen={providers.data?.items.length === 0}
   >
     {#snippet empty()}
-      <EmptyState title="No providers yet" />
+      <EmptyState title="No providers yet">
+        Provider health outcomes will appear here once at least one upstream provider is configured.
+      </EmptyState>
     {/snippet}
     <div class="provider-grid stack" aria-busy={providers.isPlaceholderData || undefined}>
       {#each providers.data?.items ?? [] as provider (provider.provider_id)}
@@ -269,9 +274,7 @@
                   {stateLabel(provider.provider_kind)} · {stateTitle(provider.provider_state)}
                 </p>
               </div>
-              <span class="badge {healthTone(provider.status)}">
-                {stateTitle(provider.status)}
-              </span>
+              <StatusBadge tone={healthTone(provider.status)} label={stateTitle(provider.status)} />
             </div>
             <dl class="outcomes">
               {@render fact('Success rate', percent(provider.success_count, provider.attempt_count))}
@@ -368,7 +371,7 @@
     color: var(--foreground-muted);
     font-size: var(--text-body-sm);
   }
-  .window-select select {
+  .window-select :global(select) {
     width: auto;
   }
   .provider-grid {

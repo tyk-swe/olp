@@ -123,3 +123,117 @@ it('keeps Apply and Plan disabled until a conflict refresh finishes', async () =
   expect(target.textContent).toContain('Digest refreshed');
   expect(target.querySelector('[role="alert"]')?.textContent).toBe('Conflict');
 });
+
+it('translates an uploaded LiteLLM config.yaml, shows warnings, and flows into Plan with required credentials', async () => {
+  const translatedDocument = {
+    api_version: 'openllmproxy.dev/config/v2',
+    projects: [],
+    providers: [{ name: 'openai' }, { name: 'anthropic' }],
+    routes: [{ slug: 'gpt-4o' }, { slug: 'claude-3-5-sonnet' }],
+    pricing: null
+  };
+  let receivedYAML = '';
+  let plannedBody: unknown = null;
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/configuration/import/litellm') {
+        const body = (await request.json()) as { yaml: string };
+        receivedYAML = body.yaml;
+        return json({
+          document: translatedDocument,
+          required_credentials: [
+            {
+              credential_ref: 'openai/primary',
+              provider: 'openai',
+              source_env: 'OPENAI_API_KEY',
+              inline_secret_stripped: false
+            },
+            {
+              credential_ref: 'anthropic/primary',
+              provider: 'anthropic',
+              source_env: 'ANTHROPIC_API_KEY',
+              inline_secret_stripped: false
+            }
+          ],
+          warnings: [
+            {
+              path: 'general_settings.master_key',
+              code: 'unsupported_key',
+              message: 'general_settings.master_key is not imported; configure API keys in OpenLLMProxy.'
+            }
+          ]
+        });
+      }
+      if (path === '/api/v1/configuration/plan') {
+        plannedBody = await request.json();
+        return json({
+          digest: '8f3a2c914e10',
+          actions: [
+            { kind: 'provider', key: 'provider/openai', action: 'create', detail: '' },
+            { kind: 'route', key: 'route/gpt-4o', action: 'create', detail: '' }
+          ],
+          blockers: [
+            { kind: 'credential', key: 'openai/primary', action: 'blocker', detail: 'secret_binding_required' },
+            { kind: 'credential', key: 'anthropic/primary', action: 'blocker', detail: 'secret_binding_required' }
+          ],
+          conflicts: []
+        });
+      }
+      return json({});
+    },
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(ConfigurationPanel);
+  const uploadInput = target.querySelector('input[type="file"]') as HTMLInputElement;
+  expect(uploadInput.accept).toContain('.yaml');
+  expect(uploadInput.accept).toContain('.yml');
+
+  const yamlText = 'model_list:\n  - model_name: gpt-4o\n    litellm_params:\n      model: openai/gpt-4o\n';
+  const file = new File([yamlText], 'config.yaml', { type: 'application/x-yaml' });
+  Object.defineProperty(uploadInput, 'files', { value: [file], configurable: true });
+  uploadInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+  await eventually(() =>
+    expect(target.querySelector('[data-testid="litellm-translation-summary"]')?.textContent).toContain(
+      'Translation summary · 2 providers, 2 routes mapped · 1 unsupported key skipped'
+    )
+  );
+  expect(receivedYAML).toBe(yamlText);
+  expect(target.querySelector('[data-testid="litellm-warnings"]')?.textContent).toContain(
+    'general_settings.master_key'
+  );
+
+  clickButton(target, 'Plan');
+  await eventually(() => expect(target.querySelector('[data-testid="promotion-plan"]')).not.toBeNull());
+  expect(plannedBody).toMatchObject({ document: translatedDocument });
+  expect(target.querySelector('#secret-openai\\/primary')).not.toBeNull();
+  expect(target.querySelector('#secret-anthropic\\/primary')).not.toBeNull();
+});
+
+it('shows server YAML syntax error with line context instead of invalid JSON in LiteLLM mode', async () => {
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/configuration/import/litellm') {
+        return json(
+          { title: 'Validation failed', status: 422, detail: 'yaml: line 3: did not find expected node content' },
+          422
+        );
+      }
+      return json({});
+    },
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(ConfigurationPanel);
+  clickButton(target, 'LiteLLM config.yaml');
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  setFieldValue(artifact, 'model_list:\n  - model_name: [\n');
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+
+  clickButton(target, 'Plan');
+  await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('yaml: line 3:'));
+  expect(target.querySelector('[role="alert"]')?.textContent).not.toContain('not valid JSON');
+});

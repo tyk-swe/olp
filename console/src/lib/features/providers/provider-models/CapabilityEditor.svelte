@@ -4,6 +4,7 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import type { Provider, ProviderModelInventory } from '#lib/domain/providers/api.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -48,7 +49,8 @@
       (result) => {
         snapshot = result;
         selected = result.model.capabilities.map(key);
-      }
+      },
+      { key: 'load' }
     );
   }
   onMount(load);
@@ -66,7 +68,8 @@
         if (!current()) return;
         notify(refreshed.kind === 'refreshed' ? receipt.notice : refreshed.message);
         onClose();
-      }
+      },
+      { key: 'save' }
     );
   }
 </script>
@@ -103,13 +106,14 @@
         {/each}
       </fieldset>
     {:else if action.busy}
-      <p role="status">Loading capabilities…</p>
+      <Skeleton label="Loading capabilities…" rows={4} />
     {/if}
     <div class="form-actions">
-      {#if action.error}<Button disabled={action.busy} onclick={load}>Reload</Button>{/if}
+      {#if action.error}<Button disabled={action.busy} busy={action.key === 'load'} onclick={load}>Reload</Button>{/if}
       <Button
         variant="primary"
         disabled={!snapshot || !selected.length || action.busy || action.conflict}
+        busy={action.key === 'save'}
         onclick={save}
       >
         Save capabilities

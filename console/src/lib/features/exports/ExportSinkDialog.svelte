@@ -13,8 +13,10 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import { type ProjectMembership, projectOptions } from '#lib/domain/projects/api.js';
+  import { type ProjectMembership } from '#lib/domain/projects/api.js';
+  import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { createExportSink, updateExportSink, type ExportSink } from './api';
   import { exportSinkDraft, validateExportSink, type ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './api';
@@ -50,7 +52,9 @@
   const id = $props.id();
   const streamsErrorId = `${id}-streams-error`;
   const client = useQueryClient();
+  const initial = exportSinkDraft(untrack(() => editingSink));
   const draft = $state(exportSinkDraft(untrack(() => editingSink)));
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
   const typeOptions = (Object.keys(sinkTypeFormats) as ExportSink['type'][]).map((value) => ({
     value,
     label: sinkTypeLabels[value] ?? value
@@ -105,17 +109,19 @@
     if (!accepted) await focusFormError(form);
   }
 
-  function closeRequested() {
+  function handleClose() {
     if (!action.busy) action.reset();
-    return true;
+    onClose();
   }
 </script>
 
 <Dialog
   title={editingSink ? SECTION_COPY.telemetryExports.editDialogTitle : SECTION_COPY.telemetryExports.createDialogTitle}
   placement="side"
-  canClose={closeRequested}
-  {onClose}
+  {dirty}
+  busy={action.busy}
+  dismissOnBackdrop={false}
+  onClose={handleClose}
 >
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
@@ -188,7 +194,16 @@
               />
             {/snippet}
           </FormField>
-          <InputField label="Route filter" placeholder="Optional route slug" bind:value={draft.filterRoute} />
+          <FormField label="Route filter">
+            {#snippet control(attributes)}
+              <EntityPicker
+                {...attributes}
+                source={routeSlugOptions}
+                bind:value={draft.filterRoute}
+                emptyLabel="All routes"
+              />
+            {/snippet}
+          </FormField>
           {#if outcomeVisible}
             <SelectField
               label="Outcome filter"

@@ -6,6 +6,7 @@
   import { page } from '$app/state';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { confirmDiscardChanges, guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
@@ -46,18 +47,19 @@
     access.allows('POST /api/v1/code/accounts') && (access.globalScope || currentProject?.role === 'manager') === true
   );
 
-  function changeProject(event: Event) {
+  async function changeProject(event: Event) {
     const select = event.currentTarget as HTMLSelectElement;
-    if (select.value === projectId) return;
-    if (confirmDiscardChanges(draftDirty)) {
-      draftDirty = false;
-      if (requestedProject) {
-        void goto(resolve(`code-mode/activity?project_id=${select.value}`), { replace: true });
-      } else {
-        projectId = select.value;
-      }
-    } else {
+    const nextProjectId = select.value;
+    if (nextProjectId === projectId) return;
+    if (draftDirty) {
       select.value = projectId;
+      if (!(await confirmDiscardChanges(true))) return;
+    }
+    draftDirty = false;
+    if (requestedProject) {
+      void goto(resolve(`code-mode/activity?project_id=${nextProjectId}`), { replace: true });
+    } else {
+      projectId = nextProjectId;
     }
   }
 
@@ -92,7 +94,9 @@
 <SectionLayout>
   <div class="code-mode">
     {#if !readable}
-      <EmptyState title="Nothing here for your role" />
+      <EmptyState title="Nothing here for your role">
+        Your current role does not include permission to view Code Mode resources.
+      </EmptyState>
     {:else if projects.isPending}
       <Skeleton label="Loading projects…" rows={3} />
     {:else if projects.isLoadingError}
@@ -108,11 +112,14 @@
       {#if projects.data.length > 1}
         <div class="project-bar">
           <label for="code-project">Project</label>
-          <select id="code-project" value={projectId} onchange={changeProject}>
-            {#each projects.data as project (project.id)}
-              <option value={project.id}>{project.name}</option>
-            {/each}
-          </select>
+          <SelectField
+            inline
+            id="code-project"
+            label="Project"
+            value={projectId}
+            onchange={changeProject}
+            options={projects.data.map((project) => ({ value: project.id, label: project.name }))}
+          />
         </div>
       {/if}
       {#if projectId}
@@ -143,7 +150,7 @@
     font-weight: 500;
   }
 
-  .project-bar select {
+  .project-bar :global(select) {
     width: auto;
     min-width: 14rem;
   }

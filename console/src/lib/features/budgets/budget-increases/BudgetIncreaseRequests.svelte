@@ -9,6 +9,7 @@
   import { normalizeDecimal, validated, type Validation } from '#lib/editing/validation.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     approveIncreaseRequest,
@@ -68,6 +69,8 @@
   const canReview = $derived(access.allows('POST /api/v1/budget-increase-requests/{request_id}/approve'));
   let creating = $state(false);
   const draft = $state(increaseRequestDraft());
+  let baseline = $state.raw(increaseRequestDraft());
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: budgetIncreaseKeys.requestsRoot });
     await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root });
@@ -104,7 +107,8 @@
       async () => {
         notify(decision === 'approve' ? 'Budget increase approved' : 'Budget increase request declined');
         await refresh();
-      }
+      },
+      { key: `${decision}:${item.id}` }
     );
   }
   const statusTone = (status: BudgetIncreaseRequest['status']) =>
@@ -115,14 +119,27 @@
   <div class="section-heading">
     <h2>Increase requests</h2>
     {#if canRequest}<div class="page-actions">
-        <Button variant={canCreate ? 'secondary' : 'primary'} onclick={() => (creating = true)}>
+        <Button
+          variant={canCreate ? 'secondary' : 'primary'}
+          onclick={() => {
+            baseline = $state.snapshot(draft);
+            creating = true;
+          }}
+        >
           Request increase
         </Button>
       </div>{/if}
   </div>
   {#if !creating}<FormErrorSummary message={decide.error} />{/if}
   {#if canRequest && creating}
-    <Dialog title="Request a budget increase" placement="side" onClose={() => (creating = false)}>
+    <Dialog
+      title="Request a budget increase"
+      placement="side"
+      {dirty}
+      busy={create.busy}
+      dismissOnBackdrop={false}
+      onClose={() => (creating = false)}
+    >
       {#snippet children(close)}
         <form class="stack" novalidate onsubmit={submit}>
           <FormErrorSummary message={create.error} />
@@ -169,6 +186,11 @@
       {/snippet}
     </Dialog>
   {/if}
+  {#snippet emptyAction()}
+    {#if canRequest}
+      <Button variant={canCreate ? 'secondary' : 'primary'} onclick={() => (creating = true)}>Request increase</Button>
+    {/if}
+  {/snippet}
   <QueryTable
     {query}
     rows={query.data?.items}
@@ -177,6 +199,8 @@
     loading="Loading requests…"
     columns={['Project', 'Amount', 'Reason', 'Status', 'Requested', { label: 'Actions', hidden: true }]}
     emptyTitle="No budget increase requests"
+    emptyText="Pending and reviewed requests for temporary budget increases will appear here."
+    {emptyAction}
     emptyWhen={empty}
     errorTitle="Requests could not be loaded"
     busy={query.isPlaceholderData}
@@ -200,22 +224,24 @@
       </td>
       <td>
         {#if canReview && item.status === 'pending'}
-          {#if item.requested_by !== access.user?.id}<button
-              type="button"
-              class="text-button"
+          {#if item.requested_by !== access.user?.id}<Button
+              busy={decide.key === `approve:${item.id}`}
+              variant="quiet"
+              small
               disabled={decide.busy || query.isPlaceholderData}
               onclick={() => decideRequest(item, 'approve')}
             >
               Approve
-            </button>{:else}<span class="muted"> Another reviewer must approve this </span>{/if}
-          <button
-            type="button"
-            class="text-button danger"
+            </Button>{:else}<span class="muted"> Another reviewer must approve this </span>{/if}
+          <Button
+            busy={decide.key === `decline:${item.id}`}
+            variant="danger"
+            small
             disabled={decide.busy || query.isPlaceholderData}
             onclick={() => decideRequest(item, 'decline')}
           >
             Decline
-          </button>
+          </Button>
         {/if}
       </td>
     {/snippet}

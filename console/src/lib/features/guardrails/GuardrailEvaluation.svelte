@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
@@ -70,7 +71,7 @@
             : ''}
         </li>{/each}
     </ul>
-    <pre class="code-block">{result.segments.map((segment) => segment.text).join('\n')}</pre>
+    <CodeBlock label="Evaluated text segments">{result.segments.map((segment) => segment.text).join('\n')}</CodeBlock>
   </div>{/if}
 
 <style>

@@ -226,6 +226,7 @@
     />{/if}
   {#if canManage && !editing}<Button
       class="self-start"
+      busy={false}
       disabled={!pool.data || pool.isFetching || Boolean(busy)}
       onclick={() => edit()}
     >

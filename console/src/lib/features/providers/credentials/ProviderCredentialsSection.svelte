@@ -5,6 +5,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import ExternalReferenceEditor from './ExternalReferenceEditor.svelte';
   import { createQuery } from '@tanstack/svelte-query';
@@ -58,7 +59,12 @@
   {#if refreshPending}
     <Callout tone="warning">
       The credential change succeeded. The view may be out of date.
-      {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
+      {#snippet actions()}<Button
+          small
+          busy={busy === 'refresh'}
+          disabled={Boolean(busy)}
+          onclick={editor.retryRefresh}
+        >
           Retry refresh
         </Button>{/snippet}
     </Callout>
@@ -119,13 +125,15 @@
                 </small>{/if}{#if lapsed}<small>
                   Grant lapsed {formatDate(lapsed)}. It can no longer be refreshed, so it serves no more.
                 </small>{/if}
-            </span><span
-              class:success={credential.active && !lapsed}
-              class:warning={credential.draft_selected && !credential.active && !lapsed}
-              class:danger={Boolean(credential.revoked_at || lapsed)}
-              class="badge"
-            >
-              {credential.revoked_at
+            </span><StatusBadge
+              tone={credential.revoked_at || lapsed
+                ? 'danger'
+                : credential.active
+                  ? 'success'
+                  : credential.draft_selected
+                    ? 'warning'
+                    : 'neutral'}
+              label={credential.revoked_at
                 ? 'Revoked'
                 : lapsed
                   ? 'Grant lapsed'
@@ -136,13 +144,14 @@
                       : credential.draft_selected
                         ? 'Pending activation'
                         : 'Retired'}
-            </span>{#if canManage && lapsed && credential.draft_selected && !credential.revoked_at}<a
+            />{#if canManage && lapsed && credential.draft_selected && !credential.revoked_at}<a
                 class="button button-primary button-sm"
                 href="#credential-pool-heading"
               >
                 Re-enroll grant
               </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<Button
                 small
+                busy={busy === `revoke-${credential.id}`}
                 onclick={() => revoke(credential)}
                 disabled={Boolean(busy)}
               >

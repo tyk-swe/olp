@@ -147,7 +147,7 @@
 {#if jobId}
   <PageHeader title="Media job" back={{ href: resolve(`media-jobs${page.url.search}`), label: 'All media jobs' }}>
     {#snippet actions()}
-      <Button onclick={() => detail.refetch()} disabled={detail.isFetching}>Refresh</Button>
+      <Button onclick={() => detail.refetch()} busy={detail.isFetching}>Refresh</Button>
     {/snippet}
   </PageHeader>
   <QueryView
@@ -171,7 +171,7 @@
 {:else}
   <PageHeader title="Media jobs">
     {#snippet actions()}
-      <Button onclick={() => jobs.refetch()} disabled={jobs.isFetching || Boolean(urlProblem)}>Refresh</Button>
+      <Button onclick={() => jobs.refetch()} busy={jobs.isFetching} disabled={Boolean(urlProblem)}>Refresh</Button>
     {/snippet}
   </PageHeader>
   <MediaJobList

@@ -24,6 +24,7 @@
 
   let creating = $state(false);
   let name = $state('');
+  const dirty = $derived(name !== '');
 
   function startCreate() {
     name = '';
@@ -63,6 +64,7 @@
   retryLabel="Try again"
   busy={false}
   emptyTitle="No projects yet"
+  emptyText="Create a project to organize routes, API keys, and team permissions."
   {emptyAction}
   columns={['Name', 'Your role']}
 >
@@ -79,7 +81,7 @@
 </QueryTable>
 
 {#if creating}
-  <Dialog title="New project" onClose={() => (creating = false)}>
+  <Dialog title="New project" {dirty} busy={creation.busy} dismissOnBackdrop={false} onClose={() => (creating = false)}>
     {#snippet children(close)}
       <form class="dialog-form stack" onsubmit={submit}>
         <InputField label="Name" data-autofocus bind:value={name} maxlength={100} required disabled={creation.busy} />

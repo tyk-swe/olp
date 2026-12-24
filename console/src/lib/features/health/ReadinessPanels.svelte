@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import QueryView from '#lib/components/QueryView.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import type { Readiness } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { UsageCompleteness } from '#lib/features/usage/usage.js';
@@ -83,7 +84,7 @@
 {/snippet}
 
 {#snippet statusBadge(state: string | undefined)}
-  <span class="badge {healthTone(state)}">{stateTitle(state)}</span>
+  <StatusBadge tone={healthTone(state)} label={stateTitle(state)} />
 {/snippet}
 
 {#snippet dependency(name: string, state: string | undefined)}
@@ -152,9 +153,10 @@
         <p class="section-help">Last 24 hours</p>
       </div>
       {#if persistence.data && !persistence.isError}
-        <span class="badge" class:success={persistence.data.complete} class:warning={!persistence.data.complete}>
-          {persistence.data.complete ? 'Complete' : 'Needs attention'}
-        </span>
+        <StatusBadge
+          tone={persistence.data.complete ? 'success' : 'warning'}
+          label={persistence.data.complete ? 'Complete' : 'Needs attention'}
+        />
       {/if}
     </div>
     <QueryView

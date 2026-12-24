@@ -142,7 +142,6 @@ export type PublicationEditorDraft = {
   removeCredential: boolean;
   entraClientSecret: string;
   revisionID: string;
-  confirmRetire: boolean;
 };
 
 export function publicationDraft(current: Publication | null = null): PublicationEditorDraft {
@@ -154,8 +153,7 @@ export function publicationDraft(current: Publication | null = null): Publicatio
     credential: '',
     removeCredential: false,
     entraClientSecret: '',
-    revisionID: current?.revision_id ?? '',
-    confirmRetire: false
+    revisionID: current?.revision_id ?? ''
   };
 }
 

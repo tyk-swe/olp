@@ -26,11 +26,18 @@ export type ConfigurationPlan = components['schemas']['ConfigurationPlanResponse
 export type ConfigurationPlanItem = components['schemas']['ConfigurationPlanItem'];
 export type ConfigurationExport = components['schemas']['ConfigurationExportResponse'];
 export type ExternalCredentialReference = components['schemas']['ExternalCredentialReference'];
+export type LiteLLMImportResponse = components['schemas']['LiteLLMImportResponse'];
+export type LiteLLMImportWarning = components['schemas']['LiteLLMImportWarning'];
+export type LiteLLMCredentialSlot = components['schemas']['LiteLLMCredentialSlot'];
 
 export async function exportConfiguration(signal?: AbortSignal): Promise<ConfigurationExport> {
   return requestNative(apiClient, 'get', '/api/v1/configuration/export', { signal }, [
     ['document', 'providers', '*', 'configuration']
   ]);
+}
+
+export async function importLiteLLMConfiguration(yaml: string, signal?: AbortSignal): Promise<LiteLLMImportResponse> {
+  return unwrap(await apiClient.POST('/api/v1/configuration/import/litellm', { body: { yaml }, signal }));
 }
 
 export async function planConfiguration(

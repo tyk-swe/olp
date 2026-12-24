@@ -1,10 +1,13 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { apiKeyOptions } from '#lib/domain/options.js';
   import { listServers } from '#lib/features/agents/servers/serverApi.js';
   import type { Fields, PageState } from './grantsState.js';
 
@@ -12,6 +15,7 @@
     pageState,
     servers,
     working,
+    busy = false,
     setField,
     loadServer,
     saveConfiguration,
@@ -20,6 +24,7 @@
     pageState: PageState;
     servers: Awaited<ReturnType<typeof listServers>>;
     working: boolean;
+    busy?: boolean;
     setField: (field: keyof Fields, value: string) => void;
     loadServer: (requested: string) => Promise<void>;
     saveConfiguration: () => Promise<void>;
@@ -139,16 +144,23 @@
         void startEnrollment();
       }}
     >
-      <InputField
-        label="API key UUID"
-        required
-        value={pageState.fields.keyID}
-        oninput={(event) => setField('keyID', event.currentTarget.value)}
-      />
+      <FormField label="API key UUID">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            source={apiKeyOptions}
+            emptyLabel="Choose an API key"
+            required
+            value={pageState.fields.keyID}
+            onchange={(next) => setField('keyID', next)}
+          />
+        {/snippet}
+      </FormField>
       <div class="page-actions">
         <Button
           type="submit"
           disabled={working || !pageState.server.oauth || Boolean(pageState.server.oauth.entra_obo)}
+          {busy}
         >
           Start key enrollment
         </Button>

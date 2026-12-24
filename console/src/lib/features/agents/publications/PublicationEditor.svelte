@@ -1,9 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
-  import CheckField from '#lib/components/CheckField.svelte';
+
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import { confirmAction } from '#lib/components/confirm.js';
   import InputField from '#lib/components/InputField.svelte';
-  import SelectField from '#lib/components/SelectField.svelte';
+  import { staticOptions } from '#lib/components/entityOptions.js';
   import PublicationPromptFields from './PublicationPromptFields.svelte';
   import PublicationTools from './PublicationTools.svelte';
   import PublicationTrustFields from './PublicationTrustFields.svelte';
@@ -16,6 +20,7 @@
     kind,
     current,
     busy,
+    busyKey = '',
     canPrice,
     canManage,
     canTrust,
@@ -35,6 +40,7 @@
     kind: PublicationKind;
     current: Publication | null;
     busy: boolean;
+    busyKey?: string;
     canPrice: boolean;
     canManage: boolean;
     canTrust: boolean | undefined;
@@ -54,8 +60,27 @@
 
   const formID = $props.id();
 
+  const projectSource = staticOptions(() => projects.map((project) => ({ value: project.id, label: project.name })));
+  const revisionSource = staticOptions(() =>
+    current?.revision_id
+      ? [{ value: current.revision_id, label: 'Current published revision', detail: current.revision_id.slice(0, 8) }]
+      : []
+  );
+
   function changeProject() {
     draft = { ...draft, server: null, serverID: '', pricing: null, form: { ...draft.form, tools: [] } };
+  }
+
+  async function retirePublication() {
+    if (!current || busy || !canManage) return;
+    const confirmed = await confirmAction({
+      title: `Retire ${current.name}?`,
+      body: 'Retiring revokes this publication and prevents further use.',
+      confirmLabel: 'Retire publication',
+      danger: true
+    });
+    if (!confirmed) return;
+    onWrite('retire');
   }
 </script>
 
@@ -72,15 +97,19 @@
   >
     <fieldset class="stack" disabled={busy || !canManage}>
       <InputField label="Name" required bind:value={draft.form.name} />
-      <SelectField
-        label="Project"
-        placeholder="Choose a project"
-        options={projects.map((project) => ({ value: project.id, label: project.name }))}
-        disabled={!!current}
-        required
-        bind:value={draft.form.project}
-        onchange={changeProject}
-      />
+      <FormField label="Project">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            source={projectSource}
+            emptyLabel="Choose a project"
+            disabled={!!current}
+            required
+            bind:value={draft.form.project}
+            onchange={changeProject}
+          />
+        {/snippet}
+      </FormField>
 
       {#if kind === 'toolsets'}
         <PublicationTools
@@ -90,6 +119,7 @@
           bind:pricing={draft.pricing}
           {servers}
           {busy}
+          {busyKey}
           {canPrice}
           {onChooseServer}
           {onSavePricing}
@@ -122,6 +152,7 @@
             !!draft.credential ||
             !!draft.entraClientSecret ||
             draft.removeCredential}
+          busy={busyKey === 'publish'}
           onclick={() => onWrite('publish')}
         >
           Publish saved draft
@@ -131,14 +162,34 @@
     </div>
     <div class="stack">
       <h3>Revisions</h3>
-      <InputField label="Revision UUID" disabled={busy} bind:value={draft.revisionID} />
+      <FormField label="Revision UUID">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            source={revisionSource}
+            emptyLabel="Choose or paste a revision UUID"
+            disabled={busy}
+            bind:value={draft.revisionID}
+          />
+        {/snippet}
+      </FormField>
       <div class="page-actions">
-        <Button disabled={busy || !draft.revisionID} onclick={onInspect}>Inspect immutable revision</Button>
+        <Button disabled={busy || !draft.revisionID} busy={busyKey === 'inspect'} onclick={onInspect}>
+          Inspect immutable revision
+        </Button>
         {#if kind === 'prompts'}
-          <Button disabled={busy || !canManage || !draft.revisionID || unsaved} onclick={() => onWrite('staging')}>
+          <Button
+            disabled={busy || !canManage || !draft.revisionID || unsaved}
+            busy={busyKey === 'staging'}
+            onclick={() => onWrite('staging')}
+          >
             Set staging
           </Button>
-          <Button disabled={busy || !canManage || !draft.revisionID || unsaved} onclick={() => onWrite('production')}>
+          <Button
+            disabled={busy || !canManage || !draft.revisionID || unsaved}
+            busy={busyKey === 'production'}
+            onclick={() => onWrite('production')}
+          >
             Set production
           </Button>
         {/if}
@@ -147,30 +198,23 @@
         <p class="section-help">
           Digest: <code>{inspected.digest}</code>, labels: {inspected.labels.join(', ') || 'none'}
         </p>
-        <pre class="code-block">{JSON.stringify(inspected.definition, null, 2)}</pre>
+        <CodeBlock label="Inspected revision definition">{JSON.stringify(inspected.definition, null, 2)}</CodeBlock>
       {/if}
     </div>
     <div class="stack">
       <h3>Retire</h3>
-      <CheckField
-        label="Retire and revoke this publication"
-        disabled={busy || !canManage}
-        bind:checked={draft.confirmRetire}
-      />
       <div class="page-actions">
-        <Button
-          variant="danger"
-          disabled={busy || !canManage || !draft.confirmRetire}
-          onclick={() => onWrite('retire')}
-        >
-          Confirm retirement
+        <Button variant="danger" disabled={busy || !canManage} busy={busyKey === 'retire'} onclick={retirePublication}>
+          Retire publication
         </Button>
       </div>
     </div>
   {/if}
   {@render status()}
   <div class="form-actions is-sticky">
-    <Button variant="primary" type="submit" form={formID} disabled={busy || !canManage}>Save draft</Button>
+    <Button variant="primary" type="submit" form={formID} disabled={busy || !canManage} busy={busyKey === 'save'}>
+      Save draft
+    </Button>
     <Button variant="quiet" disabled={busy} onclick={onAbandon}>Close</Button>
   </div>
 </section>

@@ -145,8 +145,11 @@
     <FormField label="Subscription connection" {error} full>
       {#snippet control(attributes)}
         <div class="select-row">
-          <select
+          <SelectField
+            inline
             {...attributes}
+            label="Subscription connection"
+            placeholder="Choose a connection"
             value={providerId}
             {disabled}
             onchange={(event) => {
@@ -156,7 +159,6 @@
               onSelected?.({ providerId: id, suggestedName: match?.name });
             }}
           >
-            <option value="">Choose a connection</option>
             {#each projectPluginProviders as provider (provider.id)}
               <option value={provider.id}>{provider.name}</option>
             {/each}
@@ -165,7 +167,7 @@
                 {providerId} · current selection
               </option>
             {/if}
-          </select>
+          </SelectField>
           {#if canCreateProvider && !disabled}
             <Button
               small
@@ -184,9 +186,9 @@
   {:else}
     <div class="create-box">
       {#if projectPluginProviders.length > 0}
-        <button type="button" class="text-button" disabled={createAction.busy} onclick={() => (creating = false)}>
+        <Button busy={false} variant="quiet" small disabled={createAction.busy} onclick={() => (creating = false)}>
           Use existing connection
-        </button>
+        </Button>
       {/if}
       {#if profiles.isPending}
         <Skeleton label="Loading installed subscription plugins…" rows={2} />
@@ -263,7 +265,7 @@
     align-items: center;
   }
 
-  .select-row select {
+  .select-row :global(select) {
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -278,7 +280,7 @@
       flex-direction: column;
       align-items: flex-start;
     }
-    .select-row select {
+    .select-row :global(select) {
       flex: none;
       width: 100%;
     }

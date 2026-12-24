@@ -1,7 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { metadataFacts } from '#lib/features/providers/provider-models/modelMetadata.js';
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
@@ -26,88 +27,79 @@
   } = $props();
 </script>
 
-<ScrollTable label="Provider models" busy={updating}>
-  <table class="data-table">
-    <caption class="sr-only">Provider models</caption>
-    <thead>
-      <tr>
-        <th scope="col">Model</th><th scope="col">Provider</th><th scope="col">Context</th><th scope="col">
-          Max output
-        </th><th scope="col">Capabilities and source</th><th scope="col"> Route eligibility </th><th scope="col">
-          Route
-        </th>
-      </tr>
-    </thead><tbody>
-      {#each inventory as entry (`${entry.provider_id}-${entry.model.id}`)}
-        {@const facts = metadataFacts(entry.metadata)}
-        {@const lifecycle = lifecycleNotice(entry.lifecycle)}
-        <tr>
-          <td>
-            <strong>{entry.model.display_name}</strong><br /><code>
-              {entry.model.upstream_model}
-            </code>{#if lifecycle}<small class="lifecycle-notice" class:danger={lifecycle.tone === 'danger'}>
-                {lifecycle.text}
-              </small>{/if}{#if facts.length}<details class="model-facts">
-                <summary>Upstream metadata</summary>
-                <dl>
-                  {#each facts as fact (fact.label)}<div>
-                      <dt>{fact.label}</dt>
-                      <dd>{fact.value}</dd>
-                    </div>{/each}
-                </dl>
-              </details>
-            {/if}
-          </td>
-          <td>
-            <a class="table-link" href={resolve(`providers/${entry.provider_id}`)}>
-              {entry.provider_name}
-            </a>
-            <br />
-            <span class="badge">{stateLabel(entry.provider_kind)}</span>
-          </td>
-          <td>{formatInteger(entry.metadata.context_length)}</td>
-          <td>{formatInteger(entry.metadata.max_output_tokens)}</td>
-          <td>
-            <div class="capabilities">
-              {#each entry.model.capabilities as capability (`${capability.operation}-${capability.surface}-${capability.mode}`)}<span
-                  class:success={capability.source === 'certified'}
-                  class="badge"
-                >
-                  <strong>{stateTitle(capability.operation)}</strong>
-                  {stateLabel(capability.surface)} · {stateLabel(capability.mode)} ·
-                  {stateLabel(capability.source)}
-                </span>{/each}
-            </div>
-            {#if canManage}
-              <Button small variant="quiet" disabled={busy || updating} onclick={() => onEdit(entry)}>
-                Edit capabilities
-              </Button>
-            {/if}
-          </td>
-          <td>
-            <label class="check-field">
-              {#key `${entry.model.id}:${eligibilityVersion}`}<input
-                  type="checkbox"
-                  checked={entry.model.enabled}
-                  disabled={!canManage || busy || updating}
-                  onchange={(event) => onToggle(entry, event.currentTarget.checked)}
-                />{/key}<span>
-                {entry.model.enabled ? 'Enabled' : 'Disabled'}
-              </span>
-            </label>
-          </td>
-          <td>
-            {#if entry.model.enabled && entry.available}
-              <a class="table-link" href={`${resolve('routes/new')}?model=${encodeURIComponent(entry.model.id)}`}>
-                Create route
-              </a>
-            {/if}
-          </td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-</ScrollTable>
+<QueryTable
+  emptyText="Sync the provider to discover its available models."
+  rows={inventory}
+  key={(entry) => `${entry.provider_id}-${entry.model.id}`}
+  label="Provider models"
+  busy={updating}
+  columns={['Model', 'Provider', 'Context', 'Max output', 'Capabilities and source', 'Route eligibility', 'Route']}
+>
+  {#snippet row(entry)}
+    {@const facts = metadataFacts(entry.metadata)}
+    {@const lifecycle = lifecycleNotice(entry.lifecycle)}
+    <td>
+      <strong>{entry.model.display_name}</strong><br /><code>
+        {entry.model.upstream_model}
+      </code>{#if lifecycle}<small class="lifecycle-notice" class:danger={lifecycle.tone === 'danger'}>
+          {lifecycle.text}
+        </small>{/if}{#if facts.length}<details class="model-facts">
+          <summary>Upstream metadata</summary>
+          <dl>
+            {#each facts as fact (fact.label)}<div>
+                <dt>{fact.label}</dt>
+                <dd>{fact.value}</dd>
+              </div>{/each}
+          </dl>
+        </details>
+      {/if}
+    </td>
+    <td>
+      <a class="table-link" href={resolve(`providers/${entry.provider_id}`)}>
+        {entry.provider_name}
+      </a>
+      <br />
+      <StatusBadge label={stateLabel(entry.provider_kind)} />
+    </td>
+    <td>{formatInteger(entry.metadata.context_length)}</td>
+    <td>{formatInteger(entry.metadata.max_output_tokens)}</td>
+    <td>
+      <div class="capabilities">
+        {#each entry.model.capabilities as capability (`${capability.operation}-${capability.surface}-${capability.mode}`)}
+          <StatusBadge tone={capability.source === 'certified' ? 'success' : 'neutral'}>
+            <strong>{stateTitle(capability.operation)}</strong>
+            {stateLabel(capability.surface)} · {stateLabel(capability.mode)} ·
+            {stateLabel(capability.source)}
+          </StatusBadge>
+        {/each}
+      </div>
+      {#if canManage}
+        <Button busy={false} small variant="quiet" disabled={busy || updating} onclick={() => onEdit(entry)}>
+          Edit capabilities
+        </Button>
+      {/if}
+    </td>
+    <td>
+      <label class="check-field">
+        {#key `${entry.model.id}:${eligibilityVersion}`}<input
+            type="checkbox"
+            checked={entry.model.enabled}
+            disabled={!canManage || busy || updating}
+            onchange={(event) => onToggle(entry, event.currentTarget.checked)}
+          />{/key}<span>
+          {entry.model.enabled ? 'Enabled' : 'Disabled'}
+        </span>
+      </label>
+    </td>
+    <td>
+      {#if entry.model.enabled && entry.available}
+        <a class="table-link" href={`${resolve('routes/new')}?model=${encodeURIComponent(entry.model.id)}`}>
+          Create route
+        </a>
+      {/if}
+    </td>
+  {/snippet}
+</QueryTable>
 
 <style>
   code {
@@ -144,7 +136,7 @@
     flex-wrap: wrap;
     gap: 0.35rem;
   }
-  .capabilities .badge {
+  .capabilities :global(.badge) {
     gap: 0.25rem;
     white-space: normal;
   }

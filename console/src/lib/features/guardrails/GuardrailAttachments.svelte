@@ -1,10 +1,22 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import type { EntitySource } from '#lib/components/entityOptions.js';
+  import {
+    apiKeyOptions,
+    organizationOptions,
+    projectOptions,
+    routeIdOptions,
+    toolsetOptions
+  } from '#lib/domain/options.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_ATTACHMENT_SCOPES } from '#lib/management/enums.js';
@@ -36,6 +48,57 @@
   );
   const scopeOptions = GUARDRAIL_ATTACHMENT_SCOPES.map((value) => ({ value, label: scopeLabels[value] }));
 
+  const orgsQuery = organizationOptions();
+  const projectsQuery = projectOptions();
+  const routesQuery = routeIdOptions();
+  const toolsetsQuery = toolsetOptions();
+  const keysQuery = apiKeyOptions();
+
+  const scopeSources: Record<
+    Exclude<Attachment['scope'], 'installation'>,
+    { source: EntitySource; label: string; emptyLabel: string }
+  > = {
+    organization: { source: organizationOptions, label: 'Organization', emptyLabel: 'Choose an organization' },
+    project: { source: projectOptions, label: 'Project', emptyLabel: 'Choose a project' },
+    route: { source: routeIdOptions, label: 'Route', emptyLabel: 'Choose a route' },
+    toolset: { source: toolsetOptions, label: 'Toolset', emptyLabel: 'Choose a toolset' },
+    'api-key': { source: apiKeyOptions, label: 'API key', emptyLabel: 'Choose an API key' }
+  };
+
+  const activeScopePicker = $derived(draft.scope === 'installation' ? null : scopeSources[draft.scope]);
+
+  function resolveScopeTarget(
+    scope: Attachment['scope'],
+    scopeId: string
+  ): { name: string | null; href: string | null } {
+    if (scope === 'installation') return { name: 'Installation', href: null };
+    if (scope === 'organization') {
+      const found = orgsQuery.data?.find((item) => item.value === scopeId);
+      return { name: found?.label ?? null, href: found ? resolve('organizations') : null };
+    }
+    if (scope === 'project') {
+      const found = projectsQuery.data?.find((item) => item.value === scopeId);
+      return { name: found?.label ?? null, href: found ? resolve(`projects/${scopeId}`) : null };
+    }
+    if (scope === 'route') {
+      const found = routesQuery.data?.find((item) => item.value === scopeId);
+      return { name: found?.label ?? null, href: found ? resolve(`routes/${scopeId}`) : null };
+    }
+    if (scope === 'toolset') {
+      const found = toolsetsQuery.data?.find((item) => item.value === scopeId);
+      return { name: found?.label ?? null, href: found ? resolve('agents/toolsets') : null };
+    }
+    if (scope === 'api-key') {
+      const found = keysQuery.data?.find((item) => item.value === scopeId);
+      return { name: found?.label ?? null, href: found ? resolve(`keys/${scopeId}`) : null };
+    }
+    return { name: null, href: null };
+  }
+
+  function resolvePolicyRevision(revisionId: string) {
+    return policies.find((policy) => policy.revision_id === revisionId);
+  }
+
   async function attach(event: SubmitEvent) {
     event.preventDefault();
     await attachMutation.submit(
@@ -60,19 +123,54 @@
 
 <section class="section" aria-labelledby="attachments-heading">
   <h2 id="attachments-heading">Attached policies</h2>
-  {#if !items.length}<EmptyState title="No policies attached" />{:else}<ul>
-      {#each items as value (value.id)}<li class="card stack-card">
-          <h3>{scopeLabels[value.scope]} · <code>{value.scope_id}</code></h3>
+  {#if !items.length}<EmptyState title="No policies attached">
+      Attach a guardrail policy below to enforce checks on installation, project, or route traffic.
+    </EmptyState>{:else}<ul>
+      {#each items as value (value.id)}
+        {@const target = resolveScopeTarget(value.scope, value.scope_id)}
+        {@const policy = resolvePolicyRevision(value.policy_revision_id)}
+        <li class="card stack-card">
+          <h3>
+            {scopeLabels[value.scope]} ·
+            {#if target.name && target.href}
+              <a class="table-link" href={target.href}>{target.name}</a>
+            {:else if target.name}
+              {target.name}
+            {:else}
+              <code>{value.scope_id}</code>
+            {/if}
+            {#if value.scope !== 'installation'}
+              <span class="id-meta">
+                <code>{value.scope_id}</code>
+                <CopyButton value={value.scope_id} label="Copy ID" ariaLabel={`Copy scope ID ${value.scope_id}`} />
+              </span>
+            {/if}
+          </h3>
           <p class="muted">
-            Position {value.order} · Policy revision
-            <code>{value.policy_revision_id}</code>
+            Position {value.order} ·
+            {#if policy}
+              <a class="table-link" href={resolve('guardrails/policies')}>
+                {policy.name} · Revision {policy.revision}
+              </a>
+            {:else}
+              Policy revision
+            {/if}
+            <span class="id-meta">
+              <code>{value.policy_revision_id}</code>
+              <CopyButton
+                value={value.policy_revision_id}
+                label="Copy ID"
+                ariaLabel={`Copy policy revision ID ${value.policy_revision_id}`}
+              />
+            </span>
           </p>
           {#if value.id && value.etag}{#key value.policy_revision_id}<AttachmentControls
                 value={{ ...value, id: value.id, etag: value.etag }}
                 {policies}
                 changed={onChanged}
               />{/key}{/if}
-        </li>{/each}
+        </li>
+      {/each}
     </ul>{/if}
   {#if canEdit}<form class="card form-card" onsubmit={attach}>
       <h2>Attach a policy</h2>
@@ -83,12 +181,29 @@
         options={policyOptions}
         bind:value={draft.policy}
       />
-      <SelectField label="Scope" options={scopeOptions} bind:value={draft.scope} />
-      {#if draft.scope !== 'installation'}<InputField
-          label="Scope identifier"
-          required
-          bind:value={draft.scopeID}
-        />{/if}
+      <SelectField
+        label="Scope"
+        options={scopeOptions}
+        bind:value={draft.scope}
+        onchange={() => {
+          draft.scopeID = '';
+        }}
+      />
+      {#if activeScopePicker}
+        <FormField label={activeScopePicker.label}>
+          {#snippet control(attributes)}
+            {#key draft.scope}
+              <EntityPicker
+                {...attributes}
+                source={activeScopePicker.source}
+                emptyLabel={activeScopePicker.emptyLabel}
+                required
+                bind:value={draft.scopeID}
+              />
+            {/key}
+          {/snippet}
+        </FormField>
+      {/if}
       <InputField label="Position" type="number" min={0} required bind:value={draft.order} />
       <div class="page-actions">
         <Button
@@ -107,5 +222,15 @@
   h3,
   p {
     overflow-wrap: anywhere;
+  }
+
+  .id-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    margin-left: 0.375rem;
+    font-size: var(--text-caption);
+    font-weight: 400;
   }
 </style>

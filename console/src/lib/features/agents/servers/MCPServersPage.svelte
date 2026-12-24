@@ -1,11 +1,13 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
@@ -35,8 +37,8 @@
   const current = $derived(detail.data ?? null);
   const canEdit = $derived(access.allows('PUT /api/v1/mcp-servers/{server_id}'));
 
-  function select(id: string) {
-    if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
+  async function select(id: string) {
+    if (editor?.isDirty() && !(await confirmDiscardChanges(true))) return;
     selected = id;
     editorVersion += 1;
     editorOpen = true;
@@ -60,6 +62,12 @@
 </PageHeader>
 <QueryError query={projects} />
 
+{#snippet emptyAction()}
+  {#if access.allows('POST /api/v1/mcp-servers')}
+    <Button variant="primary" disabled={!projects.data} onclick={() => select('')}>New server</Button>
+  {/if}
+{/snippet}
+
 <QueryTable
   query={servers}
   rows={servers.data}
@@ -68,6 +76,8 @@
   loading="Loading servers…"
   caption="Registered MCP servers"
   emptyTitle="No MCP servers yet"
+  emptyText="Register an MCP server to certify and expose tools to agent toolsets."
+  {emptyAction}
   columns={['Server', 'Transport', 'State', 'Certified revision', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(server)}
@@ -75,11 +85,11 @@
     <td>{transportLabels[server.transport]}</td>
     <td>
       {#if server.retired_at}
-        <span class="badge">Retired</span>
+        <StatusBadge label="Retired" />
       {:else if server.enabled}
-        <span class="badge success">Enabled</span>
+        <StatusBadge tone="success" label="Enabled" />
       {:else}
-        <span class="badge">Disabled</span>
+        <StatusBadge label="Disabled" />
       {/if}
     </td>
     <td>{server.revision}</td>
@@ -109,7 +119,8 @@
     title={current ? current.name : 'New MCP server'}
     placement="side"
     size="wide"
-    canClose={() => confirmDiscardChanges(editor?.isDirty() ?? false)}
+    dirty={editor?.isDirty() ?? false}
+    dismissOnBackdrop={false}
     onClose={() => {
       editorOpen = false;
       selected = '';
@@ -118,7 +129,7 @@
     {#if current}
       <details class="stack-card">
         <summary>Certified tool catalog</summary>
-        <pre class="code-block">{JSON.stringify(current.catalog, null, 2)}</pre>
+        <CodeBlock label="Certified tool catalog">{JSON.stringify(current.catalog, null, 2)}</CodeBlock>
       </details>
     {/if}
     {#if current && !current.retired_at && current.transport !== 'stdio' && access.allows('POST /api/v1/mcp-servers/{server_id}/catalog-preview')}

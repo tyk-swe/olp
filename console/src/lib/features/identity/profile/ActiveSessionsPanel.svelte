@@ -1,6 +1,7 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { errorMessage } from '#lib/management/http.js';
@@ -32,7 +33,7 @@
 <section class="section" aria-labelledby="sessions-title">
   <div class="section-heading">
     <h2 id="sessions-title">Active sessions</h2>
-    <Button small onclick={() => sessions.refetch()} disabled={sessions.isFetching}>Refresh</Button>
+    <Button small onclick={() => sessions.refetch()} busy={sessions.isFetching}>Refresh</Button>
   </div>
 
   <FormErrorSummary message={ending.error} />
@@ -51,7 +52,7 @@
               <strong>
                 {session.current ? 'Current session' : 'Browser session'}
               </strong>
-              {#if session.current}<span class="badge success"> This device </span>{/if}
+              {#if session.current}<StatusBadge tone="success" label="This device" />{/if}
             </div>
             <p>
               Last verified {formatDate(session.last_seen_at)} · Expires
@@ -61,7 +62,12 @@
               {session.browser_hint || 'Unknown browser'} · Created {formatDate(session.created_at)}
             </small>
           </div>
-          <Button small onclick={() => ending.end(session)} disabled={ending.busy || sessions.isPlaceholderData}>
+          <Button
+            small
+            busy={ending.key === session.id}
+            onclick={() => ending.end(session)}
+            disabled={ending.busy || sessions.isPlaceholderData}
+          >
             {ending.key === session.id ? 'Revoking…' : session.current ? 'Sign out' : 'Revoke'}
           </Button>
         </li>

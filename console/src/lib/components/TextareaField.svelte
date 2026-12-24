@@ -2,20 +2,34 @@
   import type { HTMLTextareaAttributes } from 'svelte/elements';
   import FormField from './FormField.svelte';
 
-  type Props = Omit<HTMLTextareaAttributes, 'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value'> & {
+  type Props = Omit<HTMLTextareaAttributes, 'value' | 'bind:value'> & {
     label: string;
     error?: string;
     hint?: string;
     full?: boolean;
     compact?: boolean;
+    inline?: boolean;
     value: Value;
   };
 
-  let { label, error, hint, full = false, compact = false, value = $bindable(), ...input }: Props = $props();
+  let {
+    label,
+    error,
+    hint,
+    full = false,
+    compact = false,
+    inline = false,
+    value = $bindable(),
+    ...input
+  }: Props = $props();
 </script>
 
-<FormField {label} {error} {hint} {full} {compact}>
-  {#snippet control(attributes)}
-    <textarea {...attributes} {...input} bind:value></textarea>
-  {/snippet}
-</FormField>
+{#if inline}
+  <textarea {...input} aria-label={input['aria-label'] ?? label} bind:value></textarea>
+{:else}
+  <FormField {compact} id={input.id ?? undefined} {label} {error} {hint} {full}>
+    {#snippet control(attributes)}
+      <textarea {...attributes} {...input} bind:value></textarea>
+    {/snippet}
+  </FormField>
+{/if}

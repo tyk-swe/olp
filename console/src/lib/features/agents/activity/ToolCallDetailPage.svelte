@@ -1,5 +1,8 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -71,20 +74,14 @@
 <QueryView query={call} loading="Loading tool call…" updating={call.isFetching}>
   {#if call.data}
     <p class="section">
-      Outcome <span class="badge">{stateTitle(call.data.status)}</span>
+      Outcome <StatusBadge label={stateTitle(call.data.status)} />
     </p>
-    <pre class="code-block">{JSON.stringify(call.data, null, 2)}</pre>
+    <CodeBlock label="Tool call details">{JSON.stringify(call.data, null, 2)}</CodeBlock>
     {#if call.data.status === 'outcome_unknown' && access.allows('POST /api/v1/mcp-tool-calls/{call_id}/resolve')}
       <form novalidate class="card form-card" onsubmit={submit}>
         <h2>Resolve reserved amounts</h2>
         <fieldset disabled={action.busy}>
-          <label class="form-field">
-            Outcome<select bind:value={outcome}>
-              {#each Object.entries(outcomeLabels) as [value, label] (value)}
-                <option {value}>{label}</option>
-              {/each}
-            </select>
-          </label>
+          <SelectField label="Outcome" bind:value={outcome} options={outcomeLabels} />
           <label class="form-field">
             Evidence SHA256 digest<input required bind:value={evidence} />
           </label>

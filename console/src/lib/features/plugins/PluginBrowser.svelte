@@ -235,7 +235,11 @@
         </QueryView>
       {/if}
       {#if (!providers || (builds.isSuccess && !active.length)) && (!wasm || (plugins.isSuccess && !modules.length))}
-        <EmptyState title={term || kind !== 'all' ? 'No matching plugins' : 'No plugins installed'} />
+        <EmptyState title={term || kind !== 'all' ? 'No matching plugins' : 'No plugins installed'}>
+          {term || kind !== 'all'
+            ? 'Clear or adjust the search and filter controls above to see available plugins.'
+            : 'Browse the catalog to install provider builds or WASM extensions.'}
+        </EmptyState>
       {/if}
     {/if}
   </div>

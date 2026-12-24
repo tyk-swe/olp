@@ -4,6 +4,7 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import SessionTimeline from './SessionTimeline.svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -76,7 +77,7 @@
         onChange={handlePollChange}
       />
       <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
-      <Button small onclick={() => requests.refetch()} disabled={requests.isFetching}>Refresh</Button>
+      <Button small onclick={() => requests.refetch()} busy={requests.isFetching}>Refresh</Button>
     </div>
   </div>
   {#if exportError}<div class="export-problem">
@@ -102,6 +103,7 @@
       ]}
       caption="Request metadata, newest first"
       emptyTitle="No matching requests"
+      emptyText="Adjust the filters above or send traffic through a gateway route to inspect request history."
       emptyWhen={empty}
       failure={errorMessage(requests.error, 'Request metadata is unavailable.')}
       retryLabel="Try again"
@@ -119,9 +121,10 @@
           </small>
         </td>
         <td>
-          <span class="badge {statusTone(request.status_code, request.error_class)}">
-            {statusLabel(request.status_code, request.error_class)}
-          </span>{#if request.payload_captured}<br /><small
+          <StatusBadge
+            tone={statusTone(request.status_code, request.error_class)}
+            label={statusLabel(request.status_code, request.error_class)}
+          />{#if request.payload_captured}<br /><small
               class="capture-note"
               title="Queued for capture, so delivery is not guaranteed"
             >
@@ -167,9 +170,10 @@
                 {stateTitle(request.operation)} · {request.surface}
               </small>
             </div>
-            <span class="badge {statusTone(request.status_code, request.error_class)}">
-              {statusLabel(request.status_code, request.error_class)}
-            </span>
+            <StatusBadge
+              tone={statusTone(request.status_code, request.error_class)}
+              label={statusLabel(request.status_code, request.error_class)}
+            />
             {#if request.payload_captured}<small
                 class="capture-note"
                 title="Queued for capture, so delivery is not guaranteed"

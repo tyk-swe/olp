@@ -4,12 +4,13 @@
   import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import { routeTabs } from '#lib/features/routes/routeTabs.js';
   import { routeKeys } from '#lib/domain/routes/api.js';
@@ -101,7 +102,9 @@
 <FormErrorSummary message={errorMessage} />
 <QueryView query={revisions} loading="Loading revision history…" emptyWhen={!revisions.data?.length}>
   {#snippet empty()}
-    <EmptyState title="No activated revisions" />
+    <EmptyState title="No activated revisions">
+      Activate a route draft to create the first revision in this history.
+    </EmptyState>
   {/snippet}
   <section class="card stack-card" aria-labelledby="compare-heading">
     <h2 id="compare-heading">Compare revisions</h2>
@@ -128,64 +131,71 @@
     </div>
   </section>
   {#if revisionDiff}<RevisionDiff diff={revisionDiff} />{/if}
-  <ScrollTable label="Route revisions">
-    <table class="data-table revision-table">
-      <caption class="sr-only">Route revision history</caption>
-      <thead>
-        <tr>
-          <th scope="col">Revision</th><th scope="col">Activated</th><th scope="col">Fidelity</th><th scope="col">
-            Operations
-          </th><th scope="col">Deadline / attempts</th><th scope="col"> Targets </th><th scope="col">
-            <span class="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead><tbody>
-        {#each revisions.data ?? [] as revision (revision.id)}<tr id={`revision-${revision.id}`}>
-            <td>
-              <strong>Revision {revision.revision}</strong><br /><code>
-                {revision.id}
-              </code><br /><small>
-                From draft <code>{revision.source_draft_id}</code>
-              </small>
-              <details>
-                <summary>Routing policy</summary>
-                <pre class="code-block">{JSON.stringify(revision.routing_policy, null, 2)}</pre>
-              </details>
-            </td><td>
-              {formatDate(revision.activated_at)}<br /><small>
-                By {revision.activated_by}
-              </small>
-            </td><td>
-              {fidelityLabel(revision.fidelity, revision.passthrough)}
-            </td><td>
-              {revision.operations.map(stateTitle).join(', ')}
-            </td><td>
-              {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
-            </td><td>{revision.targets.length}</td><td class="revision-action">
-              {#if canManage}<Button
-                  small
-                  busy={busy === `restore-${revision.id}`}
-                  onclick={() => restore(revision)}
-                  disabled={Boolean(busy)}
-                >
-                  {busy === `restore-${revision.id}` ? 'Restoring…' : 'Restore as draft'}
-                </Button>{/if}
-            </td>
-          </tr>{/each}
-      </tbody>
-    </table>
-  </ScrollTable>
+  <div class="revision-table-shell">
+    <QueryTable
+      emptyText="Publish this route to record a revision."
+      rows={revisions.data}
+      key={(revision) => revision.id}
+      rowId={(revision) => `revision-${revision.id}`}
+      label="Route revisions"
+      tableClass="revision-table"
+      columns={[
+        'Revision',
+        'Activated',
+        'Fidelity',
+        'Operations',
+        'Deadline / attempts',
+        'Targets',
+        { label: 'Actions', hidden: true }
+      ]}
+    >
+      {#snippet row(revision)}
+        <td data-label="Revision">
+          <strong>Revision {revision.revision}</strong><br /><code>
+            {revision.id}
+          </code><br /><small>
+            From draft <code>{revision.source_draft_id}</code>
+          </small>
+          <details>
+            <summary>Routing policy</summary>
+            <CodeBlock label={`Routing policy for revision ${revision.revision}`}>
+              {JSON.stringify(revision.routing_policy, null, 2)}
+            </CodeBlock>
+          </details>
+        </td><td data-label="Activated">
+          {formatDate(revision.activated_at)}<br /><small>
+            By {revision.activated_by}
+          </small>
+        </td><td data-label="Fidelity">
+          {fidelityLabel(revision.fidelity, revision.passthrough)}
+        </td><td data-label="Operations">
+          {revision.operations.map(stateTitle).join(', ')}
+        </td><td data-label="Deadline / attempts">
+          {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
+        </td><td data-label="Targets">{revision.targets.length}</td><td class="revision-action">
+          {#if canManage}<Button
+              small
+              busy={busy === `restore-${revision.id}`}
+              onclick={() => restore(revision)}
+              disabled={Boolean(busy)}
+            >
+              {busy === `restore-${revision.id}` ? 'Restoring…' : 'Restore as draft'}
+            </Button>{/if}
+        </td>
+      {/snippet}
+    </QueryTable>
+  </div>
 </QueryView>
 
 <style>
-  pre {
+  .revision-table-shell :global(.revision-table .code-block) {
     max-width: 40rem;
   }
   code {
     font-size: var(--text-control-sm);
     overflow-wrap: anywhere;
   }
-  .revision-table small {
+  .revision-table-shell :global(.revision-table small) {
     color: var(--foreground-muted);
   }
   .compare-fields {

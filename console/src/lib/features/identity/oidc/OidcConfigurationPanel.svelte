@@ -19,6 +19,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import ReauthenticateDialog from '#lib/features/identity/profile/ReauthenticateDialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -51,6 +52,8 @@
   const reauth = useAction();
   let reauthenticating = $state(false);
   const concurrentNotice = $derived(conflictNotice(sync));
+
+  guardUnsavedChanges(() => sync.dirty);
 
   $effect(() => {
     if (!oidc.isFetched) return;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -97,7 +98,7 @@
         notify('Binding revision saved.');
         await client.invalidateQueries({ queryKey });
       },
-      { serverFields: retrievalBindingServerFields }
+      { key: 'save', serverFields: retrievalBindingServerFields }
     );
     if (!accepted) await focusProblem();
   }
@@ -120,7 +121,8 @@
         close();
         notify('Binding retired.');
         await client.invalidateQueries({ queryKey });
-      }
+      },
+      { key: 'retire' }
     );
   }
 
@@ -133,7 +135,8 @@
       () => getRetrievalRevision(binding.id, revisionId),
       (value) => {
         inspected = JSON.stringify(value, null, 2);
-      }
+      },
+      { key: 'inspect' }
     );
   }
 </script>
@@ -143,9 +146,9 @@
     <div>
       <h2 id="retrieval-bindings-title">Cloud retrieval bindings</h2>
     </div>
-    <Button onclick={() => void edit()} disabled={busy || !canManage}>Add binding</Button>
+    <Button busy={false} onclick={() => void edit()} disabled={busy || !canManage}>Add binding</Button>
   </div>
-  <RetrievalBindingList {bindings} {busy} {edit} />
+  <RetrievalBindingList {bindings} {busy} {canManage} {edit} />
   {#if editor}
     <form class="stack" onsubmit={save}>
       <h3>{current ? 'Binding revision' : 'New binding'}</h3>
@@ -153,10 +156,20 @@
         <RetrievalBindingFields bind:draft errors={writeAction.fieldErrors} existing={!!current} />
       </fieldset>
       <div class="form-actions is-sticky">
-        <Button variant="primary" type="submit" aria-busy={writeAction.busy} disabled={busy || !canManage || conflict}>
+        <Button
+          variant="primary"
+          type="submit"
+          busy={writeAction.key === 'save'}
+          disabled={busy || !canManage || conflict}
+        >
           Save revision
         </Button>
-        {#if current}<Button variant="danger" onclick={retire} disabled={busy || !canManage || conflict}>
+        {#if current}<Button
+            variant="danger"
+            busy={writeAction.key === 'retire'}
+            onclick={retire}
+            disabled={busy || !canManage || conflict}
+          >
             Retire binding
           </Button>{/if}
         <Button variant="quiet" onclick={close} disabled={busy}>Close</Button>
@@ -173,14 +186,15 @@
     </form>
     {#if current}<div class="revision-lookup">
         <InputField label="Revision ID" class="mono" bind:value={revision} disabled={busy} />
-        <Button onclick={inspect} disabled={busy || !revision.trim()}>Inspect revision</Button>
+        <Button busy={readAction.key === 'inspect'} onclick={inspect} disabled={busy || !revision.trim()}>
+          Inspect revision
+        </Button>
       </div>{/if}
   {/if}
   {#if busy}<p class="inline-status" role="status">Waiting for the binding operation…</p>{/if}
   <FormErrorSummary message={error} />
   {#if inspected}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete revision.) -->
-    <pre class="code-block" aria-label="Retrieval binding revision" tabindex="0">{inspected}</pre>
+    <CodeBlock label="Retrieval binding revision">{inspected}</CodeBlock>
   {/if}
 </section>
 

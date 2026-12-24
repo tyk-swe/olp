@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -223,18 +224,85 @@ type apiKeyListItem struct {
 	WorkloadMapping         *string         `json:"workload_mapping"`
 }
 
+const (
+	maxKeySearchLength   = 200
+	installationSentinel = "installation"
+)
+
+type keyListFilter struct {
+	createdBy        any
+	searchPattern    any
+	status           string
+	projectFilter    any
+	installationOnly bool
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func escapeLikePattern(raw string) string {
+	return "%" + likeEscaper.Replace(raw) + "%"
+}
+
+func parseKeyListFilter(r *http.Request) (keyListFilter, error) {
+	query := r.URL.Query()
+	var filter keyListFilter
+	if raw := strings.TrimSpace(query.Get("created_by")); raw != "" {
+		issuer, err := ids.Parse(raw)
+		if err != nil {
+			return keyListFilter{}, err
+		}
+		filter.createdBy = issuer
+	}
+	if raw := strings.TrimSpace(query.Get("q")); raw != "" {
+		if len(raw) > maxKeySearchLength {
+			return keyListFilter{}, problem.Invalid("q", "Use a search query of at most 200 characters.")
+		}
+		filter.searchPattern = escapeLikePattern(raw)
+	}
+	if raw := strings.TrimSpace(query.Get("status")); raw != "" {
+		switch raw {
+		case "active", "paused", "expired", "revoked":
+			filter.status = raw
+		default:
+			return keyListFilter{}, problem.Invalid("status", "Use active, paused, expired, or revoked.")
+		}
+	}
+	if raw := strings.TrimSpace(query.Get("project_id")); raw != "" {
+		if strings.EqualFold(raw, installationSentinel) {
+			filter.installationOnly = true
+		} else {
+			projectID, err := ids.Parse(raw)
+			if err != nil {
+				return keyListFilter{}, problem.Invalid("project_id", "Use a project UUID or installation.")
+			}
+			filter.projectFilter = projectID
+		}
+	}
+	return filter, nil
+}
+
 func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	p, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	var issuer any
-	if raw := r.URL.Query().Get("created_by"); raw != "" {
-		issuer, err = ids.Parse(raw)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
+	filter, err := parseKeyListFilter(r)
+	if err != nil {
+		return httpkit.Reply{}, err
 	}
+	const whereClause = ` WHERE k.id<$1
+ AND ($2::uuid IS NULL OR k.created_by=$2)
+ AND ($3 OR k.project_id=ANY($4::uuid[]))
+ AND ($5::text IS NULL OR k.name ILIKE $5 ESCAPE '\' OR k.lookup_id ILIKE $5 ESCAPE '\')
+ AND ($6::text = '' OR CASE $6::text
+  WHEN 'revoked' THEN k.revoked_at IS NOT NULL
+  WHEN 'expired' THEN k.revoked_at IS NULL AND k.expires_at IS NOT NULL AND k.expires_at <= now()
+  WHEN 'paused' THEN k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()) AND k.paused_at IS NOT NULL
+  WHEN 'active' THEN k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()) AND k.paused_at IS NULL
+  ELSE false
+ END)
+ AND ((NOT $7 AND $8::uuid IS NULL) OR ($7 AND k.project_id IS NULL) OR ($8::uuid IS NOT NULL AND k.project_id=$8))
+ ORDER BY k.id DESC LIMIT $9`
 	items, err := database.QueryRows[apiKeyListItem](r.Context(), a.server.Pool, `SELECT `+keyOverlapsSQL("")+`,COALESCE(k.policy->'allow_provider_state','false'::jsonb),COALESCE(NULLIF(k.policy->'allowed_agents','null'::jsonb),'[]'::jsonb),
 	COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),
 	k.policy->'allowed_routes',COALESCE(NULLIF(k.policy->'allowed_toolsets','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),
@@ -250,7 +318,7 @@ func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply
 	to_json(k.rotated_at)#>>'{}',to_json(CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END)#>>'{}',k.policy->'rotation_interval_days',
 	COALESCE(NULLIF(k.policy->'route_limits','null'::jsonb),'{}'::jsonb),k.policy->'run_limits',k.policy->'scopes',
 	k.policy->'tokens_per_minute',k.workload_digest,k.workload_issuer_id::text,
-	k.workload_mapping`+keyFrom+" WHERE k.id<$1 AND ($2::uuid IS NULL OR k.created_by=$2) AND ($3 OR k.project_id=ANY($4::uuid[])) ORDER BY k.id DESC LIMIT $5", p.Before, issuer, principal.AllProjects, principal.ProjectIDs(), p.Limit+1)
+	k.workload_mapping`+keyFrom+whereClause, p.Before, filter.createdBy, principal.AllProjects, principal.ProjectIDs(), filter.searchPattern, filter.status, filter.installationOnly, filter.projectFilter, p.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

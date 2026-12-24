@@ -195,6 +195,7 @@
     <Button
       variant={kind === 'routes' ? 'secondary' : 'primary'}
       small
+      busy={false}
       disabled={!!editing || publishMutation.busy}
       onclick={() => (editing = { kind })}
     >
@@ -230,6 +231,7 @@
       {directory}
       {allowed}
       busy={!!editing || publishMutation.busy || accounts.isPlaceholderData}
+      onCreate={() => (editing = { kind: 'accounts' })}
       onEdit={(account) => (editing = { kind: 'accounts', current: account })}
       {canViewActivity}
       onInspect={(account) => (inspectedAccount = account)}
@@ -241,6 +243,7 @@
       {directory}
       {allowed}
       busy={!!editing || pools.isPlaceholderData}
+      onCreate={() => (editing = { kind: 'pools' })}
       onEdit={(pool) => (editing = { kind: 'pools', current: pool })}
     />
   {:else if kind === 'routes'}
@@ -250,6 +253,7 @@
       {directory}
       {allowed}
       busy={!!editing || publishMutation.busy || routes.isPlaceholderData}
+      publishingRouteId={publishMutation.key}
       onCreate={() => (editing = { kind: 'routes' })}
       onQuickSetup={openSetup}
       {canViewActivity}
@@ -266,6 +270,7 @@
       {directory}
       {allowed}
       busy={!!editing || budgets.isPlaceholderData}
+      onCreate={() => (editing = { kind: 'budgets' })}
       onEdit={(budget) => (editing = { kind: 'budgets', current: budget })}
     />
   {/if}

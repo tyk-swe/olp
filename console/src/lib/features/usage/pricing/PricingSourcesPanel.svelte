@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -274,7 +275,9 @@
     emptyWhen={!(sources.data ?? []).length}
   >
     {#snippet empty()}
-      <EmptyState title="No pricing sources" />
+      <EmptyState title="No pricing sources">
+        Add a pricing source above to fetch and publish provider rate snapshots.
+      </EmptyState>
     {/snippet}
     <div class="source-list">
       {#each sources.data ?? [] as source (source.id)}
@@ -315,8 +318,16 @@
                   >
                     {refreshAction.key === source.id ? 'Fetching…' : 'Refresh'}
                   </Button>
-                  <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => startEdit(source)}>Edit</Button>
-                  <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => toggle(source)}>
+                  <Button variant="quiet" small busy={false} disabled={Boolean(busy)} onclick={() => startEdit(source)}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    small
+                    busy={toggleAction.key === source.id}
+                    disabled={Boolean(busy)}
+                    onclick={() => toggle(source)}
+                  >
                     {source.enabled ? 'Disable' : 'Enable'}
                   </Button>
                 </div>
@@ -339,17 +350,16 @@
               <div class="sync-controls">
                 <div class="sync-field">
                   <label class="sync-label" for={`sync-schedule-${source.id}`}>Sync schedule</label>
-                  <select
+                  <SelectField
+                    inline
+                    label="Sync schedule"
+                    options={scheduleChoices}
                     id={`sync-schedule-${source.id}`}
                     class="sync-select"
                     value={draft.interval}
                     disabled={!canEdit || scheduleAction.key === source.id}
                     onchange={(e) => setScheduleInterval(source, (e.currentTarget as HTMLSelectElement).value)}
-                  >
-                    {#each Object.entries(scheduleChoices) as [value, label] (value)}
-                      <option {value}>{label}</option>
-                    {/each}
-                  </select>
+                  />
                 </div>
 
                 <div class="auto-publish-control">
@@ -519,7 +529,7 @@
     font-size: var(--text-caption);
     font-weight: 500;
   }
-  .sync-select {
+  .sync-field :global(.sync-select) {
     min-width: 10.5rem;
     padding: 0.375rem 0.625rem;
     border: 1px solid var(--border);

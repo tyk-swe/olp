@@ -34,6 +34,7 @@
     directory,
     allowed,
     busy,
+    publishingRouteId = '',
     canViewActivity = false,
     onEditPool,
     onCreate,
@@ -48,6 +49,7 @@
     directory: CodeDirectory;
     allowed: boolean;
     busy: boolean;
+    publishingRouteId?: string;
     canViewActivity?: boolean;
     onEditPool?: (pool: CodePool) => void;
     onCreate?: () => void;
@@ -76,7 +78,9 @@
   loading="Loading routes…"
   columns={['Route', 'Status', 'Pool', 'Targets and models', { label: 'Actions', hidden: true }]}
   emptyTitle={allowed && !paging.cursor ? 'Connect your coding client' : 'No code routes yet'}
-  emptyText={allowed && !paging.cursor ? 'Use a subscription account or configure a paid API route.' : undefined}
+  emptyText={allowed && !paging.cursor
+    ? 'Use a subscription account or configure a paid API route.'
+    : 'No code routes match this page yet.'}
   {emptyAction}
   {busy}
   updating={query.isPlaceholderData}
@@ -123,14 +127,15 @@
         {#if route.enabled && pool.api_key_ids.length === 0}
           <div>
             <StatusBadge label="No keys assigned" tone="warning" />
-            {#if allowed && onEditPool}<button
-                type="button"
-                class="text-button"
+            {#if allowed && onEditPool}<Button
+                busy={false}
+                variant="quiet"
+                small
                 disabled={busy}
                 onclick={() => onEditPool?.(pool)}
               >
                 Edit pool
-              </button>{/if}
+              </Button>{/if}
           </div>
         {/if}
       {/if}
@@ -188,9 +193,15 @@
             Connect
           </Button>
         {/if}
-        {#if allowed}<Button small disabled={busy} onclick={() => onEdit(route)}>Edit</Button>{/if}
+        {#if allowed}<Button small disabled={busy} busy={false} onclick={() => onEdit(route)}>Edit</Button>{/if}
         {#if allowed && !requiresTranslation && needsPublish}
-          <Button variant="primary" small disabled={busy} onclick={() => onPublish(route)}>
+          <Button
+            variant="primary"
+            small
+            disabled={busy}
+            busy={publishingRouteId === route.id}
+            onclick={() => onPublish(route)}
+          >
             {route.published_at ? 'Publish changes' : 'Publish'}
           </Button>
         {/if}

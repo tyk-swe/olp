@@ -1,13 +1,12 @@
 <script lang="ts">
   import type { EntitySource } from '#lib/components/entityOptions.js';
-  import { budgetGroupOptions } from '#lib/domain/budget-groups/api.js';
-  import { organizationOptions } from '#lib/domain/organizations/api.js';
-  import { projectOptions } from '#lib/domain/projects/api.js';
+  import { apiKeyOptions, budgetGroupOptions, organizationOptions, projectOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createIncrease, listIncreases, revokeIncrease, type BudgetIncrease, type IncreaseInput } from './api';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { increaseDraft, increaseServerFields, validateIncrease, type IncreaseField } from './increaseDraft';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -37,6 +36,8 @@
   // The server also requires the caller to manage the named organization.
   const canOrganize = $derived(access.allows('PATCH /api/v1/organizations/{organization_id}'));
   let draft = $state(increaseDraft());
+  let baseline = $state.raw(increaseDraft());
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const targetPicker = $derived<{ source: EntitySource; label: string } | null>(
     draft.kind === 'budget_group'
       ? { source: budgetGroupOptions, label: 'Budget group' }
@@ -44,7 +45,9 @@
         ? { source: organizationOptions, label: 'Organization' }
         : draft.kind === 'project' || draft.kind === 'project_end_user' || draft.kind === 'attribution'
           ? { source: projectOptions, label: 'Project' }
-          : null
+          : draft.kind === 'api_key' || draft.kind === 'key_route' || draft.kind === 'key_end_user'
+            ? { source: apiKeyOptions, label: 'API key ID' }
+            : null
   );
   let creating = $state(false);
   let submitted = $state<IncreaseInput | null>(null);
@@ -105,7 +108,7 @@
         notify('Increase revoked');
         await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root }, { throwOnError: true });
       },
-      { acceptPrefix: 'Increase revoked, but refreshing the view failed:' }
+      { key: item.id, acceptPrefix: 'Increase revoked, but refreshing the view failed:' }
     );
   }
 </script>
@@ -117,6 +120,7 @@
         variant="primary"
         onclick={() => {
           increases.dismiss();
+          baseline = $state.snapshot(draft);
           creating = true;
         }}
       >
@@ -127,7 +131,14 @@
 {/if}
 {#if problem && !creating}<FormErrorSummary message={problem} />{/if}
 {#if canCreate && creating}
-  <Dialog title="New budget increase" placement="side" onClose={() => (creating = false)}>
+  <Dialog
+    title="New budget increase"
+    placement="side"
+    {dirty}
+    {busy}
+    dismissOnBackdrop={false}
+    onClose={() => (creating = false)}
+  >
     {#snippet children(close)}
       <div class="dialog-body stack">
         <FormErrorSummary message={problem} />
@@ -148,6 +159,19 @@
     {/snippet}
   </Dialog>
 {/if}
+{#snippet emptyAction()}
+  {#if canCreate}
+    <Button
+      variant="primary"
+      onclick={() => {
+        increases.dismiss();
+        creating = true;
+      }}
+    >
+      New increase
+    </Button>
+  {/if}
+{/snippet}
 <QueryTable
   {query}
   rows={query.data?.items}
@@ -156,6 +180,8 @@
   loading="Loading increases…"
   columns={['Applies to', 'Amount', 'Reason', 'Status', 'Granted', { label: 'Actions', hidden: true }]}
   emptyTitle="No budget increases"
+  emptyText="Grant a temporary budget increase to raise a daily, weekly, or monthly spend cap."
+  {emptyAction}
   emptyWhen={empty}
   errorTitle="Increases could not be loaded"
   busy={query.isPlaceholderData}
@@ -193,14 +219,15 @@
       </span>
     </td>
     <td>
-      {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<button
-          type="button"
-          class="text-button danger"
+      {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<Button
+          busy={revokes.key === item.id}
+          variant="danger"
+          small
           disabled={busy || query.isPlaceholderData}
           onclick={() => revoke(item)}
         >
           Revoke
-        </button>{/if}
+        </Button>{/if}
     </td>
   {/snippet}
 </QueryTable>

@@ -1,16 +1,13 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import Button from '#lib/components/Button.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -165,72 +162,62 @@
       {create.busy ? 'Creating…' : 'Create card'}
     </Button>
   </form>
-  <QueryView
+  <QueryTable
+    emptyText="Add a rate card to define customer prices."
     query={cards}
+    rows={cards.data?.items}
+    key={(card) => card.id}
+    label="Rate cards"
+    caption="Rate cards by owner"
     loading="Loading rate cards…"
     retryLabel="Try again"
     updating={cards.isPlaceholderData}
+    busy={cards.isPlaceholderData}
     emptyWhen={!cards.isPlaceholderData && !cards.data?.items.length && pagination.history.length === 0}
+    emptyTitle="No rate cards yet"
+    columns={['Owner', 'Revisions', 'Created', 'Actions']}
+    pages={{ state: pagination, next: cards.data?.nextCursor, label: 'Rate card pages' }}
   >
-    {#snippet empty()}
-      <EmptyState title="No rate cards yet" />
+    {#snippet row(card)}
+      <td>{ownerText(card)}</td>
+      <td>
+        <ul>
+          {#each card.revisions ?? [] as revision (revision.id)}<li>
+              Revision {revision.revision}, ×{revision.markup} from {formatDate(revision.effective_at)}
+            </li>{/each}
+        </ul>
+        {#if (card.revisions ?? []).length === 0}—{/if}
+      </td>
+      <td>{formatDate(card.created_at)}</td>
+      <td>
+        <Button
+          busy={false}
+          small
+          disabled={!canEdit || publish.busy || cards.isPlaceholderData}
+          onclick={() => startPublish(card)}
+        >
+          {publishCardId === card.id ? 'Close' : 'Publish revision'}
+        </Button>
+      </td>
     {/snippet}
-    <ScrollTable label="Rate cards" busy={cards.isPlaceholderData}>
-      <table class="data-table">
-        <caption class="sr-only">Rate cards by owner</caption>
-        <thead>
-          <tr>
-            <th scope="col">Owner</th><th scope="col">Revisions</th><th scope="col"> Created </th><th scope="col">
-              Actions
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each cards.data?.items ?? [] as card (card.id)}<tr>
-              <td>{ownerText(card)}</td>
-              <td>
-                <ul>
-                  {#each card.revisions ?? [] as revision (revision.id)}<li>
-                      Revision {revision.revision}, ×{revision.markup} from {formatDate(revision.effective_at)}
-                    </li>{/each}
-                </ul>
-                {#if (card.revisions ?? []).length === 0}—{/if}
-              </td>
-              <td>{formatDate(card.created_at)}</td>
-              <td>
-                <Button
-                  small
-                  disabled={!canEdit || publish.busy || cards.isPlaceholderData}
-                  onclick={() => startPublish(card)}
-                >
-                  {publishCardId === card.id ? 'Close' : 'Publish revision'}
-                </Button>
-              </td>
-            </tr>
-            {#if publishCardId === card.id}
-              <tr>
-                <td colspan="4">
-                  <RateCardRevisionForm
-                    bind:draft={revisionDraft}
-                    canEdit={canEdit && !cards.isPlaceholderData}
-                    busy={publish.busy}
-                    error={publish.error}
-                    fieldErrors={publish.fieldErrors}
-                    onRemovePrice={publish.dismiss}
-                    kinds={providerKinds.data ?? []}
-                    vendors={providerVendors.data ?? []}
-                    onSubmit={publishRevision}
-                  />
-                </td>
-              </tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-    <CursorPagination
-      {...cursorPaginationProps(pagination, cards.isPlaceholderData ? null : cards.data?.nextCursor)}
-      label="Rate card pages"
-    />
-  </QueryView>
+    {#snippet detail(card)}
+      {#if publishCardId === card.id}
+        <tr>
+          <td colspan="4">
+            <RateCardRevisionForm
+              bind:draft={revisionDraft}
+              canEdit={canEdit && !cards.isPlaceholderData}
+              busy={publish.busy}
+              error={publish.error}
+              fieldErrors={publish.fieldErrors}
+              onRemovePrice={publish.dismiss}
+              kinds={providerKinds.data ?? []}
+              vendors={providerVendors.data ?? []}
+              onSubmit={publishRevision}
+            />
+          </td>
+        </tr>
+      {/if}
+    {/snippet}
+  </QueryTable>
 </section>
