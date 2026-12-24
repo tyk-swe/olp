@@ -16,6 +16,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { getSAML, saveSAML, importSAML } from './api';
@@ -37,6 +38,7 @@
   const query = createQuery(() => ({ queryKey: samlKeys.configuration(), queryFn: ({ signal }) => getSAML(signal) }));
   const editable = $derived(access.allows('PUT /api/v1/saml/configuration'));
   let draft = $state(samlDraft()),
+    saved = $state.raw<ReturnType<typeof samlDraft> | null>(null),
     url = $state(''),
     etag = $state(''),
     loaded = $state(false),
@@ -45,6 +47,10 @@
     groupLines = $state(''),
     emailLineError = $state<string | undefined>(),
     groupLineError = $state<string | undefined>();
+  const dirty = $derived(
+    loaded && saved !== null && (hasChanges(saved, $state.snapshot(draft)) || Boolean(emailLineError || groupLineError))
+  );
+  guardUnsavedChanges(() => dirty);
   const saml = useAction<SamlField>();
   const fallback = 'SAML configuration could not be changed.';
 
@@ -84,11 +90,12 @@
   }
 
   function load() {
-    const saved = query.data;
-    if (saved) {
-      draft = samlDraft(saved);
-      etag = saved.etag;
+    const existing = query.data;
+    if (existing) {
+      draft = samlDraft(existing);
+      etag = existing.etag;
     } else draft.rotate = false;
+    saved = $state.snapshot(draft);
     syncLinesFromDraft();
     loaded = true;
   }

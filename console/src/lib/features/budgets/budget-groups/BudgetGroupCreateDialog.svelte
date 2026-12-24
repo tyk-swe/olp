@@ -7,6 +7,7 @@
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { costBasisLabels, limitFields } from '../limitForm.js';
   import type { createBudgetGroup } from './api.js';
   import { budgetGroupDraft, validateNewBudgetGroup, type BudgetGroupField } from './budgetGroupDraft';
@@ -23,7 +24,9 @@
     onSubmit: (input: BudgetGroupInput) => Promise<boolean>;
   } = $props();
 
+  const initial = budgetGroupDraft();
   const draft = $state(budgetGroupDraft());
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
   const rateFields = limitFields.filter((field) => field.numeric);
   const costFields = [
     { key: 'daily_cost_limit', label: 'Daily cost limit', example: '10.00' },
@@ -42,7 +45,7 @@
   }
 </script>
 
-<Dialog title="New budget group" placement="side" {onClose}>
+<Dialog title="New budget group" placement="side" {dirty} busy={action.busy} dismissOnBackdrop={false} {onClose}>
   {#snippet children(close)}
     <form onsubmit={submit}>
       <fieldset class="stack" disabled={action.busy}>

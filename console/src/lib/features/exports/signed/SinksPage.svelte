@@ -28,17 +28,12 @@
   let editor = $state<ReturnType<typeof SinkEditor>>();
   const current = $derived(sinks.data?.find((value) => value.id === selected) ?? null);
 
-  function select(id: string) {
-    if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
+  async function select(id: string) {
+    if (editor?.isDirty() && !(await confirmDiscardChanges(true))) return;
     saveAction.reset();
     selected = id;
     editorVersion += 1;
     editorOpen = true;
-  }
-  function closeRequested() {
-    if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return false;
-    if (!saveAction.busy) saveAction.reset();
-    return true;
   }
   async function saved(value: Sink) {
     client.setQueryData<Sink[]>(sinkKeys.all, (items = []) =>
@@ -123,8 +118,10 @@
     title={current ? `Edit ${current.name}` : 'New signed export'}
     placement="side"
     size="wide"
-    canClose={closeRequested}
+    dirty={editor?.isDirty() ?? false}
+    dismissOnBackdrop={false}
     onClose={() => {
+      if (!saveAction.busy) saveAction.reset();
       editorOpen = false;
       selected = '';
     }}

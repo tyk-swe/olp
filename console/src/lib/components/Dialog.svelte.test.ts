@@ -15,6 +15,10 @@ const contentWithCloseAction = createRawSnippet<[() => void]>((getClose) => ({
   }
 }));
 
+function buttonByText(root: ParentNode, text: string): HTMLButtonElement | undefined {
+  return Array.from(root.querySelectorAll('button')).find((button) => button.textContent?.trim() === text);
+}
+
 describe('Dialog', () => {
   it('reports closing only after the exit animation has finished', async () => {
     const exit = Promise.withResolvers<void>();
@@ -34,6 +38,108 @@ describe('Dialog', () => {
 
     exit.resolve();
     await eventually(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it('closes an unmodified dialog immediately without prompting', () => {
+    const onClose = vi.fn();
+    const { target } = mountWithState(
+      Dialog,
+      { title: 'Inspect', dirty: false, children: contentWithCloseAction, onClose },
+      { attach: true }
+    );
+
+    target.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+
+    expect(target.querySelectorAll('dialog')).toHaveLength(1);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('prompts with ConfirmDialog on close button, Escape, and backdrop click when dirty', () => {
+    const onClose = vi.fn();
+    const { target } = mountWithState(
+      Dialog,
+      { title: 'Edit policy', dirty: true, children: contentWithCloseAction, onClose },
+      { attach: true }
+    );
+    const mainDialog = target.querySelector('dialog')!;
+
+    // 1. Header close button opens ConfirmDialog; Cancel keeps dialog open
+    target.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+    flushSync();
+    expect(target.querySelectorAll('dialog')).toHaveLength(2);
+    expect(target.textContent).toContain('Discard unsaved changes?');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(buttonByText(target, 'Cancel')?.hasAttribute('data-autofocus')).toBe(true);
+
+    buttonByText(target, 'Cancel')!.click();
+    flushSync();
+    expect(target.querySelectorAll('dialog')).toHaveLength(1);
+    expect(mainDialog.open).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // 2. Escape (cancel event) opens ConfirmDialog; Cancel keeps dialog open
+    const cancelEvent = new Event('cancel', { cancelable: true });
+    mainDialog.dispatchEvent(cancelEvent);
+    flushSync();
+    expect(cancelEvent.defaultPrevented).toBe(true);
+    expect(target.querySelectorAll('dialog')).toHaveLength(2);
+
+    buttonByText(target, 'Cancel')!.click();
+    flushSync();
+    expect(target.querySelectorAll('dialog')).toHaveLength(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // 3. Backdrop click opens ConfirmDialog; confirming closes parent dialog
+    mainDialog.click();
+    flushSync();
+    expect(target.querySelectorAll('dialog')).toHaveLength(2);
+
+    buttonByText(target, 'Discard changes')!.click();
+    flushSync();
+    expect(mainDialog.open).toBe(false);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('blocks backdrop clicks, Escape, and close while busy without showing a discard prompt', () => {
+    const onClose = vi.fn();
+    const { target } = mountWithState(
+      Dialog,
+      { title: 'Saving policy', busy: true, dirty: true, children: contentWithCloseAction, onClose },
+      { attach: true }
+    );
+    const mainDialog = target.querySelector('dialog')!;
+
+    mainDialog.click();
+    flushSync();
+    expect(target.querySelectorAll('dialog')).toHaveLength(1);
+    expect(mainDialog.open).toBe(true);
+
+    const cancelEvent = new Event('cancel', { cancelable: true });
+    mainDialog.dispatchEvent(cancelEvent);
+    flushSync();
+    expect(cancelEvent.defaultPrevented).toBe(true);
+    expect(target.querySelectorAll('dialog')).toHaveLength(1);
+
+    target.querySelector<HTMLButtonElement>('[data-done]')!.click();
+    flushSync();
+    expect(target.querySelectorAll('dialog')).toHaveLength(1);
+    expect(mainDialog.open).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('preserves custom canClose rules', () => {
+    const onClose = vi.fn();
+    const canClose = vi.fn(() => false);
+    const { target } = mountWithState(
+      Dialog,
+      { title: 'Guarded', canClose, children: contentWithCloseAction, onClose },
+      { attach: true }
+    );
+
+    target.querySelector<HTMLButtonElement>('[data-done]')!.click();
+
+    expect(canClose).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('restores focus to the visible Menu trigger button when opened from a Menu item', async () => {

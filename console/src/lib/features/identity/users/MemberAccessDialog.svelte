@@ -24,6 +24,9 @@
 <Dialog
   title="Change access for {user.display_name}"
   description="Signs them out everywhere. API keys keep working."
+  {dirty}
+  busy={saveAction.busy}
+  dismissOnBackdrop={false}
   {onClose}
 >
   {#snippet children(close)}
@@ -35,7 +38,7 @@
         await saveAction.run(
           () => onSave({ role, access_scope: scope }),
           (saved) => {
-            if (saved) close();
+            if (saved) onClose();
           }
         );
       }}

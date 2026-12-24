@@ -39,6 +39,7 @@
   const isOwner = $derived(access.allows('POST /api/v1/management-tokens'));
   const pagination = $state(emptyCursorHistory());
   let creating = $state(false);
+  let creatingDirty = $state(false);
   let tokenSecret = $state<ManagementTokenSecret | null>(null);
 
   const tokens = createQuery(() => ({
@@ -155,13 +156,24 @@
   </div>
 {/if}
 {#if isOwner && creating}
-  <Dialog title="New management token" placement="side" onClose={() => (creating = false)}>
+  <Dialog
+    title="New management token"
+    placement="side"
+    dirty={creatingDirty}
+    busy={createMutation.busy}
+    dismissOnBackdrop={false}
+    onClose={() => {
+      creating = false;
+      creatingDirty = false;
+    }}
+  >
     <ManagementTokenForm
       submitting={createMutation.busy}
       error={createMutation.error}
       errors={createMutation.fieldErrors}
       {projects}
       onSubmit={create}
+      onDirtyChange={(dirty) => (creatingDirty = dirty)}
     />
   </Dialog>
 {/if}
