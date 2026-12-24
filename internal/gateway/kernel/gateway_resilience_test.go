@@ -700,3 +700,167 @@ func TestStagedBodyFailureAttribution(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesStreamErrorDelivery(t *testing.T) {
+	t.Parallel()
+
+	const responsesReq = `{"model":"` + routeSlug + `","input":"hi","stream":true}`
+	const createdEvent = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"model-a\",\"status\":\"in_progress\",\"output\":[]}}\n\n"
+	const completedEvent = "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_2\",\"object\":\"response\",\"model\":\"model-b\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"id\":\"msg_1\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"recovered\",\"annotations\":[]}]}],\"usage\":{\"input_tokens\":2,\"output_tokens\":3,\"total_tokens\":5}}}\n\n"
+
+	newResponsesHarness := func(t *testing.T) *harness {
+		t.Helper()
+		h := newHarness(t, Config{})
+		h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
+			for _, provider := range []routing.Provider{a, b} {
+				provider.ProfileID = "compatible-responses"
+				snapshot.Providers[provider.ID] = provider
+			}
+		})
+		return h
+	}
+
+	t.Run("committed upstream event: error emits one flat redacted frame", func(t *testing.T) {
+		t.Parallel()
+		h := newResponsesHarness(t)
+		h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, createdEvent)
+			_, _ = io.WriteString(w, `event: error`+"\n"+`data: {"type":"error","code":"model_overloaded","message":"failed using `+secretA+`","param":"input","sequence_number":2}`+"\n\n")
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(responsesReq), nil)
+		raw, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, raw)
+		}
+		body := string(raw)
+		if strings.Contains(body, secretA) {
+			t.Fatalf("provider secret leaked in stream body: %s", body)
+		}
+		if count := strings.Count(body, "event: error\n"); count != 1 {
+			t.Fatalf("event: error count = %d, want 1; body = %q", count, body)
+		}
+		_, after, found := strings.Cut(body, "event: error\ndata: ")
+		if !found {
+			t.Fatalf("missing event: error frame in %q", body)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(after)), &payload); err != nil {
+			t.Fatalf("invalid error JSON %q: %v", after, err)
+		}
+		if _, nested := payload["error"]; nested {
+			t.Fatalf("expected flat ResponseErrorEvent, got nested: %v", payload)
+		}
+		if payload["type"] != "error" || payload["code"] != "model_overloaded" || payload["param"] != "input" {
+			t.Fatalf("unexpected error payload: %v", payload)
+		}
+		msg, _ := payload["message"].(string)
+		if !strings.Contains(msg, "failed using") || strings.Contains(msg, secretA) {
+			t.Fatalf("unexpected redacted message: %q", msg)
+		}
+	})
+
+	t.Run("pre-commit retryable event: error fails over without committing 200", func(t *testing.T) {
+		t.Parallel()
+		h := newResponsesHarness(t)
+		h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `event: error`+"\n"+`data: {"type":"error","code":"server_error","message":"temporary failure","param":null}`+"\n\n")
+		})
+		h.mock.set("b", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, completedEvent)
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(responsesReq), nil)
+		raw, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"recovered"`) {
+			t.Fatalf("expected failover to succeed, got %d %s", resp.StatusCode, raw)
+		}
+		if strings.Contains(string(raw), "event: error\n") {
+			t.Fatalf("unexpected error frame in recovered stream: %s", raw)
+		}
+		if h.mock.count("a") != 1 || h.mock.count("b") != 1 {
+			t.Fatalf("provider calls = a:%d b:%d, want 1 and 1", h.mock.count("a"), h.mock.count("b"))
+		}
+	})
+
+	t.Run("pre-commit non-retryable event: error returns HTTP error envelope", func(t *testing.T) {
+		t.Parallel()
+		h := newResponsesHarness(t)
+		h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `event: error`+"\n"+`data: {"type":"error","code":"invalid_request_error","message":"bad input","param":"input"}`+"\n\n")
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(responsesReq), nil)
+		raw, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400: %s", resp.StatusCode, raw)
+		}
+		var envelope struct {
+			Error struct {
+				Message string `json:"message"`
+				Code    string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(raw, &envelope); err != nil {
+			t.Fatalf("expected nested JSON error envelope, got %q: %v", raw, err)
+		}
+		if envelope.Error.Message != "bad input" {
+			t.Fatalf("error envelope = %+v, want message 'bad input'", envelope.Error)
+		}
+		if h.mock.count("b") != 0 {
+			t.Fatalf("non-retryable error unexpectedly failed over to provider b")
+		}
+	})
+
+	t.Run("committed response.failed preserves redacted lifecycle frame without duplicate event: error", func(t *testing.T) {
+		t.Parallel()
+		h := newResponsesHarness(t)
+		h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, createdEvent)
+			_, _ = io.WriteString(w, `event: response.failed`+"\n"+`data: {"type":"response.failed","response":{"id":"resp_1","object":"response","model":"model-a","status":"failed","output":[],"error":{"code":"server_error","message":"failed with `+secretA+`"}}}`+"\n\n")
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(responsesReq), nil)
+		raw, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(raw)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, body)
+		}
+		if !strings.Contains(body, "event: response.failed\n") {
+			t.Fatalf("missing event: response.failed in %q", body)
+		}
+		if strings.Contains(body, "event: error\n") {
+			t.Fatalf("unexpected duplicate event: error after response.failed in %q", body)
+		}
+		if strings.Contains(body, secretA) {
+			t.Fatalf("provider secret leaked in response.failed frame: %q", body)
+		}
+	})
+}

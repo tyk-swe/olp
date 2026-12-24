@@ -113,7 +113,10 @@ func TestStagedDownload(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer func() { _ = resp.Body.Close() }()
-			opts := StagedDownload{Spool: s.spool, Filename: "result.txt", Transform: func(ctx context.Context, raw *staging.Artifact) (*staging.Artifact, *fault.Error) {
+			opts := StagedDownload{Spool: s.spool, Filename: "result.txt", Transform: func(ctx context.Context, raw *staging.Artifact, exchange *kernel.PinnedExchange) (*staging.Artifact, *fault.Error) {
+				if exchange == nil {
+					t.Fatal("missing pinned exchange")
+				}
 				if raw.ContentLength != 8 {
 					t.Fatalf("raw length %d", raw.ContentLength)
 				}
@@ -152,6 +155,161 @@ func TestStagedDownload(t *testing.T) {
 			}
 			if failure != nil || w.Body.String() != body || w.Header().Get("Content-Length") != fmt.Sprint(len(body)) || w.Header().Get("Content-Type") != ct {
 				t.Fatalf("download %v %v %q", failure, w.Header(), w.Body)
+			}
+		})
+	}
+}
+
+func TestFetchAndDeliverStaged(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		upstreamStatus int
+		upstreamBody   string
+		upstreamType   string
+		maxBytes       int64
+		customNotFound bool
+		transformMode  string
+		wantStatus     int
+		wantCode       string
+		wantBody       string
+		wantType       string
+	}{
+		{
+			name:           "success",
+			upstreamStatus: http.StatusOK,
+			upstreamBody:   "original",
+			upstreamType:   "text/plain",
+			wantBody:       "original",
+			wantType:       "text/plain",
+		},
+		{
+			name:           "upstream error",
+			upstreamStatus: http.StatusInternalServerError,
+			upstreamBody:   "private",
+			wantStatus:     http.StatusBadGateway,
+			wantCode:       "upstream_error",
+		},
+		{
+			name:           "default not found",
+			upstreamStatus: http.StatusNotFound,
+			upstreamBody:   `{"error":{"code":"remote_missing","message":"private"}}`,
+			wantStatus:     http.StatusNotFound,
+			wantCode:       "remote_missing",
+		},
+		{
+			name:           "custom not found",
+			upstreamStatus: http.StatusNotFound,
+			upstreamBody:   `{"error":{"code":"remote_missing","message":"private"}}`,
+			customNotFound: true,
+			wantStatus:     http.StatusNotFound,
+			wantCode:       "not_found",
+		},
+		{
+			name:           "transform with exchange",
+			upstreamStatus: http.StatusOK,
+			upstreamBody:   "original",
+			upstreamType:   "text/plain",
+			transformMode:  "replace",
+			wantBody:       `{"transformed":true}`,
+			wantType:       "application/json",
+		},
+		{
+			name:           "transform reject",
+			upstreamStatus: http.StatusOK,
+			upstreamBody:   "original",
+			upstreamType:   "text/plain",
+			transformMode:  "reject",
+			wantStatus:     http.StatusBadRequest,
+			wantCode:       "rejected",
+		},
+		{
+			name:           "oversize",
+			upstreamStatus: http.StatusOK,
+			upstreamBody:   "original",
+			upstreamType:   "text/plain",
+			maxBytes:       7,
+			wantStatus:     http.StatusBadGateway,
+			wantCode:       "upstream_response_too_large",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("method %s, want GET", r.Method)
+				}
+				if r.Header.Get("Authorization") != "Bearer provider-secret" {
+					t.Error("missing provider credential")
+				}
+				if tc.upstreamType != "" {
+					w.Header().Set("Content-Type", tc.upstreamType)
+				}
+				w.WriteHeader(tc.upstreamStatus)
+				_, _ = io.WriteString(w, tc.upstreamBody)
+			})
+			s := fileService(t, k)
+			w := deadlineRecorder{httptest.NewRecorder()}
+			x := k.Entry.SessionCall(w, httptest.NewRequest(http.MethodGet, "/files/test/content", nil), wire.File, "unary")
+			endpoint, err := pin.Provider.Connector().ResourceURL(pin.Model, "files/test/content", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := StagedDownload{
+				Spool:              s.spool,
+				Filename:           "result.txt",
+				DefaultContentType: "application/octet-stream",
+				MaxBytes:           tc.maxBytes,
+				Label:              "file",
+			}
+			if tc.customNotFound {
+				opts.NotFound = func() *fault.Error {
+					return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+				}
+			}
+			var gotExchange *kernel.PinnedExchange
+			if tc.transformMode != "" {
+				opts.Transform = func(ctx context.Context, raw *staging.Artifact, exchange *kernel.PinnedExchange) (*staging.Artifact, *fault.Error) {
+					gotExchange = exchange
+					if raw.ContentLength != int64(len(tc.upstreamBody)) {
+						t.Fatalf("raw length %d", raw.ContentLength)
+					}
+					if tc.transformMode == "reject" {
+						return nil, fault.InvalidRequest("rejected", "invalid content", nil)
+					}
+					replacement, err := s.spool.Put(ctx, staging.Upload{
+						Filename:      "transformed.json",
+						ContentType:   "application/json",
+						MaximumLength: 64,
+						Body:          strings.NewReader(`{"transformed":true}`),
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					return replacement, nil
+				}
+			}
+			failure := s.FetchAndDeliverStaged(t.Context(), w, x, pin, endpoint, opts)
+			if used := s.spool.UsedBytes(); used != 0 {
+				t.Errorf("leaked %d staged bytes", used)
+			}
+			if tc.wantCode != "" {
+				if failure == nil || failure.Status != tc.wantStatus || failure.Code != tc.wantCode || w.Body.Len() != 0 {
+					t.Fatalf("failure %v body %q, want status %d code %s", failure, w.Body, tc.wantStatus, tc.wantCode)
+				}
+				if tc.transformMode != "" && gotExchange == nil {
+					t.Fatal("expected Transform to receive non-nil PinnedExchange")
+				}
+				return
+			}
+			if failure != nil {
+				t.Fatalf("unexpected failure %v", failure)
+			}
+			if tc.transformMode != "" && gotExchange == nil {
+				t.Fatal("expected Transform to receive non-nil PinnedExchange")
+			}
+			if w.Body.String() != tc.wantBody || w.Header().Get("Content-Length") != fmt.Sprint(len(tc.wantBody)) || w.Header().Get("Content-Type") != tc.wantType {
+				t.Fatalf("download headers %v body %q", w.Header(), w.Body)
 			}
 		})
 	}

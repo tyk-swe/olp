@@ -4,17 +4,25 @@ import type { components } from '#lib/management/schema.js';
 import { requestNative } from '#lib/management/transport.js';
 import { apiClient } from '#lib/session/client.js';
 
+export type PlaygroundMessage = components['schemas']['PlaygroundMessage'];
+
 export type PlaygroundRequest = Omit<components['schemas']['PlaygroundRequest'], 'surface'> & {
   surface?: 'openai' | 'anthropic' | 'gemini';
 };
 
-type PlaygroundResponse = components['schemas']['PlaygroundResponse'];
+export type PlaygroundResponse = components['schemas']['PlaygroundResponse'];
 
 const maxPlaygroundResponseBytes = 32 * 1024 * 1024;
 
 export type PlaygroundStreamDone = {
   id?: string;
   model?: string;
+  latency_ms?: number;
+  ttft_ms?: number | null;
+  provider_model?: string | null;
+  finish_reason?: string | null;
+  estimated_cost?: string | null;
+  currency?: string | null;
   routing?: PlaygroundResponse['routing'];
   usage?: PlaygroundResponse['usage'];
 };

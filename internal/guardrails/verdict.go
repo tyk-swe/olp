@@ -2,8 +2,9 @@ package guardrails
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -36,26 +37,53 @@ func validateRedactionSpans(raw []Redaction, segments []Segment) error {
 		}
 		return cmp.Compare(a.Start, b.Start)
 	})
-	last := map[string]int{}
+	var currentSeg, currentText string
+	var hasSeg bool
+	var lastEnd int
 	for _, r := range redactions {
-		text, ok := texts[r.Segment]
-		if !ok || r.Start < last[r.Segment] || r.End <= r.Start || r.End > len(text) {
+		if !hasSeg || r.Segment != currentSeg {
+			text, ok := texts[r.Segment]
+			if !ok || !utf8.ValidString(text) {
+				return ErrEvaluation
+			}
+			currentSeg = r.Segment
+			currentText = text
+			hasSeg = true
+			lastEnd = 0
+		}
+		if r.Start < lastEnd || r.End <= r.Start || r.End > len(currentText) {
 			return ErrEvaluation
 		}
-		if !utf8.ValidString(text[:r.Start]) || !utf8.ValidString(text[:r.End]) || !utf8.ValidString(r.Replacement) || len(r.Replacement) > 4096 {
+		if !utf8.RuneStart(currentText[r.Start]) || (r.End < len(currentText) && !utf8.RuneStart(currentText[r.End])) {
 			return ErrEvaluation
 		}
-		last[r.Segment] = r.End
+		if len(r.Replacement) > 4096 || !utf8.ValidString(r.Replacement) {
+			return ErrEvaluation
+		}
+		lastEnd = r.End
 	}
 	return nil
 }
 
 func applyRedactions(segments []Segment, edits []Redaction, action guardrail.Action, masks *Masking) ([]Segment, error) {
-	sorted := slices.Clone(edits)
-	slices.SortStableFunc(sorted, func(a, b Redaction) int { return cmp.Compare(b.Start, a.Start) })
+	bySegment := make(map[string][]Redaction, min(len(edits), len(segments)))
+	for _, edit := range edits {
+		bySegment[edit.Segment] = append(bySegment[edit.Segment], edit)
+	}
+	for id, segEdits := range bySegment {
+		if len(segEdits) > 1 {
+			slices.SortStableFunc(segEdits, func(a, b Redaction) int { return cmp.Compare(a.Start, b.Start) })
+			bySegment[id] = segEdits
+		}
+	}
 	out := make([]Segment, len(segments))
 	for i, segment := range segments {
-		updated, err := applySegmentRedactions(segment, sorted, action, masks)
+		segEdits := bySegment[segment.ID]
+		if len(segEdits) == 0 {
+			out[i] = segment
+			continue
+		}
+		updated, err := applySegmentRedactions(segment, segEdits, action, masks)
 		if err != nil {
 			return nil, err
 		}
@@ -65,21 +93,53 @@ func applyRedactions(segments []Segment, edits []Redaction, action guardrail.Act
 }
 
 func applySegmentRedactions(segment Segment, sortedEdits []Redaction, action guardrail.Action, masks *Masking) (Segment, error) {
+	if len(sortedEdits) == 0 {
+		return segment, nil
+	}
 	text := segment.Text
-	for _, edit := range sortedEdits {
+	finalLen := len(text)
+	var replacements []string
+	if action == guardrail.Mask {
+		replacements = make([]string, len(sortedEdits))
+		for i, edit := range sortedEdits {
+			if edit.Segment != segment.ID {
+				continue
+			}
+			replacement, err := resolveReplacement(text[edit.Start:edit.End], edit.Replacement, action, masks)
+			if err != nil {
+				return Segment{}, err
+			}
+			replacements[i] = replacement
+			finalLen += len(replacement) - (edit.End - edit.Start)
+		}
+	} else {
+		for _, edit := range sortedEdits {
+			if edit.Segment != segment.ID {
+				continue
+			}
+			finalLen += len(edit.Replacement) - (edit.End - edit.Start)
+		}
+	}
+	if finalLen > MaxContentBytes {
+		return Segment{}, ErrEvaluation
+	}
+	var b strings.Builder
+	b.Grow(finalLen)
+	cursor := 0
+	for i, edit := range sortedEdits {
 		if edit.Segment != segment.ID {
 			continue
 		}
-		replacement, err := resolveReplacement(text[edit.Start:edit.End], edit.Replacement, action, masks)
-		if err != nil {
-			return Segment{}, err
+		b.WriteString(text[cursor:edit.Start])
+		if replacements != nil {
+			b.WriteString(replacements[i])
+		} else {
+			b.WriteString(edit.Replacement)
 		}
-		text = text[:edit.Start] + replacement + text[edit.End:]
-		if len(text) > MaxContentBytes {
-			return Segment{}, ErrEvaluation
-		}
+		cursor = edit.End
 	}
-	return segment.withText(text), nil
+	b.WriteString(text[cursor:])
+	return segment.withText(b.String()), nil
 }
 
 func resolveReplacement(original, fallback string, action guardrail.Action, masks *Masking) (string, error) {
@@ -125,12 +185,16 @@ func (r compiledEntry) applyFlagged(result Result, request Evaluation, verdict V
 }
 
 func recoveryOriginals(segments []Segment, redactions []Redaction, retain bool) []Segment {
-	if !retain {
+	if !retain || len(redactions) == 0 {
 		return nil
+	}
+	redacted := make(map[string]struct{}, min(len(redactions), len(segments)))
+	for _, r := range redactions {
+		redacted[r.Segment] = struct{}{}
 	}
 	var originals []Segment
 	for _, segment := range segments {
-		if slices.ContainsFunc(redactions, func(r Redaction) bool { return r.Segment == segment.ID }) {
+		if _, ok := redacted[segment.ID]; ok {
 			originals = append(originals, segment)
 		}
 	}
@@ -138,11 +202,16 @@ func recoveryOriginals(segments []Segment, redactions []Redaction, retain bool) 
 }
 
 func appendRecoveryIDs(segments, originals []Segment, firstRecovery int) []Segment {
+	indexes := make(map[string]int, len(originals))
+	for i, original := range originals {
+		if _, exists := indexes[original.ID]; !exists {
+			indexes[original.ID] = i
+		}
+	}
 	out := make([]Segment, len(segments))
 	for i, segment := range segments {
-		index := slices.IndexFunc(originals, func(original Segment) bool { return original.ID == segment.ID })
-		if index >= 0 {
-			out[i] = segment.withText(fmt.Sprintf("%s\n[recovery id: %d]", segment.Text, firstRecovery+index))
+		if index, ok := indexes[segment.ID]; ok {
+			out[i] = segment.withText(segment.Text + "\n[recovery id: " + strconv.Itoa(firstRecovery+index) + "]")
 			continue
 		}
 		out[i] = segment

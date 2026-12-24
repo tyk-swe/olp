@@ -9,6 +9,7 @@ function makePlayground(overrides: Record<string, unknown> = {}) {
     hasStream: false,
     streaming: false,
     streamText: '',
+    streamAssistantText: '',
     streamDone: null as { id?: string; model?: string; usage?: Record<string, number> } | null,
     streamProblem: null as string | null,
     mutation: {
@@ -65,15 +66,17 @@ describe('PlaygroundResult live regions', () => {
     expect(visibleStatusNodes).toEqual([statusNode]);
 
     // Streaming chunks arrive: CodeBlock is outside any live region and status text stays unchanged.
-    playground.streamText = 'chunk-1';
+    playground.streamAssistantText = 'chunk-1';
+    playground.streamText = 'data: chunk-1';
     flushSync();
-    const codeBlock = target.querySelector('[data-testid="stream-frames"]')!;
+    const codeBlock = target.querySelector('[data-testid="stream-text"]')!;
     expect(codeBlock).not.toBeNull();
     expect(codeBlock.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
     expect(target.querySelector('.inline-status')?.getAttribute('role')).toBeNull();
     expect(statusNode.textContent).toBe('Streaming response…');
 
-    playground.streamText = 'chunk-1chunk-2';
+    playground.streamAssistantText = 'chunk-1chunk-2';
+    playground.streamText = 'data: chunk-1\ndata: chunk-2';
     flushSync();
     expect(statusNode.textContent).toBe('Streaming response…');
 

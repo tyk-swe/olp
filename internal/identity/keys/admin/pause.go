@@ -20,8 +20,8 @@ type pauseChange struct {
 }
 
 var (
-	pauseKey  = pauseChange{paused: true, event: "api_key.pause", decide: pauseDecision}
-	resumeKey = pauseChange{paused: false, event: "api_key.resume", decide: resumeDecision}
+	pauseKey  = pauseChange{paused: true, event: auditActionPause, decide: pauseDecision}
+	resumeKey = pauseChange{paused: false, event: auditActionResume, decide: resumeDecision}
 )
 
 type pauseReply struct {
@@ -95,8 +95,12 @@ func (a *API) changePause(r *http.Request, change pauseChange) (httpkit.Reply, e
 		}
 		etag := ids.New()
 		var pausedAt *time.Time
-		if err := tx.QueryRow(r.Context(), `UPDATE olp.api_keys SET paused_at=CASE WHEN $1 THEN now() END,
- paused_authority_sequence=CASE WHEN $1 THEN $2::bigint END,etag=$3 WHERE id=$4 RETURNING paused_at`, change.paused, generation.Sequence, etag, id).Scan(&pausedAt); err != nil {
+		if change.paused {
+			pausedAt, err = pauseKeyRow(r.Context(), tx, id, etag, generation.Sequence)
+		} else {
+			err = resumeKeyRow(r.Context(), tx, id, etag)
+		}
+		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply := pauseReply{ETag: etag, RuntimeGeneration: generation, Paused: change.paused, PausedAt: pausedAt}
