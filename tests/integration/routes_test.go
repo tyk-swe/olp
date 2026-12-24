@@ -278,3 +278,146 @@ func TestRejectedPublicationRollsBackTheEntireWrite(t *testing.T) {
 	expectStatus(t, "replay", change(), http.StatusOK)
 	check(1)
 }
+
+func TestRouteTargetResolutionEdgeCases(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	client, publishedModelID := routePublicationClient(t, f)
+
+	// Empty listings should succeed without hitting target resolution errors.
+	expectStatus(t, "empty routes", client.call(t, "GET", "/api/v1/routes", "", ""), http.StatusOK)
+	expectStatus(t, "empty drafts", client.call(t, "GET", "/api/v1/route-drafts", "", ""), http.StatusOK)
+
+	// Add a model with empty capabilities in the active revision, and a model absent from r.models.
+	emptyCapModelID := uuid.NewString()
+	unpublishedModelID := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
+		VALUES($1,$2,'empty-cap','Empty Cap',true,'[]'),($3,$2,'unpublished','Unpublished',true,'[]')`,
+		emptyCapModelID, f.providerID, unpublishedModelID)
+
+	updatedModels := []routing.RevisionModel{
+		{
+			ID: publishedModelID, UpstreamModel: "model", DisplayName: "Model",
+			Capabilities: []routing.RevisionCapability{{Operation: "generation", Surface: "openai", Mode: "unary", Source: "certified"}},
+		},
+		{
+			ID: emptyCapModelID, UpstreamModel: "empty-cap", DisplayName: "Empty Cap",
+			Capabilities: []routing.RevisionCapability{},
+		},
+	}
+	mustExec(t, pool, `UPDATE olp.provider_revisions SET models=$2 WHERE provider_id=$1`, f.providerID, encoded(t, updatedModels))
+
+	// Add a second provider with NO active revision (active_revision_id IS NULL).
+	noRevProviderID := uuid.NewString()
+	noRevModelID := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+		VALUES($1,'no-rev-provider','openai','active',$2,$3,$3,$4)`,
+		noRevProviderID, providerEndpoint, uuid.NewString(), f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
+		VALUES($1,$2,'no-rev-model','No Rev Model',true,'[]')`, noRevModelID, noRevProviderID)
+
+	// Publish two routes sharing publishedModelID to exercise deduplication across routes.
+	var firstRouteID string
+	for _, slug := range []string{"shared-a", "shared-b"} {
+		body := string(encoded(t, routes.DraftInput{
+			Slug: slug, ProjectID: &f.projectID,
+			Targets:  []routes.TargetInput{{ProviderModelID: &publishedModelID}},
+			Fidelity: json.RawMessage(`{"mode":"transformed"}`),
+		}))
+		created := expectStatus(t, "create "+slug, client.call(t, "POST", "/api/v1/routes", "", body), http.StatusCreated)
+		if firstRouteID == "" {
+			var r struct{ ID string }
+			if err := json.Unmarshal(created.body, &r); err != nil {
+				t.Fatal(err)
+			}
+			firstRouteID = r.ID
+		}
+	}
+
+	// Create drafts referencing emptyCapModelID, unpublishedModelID, and noRevModelID.
+	draftTargets := []struct {
+		slug     string
+		modelID  string
+		wantCode string
+	}{
+		{"draft-empty-cap", emptyCapModelID, "capability_not_published"},
+		{"draft-unpub", unpublishedModelID, "model_not_published"},
+		{"draft-no-rev", noRevModelID, "model_not_published"},
+	}
+	for _, tc := range draftTargets {
+		body := string(encoded(t, routes.DraftInput{
+			Slug: tc.slug, ProjectID: &f.projectID, Operations: []string{"generation"},
+			Targets:  []routes.TargetInput{{ProviderModelID: &tc.modelID}},
+			Fidelity: json.RawMessage(`{"mode":"transformed"}`),
+		}))
+		created := expectStatus(t, "create "+tc.slug, client.call(t, "POST", "/api/v1/route-drafts", "", body), http.StatusCreated)
+		refusal := expectStatus(t, "activate "+tc.slug, client.call(t, "POST", created.location+"/activate", created.etag, ""), http.StatusUnprocessableEntity)
+		var prob struct{ Type string }
+		if err := json.Unmarshal(refusal.body, &prob); err != nil || prob.Type != "https://openllmproxy.dev/problems/"+tc.wantCode {
+			t.Errorf("activate %s returned %s (%v), want problem %s", tc.slug, refusal.body, err, tc.wantCode)
+		}
+	}
+
+	// Verify GET /api/v1/routes reports available=true on both shared routes.
+	routesResp := expectStatus(t, "list routes", client.call(t, "GET", "/api/v1/routes", "", ""), http.StatusOK)
+	var routeList struct {
+		Items []struct {
+			Slug           string `json:"slug"`
+			LatestRevision struct {
+				Targets []struct {
+					ProviderModelID string `json:"provider_model_id"`
+					Available       bool   `json:"available"`
+				} `json:"targets"`
+			} `json:"latest_revision"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(routesResp.body, &routeList); err != nil || len(routeList.Items) != 2 {
+		t.Fatalf("unexpected routes list %s (%v)", routesResp.body, err)
+	}
+	for _, item := range routeList.Items {
+		if len(item.LatestRevision.Targets) != 1 || !item.LatestRevision.Targets[0].Available {
+			t.Errorf("route %s target not available: %+v", item.Slug, item.LatestRevision.Targets)
+		}
+	}
+
+	// Verify GET /api/v1/routes/{route_id}/revisions reports available=true.
+	revsResp := expectStatus(t, "list revisions", client.call(t, "GET", "/api/v1/routes/"+firstRouteID+"/revisions", "", ""), http.StatusOK)
+	var revList struct {
+		Items []struct {
+			Targets []struct {
+				Available bool `json:"available"`
+			} `json:"targets"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(revsResp.body, &revList); err != nil || len(revList.Items) != 1 || !revList.Items[0].Targets[0].Available {
+		t.Fatalf("unexpected revisions list %s (%v)", revsResp.body, err)
+	}
+
+	// Verify GET /api/v1/route-drafts reports exact availability across both validated and edge-case drafts.
+	draftsResp := expectStatus(t, "list drafts", client.call(t, "GET", "/api/v1/route-drafts", "", ""), http.StatusOK)
+	var draftList struct {
+		Items []struct {
+			Slug    string `json:"slug"`
+			Targets []struct {
+				Available bool `json:"available"`
+			} `json:"targets"`
+		} `json:"items"`
+	}
+	wantDraftAvailable := map[string]bool{
+		"shared-a":        true,
+		"shared-b":        true,
+		"draft-empty-cap": false,
+		"draft-unpub":     false,
+		"draft-no-rev":    false,
+	}
+	if err := json.Unmarshal(draftsResp.body, &draftList); err != nil || len(draftList.Items) != len(wantDraftAvailable) {
+		t.Fatalf("unexpected drafts list %s (%v)", draftsResp.body, err)
+	}
+	for _, item := range draftList.Items {
+		want, ok := wantDraftAvailable[item.Slug]
+		if !ok || len(item.Targets) != 1 || item.Targets[0].Available != want {
+			t.Errorf("draft %s targets=%+v, want available=%v", item.Slug, item.Targets, want)
+		}
+	}
+}
