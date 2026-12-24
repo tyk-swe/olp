@@ -32,14 +32,22 @@ type format struct {
 	Description *string         `json:"description"`
 }
 
+type message struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
 type request struct {
 	Model           string               `json:"model"`
 	Operation       string               `json:"operation"`
 	Input           string               `json:"input"`
+	System          *string              `json:"system"`
+	Messages        []message            `json:"messages"`
 	Request         json.RawMessage      `json:"request"`
 	Stream          *bool                `json:"stream"`
 	Surface         *string              `json:"surface"`
 	Temperature     *float64             `json:"temperature"`
+	TopP            *float64             `json:"top_p"`
 	MaxOutputTokens *int64               `json:"max_output_tokens"`
 	Tools           []tool               `json:"tools"`
 	ResponseFormat  *format              `json:"response_format"`
@@ -48,15 +56,29 @@ type request struct {
 
 // chatBody translates the playground request into a native chat request.
 func (in *request) chatBody() ([]byte, error) {
+	msgs := make([]map[string]any, 0, len(in.Messages)+2)
+	if in.System != nil && strings.TrimSpace(*in.System) != "" {
+		msgs = append(msgs, map[string]any{"role": "system", "content": *in.System})
+	}
+	if len(in.Messages) > 0 {
+		for _, m := range in.Messages {
+			msgs = append(msgs, map[string]any{"role": m.Role, "content": m.Content})
+		}
+	} else {
+		msgs = append(msgs, map[string]any{"role": "user", "content": in.Input})
+	}
 	body := map[string]any{
 		"model":    in.Model,
-		"messages": []map[string]any{{"role": "user", "content": in.Input}},
+		"messages": msgs,
 	}
 	if in.Stream != nil && *in.Stream {
 		body["stream"] = true
 	}
 	if in.Temperature != nil {
 		body["temperature"] = *in.Temperature
+	}
+	if in.TopP != nil {
+		body["top_p"] = *in.TopP
 	}
 	if in.MaxOutputTokens != nil {
 		body["max_completion_tokens"] = *in.MaxOutputTokens
@@ -117,18 +139,31 @@ func (in *request) validate(streaming bool) error {
 		return problem.Invalid("surface", "surface must be openai, anthropic, or gemini")
 	case in.Temperature != nil && (*in.Temperature < 0 || *in.Temperature > 2):
 		return problem.Invalid("temperature", "temperature must be between 0 and 2")
+	case in.TopP != nil && (*in.TopP < 0 || *in.TopP > 1):
+		return problem.Invalid("top_p", "top_p must be between 0 and 1")
 	case in.MaxOutputTokens != nil && (*in.MaxOutputTokens < 1 || *in.MaxOutputTokens > 1<<20):
 		return problem.Invalid("max_output_tokens", "max_output_tokens must be between 1 and 1048576")
 	case len(in.Tools) > 128:
 		return problem.Invalid("tools", "at most 128 tools are allowed")
 	}
 	if in.Request != nil {
-		if in.Input != "" || len(in.Tools) > 0 || in.ResponseFormat != nil || in.Temperature != nil || in.MaxOutputTokens != nil {
-			return problem.Invalid("request", "request cannot be combined with input, tools, response_format, temperature, or max_output_tokens")
+		if in.Input != "" || len(in.Messages) > 0 || in.System != nil || in.TopP != nil || len(in.Tools) > 0 || in.ResponseFormat != nil || in.Temperature != nil || in.MaxOutputTokens != nil {
+			return problem.Invalid("request", "request cannot be combined with input, messages, system, top_p, tools, response_format, temperature, or max_output_tokens")
 		}
 	} else {
-		if in.Input == "" {
-			return problem.Invalid("input", "input is required")
+		if in.Input != "" && len(in.Messages) > 0 {
+			return problem.Invalid("messages", "messages cannot be combined with input")
+		}
+		if in.Input == "" && len(in.Messages) == 0 {
+			return problem.Invalid("input", "input or messages is required")
+		}
+		for i, m := range in.Messages {
+			if !slices.Contains([]string{"system", "user", "assistant"}, m.Role) {
+				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" role must be system, user, or assistant")
+			}
+			if m.Content == "" {
+				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" content is required")
+			}
 		}
 		if in.operation() != "generation" {
 			return problem.Invalid("operation", "non-generation operations require a raw request document")

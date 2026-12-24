@@ -1,9 +1,11 @@
 <script lang="ts">
   import RoutingPreferencesForm from '#lib/features/routes/routing/RoutingPreferencesForm.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -156,7 +158,15 @@
     </SelectField>
   </div>
   {#if playground.composer === 'basic'}
-    <div class="route-grid">
+    <Advanced label="System prompt" open={Boolean(playground.systemPrompt.trim())}>
+      <TextareaField
+        label="System instructions"
+        bind:value={playground.systemPrompt}
+        rows={3}
+        placeholder="Optional system prompt sent before the conversation…"
+      />
+    </Advanced>
+    <div class="params-grid">
       <InputField
         label="Temperature"
         bind:value={playground.temperature}
@@ -164,6 +174,14 @@
         autocomplete="off"
         placeholder="Provider default"
         hint="0–2"
+      />
+      <InputField
+        label="Top P"
+        bind:value={playground.topP}
+        inputmode="decimal"
+        autocomplete="off"
+        placeholder="Provider default"
+        hint="0–1"
       />
       <InputField
         label="Max output tokens"
@@ -174,12 +192,62 @@
         hint="1–1048576"
       />
     </div>
+    {#if playground.messages.length > 0}
+      <div class="thread-section">
+        <div class="thread-head">
+          <span class="thread-title">Conversation thread ({playground.messages.length})</span>
+          <div class="thread-actions">
+            <Button small onclick={() => playground.appendMessage('user', '')}>
+              <NavIcon name="plus" size={13} />
+              Add turn
+            </Button>
+            <Button small variant="quiet" onclick={playground.clearThread}>Clear thread</Button>
+          </div>
+        </div>
+        <div class="thread-list">
+          {#each playground.messages as msg, index (index)}
+            <div class="thread-item" data-testid={`thread-turn-${index}`}>
+              <div class="thread-item-head">
+                <select
+                  aria-label={`Turn ${index + 1} role`}
+                  value={msg.role}
+                  onchange={(event) => {
+                    const role = event.currentTarget.value;
+                    if (role === 'user' || role === 'assistant' || role === 'system') {
+                      playground.updateMessage(index, { role });
+                    }
+                  }}
+                >
+                  <option value="user">User</option>
+                  <option value="assistant">Assistant</option>
+                </select>
+                <Button
+                  variant="quiet"
+                  icon
+                  small
+                  aria-label={`Remove turn ${index + 1}`}
+                  onclick={() => playground.removeMessage(index)}
+                >
+                  <NavIcon name="close" size={14} />
+                </Button>
+              </div>
+              <textarea
+                rows={2}
+                aria-label={`Turn ${index + 1} content`}
+                value={msg.content}
+                oninput={(event) => playground.updateMessage(index, { content: event.currentTarget.value })}
+                placeholder="Turn message content…"></textarea>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <TextareaField
-      label="Prompt"
+      label={playground.messages.length > 0 ? 'Follow-up prompt' : 'Prompt'}
       bind:value={playground.input}
-      rows={9}
+      rows={playground.messages.length > 0 ? 4 : 9}
       onkeydown={submitShortcut}
-      placeholder="Ask the model something…"
+      placeholder={playground.messages.length > 0 ? 'Send a follow-up turn…' : 'Ask the model something…'}
     />
     {#if playground.mode === 'tools'}<TextareaField
         label="Tools JSON"
@@ -262,6 +330,64 @@
     gap: var(--space);
     align-items: start;
   }
+  .params-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    align-items: start;
+  }
+  .thread-section {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+  }
+  .thread-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .thread-title {
+    font-size: var(--text-control-sm);
+    font-weight: 600;
+  }
+  .thread-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .thread-list {
+    display: grid;
+    gap: 0.5rem;
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+  .thread-item {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.5rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+  }
+  .thread-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .thread-item-head select {
+    padding: 0.125rem 0.375rem;
+    font-size: var(--text-caption);
+  }
+  .thread-item textarea {
+    width: 100%;
+    font-size: var(--text-body-sm);
+    resize: vertical;
+  }
   .shortcut-hint {
     display: inline-flex;
     align-items: center;
@@ -280,7 +406,8 @@
     color: var(--warning);
   }
   @media (max-width: 40rem) {
-    .route-grid {
+    .route-grid,
+    .params-grid {
       grid-template-columns: minmax(0, 1fr);
     }
   }

@@ -6,10 +6,78 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/routing"
-
+	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 )
+
+func winningAttempt(trail kernel.MemberTrail) *events.AttemptFact {
+	for i := len(trail.Facts) - 1; i >= 0; i-- {
+		if events.AttemptSuccessful(&trail.Facts[i]) {
+			return &trail.Facts[i]
+		}
+	}
+	for i := len(trail.Facts) - 1; i >= 0; i-- {
+		if trail.Facts[i].Class == kernel.ClassSuccess {
+			return &trail.Facts[i]
+		}
+	}
+	if len(trail.Facts) > 0 {
+		return &trail.Facts[len(trail.Facts)-1]
+	}
+	return nil
+}
+
+func attemptTTFT(trail kernel.MemberTrail) *int64 {
+	if fact := winningAttempt(trail); fact != nil {
+		if fact.FirstOutput != nil {
+			ms := events.Milliseconds(*fact.FirstOutput)
+			return &ms
+		}
+		if fact.FirstChunk != nil {
+			ms := events.Milliseconds(*fact.FirstChunk)
+			return &ms
+		}
+	}
+	for i := len(trail.Facts) - 1; i >= 0; i-- {
+		fact := &trail.Facts[i]
+		if fact.FirstOutput != nil {
+			ms := events.Milliseconds(*fact.FirstOutput)
+			return &ms
+		}
+		if fact.FirstChunk != nil {
+			ms := events.Milliseconds(*fact.FirstChunk)
+			return &ms
+		}
+	}
+	return nil
+}
+
+func attemptEstimatedCost(trail kernel.MemberTrail, c *wire.Completion, operation string) (*string, *string) {
+	fact := winningAttempt(trail)
+	if fact == nil || fact.Price == nil {
+		return nil, nil
+	}
+	var attemptUsage usage.AttemptUsage
+	if c != nil && c.Usage != nil {
+		attemptUsage = usage.ObservedAttemptUsage(c.Usage, true, operation)
+	} else {
+		attemptUsage = events.AttemptUsage(fact, operation)
+	}
+	successful := events.AttemptSuccessful(fact) || fact.Class == kernel.ClassSuccess || (fact.Class == "" && fact.Status == 0)
+	cost, ok := fact.Price.Cost(attemptUsage, fact.StartedAt, successful, fact.Discount)
+	if !ok {
+		return nil, nil
+	}
+	amount := cost.String()
+	var currency *string
+	if fact.Price.Currency != "" {
+		cur := fact.Price.Currency
+		currency = &cur
+	}
+	return &amount, currency
+}
 
 func routingEvidence(trail kernel.MemberTrail) []map[string]any {
 	evidenceRows := []map[string]any{}
@@ -39,14 +107,20 @@ func routingEvidence(trail kernel.MemberTrail) []map[string]any {
 
 func response(trail kernel.MemberTrail, c *wire.Completion, in request) map[string]any {
 	routing := routingEvidence(trail)
+	estimatedCost, currency := attemptEstimatedCost(trail, c, in.operation())
 	if in.operation() != "generation" {
 		res := map[string]any{
-			"id":          trail.ID,
-			"model":       trail.Route,
-			"output_text": "",
-			"tool_calls":  []map[string]any{},
-			"latency_ms":  trail.Elapsed.Milliseconds(),
-			"routing":     routing,
+			"id":             trail.ID,
+			"model":          trail.Route,
+			"output_text":    "",
+			"tool_calls":     []map[string]any{},
+			"latency_ms":     trail.Elapsed.Milliseconds(),
+			"ttft_ms":        attemptTTFT(trail),
+			"estimated_cost": estimatedCost,
+			"routing":        routing,
+		}
+		if currency != nil {
+			res["currency"] = *currency
 		}
 		if json.Valid(c.Body) {
 			// Keep the operation-owned native result intact. Decoding to any
@@ -64,12 +138,17 @@ func response(trail kernel.MemberTrail, c *wire.Completion, in request) map[stri
 		tools = append(tools, map[string]any{"id": call.ID, "name": call.Name, "arguments": call.Arguments})
 	}
 	res := map[string]any{
-		"id":          trail.ID,
-		"model":       trail.Route,
-		"output_text": c.OutputText,
-		"tool_calls":  tools,
-		"latency_ms":  trail.Elapsed.Milliseconds(),
-		"routing":     routing,
+		"id":             trail.ID,
+		"model":          trail.Route,
+		"output_text":    c.OutputText,
+		"tool_calls":     tools,
+		"latency_ms":     trail.Elapsed.Milliseconds(),
+		"ttft_ms":        attemptTTFT(trail),
+		"estimated_cost": estimatedCost,
+		"routing":        routing,
+	}
+	if currency != nil {
+		res["currency"] = *currency
 	}
 	if c.FinishReason != "" {
 		res["finish_reason"] = c.FinishReason

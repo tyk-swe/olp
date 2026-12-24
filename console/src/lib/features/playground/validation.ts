@@ -1,7 +1,7 @@
 import { isJsonObject, parseJson as parseJsonValue } from '#lib/editing/json.js';
 import { nativeObject, replaceNative, type NativeObject } from '#lib/nativeJson.js';
 import type { PlaygroundOperation } from '#lib/requestTemplates.js';
-import type { InspectRoutingInput, PlaygroundRequest } from './api';
+import type { InspectRoutingInput, PlaygroundMessage, PlaygroundRequest } from './api';
 import { nativeOperationRequest } from './nativeOperation';
 import type { Composer, Mode, PlaygroundPlan, PlaygroundSurface } from './playgroundPlan';
 import { fail, parseNativeValue, type Outcome } from './publicGateway';
@@ -20,8 +20,11 @@ type SubmitRequestInput = {
   routing: string;
   rawJson: string;
   input: string;
+  system?: string;
+  messages?: PlaygroundMessage[];
   mode: Mode;
   temperature: string;
+  topP?: string;
   maxOutputTokens: string;
   toolsJson: string;
   schemaJson: string;
@@ -83,6 +86,14 @@ export function parseTemperature(value: string): Outcome<number | undefined> {
   return { ok: true, value: temperature };
 }
 
+export function parseTopP(value: string): Outcome<number | undefined> {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: undefined };
+  const topP = Number(trimmed);
+  if (!Number.isFinite(topP) || topP < 0 || topP > 1) return fail('Top P must be from 0 through 1.');
+  return { ok: true, value: topP };
+}
+
 export function parseMaxOutputTokens(value: string): Outcome<number | undefined> {
   const trimmed = value.trim();
   if (!trimmed) return { ok: true, value: undefined };
@@ -118,10 +129,12 @@ function parseAdvancedRequest(
 }
 
 function parseRequestControls(
-  input: Pick<SubmitRequestInput, 'mode' | 'temperature' | 'maxOutputTokens' | 'toolsJson' | 'schemaJson'>
-): Outcome<Pick<PlaygroundRequest, 'temperature' | 'max_output_tokens' | 'tools' | 'response_format'>> {
+  input: Pick<SubmitRequestInput, 'mode' | 'temperature' | 'topP' | 'maxOutputTokens' | 'toolsJson' | 'schemaJson'>
+): Outcome<Pick<PlaygroundRequest, 'temperature' | 'top_p' | 'max_output_tokens' | 'tools' | 'response_format'>> {
   const temperature = parseTemperature(input.temperature);
   if (!temperature.ok) return temperature;
+  const topP = parseTopP(input.topP ?? '');
+  if (!topP.ok) return topP;
   const maxOutputTokens = parseMaxOutputTokens(input.maxOutputTokens);
   if (!maxOutputTokens.ok) return maxOutputTokens;
   const tools = input.mode === 'tools' ? parseTools(input.toolsJson) : ({ ok: true, value: undefined } as const);
@@ -133,6 +146,7 @@ function parseRequestControls(
     ok: true,
     value: {
       temperature: temperature.value,
+      top_p: topP.value,
       max_output_tokens: maxOutputTokens.value,
       tools: tools.value,
       response_format: responseFormat.value
@@ -197,15 +211,18 @@ export function buildPlaygroundRequest(input: SubmitRequestInput): Outcome<Playg
       }
     };
   }
-  if (!input.input.trim()) return fail('Enter a prompt.');
+  const hasMessages = Boolean(input.messages && input.messages.length > 0);
+  if (!hasMessages && !input.input.trim()) return fail('Enter a prompt.');
   const controls = parseRequestControls(input);
   if (!controls.ok) return controls;
+  const system = input.system?.trim() ? input.system.trim() : undefined;
   return {
     ok: true,
     value: {
       routing: routing.value,
       model,
-      input: input.input,
+      ...(hasMessages ? { messages: input.messages } : { input: input.input }),
+      ...(system !== undefined ? { system } : {}),
       surface: input.surface,
       stream: input.stream ? true : undefined,
       ...controls.value
