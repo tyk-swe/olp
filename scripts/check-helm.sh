@@ -42,10 +42,10 @@ expect_helm_fail() {
   fi
 }
 
-helm lint deploy/helm
-helm lint deploy/helm -f deploy/helm/values.production.yaml
-helm lint deploy/helm "${boundary_edge_args[@]}"
-helm lint deploy/helm "${boundary_upper_args[@]}"
+helm lint --strict deploy/helm
+helm lint --strict deploy/helm -f deploy/helm/values.production.yaml
+helm lint --strict deploy/helm "${boundary_edge_args[@]}"
+helm lint --strict deploy/helm "${boundary_upper_args[@]}"
 for version in 1.27.0 1.38.0; do
   helm template olp deploy/helm --kube-version "$version" | kubeconform "$version"
   helm template olp deploy/helm --kube-version "$version" -f deploy/helm/values.production.yaml | kubeconform "$version"
