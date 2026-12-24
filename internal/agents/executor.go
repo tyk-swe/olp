@@ -75,12 +75,13 @@ func New(options Options) *Executor {
 }
 
 type Call struct {
-	Authority   authority.Authority
-	Publication agent.Revision
-	Revisions   []agent.Revision
-	ReleaseID   string
-	Version     string
-	Revalidate  func(context.Context, agent.Revision) bool
+	Authority      authority.Authority
+	Publication    agent.Revision
+	Revisions      []agent.Revision
+	LookupRevision func(revisionID string) (agent.Revision, bool)
+	ReleaseID      string
+	Version        string
+	Revalidate     func(context.Context, agent.Revision) bool
 }
 
 func (c Call) authorized(ctx context.Context, revision agent.Revision) bool {

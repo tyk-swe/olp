@@ -199,6 +199,40 @@ func TestContinuationUsesOwnedPinnedRevision(t *testing.T) {
 	}
 }
 
+func TestContinuationUsesLookupRevisionCallback(t *testing.T) {
+	call := fixtureCall()
+	dispatch := newDispatch()
+	store := taskFixture{dispatch: dispatch, owner: call.Authority.ID, owned: tasks.Task{ID: "public-task", UpstreamID: "remote-task", ContextID: "remote-context", RevisionID: call.Publication.ID}, intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+	sends, opened := make(chan protocol.SendMessageRequest, 4), make(chan agent.Definition, 4)
+	executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peerFixture{result: remoteTask(), sends: sends}, opened: opened}})
+	request := protocol.SendMessageRequest{Message: &protocol.Message{ID: "continuation", Role: protocol.MessageRoleUser, TaskID: "public-task", ContextID: "public-task", Parts: fixtureMessage().Message.Parts}}
+	current := agent.Revision{ID: "new-revision", PublicationID: call.Publication.PublicationID, ProjectID: call.Publication.ProjectID, Definition: agent.Draft{Agent: &agent.Definition{Protocol: call.Version, Endpoint: "https://changed.example"}}}
+	lookups := 0
+	updated := agents.Call{
+		Authority:   call.Authority,
+		Publication: current,
+		LookupRevision: func(revisionID string) (agent.Revision, bool) {
+			lookups++
+			if revisionID == call.Publication.ID {
+				return call.Publication, true
+			}
+			return agent.Revision{}, false
+		},
+		Version:    call.Version,
+		ReleaseID:  call.ReleaseID,
+		Revalidate: call.Revalidate,
+	}
+	if _, err := executor.Send(t.Context(), updated, request); err != nil {
+		t.Fatal(err)
+	}
+	if lookups != 1 {
+		t.Fatalf("LookupRevision called %d times, want 1", lookups)
+	}
+	if (<-opened).Endpoint != call.Publication.Definition.Agent.Endpoint {
+		t.Fatal("continuation via LookupRevision lost its pinned endpoint")
+	}
+}
+
 func drainStates(states <-chan tasks.State) []tasks.State {
 	var recorded []tasks.State
 	for {
