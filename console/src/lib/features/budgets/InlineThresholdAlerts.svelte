@@ -195,7 +195,7 @@
     align-items: end;
     padding: 0.65rem 0.75rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm, 0.375rem);
+    border-radius: var(--radius-field);
     background: var(--surface-subtle, var(--surface));
   }
 
@@ -245,7 +245,7 @@
   .remove-button {
     background: transparent;
     border: 1px solid transparent;
-    border-radius: var(--radius-sm, 0.375rem);
+    border-radius: var(--radius-field);
     color: var(--foreground-muted);
     font-size: 1.15rem;
     line-height: 1;

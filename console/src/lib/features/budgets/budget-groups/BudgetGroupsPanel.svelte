@@ -411,7 +411,7 @@
     margin-top: 1rem;
     padding: 0.75rem 1rem 1rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm, 0.375rem);
+    border-radius: var(--radius-field);
   }
   .group-alerts-context {
     margin: 0 0 0.5rem;
