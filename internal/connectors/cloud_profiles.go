@@ -142,18 +142,60 @@ func rewriteObject(body []byte, edit func(fields map[string]json.RawMessage)) []
 	return out
 }
 
-func (c Config) Rejection(status int, body []byte) (int, []byte) {
-	if c.Kind != KindSageMaker || status != http.StatusFailedDependency {
-		return status, body
+func (c Config) Rejection(status int, headers http.Header, body []byte) (int, *wire.UpstreamError) {
+	if c.Kind == KindBedrock {
+		return status, ParseBedrockError(headers, body)
 	}
-	var modelError struct {
-		OriginalStatusCode int
-		OriginalMessage    string
+	if c.Kind == KindSageMaker && status == http.StatusFailedDependency {
+		var modelError struct {
+			OriginalStatusCode int
+			OriginalMessage    string
+		}
+		if json.Unmarshal(body, &modelError) == nil && modelError.OriginalStatusCode >= 400 && modelError.OriginalStatusCode <= 599 {
+			return modelError.OriginalStatusCode, openai.ParseErrorBody([]byte(modelError.OriginalMessage))
+		}
 	}
-	if json.Unmarshal(body, &modelError) != nil || modelError.OriginalStatusCode < 400 || modelError.OriginalStatusCode > 599 {
-		return status, body
+	return status, openai.ParseErrorBody(body)
+}
+
+// ParseBedrockError parses an AWS Bedrock Smithy restJson1 HTTP error response
+// from its headers and body, falling back to standard JSON error envelopes.
+func ParseBedrockError(headers http.Header, body []byte) *wire.UpstreamError {
+	code := normalizeBedrockErrorCode(headers.Get("X-Amzn-Errortype"))
+	var payload struct {
+		Message      string `json:"message"`
+		MessageUpper string `json:"Message"`
+		Type         string `json:"__type"`
 	}
-	return modelError.OriginalStatusCode, []byte(modelError.OriginalMessage)
+	if json.Unmarshal(body, &payload) == nil {
+		if code == "" {
+			code = normalizeBedrockErrorCode(payload.Type)
+		}
+		if message := cmp.Or(payload.Message, payload.MessageUpper); message != "" {
+			return &wire.UpstreamError{Type: "upstream_error", Code: code, Message: message}
+		}
+	}
+	if stated := openai.ParseErrorBody(body); stated != nil {
+		if code != "" && stated.Code == "" {
+			stated.Code = code
+		}
+		return stated
+	}
+	if code != "" {
+		return &wire.UpstreamError{Type: "upstream_error", Code: code}
+	}
+	return nil
+}
+
+func normalizeBedrockErrorCode(raw string) string {
+	code := strings.TrimSpace(raw)
+	if before, _, ok := strings.Cut(code, ":"); ok {
+		code = before
+	}
+	if i := strings.LastIndex(code, "#"); i >= 0 {
+		code = code[i+1:]
+	}
+	return strings.TrimSpace(code)
 }
 
 const (

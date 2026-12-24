@@ -46,23 +46,35 @@ func staticAWSCredentials(ctx context.Context, secret []byte) (aws.Credentials, 
 	return resolved, nil
 }
 
-func (s *Source) chainedAWSCredentials(ctx context.Context, key Key, region string, chain ...func(*awsconfig.LoadOptions) error) (aws.Credentials, error) {
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
-	provider, ok := s.awsProviders.get(key)
-	if !ok {
+func (s *Source) awsProvider(ctx context.Context, key Key, region string, chain ...func(*awsconfig.LoadOptions) error) (aws.CredentialsProvider, error) {
+	if provider, ok := s.awsProviders.get(key); ok {
+		return provider, nil
+	}
+	return doFlight(ctx, &s.awsProviderFlight, key, func(flightCtx context.Context) (aws.CredentialsProvider, error) {
+		if provider, ok := s.awsProviders.get(key); ok {
+			return provider, nil
+		}
 		options := append([]func(*awsconfig.LoadOptions) error{
 			awsconfig.WithRegion(region), awsconfig.WithHTTPClient(s.metadata), awsconfig.WithRetryMaxAttempts(1),
 			awsconfig.WithProcessCredentialOptions(func(o *processcreds.Options) { o.Timeout = Timeout }),
 		}, chain...)
-		loaded, err := awsconfig.LoadDefaultConfig(ctx, options...)
+		loaded, err := awsconfig.LoadDefaultConfig(flightCtx, options...)
 		if err != nil {
-			return aws.Credentials{}, ErrRejected
+			return nil, ErrRejected
 		}
-		provider = loaded.Credentials
-		s.awsProviders.put(key, provider)
+		s.awsProviders.put(key, loaded.Credentials)
+		return loaded.Credentials, nil
+	})
+}
+
+func (s *Source) chainedAWSCredentials(ctx context.Context, key Key, region string, chain ...func(*awsconfig.LoadOptions) error) (aws.Credentials, error) {
+	provider, err := s.awsProvider(ctx, key, region, chain...)
+	if err != nil {
+		return aws.Credentials{}, err
 	}
-	resolved, err := provider.Retrieve(ctx)
+	retrieveCtx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	resolved, err := provider.Retrieve(retrieveCtx)
 	if err != nil {
 		return aws.Credentials{}, exchangeFailure(err)
 	}

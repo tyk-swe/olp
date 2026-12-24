@@ -46,9 +46,22 @@ is_contract_file() {
   esac
 }
 
+is_shell_script() {
+  local file="$1"
+  case "$file" in
+    scripts/*.sh|.githooks/*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 go_files=()
 console_prettier_files=()
 console_eslint_files=()
+shell_files=()
 check_contracts=0
 
 while IFS= read -r -d '' file; do
@@ -66,6 +79,10 @@ while IFS= read -r -d '' file; do
     esac
   fi
 
+  if is_shell_script "$file"; then
+    shell_files+=("$file")
+  fi
+
   if is_contract_file "$file"; then
     check_contracts=1
   fi
@@ -75,24 +92,34 @@ status=0
 
 if (( ${#go_files[@]} > 0 )); then
   if ! unformatted="$(gofmt -l -- "${go_files[@]}")"; then
-    printf 'gofmt failed on staged Go files. Fix syntax errors and run `make fmt`.\n' >&2
+    printf 'gofmt failed on staged Go files. Fix syntax errors and run make fmt.\n' >&2
     status=1
   elif [[ -n "$unformatted" ]]; then
-    printf 'Go files need formatting:\n%s\nRun `make fmt` to fix.\n' "$unformatted" >&2
+    printf 'Go files need formatting:\n%s\nRun make fmt to fix.\n' "$unformatted" >&2
     status=1
   fi
 fi
 
 if (( ${#console_prettier_files[@]} > 0 )); then
   if ! pnpm --dir console exec prettier --check --ignore-unknown -- "${console_prettier_files[@]}"; then
-    printf 'Console files need formatting. Run `make fmt` to fix.\n' >&2
+    printf 'Console files need formatting. Run make fmt to fix.\n' >&2
     status=1
   fi
 fi
 
 if (( ${#console_eslint_files[@]} > 0 )); then
-  if ! pnpm --dir console exec eslint --no-warn-ignored -- "${console_eslint_files[@]}"; then
-    printf 'Console ESLint check failed. Fix the reported issues or run `make check-console`.\n' >&2
+  if ! pnpm --dir console exec eslint --no-warn-ignored --max-warnings=0 -- "${console_eslint_files[@]}"; then
+    printf 'Console ESLint check failed. Fix the reported issues or run make check-console.\n' >&2
+    status=1
+  fi
+fi
+
+if (( ${#shell_files[@]} > 0 )); then
+  if ! command -v shellcheck >/dev/null 2>&1; then
+    printf 'shellcheck is required to check staged shell scripts. Install shellcheck and retry.\n' >&2
+    status=1
+  elif ! shellcheck -x -- "${shell_files[@]}"; then
+    printf 'Shell script check failed. Fix the reported issues or run make check-scripts.\n' >&2
     status=1
   fi
 fi

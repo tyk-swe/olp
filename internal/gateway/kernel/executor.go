@@ -224,6 +224,19 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 		if result != nil && result.Status >= 500 && f.noRetry {
 			result.NoRetry = true
 		}
+		if f.committed && f.upstream != nil && result != nil && result.Status > 0 &&
+			f.contractCode == "" && f.policyCode == "" && !f.aggregateTooLarge {
+			if f.upstream.Code != "" {
+				result.Code = f.upstream.Code
+			}
+			if f.upstream.Message != "" {
+				result.Message = f.upstream.Message
+			}
+			if f.upstream.Param != "" {
+				param := f.upstream.Param
+				result.Param = &param
+			}
+		}
 	}()
 	if f.contractCode != "" {
 		return fault.ServerError(http.StatusBadGateway, f.contractCode, "The provider result did not satisfy the admitted interaction contract.")

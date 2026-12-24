@@ -1,12 +1,18 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import Button from '#lib/components/Button.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import RoutingDecisions from '#lib/features/routes/routing/RoutingDecisions.svelte';
   import { decisionRows } from '#lib/features/routes/routing/routingExplanation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import PlaygroundCompareView from './PlaygroundCompareView.svelte';
   import PlaygroundComposer from './PlaygroundComposer.svelte';
+  import PlaygroundExportDialog from './PlaygroundExportDialog.svelte';
   import PlaygroundResult from './PlaygroundResult.svelte';
   import RealtimeTrace from './RealtimeTrace.svelte';
   import { untrack } from 'svelte';
@@ -19,6 +25,10 @@
 
   let { initialRoute = '' }: { initialRoute?: string } = $props();
   const playground = untrack(() => new PlaygroundState(initialRoute));
+  const viewModes = [
+    { value: 'single', label: 'Single' },
+    { value: 'compare', label: 'Compare' }
+  ];
   const view = $derived(VIEWS.find((item) => item.key === page.url.searchParams.get('view'))?.key ?? 'live');
   const tabs = [
     { label: 'Live playground', href: resolve('playground') },
@@ -28,12 +38,52 @@
 
 <PageTitle title="Playground" />
 
-<PageHeader title="Playground" />
+<PageHeader title="Playground">
+  {#snippet actions()}
+    {#if view === 'live'}
+      <div class="header-toolbar">
+        <SegmentedRadioGroup
+          label="Playground mode"
+          name="playground-view-mode"
+          value={playground.viewMode}
+          items={viewModes}
+          onChange={(value) => {
+            if (value === 'single' || value === 'compare') playground.setViewMode(value);
+          }}
+        />
+        {#if playground.viewMode === 'compare'}
+          <label class="surface-select-inline">
+            <span class="surface-prefix">Client surface:</span>
+            <SelectField
+              inline
+              label="Compare client surface"
+              bind:value={playground.surface}
+              options={[
+                { value: 'openai', label: 'OpenAI' },
+                { value: 'anthropic', label: 'Anthropic' },
+                { value: 'gemini', label: 'Gemini' }
+              ]}
+            />
+          </label>
+        {/if}
+        <Button small onclick={() => (playground.exportOpen = true)}>
+          <NavIcon name="code" size={14} />
+          Export code
+        </Button>
+        {#if playground.viewMode === 'compare'}
+          <Button small onclick={playground.compare.clearAll}>Clear</Button>
+        {/if}
+      </div>
+    {/if}
+  {/snippet}
+</PageHeader>
 
 <Tabs label="Playground" {tabs} active={tabs[VIEWS.findIndex((item) => item.key === view)]?.href} />
 
 {#if view === 'realtime'}
   <RealtimeTrace />
+{:else if playground.viewMode === 'compare'}
+  <PlaygroundCompareView {playground} />
 {:else}
   <div class="playground-grid">
     <PlaygroundComposer {playground} />
@@ -52,7 +102,39 @@
   {/if}
 {/if}
 
+{#if playground.exportOpen}
+  <PlaygroundExportDialog {playground} onClose={() => (playground.exportOpen = false)} />
+{/if}
+
 <style>
+  .header-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .surface-select-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: var(--control-height-sm);
+    padding: 0 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+    font-size: var(--text-control-sm);
+  }
+  .surface-prefix {
+    color: var(--foreground-muted);
+    white-space: nowrap;
+  }
+  .surface-select-inline :global(select) {
+    border: 0;
+    background: transparent;
+    padding: 0.125rem 0.25rem;
+    font-weight: 600;
+    color: var(--foreground);
+  }
   .playground-grid {
     display: grid;
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);

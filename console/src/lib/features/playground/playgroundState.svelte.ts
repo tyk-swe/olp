@@ -4,13 +4,17 @@ import { onDestroy } from 'svelte';
 import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
+import type { PlaygroundMessage } from './api';
 import type { TranslationFormat } from './audioTranslation';
 import { nativeChatRequest } from './browserContinuation';
+import { CompareState } from './compareState.svelte';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
 import { PlaygroundInspection } from './playgroundInspection.svelte';
 import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
 import { StreamCapabilityCheck } from './streamCapability.svelte';
 import { buildPlaygroundRequest, buildStrictBasicRequest } from './validation';
+
+export type PlaygroundViewMode = 'single' | 'compare';
 
 const defaultToolsJson =
   '[\n  {\n    "name": "get_weather",\n    "description": "Get weather for a city",\n    "input_schema": {\n      "type": "object",\n      "properties": { "city": { "type": "string" } },\n      "required": ["city"]\n    }\n  }\n]';
@@ -29,17 +33,22 @@ export class PlaygroundState {
     this.streamCapability.schedule();
   }
 
+  viewMode = $state<PlaygroundViewMode>('single');
+  exportOpen = $state(false);
   mode = $state<Mode>('text');
   composer = $state<Composer>('basic');
   operation = $state<PlaygroundOperation>('generation');
   surface = $state<PlaygroundSurface>('openai');
   model = $state('');
   input = $state('');
+  systemPrompt = $state('');
+  messages = $state<PlaygroundMessage[]>([]);
   rawJson = $state(JSON.stringify(playgroundTemplates[0].request, null, 2));
   templateKey = $state(playgroundTemplates[0].key);
   nativeDialect = $state('');
   inspectDialect = $state('');
   temperature = $state('');
+  topP = $state('');
   maxOutputTokens = $state('');
   toolsJson = $state(defaultToolsJson);
   schemaJson = $state(defaultSchemaJson);
@@ -61,6 +70,8 @@ export class PlaygroundState {
     this.publicApiKey = '';
     this.streamCapability.reset();
     this.execution.resetForPrincipalChange();
+    this.compare.resetForPrincipalChange();
+    this.messages = [];
     this.validationError = '';
     this.inspection.reset();
   });
@@ -76,6 +87,18 @@ export class PlaygroundState {
   );
 
   private readonly execution = new PlaygroundExecution(this.capturePrincipal);
+
+  readonly compare: CompareState = new CompareState(
+    () => ({
+      surface: this.surface,
+      systemPrompt: this.systemPrompt,
+      temperature: this.temperature,
+      topP: this.topP,
+      maxOutputTokens: this.maxOutputTokens,
+      stream: this.compare.streamEnabled
+    }),
+    this.capturePrincipal
+  );
 
   plan = $derived(
     resolvePlaygroundPlan({
@@ -134,6 +157,9 @@ export class PlaygroundState {
   get streamText() {
     return this.execution.streamText;
   }
+  get streamAssistantText() {
+    return this.execution.streamAssistantText;
+  }
   get streamDone() {
     return this.execution.streamDone;
   }
@@ -153,7 +179,7 @@ export class PlaygroundState {
     return this.execution.canCancel;
   }
   get hasOutput() {
-    return this.execution.hasOutput;
+    return this.execution.hasOutput || this.messages.length > 0;
   }
   get publicMode() {
     return this.execution.publicMode;
@@ -226,6 +252,34 @@ export class PlaygroundState {
     return this.inspection.error;
   }
 
+  setViewMode = (mode: PlaygroundViewMode) => {
+    this.viewMode = mode;
+    if (mode === 'compare') {
+      const slugs = (this.routes.data ?? []).map((route) => route.slug);
+      if (this.model.trim() && !slugs.includes(this.model.trim())) {
+        slugs.unshift(this.model.trim());
+      }
+      this.compare.seedRoutes(slugs);
+    }
+  };
+
+  appendMessage = (role: PlaygroundMessage['role'] = 'user', content = '') => {
+    this.messages = [...this.messages, { role, content }];
+  };
+
+  updateMessage = (index: number, patch: Partial<PlaygroundMessage>) => {
+    this.messages = this.messages.map((msg, i) => (i === index ? { ...msg, ...patch } : msg));
+  };
+
+  removeMessage = (index: number) => {
+    this.messages = this.messages.filter((_, i) => i !== index);
+  };
+
+  clearThread = () => {
+    this.messages = [];
+    this.execution.clear();
+  };
+
   applyTemplate = (key: string) => {
     this.templateKey = key;
     const template = templateFor(key);
@@ -251,6 +305,7 @@ export class PlaygroundState {
 
   clearResult = () => {
     this.execution.clear();
+    this.messages = [];
   };
 
   selectStrictTurn = (index: number) => {
@@ -325,16 +380,30 @@ export class PlaygroundState {
       this.validationError = 'Streaming has not been verified as available for this route.';
       return;
     }
+
+    const isAdvanced = plan.kind === 'composer' && plan.advanced;
+    const trimmedInput = this.input.trim();
+    const cleanedHistory = this.messages.filter((m) => m.content.trim() !== '');
+    const useMessages = !isAdvanced && cleanedHistory.length > 0;
+    const outboundMessages: PlaygroundMessage[] | undefined = useMessages
+      ? trimmedInput
+        ? [...cleanedHistory, { role: 'user', content: this.input }]
+        : cleanedHistory
+      : undefined;
+
     const built = buildPlaygroundRequest({
-      advanced: plan.kind === 'composer' && plan.advanced,
+      advanced: isAdvanced,
       model: route,
       surface: this.surface,
       operation: this.activeOperation,
       routing: this.routing,
       rawJson: this.rawJson,
       input: this.input,
+      system: this.systemPrompt,
+      messages: outboundMessages,
       mode: this.mode,
       temperature: this.temperature,
+      topP: this.topP,
       maxOutputTokens: this.maxOutputTokens,
       toolsJson: this.toolsJson,
       schemaJson: this.schemaJson,
@@ -344,7 +413,17 @@ export class PlaygroundState {
       this.validationError = built.error;
       return;
     }
-    await this.execution.run(built.value, this.streamEnabled);
+
+    const userTurnContent = !isAdvanced && trimmedInput ? this.input : null;
+    if (!isAdvanced && userTurnContent !== null) {
+      this.messages = [...cleanedHistory, { role: 'user', content: userTurnContent }];
+      this.input = '';
+    }
+
+    const result = await this.execution.run(built.value, this.streamEnabled);
+    if (!isAdvanced && result.ok && result.assistantText) {
+      this.messages = [...this.messages, { role: 'assistant', content: result.assistantText }];
+    }
   };
 
   constructor(initialRoute?: string) {
@@ -370,10 +449,17 @@ export class PlaygroundState {
       }
     });
 
+    $effect(() => {
+      if (this.viewMode === 'compare' && this.routes.data?.length) {
+        this.compare.seedRoutes(this.routes.data.map((route) => route.slug));
+      }
+    });
+
     onDestroy(() => {
       this.publicApiKey = '';
       this.streamCapability.cancel();
       this.execution.cancel();
+      this.compare.cancelAll();
     });
   }
 }
