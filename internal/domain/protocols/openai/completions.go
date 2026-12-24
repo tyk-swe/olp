@@ -138,6 +138,10 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 	if c.Usage, err = chatUsageValue(usageVal); err != nil {
 		return nil, err
 	}
-	c.Body = wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, "")
+	if published, err := oif.ApplySorted(doc, []oif.Change{{Pointer: "/model", Value: wire.QuoteJSON(route), Origin: oif.IdentityBinding, Reason: "published response model"}}); err == nil {
+		c.SetDocument(published)
+	} else {
+		c.SetBody(wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, ""))
+	}
 	return c, nil
 }
