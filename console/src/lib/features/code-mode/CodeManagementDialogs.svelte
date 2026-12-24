@@ -3,7 +3,6 @@
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
   import AccountDetailDialog from '#lib/features/code-mode/accounts/AccountDetailDialog.svelte';
@@ -68,7 +67,8 @@
     placement="side"
     size={editing.kind === 'routes' ? 'wide' : 'normal'}
     busy={editorBusy}
-    canClose={() => !editorBusy && confirmDiscardChanges(editorDirty)}
+    dirty={editorDirty}
+    dismissOnBackdrop={false}
     onClose={() => {
       editorBusy = false;
       onCloseEditor();

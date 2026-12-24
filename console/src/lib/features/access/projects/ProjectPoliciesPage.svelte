@@ -67,6 +67,8 @@
 
   let renaming = $state(false);
   let renameValue = $state('');
+  let renameBaseline = $state('');
+  const renameDirty = $derived(renameValue !== renameBaseline);
 
   const conflict = (error: unknown) =>
     isEtagMismatch(error) ? 'Someone else changed this project. Reload the page and try again.' : errorMessage(error);
@@ -171,6 +173,7 @@
                 type="button"
                 onclick={() => {
                   renameValue = selected.name;
+                  renameBaseline = selected.name;
                   rename.reset();
                   removal.dismiss();
                   renaming = true;
@@ -312,7 +315,13 @@
 </QueryView>
 
 {#if renaming}
-  <Dialog title="Rename project" onClose={() => (renaming = false)}>
+  <Dialog
+    title="Rename project"
+    dirty={renameDirty}
+    busy={rename.busy}
+    dismissOnBackdrop={false}
+    onClose={() => (renaming = false)}
+  >
     {#snippet children(close)}
       <form class="dialog-form stack" onsubmit={submitRename}>
         <InputField

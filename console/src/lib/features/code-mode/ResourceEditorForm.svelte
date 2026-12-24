@@ -72,8 +72,9 @@
     onEdit?.();
   }
 
-  function cancel() {
-    if (confirmDiscardChanges(dirty || blocked)) onCancel();
+  async function cancel() {
+    if ((dirty || blocked) && !(await confirmDiscardChanges(true))) return;
+    onCancel();
   }
 
   function resolveInput(mode: 'primary' | 'secondary'): Input | undefined {

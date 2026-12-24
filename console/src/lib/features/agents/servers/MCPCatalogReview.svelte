@@ -11,7 +11,11 @@
     current,
     canApprove,
     onsaved
-  }: { current: MCPServer; canApprove: () => boolean; onsaved: (server: MCPServer) => Promise<void> } = $props();
+  }: {
+    current: MCPServer;
+    canApprove: () => boolean | Promise<boolean>;
+    onsaved: (server: MCPServer) => Promise<void>;
+  } = $props();
   let review = $state<MCPCatalogPreview | null>(null);
   const client = useQueryClient();
   const preview = useAction();
@@ -35,8 +39,8 @@
       }
     );
   }
-  function runApproval() {
-    if (!review || !canApprove()) return;
+  async function runApproval() {
+    if (!review || !(await canApprove())) return;
     return approval.submit(
       review,
       (input, requestId) => approveServerCatalog(input, requestId),

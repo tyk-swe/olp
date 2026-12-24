@@ -8,6 +8,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createIncrease, listIncreases, revokeIncrease, type BudgetIncrease, type IncreaseInput } from './api';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { increaseDraft, increaseServerFields, validateIncrease, type IncreaseField } from './increaseDraft';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -37,6 +38,8 @@
   // The server also requires the caller to manage the named organization.
   const canOrganize = $derived(access.allows('PATCH /api/v1/organizations/{organization_id}'));
   let draft = $state(increaseDraft());
+  let baseline = $state.raw(increaseDraft());
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const targetPicker = $derived<{ source: EntitySource; label: string } | null>(
     draft.kind === 'budget_group'
       ? { source: budgetGroupOptions, label: 'Budget group' }
@@ -117,6 +120,7 @@
         variant="primary"
         onclick={() => {
           increases.dismiss();
+          baseline = $state.snapshot(draft);
           creating = true;
         }}
       >
@@ -127,7 +131,14 @@
 {/if}
 {#if problem && !creating}<FormErrorSummary message={problem} />{/if}
 {#if canCreate && creating}
-  <Dialog title="New budget increase" placement="side" onClose={() => (creating = false)}>
+  <Dialog
+    title="New budget increase"
+    placement="side"
+    {dirty}
+    {busy}
+    dismissOnBackdrop={false}
+    onClose={() => (creating = false)}
+  >
     {#snippet children(close)}
       <div class="dialog-body stack">
         <FormErrorSummary message={problem} />

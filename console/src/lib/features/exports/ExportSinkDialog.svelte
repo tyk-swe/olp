@@ -13,6 +13,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import { type ProjectMembership, projectOptions } from '#lib/domain/projects/api.js';
   import { createExportSink, updateExportSink, type ExportSink } from './api';
@@ -50,7 +51,9 @@
   const id = $props.id();
   const streamsErrorId = `${id}-streams-error`;
   const client = useQueryClient();
+  const initial = exportSinkDraft(untrack(() => editingSink));
   const draft = $state(exportSinkDraft(untrack(() => editingSink)));
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
   const typeOptions = (Object.keys(sinkTypeFormats) as ExportSink['type'][]).map((value) => ({
     value,
     label: sinkTypeLabels[value] ?? value
@@ -105,17 +108,19 @@
     if (!accepted) await focusFormError(form);
   }
 
-  function closeRequested() {
+  function handleClose() {
     if (!action.busy) action.reset();
-    return true;
+    onClose();
   }
 </script>
 
 <Dialog
   title={editingSink ? SECTION_COPY.telemetryExports.editDialogTitle : SECTION_COPY.telemetryExports.createDialogTitle}
   placement="side"
-  canClose={closeRequested}
-  {onClose}
+  {dirty}
+  busy={action.busy}
+  dismissOnBackdrop={false}
+  onClose={handleClose}
 >
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>

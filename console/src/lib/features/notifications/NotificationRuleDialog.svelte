@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -6,6 +7,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import { ruleEvents, newRuleDraft } from './ruleDraft';
@@ -36,6 +38,8 @@
     onSubmit: (event: SubmitEvent & { currentTarget: HTMLFormElement }) => void;
   } = $props();
 
+  const initial = untrack(() => $state.snapshot(draft));
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
   const ruleEvent = $derived(draft.event);
   const watchesBudget = $derived(ruleEvent === 'budget.threshold');
   const watchesKey = $derived(ruleEvent === 'key.expiring');
@@ -63,7 +67,7 @@
   );
 </script>
 
-<Dialog title="New alert rule" placement="side" {onClose}>
+<Dialog title="New alert rule" placement="side" {dirty} {busy} dismissOnBackdrop={false} {onClose}>
   {#snippet children(close)}
     <form onsubmit={onSubmit}>
       <fieldset disabled={busy}>

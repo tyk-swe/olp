@@ -36,8 +36,8 @@
   const current = $derived(detail.data ?? null);
   const canEdit = $derived(access.allows('PUT /api/v1/mcp-servers/{server_id}'));
 
-  function select(id: string) {
-    if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
+  async function select(id: string) {
+    if (editor?.isDirty() && !(await confirmDiscardChanges(true))) return;
     selected = id;
     editorVersion += 1;
     editorOpen = true;
@@ -110,7 +110,8 @@
     title={current ? current.name : 'New MCP server'}
     placement="side"
     size="wide"
-    canClose={() => confirmDiscardChanges(editor?.isDirty() ?? false)}
+    dirty={editor?.isDirty() ?? false}
+    dismissOnBackdrop={false}
     onClose={() => {
       editorOpen = false;
       selected = '';

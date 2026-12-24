@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { unsavedChangesPrompt } from '#lib/editing/unsavedChangesPrompt.svelte.js';
 import { flushSync } from 'svelte';
 import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -90,15 +91,15 @@ it('keeps a refused approval visible after the server reloads', async () => {
 });
 
 it('asks before approval discards unsaved server edits', async () => {
-  const confirm = vi.fn(() => false);
-  vi.stubGlobal('confirm', confirm);
   const page = renderCatalogApproval(() => json(reviewedServer));
   await page.click('Edit');
   const name = await eventually(() => findControl(page.target, 'Name'));
   setFieldValue(name, 'Renamed');
   await page.click('Preview live catalog');
   await page.click('Approve and certify');
-  expect(confirm).toHaveBeenCalledWith('Discard unsaved changes?');
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
   expect(page.approvals).not.toHaveBeenCalled();
   expect(name.value).toBe('Renamed');
 });

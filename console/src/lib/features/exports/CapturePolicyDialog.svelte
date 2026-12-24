@@ -11,6 +11,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { CAPTURE_PARTS, CAPTURE_REDACTOR_TYPES } from '#lib/management/enums.js';
   import type { components } from '#lib/management/schema.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
@@ -45,7 +46,9 @@
   const id = $props.id();
   const includeErrorId = `${id}-include-error`;
   const client = useQueryClient();
+  const initial = capturePolicyDraft(untrack(() => editingPolicy));
   const draft = $state(capturePolicyDraft(untrack(() => editingPolicy)));
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
   const eligibleRedactors = $derived(
     redactors.filter(
       (detector) =>
@@ -106,9 +109,9 @@
     if (!accepted) await focusFormError(form);
   }
 
-  function closeRequested() {
+  function handleClose() {
     if (!action.busy) action.reset();
-    return true;
+    onClose();
   }
 </script>
 
@@ -119,8 +122,10 @@
 <Dialog
   title={editingPolicy ? 'Edit capture policy' : 'New capture policy'}
   placement="side"
-  canClose={closeRequested}
-  {onClose}
+  {dirty}
+  busy={action.busy}
+  dismissOnBackdrop={false}
+  onClose={handleClose}
 >
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>

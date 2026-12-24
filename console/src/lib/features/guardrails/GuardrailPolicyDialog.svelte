@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
@@ -9,6 +10,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_ACTIONS, GUARDRAIL_PHASES } from '#lib/management/enums.js';
@@ -37,6 +39,15 @@
   const saveMutation = useMutation<PolicyField>();
   const activateMutation = useMutation();
   const busy = $derived(saveMutation.busy || activateMutation.busy);
+  let baseline = $state.raw<PolicyDraft>(untrack(() => $state.snapshot(draft)));
+  let lastEditor = untrack(() => policyEditor);
+  $effect(() => {
+    if (policyEditor !== lastEditor) {
+      lastEditor = policyEditor;
+      baseline = $state.snapshot(draft);
+    }
+  });
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const error = $derived(saveMutation.error || activateMutation.error);
   const phaseOptions = GUARDRAIL_PHASES.map((value) => ({ value, label: stateTitle(value) }));
   const actionOptions = GUARDRAIL_ACTIONS.map((value) => ({ value, label: stateTitle(value) }));
@@ -65,6 +76,7 @@
         if (!current()) return;
         if (editor === policyEditor) {
           selectedPolicy = saved;
+          baseline = $state.snapshot(draft);
           notify('Policy draft saved');
         }
         await refresh(current);
@@ -92,7 +104,15 @@
   }
 </script>
 
-<Dialog title={selectedPolicy ? selectedPolicy.name : 'New policy'} placement="side" size="wide" {onClose}>
+<Dialog
+  title={selectedPolicy ? selectedPolicy.name : 'New policy'}
+  placement="side"
+  size="wide"
+  {dirty}
+  {busy}
+  dismissOnBackdrop={false}
+  {onClose}
+>
   <form class="stack" onsubmit={savePolicy}>
     <div class="form-grid">
       <InputField label="Name" error={saveMutation.fieldErrors.name} required maxlength={100} bind:value={draft.name} />

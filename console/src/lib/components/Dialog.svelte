@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { toasts } from '#lib/components/toasts.svelte.js';
 
@@ -11,6 +12,7 @@
     size = 'normal',
     dismissOnBackdrop = true,
     busy = false,
+    dirty = false,
     children,
     canClose = () => true,
     onClose = () => {}
@@ -21,6 +23,7 @@
     size?: 'normal' | 'wide';
     dismissOnBackdrop?: boolean;
     busy?: boolean;
+    dirty?: boolean;
     children: Snippet<[close: () => void]>;
     canClose?: () => boolean;
     onClose?: () => void;
@@ -28,6 +31,7 @@
 
   const id = $props.id();
   let dialog: HTMLDialogElement;
+  let confirmingDiscard = $state(false);
 
   function resolveReturnFocus(opener: Element | null): HTMLElement | null {
     if (!(opener instanceof HTMLElement)) return null;
@@ -53,10 +57,17 @@
   });
 
   const close = () => {
-    if (canClose()) dialog.close();
+    if (busy || confirmingDiscard) return;
+    if (!canClose()) return;
+    if (dirty) {
+      confirmingDiscard = true;
+      return;
+    }
+    dialog.close();
   };
 
-  function settleClose() {
+  function settleClose(event: Event) {
+    if (event.target !== dialog) return;
     const exiting = dialog.getAnimations?.({ subtree: false }) ?? [];
     if (!exiting.length) {
       onClose();
@@ -74,7 +85,15 @@
   aria-describedby={description ? `${id}-description` : undefined}
   aria-busy={busy || undefined}
   oncancel={(event) => {
-    if (!canClose()) event.preventDefault();
+    if (event.target !== dialog) return;
+    if (busy || confirmingDiscard || !canClose()) {
+      event.preventDefault();
+      return;
+    }
+    if (dirty) {
+      event.preventDefault();
+      confirmingDiscard = true;
+    }
   }}
   onclose={settleClose}
   onclick={(event) => {
@@ -96,6 +115,24 @@
     <div class="content">{@render children(close)}</div>
   </div>
 </dialog>
+
+{#if confirmingDiscard}
+  <ConfirmDialog
+    title="Discard unsaved changes?"
+    body="Your edits will be lost if you close this dialog."
+    confirmLabel="Discard changes"
+    danger
+    onSettle={(confirmed) => {
+      if (confirmed) {
+        confirmingDiscard = false;
+        dialog.close();
+      }
+    }}
+    onClose={() => {
+      confirmingDiscard = false;
+    }}
+  />
+{/if}
 
 <style>
   :global(html.dialog-open) {
