@@ -244,12 +244,11 @@ func requestReaders() column {
 			}
 			_, pruningErr := protocols.PlanWorkflowPruning(request)
 			return json.Marshal(map[string]any{
-				"parameters":        slices.Sorted(slices.Values(protocols.ParameterNames(request))),
-				"features":          protocols.RequestFeatures(request),
-				"text":              protocols.RequestText(request, 1024),
-				"structured_output": protocols.StructuredOutputRequested(request),
-				"pruning_task":      protocols.WorkflowPruningTask(request, 1024),
-				"pruning_plan":      classify(pruningErr),
+				"parameters":   slices.Sorted(slices.Values(protocols.ParameterNames(request))),
+				"features":     protocols.RequestFeatures(request),
+				"text":         protocols.RequestText(request, 1024),
+				"pruning_task": protocols.WorkflowPruningTask(request, 1024),
+				"pruning_plan": classify(pruningErr),
 			})
 		})
 		return func(format wire.Format) any {
@@ -331,7 +330,7 @@ func streamTargetVerdicts() column {
 
 func aggregateVerdicts() column {
 	aggregate := memoized(func(target wire.Format) ([]byte, error) {
-		completion, err := protocols.AggregateTranslatedResponses(target, bytes.NewReader(responsesToolStream), eventLimit, routeModel, nil)
+		completion, err := aggregateResponses(target, responsesToolStream)
 		if err != nil {
 			return nil, err
 		}
