@@ -20,6 +20,7 @@ func (f Failure) Error() string { return string(f) }
 const (
 	ErrInvalidParameters Failure = "Invalid parameters"
 	ErrTaskNotFound      Failure = "Task not found"
+	ErrTaskNotCancelable Failure = "Task not cancelable"
 	ErrUnboundedWork     Failure = "A finite budget requires a declared remote work bound"
 	ErrRevoked           Failure = "Authorization revoked"
 	ErrCredential        Failure = "Agent credential unavailable"
