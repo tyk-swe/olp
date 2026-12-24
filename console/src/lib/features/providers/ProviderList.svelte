@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { providerKeys } from '#lib/domain/providers/api.js';
@@ -102,9 +103,7 @@
         </span>
       </td>
       <td>
-        <span class="badge {providerStatusTone(item)}">
-          {providerStatus(item)}
-        </span>
+        <StatusBadge tone={providerStatusTone(item)} label={providerStatus(item)} />
       </td>
       <td>
         {item.enabled_model_count} enabled

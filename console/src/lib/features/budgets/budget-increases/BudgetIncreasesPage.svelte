@@ -108,7 +108,7 @@
         notify('Increase revoked');
         await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root }, { throwOnError: true });
       },
-      { acceptPrefix: 'Increase revoked, but refreshing the view failed:' }
+      { key: item.id, acceptPrefix: 'Increase revoked, but refreshing the view failed:' }
     );
   }
 </script>
@@ -219,14 +219,15 @@
       </span>
     </td>
     <td>
-      {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<button
-          type="button"
-          class="text-button danger"
+      {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<Button
+          busy={revokes.key === item.id}
+          variant="danger"
+          small
           disabled={busy || query.isPlaceholderData}
           onclick={() => revoke(item)}
         >
           Revoke
-        </button>{/if}
+        </Button>{/if}
     </td>
   {/snippet}
 </QueryTable>

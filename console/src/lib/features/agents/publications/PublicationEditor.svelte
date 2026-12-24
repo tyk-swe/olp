@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
-  import CheckField from '#lib/components/CheckField.svelte';
+
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import { confirmAction } from '#lib/components/confirm.js';
   import InputField from '#lib/components/InputField.svelte';
   import { staticOptions } from '#lib/components/entityOptions.js';
   import PublicationPromptFields from './PublicationPromptFields.svelte';
@@ -68,6 +69,18 @@
 
   function changeProject() {
     draft = { ...draft, server: null, serverID: '', pricing: null, form: { ...draft.form, tools: [] } };
+  }
+
+  async function retirePublication() {
+    if (!current || busy || !canManage) return;
+    const confirmed = await confirmAction({
+      title: `Retire ${current.name}?`,
+      body: 'Retiring revokes this publication and prevents further use.',
+      confirmLabel: 'Retire publication',
+      danger: true
+    });
+    if (!confirmed) return;
+    onWrite('retire');
   }
 </script>
 
@@ -190,19 +203,9 @@
     </div>
     <div class="stack">
       <h3>Retire</h3>
-      <CheckField
-        label="Retire and revoke this publication"
-        disabled={busy || !canManage}
-        bind:checked={draft.confirmRetire}
-      />
       <div class="page-actions">
-        <Button
-          variant="danger"
-          disabled={busy || !canManage || !draft.confirmRetire}
-          busy={busyKey === 'retire'}
-          onclick={() => onWrite('retire')}
-        >
-          Confirm retirement
+        <Button variant="danger" disabled={busy || !canManage} busy={busyKey === 'retire'} onclick={retirePublication}>
+          Retire publication
         </Button>
       </div>
     </div>

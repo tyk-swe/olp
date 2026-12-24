@@ -8,6 +8,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { apiKeyOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { PROVIDER_RESOURCE_KINDS } from '#lib/management/enums.js';
@@ -142,7 +143,7 @@
       {item.api_key_name}<small class="mono">{item.api_key_id}</small>
     </td>
     <td data-label="State">
-      <span class="badge">{stateTitle(item.state)}</span>
+      <StatusBadge label={stateTitle(item.state)} />
       {#if item.retained_settlement}<small>
           Settlement {stateLabel(item.retained_settlement.state)}{item.retained_settlement.missing_evidence
             ? ' · usage evidence pending'

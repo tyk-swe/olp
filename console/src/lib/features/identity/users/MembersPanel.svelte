@@ -1,25 +1,23 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { updateUser, userKeys, type User, type UserPatch, userQueries } from '#lib/domain/users/api.js';
 
   import { resolve } from '$app/paths';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import type { CursorPage } from '#lib/management/http.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
-  import QueryView from '#lib/components/QueryView.svelte';
   import { formatDay } from '#lib/format.js';
   import MemberAccessDialog from './MemberAccessDialog.svelte';
   import { ROLE_DETAILS, SCOPE_DETAILS } from './roles';
@@ -142,129 +140,121 @@
   }
 </script>
 
+{#snippet selectAllHeader()}
+  <input
+    type="checkbox"
+    aria-label="Select everyone on this page"
+    disabled={locked}
+    checked={Boolean((users.data?.items ?? []).filter((user) => user.id !== viewer?.id).length) &&
+      (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).every((user) => selected.includes(user.id))}
+    onchange={(event) =>
+      (selected = event.currentTarget.checked
+        ? (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).map((user) => user.id)
+        : [])}
+  />
+{/snippet}
+
 <FormErrorSummary message={write.error} />
 
-<QueryView
+<QueryTable
+  emptyText="Invite a member to grant access to this workspace."
   query={users}
+  rows={users.data?.items}
+  key={(user) => user.id}
+  label="Members"
   loading="Loading people…"
   errorTitle="People didn’t load"
   failure={errorMessage(users.error)}
   retryLabel="Try again"
   emptyWhen={!users.data?.items.length && pagination.history.length === 0}
+  emptyTitle="No one here yet"
   updating={users.isPlaceholderData}
+  busy={users.isPlaceholderData}
+  columns={[
+    ...(canManage ? [{ label: 'Select', class: 'check', header: selectAllHeader }] : []),
+    'Name',
+    'Role',
+    'Status',
+    'Joined',
+    { label: 'Actions', hidden: true }
+  ]}
+  pages={users.data && (users.data.items.length > 0 || pagination.history.length > 0)
+    ? {
+        state: pagination,
+        next: users.data.nextCursor,
+        hasPrevious: !locked && pagination.history.length > 0,
+        hasNext: !locked && Boolean(users.data.nextCursor),
+        label: 'Member pages'
+      }
+    : undefined}
 >
-  {#snippet empty()}
-    <EmptyState title="No one here yet">
-      Console members will appear here once accounts are provisioned or invitations are accepted.
-    </EmptyState>
+  {#snippet before()}
+    {#if canManage && selected.length}
+      <div class="bulk-actions" role="region" aria-label="Selected people">
+        <strong>{selected.length} selected</strong>
+        <SelectField
+          inline
+          label="Action for selected people"
+          bind:value={bulkAction}
+          disabled={write.busy}
+          options={[
+            { value: 'deactivate', label: 'Deactivate' },
+            { value: 'reactivate', label: 'Reactivate' },
+            ...FIXED_ROLES.map((role) => ({
+              value: `role:${role}`,
+              label: `Make ${ROLE_DETAILS[role].label.toLowerCase()}`
+            }))
+          ]}
+        />
+        <Button busy={write.key === 'bulk'} variant="primary" disabled={write.busy} onclick={applyBulk}>
+          {write.key === 'bulk' ? 'Applying…' : 'Apply'}
+        </Button>
+        <Button variant="quiet" disabled={write.busy} onclick={() => (selected = [])}>Clear</Button>
+      </div>
+    {/if}
   {/snippet}
-  {#if canManage && selected.length}<div class="bulk-actions" role="region" aria-label="Selected people">
-      <strong>{selected.length} selected</strong>
-      <label>
-        <span class="sr-only">Action for selected people</span><select bind:value={bulkAction} disabled={write.busy}>
-          <option value="deactivate">Deactivate</option><option value="reactivate">
-            Reactivate
-          </option>{#each FIXED_ROLES as role (role)}<option value={`role:${role}`}>
-              Make {ROLE_DETAILS[role].label.toLowerCase()}
-            </option>{/each}
-        </select>
-      </label>
-      <Button variant="primary" busy={write.key === 'bulk'} disabled={write.busy} onclick={applyBulk}>
-        {write.key === 'bulk' ? 'Applying…' : 'Apply'}
-      </Button>
-      <Button variant="quiet" disabled={write.busy} onclick={() => (selected = [])}>Clear</Button>
-    </div>
-  {/if}
-
-  {#if users.data}
-    <ScrollTable label="Members" busy={users.isPlaceholderData}>
-      <table class="data-table">
-        <caption class="sr-only">Members</caption>
-        <thead>
-          <tr>
-            {#if canManage}<th scope="col" class="check">
-                <input
-                  type="checkbox"
-                  aria-label="Select everyone on this page"
-                  disabled={locked}
-                  checked={Boolean(users.data.items.filter((user) => user.id !== viewer?.id).length) &&
-                    users.data.items
-                      .filter((user) => user.id !== viewer?.id)
-                      .every((user) => selected.includes(user.id))}
-                  onchange={(event) =>
-                    (selected = event.currentTarget.checked
-                      ? users.data.items.filter((user) => user.id !== viewer?.id).map((user) => user.id)
-                      : [])}
-                />
-              </th>
-            {/if}
-            <th scope="col">Name</th>
-            <th scope="col">Role</th>
-            <th scope="col">Status</th>
-            <th scope="col">Joined</th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each users.data.items as user (user.id)}
-            <tr>
-              {#if canManage}<td class="check">
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${user.display_name}`}
-                    value={user.id}
-                    bind:group={selected}
-                    disabled={user.id === viewer?.id || locked}
-                  />
-                </td>{/if}
-              <td>
-                <strong>
-                  {user.display_name}
-                </strong>{#if user.id === viewer?.id}<span class="you"> You </span>{/if}<br /><small class="muted">
-                  {user.email}
-                </small>
-              </td>
-              <td>
-                {ROLE_DETAILS[user.role].label}<br /><small class="muted">
-                  {SCOPE_DETAILS[user.access_scope].label}
-                </small>
-              </td>
-              <td>
-                <StatusBadge label={user.active ? 'Active' : 'Deactivated'} tone={user.active ? 'success' : 'danger'} />
-              </td>
-              <td>{formatDay(user.created_at)}</td>
-              <td class="row-actions">
-                <Menu label={`Actions for ${user.display_name}`}>
-                  {#if canManage && user.id !== viewer?.id}
-                    {#if user.active}<button type="button" disabled={locked} onclick={() => (editing = user)}>
-                        Change access
-                      </button>{/if}
-                    <button
-                      type="button"
-                      disabled={locked}
-                      class:danger={user.active}
-                      onclick={() => changeActive(user)}
-                    >
-                      {user.active ? 'Deactivate' : 'Reactivate'}
-                    </button>
-                    <hr />
-                  {/if}
-                  <a href={`${resolve('keys')}?created_by=${user.id}`}> API keys they created </a>
-                </Menu>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-    <CursorPagination
-      {...cursorPaginationProps(pagination, users.data.nextCursor)}
-      hasPrevious={!locked && pagination.history.length > 0}
-      hasNext={!locked && Boolean(users.data.nextCursor)}
-      label="Member pages"
-    />
-  {/if}
-</QueryView>
+  {#snippet row(user)}
+    {#if canManage}<td class="check">
+        <input
+          type="checkbox"
+          aria-label={`Select ${user.display_name}`}
+          value={user.id}
+          bind:group={selected}
+          disabled={user.id === viewer?.id || locked}
+        />
+      </td>{/if}
+    <td>
+      <strong>
+        {user.display_name}
+      </strong>{#if user.id === viewer?.id}<span class="you"> You </span>{/if}<br /><small class="muted">
+        {user.email}
+      </small>
+    </td>
+    <td>
+      {ROLE_DETAILS[user.role].label}<br /><small class="muted">
+        {SCOPE_DETAILS[user.access_scope].label}
+      </small>
+    </td>
+    <td>
+      <StatusBadge label={user.active ? 'Active' : 'Deactivated'} tone={user.active ? 'success' : 'danger'} />
+    </td>
+    <td>{formatDay(user.created_at)}</td>
+    <td class="row-actions">
+      <Menu label={`Actions for ${user.display_name}`}>
+        {#if canManage && user.id !== viewer?.id}
+          {#if user.active}<button type="button" disabled={locked} onclick={() => (editing = user)}>
+              Change access
+            </button>{/if}
+          <button type="button" disabled={locked} class:danger={user.active} onclick={() => changeActive(user)}>
+            {user.active ? 'Deactivate' : 'Reactivate'}
+          </button>
+          <hr />
+        {/if}
+        <a href={`${resolve('keys')}?created_by=${user.id}`}> API keys they created </a>
+      </Menu>
+    </td>
+  {/snippet}
+</QueryTable>
 
 {#if editing}
   {@const user = editing}
@@ -287,7 +277,7 @@
     background: var(--surface-raised);
   }
 
-  .check {
+  :global(.check) {
     width: 2.5rem;
   }
 

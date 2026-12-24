@@ -3,6 +3,7 @@
   import { formatCost, formatDate, formatInteger, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestAttempt } from '#lib/features/usage/history/api.js';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import AttemptRouting from './AttemptRouting.svelte';
 
   let { attempt }: { attempt: RequestAttempt } = $props();
@@ -42,9 +43,10 @@
       </strong>
       <span class="mono">{attempt.upstream_model}</span>
     </div>
-    <span class="badge {statusTone(attempt.status_code, attempt.error_class)}">
-      {statusLabel(attempt.status_code, attempt.error_class)}
-    </span>
+    <StatusBadge
+      tone={statusTone(attempt.status_code, attempt.error_class)}
+      label={statusLabel(attempt.status_code, attempt.error_class)}
+    />
   </div>
   <dl class="stack">
     {#if attempt.provider_request_id}

@@ -4,13 +4,14 @@
   import FormField from './FormField.svelte';
 
   type Option = { value: Value; label: string; disabled?: boolean };
-  type Props = Omit<HTMLSelectAttributes, 'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value'> & {
+  type Props = Omit<HTMLSelectAttributes, 'value' | 'bind:value'> & {
     label: string;
     error?: string;
     externalErrorId?: string;
     hint?: string;
     full?: boolean;
     compact?: boolean;
+    inline?: boolean;
     value: Value;
     placeholder?: string;
     options?: readonly Option[] | Readonly<Record<Extract<Value, string>, string>>;
@@ -24,6 +25,7 @@
     hint,
     full = false,
     compact = false,
+    inline = false,
     value = $bindable(),
     placeholder,
     options = [],
@@ -38,14 +40,27 @@
   );
 </script>
 
-<FormField {label} {error} {externalErrorId} {hint} {full} {compact}>
-  {#snippet control(attributes)}
-    <select {...attributes} {...input} bind:value>
-      {#if placeholder !== undefined}<option value="">{placeholder}</option>{/if}
-      {#each choices as choice (choice.value)}
-        <option value={choice.value} disabled={choice.disabled}>{choice.label}</option>
-      {/each}
-      {@render children?.()}
-    </select>
-  {/snippet}
-</FormField>
+{#snippet selectControl(attributes?: Record<string, unknown>)}
+  <select
+    {...attributes}
+    {...input}
+    aria-label={inline ? (input['aria-label'] ?? label) : input['aria-label']}
+    bind:value
+  >
+    {#if placeholder !== undefined}<option value="">{placeholder}</option>{/if}
+    {#each choices as choice (choice.value)}
+      <option value={choice.value} disabled={choice.disabled}>{choice.label}</option>
+    {/each}
+    {@render children?.()}
+  </select>
+{/snippet}
+
+{#if inline}
+  {@render selectControl()}
+{:else}
+  <FormField {compact} id={input.id ?? undefined} {label} {externalErrorId} {error} {hint} {full}>
+    {#snippet control(attributes)}
+      {@render selectControl(attributes)}
+    {/snippet}
+  </FormField>
+{/if}

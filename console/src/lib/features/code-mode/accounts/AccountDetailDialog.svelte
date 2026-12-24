@@ -41,7 +41,7 @@
   <div class="details stack">
     <div class="header-badges">
       <StatusBadge label={status.label} tone={status.tone} />
-      <span class="badge">{adapterLabel(account.adapter)}</span>
+      <StatusBadge label={adapterLabel(account.adapter)} />
     </div>
 
     <dl class="detail-list">

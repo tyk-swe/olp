@@ -9,6 +9,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { sessionKeys } from '#lib/session/api.js';
@@ -194,29 +195,31 @@
         </div>
         <div class="control">
           {#if SIGN_IN_KEYS.includes(setting.key)}
-            <select
+            <SelectField
+              inline
               {id}
+              label={label(setting.key)}
               value={valueOf(setting)}
               disabled={!editable(setting)}
               aria-describedby="{id}-help"
               onchange={(event) => edit(setting, event.currentTarget.value)}
-            >
-              <option value="true">On</option>
-              <option value="false">Off</option>
-            </select>
+              options={[
+                { value: 'true', label: 'On' },
+                { value: 'false', label: 'Off' }
+              ]}
+            />
           {:else if setting.key === LIMITS_OUTAGE_KEY}
-            <select
+            <SelectField
+              inline
               {id}
+              label={label(setting.key)}
               value={isLimitsOutagePolicy(valueOf(setting)) ? valueOf(setting) : 'fail_closed'}
               disabled={!editable(setting)}
               aria-describedby="{id}-help"
               aria-invalid={fieldError ? 'true' : undefined}
               onchange={(event) => edit(setting, event.currentTarget.value)}
-            >
-              {#each LIMITS_OUTAGE_POLICIES as policy (policy)}
-                <option value={policy}>{OUTAGE_LABELS[policy]}</option>
-              {/each}
-            </select>
+              options={LIMITS_OUTAGE_POLICIES.map((policy) => ({ value: policy, label: OUTAGE_LABELS[policy] }))}
+            />
           {:else if isRetentionKey(setting.key)}
             <span class="suffix">
               <input

@@ -64,14 +64,14 @@
       <div class="tool-call-row">
         <InputField compact label="Tool name" placeholder="Tool name" bind:value={row.name} />
         <InputField compact label="Calls" inputmode="numeric" bind:value={row.count} />
-        <button
-          type="button"
-          class="text-button"
+        <Button
+          variant="quiet"
+          small
           aria-label="Remove tool call"
           onclick={() => (form.toolCalls = form.toolCalls.filter((_, at) => at !== index))}
         >
           Remove
-        </button>
+        </Button>
       </div>
     {/each}
     <div>
@@ -93,7 +93,7 @@
     gap: var(--space-tight);
   }
 
-  .tool-call-row .text-button {
+  .tool-call-row :global(button) {
     min-height: var(--control-height);
   }
 </style>

@@ -71,13 +71,13 @@
         label={attempt.outcome ? stateTitle(attempt.outcome) : 'Outcome not observed'}
         tone={outcomeTone(attempt)}
       />
-      {#if attempt.outcome_origin}<span class="badge">{stateTitle(attempt.outcome_origin)}</span>{/if}
+      {#if attempt.outcome_origin}<StatusBadge label={stateTitle(attempt.outcome_origin)} />{/if}
       <StatusBadge
         label={`Usage · ${stateTitle(attempt.state)}`}
         tone={attempt.state === 'uncertain' || attempt.state === 'bound_violation' ? 'warning' : 'neutral'}
       />
       {#if attempt.upstream_status != null}
-        <span class="badge">HTTP {attempt.upstream_status}</span>
+        <StatusBadge label={`HTTP ${attempt.upstream_status}`} />
       {/if}
       {#if attempt.codex_cli_identity_enabled}
         <StatusBadge label="Codex identity policy" tone="warning" />
@@ -175,14 +175,9 @@
           {attempt.nonexecution ? 'Proven not executed' : 'Nonexecution not proven'}
           {#if attempt.recovery_from}
             · {recoveryReasonLabel(attempt)} from
-            <button
-              type="button"
-              class="text-button"
-              disabled={stale}
-              onclick={() => onShowSource(attempt.recovery_from!)}
-            >
+            <Button variant="quiet" small disabled={stale} onclick={() => onShowSource(attempt.recovery_from!)}>
               {shortId(attempt.recovery_from)}
-            </button>
+            </Button>
           {/if}
         </dd>
         {#if !attempt.paid_provider_id}

@@ -193,9 +193,7 @@
         {#if access.allows('GET /api/v1/code/plugin-runners') && (holds(access.user, 'keys') || access.allows('POST /api/v1/code/plugin-builds'))}
           <a href={resolve('code-mode/accounts?panel=runners')}>Pair a runner</a>
         {/if}
-        {#if onManual}<button class="text-button" type="button" onclick={onManual}>
-            Configure a paid API route
-          </button>{/if}
+        {#if onManual}<Button variant="quiet" small onclick={onManual}>Configure a paid API route</Button>{/if}
       </div>
     {/if}
     <FormErrorSummary message={error} />

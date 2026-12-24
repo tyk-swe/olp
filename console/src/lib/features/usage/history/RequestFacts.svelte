@@ -4,6 +4,7 @@
   import CopyButton from '#lib/components/CopyButton.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
   import { routeQueries } from '#lib/domain/routes/api.js';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestDetail } from '#lib/features/usage/history/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -24,9 +25,10 @@
   <article class="card metric-card">
     <p>Status</p>
     <strong>
-      <span class="badge {statusTone(data.status_code, data.error_class)}">
-        {statusLabel(data.status_code, data.error_class)}
-      </span>
+      <StatusBadge
+        tone={statusTone(data.status_code, data.error_class)}
+        label={statusLabel(data.status_code, data.error_class)}
+      />
     </strong>
   </article>
   <article class="card metric-card">
@@ -160,17 +162,19 @@
     <div>
       <dt>Capture</dt>
       <dd>
-        {#if data.payload_captured}<span class="badge" title="Queued for capture, so delivery is not guaranteed">
-            Capture queued
-          </span><small> Queued; check audit log for delivery. </small>{:else}Not captured{/if}
+        {#if data.payload_captured}<StatusBadge
+            label="Capture queued"
+            title="Queued for capture, so delivery is not guaranteed"
+          /><small> Queued; check audit log for delivery. </small>{:else}Not captured{/if}
       </dd>
     </div>
     <div>
       <dt>Usage completeness</dt>
       <dd>
-        <span class="badge" class:success={data.usage_complete === true} class:warning={data.usage_complete === false}>
-          {data.usage_complete == null ? 'Unknown' : data.usage_complete ? 'Complete' : 'Incomplete'}
-        </span>
+        <StatusBadge
+          tone={data.usage_complete === true ? 'success' : data.usage_complete === false ? 'warning' : 'neutral'}
+          label={data.usage_complete == null ? 'Unknown' : data.usage_complete ? 'Complete' : 'Incomplete'}
+        />
       </dd>
     </div>
     {#if data.attribution?.session}

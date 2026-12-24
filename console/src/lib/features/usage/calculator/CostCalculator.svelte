@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -122,36 +122,27 @@
         {routeAction.error}
       </p>{/if}
     {#if routeResult}
-      <ScrollTable label="Simulated target costs">
-        <table class="data-table">
-          <caption class="sr-only">Simulated target costs</caption>
-          <thead>
-            <tr>
-              <th scope="col">Target</th><th scope="col">Eligible</th><th class="num" scope="col"> Minimum </th><th
-                class="num"
-                scope="col"
-              >
-                Maximum
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each routeResult as row (row.key)}<tr>
-                <td>
-                  {row.title}<small>
-                    {row.credentialSlotId ?? 'Connection authentication'}
-                  </small>
-                </td><td>
-                  {row.eligible ? 'Yes' : row.reason ? stateTitle(row.reason) : 'No'}
-                </td><td class="num">
-                  {row.estimatedCost ? `${row.estimatedCost.minimum} ${row.estimatedCost.currency}` : '—'}
-                </td><td class="num">
-                  {row.estimatedCost ? `${row.estimatedCost.maximum} ${row.estimatedCost.currency}` : '—'}
-                </td>
-              </tr>{/each}
-          </tbody>
-        </table>
-      </ScrollTable>
+      <QueryTable
+        emptyText="Select a route and enter usage to compare target costs."
+        rows={routeResult}
+        key={(item) => item.key}
+        label="Simulated target costs"
+        columns={['Target', 'Eligible', { label: 'Minimum', num: true }, { label: 'Maximum', num: true }]}
+      >
+        {#snippet row(item)}
+          <td>
+            {item.title}<small>
+              {item.credentialSlotId ?? 'Connection authentication'}
+            </small>
+          </td><td>
+            {item.eligible ? 'Yes' : item.reason ? stateTitle(item.reason) : 'No'}
+          </td><td class="num">
+            {item.estimatedCost ? `${item.estimatedCost.minimum} ${item.estimatedCost.currency}` : '—'}
+          </td><td class="num">
+            {item.estimatedCost ? `${item.estimatedCost.maximum} ${item.estimatedCost.currency}` : '—'}
+          </td>
+        {/snippet}
+      </QueryTable>
     {/if}
   {:else}
     <CalculatorUsageFields

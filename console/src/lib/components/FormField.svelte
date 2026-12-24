@@ -5,6 +5,7 @@
   type ControlAttributes = { id: string; 'aria-invalid': 'true' | undefined; 'aria-describedby': string | undefined };
 
   let {
+    id: explicitId,
     label,
     error,
     externalErrorId,
@@ -13,6 +14,7 @@
     compact = false,
     control
   }: {
+    id?: string;
     label: string;
     error?: string;
     externalErrorId?: string;
@@ -22,9 +24,10 @@
     control: Snippet<[ControlAttributes]>;
   } = $props();
 
-  const id = $props.id();
-  const errorId = `${id}-error`;
-  const hintId = `${id}-hint`;
+  const generatedId = $props.id();
+  const id = $derived(explicitId ?? generatedId);
+  const errorId = $derived(`${id}-error`);
+  const hintId = $derived(`${id}-hint`);
 </script>
 
 <div class="form-field" class:full class:compact>

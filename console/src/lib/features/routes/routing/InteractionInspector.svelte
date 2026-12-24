@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import type { components } from '#lib/management/schema.js';
   import { stateLabel } from '#lib/format.js';
 
@@ -102,32 +102,24 @@
         {/if}
         {#if effective?.fields?.length}
           <h4>Effective native fields</h4>
-          <ScrollTable label="Effective native fields">
-            <table class="data-table">
-              <caption class="sr-only">Effective native fields</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Field</th><th scope="col">Presence</th><th scope="col">Origin</th><th scope="col">
-                    Safe value
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each effective.fields as field (`${field.field}-${field.kind}`)}
-                  <tr>
-                    <td><code>{field.field}</code></td>
-                    <td>{field.kind}{field.empty ? ' · empty' : ''}</td>
-                    <td>{label(field.origin)}</td>
-                    <td>
-                      {#if field.value_json !== undefined}<code>
-                          {field.value_json}
-                        </code>{:else}Hidden{/if}
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </ScrollTable>
+          <QueryTable
+            emptyText="Native fields appear when an interaction includes them."
+            rows={effective.fields}
+            key={(field) => `${field.field}-${field.kind}`}
+            label="Effective native fields"
+            columns={['Field', 'Presence', 'Origin', 'Safe value']}
+          >
+            {#snippet row(field)}
+              <td><code>{field.field}</code></td>
+              <td>{field.kind}{field.empty ? ' · empty' : ''}</td>
+              <td>{label(field.origin)}</td>
+              <td>
+                {#if field.value_json !== undefined}<code>
+                    {field.value_json}
+                  </code>{:else}Hidden{/if}
+              </td>
+            {/snippet}
+          </QueryTable>
           {#if effective.redacted_native_fields}<p class="scope-note">
               {effective.redacted_native_fields} unknown native fields hidden with their names.
             </p>{/if}

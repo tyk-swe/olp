@@ -141,9 +141,9 @@
           <div class="suggestions-head">
             <span class="suggestions-label">{suggestionLabel}</span>
             {#if unselectedSuggestions.length > 1}
-              <button type="button" class="text-button" {disabled} onclick={selectAllSuggestions}>
+              <Button variant="quiet" small {disabled} onclick={selectAllSuggestions}>
                 Select all ({unselectedSuggestions.length})
-              </button>
+              </Button>
             {/if}
           </div>
           <div class="suggestion-pills">

@@ -5,6 +5,7 @@
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -59,9 +60,7 @@
 <section class="card result stack" aria-labelledby="result-title" aria-live="polite">
   <div class="result-heading">
     <h2 id="result-title">Result</h2>
-    {#if latencyMs !== null}<span class="badge success">
-        {latencyMs} ms
-      </span>{/if}
+    {#if latencyMs !== null}<StatusBadge tone="success" label={`${latencyMs} ms`} />{/if}
   </div>
   {#if playground.hasStream}
     {#if playground.streamProblem}

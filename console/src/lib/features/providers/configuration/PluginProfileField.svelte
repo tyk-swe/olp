@@ -2,7 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { FieldIssue } from '#lib/management/http.js';
   import { shortDigest } from '#lib/format.js';
   import NativeValueField from './NativeValueField.svelte';
@@ -61,33 +61,30 @@
   }
 </script>
 
-<FormField label="Plugin profile" {error} full>
-  {#snippet control(attributes)}
-    <select
-      {...attributes}
-      aria-describedby={[attributes['aria-describedby'], `${idPrefix}-plugin-profile-help`].filter(Boolean).join(' ')}
-      value={pinned}
-      onchange={(event) => choose(event.currentTarget.value)}
-      disabled={disabled ||
-        !values.document.fieldsAvailable ||
-        profiles.isPending ||
-        profiles.isError ||
-        (!groups.length && !pinned)}
-      required
-    >
-      <option value="" disabled>Choose a plugin profile</option>
-      {#if pinned && !selected}<option value={pinned}>
-          {values.profileId} · digest {shortDigest(values.profileRevision)}
-        </option>{/if}
-      {#each groups as group (group.plugin.digest)}<optgroup label={build(group.plugin)}>
-          {#each group.profiles as profile (profile.id)}<option value={`${profile.id}@${profile.revision}`}>
-              {`${profile.label} · ${build(group.plugin)}`}
-            </option>{/each}
-        </optgroup>{/each}
-    </select>
-    <small id={`${idPrefix}-plugin-profile-help`}> Pinned by plugin digest. </small>
-  {/snippet}
-</FormField>
+<SelectField
+  label="Plugin profile"
+  {error}
+  full
+  hint="Pinned by plugin digest."
+  value={pinned}
+  onchange={(event) => choose(event.currentTarget.value)}
+  disabled={disabled ||
+    !values.document.fieldsAvailable ||
+    profiles.isPending ||
+    profiles.isError ||
+    (!groups.length && !pinned)}
+  required
+>
+  <option value="" disabled>Choose a plugin profile</option>
+  {#if pinned && !selected}<option value={pinned}>
+      {values.profileId} · digest {shortDigest(values.profileRevision)}
+    </option>{/if}
+  {#each groups as group (group.plugin.digest)}<optgroup label={build(group.plugin)}>
+      {#each group.profiles as profile (profile.id)}<option value={`${profile.id}@${profile.revision}`}>
+          {`${profile.label} · ${build(group.plugin)}`}
+        </option>{/each}
+    </optgroup>{/each}
+</SelectField>
 {#if profiles.isError}<div class="inline-problem full" role="alert">
     The plugin profiles could not be loaded. <Button onclick={() => profiles.refetch()}>Retry</Button>
   </div>

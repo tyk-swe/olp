@@ -1,7 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
@@ -10,9 +9,9 @@
   import { canChangeNotification, configurationLabel, subjectLabel, windowLabel } from './presentation';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import QueryView from '#lib/components/QueryView.svelte';
   import NotificationRuleDialog from './NotificationRuleDialog.svelte';
   import NotificationRuleEditRow from './NotificationRuleEditRow.svelte';
+  import RuleSilenceEditor from './RuleSilenceEditor.svelte';
   import { notificationQueries, createRule, deleteRule, updateRule, type Rule } from './api';
   import {
     ruleEvents,
@@ -188,113 +187,114 @@
   />
 {/if}
 
-<QueryView
+<QueryTable
+  emptyText="Create a rule to send notifications when a threshold is reached."
   query={rules}
+  rows={rules.data}
+  key={(rule) => rule.id}
+  label="Notification rules"
   loading="Loading rules…"
   updating={rules.isFetching}
+  busy={rules.isFetching}
   failure="Rules are unavailable."
   keepOnRefreshError
   emptyWhen={!(rules.data ?? []).length}
+  emptyTitle="No alert rules yet"
+  bind:table
+  columns={[
+    'Name',
+    'Event',
+    'Subject',
+    'Window',
+    'Configuration',
+    'Destination',
+    'Enabled',
+    ...(canManage || installationWide ? [{ label: 'Actions', hidden: true }] : [])
+  ]}
 >
-  {#snippet empty()}
-    <EmptyState title="No alert rules yet">
-      Create an alert rule to notify destinations when budgets, keys, or credentials cross thresholds.
-      {#snippet action()}
-        {#if canManage}
-          <Button
-            variant="primary"
-            onclick={() => {
-              create.dismiss();
-              creating = true;
-            }}
-          >
-            New rule
-          </Button>
-        {/if}
-      {/snippet}
-    </EmptyState>
+  {#snippet emptyAction()}
+    {#if canManage}
+      <Button
+        variant="primary"
+        onclick={() => {
+          create.dismiss();
+          creating = true;
+        }}
+      >
+        New rule
+      </Button>
+    {/if}
   {/snippet}
-  <ScrollTable label="Notification rules" busy={rules.isFetching}>
-    <table class="data-table" bind:this={table}>
-      <caption class="sr-only">Notification rules</caption>
-      <thead>
-        <tr>
-          <th scope="col">Name</th><th scope="col">Event</th><th scope="col"> Subject </th><th scope="col">
-            Window
-          </th><th scope="col">Configuration</th><th scope="col"> Destination </th><th scope="col">
-            Enabled
-          </th>{#if canManage || installationWide}<th scope="col">
-              <span class="sr-only">Actions</span>
-            </th>{/if}
-        </tr>
-      </thead>
-      <tbody>
-        {#each rules.data ?? [] as rule (rule.id)}
-          {#if editingRule?.id === rule.id}
-            <NotificationRuleEditRow
-              {rule}
-              bind:name={editRuleName}
-              bind:destinationId={editRuleDestinationId}
-              bind:configuration={editConfiguration}
-              destinations={destinations.data ?? []}
-              busy={edit.busy}
-              errors={edit.fieldErrors}
-              {editingRule}
-              onSave={() => saveRule(rule)}
-              onCancel={() => (editingRule = null)}
-              onSilenceSaved={async (value) => {
-                if (editingRule?.id === value.id) editingRule = value;
-                await queryClient.invalidateQueries({ queryKey: notificationQueries.rules().queryKey });
-              }}
-            />
-          {:else}
-            <tr>
-              <td>
-                <strong>{rule.name}</strong><small>
-                  {rule.project_name ?? 'Installation-wide'}
-                </small>
-              </td><td>{ruleEvents[rule.event].label}</td><td>
-                {subjectLabel(rule)}
-              </td><td>{windowLabel(rule.window_kind)}</td><td>
-                {configurationLabel(rule)}
-              </td><td>{rule.destination_name}</td><td>
-                {rule.enabled ? 'Yes' : 'No'}
-              </td>{#if canManage || installationWide}<td>
-                  {#if canChange(rule)}<div class="row-actions">
-                      <Button
-                        variant="quiet"
-                        small
-                        busy={false}
-                        disabled={edit.busy}
-                        onclick={() => startRuleEdit(rule)}
-                      >
-                        Edit
-                      </Button><Button
-                        variant="quiet"
-                        small
-                        busy={toggle.key === rule.id}
-                        disabled={toggle.busy}
-                        onclick={() => toggleRule(rule)}
-                      >
-                        {rule.enabled ? 'Disable' : 'Enable'}
-                      </Button>
-                      {#if canDelete}<ConfirmAction
-                          small
-                          danger
-                          label="Delete rule"
-                          description={`Delete ${rule.name}. Referenced resources cannot be deleted.`}
-                          identity={`${rule.id}:${rule.etag}`}
-                          run={(requestId) => deleteRule(rule, requestId)}
-                          done={async () => {
-                            await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
-                          }}
-                        />{/if}
-                    </div>{/if}
-                </td>{/if}
-            </tr>
+  {#snippet row(rule)}
+    {#if editingRule?.id === rule.id}
+      <NotificationRuleEditRow
+        {rule}
+        bind:name={editRuleName}
+        bind:destinationId={editRuleDestinationId}
+        bind:configuration={editConfiguration}
+        destinations={destinations.data ?? []}
+        busy={edit.busy}
+        errors={edit.fieldErrors}
+        onSave={() => saveRule(rule)}
+        onCancel={() => (editingRule = null)}
+      />
+    {:else}
+      <td>
+        <strong>{rule.name}</strong><small>
+          {rule.project_name ?? 'Installation-wide'}
+        </small>
+      </td><td>{ruleEvents[rule.event].label}</td><td>
+        {subjectLabel(rule)}
+      </td><td>{windowLabel(rule.window_kind)}</td><td>
+        {configurationLabel(rule)}
+      </td><td>{rule.destination_name}</td><td>
+        {rule.enabled ? 'Yes' : 'No'}
+      </td>{#if canManage || installationWide}<td>
+          {#if canChange(rule)}<div class="row-actions">
+              <Button busy={false} variant="quiet" small disabled={edit.busy} onclick={() => startRuleEdit(rule)}>
+                Edit
+              </Button><Button
+                busy={toggle.key === rule.id}
+                variant="quiet"
+                small
+                disabled={toggle.busy}
+                onclick={() => toggleRule(rule)}
+              >
+                {rule.enabled ? 'Disable' : 'Enable'}
+              </Button>
+              {#if canDelete}<ConfirmAction
+                  small
+                  danger
+                  label="Delete rule"
+                  description={`Delete ${rule.name}. Referenced resources cannot be deleted.`}
+                  identity={`${rule.id}:${rule.etag}`}
+                  run={(requestId) => deleteRule(rule, requestId)}
+                  done={async () => {
+                    await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
+                  }}
+                />{/if}
+            </div>{/if}
+        </td>{/if}
+    {/if}
+  {/snippet}
+  {#snippet detail(rule)}
+    {#if editingRule?.id === rule.id && editingRule.event === 'route.latency' && editingRule.project_id && (destinations.data ?? []).some((destination) => destination.id === editingRule?.destination_id && destination.type === 'webhook')}
+      {@const destinationChanged = editRuleDestinationId !== editingRule.destination_id}
+      <tr>
+        <td colspan="8">
+          {#if destinationChanged}
+            <small>Save or undo the destination change before editing the silence.</small>
           {/if}
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-</QueryView>
+          <RuleSilenceEditor
+            rule={editingRule}
+            disabled={edit.busy || destinationChanged}
+            saved={async (value) => {
+              if (editingRule?.id === value.id) editingRule = value;
+              await queryClient.invalidateQueries({ queryKey: notificationQueries.rules().queryKey });
+            }}
+          />
+        </td>
+      </tr>
+    {/if}
+  {/snippet}
+</QueryTable>

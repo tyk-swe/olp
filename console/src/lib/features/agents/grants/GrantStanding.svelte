@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
@@ -11,13 +12,13 @@
     api_key: 'API key',
     end_user: 'End user'
   };
-  const tones: Record<Grant['state'], string> = {
+  const tones: Record<Grant['state'], 'success' | 'warning' | 'danger' | 'neutral'> = {
     active: 'success',
     pending: 'warning',
     denied: 'danger',
     failed: 'danger',
-    expired: '',
-    revoked: ''
+    expired: 'neutral',
+    revoked: 'neutral'
   };
 
   let {
@@ -49,7 +50,7 @@
       <td><code>{grant.binding.agent_id ?? grant.binding.server_id}</code></td>
       <td>{identityKinds[grant.binding.identity.kind]}<br /><code>{grant.binding.identity.id}</code></td>
       <td>{grant.binding.oauth?.audience}<br />{grant.binding.oauth?.scopes.join(' ')}</td>
-      <td><span class="badge {tones[grant.state]}">{stateTitle(grant.state)}</span></td>
+      <td><StatusBadge label={stateTitle(grant.state)} tone={tones[grant.state]} /></td>
       <td>{formatDate(grant.expires_at)}</td>
       <td>
         {#if grant.grant_id && grant.state !== 'revoked'}

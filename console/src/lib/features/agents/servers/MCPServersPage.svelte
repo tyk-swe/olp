@@ -7,6 +7,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
@@ -84,11 +85,11 @@
     <td>{transportLabels[server.transport]}</td>
     <td>
       {#if server.retired_at}
-        <span class="badge">Retired</span>
+        <StatusBadge label="Retired" />
       {:else if server.enabled}
-        <span class="badge success">Enabled</span>
+        <StatusBadge tone="success" label="Enabled" />
       {:else}
-        <span class="badge">Disabled</span>
+        <StatusBadge label="Disabled" />
       {/if}
     </td>
     <td>{server.revision}</td>

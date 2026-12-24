@@ -3,6 +3,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { healthQueries } from '#lib/features/health/api.js';
@@ -110,11 +111,10 @@
         <td>{generation.created_by_email}</td>
         <td>{formatDate(generation.created_at)}</td>
         <td>
-          {#if generation.sequence === readiness.data.generation}<span class="badge success">Loaded</span>{:else}<span
-              class="badge"
-            >
-              Historical
-            </span>{/if}
+          {#if generation.sequence === readiness.data.generation}<StatusBadge
+              tone="success"
+              label="Loaded"
+            />{:else}<StatusBadge label="Historical" />{/if}
         </td>
       {/snippet}
     </QueryTable>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -6,6 +7,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
 
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -172,21 +174,21 @@
   </label>
   <label class="form-field">
     <span class="sr-only">Status</span>
-    <select aria-label="Status" bind:value={listState.status}>
+    <SelectField inline label="Status" bind:value={listState.status}>
       <option value="all">All statuses</option>
       <option value="active">Active</option>
       <option value="retired">Retired</option>
-    </select>
+    </SelectField>
   </label>
   <label class="form-field">
     <span class="sr-only">Project</span>
-    <select aria-label="Project" bind:value={listState.project}>
+    <SelectField inline label="Project" bind:value={listState.project}>
       <option value="all">All projects</option>
       <option value={GLOBAL_PROJECT}>Installation-wide</option>
       {#each projectFilterOptions as project (project.value)}
         <option value={project.value}>{project.label}</option>
       {/each}
-    </select>
+    </SelectField>
   </label>
 </div>
 <QueryTable
@@ -227,16 +229,17 @@
       <strong><code>{item.slug}</code></strong><br />
       <small>{item.project_name ?? 'Installation-wide'}</small>
     </td>
-    <td><span class="badge" class:success={item.state === 'active'}>{stateTitle(item.state)}</span></td>
+    <td><StatusBadge tone={item.state === 'active' ? 'success' : 'neutral'} label={stateTitle(item.state)} /></td>
     <td>
       Revision {item.latest_revision.revision}<br />
       <small>{item.revision_count} total</small>
     </td>
     <td>{item.latest_revision.operations.map(stateTitle).join(', ')}</td>
     <td>
-      {item.latest_revision.targets.length}{#if retiringCount}<br /><span class="badge warning">
-          {retiringCount} retiring
-        </span>{/if}
+      {item.latest_revision.targets.length}{#if retiringCount}<br /><StatusBadge
+          tone="warning"
+          label={`${retiringCount} retiring`}
+        />{/if}
     </td>
     <td>{formatDate(item.latest_revision.activated_at)}</td>
     <td>{item.created_by_email ?? 'A removed account'}</td>

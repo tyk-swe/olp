@@ -1,5 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { IncompleteJSON, type NativePath } from '#lib/nativeJson.js';
   import { captureResult } from '#lib/editing/result.js';
   import type { ConfigurationDraft } from './configurationDraft.svelte.js';
@@ -67,8 +69,10 @@
     </span>
   </div>
   {#if choices.length}
-    <select
+    <SelectField
+      inline
       {id}
+      {label}
       value={source}
       onchange={(event) => edit(event.currentTarget.value)}
       {disabled}
@@ -83,28 +87,34 @@
       {#each choices as choice (choice)}<option value={choice}>
           {choice}
         </option>{/each}
-    </select>
+    </SelectField>
   {:else if multiline}
-    <textarea
+    <TextareaField
+      inline
       {id}
+      {label}
       class="mono"
       value={source}
       oninput={(event) => edit(event.currentTarget.value)}
-      rows="4"
-      spellcheck="false"
+      rows={4}
+      spellcheck={false}
       {disabled}
-      aria-describedby={helpId}></textarea>
+      aria-describedby={helpId}
+    />
   {:else if native}
-    <textarea
+    <TextareaField
+      inline
       {id}
+      {label}
       class="mono"
       value={source}
       oninput={(event) => edit(event.currentTarget.value)}
       rows={source.length > 100 || source.includes('\n') ? 5 : 2}
-      spellcheck="false"
+      spellcheck={false}
       {disabled}
       aria-invalid={Boolean(issue)}
-      aria-describedby={helpId}></textarea>
+      aria-describedby={helpId}
+    />
   {:else}
     <input
       {id}

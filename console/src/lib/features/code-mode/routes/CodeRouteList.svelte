@@ -127,14 +127,15 @@
         {#if route.enabled && pool.api_key_ids.length === 0}
           <div>
             <StatusBadge label="No keys assigned" tone="warning" />
-            {#if allowed && onEditPool}<button
-                type="button"
-                class="text-button"
+            {#if allowed && onEditPool}<Button
+                busy={false}
+                variant="quiet"
+                small
                 disabled={busy}
                 onclick={() => onEditPool?.(pool)}
               >
                 Edit pool
-              </button>{/if}
+              </Button>{/if}
           </div>
         {/if}
       {/if}
