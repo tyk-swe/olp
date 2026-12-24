@@ -4,8 +4,35 @@ run:
   build-tags: [integration, e2e, qualification]
 linters:
   default: none
-  enable: [bodyclose, errcheck, errorlint, forcetypeassert, ineffassign, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]
+  enable: [bodyclose, errcheck, errorlint, forcetypeassert, ineffassign, modernize, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]
   settings:
+    modernize:
+      disable:
+        - any
+        - atomictypes
+        - embedlit
+        - forvar
+        - importcomment
+        - mapsloop
+        - minmax
+        - newexpr
+        - omitzero
+        - plusbuild
+        - rangeint
+        - reflecttypeassert
+        - reflecttypefor
+        - slicesbackward
+        - slicesclip
+        - slicescontains
+        - slicessort
+        - stditerators
+        - stringsbuilder
+        - stringscut
+        - stringscutprefix
+        - stringsseq
+        - testingcontext
+        - unsafefuncs
+        - waitgroupgo
     rowserrcheck:
       packages: [github.com/jackc/pgx/v5]
     staticcheck:

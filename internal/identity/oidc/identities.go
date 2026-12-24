@@ -180,8 +180,7 @@ func syncOIDCAuthority(r *http.Request, tx pgx.Tx, userID, mapped string) (chang
 
 func oidcFailureRedirect(flow oidcFlow, err error) httpkit.Reply {
 	reason := "provider"
-	var problem *problem.Problem
-	if errors.As(err, &problem) {
+	if problem, ok := errors.AsType[*problem.Problem](err); ok {
 		switch problem.Code {
 		case "oidc_authorization_denied":
 			reason = "cancelled"

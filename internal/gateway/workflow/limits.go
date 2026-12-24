@@ -94,8 +94,7 @@ func (run *Run) Reserve(ctx context.Context, keyID string) (*admission.Lease, *f
 	if err == nil {
 		return lease, nil
 	}
-	var exceeded *limits.ExceededError
-	if errors.As(err, &exceeded) {
+	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
 		return nil, quota.RateLimited(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate)
 	}
 	return nil, adm.Outage(keyID, false, err)
