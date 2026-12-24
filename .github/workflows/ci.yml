@@ -1,6 +1,8 @@
 name: CI
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
@@ -25,6 +27,7 @@ jobs:
       contracts_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.contracts_docs == 'true' }}
       console_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.console_docs == 'true' }}
       metrics_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.metrics_docs == 'true' }}
+      guardrails_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.guardrails_docs == 'true' }}
       helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
       deps: ${{ github.event_name != 'pull_request' || steps.filter.outputs.deps == 'true' }}
       scripts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.scripts == 'true' }}
@@ -56,6 +59,8 @@ jobs:
             metrics_docs:
               - 'docs/operate/observability.md'
               - 'deploy/helm/templates/monitoring.yaml'
+            guardrails_docs:
+              - 'docs/use/guardrails.md'
             helm:
               - 'LICENSE'
               - 'deploy/helm/**'
@@ -72,6 +77,7 @@ jobs:
               - '.github/workflows/ci.yml'
             scripts:
               - 'scripts/**'
+              - '.githooks/**'
               - 'Makefile'
               - '.github/workflows/ci.yml'
             workflows:
@@ -123,7 +129,7 @@ jobs:
       - run: make check-scripts
   test-unit-go:
     needs: changes
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.metrics_docs == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.metrics_docs == 'true' || needs.changes.outputs.guardrails_docs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -234,6 +240,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - run: make check-contracts
+      - run: make test-unit-scripts
       - run: node scripts/check-release-version.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

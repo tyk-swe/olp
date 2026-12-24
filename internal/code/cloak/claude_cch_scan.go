@@ -49,36 +49,10 @@ func isLowerHex(b []byte) bool {
 
 func findBillingStringSpan(body []byte) (int, int, bool) {
 	s := cchScanner{body: body}
-	s.skipWS()
-	if s.pos >= len(body) || body[s.pos] != '{' {
+	if !s.findObjectField("system") {
 		return 0, 0, false
 	}
-	s.pos++
-	for {
-		s.skipWS()
-		if s.pos >= len(body) || body[s.pos] == '}' {
-			return 0, 0, false
-		}
-		ks, ke, err := s.scanString()
-		if err != nil {
-			return 0, 0, false
-		}
-		s.skipWS()
-		if !s.consume(':') {
-			return 0, 0, false
-		}
-		s.skipWS()
-		if bytes.Equal(body[ks:ke], []byte(`"system"`)) {
-			return scanSystemFirstBillingSpan(body, s.pos)
-		}
-		if err := s.skipValue(); err != nil {
-			return 0, 0, false
-		}
-		s.skipWS()
-		if !s.consume(',') {
-			return 0, 0, false
-		}
-	}
+	return scanSystemFirstBillingSpan(body, s.pos)
 }
 
 func scanSystemFirstBillingSpan(body []byte, start int) (int, int, bool) {
@@ -98,40 +72,14 @@ func scanSystemFirstBillingSpan(body []byte, start int) (int, int, bool) {
 		return 0, 0, false
 	}
 	s.pos++
-	s.skipWS()
-	if s.pos >= len(body) || body[s.pos] != '{' {
+	if !s.findObjectField("text") || s.pos >= len(body) || body[s.pos] != '"' {
 		return 0, 0, false
 	}
-	s.pos++
-	for {
-		s.skipWS()
-		if s.pos >= len(body) || body[s.pos] == '}' {
-			return 0, 0, false
-		}
-		ks, ke, err := s.scanString()
-		if err != nil {
-			return 0, 0, false
-		}
-		s.skipWS()
-		if !s.consume(':') {
-			return 0, 0, false
-		}
-		s.skipWS()
-		if bytes.Equal(body[ks:ke], []byte(`"text"`)) && s.pos < len(body) && body[s.pos] == '"' {
-			vs, ve, err := s.scanString()
-			if err != nil || !bytes.Contains(body[vs:ve], []byte(billingHeaderPrefix)) {
-				return 0, 0, false
-			}
-			return vs, ve, true
-		}
-		if err := s.skipValue(); err != nil {
-			return 0, 0, false
-		}
-		s.skipWS()
-		if !s.consume(',') {
-			return 0, 0, false
-		}
+	vs, ve, err := s.scanString()
+	if err != nil || !bytes.Contains(body[vs:ve], []byte(billingHeaderPrefix)) {
+		return 0, 0, false
 	}
+	return vs, ve, true
 }
 
 type cchEdit struct{ start, end int }
@@ -284,6 +232,38 @@ func (s *cchScanner) recordExcludedEdits(members []cchMember) {
 			s.addEdit(members[start].start, members[end].end)
 		}
 		start = end + 1
+	}
+}
+
+func (s *cchScanner) findObjectField(key string) bool {
+	s.skipWS()
+	if !s.consume('{') {
+		return false
+	}
+	for {
+		s.skipWS()
+		if s.pos >= len(s.body) || s.body[s.pos] == '}' {
+			return false
+		}
+		ks, ke, err := s.scanString()
+		if err != nil {
+			return false
+		}
+		s.skipWS()
+		if !s.consume(':') {
+			return false
+		}
+		s.skipWS()
+		if string(s.body[ks+1:ke-1]) == key {
+			return true
+		}
+		if err := s.skipValue(); err != nil {
+			return false
+		}
+		s.skipWS()
+		if !s.consume(',') {
+			return false
+		}
 	}
 }
 
