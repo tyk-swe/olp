@@ -201,6 +201,10 @@
     color: var(--border-strong);
   }
   .crumbs a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     color: var(--foreground-muted);
     text-decoration: none;
   }

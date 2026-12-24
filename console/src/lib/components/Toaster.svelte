@@ -196,6 +196,11 @@
   }
 
   .toast-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     flex: none;
     color: var(--foreground);
     font-size: var(--text-control-sm);

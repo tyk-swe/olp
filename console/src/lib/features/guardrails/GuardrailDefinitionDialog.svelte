@@ -261,7 +261,7 @@
                       <span>{word}</span>
                       <button
                         type="button"
-                        class="chip-remove"
+                        class="chip-remove target-hit-area"
                         aria-label={`Remove ${word}`}
                         disabled={busy}
                         onclick={() => removeWord(word)}

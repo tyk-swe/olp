@@ -36,6 +36,7 @@
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { confirmDiscardChanges, guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { publicationServerFields, validatePublication, type PublicationField } from './publicationDraft.js';
   import PricingSourceCreateForm from './PricingSourceCreateForm.svelte';
   import PricingSourceEditForm from './PricingSourceEditForm.svelte';
@@ -121,7 +122,6 @@
   // A price list needs a URL; a catalog source without one reads the
   // catalog bundled with this release.
   const createReady = $derived(Boolean(createName.trim()) && (createFormat === 'catalog' || Boolean(createUrl.trim())));
-  const createDirty = $derived(Boolean(createName.trim() || createUrl.trim() || createFormat !== 'catalog'));
 
   let refreshed = $state<Record<string, PricingSourceRefresh>>({});
   let expandedSnapshots = $state<Record<string, boolean>>({});
@@ -129,6 +129,23 @@
   let publishEffectiveAt = $state('');
   let publishOverrides = $state('');
   let panel = $state<HTMLElement>();
+
+  const createDirty = $derived(createName !== '' || createUrl !== '' || createFormat !== 'catalog');
+  const editDirty = $derived(
+    editing !== null &&
+      (editName !== editing.name || editUrl !== (editing.url ?? '') || editEnabled !== editing.enabled)
+  );
+  const scheduleDirty = $derived(
+    (sources.data ?? []).some((source) => {
+      const draft = scheduleDrafts[source.id];
+      if (!draft || draft.etag !== source.etag) return false;
+      const savedInterval = source.sync_interval_seconds != null ? String(source.sync_interval_seconds) : '';
+      return draft.interval !== savedInterval || draft.autoPublish !== Boolean(source.auto_publish);
+    })
+  );
+  const publishDirty = $derived(publishId !== '' && (publishEffectiveAt !== '' || publishOverrides !== ''));
+  const dirty = $derived(createDirty || editDirty || scheduleDirty || publishDirty);
+  guardUnsavedChanges(() => dirty);
 
   const busy = $derived(
     editAction.key || scheduleAction.key || toggleAction.key || refreshAction.key || publish.key || ''
@@ -170,7 +187,8 @@
     expandedSnapshots = { ...expandedSnapshots, [sourceId]: !expandedSnapshots[sourceId] };
   }
 
-  function startEdit(source: PricingSource) {
+  async function startEdit(source: PricingSource) {
+    if (editing && editing.id !== source.id && !(await confirmDiscardChanges(editDirty))) return;
     editing = source;
     editName = source.name;
     editUrl = source.url ?? '';
@@ -289,6 +307,8 @@
       (submission, requestId) => publishPricingSnapshot(submission.snapshot, submission.input, requestId),
       async (revision) => {
         publishId = '';
+        publishEffectiveAt = '';
+        publishOverrides = '';
         notify(`Published pricing revision ${revision.revision} from ${snapshot.sha256.slice(0, 12)}….`);
         await queryClient.invalidateQueries({ queryKey: pricingKeys.root }, { throwOnError: true });
       },
@@ -477,7 +497,11 @@
               onToggle={() => toggleSnapshots(source.id)}
               onStartPublish={startPublish}
               onSubmitPublish={submitPublish}
-              onCancelPublish={() => (publishId = '')}
+              onCancelPublish={() => {
+                publishId = '';
+                publishEffectiveAt = '';
+                publishOverrides = '';
+              }}
             />
           {/if}
         </article>
@@ -583,11 +607,7 @@
   }
   .sync-field :global(.sync-select) {
     min-width: 10.5rem;
-    padding: 0.375rem 0.625rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-field);
-    background: var(--surface);
-    color: var(--foreground);
+    border: 1px solid var(--border-field);
     font-size: var(--text-body-sm);
   }
   .auto-publish-control {
