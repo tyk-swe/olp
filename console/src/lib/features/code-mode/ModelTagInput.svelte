@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { isValidModelIdentifier, parseModelTokens } from './drafts';
@@ -27,6 +28,8 @@
 
   let draft = $state('');
   let inputError = $state('');
+  let chipsEl = $state<HTMLDivElement>();
+  let inputEl: HTMLInputElement | undefined;
 
   const unselectedSuggestions = $derived(suggestions.filter((item) => !models.includes(item)));
 
@@ -51,9 +54,19 @@
     inputError = '';
   }
 
-  function remove(model: string) {
+  async function remove(model: string, restoreFocus = false) {
+    const index = models.indexOf(model);
+    if (index === -1) return;
     models = models.filter((item) => item !== model);
     onchange?.();
+    if (!restoreFocus) return;
+    await tick();
+    const buttons = chipsEl?.querySelectorAll<HTMLButtonElement>('.chip-remove') ?? [];
+    if (buttons.length) {
+      buttons[Math.min(index, buttons.length - 1)]?.focus();
+    } else {
+      inputEl?.focus();
+    }
   }
 
   function addSuggestion(model: string) {
@@ -90,7 +103,7 @@
   {#snippet control(attributes)}
     <div class="tag-input" class:disabled>
       {#if models.length}
-        <div class="chips" role="list" aria-label={label}>
+        <div class="chips" role="list" aria-label={label} bind:this={chipsEl}>
           {#each models as model (model)}
             <span class="chip" role="listitem">
               <code>{model}</code>
@@ -99,7 +112,7 @@
                 class="chip-remove"
                 aria-label={`Remove ${model}`}
                 {disabled}
-                onclick={() => remove(model)}
+                onclick={() => void remove(model, true)}
               >
                 ×
               </button>
@@ -110,6 +123,7 @@
       <div class="entry">
         <input
           {...attributes}
+          bind:this={inputEl}
           type="text"
           bind:value={draft}
           {placeholder}

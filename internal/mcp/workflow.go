@@ -142,7 +142,11 @@ type WorkflowBudget struct {
 	Spent rates.Cost
 }
 
-func (b WorkflowBudget) CheckModel(provider routing.Provider, model string, price *rates.RoutingPrice, discount *rates.RoutingDiscount, generation *routing.TokenDemand) *WorkflowError {
+type MetadataProvider interface {
+	Metadata(model string) (routing.ModelMetadata, bool)
+}
+
+func (b WorkflowBudget) CheckModel(provider MetadataProvider, model string, price *rates.RoutingPrice, discount *rates.RoutingDiscount, generation *routing.TokenDemand) *WorkflowError {
 	if price == nil {
 		return unboundedWorkflowCost()
 	}

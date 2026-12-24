@@ -14525,8 +14525,8 @@
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -31894,14 +31894,89 @@
         },
         "description": "Additional per-key limits by ingress route slug. All ordinary key and hierarchy limits still apply. No entry or an empty entry adds no limit. Fallback costs and retries accrue to the original named route; classifier requests use their own route. Subscription routes enforce rates and concurrency but remain exempt from USD budgets. Clearing entries never resets accrued spend."
       },
+      "AppliedRoutingCommitment": {
+        "description": "Provisioned capacity agreement pinned on the attempt's routing policy.",
+        "properties": {
+          "amount": {
+            "description": "The commitment amount, a positive decimal string.",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$",
+            "type": "string"
+          },
+          "effective_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ends_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "period": {
+            "description": "The UTC calendar period the amount covers.",
+            "enum": [
+              "hour",
+              "day",
+              "month"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "period"
+        ],
+        "type": "object"
+      },
       "AppliedRoutingPolicy": {
         "properties": {
+          "commitment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AppliedRoutingCommitment"
+              }
+            ]
+          },
+          "commitment_pinned": {
+            "type": "boolean"
+          },
           "digest": {
             "description": "SHA-256 of the effective policy inputs; request preferences are never persisted.",
             "type": "string"
           },
+          "discount_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discount_pinned": {
+            "type": "boolean"
+          },
           "pricing_pinned": {
             "type": "boolean"
+          },
+          "rate_card_pinned": {
+            "type": "boolean"
+          },
+          "rate_card_revision_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "strategy": {
             "$ref": "#/components/schemas/RoutingStrategy"
@@ -32323,6 +32398,13 @@
             ],
             "format": "int64",
             "description": "Verified generation/grader invocation count for deferred per-model usage."
+          },
+          "guardrail_decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailEvidence"
+            },
+            "maxItems": 512
           }
         },
         "required": [
@@ -32333,6 +32415,29 @@
           "upstream_model",
           "started_at",
           "committed"
+        ],
+        "type": "object"
+      },
+      "AttemptRoutingBaseline": {
+        "description": "Baseline provider target recorded alongside a comparison or shadow attempt.",
+        "properties": {
+          "provider_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "upstream_model": {
+            "type": "string"
+          },
+          "vendor_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "provider_id",
+          "upstream_model"
         ],
         "type": "object"
       },
@@ -32448,6 +32553,9 @@
           },
           "prompt": {
             "$ref": "#/components/schemas/PromptAttemptReference"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/AttemptRoutingBaseline"
           }
         },
         "required": [
@@ -48628,6 +48736,25 @@
               "rotation",
               null
             ]
+          },
+          "dedup_key": {
+            "description": "Deduplication key for the notification delivery, when applicable.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "description": "Event-specific evidence payload recorded with the delivery.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "resolved": {
+            "description": "Whether this delivery reports recovery from a previously active condition.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -51544,6 +51671,33 @@
             "type": "object",
             "description": "Attempt usage dimensions, the same members accounting records.",
             "properties": {
+              "invocation_count": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Verified generation/grader invocation count for deferred per-model usage."
+              },
+              "training_tokens": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "storage_byte_seconds": {
+                "type": "string",
+                "description": "Exact byte-seconds, without monetary rounding."
+              },
+              "cache_token_seconds": {
+                "type": "string",
+                "description": "Exact cached token-seconds."
+              },
+              "container_sessions": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              },
               "input_tokens": {
                 "type": "integer",
                 "format": "int64",

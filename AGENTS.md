@@ -1,3 +1,59 @@
 ## Agent skills
 
 Skills live in `.agents/skills/` as the canonical copy, with `.claude/skills/` and `.devin/skills/` symlinking to it, and Codex, OpenCode and Muse Code reading `.agents/skills/` directly. Update lockfile skills with `npx skills@latest update`. `sol-loop` and `babysit-pr` are local forks of `t3dotgg/tstack` without lockfile entries (adding `@codex review` PR fallback, `chatgpt-codex-connector` support, and defaulting `pr-wait` to `--until green` because this repo has no review bots), so refresh them by hand from upstream and keep the local changes. Do not also install the Claude Code or Codex plugin for these skills, or every skill will appear twice in that harness
+
+## Local CI parity
+
+Run all commands from the repository root. See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`tests/README.md`](tests/README.md) for toolchain, placement, and policy details.
+
+### Everyday checks, formatting, contracts, and build
+
+| Command | Purpose |
+| --- | --- |
+| `make check` | Baseline static and unit gate (`check-contracts`, `check-go`, `check-console`, `test-unit`) without rewriting tracked files |
+| `make check-go` | Check indexed plugin digests, Go formatting, `go vet`, and `golangci-lint` |
+| `make check-console` | Generate ignored console types, then check Prettier formatting, TypeScript/Svelte types, and ESLint |
+| `make check-contracts` | Verify all tracked generated contracts match fresh outputs |
+| `make fmt` | Format Go and console source |
+| `make api` | Regenerate tracked contracts and ignored console types |
+| `make build` | Build `.local/bin/olp`, `.local/bin/olp-runner`, and static `console/build` assets from prepared contracts |
+
+Never edit `management/management.json` or generated Go or TypeScript files by hand; update the source fragments in `management/openapi/` and regenerate with `make api`.
+
+### Test tiers and focused runs
+
+| Command | Scope | Notes / prerequisites |
+| --- | --- | --- |
+| `make test-unit` | Go + console unit suites in parallel | No Docker required |
+| `make test-unit-go` | Go unit tests in the default build | Go with C compiler |
+| `make test-unit-console` | Console Vitest `unit` and `svelte` projects | Regenerates ignored console API types first |
+| `make test-integration` | `tests/integration` against PostgreSQL 19 and Valkey | Requires Docker |
+| `make test-e2e` | Both API and browser end-to-end suites | Requires Docker and Playwright Chromium |
+| `make test-e2e-api` | `tests/e2e` against the real `olp` binary over HTTP | Requires Docker, Node.js, `jq` |
+| `make test-e2e-browser` | `console/tests/e2e` Playwright journeys in Chromium | Requires Docker and Chromium (`make setup` or `pnpm --dir console exec playwright install chromium`) |
+| `make test` | Every tier, cheapest first, sharing one disposable stack | Requires Docker and Playwright Chromium |
+| `make test-fuzz` | Fuzz Go targets (`FUZZTIME` defaults to `10s`) | Runs in CI on `main` pushes only |
+| `make qualify-code` | Code-mode fixture qualification lanes in disposable containers | Release gate; requires Docker and pinned clients |
+
+Focused single-package and single-test examples (run `pnpm --dir console api:generate` before direct Vitest runs if console types are missing):
+
+```sh
+go test -count=1 ./internal/gateway/...
+pnpm --dir console test --project unit src/lib/features/usage/pricing/priceEntry.test.ts
+./scripts/test-integration.sh -run TestSCIM -v
+./scripts/test-e2e.sh api -run TestPublishedRoute -v
+./scripts/test-e2e.sh browser playground.spec.ts
+```
+
+### Standalone path-gated CI checks
+
+These CI checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) run outside `make check` depending on which paths a pull request touches:
+
+| Check | Triggered by (`changes` filter) | Purpose |
+| --- | --- | --- |
+| `node scripts/check-release-version.mjs` | `code` (runs in `contracts` job) | Version parity across `package.json`, `console/package.json`, Helm, Docker/Compose, contracts, and deployment docs |
+| `./scripts/check-helm.sh` | `helm` (`LICENSE`, `deploy/helm/**`, `scripts/check-helm.sh`, `.github/workflows/ci.yml`) | Helm `LICENSE` parity, `helm lint`, and `kubeconform` schema validation |
+| `./scripts/check-dependencies.sh` | `deps` (`go.mod`, `go.sum`, `**/*.go`, `**/package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `scripts/check-dependencies.sh`, `.github/workflows/ci.yml`) | Go vulnerability and license checks plus production JS dependency checks |
+| `zizmor` (`zizmorcore/zizmor-action`) | `workflows` (`.github/**`) | Static security analysis for GitHub Actions workflows |
+
+The `code` filter matches `**` excluding `**/*.md`, `docs/**`, `LICENSE`, `NOTICE`, `skills-lock.json`, `.agents/**`, `.claude/**`, `.devin/**`, `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/**`, and `.github/dependabot.yml`, and gates `check-go`, `check-console`, `test-unit-go`, `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`, `contracts`, and `build`. Markdown-only PRs outside `.github/` skip `code` jobs in CI, so verify links, commands, and paths directly.

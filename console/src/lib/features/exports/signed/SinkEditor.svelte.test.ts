@@ -181,7 +181,7 @@ async function closeDuringSave() {
   await eventually(() => clickButton(target, 'Edit'));
   setFieldValue(findControl(target, 'Name'), 'Renamed facts');
   submitForm(target);
-  await eventually(() => expect(findButton(target, 'Save export')?.disabled).toBe(true));
+  await eventually(() => expect(findButton(target, 'Save export')?.getAttribute('aria-disabled')).toBe('true'));
   vi.stubGlobal(
     'confirm',
     vi.fn(() => true)

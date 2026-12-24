@@ -14,6 +14,13 @@ import (
 )
 
 var (
+	//go:embed safe_unsigned_integer.lua
+	safeUnsignedIntegerFragment string
+	//go:embed current_time.lua
+	currentTimeFragment string
+	//go:embed cost_pending.lua
+	costPendingFragment string
+
 	//go:embed reserve_limits.lua
 	reserveLimitsSource string
 	//go:embed reconcile_limits.lua
@@ -38,22 +45,23 @@ var (
 
 type script struct{ source, digest string }
 
-func newScript(source string) script {
+func newScript(parts ...string) script {
+	source := strings.Join(parts, "\n")
 	sum := sha1.Sum([]byte(source))
 	return script{source: source, digest: hex.EncodeToString(sum[:])}
 }
 
 var (
-	reserveLimits      = newScript(reserveLimitsSource)
-	reconcileLimits    = newScript(reconcileLimitsSource)
-	refundLimits       = newScript(refundLimitsSource)
+	reserveLimits      = newScript(safeUnsignedIntegerFragment, reserveLimitsSource)
+	reconcileLimits    = newScript(safeUnsignedIntegerFragment, reconcileLimitsSource)
+	refundLimits       = newScript(safeUnsignedIntegerFragment, refundLimitsSource)
 	releaseConcurrency = newScript(releaseConcurrencySource)
-	reserveCost        = newScript(reserveCostSource)
-	reconcileCost      = newScript(reconcileCostSource)
-	settleCost         = newScript(settleCostSource)
-	providerUsage      = newScript(providerUsageSource)
+	reserveCost        = newScript(safeUnsignedIntegerFragment, currentTimeFragment, costPendingFragment, reserveCostSource)
+	reconcileCost      = newScript(safeUnsignedIntegerFragment, currentTimeFragment, costPendingFragment, reconcileCostSource)
+	settleCost         = newScript(safeUnsignedIntegerFragment, currentTimeFragment, costPendingFragment, settleCostSource)
+	providerUsage      = newScript(safeUnsignedIntegerFragment, providerUsageSource)
 	providerCooldown   = newScript(providerCooldownSource)
-	syncMembership     = newScript(syncMembershipSource)
+	syncMembership     = newScript(safeUnsignedIntegerFragment, syncMembershipSource)
 )
 
 type Commander interface {
