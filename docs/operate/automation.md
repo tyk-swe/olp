@@ -271,6 +271,8 @@ Promotion artifacts never export API keys, users, tokens, usage, audit rows, med
 
 `GET /api/v1/configuration/export`, `POST /api/v1/configuration/plan`, and `POST /api/v1/configuration/apply` (requiring `Idempotency-Key`, with optional `expected_digest` for destination drift fencing that the saved-plan CLI supplies automatically) all require global `configure` and all-project authority, plus feature-specific scopes (`access`, `settings`, `keys`, `manage_organization`) whenever a section includes them. Validation rejects unknown fields, cross-project targets, undeclared bindings, and secrets over 64 KiB. Promotion uses creation defaults for omitted fidelity. Generation routes default to `transformed`, other routes to `strict`. Send `{"mode":"strict"}` to keep native execution on generation routes. Explicit `null` selects strict. Imported providers stage as dirty drafts with declared capabilities, imported routes stage unactivated without changing the active runtime generation, and missing projects assign the applying actor as manager. Unchanged prices are no-ops while changed prices publish a new revision with past effective times rebased to apply time. In `discounts`, listing multiplier `"1"` ends that scope's discount, and in `rate_cards`, publishing `markup` `"1"` with no `prices` entries neutralizes a listed card, while omitted entries stay untouched.
 
+`POST /api/v1/configuration/import/litellm` (`import_litellm_configuration`) is a read-only translation endpoint that requires installation `configure` scope and enforces a 4 MiB request body limit. Given a JSON payload `{"yaml": "..."}` containing a LiteLLM `config.yaml`, it translates the YAML into a secret-free native configuration `document`, validates the translated providers (including destination egress rules) and routes, strips raw secrets into named credential slots (`required_credentials`), and returns structured `warnings` for unsupported directives or translation adjustments. Because this endpoint is read-only and never persists changes or raw secrets, operators still run plan and apply with destination secret or external credential bindings to stage the translated configuration.
+
 For `mcp_servers`, bind the destination bearer through `--bindings-file` if
 the server needs one and the endpoint is new or changed. OLP can reuse a
 saved bearer only for the same endpoint. For delegated identity, first
@@ -305,7 +307,16 @@ olp config apply --plan-file plan.json \
   --idempotency-key DEPLOYMENT_KEY
 ```
 
-`--file` accepts the export envelope or its `document` object. Secret bindings (`--bindings-file`) map artifact credential references to secret strings (static provider secrets, MCP bearers, `billing_import` credentials and managed sink signing keys). External bindings (`--external-bindings-file`) map credential references to destination-specific external secret references (see [external secrets](external-secrets.md#configuration-promotion)). Code bindings (`--code-bindings-file`) map exported code-mode references to destination UUIDs. All binding files are sent only to the destination and are **never saved in the plan**, so supply the same binding files at both stages. The console **Import & export** tab under Settings clears entered secrets whenever the artifact changes.
+`--file` accepts the export envelope or its `document` object. Secret bindings (`--bindings-file`) map artifact credential references to secret strings (static provider secrets, MCP bearers, `billing_import` credentials and managed sink signing keys). External bindings (`--external-bindings-file`) map credential references to destination-specific external secret references (see [external secrets](external-secrets.md#configuration-promotion)). Code bindings (`--code-bindings-file`) map exported code-mode references to destination UUIDs. All binding files are sent only to the destination and are **never saved in the plan**, so supply the same binding files at both stages. The console [**Import & export** tab under Settings](../use/console.md#settings-profile-and-branding) clears entered secrets whenever the artifact changes.
+
+To migrate from a LiteLLM `config.yaml`, translate it to a secret-free native document with `olp config import-litellm`, or pass it directly to `olp config plan --format litellm`:
+
+```sh
+olp config import-litellm --file config.yaml --output configuration.json
+olp config plan --file config.yaml --format litellm --output plan.json
+```
+
+`--format` on `olp config plan` defaults to `native` (and also accepts `json` as an alias for `native`), accepts `litellm` to translate YAML server-side before planning, and rejects any other value. Both `olp config import-litellm` and `olp config plan --format litellm` enforce a 4 MiB YAML input limit and print translation warnings (`warning [path]: message`) to stderr. Because translation strips raw secrets into named credential slots without persisting changes, supply destination `--bindings-file` or `--external-bindings-file` when planning and applying the translated configuration.
 
 Saved plans use CLI format version 1 and are capped at 32 MiB. They record the
 destination origin and `destination_digest`, `external_bindings_digest`,
