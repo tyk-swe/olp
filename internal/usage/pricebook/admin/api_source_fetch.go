@@ -12,27 +12,52 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/signing"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
 
+type sourceFetcher struct {
+	Egress      *egress.Policy
+	Catalog     *catalog.Signed
+	CatalogKeys signing.Keyring
+	Normalizer  pricebook.Normalizer
+}
+
+func (s *API) fetcher() sourceFetcher {
+	return sourceFetcher{
+		Egress:      s.Egress,
+		Catalog:     s.Catalog,
+		CatalogKeys: s.CatalogKeys,
+		Normalizer:  s.Normalizer,
+	}
+}
+
 func (s *API) fetchSource(ctx context.Context, source Source) (fetchedSource, error) {
+	return s.fetcher().fetchSource(ctx, source)
+}
+
+func (s *API) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSource, error) {
+	return s.fetcher().fetchPriceDocument(ctx, rawURL)
+}
+
+func (f sourceFetcher) fetchSource(ctx context.Context, source Source) (fetchedSource, error) {
 	if source.Format == FormatCatalog {
-		return s.fetchCatalog(ctx, source.URL)
+		return f.fetchCatalog(ctx, source.URL)
 	}
 	if source.URL == nil {
 		return fetchedSource{}, errors.New("stored price list source has no URL")
 	}
-	return s.fetchPriceDocument(ctx, *source.URL)
+	return f.fetchPriceDocument(ctx, *source.URL)
 }
 
-func (s *API) fetchBounded(ctx context.Context, rawURL string, limit int64, requireJSON bool) ([]byte, error) {
-	if s.Egress == nil {
+func (f sourceFetcher) fetchBounded(ctx context.Context, rawURL string, limit int64, requireJSON bool) ([]byte, error) {
+	if f.Egress == nil {
 		return nil, problem.Fail(503, "egress_policy_unavailable",
 			"Source fetching is not configured on this installation.")
 	}
-	client := s.Egress.Client(sourceFetchTimeout)
+	client := f.Egress.Client(sourceFetchTimeout)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, problem.Fail(422, "invalid_url", "The source URL is not permitted by egress policy.")
@@ -65,8 +90,8 @@ func (s *API) fetchBounded(ctx context.Context, rawURL string, limit int64, requ
 	return body, nil
 }
 
-func (s *API) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSource, error) {
-	body, err := s.fetchBounded(ctx, rawURL, maxSourceDocumentBytes, true)
+func (f sourceFetcher) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSource, error) {
+	body, err := f.fetchBounded(ctx, rawURL, maxSourceDocumentBytes, true)
 	if err != nil {
 		return fetchedSource{}, err
 	}
@@ -80,7 +105,7 @@ func (s *API) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSou
 		return fetchedSource{}, problem.Fail(422, "invalid_source_document",
 			"The pricing source document does not declare a valid currency.")
 	}
-	return s.validatedSource(doc, nil, nil)
+	return f.validatedSource(doc, nil, nil)
 }
 
 // fetchCatalog reads a signed reference catalog: the one this release ships,
@@ -88,10 +113,10 @@ func (s *API) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSou
 // The signature must verify against the keys this build trusts before any
 // price in it is read, and a catalog older than the one this release ships
 // is refused.
-func (s *API) fetchCatalog(ctx context.Context, rawURL *string) (fetchedSource, error) {
-	signed := s.Catalog
+func (f sourceFetcher) fetchCatalog(ctx context.Context, rawURL *string) (fetchedSource, error) {
+	signed := f.Catalog
 	if rawURL != nil {
-		document, err := s.fetchBounded(ctx, *rawURL, catalog.MaxBytes, false)
+		document, err := f.fetchBounded(ctx, *rawURL, catalog.MaxBytes, false)
 		if err != nil {
 			return fetchedSource{}, err
 		}
@@ -99,11 +124,11 @@ func (s *API) fetchCatalog(ctx context.Context, rawURL *string) (fetchedSource, 
 		if err != nil {
 			return fetchedSource{}, problem.Fail(422, "invalid_url", "The source URL is not permitted by egress policy.")
 		}
-		signature, err := s.fetchBounded(ctx, signatureAt, signing.MaxSignatureFile, false)
+		signature, err := f.fetchBounded(ctx, signatureAt, signing.MaxSignatureFile, false)
 		if err != nil {
 			return fetchedSource{}, err
 		}
-		signed, err = catalog.Load(document, signature, s.CatalogKeys)
+		signed, err = catalog.Load(document, signature, f.CatalogKeys)
 		switch {
 		case errors.Is(err, signing.ErrInvalidSignature) || errors.Is(err, signing.ErrUnknownKey) || errors.Is(err, signing.ErrMalformedSignature):
 			return fetchedSource{}, problem.Fail(422, "catalog_signature_invalid",
@@ -119,16 +144,16 @@ func (s *API) fetchCatalog(ctx context.Context, rawURL *string) (fetchedSource, 
 		return fetchedSource{}, problem.Fail(503, "reference_catalog_unavailable",
 			"This process holds no verified reference catalog.")
 	}
-	if s.Catalog != nil && signed.Catalog.PublishedAt.Before(s.Catalog.Catalog.PublishedAt) {
+	if f.Catalog != nil && signed.Catalog.PublishedAt.Before(f.Catalog.Catalog.PublishedAt) {
 		return fetchedSource{}, problem.Fail(422, "catalog_outdated",
 			"The catalog is older than the one this release ships.")
 	}
-	doc, skipped := catalogDocument(signed.Catalog, s.Normalizer)
-	return s.validatedSource(doc, signed, skipped)
+	doc, skipped := catalogDocument(signed.Catalog, f.Normalizer)
+	return f.validatedSource(doc, signed, skipped)
 }
 
-func (s *API) validatedSource(doc sourceDocument, signed *catalog.Signed, skipped []SkippedPrice) (fetchedSource, error) {
-	normalized, currency, err := pricebook.ValidatePrices(doc.Prices, s.Normalizer)
+func (f sourceFetcher) validatedSource(doc sourceDocument, signed *catalog.Signed, skipped []SkippedPrice) (fetchedSource, error) {
+	normalized, currency, err := pricebook.ValidatePrices(doc.Prices, f.Normalizer)
 	if err != nil {
 		return fetchedSource{}, err
 	}

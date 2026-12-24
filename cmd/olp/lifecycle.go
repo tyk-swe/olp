@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/panics"
+	"github.com/tyk-swe/olp/internal/platform/signing"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -165,11 +166,12 @@ func (l *lifecycle) flushTraces() {
 type running struct {
 	foundation
 	*lifecycle
-	serving   serving
-	feed      workerFeed
-	reference *catalog.Signed
-	metadata  *delivery.DeliveryRun
-	listeners []boundListener
+	serving     serving
+	feed        workerFeed
+	reference   *catalog.Signed
+	catalogKeys signing.Keyring
+	metadata    *delivery.DeliveryRun
+	listeners   []boundListener
 }
 
 func (r *running) start(startup context.Context) error {

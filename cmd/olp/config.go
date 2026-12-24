@@ -53,21 +53,22 @@ type PluginRuntimeConfig struct {
 }
 
 type Config struct {
-	PluginRuntime     PluginRuntimeConfig
-	Mode              Mode
-	Hostname          string
-	Region            string
-	LocalLoginEnabled bool
-	MCPExecutableDir  string
-	Database          DatabaseConfig
-	Valkey            ValkeyConfig
-	HTTP              HTTPConfig
-	Admission         AdmissionConfig
-	Media             MediaConfig
-	Egress            EgressConfig
-	Telemetry         TelemetryConfig
-	Secrets           SecretsConfig
-	Timeouts          TimeoutsConfig
+	PluginRuntime          PluginRuntimeConfig
+	Mode                   Mode
+	Hostname               string
+	Region                 string
+	LocalLoginEnabled      bool
+	PricingAutoSeedCatalog bool
+	MCPExecutableDir       string
+	Database               DatabaseConfig
+	Valkey                 ValkeyConfig
+	HTTP                   HTTPConfig
+	Admission              AdmissionConfig
+	Media                  MediaConfig
+	Egress                 EgressConfig
+	Telemetry              TelemetryConfig
+	Secrets                SecretsConfig
+	Timeouts               TimeoutsConfig
 }
 
 type DatabaseConfig struct {
