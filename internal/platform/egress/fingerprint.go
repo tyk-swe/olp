@@ -108,6 +108,9 @@ func (p Policy) prepareConnection(options *ConnectionOptions, secret []byte, def
 		if err != nil {
 			return preparedConnection{}, err
 		}
+		if target.Strict && dial.proxy.Scheme == "socks5h" {
+			return preparedConnection{}, errStrictSocks5hUnsupported
+		}
 		if (dial.proxy.Scheme == "socks5" || dial.proxy.Scheme == "socks5h") && credentials.ProxyUsername != "" && (len(credentials.ProxyUsername) > 255 || len(credentials.ProxyPassword) < 1 || len(credentials.ProxyPassword) > 255) {
 			return preparedConnection{}, errors.New("SOCKS5 username and password must each contain 1 to 255 bytes")
 		}
