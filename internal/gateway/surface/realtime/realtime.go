@@ -72,6 +72,11 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 			refuse(e)
 			return
 		}
+		subprotocols, err := routing.ParseRealtimeSubprotocols(r.Header.Values("Sec-WebSocket-Protocol"))
+		if err != nil {
+			refuse(fault.InvalidRequest("invalid_websocket_subprotocol", err.Error(), new("Sec-WebSocket-Protocol")))
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), realtimeSession)
 		defer cancel()
 		x.Input.SessionEstimate()
@@ -90,8 +95,17 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 			refuse(e)
 			return
 		}
+		conn, e := s.kernel.Sessions.RealtimeDial(ctx, x, pin, dialURL, subprotocols...)
+		if e != nil {
+			refuse(e)
+			return
+		}
+		defer duplex.CloseNormally(conn)
+		if selected := conn.Subprotocol(); selected != "" {
+			handshake.Subprotocols = []string{selected}
+		}
 		handshake.WithClient(w, r, refuse, func(client *websocket.Conn) {
-			t.connectAndRelay(ctx, route, pin, dialURL, client)
+			t.relay(ctx, route, pin, client, conn)
 		})
 	})
 }
@@ -181,24 +195,13 @@ func (t sessionTurn) dialURL(p *kernel.Pin) (string, *fault.Error) {
 	return dialURL, nil
 }
 
-func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, p *kernel.Pin, dialURL string, client *websocket.Conn) {
+func (t sessionTurn) relay(ctx context.Context, route *routing.Route, p *kernel.Pin, client, conn *websocket.Conn) {
 	terminalStatus := http.StatusOK
 	if t.x.Plan.Strict() {
 		// A strict WebSocket has already committed HTTP 101 at this boundary.
 		// Later transport errors are carried by close frames and the Attempt.
 		terminalStatus = http.StatusSwitchingProtocols
 	}
-	conn, e := t.kernel.Sessions.RealtimeDial(ctx, t.x, p, dialURL)
-	if e != nil {
-		t.x.Accounting.Failure = duplex.FailClose(client, &duplex.CloseError{Fault: e, Code: websocket.StatusInternalError, Reason: "upstream unavailable"})
-		if t.x.Plan.Strict() {
-			t.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: e, Committed: true}, terminalStatus)
-		} else {
-			t.kernel.Settle.Finish(t.x, nil, e.Status)
-		}
-		return
-	}
-	defer duplex.CloseNormally(conn)
 	limit := t.kernel.Entry.Config.MaxEventBytes
 	if limit <= 0 {
 		limit = 1 << 20

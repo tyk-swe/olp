@@ -370,7 +370,6 @@
       <label class="file-trigger">
         <span>{uploadedFileName ? 'Replace file (.yaml, .yml, .json)' : 'Choose file'}</span>
         <input
-          aria-label="Upload artifact"
           class="sr-only"
           type="file"
           accept=".yaml,.yml,.json,application/json,application/x-yaml,text/yaml"

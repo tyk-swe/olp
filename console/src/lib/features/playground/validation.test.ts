@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildPlaygroundRequest,
   parseMaxOutputTokens,
   parseResponseSchema,
   parseRoutingPreferences,
   parseTemperature,
+  parseTopP,
   parseTools
 } from './validation';
 
@@ -68,7 +70,62 @@ describe('playground generation limits', () => {
 
   it('omits blank optional limits', () => {
     expect(parseTemperature('  ')).toEqual({ ok: true, value: undefined });
+    expect(parseTopP('  ')).toEqual({ ok: true, value: undefined });
     expect(parseMaxOutputTokens('  ')).toEqual({ ok: true, value: undefined });
+  });
+
+  it.each([
+    ['0', 0],
+    [' 0.9 ', 0.9],
+    ['1', 1]
+  ])('accepts a top_p of %s', (value, expected) => {
+    expect(parseTopP(value)).toEqual({ ok: true, value: expected });
+  });
+
+  it.each(['-0.01', '1.01', 'NaN', 'Infinity'])('rejects an invalid top_p %s', (value) => {
+    expect(parseTopP(value)).toEqual({ ok: false, error: 'Top P must be from 0 through 1.' });
+  });
+
+  it('builds a multi-turn request with system and top_p', () => {
+    const built = buildPlaygroundRequest({
+      advanced: false,
+      model: 'support-chat',
+      surface: 'openai',
+      operation: 'generation',
+      routing: '{}',
+      rawJson: '{}',
+      input: '',
+      system: 'Be brief.',
+      messages: [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: 'Hello' },
+        { role: 'user', content: 'More' }
+      ],
+      mode: 'text',
+      temperature: '0.2',
+      topP: '0.9',
+      maxOutputTokens: '512',
+      toolsJson: '',
+      schemaJson: '',
+      stream: true
+    });
+    expect(built).toMatchObject({
+      ok: true,
+      value: {
+        model: 'support-chat',
+        system: 'Be brief.',
+        messages: [
+          { role: 'user', content: 'Hi' },
+          { role: 'assistant', content: 'Hello' },
+          { role: 'user', content: 'More' }
+        ],
+        surface: 'openai',
+        stream: true,
+        temperature: 0.2,
+        top_p: 0.9,
+        max_output_tokens: 512
+      }
+    });
   });
 });
 

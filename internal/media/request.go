@@ -11,7 +11,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
 
@@ -218,19 +217,6 @@ func imageCount(count *int64) int64 {
 		return 1
 	}
 	return *count
-}
-
-func (r *Request) TranscriptFormat() string {
-	if r == nil {
-		return "json"
-	}
-	switch p := r.params.(type) {
-	case Transcription:
-		return ptr.Or(p.Format, "json")
-	case Translation:
-		return ptr.Or(p.Format, "json")
-	}
-	return "json"
 }
 
 type Error struct {

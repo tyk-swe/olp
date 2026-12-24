@@ -255,7 +255,7 @@ OLP validates the JSON, media, and inline-media caps together at startup. An inl
 
 The default `OLP_EGRESS_STRICT=false` permits private addresses and plain HTTP. The shared [egress policy](../../internal/platform/egress/egress.go) accepts absolute HTTP(S) endpoints without embedded credentials or fragments. Individual integrations can impose additional restrictions.
 
-For production, set `OLP_EGRESS_STRICT=true` consistently across processes to require public HTTPS destinations by default. With this setting, OLP checks literal addresses, filters DNS answers to permitted addresses, and refuses a connection if no permitted address remains. The standard egress client checks redirect destinations in strict mode and uses environment proxy settings only when strict mode is disabled.
+For production, set `OLP_EGRESS_STRICT=true` consistently across processes to require public HTTPS destinations by default. With this setting, OLP checks literal addresses, filters DNS answers to permitted addresses, and refuses a connection if no permitted address remains. The standard egress client checks redirect destinations in strict mode and uses environment proxy settings only when strict mode is disabled. Explicit provider proxies (`options.network.proxy_url`) reject `socks5h://` in strict mode (use `socks5://` instead), resolve targets locally, and pass resolved IP literals to HTTP CONNECT and SOCKS5 tunnels (while TLS still verifies the original hostname via SNI). Because tunnels receive IP literals rather than hostnames, proxies with hostname-based ACLs may reject strict-mode requests unless they allow the resolved IPs or match on TLS SNI.
 
 Use narrow exceptions for trusted private services in strict mode.
 

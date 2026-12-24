@@ -127,8 +127,9 @@ func TestDecodeTranscriptionAndTranslation(t *testing.T) {
 	if failure != nil {
 		t.Fatalf("unexpected transcription failure: %v", failure)
 	}
-	if req.TranscriptFormat() != "diarized_json" {
-		t.Fatalf("TranscriptFormat() = %q", req.TranscriptFormat())
+	params, ok := req.Params().(Transcription)
+	if !ok || params.Format == nil || *params.Format != "diarized_json" {
+		t.Fatalf("expected Transcription with Format=diarized_json, got %#v", req.Params())
 	}
 
 	invalidForms := []struct {

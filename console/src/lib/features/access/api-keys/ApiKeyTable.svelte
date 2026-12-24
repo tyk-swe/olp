@@ -97,7 +97,7 @@
       <td>
         <strong>{key.name}</strong><br /><a
           href={resolve(`usage?api_key_id=${key.id}`)}
-          aria-label={`Usage for ${key.name}`}
+          aria-label={`${key.lookup_id}, usage for ${key.name}`}
           title="View usage"
         >
           <code>{key.lookup_id}</code>

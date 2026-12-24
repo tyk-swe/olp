@@ -198,7 +198,7 @@ Provider defaults apply first, then binding overrides, and explicit caller field
 
 | Field | Contract |
 | --- | --- |
-| `proxy_url` | HTTP/HTTPS CONNECT or SOCKS5 (`socks5` or `socks5h`) proxy origin with no userinfo, path, query, or fragment |
+| `proxy_url` | HTTP/HTTPS CONNECT or SOCKS5 (`socks5`, or `socks5h` only when strict egress is off) proxy origin with no userinfo, path, query, or fragment |
 | `trust_roots_pem` | Public certificate PEM augmenting system trust, rejecting private-key blocks |
 | `credential_id` | Provider-owned encrypted network credential version UUID |
 | `connect_timeout_ms`, `tls_handshake_timeout_ms` | 1 to 120000 ms |
@@ -208,7 +208,7 @@ Provider defaults apply first, then binding overrides, and explicit caller field
 
 When a slot's `max_conns_per_host` pool fills over HTTP/1.1, extra requests wait inside the transport without emitting an admission error or opening a circuit. Raise `max_conns_per_host` and `max_idle_conns_per_host` or add slots/providers for high concurrency (see [provider connection capacity](../operate/deployment.md#provider-connection-capacity)).
 
-Use `socks5` to resolve the target locally or `socks5h` to send the hostname to the proxy. With [strict egress](../operate/configuration.md#provider-egress-policy), OLP checks both the proxy and the destination locally before opening the tunnel. Without strict egress, the standard HTTP transport can use environment proxy settings when there is no explicit proxy or client certificate.
+Use `socks5` to resolve the target locally, or `socks5h` to let the proxy resolve the hostname when `OLP_EGRESS_STRICT=false`. With [strict egress](../operate/configuration.md#provider-egress-policy) (`OLP_EGRESS_STRICT=true`), OLP rejects `socks5h://` proxy URLs (use `socks5://` instead), checks both the proxy and destination locally, and sends resolved IP literals to HTTP CONNECT and SOCKS5 tunnels (while TLS still verifies the original hostname via SNI). Without strict egress, the standard HTTP transport can use environment proxy settings when there is no explicit proxy or client certificate.
 
 The standard transport requires TLS 1.2 or newer for HTTPS. Custom trust roots augment system roots for both proxy and target TLS. Only the target receives the client certificate. Connection pools are isolated by provider, revision and credential scope.
 

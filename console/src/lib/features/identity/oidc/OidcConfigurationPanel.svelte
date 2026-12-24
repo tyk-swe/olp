@@ -252,6 +252,7 @@
       busy={write.busy}
       busyKey={write.key}
       onLinkIdentity={linkIdentity}
+      onChange={touch}
     />
     <FormActions
       sticky

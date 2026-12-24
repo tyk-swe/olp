@@ -19,15 +19,15 @@
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
+  import RoleMappingListField from '../RoleMappingListField.svelte';
+  import { readRoleMappingRows } from '../roleMappings';
   import { getSAML, saveSAML, importSAML } from './api';
   import {
-    formatSamlRoleMappingLines,
     SAML_EMAIL_MAPPINGS_TEMPLATE,
     SAML_GROUP_MAPPINGS_TEMPLATE,
     samlDraft,
     samlImportServerFields,
     samlServerFields,
-    syncSamlMappingsFromLines,
     validateSaml,
     type SamlField
   } from './samlDraft';
@@ -42,52 +42,14 @@
     url = $state(''),
     etag = $state(''),
     loaded = $state(false),
-    form = $state<HTMLFormElement>(),
-    emailLines = $state(''),
-    groupLines = $state(''),
-    emailLineError = $state<string | undefined>(),
-    groupLineError = $state<string | undefined>();
-  const dirty = $derived(
-    loaded && saved !== null && (hasChanges(saved, $state.snapshot(draft)) || Boolean(emailLineError || groupLineError))
+    form = $state<HTMLFormElement>();
+  const mappingsJsonInvalid = $derived(
+    readRoleMappingRows(draft.emailMappings) === null || readRoleMappingRows(draft.groupMappings) === null
   );
+  const dirty = $derived(loaded && saved !== null && hasChanges(saved, $state.snapshot(draft)));
   guardUnsavedChanges(() => dirty);
   const saml = useAction<SamlField>();
   const fallback = 'SAML configuration could not be changed.';
-
-  function syncLinesFromDraft() {
-    const emailFormatted = formatSamlRoleMappingLines(draft.emailMappings);
-    if (emailFormatted !== null) {
-      emailLines = emailFormatted;
-      emailLineError = undefined;
-    }
-    const groupFormatted = formatSamlRoleMappingLines(draft.groupMappings);
-    if (groupFormatted !== null) {
-      groupLines = groupFormatted;
-      groupLineError = undefined;
-    }
-  }
-
-  function onEmailLinesInput(text: string) {
-    emailLines = text;
-    const synced = syncSamlMappingsFromLines(text, draft.emailMappings);
-    if (synced.ok) {
-      emailLineError = undefined;
-      draft.emailMappings = synced.json;
-    } else {
-      emailLineError = synced.error;
-    }
-  }
-
-  function onGroupLinesInput(text: string) {
-    groupLines = text;
-    const synced = syncSamlMappingsFromLines(text, draft.groupMappings);
-    if (synced.ok) {
-      groupLineError = undefined;
-      draft.groupMappings = synced.json;
-    } else {
-      groupLineError = synced.error;
-    }
-  }
 
   function load() {
     const existing = query.data;
@@ -96,7 +58,6 @@
       etag = existing.etag;
     } else draft.rotate = false;
     saved = $state.snapshot(draft);
-    syncLinesFromDraft();
     loaded = true;
   }
   $effect(() => {
@@ -104,10 +65,6 @@
   });
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (emailLineError || groupLineError) {
-      saml.check({ ok: false, fieldErrors: { emailMappings: emailLineError, groupMappings: groupLineError } });
-      return focusFormError(form);
-    }
     const checked = validateSaml(draft);
     if (!saml.check(checked)) return focusFormError(form);
     const saved = await saml.run(
@@ -199,40 +156,34 @@
           placeholder="Deny unless explicitly mapped"
           options={roles.map((value) => ({ value, label: stateTitle(value) }))}
         />
-        <p class="section-help">One <code>claim-value=role</code> per line. Email mappings take precedence.</p>
-        <TextareaField
+        <p class="section-help">Email mappings take precedence over group mappings.</p>
+        <RoleMappingListField
           label="Email mappings"
-          error={emailLineError}
-          class="mono"
-          rows={4}
-          placeholder="owner@example.com=owner"
-          value={emailLines}
-          oninput={(event) => onEmailLinesInput(event.currentTarget.value)}
+          claimLabel="Email claim value"
+          placeholder="owner@example.com"
+          disabled={saml.busy || !editable}
+          bind:value={draft.emailMappings}
         />
-        <TextareaField
+        <hr class="mapping-divider" />
+        <RoleMappingListField
           label="Group mappings"
-          error={groupLineError}
-          class="mono"
-          rows={4}
-          placeholder="platform-team=operator"
-          value={groupLines}
-          oninput={(event) => onGroupLinesInput(event.currentTarget.value)}
+          claimLabel="Group claim value"
+          placeholder="platform-team"
+          disabled={saml.busy || !editable}
+          bind:value={draft.groupMappings}
         />
-        <Advanced label="Edit as JSON">
+        <Advanced
+          label="Edit as JSON"
+          open={mappingsJsonInvalid || Boolean(saml.fieldErrors.emailMappings || saml.fieldErrors.groupMappings)}
+        >
           <JsonField
             label="Email role mappings (JSON)"
             rootType="array"
             error={saml.fieldErrors.emailMappings}
             template={SAML_EMAIL_MAPPINGS_TEMPLATE}
             rows={4}
+            disabled={saml.busy || !editable}
             bind:value={draft.emailMappings}
-            onValueChange={(next) => {
-              const formatted = formatSamlRoleMappingLines(next);
-              if (formatted !== null) {
-                emailLines = formatted;
-                emailLineError = undefined;
-              }
-            }}
           />
           <JsonField
             label="Group role mappings (JSON)"
@@ -241,14 +192,8 @@
             error={saml.fieldErrors.groupMappings}
             template={SAML_GROUP_MAPPINGS_TEMPLATE}
             rows={4}
+            disabled={saml.busy || !editable}
             bind:value={draft.groupMappings}
-            onValueChange={(next) => {
-              const formatted = formatSamlRoleMappingLines(next);
-              if (formatted !== null) {
-                groupLines = formatted;
-                groupLineError = undefined;
-              }
-            }}
           />
         </Advanced>
         {#if query.data}<CheckField bind:checked={draft.rotate} label="Replace service-provider signing key" />
@@ -298,5 +243,11 @@
 
   .detail-list {
     margin: 0;
+  }
+
+  .mapping-divider {
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--border-hairline);
   }
 </style>
