@@ -103,6 +103,7 @@ func Encode(backend, resource string, fields Fields, raw []byte) ([]byte, error)
 	var q Query
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
+	dec.DisallowUnknownFields()
 	if err := dec.Decode(&q); err != nil {
 		return nil, err
 	}
@@ -357,23 +358,24 @@ func Decode(backend string, fields Fields, raw []byte) ([]Result, error) {
 			return nil, errors.New("invalid retrieval result")
 		}
 		r := Result{ScoreKind: "score"}
+		var textOK, scoreOK bool
 		switch backend {
 		case ids.RetrievalBedrock:
 			content, _ := item["content"].(map[string]any)
-			r.Text, _ = content["text"].(string)
-			r.Score, _ = item["score"].(json.Number)
+			r.Text, textOK = content["text"].(string)
+			r.Score, scoreOK = item["score"].(json.Number)
 			r.Citation = item["location"]
 			r.Attributes, _ = item["metadata"].(map[string]any)
 		case ids.RetrievalVertex:
-			r.Text, _ = item["text"].(string)
-			r.Score, _ = item["score"].(json.Number)
+			r.Text, textOK = item["text"].(string)
+			r.Score, scoreOK = item["score"].(json.Number)
 			if v, ok := item["distance"].(json.Number); ok {
-				r.Score, r.ScoreKind = v, "distance"
+				r.Score, r.ScoreKind, scoreOK = v, "distance", true
 			}
 			r.Citation = map[string]any{"source_uri": item["sourceUri"], "source_display_name": item["sourceDisplayName"], "source_name": item["sourceName"], "chunk": item["chunk"]}
 		case ids.RetrievalAzure:
-			r.Text, _ = fieldValue(item, fields.Text).(string)
-			r.Score, _ = item["@search.score"].(json.Number)
+			r.Text, textOK = fieldValue(item, fields.Text).(string)
+			r.Score, scoreOK = item["@search.score"].(json.Number)
 			r.Citation = map[string]any{"id": fieldValue(item, fields.ID), "url": fieldValue(item, fields.URL), "title": fieldValue(item, fields.Title)}
 			r.Attributes = map[string]any{}
 			for key, name := range fields.Metadata {
@@ -381,6 +383,12 @@ func Decode(backend string, fields Fields, raw []byte) ([]Result, error) {
 					r.Attributes[key] = v
 				}
 			}
+		}
+		if !textOK || strings.TrimSpace(r.Text) == "" {
+			return nil, errors.New("retrieval result missing text")
+		}
+		if !scoreOK || r.Score == "" {
+			return nil, errors.New("retrieval result missing numeric score")
 		}
 		results = append(results, r)
 	}
