@@ -268,6 +268,28 @@ describe('route draft editor', () => {
         'Test in Playground'
       )
     );
+    expect(document.title.startsWith('gpt-4o-prod · ')).toBe(true);
+  });
+
+  it('sets document.title to New route on create views and Route while loading edit views', async () => {
+    const pendingRoute = Promise.withResolvers<Response>();
+    serve(
+      routes({
+        'GET /api/v1/routes/loading-route': () => pendingRoute.promise,
+        'GET /api/v1/provider-models': { items: [] }
+      }),
+      ['read', 'configure']
+    );
+
+    const createView = mountWithState(RouteDraftEditor, {});
+    expect(document.title.startsWith('New route · ')).toBe(true);
+    await createView.unmount();
+
+    mountWithState(RouteDraftEditor, { routeId: 'loading-route' });
+    expect(document.title.startsWith('Route · ')).toBe(true);
+
+    pendingRoute.resolve(json({ ...draft, id: 'loading-route', slug: 'loaded-slug', state: 'active' }));
+    await eventually(() => expect(document.title.startsWith('loaded-slug · ')).toBe(true));
   });
 
   it('suggests active routes in the fallback datalist excluding the current route slug', async () => {

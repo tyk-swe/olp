@@ -88,6 +88,7 @@
             onchange={(event) => onToggle(entry, event.currentTarget.checked)}
           />{/key}<span>
           {entry.model.enabled ? 'Enabled' : 'Disabled'}
+          <span class="sr-only">for {entry.model.display_name}</span>
         </span>
       </label>
     </td>

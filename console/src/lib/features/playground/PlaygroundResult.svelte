@@ -184,7 +184,7 @@
       <Skeleton label="Waiting for ready continuation…" />
     {/if}
     {#if playground.strictTurns.length > 1}
-      <div class="branches" aria-label="Ready continuation branches">
+      <div class="branches" role="group" aria-label="Ready continuation branches">
         {#each playground.strictTurns as turn, index (turn.submission)}
           <Button
             small

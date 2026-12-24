@@ -83,7 +83,7 @@
   }
 </script>
 
-<PageTitle title="Requests" />
+<PageTitle title={requestId ? `Request ${requestId}` : 'Requests'} />
 
 <PageHeader
   title={requestId ? 'Request' : 'Requests'}
