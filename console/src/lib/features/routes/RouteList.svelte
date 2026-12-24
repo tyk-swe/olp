@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
@@ -17,16 +18,44 @@
   import { errorMessage } from '#lib/management/http.js';
   import { listRouteDraftPage, retireRoute } from '#lib/features/routes/api.js';
   import { listRoutePage, routeKeys, type ActiveRoute } from '#lib/domain/routes/api.js';
+  import { getOverview, overviewKeys } from '#lib/features/overview/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import type { RouteListState } from '#lib/features/routes/routeListState.js';
+  import { routePublishHandoff } from '#lib/features/routes/routePublishHandoff.svelte.js';
 
   let { listState = $bindable() }: { listState: RouteListState } = $props();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/routes'));
+  const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
+  const canTestPlayground = $derived(access.allows('POST /api/v1/playground'));
   const queryClient = useQueryClient();
   const retireMutation = useMutation();
   const retiring = $derived(retireMutation.key || null);
+  const published = $derived(routePublishHandoff.current);
+  const overview = createQuery(() => ({
+    queryKey: overviewKeys.summary(),
+    queryFn: ({ signal }) => getOverview(signal),
+    enabled: Boolean(published) && access.allows('GET /api/v1/overview')
+  }));
+  const nextHandoff = $derived.by(() => {
+    if (!published) return null;
+    if (!overview.data?.usable_api_key && canCreateKey) {
+      return {
+        label: 'Create an API key',
+        href: resolve('keys/new'),
+        description: `Route ${published.slug} (revision ${published.revision}) is live. Create an API key to authenticate requests.`
+      };
+    }
+    if (canTestPlayground) {
+      return {
+        label: 'Test in Playground',
+        href: `${resolve('playground')}?route=${encodeURIComponent(published.slug)}`,
+        description: `Route ${published.slug} (revision ${published.revision}) is live and ready to verify in Playground.`
+      };
+    }
+    return { label: '', href: '', description: `Route ${published.slug} (revision ${published.revision}) is live.` };
+  });
 
   const drafts = createQuery(() => {
     const cursor = listState.draft.cursor;
@@ -73,6 +102,25 @@
     {#if canManage}<a class="button button-primary" href={resolve('routes/new')}>New route</a>{/if}
   {/snippet}
 </PageHeader>
+{#if nextHandoff}
+  <div class="publish-handoff">
+    <Callout tone="success" title="Route published">
+      {nextHandoff.description}
+      {#snippet actions()}
+        {#if nextHandoff.href}
+          <a
+            class="button button-primary button-sm"
+            href={nextHandoff.href}
+            onclick={() => routePublishHandoff.clear()}
+          >
+            {nextHandoff.label}
+          </a>
+        {/if}
+        <Button variant="quiet" small onclick={() => routePublishHandoff.clear()}>Dismiss</Button>
+      {/snippet}
+    </Callout>
+  </div>
+{/if}
 {#if retireMutation.error}<div class="retire-error"><FormErrorSummary message={retireMutation.error} /></div>{/if}
 <QueryTable
   query={activeRoutes}
@@ -117,6 +165,14 @@
     <td>{item.created_by_email ?? 'A removed account'}</td>
     <td>
       <div class="row-actions">
+        {#if canTestPlayground && item.state === 'active'}
+          <a
+            class="button button-secondary button-sm"
+            href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}
+          >
+            Test in Playground
+          </a>
+        {/if}
         {#if canManage && item.state === 'active'}
           <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}`)}>Edit</a>
         {/if}
@@ -172,6 +228,7 @@
     margin-top: 0;
   }
 
+  .publish-handoff,
   .retire-error {
     margin-bottom: 0.75rem;
   }

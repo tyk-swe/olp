@@ -1,0 +1,99 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { routes, serve } from '#lib/session/test/transport.js';
+import { eventually } from '#test/eventually.js';
+import { clickButton, findButton, mountWithState } from '#test/mount.js';
+import Overview from './Overview.svelte';
+import { markFirstRequestVerified, resetFirstRequestVerification } from './setupVerification.svelte.js';
+
+afterEach(() => {
+  resetFirstRequestVerification();
+});
+
+const emptyTraffic = {
+  summary: {
+    request_count: 0,
+    total_tokens: 0,
+    estimated_cost: '0',
+    priced_request_count: 0,
+    unpriced_request_count: 0,
+    partial_request_count: 0
+  },
+  points: []
+};
+
+describe('Overview setup checklist', () => {
+  it('keeps the full four-step checklist visible when a route is active without a usable API key', async () => {
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: true
+        },
+        'GET /api/v1/overview': { active_providers: 1, enabled_models: 3, active_routes: 1, usable_api_key: false },
+        'GET /api/v1/requests': { items: [] }
+      }),
+      ['read', 'configure', 'keys', 'playground', 'usage']
+    );
+
+    const { target } = mountWithState(Overview, {}, { attach: true });
+
+    await eventually(() => expect(target.textContent).toContain('2 of 4 complete'));
+    expect(target.textContent).toContain('Set up your gateway');
+    expect(target.textContent).toContain('Send a test request');
+    expect(target.querySelector('a.button-primary[href$="/keys/new"]')?.textContent?.trim()).toContain(
+      'Create an API key'
+    );
+    expect(findButton(target, 'Hide checklist')).toBeUndefined();
+  });
+
+  it('offers a collapse toggle once an active route and usable API key exist', async () => {
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: true
+        },
+        'GET /api/v1/overview': { active_providers: 1, enabled_models: 1, active_routes: 1, usable_api_key: true },
+        'GET /api/v1/requests': { items: [] },
+        'GET /api/v1/usage/summary': emptyTraffic.summary,
+        'GET /api/v1/usage/time-series': { items: [] }
+      }),
+      ['read', 'configure', 'keys', 'playground', 'usage']
+    );
+
+    const { target } = mountWithState(Overview, {}, { attach: true });
+
+    await eventually(() => expect(target.textContent).toContain('3 of 4 complete'));
+    expect(findButton(target, 'Hide checklist')).toBeDefined();
+
+    clickButton(target, 'Hide checklist');
+    await eventually(() => expect(findButton(target, 'Show checklist')).toBeDefined());
+    expect(target.textContent).not.toContain('3 of 4 complete');
+
+    clickButton(target, 'Show checklist');
+    await eventually(() => expect(target.textContent).toContain('3 of 4 complete'));
+  });
+
+  it('completes step 4 from the persisted client verification flag even when request history is disabled', async () => {
+    markFirstRequestVerified();
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: false
+        },
+        'GET /api/v1/overview': { active_providers: 1, enabled_models: 1, active_routes: 1, usable_api_key: true }
+      }),
+      ['read', 'configure', 'keys', 'playground', 'usage']
+    );
+
+    const { target } = mountWithState(Overview, {}, { attach: true });
+
+    await eventually(() => expect(target.textContent).toContain('Active routes'));
+    expect(target.textContent).not.toContain('Set up your gateway');
+    expect(target.textContent).not.toContain('Send a test request');
+  });
+});

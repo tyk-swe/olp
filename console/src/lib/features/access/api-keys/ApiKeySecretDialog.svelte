@@ -1,8 +1,14 @@
+<script module lang="ts">
+  export type SecretDialogDestination = 'keys' | 'overview' | 'playground';
+</script>
+
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import { formatDate } from '#lib/format.js';
   import { routeQueries } from '#lib/domain/routes/api.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
+  import { markFirstRequestVerified } from '#lib/features/overview/setupVerification.svelte.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import { selectConnectionExample, type ConnectionPolicy } from './connectionExample';
 
   import { onMount } from 'svelte';
@@ -20,8 +26,21 @@
     secret,
     context,
     policy,
+    setupInProgress = false,
     onClose
-  }: { secret: ApiKeySecret; context: 'created' | 'rotated'; policy: ConnectionPolicy; onClose: () => void } = $props();
+  }: {
+    secret: ApiKeySecret;
+    context: 'created' | 'rotated';
+    policy: ConnectionPolicy;
+    setupInProgress?: boolean;
+    onClose: (destination?: SecretDialogDestination, routeSlug?: string) => void;
+  } = $props();
+
+  const access = useRole();
+  const canReturnOverview = $derived(access.allows('GET /api/v1/overview'));
+  const canOpenPlayground = $derived(access.allows('POST /api/v1/playground'));
+  let closeDestination: SecretDialogDestination = 'keys';
+  let closeRouteSlug: string | undefined;
 
   const SDK_TABS: Record<ApiKeySdk, string> = {
     openai: 'OpenAI Python',
@@ -55,6 +74,9 @@
   const currentExample = $derived(example && sdk ? `${example.route}:${sdk.sdk}:${sdk.method}` : '');
   let testedExample = $state('');
   const testingCurrent = $derived(testedExample === currentExample && testState === 'running');
+  const showSetupHandoff = $derived(
+    context === 'created' && (setupInProgress || testState === 'passed') && (canReturnOverview || canOpenPlayground)
+  );
 
   onMount(() => {
     endpoint = window.location.origin;
@@ -82,10 +104,25 @@
     if (result.ok) {
       testState = 'passed';
       testMessage = `${sdkLabel(tested.sdk)} request succeeded through route ${route}.`;
+      markFirstRequestVerified();
       return;
     }
     testState = 'failed';
     testMessage = errorMessage(result.error, 'The generated key test failed.');
+  }
+
+  function confirmAndClose(close: () => void, destination: SecretDialogDestination = 'keys') {
+    closeDestination = destination;
+    closeRouteSlug = destination === 'playground' ? example?.route : undefined;
+    close();
+  }
+
+  function handleDialogClose() {
+    const destination = closeDestination;
+    const routeSlug = closeRouteSlug;
+    closeDestination = 'keys';
+    closeRouteSlug = undefined;
+    onClose(destination, routeSlug);
   }
 </script>
 
@@ -95,7 +132,7 @@
     ? 'Your new proxy key is shown once. It cannot be retrieved after this panel closes.'
     : 'Your rotated proxy key is shown once. It cannot be retrieved after this panel closes.'}
   size="wide"
-  {onClose}
+  onClose={handleDialogClose}
 >
   {#snippet children(close)}
     <div class="body">
@@ -135,6 +172,9 @@
       {:else}
         <p class="muted">No compatible route is available for a connection test with this key.</p>
       {/if}
+      {#if showSetupHandoff}
+        <p class="section-help handoff-note">Once you have saved this key, return to Overview or open Playground.</p>
+      {/if}
       <div class="form-actions">
         {#if example && sdk}
           <CopyButton value={snippet} label="Copy snippet" copiedLabel="Snippet copied" class="button button-quiet" />
@@ -142,7 +182,25 @@
             {testingCurrent ? 'Testing…' : 'Run connection test'}
           </Button>
         {/if}
-        <Button variant="primary" onclick={close}>I have saved the key</Button>
+        {#if showSetupHandoff}
+          {#if canOpenPlayground}
+            <Button variant="secondary" onclick={() => confirmAndClose(close, 'playground')}>Open Playground</Button>
+          {/if}
+          {#if canReturnOverview}
+            <Button
+              variant={testState === 'passed' ? 'primary' : 'secondary'}
+              onclick={() => confirmAndClose(close, 'overview')}
+            >
+              Return to Overview
+            </Button>
+          {/if}
+        {/if}
+        <Button
+          variant={showSetupHandoff && testState === 'passed' && canReturnOverview ? 'secondary' : 'primary'}
+          onclick={() => confirmAndClose(close, 'keys')}
+        >
+          I have saved the key
+        </Button>
       </div>
     </div>
   {/snippet}
