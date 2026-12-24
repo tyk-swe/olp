@@ -22,6 +22,8 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
+      contracts_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.contracts_docs == 'true' }}
+      console_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.console_docs == 'true' }}
       helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
       deps: ${{ github.event_name != 'pull_request' || steps.filter.outputs.deps == 'true' }}
       workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
@@ -45,6 +47,10 @@ jobs:
               - '!.github/CODEOWNERS'
               - '!.github/ISSUE_TEMPLATE/**'
               - '!.github/dependabot.yml'
+            contracts_docs:
+              - 'docs/operate/deployment.md'
+            console_docs:
+              - 'console/**/*.md'
             helm:
               - 'LICENSE'
               - 'deploy/helm/**'
@@ -76,7 +82,7 @@ jobs:
       - run: make check-go
   check-console:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.console_docs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -194,7 +200,7 @@ jobs:
           retention-days: 7
   contracts:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.contracts_docs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
