@@ -219,10 +219,13 @@ describe('copy glossary', () => {
     }
   });
 
-  it('keeps docs/use/console.md synced with every sidebar section label', () => {
+  it('keeps docs/use/console.md synced with every sidebar section label and key Playground terms', () => {
     const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
     for (const section of NAVIGATION_SECTIONS) {
       expect(consoleDocs, `docs/use/console.md should document section "${section.label}"`).toContain(section.label);
+    }
+    for (const term of ['Compare', 'Export code', 'Raw frames', 'Conversation thread', 'TTFT', 'estimated_cost']) {
+      expect(consoleDocs, `docs/use/console.md should document Playground term "${term}"`).toContain(term);
     }
   });
 
