@@ -3,12 +3,35 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BANNED_COPY_TERMS, FIELDS, SECRETS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+import { MANAGEMENT_RULES } from '#lib/management/requirements.js';
+import type { Grant } from '#lib/session/authorization.js';
+import { paletteEntries } from '#lib/shell/navigation.js';
 import { NAVIGATION_SECTIONS, SETTINGS } from '#lib/shell/navigationTree.js';
 
-const FEATURES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../features');
+const LIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const FEATURES_DIR = resolve(LIB_DIR, 'features');
 
+const ESLINT_CONFIG_URL = new URL('../../../eslint.config.mjs', import.meta.url).href;
 const CONSOLE_README_PATH = fileURLToPath(new URL('../../../README.md', import.meta.url));
 const CONSOLE_DOCS_PATH = fileURLToPath(new URL('../../../../docs/use/console.md', import.meta.url));
+
+type FlatConfigEntry = { readonly rules?: Readonly<Record<string, unknown>> };
+
+function isRuleEnabled(setting: unknown): boolean {
+  const severity = Array.isArray(setting) ? setting[0] : setting;
+  return severity !== undefined && severity !== 'off' && severity !== 0;
+}
+
+const FULL_GRANT: Grant = {
+  operations: [
+    ...new Set(
+      Object.values(MANAGEMENT_RULES).flatMap((rule) =>
+        rule.alternatives.flatMap((alternative) => alternative.operations)
+      )
+    )
+  ],
+  access_scope: 'global'
+};
 
 function collectStrings(value: unknown, prefix = ''): Array<{ path: string; text: string }> {
   if (typeof value === 'string') return [{ path: prefix, text: value }];
@@ -162,11 +185,55 @@ describe('copy glossary', () => {
     }
   });
 
+  it('keeps console/README.md synced with enabled primitives/* and console-ux/* ESLint rules', async () => {
+    const mod = (await import(ESLINT_CONFIG_URL)) as { default: readonly FlatConfigEntry[] };
+    const ruleStates = new Map<string, boolean>();
+    for (const entry of mod.default) {
+      for (const [ruleId, setting] of Object.entries(entry.rules ?? {})) {
+        if (ruleId.startsWith('primitives/') || ruleId.startsWith('console-ux/')) {
+          ruleStates.set(ruleId, isRuleEnabled(setting));
+        }
+      }
+    }
+
+    const enabledRules = [...ruleStates.entries()].filter(([, enabled]) => enabled).map(([ruleId]) => ruleId);
+    expect(enabledRules.length).toBeGreaterThan(0);
+
+    const readme = readFileSync(CONSOLE_README_PATH, 'utf8');
+    for (const ruleId of enabledRules) {
+      expect(readme, `console/README.md should document ESLint rule "${ruleId}"`).toContain(ruleId);
+    }
+  });
+
+  it('keeps console/README.md synced with every shared console/src/lib/ directory', () => {
+    const sharedDirs = readdirSync(LIB_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'features')
+      .map((entry) => entry.name)
+      .sort();
+
+    expect(sharedDirs.length).toBeGreaterThan(0);
+
+    const readme = readFileSync(CONSOLE_README_PATH, 'utf8');
+    for (const dir of sharedDirs) {
+      expect(readme, `console/README.md should document shared layer "${dir}/"`).toContain(`${dir}/`);
+    }
+  });
+
   it('keeps docs/use/console.md synced with every sidebar section label', () => {
     const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
     for (const section of NAVIGATION_SECTIONS) {
       expect(consoleDocs, `docs/use/console.md should document section "${section.label}"`).toContain(section.label);
     }
+  });
+
+  it('keeps docs/use/console.md synced with the LiteLLM import route shortcut', () => {
+    const litellmShortcut = paletteEntries(FULL_GRANT).find((entry) => entry.href.includes('format=litellm'));
+    expect(litellmShortcut, 'navigation.ts should register a LiteLLM import shortcut').toBeDefined();
+
+    const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
+    expect(consoleDocs, `docs/use/console.md should document LiteLLM shortcut "${litellmShortcut!.href}"`).toContain(
+      litellmShortcut!.href
+    );
   });
 
   it('keeps banned internal terms out of user-visible copy across console feature views', () => {
