@@ -14,14 +14,14 @@ func (p *Prober) certifyRetrieval(ctx context.Context, t Target, model string) e
 	if err != nil {
 		return &Failure{Reason: CapabilityUnavailable, Detail: "This binding cannot establish a cost-free native resource metadata probe."}
 	}
-	status, body, err := p.call(ctx, t, http.MethodGet, endpoint, nil)
+	resp, err := p.call(ctx, t, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK {
-		return statusError(t, status, body)
+	if resp.status != http.StatusOK {
+		return statusError(t, resp.status, resp.header, resp.body)
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 1 << 20})
+	doc, err := oif.ParseJSON(resp.body, oif.Limits{MaxBytes: 1 << 20})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return &Failure{Reason: ProviderProtocolError, Detail: "Invalid native retrieval resource metadata."}
 	}

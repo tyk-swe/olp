@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 
@@ -29,13 +30,14 @@ func (p *Prober) certifyGeminiInteraction(ctx context.Context, t Target, model, 
 	}
 	body, _ := json.Marshal(map[string]any{"model": upstream, "input": "Reply with OK.", "store": false,
 		"stream": mode == "streaming", "generation_config": map[string]any{"max_output_tokens": 16}})
-	status, result, err := p.call(ctx, t, http.MethodPost, endpoint, body)
+	resp, err := p.call(ctx, t, http.MethodPost, endpoint, body)
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK {
-		return statusError(t, status, result)
+	if resp.status != http.StatusOK {
+		return statusError(t, resp.status, resp.header, resp.body)
 	}
+	result := resp.body
 	if mode == "unary" {
 		if _, err := gemini.ParseInteractionResponse(result, bodyLimit); err != nil {
 			return &Failure{Reason: ProviderProtocolError, Detail: "The upstream did not return a valid Interaction resource."}
@@ -85,7 +87,12 @@ func (p *Prober) certifyGeminiLive(ctx context.Context, t Target, model string) 
 	conn, response, err := websocket.Dial(ctx, req.URL.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: req.Header})
 	if err != nil {
 		if response != nil {
-			return statusError(t, response.StatusCode, nil)
+			var errBody []byte
+			if response.Body != nil {
+				errBody, _ = io.ReadAll(io.LimitReader(response.Body, bodyLimit))
+				_ = response.Body.Close()
+			}
+			return statusError(t, response.StatusCode, response.Header, errBody)
 		}
 		return Classify(err)
 	}

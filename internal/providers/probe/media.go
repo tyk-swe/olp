@@ -84,7 +84,7 @@ func (p *Prober) certifyMediaCall(ctx context.Context, t Target, model, operatio
 	}
 	status, data := resp.status, resp.body
 	if status != http.StatusOK {
-		return statusError(t, status, data)
+		return statusError(t, status, resp.header, data)
 	}
 	if mErr := decodeMediaProbe(call.Response, data); mErr != nil {
 		return &Failure{Reason: ProviderProtocolError, Detail: "The upstream did not satisfy the requested native codec contract."}
@@ -189,12 +189,12 @@ func (p *Prober) certifyVendorMedia(ctx context.Context, t Target, model, vendor
 	if contract.AccountProbe == "" {
 		return p.certifyListedModel(ctx, t, model)
 	}
-	status, data, err := p.call(ctx, t, http.MethodGet, "/"+contract.AccountProbe, nil)
+	resp, err := p.call(ctx, t, http.MethodGet, "/"+contract.AccountProbe, nil)
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK {
-		return statusError(t, status, data)
+	if resp.status != http.StatusOK {
+		return statusError(t, resp.status, resp.header, resp.body)
 	}
 	return nil
 }
