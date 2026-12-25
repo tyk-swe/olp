@@ -5,7 +5,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import ManagementTokenForm from './ManagementTokenForm.svelte';
@@ -157,12 +157,11 @@
   </div>
 {/if}
 {#if isOwner && creating}
-  <Dialog
+  <FormDialog
     title="New management token"
     placement="side"
     dirty={creatingDirty}
     busy={createMutation.busy}
-    dismissOnBackdrop={false}
     onClose={() => {
       creating = false;
       creatingDirty = false;
@@ -176,7 +175,7 @@
       onSubmit={create}
       onDirtyChange={(dirty) => (creatingDirty = dirty)}
     />
-  </Dialog>
+  </FormDialog>
 {/if}
 
 {#if isOwner}

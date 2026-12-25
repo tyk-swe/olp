@@ -3,7 +3,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -233,14 +233,13 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title={selected ? selected.name : 'New check'}
   description={selected ? `Revision ${selected.revision}` : undefined}
   placement="side"
   size="wide"
   {dirty}
   {busy}
-  dismissOnBackdrop={false}
   {onClose}
 >
   <form class="form-grid" onsubmit={saveDefinition}>
@@ -543,7 +542,7 @@
         draft.creatingCredential = false;
       }}
     />{/if}
-</Dialog>
+</FormDialog>
 
 <style>
   .replacement,

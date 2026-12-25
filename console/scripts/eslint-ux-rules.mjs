@@ -10,6 +10,22 @@ const CANCEL_LABEL_RE =
 
 const RAW_LOADING_TEXT_RE = /^\s*Loading\b[^]*?(?:…|\.\.\.)\s*$/i;
 
+const FORM_INPUT_ELEMENTS = new Set([
+  'form',
+  'input',
+  'textarea',
+  'select',
+  'InputField',
+  'TextareaField',
+  'DateTimeField',
+  'CheckField',
+  'JsonField',
+  'KeyValueField',
+  'EntityPicker',
+  'FormField',
+  'FormActions'
+]);
+
 /** @param {AstNode} attr */
 function getAttrName(attr) {
   if (attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') {
@@ -244,6 +260,65 @@ export const consoleUxPlugin = {
             if (CANCEL_LABEL_RE.test(label)) return;
 
             context.report({ node, messageId: 'missingBusy' });
+          }
+        };
+      }
+    },
+
+    'require-form-dialog': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description: 'Require FormDialog instead of raw Dialog for dialogs with dirty state, forms, or form inputs.'
+        },
+        schema: [],
+        messages: {
+          useFormDialog:
+            'Use FormDialog (#lib/components/FormDialog.svelte) instead of raw Dialog for form dialogs so backdrop dismissal is disabled and dirty/busy guards are unified.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const filename = context.filename ?? '';
+        if (filename.endsWith('/FormDialog.svelte') || filename.endsWith('\\FormDialog.svelte')) {
+          return {};
+        }
+
+        /** @type {AstNode[]} */
+        const dialogStack = [];
+        /** @type {Set<AstNode>} */
+        const reported = new Set();
+
+        /** @param {AstNode} dialogNode */
+        function reportDialog(dialogNode) {
+          if (reported.has(dialogNode)) return;
+          reported.add(dialogNode);
+          context.report({ node: dialogNode, messageId: 'useFormDialog' });
+        }
+
+        return {
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            const name = getElementName(node);
+            if (name === 'Dialog') {
+              dialogStack.push(node);
+              const attrs = node.startTag?.attributes ?? [];
+              const attrNames = new Set(attrs.map(getAttrName).filter(Boolean));
+              if (attrNames.has('dirty')) {
+                reportDialog(node);
+              }
+              return;
+            }
+
+            if (dialogStack.length > 0 && name && FORM_INPUT_ELEMENTS.has(name)) {
+              reportDialog(dialogStack[dialogStack.length - 1]);
+            }
+          },
+          /** @param {AstNode} node */
+          'SvelteElement:exit'(node) {
+            if (getElementName(node) === 'Dialog') {
+              dialogStack.pop();
+            }
           }
         };
       }

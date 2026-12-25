@@ -2,7 +2,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -510,7 +510,7 @@
   </QueryView>
 
   {#if canEdit && createOpen}
-    <Dialog
+    <FormDialog
       title="Add pricing source"
       placement="center"
       dirty={createDirty}
@@ -530,7 +530,7 @@
           onCancel={close}
         />
       {/snippet}
-    </Dialog>
+    </FormDialog>
   {/if}
 </section>
 

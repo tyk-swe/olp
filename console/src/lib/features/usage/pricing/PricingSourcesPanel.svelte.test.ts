@@ -340,12 +340,24 @@ it('opens Add pricing source in a centered dialog with unsaved-change protection
   findButton(target, 'Add pricing source')!.click();
 
   await eventually(() => expect(target.querySelector('dialog.center')).not.toBeNull());
+  const addDialog = target.querySelector<HTMLDialogElement>('dialog.center')!;
   const formatSelect = findControl(target, 'Format', HTMLSelectElement);
   expect(formatSelect.value).toBe('catalog');
 
-  // Typing unsaved input and clicking Cancel triggers discard confirmation.
+  // Clicking the backdrop when clean does not dismiss the modal.
+  addDialog.click();
+  expect(addDialog.open).toBe(true);
+  expect(target.querySelectorAll('dialog')).toHaveLength(1);
+
+  // Typing unsaved input and clicking the backdrop keeps the modal open without prompting.
   const nameInput = findControl(target, 'Source name');
   setFieldValue(nameInput, 'Draft mirror');
+  addDialog.click();
+  expect(addDialog.open).toBe(true);
+  expect(target.querySelectorAll('dialog')).toHaveLength(1);
+  expect(target.textContent).not.toContain('Discard unsaved changes?');
+
+  // Clicking Cancel triggers discard confirmation.
   findButton(target, 'Cancel')!.click();
   await eventually(() => expect(target.textContent).toContain('Discard unsaved changes?'));
 

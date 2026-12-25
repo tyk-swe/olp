@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
@@ -77,7 +77,7 @@
   );
 </script>
 
-<Dialog title="New alert rule" placement="side" {dirty} {busy} dismissOnBackdrop={false} {onClose}>
+<FormDialog title="New alert rule" placement="side" {dirty} {busy} {onClose}>
   {#snippet children(close)}
     <form onsubmit={onSubmit}>
       <fieldset disabled={busy}>
@@ -189,4 +189,4 @@
       />
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>
