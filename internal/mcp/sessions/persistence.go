@@ -147,16 +147,16 @@ func (s *Store) Access(ctx context.Context, id string, binding Binding) (Record,
 	return record, true, nil
 }
 
-func (s *Store) Initialize(ctx context.Context, id string, binding Binding) error {
+func (s *Store) Initialize(ctx context.Context, id string, binding Binding) (bool, error) {
 	value, err := s.eval(ctx, sessionInitializeScript, []string{s.sessionKey(binding, id)})
 	if err != nil {
-		return err
+		return false, err
 	}
 	marked, ok := sessionReplyInt(value)
 	if !ok || marked < 0 || marked > 1 {
-		return errMalformedSessionState
+		return false, errMalformedSessionState
 	}
-	return nil
+	return marked == 1, nil
 }
 
 func (s *Store) Certify(ctx context.Context, id string, binding Binding, serverID string, state Certification) (bool, error) {
