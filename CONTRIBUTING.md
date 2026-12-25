@@ -9,7 +9,7 @@ are unqualified.
 
 Run commands from the repository root. The development stack uses Docker
 Compose and Python 3. Dependency, end-to-end and image scripts use `jq` and
-`curl`, and `make check` / `make check-scripts` require `shellcheck` on `PATH`.
+`curl`, and `make check` / `make check-scripts` require `shellcheck` on `PATH` and workspace dependencies installed (`make setup` or `pnpm install --frozen-lockfile`).
 [Backup and restore](docs/operate/operations.md#backup-and-restore)
 use PostgreSQL 19 clients for the bundled database. Code-mode fixture
 qualification also needs [the sandbox and pinned clients](docs/develop/qualification.md#code-mode-qualification).
@@ -20,10 +20,11 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make hooks` | Configure Git (`core.hooksPath`) to run the versioned hooks in `.githooks/` |
 | `make dev` | Start this checkout's services, automatically reloaded Go and Vite |
 | `make check` | Check contract freshness, Go, console, scripts, and the unit tier without rewriting tracked files |
-| `make check-go` | Check indexed plugin digests, Go formatting, vet, and static analysis |
-| `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
+| `make check-go` | Check indexed plugin digests, Go module tidiness, formatting, vet, and static analysis |
+| `make check-console` | Generate ignored console types, then check formatting, Svelte/TypeScript types, and ESLint (fails on warnings) |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
-| `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/` |
+| `make check-dockerfiles` | Lint `deploy/Dockerfile` and `deploy/Dockerfile.runner` with `hadolint` and `docker buildx build --check` (requires Docker) |
+| `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/`, plus Prettier and ESLint on `scripts/**/*.mjs` |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
 | `make test-unit` | Go, console, and script unit tests, which need no services, in [tests/README.md](tests/README.md#unit-tier) |
 | `make test-integration` | Tests against PostgreSQL and Valkey in disposable Docker containers, in [tests/README.md](tests/README.md#integration-tier) |
@@ -36,7 +37,7 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make build-runner` | Build the optional Linux provider runner at `.local/bin/olp-runner` |
 | `make catalog` | Rewrite the reference catalog and plugin index in canonical form |
 | `make catalog-sign` | Sign the reference catalog and plugin index with the development key |
-| `make fmt` | Format Go and console source |
+| `make fmt` | Format Go, console, and root script source |
 | `make dev-stop` | Stop this checkout's development containers and preserve data |
 | `make dev-reset` | Delete this checkout's development containers and volumes, preserving local secrets |
 | `make trim-go-cache` | Trim the local Go build cache if the last check was at least an hour ago |
@@ -61,14 +62,25 @@ It leaves downloaded modules and fuzz data alone.
 
 CI runs `check-go`, `check-console`, `check-scripts`, `test-unit-go`,
 `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`,
-`contracts`, `helm`, `workflows`, `dependencies`, and `build`,
-each gated on the paths a pull request touches. Pushes to `main` also run
+`contracts`, `helm`, `dockerfiles`, `workflows`, `dependencies`, and `build`,
+each gated on the paths a pull request touches. `merge_group`
+(`checks_requested`) runs all non-fuzz jobs, and pushes to `main` also run
 `test-fuzz`. The `ci-gate` job fails when any of
 them fails or is cancelled and accepts the ones that were skipped, so it is the
-single check to require on `main`. For a Markdown-only PR outside `.github/`,
-the path filter skips the code jobs. Check links, examples and the documented
-workflow directly. Helm, dependency, workflow, and release checks
-run in CI rather than in the daily `make check`. Contract generation is reproducible.
+single check to require on `main`.
+
+Markdown-only PRs outside `.github/` generally skip the code jobs.
+The `contracts_docs` filter runs `contracts` (including `make test-unit-scripts`)
+for `docs/operate/deployment.md`. The `console_docs` filter runs `check-console`
+and `test-unit-console` for `console/**/*.md` and `docs/use/console.md`.
+Four filters run `test-unit-go` for documentation changes. They cover
+`docs/operate/observability.md` and `deploy/helm/templates/monitoring.yaml`
+(`metrics_docs`), `docs/use/guardrails.md` (`guardrails_docs`),
+`docs/operate/configuration.md` (`config_docs`) and `docs/operate/operations.md`
+(`operations_docs`).
+Check links, examples and the documented workflow directly. CI runs Helm,
+Dockerfile, dependency, workflow and release checks separately from `make check`.
+Contract generation is reproducible.
 The fragments in `management/openapi/` are the source of the management
 contract. Update them alongside handlers and regenerate with `make api`, as
 [Contract fragments](docs/develop/management.md#contract-fragments) describes.
@@ -135,9 +147,9 @@ spaces, single quotes, no trailing commas, `camelCase` helpers and
 [console design system](console/README.md#design-system).
 
 Once configured by `make setup` (or `make hooks`), `.githooks/pre-commit` runs
-fast checks on staged files before each commit: `gofmt -l` on staged Go files in
-`GOFMT_PATHS`, Prettier and ESLint on staged `console/` files, `shellcheck -x`
-on staged `scripts/**/*.sh` and `.githooks/**` files, and
+checks against a temporary copy of the staged files. These include `gofmt -l` on staged Go files in
+`GOFMT_PATHS`, Prettier and ESLint (failing on warnings) on staged `console/` and
+`scripts/**/*.mjs` files, `shellcheck -x` on staged `scripts/**/*.sh` and `.githooks/**` files, and
 `./scripts/check-contracts.sh` when staged files touch contract sources or
 tracked generated outputs. Fix reported issues with `make fmt`, `make api`, or
 `make check-scripts`, and run `make check` before pushing for full Go, console,
@@ -207,8 +219,10 @@ vulnerabilities, Go dependency licenses, and production JavaScript packages. The
 Go license check ignores the root module itself and rejects third-party
 strong-copyleft dependencies (such as AGPL, GPL, or LGPL) so the repository
 stays eligible for future relicensing and commercial licensing.
-`scripts/check-helm.sh` runs in CI to verify `deploy/helm/LICENSE`, `helm lint`,
-and Kubernetes schema compliance via `kubeconform`. Image qualification
+`scripts/check-helm.sh` runs in CI to verify `deploy/helm/LICENSE`,
+`helm lint --strict`, and Kubernetes schema compliance via `kubeconform`.
+CI pins Helm v4.3.3. The script caches schemas in `.local/cache/kubeconform`
+by default. Set `KUBECONFORM_CACHE_DIR` to change that path. Image qualification
 also scans runtime and build SBOMs and retains native linking and license
 evidence.
 

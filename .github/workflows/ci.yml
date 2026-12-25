@@ -28,7 +28,10 @@ jobs:
       console_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.console_docs == 'true' }}
       metrics_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.metrics_docs == 'true' }}
       guardrails_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.guardrails_docs == 'true' }}
+      config_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.config_docs == 'true' }}
+      operations_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.operations_docs == 'true' }}
       helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
+      dockerfiles: ${{ github.event_name != 'pull_request' || steps.filter.outputs.dockerfiles == 'true' }}
       deps: ${{ github.event_name != 'pull_request' || steps.filter.outputs.deps == 'true' }}
       scripts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.scripts == 'true' }}
       workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
@@ -56,15 +59,27 @@ jobs:
               - 'docs/operate/deployment.md'
             console_docs:
               - 'console/**/*.md'
+              - 'docs/use/console.md'
             metrics_docs:
               - 'docs/operate/observability.md'
               - 'deploy/helm/templates/monitoring.yaml'
             guardrails_docs:
               - 'docs/use/guardrails.md'
+            config_docs:
+              - 'docs/operate/configuration.md'
+            operations_docs:
+              - 'docs/operate/operations.md'
             helm:
               - 'LICENSE'
               - 'deploy/helm/**'
               - 'scripts/check-helm.sh'
+              - '.github/workflows/ci.yml'
+            dockerfiles:
+              - 'deploy/Dockerfile'
+              - 'deploy/Dockerfile.runner'
+              - '.hadolint.yaml'
+              - 'scripts/check-dockerfiles.sh'
+              - 'Makefile'
               - '.github/workflows/ci.yml'
             deps:
               - 'go.mod'
@@ -80,6 +95,8 @@ jobs:
               - '.githooks/**'
               - 'Makefile'
               - '.github/workflows/ci.yml'
+              - 'console/eslint.config.mjs'
+              - 'console/prettier.config.js'
             workflows:
               - '.github/**'
   check-go:
@@ -120,6 +137,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Ensure shellcheck is installed
         run: |
           if ! command -v shellcheck >/dev/null; then
@@ -129,7 +152,7 @@ jobs:
       - run: make check-scripts
   test-unit-go:
     needs: changes
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.metrics_docs == 'true' || needs.changes.outputs.guardrails_docs == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.metrics_docs == 'true' || needs.changes.outputs.guardrails_docs == 'true' || needs.changes.outputs.config_docs == 'true' || needs.changes.outputs.operations_docs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -162,7 +185,7 @@ jobs:
           retention-days: 7
   test-unit-console:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.console_docs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -257,7 +280,26 @@ jobs:
         with:
           persist-credentials: false
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/cache/kubeconform
+          key: kubeconform-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/check-helm.sh') }}
+          restore-keys: |
+            kubeconform-${{ runner.os }}-${{ runner.arch }}-
       - run: ./scripts/check-helm.sh
+  dockerfiles:
+    needs: changes
+    if: needs.changes.outputs.dockerfiles == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: make check-dockerfiles
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
@@ -319,6 +361,7 @@ jobs:
       - test-e2e-browser
       - contracts
       - helm
+      - dockerfiles
       - workflows
       - dependencies
       - build

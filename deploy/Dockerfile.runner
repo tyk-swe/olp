@@ -29,10 +29,10 @@ ADD --checksum=sha256:fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76d
 RUN mkdir /npm && tar --no-same-owner -xzf /npm.tgz --strip-components=1 -C /npm
 
 FROM scratch AS magpie
-ARG MAGPIE=https://raw.githubusercontent.com/yetone/magpie/235802f61a5f63e30ebc08f1ba266bdc1fae8191
-ADD --checksum=sha256:be5b04b8c5a7a439c7dc38b4208bb2a78087e107499a6a165b27299813e03281 ${MAGPIE}/internal/plugin/host.js /runtime/host.js
-ADD --checksum=sha256:3054bbd86a5df506c85772953d5616199cac71c3725327b7c30ea0992103d08e ${MAGPIE}/internal/plugin/pi.js /runtime/pi.js
-ADD --checksum=sha256:79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572 ${MAGPIE}/LICENSE /runtime/LICENSE
+ARG MAGPIE_REF=235802f61a5f63e30ebc08f1ba266bdc1fae8191
+ADD --checksum=sha256:be5b04b8c5a7a439c7dc38b4208bb2a78087e107499a6a165b27299813e03281 https://raw.githubusercontent.com/yetone/magpie/${MAGPIE_REF}/internal/plugin/host.js /runtime/host.js
+ADD --checksum=sha256:3054bbd86a5df506c85772953d5616199cac71c3725327b7c30ea0992103d08e https://raw.githubusercontent.com/yetone/magpie/${MAGPIE_REF}/internal/plugin/pi.js /runtime/pi.js
+ADD --checksum=sha256:79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572 https://raw.githubusercontent.com/yetone/magpie/${MAGPIE_REF}/LICENSE /runtime/LICENSE
 
 FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 
