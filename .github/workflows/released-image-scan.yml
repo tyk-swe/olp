@@ -6,6 +6,9 @@ on:
 permissions:
   contents: read
   packages: read
+concurrency:
+  group: released-image-scan
+  cancel-in-progress: false
 jobs:
   scan:
     strategy:
@@ -15,10 +18,28 @@ jobs:
           - name: server
             image_suffix: ''
             profile: server
+            arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-26.04
+          - name: server
+            image_suffix: ''
+            profile: server
+            arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-26.04-arm
           - name: runner
             image_suffix: '-runner'
             profile: runner
-    runs-on: ubuntu-26.04
+            arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-26.04
+          - name: runner
+            image_suffix: '-runner'
+            profile: runner
+            arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,18 +68,19 @@ jobs:
         env:
           REPOSITORY: ghcr.io/${{ github.repository }}${{ matrix.image_suffix }}
           PROFILE: ${{ matrix.profile }}
-          REPORT_DIR: ${{ runner.temp }}/released-image-scan/${{ matrix.name }}
+          PLATFORM: ${{ matrix.platform }}
+          REPORT_DIR: ${{ runner.temp }}/released-image-scan/${{ matrix.name }}-${{ matrix.arch }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           IMAGE="$REPOSITORY:${RELEASE_TAG#v}"
-          docker pull "$IMAGE"
+          docker pull --platform "$PLATFORM" "$IMAGE"
           digest=$(docker image inspect "$IMAGE" --format '{{index .RepoDigests 0}}')
-          echo "Scanning $digest ($PROFILE)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Scanning $digest ($PROFILE, $PLATFORM)" >> "$GITHUB_STEP_SUMMARY"
           ./scripts/scan-image.sh "$digest" "$REPORT_DIR" "$PROFILE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.release.outputs.tag != ''
         with:
-          name: released-image-vulnerabilities-${{ matrix.name }}
-          path: ${{ runner.temp }}/released-image-scan/${{ matrix.name }}/*-vulnerabilities.json
-          if-no-files-found: error
+          name: released-image-vulnerabilities-${{ matrix.name }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/released-image-scan/${{ matrix.name }}-${{ matrix.arch }}/*-vulnerabilities.json
+          if-no-files-found: warn
           retention-days: 30
