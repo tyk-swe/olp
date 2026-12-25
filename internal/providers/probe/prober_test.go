@@ -3,10 +3,12 @@ package probe
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors/config"
@@ -166,6 +168,128 @@ func TestEphemeralTargetClientAndDiscovery(t *testing.T) {
 		failure, ok := errors.AsType[*Failure](err)
 		if !ok || failure.Reason != InvalidEndpoint {
 			t.Fatalf("ListModelFacts() err = %#v, want InvalidEndpoint failure", err)
+		}
+	})
+}
+
+func bedrockProbeTarget(t *testing.T, endpoint string) Target {
+	t.Helper()
+	stored, err := json.Marshal(connection.Configuration{Identity: config.Identity[*string]{
+		Kind: connectors.KindBedrock, AuthMode: connectors.AuthStatic, ProfileID: "bedrock-converse",
+		ProfileRevision: connectors.ProfileRevision, Endpoint: new(endpoint), CloudRegion: new("us-east-1"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := connection.Load(stored, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Target{
+		ProviderID: "bedrock-fixture",
+		Connection: prepared,
+		Credential: []byte(`{"access_key_id":"TESTBEDROCKKEY123456","secret_access_key":"TESTBEDROCKSECRET123456"}`),
+	}
+}
+
+func TestStatusErrorBedrockHeaders(t *testing.T) {
+	t.Parallel()
+	target := bedrockProbeTarget(t, "http://127.0.0.1:8080")
+
+	for _, tc := range []struct {
+		name       string
+		status     int
+		headers    http.Header
+		body       string
+		wantReason Reason
+	}{
+		{
+			name:       "ThrottlingException on 400 maps to UpstreamRateLimit",
+			status:     http.StatusBadRequest,
+			headers:    http.Header{"X-Amzn-Errortype": {"com.amazonaws.bedrock#ThrottlingException"}},
+			body:       `{"message":"Rate exceeded for secret-value"}`,
+			wantReason: UpstreamRateLimit,
+		},
+		{
+			name:       "AccessDeniedException on 400 maps to UpstreamAuthenticationFailed",
+			status:     http.StatusBadRequest,
+			headers:    http.Header{"X-Amzn-Errortype": {"AccessDeniedException:"}},
+			body:       `{"Message":"Access denied for secret-value"}`,
+			wantReason: UpstreamAuthenticationFailed,
+		},
+		{
+			name:       "AccessDeniedException on 403 maps to UpstreamPermissionDenied",
+			status:     http.StatusForbidden,
+			headers:    http.Header{"X-Amzn-Errortype": {"AccessDeniedException:http://internal.amazon.com/coral/"}},
+			body:       `{"Message":"Forbidden for secret-value"}`,
+			wantReason: UpstreamPermissionDenied,
+		},
+		{
+			name:       "ValidationException on 400 stays UpstreamRejected",
+			status:     http.StatusBadRequest,
+			headers:    http.Header{"X-Amzn-Errortype": {"ValidationException"}},
+			body:       `{"message":"Bad request for secret-value"}`,
+			wantReason: UpstreamRejected,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			failure := statusError(target, tc.status, tc.headers, []byte(tc.body))
+			if failure.Reason != tc.wantReason {
+				t.Fatalf("reason = %q, want %q (detail=%q)", failure.Reason, tc.wantReason, failure.Detail)
+			}
+			if strings.Contains(failure.Detail, "secret-value") {
+				t.Fatalf("raw upstream text leaked in Failure.Detail: %q", failure.Detail)
+			}
+		})
+	}
+}
+
+func TestProberPreservesHeadersOnHTTPAndWebSocketRejections(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Amzn-Errortype", "com.amazonaws.bedrock#ThrottlingException")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"message":"Throttled upstream"}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	p := prober(loopback)
+	target := bedrockProbeTarget(t, srv.URL)
+
+	t.Run("Prober.call preserves headers via ListModelFacts", func(t *testing.T) {
+		t.Parallel()
+		_, err := p.ListModelFacts(t.Context(), target)
+		failure := Classify(err)
+		if failure.Reason != UpstreamRateLimit {
+			t.Fatalf("reason = %q, want %q (detail=%q)", failure.Reason, UpstreamRateLimit, failure.Detail)
+		}
+	})
+
+	t.Run("doProbeHTTP preserves headers", func(t *testing.T) {
+		t.Parallel()
+		client, err := p.Client(t.Context(), target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = p.doProbeHTTP(t.Context(), target, client, http.MethodGet, srv.URL+"/probe", nil, nil)
+		failure := Classify(err)
+		if failure.Reason != UpstreamRateLimit {
+			t.Fatalf("reason = %q, want %q (detail=%q)", failure.Reason, UpstreamRateLimit, failure.Detail)
+		}
+	})
+
+	t.Run("dialProbeWebSocket preserves headers", func(t *testing.T) {
+		t.Parallel()
+		client, err := p.Client(t.Context(), target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+		_, err = p.dialProbeWebSocket(t.Context(), target, wsURL, client)
+		failure := Classify(err)
+		if failure.Reason != UpstreamRateLimit {
+			t.Fatalf("reason = %q, want %q (detail=%q)", failure.Reason, UpstreamRateLimit, failure.Detail)
 		}
 	})
 }

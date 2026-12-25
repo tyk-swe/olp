@@ -39,18 +39,18 @@ type relayState struct {
 func (s surface) relayRealtime(ctx context.Context, x *kernel.Run, p *kernel.Pin, client, conn kernel.DuplexPeer, token, keyID string) (relayResult, error) {
 	st := &relayState{surface: s, x: x, p: p, token: token, keyID: keyID, usage: &wire.Usage{}}
 	res := duplex.Run(ctx, duplex.Config{
-		Name:                    "realtime relay",
-		Log:                     s.kernel.Log,
-		Client:                  client,
-		Upstream:                conn,
-		PingInterval:            realtimePing,
-		WriteTimeout:            fault.ResponseWriteTimeout,
-		SendResolvedClientClose: true,
-		OnClientFrame:           st.onClientFrame,
-		OnProviderFrame:         st.onProviderFrame,
-		OnProviderDelivered:     st.onProviderDelivered,
-		Reauthorize:             st.reauthorize,
-		ResolveClose:            st.resolveClose,
+		Name:                "realtime relay",
+		Log:                 s.kernel.Log,
+		Client:              client,
+		Upstream:            conn,
+		Sensitive:           x.Accounting.Sensitive(),
+		PingInterval:        realtimePing,
+		WriteTimeout:        fault.ResponseWriteTimeout,
+		OnClientFrame:       st.onClientFrame,
+		OnProviderFrame:     st.onProviderFrame,
+		OnProviderDelivered: st.onProviderDelivered,
+		Reauthorize:         st.reauthorize,
+		ResolveClose:        st.resolveClose,
 	})
 	return st.finalize(res)
 }
@@ -97,10 +97,8 @@ func (st *relayState) resolveClose(first duplex.Result) (websocket.StatusCode, e
 	code := first.CloseCode
 	if code == 0 {
 		code = websocket.CloseStatus(first.FirstErr)
-		if code < 0 {
-			code = websocket.StatusInternalError
-		}
 	}
+	code = duplex.NormalizeCloseCode(code)
 	st.usageMu.Lock()
 	pendingResponse := st.x.Plan.Strict() && st.responses.Pending()
 	st.usageMu.Unlock()

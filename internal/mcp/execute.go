@@ -287,6 +287,13 @@ func (s *Executor) executeReserved(ctx context.Context, in CallRequest) (Executi
 		return Execution{Outcome: Refused{Failure: dispatchFailure}, Certification: dispatched.certification}, false
 	}
 	if dispatched.callErr != nil {
+		if rpcErr, ok := errors.AsType[*upstream.RPCError](dispatched.callErr); ok {
+			// Arbitrary diagnostics cannot be inspected as ordinary tool output.
+			if state != nil || rpcErr.ReflectsCredential(credential) {
+				rpcErr = &upstream.RPCError{Code: rpcErr.Code, Message: "The upstream MCP server returned an error."}
+			}
+			return s.settleUpstreamRPCError(ctx, in, reservation, dispatched, state, rpcErr), true
+		}
 		evidence := accounting.AttemptEvidence{
 			ServerID: in.Tool.ServerID, ServerRevisionID: in.Tool.ServerRevisionID,
 			Status: accounting.StatusOutcomeUnknown, ResultDigest: digestBytes([]byte(string(accounting.StatusOutcomeUnknown) + ":" + reservation.DispatchID)),
@@ -298,4 +305,24 @@ func (s *Executor) executeReserved(ctx context.Context, in CallRequest) (Executi
 		return Execution{Outcome: Uncertain{Receipt: receipt(reservation), Message: "The tool call may have run upstream, but its outcome could not be confirmed."}, ListChanged: dispatched.listChanged, Certification: dispatched.certification}, true
 	}
 	return s.settleToolCall(ctx, in, reservation, dispatched, state), true
+}
+
+func (s *Executor) settleUpstreamRPCError(ctx context.Context, in CallRequest, reservation *accounting.Reservation, dispatched dispatchResult, state *toolGuardrailState, rpcErr *upstream.RPCError) Execution {
+	encoded, _ := json.Marshal(rpcErr)
+	resultDigest := digestBytes(encoded)
+	evidenceFor := func(status accounting.Status) accounting.AttemptEvidence {
+		return accounting.AttemptEvidence{
+			ServerID: in.Tool.ServerID, ServerRevisionID: in.Tool.ServerRevisionID,
+			Status: status, IsError: true, ResultDigest: resultDigest,
+			StartedAt: dispatched.started, CompletedAt: dispatched.completed,
+			GuardrailDecisions: stateDecisions(state), IdentityDecisions: toolIdentityDecisions(in.Tool, nil),
+		}
+	}
+	if err := s.ledger.Settle(context.WithoutCancel(ctx), reservation, evidenceFor(accounting.StatusUpstreamError)); err != nil {
+		if markErr := s.ledger.MarkUnknown(context.WithoutCancel(ctx), reservation, evidenceFor(accounting.StatusOutcomeUnknown)); markErr != nil {
+			s.log.Error("record uncertain tool outcome", "attempt_id", reservation.AttemptID, "error", markErr)
+		}
+		return Execution{Outcome: Uncertain{Receipt: receipt(reservation), Message: "The tool call ran upstream, but its accounting could not be settled."}, ListChanged: dispatched.listChanged, Certification: dispatched.certification}
+	}
+	return Execution{Outcome: UpstreamFailed{Receipt: receipt(reservation), Error: rpcErr}, ListChanged: dispatched.listChanged, Certification: dispatched.certification}
 }

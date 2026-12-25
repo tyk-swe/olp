@@ -760,9 +760,48 @@ func TestResponsesStreamErrorDelivery(t *testing.T) {
 		if payload["type"] != "error" || payload["code"] != "model_overloaded" || payload["param"] != "input" {
 			t.Fatalf("unexpected error payload: %v", payload)
 		}
+		seq, ok := payload["sequence_number"].(float64)
+		if !ok || seq != 1 {
+			t.Fatalf("sequence_number = %v (%T), want 1", payload["sequence_number"], payload["sequence_number"])
+		}
 		msg, _ := payload["message"].(string)
 		if !strings.Contains(msg, "failed using") || strings.Contains(msg, secretA) {
 			t.Fatalf("unexpected redacted message: %q", msg)
+		}
+	})
+
+	t.Run("committed upstream event: error advances sequence_number past prior events", func(t *testing.T) {
+		t.Parallel()
+		h := newResponsesHarness(t)
+		h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"model-a\",\"status\":\"in_progress\",\"output\":[]}}\n\n")
+			_, _ = io.WriteString(w, "event: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":3,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"model-a\",\"status\":\"in_progress\",\"output\":[]}}\n\n")
+			_, _ = io.WriteString(w, `event: error`+"\n"+`data: {"type":"error","code":"model_overloaded","message":"upstream failed","param":"input","sequence_number":4}`+"\n\n")
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(responsesReq), nil)
+		raw, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", resp.StatusCode, raw)
+		}
+		body := string(raw)
+		_, after, found := strings.Cut(body, "event: error\ndata: ")
+		if !found {
+			t.Fatalf("missing event: error frame in %q", body)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(after)), &payload); err != nil {
+			t.Fatalf("invalid error JSON %q: %v", after, err)
+		}
+		seq, ok := payload["sequence_number"].(float64)
+		if !ok || seq != 4 {
+			t.Fatalf("sequence_number = %v (%T), want 4", payload["sequence_number"], payload["sequence_number"])
 		}
 	})
 

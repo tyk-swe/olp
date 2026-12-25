@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
@@ -101,6 +103,9 @@ func TestResolvedToolsetListingFailure(t *testing.T) {
 func TestToolResultResponses(t *testing.T) {
 	resolved := resolvedToolset{id: "toolset", revisionID: "revision"}
 	tool := routing.MCPToolsetTool{Alias: "lookup"}
+	resText := "# Guide"
+	resBlob := base64.StdEncoding.EncodeToString([]byte("raw"))
+	resSize := int64(128)
 	for _, tc := range []struct {
 		name   string
 		result upstream.ToolResult
@@ -108,6 +113,32 @@ func TestToolResultResponses(t *testing.T) {
 		{name: "nil content"},
 		{name: "empty content", result: upstream.ToolResult{Content: []upstream.ToolContent{}}},
 		{name: "structured error", result: upstream.ToolResult{Content: []upstream.ToolContent{{Type: "text", Text: "result"}}, StructuredContent: json.RawMessage(`{"value":42}`), IsError: true}},
+		{name: "resource and resource_link", result: upstream.ToolResult{
+			Content: []upstream.ToolContent{
+				{
+					Type:        "resource",
+					Resource:    &upstream.ResourceContents{URI: "file:///guide.md", MimeType: "text/markdown", Text: &resText, Meta: json.RawMessage(`{"source":"docs"}`)},
+					Annotations: json.RawMessage(`{"audience":["assistant"]}`),
+					Meta:        json.RawMessage(`{"trace":"t1"}`),
+				},
+				{
+					Type:     "resource",
+					Resource: &upstream.ResourceContents{URI: "file:///blob.bin", MimeType: "application/octet-stream", Blob: &resBlob},
+				},
+				{
+					Type:        "resource_link",
+					URI:         "https://example.com/spec.pdf",
+					Name:        "spec.pdf",
+					Title:       "Spec",
+					Description: "Protocol spec",
+					MimeType:    "application/pdf",
+					Size:        &resSize,
+					Icons:       []upstream.ResourceIcon{{Src: "https://example.com/icon.png", Sizes: []string{"48x48"}, Theme: "dark"}},
+					Annotations: json.RawMessage(`{"priority":1}`),
+					Meta:        json.RawMessage(`{"origin":"upstream"}`),
+				},
+			},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			outcome := Execution{Outcome: Replayed{Receipt: Receipt{AttemptID: "attempt", DispatchID: "dispatch"}, Result: tc.result}}
@@ -176,6 +207,192 @@ func TestToolResultResponses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpstreamFailedResponses(t *testing.T) {
+	resolved := resolvedToolset{id: "toolset", revisionID: "revision"}
+	tool := routing.MCPToolsetTool{Alias: "lookup"}
+	execution := Execution{
+		Outcome: UpstreamFailed{
+			Receipt: Receipt{AttemptID: "attempt", DispatchID: "dispatch"},
+			Error:   &upstream.RPCError{Code: -32602, Message: "invalid query", Data: json.RawMessage(`{"field":"query"}`)},
+		},
+	}
+
+	restRecorder := httptest.NewRecorder()
+	writeExecution(restRecorder, resolved, tool, execution)
+	if restRecorder.Code != http.StatusBadGateway {
+		t.Fatalf("REST status = %d, want 502", restRecorder.Code)
+	}
+	var rest toolCallRefusal
+	if err := json.Unmarshal(restRecorder.Body.Bytes(), &rest); err != nil {
+		t.Fatal(err)
+	}
+	if rest.AttemptID != "attempt" || rest.DispatchID != "dispatch" || rest.Status != accounting.StatusUpstreamError ||
+		rest.Error.Code != "upstream_error" || rest.Error.Type != "api_error" || rest.Error.Message != "invalid query" ||
+		rest.Error.UpstreamCode == nil || *rest.Error.UpstreamCode != -32602 || string(rest.Error.UpstreamData) != `{"field":"query"}` {
+		t.Fatalf("unexpected REST UpstreamFailed payload: %+v (raw=%s)", rest, restRecorder.Body.String())
+	}
+
+	rpcRecorder := httptest.NewRecorder()
+	writeSessionExecution(rpcRecorder, json.RawMessage(`9`), resolved, execution)
+	if rpcRecorder.Code != http.StatusOK {
+		t.Fatalf("MCP session status = %d, want 200", rpcRecorder.Code)
+	}
+	var envelope struct {
+		JSONRPC string `json:"jsonrpc"`
+		ID      int    `json:"id"`
+		Error   struct {
+			Code    int          `json:"code"`
+			Message string       `json:"message"`
+			Data    rpcErrorData `json:"data"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rpcRecorder.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.JSONRPC != "2.0" || envelope.ID != 9 || envelope.Error.Code != -32602 || envelope.Error.Message != "invalid query" ||
+		envelope.Error.Data.Code != "upstream_error" || envelope.Error.Data.Status != string(accounting.StatusUpstreamError) ||
+		envelope.Error.Data.AttemptID != "attempt" || envelope.Error.Data.DispatchID != "dispatch" ||
+		string(envelope.Error.Data.UpstreamData) != `{"field":"query"}` {
+		t.Fatalf("unexpected MCP session UpstreamFailed payload: %+v (raw=%s)", envelope, rpcRecorder.Body.String())
+	}
+}
+
+func TestWorkflowCallUpstreamErrorAndResourceResult(t *testing.T) {
+	const (
+		projectID  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50611"
+		serverID   = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50612"
+		serverRev  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50613"
+		toolsetID  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50614"
+		toolsetRev = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50615"
+	)
+	newWorkflowServer := func(t *testing.T, peer upstream.Upstream) (*Server, *release.Release, WorkflowTool) {
+		t.Helper()
+		catalog, err := upstream.CertifyCatalog(t.Context(), peer, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		alias := ids.ToolAlias(serverID, "lookup")
+		schema := json.RawMessage(`{"type":"object"}`)
+		snapshot := routing.Snapshot{
+			Generation: routing.Generation{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50619", Ordinal: 1},
+			MCPServers: []routing.MCPServer{{
+				ID: serverID, ProjectID: projectID, RevisionID: serverRev,
+				Endpoint: "https://tools.example.test/mcp", Protocol: messages.SupportedProtocols()[0],
+				Digest: catalog.Digest,
+				Tools:  []routing.MCPTool{{Name: "lookup", Description: "Look up", InputSchema: schema}},
+			}},
+		}
+		draft := agent.Draft{
+			ProjectID: projectID, Name: "tools",
+			Toolset: &agent.Toolset{Tools: []agent.Tool{{
+				ServerID: serverID, RevisionID: serverRev, CatalogDigest: catalog.Digest,
+				Name: "lookup", Alias: alias, Classification: "read_only",
+			}}},
+		}
+		snapshot.AgentPublications = []agent.Revision{{
+			ID: toolsetRev, PublicationID: toolsetID, ProjectID: projectID,
+			Kind: "toolset", Digest: agent.DraftDigest(draft), Definition: draft, Current: true,
+		}}
+		rel, err := release.NewRelease("0192cf87-d4ab-7f2e-a8b1-c2d3e4f50620", 1, &snapshot, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture := newExecutionFixture(t, executionScenario{})
+		fixture.executor.connect = func(context.Context, string, []byte, upstream.TransportOptions) (upstream.Upstream, error) {
+			return peer, nil
+		}
+		srv := New(ServerOptions{Runtime: workflowTestRuntime{rel: rel}, Executor: fixture.executor})
+		return srv, rel, WorkflowTool{ToolsetID: toolsetID, RevisionID: toolsetRev, Definition: routing.MCPToolsetTool{Alias: alias}}
+	}
+
+	project := projectID
+	auth := authority.Authority{ID: "principal", ProjectID: &project}
+
+	t.Run("upstream rpc error returns workflow upstream_error", func(t *testing.T) {
+		peer := workflowTestPeer{rpcErr: &upstream.RPCError{Code: -32602, Message: "bad argument"}}
+		srv, rel, tool := newWorkflowServer(t, peer)
+		_, err := srv.Call(t.Context(), WorkflowCall{
+			Authority: auth, Release: rel, Tool: tool, RunID: "run-1", Ordinal: 1, CallID: "call-1", Arguments: json.RawMessage(`{}`),
+		})
+		wfErr, ok := errors.AsType[*WorkflowError](err)
+		if !ok || wfErr.Status != http.StatusBadGateway || wfErr.Code != "upstream_error" || wfErr.Message != "bad argument" {
+			t.Fatalf("Server.Call err = %v, want WorkflowError(502, upstream_error, bad argument)", err)
+		}
+	})
+
+	t.Run("resource-bearing ToolResult marshals cleanly", func(t *testing.T) {
+		resText := "embedded"
+		size := int64(12)
+		peer := workflowTestPeer{
+			result: upstream.ToolResult{
+				Content: []upstream.ToolContent{
+					{Type: "resource", Resource: &upstream.ResourceContents{URI: "file:///a.txt", MimeType: "text/plain", Text: &resText}},
+					{Type: "resource_link", URI: "https://example.com/a.txt", Name: "a.txt", Size: &size},
+				},
+			},
+		}
+		srv, rel, tool := newWorkflowServer(t, peer)
+		raw, err := srv.Call(t.Context(), WorkflowCall{
+			Authority: auth, Release: rel, Tool: tool, RunID: "run-1", Ordinal: 1, CallID: "call-2", Arguments: json.RawMessage(`{}`),
+		})
+		if err != nil {
+			t.Fatalf("Server.Call: %v", err)
+		}
+		var decoded struct {
+			Content []map[string]any `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatalf("unmarshal workflow result: %v", err)
+		}
+		if len(decoded.Content) != 2 || decoded.Content[0]["type"] != "resource" || decoded.Content[1]["type"] != "resource_link" || decoded.Content[1]["uri"] != "https://example.com/a.txt" {
+			t.Fatalf("unexpected workflow result: %s", raw)
+		}
+	})
+}
+
+type workflowTestPeer struct {
+	result upstream.ToolResult
+	rpcErr *upstream.RPCError
+}
+
+func (p workflowTestPeer) Protocol() string { return messages.SupportedProtocols()[0] }
+func (p workflowTestPeer) ListTools(context.Context, string) (upstream.ToolList, error) {
+	return upstream.ToolList{Tools: []upstream.ListedTool{{Name: "lookup", Description: "Look up", InputSchema: json.RawMessage(`{"type":"object"}`)}}}, nil
+}
+func (p workflowTestPeer) CallTool(context.Context, string, json.RawMessage) (upstream.ToolResult, error) {
+	if p.rpcErr != nil {
+		return upstream.ToolResult{}, p.rpcErr
+	}
+	return p.result, nil
+}
+func (p workflowTestPeer) ListChanged() bool     { return false }
+func (p workflowTestPeer) Close(context.Context) {}
+
+type workflowTestRuntime struct{ rel *release.Release }
+
+func (r workflowTestRuntime) Authenticate(string) (*authority.Authority, error) {
+	return nil, errors.New("unused")
+}
+func (r workflowTestRuntime) AuthenticateDelegation(context.Context, string, string) (*authority.Authority, error) {
+	return nil, errors.New("unused")
+}
+func (r workflowTestRuntime) ReauthenticateDelegation(context.Context, string, string) (*authority.Authority, error) {
+	return nil, errors.New("unused")
+}
+func (r workflowTestRuntime) AuthenticateTaskCapability(context.Context, string) (*authority.Authority, error) {
+	return nil, errors.New("unused")
+}
+func (r workflowTestRuntime) VerifyEntraUser(context.Context, string, authority.Authority, string, string) (workload.UserAssertion, error) {
+	return workload.UserAssertion{}, errors.New("unused")
+}
+func (r workflowTestRuntime) Release() *release.Release { return r.rel }
+func (r workflowTestRuntime) AuthorizeAgentResource(authority.Authority, string, string, string, string) error {
+	return nil
+}
+func (r workflowTestRuntime) AuthorizeMCPTool(authority.Authority, string, string, string, string, string) error {
+	return nil
 }
 
 func TestSharedSessionRejectsOtherIdentities(t *testing.T) {

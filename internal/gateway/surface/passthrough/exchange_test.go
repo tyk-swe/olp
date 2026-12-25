@@ -48,6 +48,11 @@ func (testRuntime) Authenticate(token string) (*authority.Authority, error) {
 
 func localProvider(t *testing.T, handler http.HandlerFunc) http.Handler {
 	t.Helper()
+	return localProviderWithQuery(t, []string{"tag"}, handler)
+}
+
+func localProviderWithQuery(t *testing.T, query []string, handler http.HandlerFunc) http.Handler {
+	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	credential := uuid.NewString()
@@ -67,7 +72,7 @@ func localProvider(t *testing.T, handler http.HandlerFunc) http.Handler {
 		OverallTimeout: 5000, MaxAttempts: 1, Targets: []routing.Target{target},
 		Behavior: routing.Behavior{Passthrough: &routing.PassthroughConfig{
 			Dialect: "custom", Methods: []string{"POST", "HEAD", "GET"}, Paths: []string{"/objects/*"},
-			Headers: []string{"X-Trace", "X-Hop"}, AcknowledgeOpaqueUnmetered: true,
+			Query: query, Headers: []string{"X-Trace", "X-Hop"}, AcknowledgeOpaqueUnmetered: true,
 		}},
 	}
 	installed, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{
@@ -170,6 +175,8 @@ func TestBoundExchangeRefusals(t *testing.T) {
 		{"a%252fb", "local", "", 400, "passthrough_path_refused"},
 		{"a%5Cb", "local", "", 400, "passthrough_path_refused"},
 		{"abc?x=%ZZ", "local", "", 400, "passthrough_query_refused"},
+		{"abc?extra=1", "local", "", 400, "passthrough_query_refused"},
+		{"abc?tag=ok&z=1&a=2", "local", "", 400, "passthrough_query_refused"},
 		{"ok", "local", "123456789", 413, "request_too_large"},
 		{"ok", "other", "", 404, "route_not_found"},
 		{"redirect", "local", "", 502, "passthrough_redirect_refused"},
@@ -182,6 +189,30 @@ func TestBoundExchangeRefusals(t *testing.T) {
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.code) || w.Header().Get("Location") != "" {
 			t.Errorf("%s got %d %s", tc.suffix, w.Code, w.Body)
 		}
+		if tc.suffix == "abc?tag=ok&z=1&a=2" && !strings.Contains(w.Body.String(), `"param":"a"`) {
+			t.Errorf("%s expected deterministic first disallowed key, got %s", tc.suffix, w.Body)
+		}
+	}
+
+	emptyQueryMux := localProviderWithQuery(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/objects/ok" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected dispatch %s", r.URL)
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	disallowed := httptest.NewRequest("GET", objectPath+"ok?tag=1", http.NoBody)
+	disallowed.Header.Set("Authorization", "Bearer local")
+	w := deadlineRecorder{httptest.NewRecorder()}
+	emptyQueryMux.ServeHTTP(w, disallowed)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "passthrough_query_refused") {
+		t.Errorf("empty allowlist with query got %d %s", w.Code, w.Body)
+	}
+	allowed := httptest.NewRequest("GET", objectPath+"ok", http.NoBody)
+	allowed.Header.Set("Authorization", "Bearer local")
+	w = deadlineRecorder{httptest.NewRecorder()}
+	emptyQueryMux.ServeHTTP(w, allowed)
+	if w.Code != http.StatusOK {
+		t.Errorf("empty allowlist without query got %d %s", w.Code, w.Body)
 	}
 }
 

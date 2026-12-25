@@ -120,9 +120,8 @@ type response struct {
 	body   []byte
 }
 
-func (p *Prober) call(ctx context.Context, t Target, method, path string, body []byte) (int, []byte, error) {
-	resp, err := p.do(ctx, t, request{method: method, path: path, body: body})
-	return resp.status, resp.body, err
+func (p *Prober) call(ctx context.Context, t Target, method, path string, body []byte) (response, error) {
+	return p.do(ctx, t, request{method: method, path: path, body: body})
 }
 
 func (p *Prober) do(ctx context.Context, t Target, r request) (response, error) {

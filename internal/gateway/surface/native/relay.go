@@ -67,6 +67,7 @@ func (s surface) relayNativeDuplex(ctx context.Context, x *kernel.Run, p *kernel
 		Log:                 s.kernel.Log,
 		Client:              client,
 		Upstream:            upstream,
+		Sensitive:           x.Accounting.Sensitive(),
 		PingInterval:        duplexPing,
 		WriteTimeout:        duplexrelay.FrameWriteTimeout,
 		OnClientFrame:       st.onClientFrame,
@@ -116,15 +117,16 @@ func (st *duplexRelay) reauthorize(ctx context.Context) (string, error) {
 
 func (st *duplexRelay) resolveClose(first duplexrelay.Result) (websocket.StatusCode, error) {
 	err := first.FirstErr
-	code := websocket.CloseStatus(err)
+	code := first.CloseCode
+	if code == 0 {
+		code = websocket.CloseStatus(err)
+	}
+	code = duplexrelay.NormalizeCloseCode(code)
 	if st.transport == duplex.TransportBedrockBidi && !first.ClientFailed && st.observer.PendingResponse() && (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) {
 		err = fmt.Errorf("%w: %v", duplexrelay.ErrIncomplete, err)
 		code = websocket.StatusInternalError
 	}
 	if errors.Is(err, duplexrelay.ErrProviderError) {
-		code = websocket.StatusInternalError
-	}
-	if code < 0 {
 		code = websocket.StatusInternalError
 	}
 	return code, err

@@ -68,12 +68,14 @@ func (s taskFixture) RecordState(_ context.Context, _ string, state tasks.State)
 
 type peerFixture struct {
 	agents.Peer
-	result protocol.SendMessageResult
-	err    error
-	sends  chan protocol.SendMessageRequest
-	get    func(*protocol.GetTaskRequest) (*protocol.Task, error)
-	cancel func(*protocol.CancelTaskRequest) (*protocol.Task, error)
-	stream iter.Seq2[protocol.Event, error]
+	result       protocol.SendMessageResult
+	err          error
+	sends        chan protocol.SendMessageRequest
+	get          func(*protocol.GetTaskRequest) (*protocol.Task, error)
+	cancel       func(*protocol.CancelTaskRequest) (*protocol.Task, error)
+	stream       iter.Seq2[protocol.Event, error]
+	subscribe    iter.Seq2[protocol.Event, error]
+	nonStreaming bool
 }
 
 func (p peerFixture) Send(_ context.Context, request *protocol.SendMessageRequest, capability string) (protocol.SendMessageResult, error) {
@@ -98,16 +100,28 @@ func (p peerFixture) Get(_ context.Context, request *protocol.GetTaskRequest) (*
 func (p peerFixture) Cancel(_ context.Context, request *protocol.CancelTaskRequest) (*protocol.Task, error) {
 	return p.cancel(request)
 }
-func (p peerFixture) Streaming() bool { return true }
+func (p peerFixture) Subscribe(_ context.Context, _ *protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error] {
+	if p.subscribe != nil {
+		return p.subscribe
+	}
+	return func(func(protocol.Event, error) bool) {}
+}
+func (p peerFixture) Streaming() bool { return !p.nonStreaming }
 func (p peerFixture) Close()          {}
 
 type peerFactory struct {
-	peer   agents.Peer
-	opened chan agent.Definition
+	peer    agents.Peer
+	opened  chan agent.Definition
+	openErr error
 }
 
 func (p peerFactory) Open(_ context.Context, definition agent.Definition, _ []byte, _ bool) (agents.Peer, error) {
-	p.opened <- definition
+	if p.opened != nil {
+		p.opened <- definition
+	}
+	if p.openErr != nil {
+		return nil, p.openErr
+	}
 	return p.peer, nil
 }
 func fixtureCall() agents.Call {
@@ -457,6 +471,235 @@ func TestMonitorCancelPreservesPreCallFenceAndTerminalCheck(t *testing.T) {
 			if !slices.Equal(got, tc.wantStates) {
 				t.Fatalf("recorded states = %v, want %v", got, tc.wantStates)
 			}
+		})
+	}
+}
+
+func TestSendPeerOpenAndStreamingCapabilityErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		streaming    bool
+		openErr      error
+		nonStreaming bool
+		wantErr      error
+	}{
+		{
+			name:      "streaming peer open transport error returns ErrInternal",
+			streaming: true,
+			openErr:   errors.New("card changed: https://internal.example"),
+			wantErr:   agents.ErrInternal,
+		},
+		{
+			name:      "unary peer open transport error returns ErrInternal",
+			streaming: false,
+			openErr:   errors.New("dial tcp timeout"),
+			wantErr:   agents.ErrInternal,
+		},
+		{
+			name:      "streaming peer open credential error returns ErrCredential",
+			streaming: true,
+			openErr:   agents.ErrCredential,
+			wantErr:   agents.ErrCredential,
+		},
+		{
+			name:      "unary peer open credential error returns ErrCredential",
+			streaming: false,
+			openErr:   agents.ErrCredential,
+			wantErr:   agents.ErrCredential,
+		},
+		{
+			name:         "streaming unsupported by peer returns ErrStreaming",
+			streaming:    true,
+			nonStreaming: true,
+			wantErr:      agents.ErrStreaming,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dispatch := newDispatch()
+			store := taskFixture{dispatch: dispatch, intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+			peer := peerFixture{nonStreaming: tc.nonStreaming, sends: make(chan protocol.SendMessageRequest, 4)}
+			executor := agents.New(agents.Options{
+				Tasks: store,
+				Peers: peerFactory{peer: peer, openErr: tc.openErr},
+			})
+			call := fixtureCall()
+			var err error
+			if tc.streaming {
+				for _, eventErr := range executor.SendStream(t.Context(), call, fixtureMessage()) {
+					err = eventErr
+					break
+				}
+			} else {
+				_, err = executor.Send(t.Context(), call, fixtureMessage())
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestUpstreamProtocolErrorMapping(t *testing.T) {
+	wrapUpstream := func(sentinel error) error {
+		upstream := protocol.NewError(sentinel, "raw upstream secret remote-task-999").
+			WithDetails(map[string]any{"internal_task": "remote-task-999"})
+		upstream.ServiceParams = map[string][]string{"x-internal-secret": {"top-secret"}}
+		return upstream
+	}
+
+	cases := []struct {
+		name        string
+		upstreamErr error
+		wantErr     agents.Failure
+	}{
+		{name: "task not found", upstreamErr: wrapUpstream(protocol.ErrTaskNotFound), wantErr: agents.ErrTaskNotFound},
+		{name: "invalid params", upstreamErr: wrapUpstream(protocol.ErrInvalidParams), wantErr: agents.ErrInvalidParameters},
+		{name: "unsupported operation", upstreamErr: wrapUpstream(protocol.ErrUnsupportedOperation), wantErr: agents.ErrUnsupportedOperation},
+		{name: "unsupported content type", upstreamErr: wrapUpstream(protocol.ErrUnsupportedContentType), wantErr: agents.ErrUnsupportedContentType},
+		{name: "push notification not supported", upstreamErr: wrapUpstream(protocol.ErrPushNotificationNotSupported), wantErr: agents.ErrPushNotificationNotSupported},
+		{name: "extension support required", upstreamErr: wrapUpstream(protocol.ErrExtensionSupportRequired), wantErr: agents.ErrExtensionSupportRequired},
+		{name: "version not supported", upstreamErr: wrapUpstream(protocol.ErrVersionNotSupported), wantErr: agents.ErrVersionNotSupported},
+		{name: "unauthenticated collapses to internal", upstreamErr: wrapUpstream(protocol.ErrUnauthenticated), wantErr: agents.ErrInternal},
+		{name: "unauthorized collapses to internal", upstreamErr: wrapUpstream(protocol.ErrUnauthorized), wantErr: agents.ErrInternal},
+		{name: "transport error collapses to internal", upstreamErr: errors.New("raw dial error remote-task-999"), wantErr: agents.ErrInternal},
+	}
+
+	call := fixtureCall()
+	owned := tasks.Task{
+		ID:         "public-task",
+		UpstreamID: "remote-task",
+		ContextID:  "remote-context",
+		RevisionID: call.Publication.ID,
+	}
+
+	assertSanitized := func(t *testing.T, got error, want agents.Failure) {
+		t.Helper()
+		if !errors.Is(got, want) {
+			t.Fatalf("error = %v, want %v", got, want)
+		}
+		if got.Error() != want.Error() {
+			t.Fatalf("error string = %q, want fixed sentinel %q", got.Error(), want.Error())
+		}
+	}
+
+	for _, tc := range cases {
+		t.Run("Send/"+tc.name, func(t *testing.T) {
+			store := taskFixture{dispatch: newDispatch(), intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+			peer := peerFixture{err: tc.upstreamErr, sends: make(chan protocol.SendMessageRequest, 4)}
+			executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer}})
+			_, err := executor.Send(t.Context(), call, fixtureMessage())
+			assertSanitized(t, err, tc.wantErr)
+		})
+
+		t.Run("SendStream_initial/"+tc.name, func(t *testing.T) {
+			store := taskFixture{dispatch: newDispatch(), intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+			peer := peerFixture{
+				stream: func(yield func(protocol.Event, error) bool) {
+					yield(nil, tc.upstreamErr)
+				},
+			}
+			executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer}})
+			var err error
+			for _, eventErr := range executor.SendStream(t.Context(), call, fixtureMessage()) {
+				err = eventErr
+			}
+			assertSanitized(t, err, tc.wantErr)
+		})
+
+		t.Run("SendStream_midstream/"+tc.name, func(t *testing.T) {
+			store := taskFixture{dispatch: newDispatch(), intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+			peer := peerFixture{
+				stream: func(yield func(protocol.Event, error) bool) {
+					if !yield(remoteTask(), nil) {
+						return
+					}
+					yield(nil, tc.upstreamErr)
+				},
+			}
+			executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer}})
+			var gotErr error
+			events := 0
+			for event, eventErr := range executor.SendStream(t.Context(), call, fixtureMessage()) {
+				if event != nil {
+					events++
+				}
+				if eventErr != nil {
+					gotErr = eventErr
+				}
+			}
+			if events != 1 {
+				t.Fatalf("events = %d, want 1", events)
+			}
+			assertSanitized(t, gotErr, tc.wantErr)
+		})
+
+		t.Run("Get/"+tc.name, func(t *testing.T) {
+			store := taskFixture{owner: call.Authority.ID, owned: owned, intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+			peer := peerFixture{
+				get: func(*protocol.GetTaskRequest) (*protocol.Task, error) {
+					return nil, tc.upstreamErr
+				},
+			}
+			executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer}})
+			_, err := executor.Get(t.Context(), call, protocol.GetTaskRequest{ID: "public-task"})
+			assertSanitized(t, err, tc.wantErr)
+		})
+
+		t.Run("Cancel/"+tc.name, func(t *testing.T) {
+			store := taskFixture{owner: call.Authority.ID, owned: owned, intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+			peer := peerFixture{
+				cancel: func(*protocol.CancelTaskRequest) (*protocol.Task, error) {
+					return nil, tc.upstreamErr
+				},
+			}
+			executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer}})
+			_, err := executor.Cancel(t.Context(), call, protocol.CancelTaskRequest{ID: "public-task"})
+			assertSanitized(t, err, tc.wantErr)
+			if got := drainStates(store.states); !slices.Equal(got, []tasks.State{tasks.Unknown}) {
+				t.Fatalf("recorded states = %v, want [Unknown]", got)
+			}
+		})
+
+		t.Run("Subscribe_initial/"+tc.name, func(t *testing.T) {
+			store := taskFixture{owner: call.Authority.ID, owned: owned, intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+			peer := peerFixture{
+				subscribe: func(yield func(protocol.Event, error) bool) {
+					yield(nil, tc.upstreamErr)
+				},
+			}
+			executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer}})
+			var gotErr error
+			for _, eventErr := range executor.Subscribe(t.Context(), call, protocol.SubscribeToTaskRequest{ID: "public-task"}) {
+				gotErr = eventErr
+			}
+			assertSanitized(t, gotErr, tc.wantErr)
+		})
+
+		t.Run("Subscribe_midstream/"+tc.name, func(t *testing.T) {
+			store := taskFixture{owner: call.Authority.ID, owned: owned, intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
+			peer := peerFixture{
+				subscribe: func(yield func(protocol.Event, error) bool) {
+					if !yield(remoteTask(), nil) {
+						return
+					}
+					yield(nil, tc.upstreamErr)
+				},
+			}
+			executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer}})
+			var gotErr error
+			events := 0
+			for event, eventErr := range executor.Subscribe(t.Context(), call, protocol.SubscribeToTaskRequest{ID: "public-task"}) {
+				if event != nil {
+					events++
+				}
+				if eventErr != nil {
+					gotErr = eventErr
+				}
+			}
+			if events != 1 {
+				t.Fatalf("events = %d, want 1", events)
+			}
+			assertSanitized(t, gotErr, tc.wantErr)
 		})
 	}
 }
