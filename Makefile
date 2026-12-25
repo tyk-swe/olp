@@ -98,7 +98,7 @@ test-unit-console: ## Run the console unit tests
 	pnpm --dir console test --project unit --project svelte
 
 test-unit-scripts: ## Run Node.js unit tests for repository scripts
-	node --test scripts/check-release-version.test.mjs
+	node --test scripts/*.test.mjs
 
 test-integration: ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh

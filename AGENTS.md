@@ -28,7 +28,7 @@ Never edit `management/management.json` or generated Go or TypeScript files by h
 | `make test-unit` | Go + console + script unit suites in parallel | No Docker required |
 | `make test-unit-go` | Go unit tests in the default build | Go with C compiler |
 | `make test-unit-console` | Console Vitest `unit` and `svelte` projects | Regenerates ignored console API types first |
-| `make test-unit-scripts` | Node.js unit tests for repository scripts (`scripts/check-release-version.test.mjs`) | Node.js |
+| `make test-unit-scripts` | Node.js unit tests for repository scripts (`scripts/*.test.mjs`) | Node.js |
 | `make test-integration` | `tests/integration` against PostgreSQL 19 and Valkey | Requires Docker |
 | `make test-e2e` | Both API and browser end-to-end suites | Requires Docker and Playwright Chromium |
 | `make test-e2e-api` | `tests/e2e` against the real `olp` binary over HTTP | Requires Docker, Node.js, `jq` |

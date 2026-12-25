@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { promotionReview } from './promotion-comment.mjs';
+import { isMainModule, promotionReview } from './promotion-comment.mjs';
 
 export function verifyPromotionReview(saved, reviewed) {
   const current = promotionReview(saved);
@@ -15,7 +15,7 @@ export function verifyPromotionReview(saved, reviewed) {
     );
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   try {
     const saved = JSON.parse(await readFile(process.argv[2], 'utf8'));
     const reviewed = JSON.parse(await readFile(process.argv[3], 'utf8'));
