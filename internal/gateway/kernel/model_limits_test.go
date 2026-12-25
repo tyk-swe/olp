@@ -42,7 +42,13 @@ func (s *modelStore) Do(_ context.Context, cmd ...string) (any, error) {
 	if s.denyCost {
 		return []any{int64(1), int64(0), "daily_cost", int64(500), int64(1), int64(0)}, nil
 	}
-	s.reserved = append(s.reserved, cmd[len(cmd)-6])
+	// The reservation amount is ARGV[3], after the EVAL header and keys.
+	keyCount, err := strconv.Atoi(cmd[2])
+	if err != nil {
+		return nil, err
+	}
+	args := cmd[3+keyCount:]
+	s.reserved = append(s.reserved, args[2])
 	return []any{int64(1), int64(1), "ok", int64(0), int64(1), int64(0)}, nil
 }
 
