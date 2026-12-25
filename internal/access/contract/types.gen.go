@@ -4383,7 +4383,9 @@ type PassthroughConfig struct {
 	Headers *[]string                  `json:"headers,omitempty"`
 	Methods []PassthroughConfigMethods `json:"methods"`
 	Paths   []string                   `json:"paths"`
-	Query   *[]string                  `json:"query,omitempty"`
+
+	// Query Deny-by-default query parameter allowlist. Omitting or leaving query empty rejects all query parameters at runtime; any unlisted or malformed query parameter returns HTTP 400 passthrough_query_refused.
+	Query *[]string `json:"query,omitempty"`
 }
 
 // PassthroughConfigMethods defines model for PassthroughConfig.Methods.
