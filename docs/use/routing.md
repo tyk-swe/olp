@@ -7,9 +7,13 @@ Published route names form OLP's public model API. A vendor identifies an upstre
 In **Providers**, choose **Add provider**. Setup has two steps.
 
 1. **Connect**. Select a vendor, review the connection settings and enter your credentials. Choose **Connect & discover models**. If the provider requires a model ID, enter the exact upstream ID and choose **Save & continue**.
-2. **Select models & activate**. Select the models to enable or enter upstream model IDs manually. Choose **Activate provider**. To publish a single model immediately, select only that model, review the suggested slug and choose **Activate & publish**. This uses the provider's project, the model's declared operations, two attempts, a 60-second target timeout and a 120-second overall deadline. A conflict leaves the provider active and the existing route untouched.
+2. **Select models & activate**. Select the models to enable or enter upstream model IDs manually. Choose **Activate provider**, or publish routes immediately:
+   - **Single model**: select one model, review the suggested slug and choose **Activate & publish**. This uses the provider's project, the model's declared operations, two attempts, a 60-second target timeout and a 120-second overall deadline. A conflict leaves the provider active and the existing route untouched.
+   - **Multiple models**: selecting two or more models opens bulk route publishing. Choose a **Slug format** (`Model ID` or `Provider prefix`), edit per-model slugs as needed, choose **If slug exists** (`Skip existing slugs` or `Fail entire batch`), and choose **Activate & publish N routes** to publish them atomically in one runtime generation.
 
-In **Models**, choose **Edit capabilities** to change which operations, client surfaces and modes the model supports. The editor lists options for the provider kind. The server checks the selected profile on save and retains certification for unchanged capabilities. Changes to an active provider with no other pending edits apply immediately. Otherwise, review and activate the draft.
+In **Models** (`/models`), choose **Edit capabilities** to change which operations, client surfaces and modes the model supports. The editor lists options for the provider kind. The server checks the selected profile on save and retains certification for unchanged capabilities. Changes to an active provider with no other pending edits apply immediately. Otherwise, review and activate the draft.
+
+To bulk publish existing models from **Models** (`/models`), select one or more enabled, available models that have at least one declared capability. Selecting eligible rows opens the bulk action bar with **Clear selection** and **Publish routes**. Choose **Publish routes** to open the bulk publish drawer, pick a **Slug format** (`Model ID` or `Provider prefix`), edit per-model slugs, choose **If slug exists** (`Skip existing slugs` or `Fail entire batch`), and submit them atomically through `POST /api/v1/routes/batch`.
 
 For custom routing, choose **Create route** beside an enabled, available model. Set the public model slug and select the same project if the provider belongs to one. Add any other targets and review the operations they share. Use **Strict** for native calls or **Transformed** for translation, redaction or non-strict profiles. Choose **Save & publish** to publish the route in one step.
 
@@ -102,6 +106,23 @@ In the provider's **Settings** tab, expand **Billing, commitments & credential p
 ## Routes
 
 The console and automation can create a published route with `POST /api/v1/routes` (`Idempotency-Key`) and replace an existing route with `PUT /api/v1/routes/{route_id}` (`Idempotency-Key` and observed `If-Match`), leaving independent route drafts untouched. A published slug is immutable. A slug is 1 to 100 bytes of lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
+
+To create and publish multiple routes atomically, send `POST /api/v1/routes/batch` (`create_routes_batch`). Calls require the `configure` scope, a browser `X-CSRF-Token` for session requests, and a required `Idempotency-Key` header. The JSON body accepts `routes` (1 to 100 route definitions with unique slugs) and an optional `conflict_policy`:
+
+- `fail` (default): refuses the entire batch with `409 route_exists` if any requested slug already exists.
+- `skip_existing`: skips existing slugs (recording each under `skipped` with reason `route_exists`) and publishes the remaining valid routes.
+
+The endpoint validates every route and project permission, promotes all valid routes in a single transaction, and emits at most one runtime generation (`null` when every requested slug is skipped). A successful call returns HTTP `201` with `created`, `skipped`, and `runtime_generation`.
+
+### Listing and filtering routes
+
+`GET /api/v1/routes` (`list_routes`) supports server-side filters that execute in SQL alongside cursor pagination (`cursor`, `limit`) and the caller's project visibility rules.
+
+| Parameter | Behavior |
+| --- | --- |
+| `q` | Up to 200 characters. Case-insensitive substring match against route `slug`. |
+| `status` | Filters by route lifecycle status: `active` or `retired`. |
+| `project_id` | Filters by project UUID, or `installation` for installation-wide routes. |
 
 A route specifies [allowed operations](compatibility.md#surfaces-and-operations), an overall deadline (1 to 3,600,000 ms), an attempt budget (1 to 32,767 credential attempts), and 1 to 64 targets with priority, weight and timeout. Revisions and [configuration promotion](../operate/automation.md#configuration-promotion) also preserve fallbacks, selectors, retries, affinity, budgets, tags and shadow sample rates.
 
