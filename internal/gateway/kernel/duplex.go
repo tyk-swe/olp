@@ -12,7 +12,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -129,20 +128,33 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint st
 		x.Accounting.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	if err != nil {
+		if resp != nil && resp.StatusCode != 0 && ctx.Err() == nil {
+			fact.Status = resp.StatusCode
+			class, failure := rejectHTTPResponse(x, &state, p.Provider.Connector(), resp, s.Now())
+			if failure.retryAfter > 0 {
+				fact.RetryAfter = &failure.retryAfter
+			}
+			if fact.Interaction != nil {
+				fact.Interaction.UpstreamState = state.evidence().Acceptance()
+			}
+			return nil, finish(class, UpstreamError(failure))
+		}
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
 		status := 0
 		if resp != nil {
 			status = resp.StatusCode
 		}
 		fact.Status = status
 		state.status = status
-		nativeError := x.Accounting.redacted(upstreamResponseError(resp))
 		evidence := state.evidence()
-		evidence.Error, evidence.Interrupted, evidence.Err = nativeError, ctx.Err(), err
+		evidence.Interrupted, evidence.Err = ctx.Err(), err
 		outcome := state.classifier.Classify(evidence)
 		if fact.Interaction != nil {
 			fact.Interaction.UpstreamState = outcome.Acceptance
 		}
-		return nil, finish(string(outcome.Class), UpstreamError(&AttemptFailure{Status: status, upstream: nativeError}))
+		return nil, finish(string(outcome.Class), UpstreamError(&AttemptFailure{Status: status}))
 	}
 	fact.Class = "success"
 	fact.Status = http.StatusOK
@@ -266,18 +278,6 @@ func recordDuplexRelayFact(fact *events.AttemptFact, usageRecord *wire.Usage, us
 	if fact.Interaction != nil {
 		fact.Interaction.UpstreamState, fact.Interaction.ClientState = upstream.Terminal, usage.ClientTerminal
 	}
-}
-
-func upstreamResponseError(resp *http.Response) *wire.UpstreamError {
-	if resp == nil || resp.Body == nil {
-		return nil
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, ErrorBodyLimit))
-	if err != nil {
-		return nil
-	}
-	return openai.ParseErrorBody(body)
 }
 
 type preparedWebSocket struct {
@@ -407,13 +407,12 @@ func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Run, p 
 	}
 	state.status, fact.Status = resp.StatusCode, resp.StatusCode
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		defer func() { _ = resp.Body.Close() }()
-		nativeError := x.Accounting.redacted(upstreamResponseError(resp))
-		evidence := state.evidence()
-		evidence.Error = nativeError
-		outcome := state.classifier.Classify(evidence)
-		s.recordSessionFailure(x, fact, string(outcome.Class))
-		return SessionCreateResult{Rejected: outcome.Acceptance == upstream.Terminal}, UpstreamError(&AttemptFailure{Status: resp.StatusCode, upstream: nativeError})
+		class, failure := rejectHTTPResponse(x, state, p.Provider.Connector(), resp, s.Now())
+		if failure.retryAfter > 0 {
+			fact.RetryAfter = &failure.retryAfter
+		}
+		s.recordSessionFailure(x, fact, class)
+		return SessionCreateResult{Rejected: state.evidence().Acceptance() == upstream.Terminal}, UpstreamError(failure)
 	}
 	return SessionCreateResult{Response: resp, Attempt: &SessionAttempt{server: s, x: x, fact: fact}}, nil
 }

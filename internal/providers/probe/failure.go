@@ -63,9 +63,9 @@ func Classify(err error) *Failure {
 	return &Failure{Reason: UpstreamUnavailable, Detail: "The upstream could not be reached."}
 }
 
-func statusError(t Target, status int, body []byte) *Failure {
+func statusError(t Target, status int, headers http.Header, body []byte) *Failure {
 	transport := t.Connection.Transport()
-	status, stated := transport.Rejection(status, nil, body)
+	status, stated := transport.Rejection(status, headers, body)
 	evidence := upstream.Evidence{Status: status, Error: stated}
 	class := upstream.Classifier{Declared: transport.Classification()}.Classify(evidence).Class
 	switch {

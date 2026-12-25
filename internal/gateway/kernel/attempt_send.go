@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
-	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -144,13 +142,7 @@ func (run attemptRun) accept(sent attemptSent, endpoint *url.URL) (attemptSent, 
 		run.state.accepted = true
 		return answered, nil
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, ErrorBodyLimit))
-	status, stated := sent.config.Rejection(resp.StatusCode, resp.Header, raw)
-	f := &AttemptFailure{Status: status, upstream: run.x.Accounting.redacted(stated)}
-	class := run.state.rejected(status, f.upstream)
-	if class == classRateLimit || (class == ClassUpstreamServer && resp.StatusCode == http.StatusServiceUnavailable) {
-		f.retryAfter = upstream.RetryAfter(resp.Header.Get("Retry-After"), s.Now())
-	}
+	class, f := rejectHTTPResponse(run.x, run.state, sent.config, resp, s.Now())
 	return answered, ended(class, f)
 }
 

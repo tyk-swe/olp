@@ -71,7 +71,7 @@ func (p *Prober) bedrockProbe(ctx context.Context, t Target, path string, stream
 	}
 	status, data := resp.status, resp.body
 	if status != http.StatusOK {
-		return statusError(t, status, data)
+		return statusError(t, status, resp.header, data)
 	}
 	if err := validate(data); err != nil {
 		return &Failure{Reason: ProviderProtocolError, Detail: "The upstream did not satisfy the requested native codec contract."}

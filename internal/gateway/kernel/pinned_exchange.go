@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
@@ -110,14 +109,9 @@ type pinnedRequestSpec struct {
 	postAuthCopy       http.Header
 	postAuthReplace    http.Header
 	cancelOnAuthCtxErr bool
-	decodeError        func(http.Header, []byte) *wire.UpstreamError
 }
 
-func parseOpenAIErrorBody(_ http.Header, body []byte) *wire.UpstreamError {
-	return openai.ParseErrorBody(body)
-}
-
-func (s *Retained) PinnedPost(ctx context.Context, x *Run, p *Pin, endpoint string, body []byte, contentType, accept string, decodeError func(http.Header, []byte) *wire.UpstreamError) (*PinnedResponse, *AttemptFailure) {
+func (s *Retained) PinnedPost(ctx context.Context, x *Run, p *Pin, endpoint string, body []byte, contentType, accept string) (*PinnedResponse, *AttemptFailure) {
 	return s.sendPinned(ctx, x, p, pinnedRequestSpec{
 		method:             http.MethodPost,
 		endpoint:           endpoint,
@@ -125,7 +119,6 @@ func (s *Retained) PinnedPost(ctx context.Context, x *Run, p *Pin, endpoint stri
 		signBody:           body,
 		headers:            http.Header{"Content-Type": {contentType}, "Accept": {accept}},
 		cancelOnAuthCtxErr: true,
-		decodeError:        decodeError,
 	})
 }
 
@@ -151,7 +144,6 @@ func (s *Retained) PinnedRequest(ctx context.Context, x *Run, p *Pin, spec Pinne
 		headers:            baseHeaders,
 		postAuthReplace:    spec.Headers,
 		cancelOnAuthCtxErr: true,
-		decodeError:        parseOpenAIErrorBody,
 	})
 }
 
@@ -161,7 +153,7 @@ func (s *Retained) sendPinned(ctx context.Context, x *Run, p *Pin, spec pinnedRe
 	if failure != nil {
 		return nil, failure
 	}
-	return s.doPinnedRequest(ctx, p, exchange, req, spec.decodeError)
+	return s.doPinnedRequest(ctx, p, exchange, req)
 }
 
 func (s *Retained) preparePinnedRequest(ctx context.Context, exchange *PinnedExchange, spec pinnedRequestSpec) (*http.Request, *AttemptFailure) {
@@ -307,7 +299,7 @@ func (s *Retained) beginPinnedDetached(ctx context.Context, x *Run, p *Pin, rout
 	return exchange
 }
 
-func (s *Retained) doPinnedRequest(ctx context.Context, p *Pin, exchange *PinnedExchange, req *http.Request, decodeError func(http.Header, []byte) *wire.UpstreamError) (*PinnedResponse, *AttemptFailure) {
+func (s *Retained) doPinnedRequest(ctx context.Context, p *Pin, exchange *PinnedExchange, req *http.Request) (*PinnedResponse, *AttemptFailure) {
 	client, err := exchange.bound.client(ctx)
 	if err != nil {
 		return nil, exchange.fail(ClassCredential, nil)
@@ -340,20 +332,7 @@ func (s *Retained) doPinnedRequest(ctx context.Context, p *Pin, exchange *Pinned
 		exchange.recordEvidence()
 		return &PinnedResponse{Response: resp, Exchange: exchange}, nil
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, ErrorBodyLimit))
-	_ = resp.Body.Close()
-	var stated *wire.UpstreamError
-	if decodeError != nil {
-		stated = decodeError(resp.Header, raw)
-	}
-	x.mu.Lock()
-	redacted := x.Accounting.redacted(stated)
-	x.mu.Unlock()
-	failure := &AttemptFailure{Status: resp.StatusCode, upstream: redacted}
-	class := exchange.state.rejected(resp.StatusCode, failure.upstream)
-	if class == classRateLimit {
-		failure.retryAfter = upstream.RetryAfter(resp.Header.Get("Retry-After"), s.Now())
-	}
+	class, failure := rejectHTTPResponse(x, &exchange.state, exchange.bound.config, resp, s.Now())
 	return nil, exchange.fail(class, failure)
 }
 
@@ -554,7 +533,7 @@ func (s *Retained) PinnedUpload(ctx context.Context, x *Run, p *Pin, endpoint, c
 	if failure != nil {
 		return nil, failure
 	}
-	resp, failure := s.doPinnedRequest(ctx, p, exchange, req, parseOpenAIErrorBody)
+	resp, failure := s.doPinnedRequest(ctx, p, exchange, req)
 	return finishPinnedUpload(exchange, resp, failure, finishUpload())
 }
 
@@ -591,7 +570,7 @@ func (s *Retained) PinnedDoDetached(ctx context.Context, x *Run, p *Pin, route *
 	if failure != nil {
 		return nil, exchange, failure
 	}
-	resp, failure := s.doPinnedRequest(ctx, p, exchange, req, spec.decodeError)
+	resp, failure := s.doPinnedRequest(ctx, p, exchange, req)
 	return resp, exchange, failure
 }
 
@@ -617,6 +596,5 @@ func pinnedDoSpec(x *Run, method, endpoint string, body []byte, contentType stri
 		headers:            baseHeaders,
 		postAuthCopy:       x.Bindings.PinnedHeaders,
 		cancelOnAuthCtxErr: true,
-		decodeError:        parseOpenAIErrorBody,
 	}
 }

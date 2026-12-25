@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/operations"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
@@ -82,14 +82,14 @@ func (e *unaryExchange) do(method, target string, body []byte) (*http.Response, 
 }
 
 func (e *unaryExchange) rejected(response *http.Response) *unaryFailure {
-	raw, _ := io.ReadAll(io.LimitReader(response.Body, ErrorBodyLimit))
-	_ = response.Body.Close()
 	e.fact.Status = response.StatusCode
-	failure := &AttemptFailure{Status: response.StatusCode, upstream: e.x.Accounting.redacted(openai.ParseErrorBody(raw))}
-	class := e.state.rejected(response.StatusCode, failure.upstream)
-	if class == classRateLimit {
-		failure.retryAfter = upstream.RetryAfter(response.Header.Get("Retry-After"), e.now())
+	var config connectors.Config
+	if e.bound != nil {
+		config = e.bound.config
+	} else if e.plan != nil {
+		config = e.plan.Config()
 	}
+	class, failure := rejectHTTPResponse(e.x, e.state, config, response, e.now())
 	return &unaryFailure{class: class, failure: failure}
 }
 
