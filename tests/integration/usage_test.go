@@ -846,12 +846,17 @@ func TestUnpricedUsageWithTotalBudgets(t *testing.T) {
 	f := newUsageFixture(t, pool)
 	const model = "unpriced-model"
 	account := limits.KeyModelBudgetID(f.keyID, model)
-	mustExec(t, pool, `UPDATE olp.api_keys SET policy='{"total_cost_limit":"5","model_limits":{"unpriced-model":{"total_cost_limit":"2","budget_duration":"1h"}}}' WHERE id=$1`, f.keyID)
+	const route = "team/chat/*"
+	routeAccount := limits.KeyRouteBudgetID(f.keyID, route)
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,api_key_id,route_slug,initialized) VALUES($1,$2,$3,true)`, routeAccount, f.keyID, route)
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy='{"total_cost_limit":"5","route_limits":{"team/chat/*":{"total_cost_limit":"3"}},"model_limits":{"unpriced-model":{"total_cost_limit":"2","budget_duration":"1h"}}}' WHERE id=$1`, f.keyID)
 	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,api_key_id,upstream_model,initialized) VALUES($1,$2,$3,true)`, account, f.keyID, model)
 	f.observedAt = time.Now().UTC()
 	attempt := f.attempt(1)
 	attempt.UpstreamModel = model
-	event, err := usage.NewAccountingEvent(f.event(attempt))
+	request := f.event(attempt)
+	request.RouteSlug = route
+	event, err := usage.NewAccountingEvent(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -861,7 +866,7 @@ func TestUnpricedUsageWithTotalBudgets(t *testing.T) {
 	}
 	check := func(stage string, snapshots []limits.Snapshot) {
 		t.Helper()
-		for _, owner := range []string{f.keyID, account} {
+		for _, owner := range []string{f.keyID, account, routeAccount} {
 			for _, basis := range []limits.Basis{limits.BasisCost, limits.BasisCharge} {
 				if !slices.ContainsFunc(snapshots, func(s limits.Snapshot) bool {
 					return s.OwnerID == owner && s.Basis == basis && s.Windows.HasTotal && s.UnpricedAttempts == 1
@@ -873,7 +878,7 @@ func TestUnpricedUsageWithTotalBudgets(t *testing.T) {
 	}
 	check("ingestion", result.CostSnapshots)
 	mustExec(t, pool, `DELETE FROM olp.api_key_cost_windows WHERE api_key_id=$1`, f.keyID)
-	mustExec(t, pool, `DELETE FROM olp.aggregate_cost_windows WHERE account_id=$1`, account)
+	mustExec(t, pool, `DELETE FROM olp.aggregate_cost_windows WHERE account_id IN ($1,$2)`, account, routeAccount)
 	rebuilt, err := ledger.Snapshots(ctx, pool, f.observedAt)
 	if err != nil {
 		t.Fatal(err)

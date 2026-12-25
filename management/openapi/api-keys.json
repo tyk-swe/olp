@@ -2112,12 +2112,13 @@
         "type": "object",
         "maxProperties": 100,
         "propertyNames": {
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+          "maxLength": 256
         },
         "additionalProperties": {
           "$ref": "./shared.json#/components/schemas/KeyScopedLimits"
         },
-        "description": "Additional per-key limits by ingress route slug. All ordinary key and hierarchy limits still apply. No entry or an empty entry adds no limit. Fallback costs and retries accrue to the original named route; classifier requests use their own route. Subscription routes enforce rates and concurrency but remain exempt from USD budgets. Clearing entries never resets accrued spend."
+        "description": "Additional per-key limits by published ingress route slug, including wildcard slugs such as team/chat/*. All ordinary key and hierarchy limits still apply. No entry or an empty entry adds no limit. Fallback costs and retries accrue to the original named route; classifier requests use their own route. Subscription routes enforce rates and concurrency but remain exempt from USD budgets. Clearing entries never resets accrued spend."
       },
       "ApiKeyModelLimits": {
         "type": "object",
