@@ -115,17 +115,30 @@ with `make catalog-sign`, and only builds without the `release` build tag trust
 it. Release keys live in `releaseKeys()` inside
 [`internal/platform/signing/keys.go`](../../internal/platform/signing/keys.go), which already
 commits `release-2026a`. Release builds (`-tags release`) trust only those keys.
-The [release workflow](../../.github/workflows/release.yml) signs both documents
-with the release key from `OLP_SIGNING_KEY` and verifies them with the
-`release` build tag before building the image. The release includes
+The [release workflow](../../.github/workflows/release.yml) runs only on `v0.*`
+tags, signs both documents with the release key from `OLP_SIGNING_KEY`, and
+verifies them with the `release` build tag before building the image. Manual
+pre-release dry runs on feature branches use the
+[release rehearsal workflow](../../.github/workflows/release-rehearsal.yml),
+which verifies the committed `dev-2026a` signatures and builds candidate images
+without `-tags release` or access to `OLP_SIGNING_KEY`. The release includes
 `catalog.json`, `catalog.json.sig`, `catalog.schema.json`, `plugin-index.json`,
 `plugin-index.json.sig` and the modules rebuilt from the index.
 
 To generate a new release key, a maintainer runs
 `go run ./cmd/olpsign keygen` offline, commits the public key to `releaseKeys()`
-in `internal/platform/signing/keys.go`, and stores the seed in the `OLP_SIGNING_KEY`
-secret and the key identifier in the `OLP_SIGNING_KEY_ID` Actions variable of
-the repository.
+in `internal/platform/signing/keys.go`, and stores the seed and key identifier
+in the `release` GitHub Actions environment rather than at repository scope.
+The `candidate-build` and `promote` jobs in
+`.github/workflows/release.yml` target the `release` environment. Maintainers
+must provision this environment in repository settings with:
+
+- **Deployment branches and tags**: Selected branches and tags restricted to
+  tags matching `v0.*` only.
+- **Environment secrets**: `OLP_SIGNING_KEY` (the base64-encoded Ed25519 seed;
+  do not store a copy at repository scope).
+- **Environment variables**: `OLP_SIGNING_KEY_ID` (the key identifier, such as
+  `release-2026a`; do not store a copy at repository scope).
 
 To rotate a release key, follow these steps.
 
