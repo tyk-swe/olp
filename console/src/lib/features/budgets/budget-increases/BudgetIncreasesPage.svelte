@@ -11,7 +11,7 @@
   import { increaseDraft, increaseServerFields, validateIncrease, type IncreaseField } from './increaseDraft';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import BudgetIncreaseForm from './BudgetIncreaseForm.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import { budgetIncreaseKeys } from './api';
   import { budgetWindowLabels } from './increaseDraft';
   import BudgetIncreaseRequests from './BudgetIncreaseRequests.svelte';
@@ -131,14 +131,7 @@
 {/if}
 {#if problem && !creating}<FormErrorSummary message={problem} />{/if}
 {#if canCreate && creating}
-  <Dialog
-    title="New budget increase"
-    placement="side"
-    {dirty}
-    {busy}
-    dismissOnBackdrop={false}
-    onClose={() => (creating = false)}
-  >
+  <FormDialog title="New budget increase" placement="side" {dirty} {busy} onClose={() => (creating = false)}>
     {#snippet children(close)}
       <div class="dialog-body stack">
         <FormErrorSummary message={problem} />
@@ -157,7 +150,7 @@
         />
       </div>
     {/snippet}
-  </Dialog>
+  </FormDialog>
 {/if}
 {#snippet emptyAction()}
   {#if canCreate}

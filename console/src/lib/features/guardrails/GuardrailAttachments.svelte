@@ -142,7 +142,7 @@
             {#if value.scope !== 'installation'}
               <span class="id-meta">
                 <code>{value.scope_id}</code>
-                <CopyButton value={value.scope_id} label="Copy ID" ariaLabel={`Copy scope ID ${value.scope_id}`} />
+                <CopyButton value={value.scope_id} label="Copy ID" context={`scope ${value.scope_id}`} />
               </span>
             {/if}
           </h3>
@@ -160,7 +160,7 @@
               <CopyButton
                 value={value.policy_revision_id}
                 label="Copy ID"
-                ariaLabel={`Copy policy revision ID ${value.policy_revision_id}`}
+                context={`policy revision ${value.policy_revision_id}`}
               />
             </span>
           </p>

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -11,6 +12,8 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/export/destination"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -19,10 +22,16 @@ type API struct {
 	server  *access.Server
 	egress  *egress.Policy
 	secrets secrets.SecretStore
+	limiter *testLimiter
 }
 
 func NewAPI(server *access.Server, policy *egress.Policy, store secrets.SecretStore) *API {
-	return &API{server: server, egress: policy, secrets: store}
+	return &API{
+		server:  server,
+		egress:  policy,
+		secrets: store,
+		limiter: newTestLimiter(testRateLimit, testRateWindow),
+	}
 }
 
 func (a *API) Register(mux *http.ServeMux) {
@@ -31,6 +40,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/sinks/{sink_id}", a.get)
 	a.server.Route(mux, "PUT /api/v1/sinks/{sink_id}", a.update)
 	a.server.Route(mux, "DELETE /api/v1/sinks/{sink_id}", a.retire)
+	a.server.Route(mux, "POST /api/v1/sinks/{sink_id}/test", a.test, access.Deadline(destination.DeliveryTimeout+5*time.Second))
 }
 
 type input struct {
@@ -145,14 +155,14 @@ func operation(project *string) authz.Operation {
 	return authz.Keys
 }
 
-func (a *API) writable(r *http.Request, tx pgx.Tx, p authz.Principal, project *string) error {
+func (a *API) writable(r *http.Request, q database.Queryer, p authz.Principal, project *string) error {
 	if err := p.Authorize(operation(project)); err != nil {
 		return err
 	}
 	if project == nil {
 		return nil
 	}
-	return a.server.RequireProject(r.Context(), tx, p, project)
+	return a.server.RequireProject(r.Context(), q, p, project)
 }
 
 func (a *API) lock(r *http.Request, tx pgx.Tx, p authz.Principal, id string) (*Definition, error) {

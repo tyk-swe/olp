@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -49,6 +50,13 @@ func evaluateCandidates(eval candidateEvaluator) ([]rankedCandidate, error) {
 }
 
 func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
+	resolvedModel, modelOK := ResolveTargetModel(target.ProviderModel, e.options.ModelSuffix)
+	if modelOK {
+		target.ProviderModel = resolvedModel
+	}
+	if modelOK && e.options.ModelWorkLimits != nil {
+		e.options.WorkLimits = e.options.ModelWorkLimits(target.ProviderModel)
+	}
 	provider, exists := e.source.lookupProvider(target.ProviderID)
 	metadata, _ := provider.lookupMetadata(target.ProviderModel)
 	demand := e.targetDemand(target, metadata)
@@ -69,7 +77,7 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 		locality:   e.localityPenalty(provider, metadata),
 		shadow:     target.Shadow != nil,
 	}
-	reason := e.qualify(&row, exists, demand)
+	reason := e.qualify(&row, exists && modelOK, demand)
 	if targetErr != nil {
 		reason = "target_unknown"
 	}
@@ -219,13 +227,17 @@ func (e candidateEvaluator) staticDisqualification(row *rankedCandidate, exists 
 		return "target_unknown"
 	case !row.provider.Enabled:
 		return "provider_not_active"
-	case !(e.route.IsPassthrough() && e.operation == PassthroughOperation) && !row.provider.Supports(row.target.ProviderModel, e.operation, e.surface, e.mode):
+	case !(e.route.IsPassthrough() && e.operation == PassthroughOperation) && !row.provider.Supports(row.target.ProviderModel, e.operation, e.surface, e.mode) && !e.allowsUncataloged(row):
 		return "capability_not_certified"
 	case row.shadow && (e.options.Mirror == nil || !sampled(row.target.ID, e.options.Mirror, row.target.Shadow.SampleRate)):
 		return "shadow_not_sampled"
 	default:
 		return ""
 	}
+}
+
+func (e candidateEvaluator) allowsUncataloged(row *rankedCandidate) bool {
+	return e.route.AllowsUncatalogedModels() && ids.IsWildcardRouteSlug(e.route.Slug) && !row.provider.HasModel(row.target.ProviderModel)
 }
 
 func (e candidateEvaluator) checkPolicyAndSlots(row *rankedCandidate, demand *TokenDemand) string {

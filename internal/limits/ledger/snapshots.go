@@ -14,13 +14,14 @@ type windowTotals struct {
 	windows                           limits.Windows
 	dailyCost, weeklyCost, monthCost  string
 	dailyCharge, weeklyCharge, charge string
+	totalCost, totalCharge            string
 	unpriced, uncharged               int64
 }
 
 func (t windowTotals) snapshots() ([]limits.Snapshot, error) {
 	pair := []limits.Snapshot{
-		{OwnerID: t.owner, Basis: limits.BasisCost, Windows: t.windows, DailyAccrued: t.dailyCost, WeeklyAccrued: t.weeklyCost, MonthlyAccrued: t.monthCost, UnpricedAttempts: t.unpriced},
-		{OwnerID: t.owner, Basis: limits.BasisCharge, Windows: t.windows, DailyAccrued: t.dailyCharge, WeeklyAccrued: t.weeklyCharge, MonthlyAccrued: t.charge, UnpricedAttempts: t.uncharged},
+		{OwnerID: t.owner, Basis: limits.BasisCost, Windows: t.windows, DailyAccrued: t.dailyCost, WeeklyAccrued: t.weeklyCost, MonthlyAccrued: t.monthCost, TotalAccrued: t.totalCost, UnpricedAttempts: t.unpriced},
+		{OwnerID: t.owner, Basis: limits.BasisCharge, Windows: t.windows, DailyAccrued: t.dailyCharge, WeeklyAccrued: t.weeklyCharge, MonthlyAccrued: t.charge, TotalAccrued: t.totalCharge, UnpricedAttempts: t.uncharged},
 	}
 	for _, snapshot := range pair {
 		if err := snapshot.Validate(); err != nil {
@@ -37,6 +38,38 @@ func scanPair(row pgx.Row) ([]limits.Snapshot, error) {
 		&t.unpriced, &t.uncharged, &w.WeeklyID, &t.weeklyCost, &t.weeklyCharge,
 		&w.DailyStart, &w.DailyEnd, &w.MonthlyStart, &w.MonthlyEnd, &w.WeeklyStart, &w.WeeklyEnd); err != nil {
 		return nil, err
+	}
+	return t.snapshots()
+}
+
+func scanPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
+	var t windowTotals
+	w := &t.windows
+	var totalID *int64
+	var totalCost, totalCharge *string
+	var totalStart, totalEnd, reconciledAt *time.Time
+	if err := row.Scan(&t.owner, &w.DailyID, &t.dailyCost, &t.dailyCharge, &w.MonthlyID, &t.monthCost, &t.charge,
+		&t.unpriced, &t.uncharged, &w.WeeklyID, &t.weeklyCost, &t.weeklyCharge,
+		&w.DailyStart, &w.DailyEnd, &w.MonthlyStart, &w.MonthlyEnd, &w.WeeklyStart, &w.WeeklyEnd,
+		&totalID, &totalCost, &totalCharge, &totalStart, &totalEnd, &reconciledAt); err != nil {
+		return nil, err
+	}
+	if totalID != nil && totalStart != nil && totalEnd != nil {
+		w.HasTotal = true
+		w.TotalID = *totalID
+		w.TotalStart = *totalStart
+		w.TotalEnd = *totalEnd
+		if reconciledAt != nil {
+			w.TotalReconciledAt = *reconciledAt
+		}
+		t.totalCost = "0"
+		if totalCost != nil {
+			t.totalCost = *totalCost
+		}
+		t.totalCharge = "0"
+		if totalCharge != nil {
+			t.totalCharge = *totalCharge
+		}
 	}
 	return t.snapshots()
 }
@@ -81,11 +114,11 @@ func Snapshots(ctx context.Context, db querier, now time.Time) ([]limits.Snapsho
 		query string
 		args  []any
 	}{
-		{scanPair, reconciliationSnapshotsSQL, []any{now.UTC()}},
+		{scanPairWithTotal, reconciliationSnapshotsSQL, []any{now.UTC()}},
 		{scanPair, reconciliationGroupSnapshotsSQL, []any{now.UTC()}},
 		{scanSupply, supplySnapshotsSQL, []any{now}},
 		{scanPair, endUserSnapshotsSQL, []any{now, nil}},
-		{scanPair, aggregateSnapshotsSQL, []any{now, nil}},
+		{scanPairWithTotal, aggregateSnapshotsSQL, []any{now, nil}},
 	}
 	all := []limits.Snapshot{}
 	for _, source := range sources {
@@ -99,11 +132,19 @@ func Snapshots(ctx context.Context, db querier, now time.Time) ([]limits.Snapsho
 }
 
 func OwnerSnapshots(ctx context.Context, db querier, kind limits.OwnerKind, ownerID string, at time.Time) ([]limits.Snapshot, error) {
-	query, ok := map[limits.OwnerKind]string{limits.OwnerEndUser: endUserSnapshotsSQL, limits.OwnerAggregate: aggregateSnapshotsSQL}[kind]
-	if !ok {
+	var (
+		query string
+		scan  func(pgx.Row) ([]limits.Snapshot, error)
+	)
+	switch kind {
+	case limits.OwnerEndUser:
+		query, scan = endUserSnapshotsSQL, scanPair
+	case limits.OwnerAggregate:
+		query, scan = aggregateSnapshotsSQL, scanPairWithTotal
+	default:
 		return nil, limits.ErrUninitializedCost
 	}
-	snapshots, err := scanPair(db.QueryRow(ctx, query, at, ownerID))
+	snapshots, err := scan(db.QueryRow(ctx, query, at, ownerID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, limits.ErrUninitializedCost
 	}

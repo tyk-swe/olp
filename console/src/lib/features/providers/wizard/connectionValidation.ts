@@ -19,7 +19,13 @@ export type ConnectionField =
   | 'credentialHeaders'
   | 'credential'
   | 'externalCredentialReference'
-  | 'configuration';
+  | 'configuration'
+  | 'healthFailureThreshold'
+  | 'healthFailureWindowSeconds'
+  | 'healthCircuitOpenSeconds'
+  | 'healthRateLimitCooldownSeconds'
+  | 'healthMaxCooldownSeconds'
+  | 'healthCredentialCooldownSeconds';
 
 type Context = {
   credentialAlreadyStored: boolean;
@@ -106,7 +112,13 @@ export const settingsServerFields = {
   'configuration.deployment': 'deployment',
   'configuration.profile_id': 'profileId',
   'configuration.profile_revision': 'profileId',
-  'configuration.endpoint': 'endpoint'
+  'configuration.endpoint': 'endpoint',
+  'configuration.options.health_policy.failure_threshold': 'healthFailureThreshold',
+  'configuration.options.health_policy.failure_window_seconds': 'healthFailureWindowSeconds',
+  'configuration.options.health_policy.circuit_open_seconds': 'healthCircuitOpenSeconds',
+  'configuration.options.health_policy.rate_limit_cooldown_seconds': 'healthRateLimitCooldownSeconds',
+  'configuration.options.health_policy.max_cooldown_seconds': 'healthMaxCooldownSeconds',
+  'configuration.options.health_policy.credential_cooldown_seconds': 'healthCredentialCooldownSeconds'
 } as const;
 
 export function connectionServerFields(

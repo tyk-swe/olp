@@ -74,7 +74,7 @@
     hint="Max 3600s."
     bind:value={form.taskDeadlineSeconds}
   />
-  <FormField label="Pinned toolset revision UUIDs" full>
+  <FormField label="Pinned toolset revisions" full>
     {#snippet control(attributes)}
       <EntityPicker
         {...attributes}
@@ -86,7 +86,7 @@
       />
     {/snippet}
   </FormField>
-  <FormField label="Pinned route revision UUIDs" full>
+  <FormField label="Pinned route revisions" full>
     {#snippet control(attributes)}
       <EntityPicker
         {...attributes}

@@ -2,7 +2,10 @@ package capture
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
+	"io"
 
 	"github.com/jackc/pgx/v5"
 
@@ -65,6 +68,56 @@ func resolvedInOrder(found []candidate, names int) bool {
 	return true
 }
 
+func validatePin(project, name string, b Redactor, definitions map[string]guardrails.Revision) (guardrails.Revision, bool) {
+	d, ok := definitions[b.RevisionID]
+	if !ok || project == "" || d.ProjectID != project || d.GuardrailID != b.GuardrailID || b.Name != name || d.Type != b.Type || !d.Type.Redacts() {
+		return guardrails.Revision{}, false
+	}
+	return d, true
+}
+
+func redactorFingerprint(project string, names []string, pins []Redactor, definitions map[string]guardrails.Revision) ([32]byte, bool, error) {
+	if len(names) != len(pins) {
+		return [32]byte{}, false, errUnbound
+	}
+	if len(pins) == 0 {
+		return [32]byte{}, false, nil
+	}
+	h := sha256.New()
+	var buf [8]byte
+	writeString := func(s string) {
+		binary.BigEndian.PutUint64(buf[:], uint64(len(s)))
+		_, _ = h.Write(buf[:])
+		_, _ = io.WriteString(h, s)
+	}
+	writeInt64 := func(v int64) {
+		binary.BigEndian.PutUint64(buf[:], uint64(v))
+		_, _ = h.Write(buf[:])
+	}
+	writeString(project)
+	writeInt64(int64(len(pins)))
+	for i, b := range pins {
+		d, ok := validatePin(project, names[i], b, definitions)
+		if !ok {
+			return [32]byte{}, false, errUnbound
+		}
+		writeString(names[i])
+		writeString(b.Name)
+		writeString(b.GuardrailID)
+		writeString(b.RevisionID)
+		writeInt64(b.Revision)
+		writeString(string(b.Type))
+		writeString(d.ID)
+		writeInt64(d.TimeoutMS)
+		binary.BigEndian.PutUint64(buf[:], uint64(len(d.Configuration)))
+		_, _ = h.Write(buf[:])
+		_, _ = h.Write(d.Configuration)
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum, true, nil
+}
+
 func compile(project string, names []string, pins []Redactor, definitions map[string]guardrails.Revision) (*guardrails.Engine, error) {
 	if len(names) != len(pins) {
 		return nil, errUnbound
@@ -75,8 +128,8 @@ func compile(project string, names []string, pins []Redactor, definitions map[st
 	entries := make([]guardrails.Entry, len(pins))
 	pinned := make(map[string]guardrails.Revision, len(pins))
 	for i, b := range pins {
-		d, ok := definitions[b.RevisionID]
-		if !ok || project == "" || d.ProjectID != project || d.GuardrailID != b.GuardrailID || b.Name != names[i] || d.Type != b.Type || !d.Type.Redacts() {
+		d, ok := validatePin(project, names[i], b, definitions)
+		if !ok {
 			return nil, errUnbound
 		}
 		d.OnError = guardrail.FailClosed

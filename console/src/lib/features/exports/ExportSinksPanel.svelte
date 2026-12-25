@@ -14,7 +14,8 @@
   import ExportSinkDialog from './ExportSinkDialog.svelte';
   import ExportSinkHistory from './ExportSinkHistory.svelte';
   import MeteringDeliveryLookup from './MeteringDeliveryLookup.svelte';
-  import { deleteExportSink, listExportSinks, updateExportSink, type ExportSink } from './api';
+  import SinkTestAction from './SinkTestAction.svelte';
+  import { deleteExportSink, listExportSinks, testExportSink, updateExportSink, type ExportSink } from './api';
   import type { ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './api';
   import {
@@ -226,6 +227,11 @@
           </Button>
         {/if}
         {#if canMutate(sink.project_id)}
+          <SinkTestAction
+            sinkName={sink.name}
+            disabled={rowsBusy}
+            runTest={() => testExportSink(sink.export_sink_id)}
+          />
           <Button busy={false} small variant="quiet" disabled={rowsBusy} onclick={() => openEditor(sink)}>Edit</Button>
           <Button
             busy={rowAction.key === `toggle:${sink.export_sink_id}`}

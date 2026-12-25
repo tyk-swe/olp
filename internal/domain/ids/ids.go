@@ -92,7 +92,48 @@ func ValidSHA256(value string) bool { return sha256Hex.MatchString(value) }
 
 func ValidPluginDigest(value string) bool { return sha256Hex.MatchString(value) }
 
-func ValidRouteSlug(value string) bool { return routeSlug.MatchString(value) }
+func ValidRouteSlug(value string) bool {
+	if len(value) > 256 {
+		return false
+	}
+	if prefix, ok := strings.CutSuffix(value, "/*"); ok {
+		return ValidWildcardModelSuffix(prefix)
+	}
+	return routeSlug.MatchString(value)
+}
+
+// IsWildcardRouteSlug reports whether value is a valid trailing-wildcard prefix
+// route slug such as "anthropic/*".
+func IsWildcardRouteSlug(value string) bool {
+	return strings.HasSuffix(value, "/*") && ValidRouteSlug(value)
+}
+
+// WildcardRoutePrefix returns the literal prefix (including trailing slash,
+// e.g. "anthropic/") for a valid wildcard route slug.
+func WildcardRoutePrefix(value string) (string, bool) {
+	if !IsWildcardRouteSlug(value) {
+		return "", false
+	}
+	return strings.TrimSuffix(value, "*"), true
+}
+
+// ValidWildcardModelSuffix validates the dynamic model identifier captured by
+// a trailing wildcard route, rejecting empty suffixes, path traversal, and
+// characters outside valid upstream model identifiers.
+func ValidWildcardModelSuffix(suffix string) bool {
+	if len(suffix) == 0 || len(suffix) > 256 || !routeSlug.MatchString(suffix) {
+		return false
+	}
+	if strings.HasSuffix(suffix, "/") || strings.Contains(suffix, "..") {
+		return false
+	}
+	for segment := range strings.SplitSeq(suffix, "/") {
+		if segment == "" || segment == "." {
+			return false
+		}
+	}
+	return true
+}
 
 func ValidSelectorID(value string) bool { return selectorID.MatchString(value) }
 

@@ -8,6 +8,7 @@ import {
   deleteExportSink,
   listCaptureSinkOptions,
   listExportSinkFocusDatasets,
+  testExportSink,
   updateCaptureConfiguration,
   updateCapturePolicy,
   updateExportSink,
@@ -176,4 +177,12 @@ it('handles an empty set of capture sink options', async () => {
     return json({});
   });
   await expect(listCaptureSinkOptions()).resolves.toEqual([]);
+});
+
+it('sends a synchronous test request for an export sink', async () => {
+  serve(async (request) => {
+    route(request, 'POST', '/api/v1/observability/sinks/sink-1/test');
+    return json({ status: 'delivered', duration_ms: 19 });
+  });
+  await expect(testExportSink('sink-1')).resolves.toEqual({ status: 'delivered', duration_ms: 19 });
 });

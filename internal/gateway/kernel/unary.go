@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
@@ -73,7 +74,10 @@ func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride stri
 		_ = json.Unmarshal(body, &header)
 		model = header.Model
 	}
-	route, exists := x.Identity.release.Snapshot().FindRoute(model)
+	route, suffix, exists := x.Identity.release.Snapshot().ResolveRoute(model)
+	if exists && ids.IsWildcardRouteSlug(route.Slug) && suffix == "" {
+		exists = false
+	}
 	// The native Gemini embedding methods exist only on strict routes, and the
 	// parser that takes any other request cannot read their bodies, so an
 	// unknown or transformed route is refused here with its own error.
@@ -86,6 +90,7 @@ func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride stri
 		return true, fault.ModelNotFound(model)
 	}
 	x.Plan.Leg.Route = &route
+	x.Plan.Leg.modelSuffix = suffix
 	if !x.Plan.Strict() && !serving {
 		return true, operations.Error("target_capability", "/route", "strict_native_operation", "Registered native operation endpoints require a strict route.")
 	}
@@ -107,19 +112,26 @@ func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride stri
 }
 func (x *requestPreparation) unaryPlan(provider *routing.Provider, targetID, model string) (*unary.Plan, error) {
 	prepared, err := x.operation(provider, providerPreparationKey(provider, targetID, model), true, func() (unaryAdmission, error) {
-		return x.buildUnary(targetID)
+		return x.buildUnary(provider, targetID, model)
 	})
 	return prepared.plan, err
 }
 
 func (x *requestPreparation) unaryAdmission(provider *routing.Provider, targetID, model string) (unaryAdmission, error) {
 	return x.operation(provider, providerPreparationKey(provider, targetID, model), false, func() (unaryAdmission, error) {
-		return x.buildUnary(targetID)
+		return x.buildUnary(provider, targetID, model)
 	})
 }
 
-func (x *requestPreparation) buildUnary(targetID string) (unaryAdmission, error) {
+func (x *requestPreparation) buildUnary(provider *routing.Provider, targetID, model string) (unaryAdmission, error) {
 	template, _ := x.snapshot.OperationTemplate(x.route.Slug, targetID, x.operationID)
+	if template == nil && ids.IsWildcardRouteSlug(x.route.Slug) && provider != nil {
+		compiled, err := unary.Compile(unary.Config{Provider: provider.Connector(), ProviderID: provider.ID, RevisionID: provider.RevisionID, Model: model, Operation: x.operationID, AllowProviderFetchedDocuments: x.route.ProviderFetchedDocuments})
+		if err != nil {
+			return unaryAdmission{}, err
+		}
+		template = compiled
+	}
 	if template == nil {
 		return unaryAdmission{}, operations.Error("target_capability", "/operation", "compiled_operation", "The selected target has no compiled native operation contract.")
 	}

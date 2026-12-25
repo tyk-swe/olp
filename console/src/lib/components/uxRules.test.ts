@@ -13,7 +13,10 @@ const linter = new ESLint({
       rules: {
         'console-ux/no-bare-empty-state': 'error',
         'console-ux/no-raw-loading-text': 'error',
-        'console-ux/require-button-busy': 'error'
+        'console-ux/require-button-busy': 'error',
+        'console-ux/require-form-dialog': 'error',
+        'console-ux/no-generic-aria-label': 'error',
+        'console-ux/no-bare-numeric-status-badge': 'error'
       }
     }
   ]
@@ -68,5 +71,99 @@ describe('console-ux ESLint rules', () => {
     expect(await lintSvelte(`<Button disabled={saving} onclick={close}>Cancel</Button>`)).toEqual([]);
     expect(await lintSvelte(`<Button disabled={saving} onclick={close}>Close</Button>`)).toEqual([]);
     expect(await lintSvelte(`<Button disabled={saving} onclick={back}>Back</Button>`)).toEqual([]);
+  });
+
+  it('flags raw Dialog with dirty prop, form, or interactive inputs while allowing read-only Dialog and FormDialog', async () => {
+    expect(await lintSvelte(`<Dialog title="Edit" {dirty} {busy}><p>Body</p></Dialog>`)).toContain(
+      'console-ux/require-form-dialog'
+    );
+    expect(await lintSvelte(`<Dialog title="Edit" dirty={isDirty}><p>Body</p></Dialog>`)).toContain(
+      'console-ux/require-form-dialog'
+    );
+    expect(
+      await lintSvelte(
+        `<Dialog title="Create">{#snippet children(close)}<form><button>Save</button></form>{/snippet}</Dialog>`
+      )
+    ).toContain('console-ux/require-form-dialog');
+    expect(await lintSvelte(`<Dialog title="Edit"><InputField label="Name" bind:value={name} /></Dialog>`)).toContain(
+      'console-ux/require-form-dialog'
+    );
+    expect(await lintSvelte(`<Dialog title="Edit"><input bind:value={name} /></Dialog>`)).toContain(
+      'console-ux/require-form-dialog'
+    );
+    expect(
+      await lintSvelte(`<Dialog title="Edit"><TextareaField label="Notes" bind:value={notes} /></Dialog>`)
+    ).toContain('console-ux/require-form-dialog');
+
+    expect(
+      await lintSvelte(
+        `<FormDialog title="Edit" {dirty} {busy}><form><InputField label="Name" bind:value={name} /></form></FormDialog>`
+      )
+    ).toEqual([]);
+    expect(await lintSvelte(`<Dialog title="Logs"><CodeBlock>stdout</CodeBlock></Dialog>`)).toEqual([]);
+    expect(
+      await lintSvelte(
+        `<Dialog title="Export"><SegmentedRadioGroup label="Language" /><SelectField label="Lane" /></Dialog>`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(`<Dialog title="Form" {dirty}><form /></Dialog>`, 'src/lib/components/FormDialog.svelte')
+    ).toEqual([]);
+  });
+
+  it('flags aria-label or aria-labelledby on generic div/span elements without a valid role', async () => {
+    expect(await lintSvelte(`<div aria-label="Routing explanation">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+    expect(await lintSvelte(`<div aria-labelledby="heading-id">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+    expect(await lintSvelte(`<span aria-label="Status">ok</span>`)).toContain('console-ux/no-generic-aria-label');
+    expect(await lintSvelte(`<div role="presentation" aria-label="Ignored">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+    expect(await lintSvelte(`<div role="none" aria-label="Ignored">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+    expect(await lintSvelte(`<div role="generic" aria-labelledby="heading-id">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+
+    expect(await lintSvelte(`<section aria-label="Routing explanation">content</section>`)).toEqual([]);
+    expect(await lintSvelte(`<section aria-labelledby="heading-id">content</section>`)).toEqual([]);
+    expect(await lintSvelte(`<div role="region" aria-label="Selected items">content</div>`)).toEqual([]);
+    expect(await lintSvelte(`<div role="group" aria-labelledby="heading-id">content</div>`)).toEqual([]);
+    expect(await lintSvelte(`<span role="status" aria-label="Live status">ok</span>`)).toEqual([]);
+  });
+
+  it('flags bare numeric labels on colored StatusBadge without descriptive text or srLabel', async () => {
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={String(item.count)} />`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="danger" label="3" />`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="success" label={42} />`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={\`\${item.count}\`} />`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="warning">{String(item.count)}</StatusBadge>`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="danger">5</StatusBadge>`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={\`\${item.count} uncharged\`} />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge tone="success" label="Complete" />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge tone="success" label={\`\${latency} ms\`} />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={String(item.count)} srLabel="uncharged" />`)).toEqual(
+      []
+    );
+    expect(await lintSvelte(`<StatusBadge tone="neutral" label="3" />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge label="3" />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={status.label} />`)).toEqual([]);
   });
 });

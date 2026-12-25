@@ -787,6 +787,16 @@
               }
             ]
           },
+          "health_policy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HealthPolicyOverride"
+              }
+            ]
+          },
           "commitment": {
             "$ref": "#/components/schemas/Commitment"
           },
@@ -894,6 +904,34 @@
             "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         }
+      },
+      "KeyScopedLimits": {
+        "description": "Per-route or per-model limits on one API key. Total budgets apply only to key-scoped accounts.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EndUserLimits"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "total_cost_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+              },
+              "budget_duration": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+                "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+              }
+            }
+          }
+        ]
       },
       "EndUserPolicy": {
         "type": "object",
@@ -1253,6 +1291,71 @@
         "required": [
           "interval_seconds"
         ],
+        "type": "object"
+      },
+      "HealthPolicyOverride": {
+        "description": "Optional per-provider overrides for circuit-breaker and cooldown thresholds. Omitted or null fields inherit installation defaults.",
+        "properties": {
+          "failure_threshold": {
+            "description": "Consecutive upstream failures within the failure window required to open the circuit.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failure_window_seconds": {
+            "description": "Sliding window in seconds over which upstream failures are counted.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "circuit_open_seconds": {
+            "description": "Duration in seconds that an opened circuit stays open before a half-open probe.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rate_limit_cooldown_seconds": {
+            "description": "Default slot cooldown in seconds when an upstream rate limit omits Retry-After.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_cooldown_seconds": {
+            "description": "Maximum slot cooldown cap in seconds applied to upstream Retry-After delays.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "credential_cooldown_seconds": {
+            "description": "Duration in seconds a refused credential is cooled down across the fleet.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "InspectedEffectiveRequest": {

@@ -3,6 +3,7 @@ package authority
 import (
 	"cmp"
 	"maps"
+	"regexp"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
@@ -58,6 +59,44 @@ func (policies RouteLimits) Limited() bool {
 }
 
 func (policies RouteLimits) CostBudgeted() bool {
+	for _, p := range policies {
+		if p.CostBudgeted() {
+			return true
+		}
+	}
+	return false
+}
+
+var modelIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$`)
+
+func ValidModelIdentifier(model string) bool {
+	return modelIdentifier.MatchString(model)
+}
+
+type ModelLimits map[string]AdmissionLimits
+
+func (policies ModelLimits) Normalized() (ModelLimits, error) {
+	if len(policies) > 100 {
+		return nil, invalid("model_limits", "Use at most 100 models.")
+	}
+	return collectNormalized(policies, func(model string, policy AdmissionLimits) (AdmissionLimits, error) {
+		if !ValidModelIdentifier(model) {
+			return AdmissionLimits{}, invalid("model_limits", "Each entry must name a valid upstream model identifier.")
+		}
+		return policy.Normalized()
+	})
+}
+
+func (policies ModelLimits) Limited() bool {
+	for _, p := range policies {
+		if p.Limited() {
+			return true
+		}
+	}
+	return false
+}
+
+func (policies ModelLimits) CostBudgeted() bool {
 	for _, p := range policies {
 		if p.CostBudgeted() {
 			return true

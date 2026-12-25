@@ -20,7 +20,7 @@ func (t LimitTemplates) Normalized() (LimitTemplates, error) {
 		if !ids.ValidRouteSlug(name) {
 			return AdmissionLimits{}, invalid("templates", "Use valid route-style names for templates.")
 		}
-		return limits.Normalized()
+		return limits.normalizedShared()
 	})
 }
 
@@ -50,7 +50,7 @@ func (t LimitTemplates) Resolve(name *string, local AdmissionLimits) (AdmissionL
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
-	base, err = base.Normalized()
+	base, err = base.normalizedShared()
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
@@ -84,11 +84,33 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		}
 		return a
 	}
-	return AdmissionLimits{minimum(a.RequestsPerMinute, b.RequestsPerMinute), minimum(a.TokensPerMinute, b.TokensPerMinute), minimum(a.MaxConcurrency, b.MaxConcurrency), money(a.DailyCostLimit, b.DailyCostLimit), money(a.MonthlyCostLimit, b.MonthlyCostLimit), money(a.WeeklyCostLimit, b.WeeklyCostLimit), a.CostBasis, a.EnforcementMode}
+	return AdmissionLimits{
+		RequestsPerMinute: minimum(a.RequestsPerMinute, b.RequestsPerMinute),
+		TokensPerMinute:   minimum(a.TokensPerMinute, b.TokensPerMinute),
+		MaxConcurrency:    minimum(a.MaxConcurrency, b.MaxConcurrency),
+		DailyCostLimit:    money(a.DailyCostLimit, b.DailyCostLimit),
+		MonthlyCostLimit:  money(a.MonthlyCostLimit, b.MonthlyCostLimit),
+		WeeklyCostLimit:   money(a.WeeklyCostLimit, b.WeeklyCostLimit),
+		TotalCostLimit:    a.TotalCostLimit,
+		BudgetDuration:    a.BudgetDuration,
+		CostBasis:         a.CostBasis,
+		EnforcementMode:   a.EnforcementMode,
+	}
 }
 
 func (p KeyPolicy) AdmissionLimits() AdmissionLimits {
-	return AdmissionLimits{p.RequestsPerMinute, p.TokensPerMinute, p.MaxConcurrency, p.DailyCostLimit, p.MonthlyCostLimit, p.WeeklyCostLimit, p.CostBasis, p.EnforcementMode}
+	return AdmissionLimits{
+		RequestsPerMinute: p.RequestsPerMinute,
+		TokensPerMinute:   p.TokensPerMinute,
+		MaxConcurrency:    p.MaxConcurrency,
+		DailyCostLimit:    p.DailyCostLimit,
+		MonthlyCostLimit:  p.MonthlyCostLimit,
+		WeeklyCostLimit:   p.WeeklyCostLimit,
+		TotalCostLimit:    p.TotalCostLimit,
+		BudgetDuration:    p.BudgetDuration,
+		CostBasis:         p.CostBasis,
+		EnforcementMode:   p.EnforcementMode,
+	}
 }
 
 func (t LimitTemplates) EndUser(p *EndUserPolicy) (*EndUserPolicy, error) {
@@ -129,6 +151,7 @@ func (a *Authority) BindLimitTemplates(t LimitTemplates) error {
 	a.Policy.RequestsPerMinute, a.Policy.TokensPerMinute, a.Policy.MaxConcurrency = local.RequestsPerMinute, local.TokensPerMinute, local.MaxConcurrency
 	a.Policy.DailyCostLimit, a.Policy.MonthlyCostLimit = local.DailyCostLimit, local.MonthlyCostLimit
 	a.Policy.WeeklyCostLimit = local.WeeklyCostLimit
+	a.Policy.TotalCostLimit, a.Policy.BudgetDuration = local.TotalCostLimit, local.BudgetDuration
 	a.Policy.CostBasis = local.CostBasis
 	if a.Policy.EndUserPolicy, err = t.EndUser(a.Policy.EndUserPolicy); err != nil {
 		return err

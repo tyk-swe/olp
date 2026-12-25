@@ -16,8 +16,8 @@ import (
 // A snapshot is immutable: refetching identical prices keeps the first
 // snapshot and the catalog provenance it was taken from.
 const upsertSnapshotSQL = `INSERT INTO olp.pricing_source_snapshots
-	(id, source_id, sha256, document, catalog_sha256, catalog_published_at, catalog_key_id)
-	VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
+	(id, source_id, sha256, currency, price_count, document, catalog_sha256, catalog_published_at, catalog_key_id)
+	VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
 	ON CONFLICT (source_id, sha256) DO UPDATE SET source_id = EXCLUDED.source_id
 	RETURNING `
 
@@ -67,21 +67,21 @@ func lookupSourceSnapshot(ctx context.Context, q database.Queryer, sourceID, sum
 	return "", false, false, err
 }
 
-func upsertSourceSnapshotID(ctx context.Context, q database.Queryer, sourceID, sum string, encoded []byte, signed *catalog.Signed) (string, error) {
+func upsertSourceSnapshotID(ctx context.Context, q database.Queryer, sourceID, sum string, doc sourceDocument, encoded []byte, signed *catalog.Signed) (string, error) {
 	catalogSHA256, catalogKeyID, catalogPublishedAt := snapshotCatalogColumns(signed)
 	var snapshotID string
 	err := q.QueryRow(ctx,
 		upsertSnapshotSQL+"id::text",
-		ids.New(), sourceID, sum, string(encoded), catalogSHA256, catalogPublishedAt, catalogKeyID,
+		ids.New(), sourceID, sum, doc.Currency, len(doc.Prices), string(encoded), catalogSHA256, catalogPublishedAt, catalogKeyID,
 	).Scan(&snapshotID)
 	return snapshotID, err
 }
 
-func upsertSourceSnapshot(ctx context.Context, q database.Queryer, sourceID, sum string, encoded []byte, signed *catalog.Signed) (SourceSnapshot, error) {
+func upsertSourceSnapshot(ctx context.Context, q database.Queryer, sourceID, sum string, doc sourceDocument, encoded []byte, signed *catalog.Signed) (SourceSnapshot, error) {
 	catalogSHA256, catalogKeyID, catalogPublishedAt := snapshotCatalogColumns(signed)
 	return scanSnapshot(q.QueryRow(ctx,
 		upsertSnapshotSQL+snapshotReturning,
-		ids.New(), sourceID, sum, string(encoded), catalogSHA256, catalogPublishedAt, catalogKeyID,
+		ids.New(), sourceID, sum, doc.Currency, len(doc.Prices), string(encoded), catalogSHA256, catalogPublishedAt, catalogKeyID,
 	))
 }
 

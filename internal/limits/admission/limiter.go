@@ -158,6 +158,18 @@ func (l *Limiter) InstallSnapshots(ctx context.Context, snapshots []limits.Snaps
 	return errors.Join(errs...)
 }
 
+func (l *Limiter) InstallResetSnapshots(ctx context.Context, snapshots []limits.Snapshot) error {
+	if l == nil || len(snapshots) == 0 {
+		return nil
+	}
+	forced := make([]limits.Snapshot, len(snapshots))
+	for i, s := range snapshots {
+		s.ForceReset = true
+		forced[i] = s
+	}
+	return l.InstallSnapshots(ctx, forced)
+}
+
 func ambiguous(err error) bool {
 	if _, ok := errors.AsType[*limits.ServiceError](err); !ok {
 		return true

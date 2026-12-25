@@ -2,9 +2,13 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { FIELDS } from '#lib/copy/glossary.js';
+  import { limitTemplateOptions } from '#lib/domain/options.js';
   import { isJsonObject, parseJson } from '#lib/editing/json.js';
   import type { components } from '#lib/management/schema.js';
   import { defaultIssuerMappings } from './api';
@@ -48,15 +52,25 @@
 
   let {
     value = $bindable('[]'),
+    projectId = '',
     disabled = false,
     error
-  }: { value?: string; disabled?: boolean; error?: string } = $props();
+  }: { value?: string; projectId?: string; disabled?: boolean; error?: string } = $props();
 
   const uid = $props.id();
   let nextCardId = 1;
   let nextMatchId = 1;
   let cards = $state<MappingCard[]>([]);
   let lastSyncedJson = '';
+  let containerEl = $state<HTMLElement>();
+
+  function ruleCard(cardId: number): HTMLElement | null {
+    return (
+      Array.from(containerEl?.querySelectorAll<HTMLElement>('.rule-card') ?? []).find(
+        (el) => el.dataset.cardId === String(cardId)
+      ) ?? null
+    );
+  }
 
   function parseMappingsArray(jsonText: string): Record<string, unknown>[] | null {
     if (!jsonText.trim()) return [];
@@ -171,8 +185,14 @@
     commitCards([...cards, nextCard]);
   }
 
-  function removeMapping(id: number) {
+  function removeMapping(id: number, index: number, origin?: Element | null) {
     commitCards(cards.filter((card) => card.id !== id));
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => containerEl?.querySelectorAll<HTMLButtonElement>('[data-remove-rule]'),
+      fallback: () => containerEl?.querySelector<HTMLButtonElement>('[data-add-rule]')
+    });
   }
 
   function moveMapping(index: number, delta: -1 | 1) {
@@ -210,13 +230,19 @@
     }));
   }
 
-  function removeMatchRow(cardId: number, matchId: number) {
+  function removeMatchRow(cardId: number, matchId: number, matchIndex: number, origin?: Element | null) {
     updateCard(cardId, (card) => ({ ...card, matches: card.matches.filter((row) => row.id !== matchId) }));
+    void focusAfterRemoval({
+      index: matchIndex,
+      origin,
+      getItems: () => ruleCard(cardId)?.querySelectorAll<HTMLButtonElement>('[data-remove-match]'),
+      fallback: () => ruleCard(cardId)?.querySelector<HTMLButtonElement>('[data-add-match]')
+    });
   }
 </script>
 
 <div class="workload-mappings">
-  <section class="mappings-container" aria-labelledby="{uid}-heading">
+  <section class="mappings-container" aria-labelledby="{uid}-heading" bind:this={containerEl}>
     <div class="section-header">
       <h3 id="{uid}-heading">Claim mappings</h3>
       <p class="section-hint">{FIELDS.claimMappings.hint}</p>
@@ -228,7 +254,8 @@
       {#if cards.length > 0}
         <div class="card-list">
           {#each cards as card, index (card.id)}
-            <article class="rule-card" aria-label="Mapping rule {index + 1}">
+            {@const cardProjectId = (card.projectId || projectId).trim()}
+            <article class="rule-card" aria-label="Mapping rule {index + 1}" data-card-id={card.id}>
               <div class="rule-card-header">
                 <strong>Rule {index + 1}{card.name ? `: ${card.name}` : ''}</strong>
                 <div class="rule-card-actions">
@@ -236,26 +263,25 @@
                     small
                     variant="quiet"
                     disabled={disabled || index === 0}
-                    aria-label="Move rule {index + 1} up"
                     onclick={() => moveMapping(index, -1)}
                   >
-                    Move up
+                    Move up<span class="sr-only">{` for rule ${index + 1}`}</span>
                   </Button>
                   <Button
                     small
                     variant="quiet"
                     disabled={disabled || index === cards.length - 1}
-                    aria-label="Move rule {index + 1} down"
                     onclick={() => moveMapping(index, 1)}
                   >
-                    Move down
+                    Move down<span class="sr-only">{` for rule ${index + 1}`}</span>
                   </Button>
                   <Button
                     small
                     variant="quiet"
+                    data-remove-rule
                     {disabled}
                     aria-label="Remove rule {index + 1}"
-                    onclick={() => removeMapping(card.id)}
+                    onclick={(event) => removeMapping(card.id, index, event.currentTarget)}
                   >
                     Remove
                   </Button>
@@ -278,13 +304,35 @@
                   placeholder="00000000-0000-0000-0000-000000000000"
                   oninput={(event) => updateCard(card.id, (c) => ({ ...c, projectId: event.currentTarget.value }))}
                 />
-                <InputField
-                  label="Limit template"
-                  value={card.limitTemplate}
-                  {disabled}
-                  placeholder="worker"
-                  oninput={(event) => updateCard(card.id, (c) => ({ ...c, limitTemplate: event.currentTarget.value }))}
-                />
+                {#if cardProjectId}
+                  <FormField label="Limit template">
+                    {#snippet control(attributes)}
+                      {#key cardProjectId}
+                        <EntityPicker
+                          {...attributes}
+                          source={limitTemplateOptions(cardProjectId)}
+                          emptyLabel="Choose a limit template"
+                          placeholder="worker"
+                          allowCustom
+                          {disabled}
+                          manualLabel="Enter template name"
+                          manualPlaceholder="Template name"
+                          value={card.limitTemplate}
+                          onchange={(next) => updateCard(card.id, (c) => ({ ...c, limitTemplate: next }))}
+                        />
+                      {/key}
+                    {/snippet}
+                  </FormField>
+                {:else}
+                  <InputField
+                    label="Limit template"
+                    value={card.limitTemplate}
+                    {disabled}
+                    placeholder="worker"
+                    oninput={(event) =>
+                      updateCard(card.id, (c) => ({ ...c, limitTemplate: event.currentTarget.value }))}
+                  />
+                {/if}
                 <InputField
                   label="Route groups"
                   value={card.routeGroupsText}
@@ -334,9 +382,10 @@
                         <Button
                           small
                           variant="quiet"
+                          data-remove-match
                           {disabled}
                           aria-label="Remove match {row.key || matchIndex + 1} from rule {index + 1}"
-                          onclick={() => removeMatchRow(card.id, row.id)}
+                          onclick={(event) => removeMatchRow(card.id, row.id, matchIndex, event.currentTarget)}
                         >
                           Remove
                         </Button>
@@ -347,7 +396,7 @@
                   <p class="section-hint">No claim pointers set — matches all verified subjects.</p>
                 {/if}
                 <div class="match-actions">
-                  <Button small {disabled} onclick={() => addMatchRow(card.id)}>Add claim match</Button>
+                  <Button small data-add-match {disabled} onclick={() => addMatchRow(card.id)}>Add claim match</Button>
                 </div>
               </div>
 
@@ -376,7 +425,7 @@
         </div>
       {/if}
       <div class="list-actions">
-        <Button small {disabled} onclick={addMapping}>+ Add mapping</Button>
+        <Button small data-add-rule {disabled} onclick={addMapping}>+ Add mapping</Button>
       </div>
     {/if}
   </section>

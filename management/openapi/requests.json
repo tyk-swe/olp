@@ -104,6 +104,21 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -299,6 +314,21 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -970,7 +1000,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/RequestSummary"
+              "$ref": "#/components/schemas/RequestListItem"
             },
             "type": "array"
           },
@@ -986,7 +1016,7 @@
         ],
         "type": "object"
       },
-      "RequestSummary": {
+      "RequestListItem": {
         "properties": {
           "api_key_id": {
             "description": "Null for installation traffic: shadow and probe requests.",
@@ -1000,13 +1030,6 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
-          },
-          "attribution": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Bounded allowlisted labels reported with this request; never content.",
-            "type": "object"
           },
           "cache_write_1h_input_tokens": {
             "format": "int64",
@@ -1227,13 +1250,6 @@
               "null"
             ]
           },
-          "guardrail_decisions": {
-            "type": "array",
-            "items": {
-              "$ref": "./shared.json#/components/schemas/GuardrailEvidence"
-            },
-            "maxItems": 512
-          },
           "evaluator_guardrail_id": {
             "type": [
               "string",
@@ -1275,17 +1291,6 @@
               "null"
             ],
             "description": "Exact cached token-seconds."
-          },
-          "container_sessions": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
-            }
           }
         },
         "required": [
@@ -1297,11 +1302,50 @@
           "surface",
           "started_at",
           "attempt_count",
-          "attribution",
           "origin",
           "payload_captured"
         ],
         "type": "object"
+      },
+      "RequestSummary": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RequestListItem"
+          },
+          {
+            "properties": {
+              "attribution": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Bounded allowlisted labels reported with this request; never content.",
+                "type": "object"
+              },
+              "guardrail_decisions": {
+                "type": "array",
+                "items": {
+                  "$ref": "./shared.json#/components/schemas/GuardrailEvidence"
+                },
+                "maxItems": 512
+              },
+              "container_sessions": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              }
+            },
+            "required": [
+              "attribution"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "AttemptInteractionMetadata": {
         "type": "object",

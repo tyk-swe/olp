@@ -22,9 +22,9 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "enforcement_mode", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
+var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "model_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "cost_basis", "enforcement_mode", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
 
-var keyRotationFields = []string{"cost_basis", "enforcement_mode", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "budget_group_id", "overlap_seconds"}
+var keyRotationFields = []string{"cost_basis", "enforcement_mode", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "budget_group_id", "overlap_seconds"}
 
 type storedKey struct {
 	id, etag, name   string
@@ -144,6 +144,9 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, id, input.RouteLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
+	if err := ensureModelBudgetAccounts(r.Context(), tx, id, input.ModelLimits); err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
 	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -246,6 +249,9 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, key.id, input.RouteLimits); err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
+	if err := ensureModelBudgetAccounts(r.Context(), tx, key.id, input.ModelLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, key.id)

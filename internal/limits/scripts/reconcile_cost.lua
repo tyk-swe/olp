@@ -83,18 +83,24 @@ local function read_state(key, expected_fields, current_window)
 end
 
 
-if not ((#KEYS == 5 and #ARGV == 14) or (#KEYS == 6 and #ARGV == 17)) then
+local has_durable = (#KEYS == 6 and #ARGV == 17) or (#KEYS == 7 and (#ARGV == 22 or #ARGV == 23))
+local has_total_args = (#KEYS == 6 and (#ARGV == 19 or #ARGV == 20)) or (#KEYS == 7 and (#ARGV == 22 or #ARGV == 23))
+if not ((#KEYS == 5 and #ARGV == 14) or has_durable or has_total_args) then
   return failure("invalid_arguments")
 end
+
+local durable_key = has_durable and KEYS[6] or nil
+local total_key = has_total_args and (has_durable and KEYS[7] or KEYS[6]) or nil
+local total_arg_base = has_durable and 18 or 15
 
 -- Reject stale projections before modifying any balance. No TTL: only a
 -- newer committed ledger projection can reduce provisional exposure.
 local durable_version, durable_amount
-if #KEYS == 6 then
+if has_durable then
   durable_version = parse_safe_unsigned_integer(ARGV[15])
   durable_amount = normalize_decimal(ARGV[16])
   if durable_version == nil or durable_amount == nil or (ARGV[17]~="0" and ARGV[17]~="1") then return failure("invalid_arguments") end
-  local prior = redis.pcall("HMGET",KEYS[6],"version","amount","blocked")
+  local prior = redis.pcall("HMGET",durable_key,"version","amount","blocked")
   if prior.err ~= nil then return failure("invalid_arguments") end
   if prior[1] ~= false then
     local version = parse_safe_unsigned_integer(prior[1])
@@ -118,6 +124,25 @@ if snapshot_day == nil or daily_accrued == nil or snapshot_month == nil
   return failure("invalid_arguments")
 end
 
+local force_reset = false
+local has_total = false
+local snapshot_total, total_accrued
+if has_total_args then
+  local raw_force = ARGV[total_arg_base + 4]
+  if raw_force ~= "0" and raw_force ~= "1" then
+    return failure("invalid_arguments")
+  end
+  force_reset = raw_force == "1"
+  if ARGV[total_arg_base] ~= "" then
+    has_total = true
+    snapshot_total = parse_safe_unsigned_integer(ARGV[total_arg_base])
+    total_accrued = normalize_decimal(ARGV[total_arg_base + 1])
+    if snapshot_total == nil or total_accrued == nil then
+      return failure("invalid_arguments")
+    end
+  end
+end
+
 local now_ms = current_time()
 if now_ms == nil then
   return failure("invalid_server_time")
@@ -125,21 +150,31 @@ end
 
 -- Calendar evidence supplies boundaries, not a caller-selected clock. Valkey
 -- TIME decides whether each interval is current. Existing current intervals
--- cannot be replaced by an overlapping calendar.
+-- can only be replaced by a reset or a newer full total-budget reconciliation.
 local bounds = {}
-local function interval(key, index, snapshot)
+local function interval(key, index, snapshot, revision)
   local first = parse_safe_unsigned_integer(ARGV[index])
   local last = parse_safe_unsigned_integer(ARGV[index+1])
   if first == nil or last == nil or first >= last then return nil end
   bounds[key] = {first, last}
   local active = first <= now_ms and now_ms < last
-  local existing = redis.pcall("HMGET", key, "starts_at", "ends_at", "window")
-  if existing.err == nil and existing[1] ~= false then
-    local prior_first = parse_safe_unsigned_integer(existing[1])
-    local prior_last = parse_safe_unsigned_integer(existing[2])
-    local prior_id = parse_safe_unsigned_integer(existing[3])
-    if prior_first ~= nil and prior_last ~= nil and prior_first <= now_ms and now_ms < prior_last
-      and (prior_first ~= first or prior_last ~= last or prior_id ~= snapshot) then active = false end
+  if not force_reset or revision then
+    local existing = redis.pcall("HMGET", key, "starts_at", "ends_at", "window", "reconciled_at")
+    -- A single event may arrive before a changed policy's historical spend
+    -- has been rebuilt. It cannot initialize a missing total window.
+    if key == total_key and not revision and request_id ~= "" and (existing.err or not existing[1]) then
+      active = false
+    end
+    if existing.err == nil and existing[1] ~= false then
+      local prior_first = parse_safe_unsigned_integer(existing[1])
+      local prior_last = parse_safe_unsigned_integer(existing[2])
+      local prior_id = parse_safe_unsigned_integer(existing[3])
+      local prior_revision = parse_safe_unsigned_integer(existing[4]) or 0
+      if revision and revision < prior_revision then active = false end
+      if prior_first ~= nil and prior_last ~= nil and prior_first <= now_ms and now_ms < prior_last
+        and (prior_first ~= first or prior_last ~= last or prior_id ~= snapshot)
+        and (not revision or revision <= prior_revision) then active = false end
+    end
   end
   return snapshot, last - now_ms, active
 end
@@ -147,6 +182,15 @@ local day_window, day_ttl, day_active = interval(KEYS[1], 9, snapshot_day)
 local month_window, month_ttl, month_active = interval(KEYS[2], 11, snapshot_month)
 local week_window, week_ttl, week_active = interval(KEYS[5], 13, snapshot_week)
 if day_window == nil or month_window == nil or week_window == nil then return failure("invalid_arguments") end
+
+local total_window, total_ttl, total_active
+local revision = ARGV[total_arg_base + 5]
+if revision and not is_safe_unsigned_integer(revision) then return failure("invalid_arguments") end
+if has_total then
+  total_window, total_ttl, total_active = interval(total_key, total_arg_base + 2, snapshot_total, tonumber(revision))
+  if total_window == nil then return failure("invalid_arguments") end
+end
+
 local function record_interval(key)
   redis.call("HSET", key, "starts_at", bounds[key][1], "ends_at", bounds[key][2])
 end
@@ -164,7 +208,7 @@ end
 
 local reconciled_daily = 0
 if day_active then
-  if daily_state ~= "current" then
+  if force_reset or daily_state ~= "current" then
     redis.call("DEL", KEYS[1])
     redis.call("HSET", KEYS[1], "window", day_window, "accrued", daily_accrued)
   elseif compare_decimal(current_daily, daily_accrued) < 0 then
@@ -177,7 +221,7 @@ end
 
 local reconciled_monthly = 0
 if month_active then
-  if monthly_state ~= "current" then
+  if force_reset or monthly_state ~= "current" then
     redis.call("DEL", KEYS[2])
     redis.call(
       "HSET", KEYS[2], "window", month_window, "accrued", monthly_accrued,
@@ -198,7 +242,7 @@ end
 
 if week_active then
   local state, accrued = read_state(KEYS[5], {"window", "accrued"}, week_window)
-  if state ~= "current" then
+  if force_reset or state ~= "current" then
     redis.call("DEL", KEYS[5])
     redis.call("HSET", KEYS[5], "window", week_window, "accrued", weekly_accrued)
   elseif compare_decimal(accrued, weekly_accrued) < 0 then
@@ -208,16 +252,32 @@ if week_active then
   redis.call("PEXPIRE", KEYS[5], week_ttl)
 end
 
--- The request this snapshot accounts for stops being reserved in the same step
--- that its spend is installed, so the budget never counts it twice, and a replay
--- finds nothing left to remove.
+if has_total and total_active then
+  local state, accrued = read_state(total_key, {"window", "accrued"}, total_window)
+  if force_reset or state ~= "current" then
+    redis.call("DEL", total_key)
+    redis.call("HSET", total_key, "window", total_window, "accrued", total_accrued)
+  elseif compare_decimal(accrued, total_accrued) < 0 then
+    redis.call("HSET", total_key, "accrued", total_accrued)
+  end
+  record_interval(total_key)
+  if revision then redis.call("HSET", total_key, "reconciled_at", revision) end
+  if total_ttl <= 3650 * 86400 * 1000 then
+    redis.call("PEXPIRE", total_key, total_ttl)
+  else
+    redis.call("PERSIST", total_key)
+  end
+end
+
+-- Resetting accrued spend must preserve outstanding reservations. Only
+-- release the request this snapshot accounts for, including late deliveries.
 if request_id ~= "" then
   release_lease(KEYS[3], KEYS[4], request_id)
 end
 
-if #KEYS == 6 then
+if has_durable then
   -- Install accrued and lower exposure atomically, never exposing a free gap.
-  redis.call("HSET",KEYS[6],"version",ARGV[15],"amount",durable_amount,"blocked",ARGV[17])
-  redis.call("PERSIST",KEYS[6])
+  redis.call("HSET",durable_key,"version",ARGV[15],"amount",durable_amount,"blocked",ARGV[17])
+  redis.call("PERSIST",durable_key)
 end
 return {RESPONSE_VERSION, 1, "ok", reconciled_daily, reconciled_monthly}

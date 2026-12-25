@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
@@ -18,9 +18,10 @@
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import { type ProjectMembership } from '#lib/domain/projects/api.js';
   import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
-  import { createExportSink, updateExportSink, type ExportSink } from './api';
+  import { createExportSink, testExportSink, updateExportSink, type ExportSink } from './api';
   import { exportSinkDraft, validateExportSink, type ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './api';
+  import { compatiblePresets, emptyPresetFields, findPreset, isPresetId, type ExportSinkPresetId } from './presets';
   import {
     isSinkType,
     sinkOutcomeLabels,
@@ -30,6 +31,7 @@
     type SinkOutcome
   } from './presentation';
   import { changeSinkDelivery, toggleSinkStream } from './sinkSettings';
+  import SinkTestAction from './SinkTestAction.svelte';
   import StripeMeterFields from './StripeMeterFields.svelte';
 
   let {
@@ -60,6 +62,13 @@
     value,
     label: sinkTypeLabels[value] ?? value
   }));
+  const presetChoices = $derived(compatiblePresets(editingSink));
+  const presetOptions = $derived(presetChoices.map((preset) => ({ value: preset.id, label: preset.label })));
+  const activePreset = $derived(findPreset(draft.preset));
+  const regionOptions = $derived(
+    (activePreset.regions ?? []).map((region) => ({ value: region.id, label: region.label }))
+  );
+  const usingPreset = $derived(draft.preset !== 'custom' && draft.delivery.type !== 'stripe_meter');
   const outcomeOptions = (Object.entries(sinkOutcomeLabels) as [SinkOutcome, string][]).map(([value, label]) => ({
     value,
     label
@@ -82,7 +91,35 @@
       draft.delivery.format === 'stripe' && Boolean(draft.delivery.stripeCustomerKey || draft.delivery.stripeValueKey)
   );
 
+  function selectPreset(presetId: ExportSinkPresetId) {
+    const preset = findPreset(presetId);
+    draft.preset = preset.id;
+    draft.presetFields = emptyPresetFields(preset);
+    draft.credential = '';
+    if (!editingSink && preset.type && preset.format) {
+      const next = changeSinkDelivery(draft.delivery, preset.type, preset.format);
+      draft.delivery =
+        preset.defaultStreams && next.format !== 'cloudevents' && next.format !== 'stripe' && next.format !== 'csv_gzip'
+          ? { ...next, streams: [...preset.defaultStreams] }
+          : next;
+    }
+    const firstRegion = preset.regions?.[0];
+    draft.presetRegion = firstRegion?.id ?? '';
+    if (!editingSink && firstRegion) {
+      draft.destination = firstRegion.endpoint;
+    }
+  }
+
+  function selectRegion(regionId: string) {
+    draft.presetRegion = regionId;
+    const region = activePreset.regions?.find((item) => item.id === regionId);
+    if (region) draft.destination = region.endpoint;
+  }
+
   function selectDelivery(type: ExportSink['type'], format?: ExportSink['format']) {
+    draft.preset = 'custom';
+    draft.presetRegion = '';
+    draft.presetFields = {};
     draft.delivery = changeSinkDelivery(draft.delivery, type, format);
     if (type === 'stripe_meter' && !draft.destination.trim()) draft.destination = 'https://api.stripe.com';
   }
@@ -116,12 +153,11 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title={editingSink ? SECTION_COPY.telemetryExports.editDialogTitle : SECTION_COPY.telemetryExports.createDialogTitle}
   placement="side"
   {dirty}
   busy={action.busy}
-  dismissOnBackdrop={false}
   onClose={handleClose}
 >
   {#snippet children(close)}
@@ -129,11 +165,31 @@
       <fieldset disabled={action.busy}>
         <div class="form-grid">
           <InputField label="Name" error={action.fieldErrors.name} required bind:value={draft.name} />
+          {#if presetOptions.length > 1}
+            <SelectField
+              label="Vendor preset"
+              value={draft.preset}
+              options={presetOptions}
+              hint={activePreset.description}
+              onchange={(event) => {
+                const value = event.currentTarget.value;
+                if (isPresetId(value)) selectPreset(value);
+              }}
+            />
+          {/if}
+          {#if regionOptions.length > 0}
+            <SelectField
+              label="Region"
+              value={draft.presetRegion}
+              options={regionOptions}
+              onchange={(event) => selectRegion(event.currentTarget.value)}
+            />
+          {/if}
           <SelectField
             label="Type"
             value={draft.delivery.type}
             options={typeOptions}
-            disabled={!!editingSink}
+            disabled={!!editingSink || usingPreset}
             onchange={(event) => {
               const type = event.currentTarget.value;
               if (isSinkType(type)) selectDelivery(type);
@@ -156,7 +212,7 @@
             label="Format"
             value={draft.delivery.format}
             options={sinkTypeFormats[draft.delivery.type]}
-            disabled={!!editingSink}
+            disabled={!!editingSink || usingPreset}
             onchange={(event) => {
               const option = sinkTypeFormats[draft.delivery.type].find(
                 (choice) => choice.value === event.currentTarget.value
@@ -220,6 +276,22 @@
               placeholder={editingSink ? 'Blank keeps the stored key' : 'rk_…'}
               bind:value={draft.stripeKey}
             />
+          {:else if usingPreset}
+            {#each activePreset.fields as field, index (field.key)}
+              <InputField
+                label={field.label}
+                type={field.secret ? 'password' : 'text'}
+                autocomplete="off"
+                placeholder={editingSink ? 'Blank keeps the stored credential' : field.placeholder}
+                hint={field.hint ?? (index === 0 ? SECRETS.writeOnlyHint : undefined)}
+                error={index === 0 ? action.fieldErrors.credential : undefined}
+                disabled={draft.clearCredential}
+                bind:value={draft.presetFields[field.key]}
+              />
+            {/each}
+            {#if editingSink}
+              <CheckField label="Clear stored credential" bind:checked={draft.clearCredential} />
+            {/if}
           {:else}
             <KeyValueField
               full
@@ -276,7 +348,19 @@
         busy={action.busy}
         disabled={!draft.name.trim() || !draft.destination.trim() || (!editingSink && !draft.delivery.streams.length)}
         onCancel={close}
-      />
+      >
+        {#if editingSink && canMutate(editingSink.project_id)}
+          <SinkTestAction
+            label="Test saved sink"
+            variant="secondary"
+            small={false}
+            sinkName={editingSink.name}
+            disabled={action.busy}
+            note={dirty ? 'Tests the last saved sink configuration, not unsaved edits.' : ''}
+            runTest={() => testExportSink(editingSink.export_sink_id)}
+          />
+        {/if}
+      </FormActions>
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>

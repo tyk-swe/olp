@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -39,10 +40,11 @@ type RevisionSlot struct {
 
 type ConfigurationOptions struct {
 	config.Options[string]
-	Limits            *Limits            `json:"limits"`
-	Commitment        *Commitment        `json:"commitment,omitempty"`
-	HealthProbe       *HealthProbe       `json:"health_probe,omitempty"`
-	SharedTokenQuotas []SharedTokenQuota `json:"shared_token_quotas,omitempty"`
+	Limits            *Limits               `json:"limits"`
+	Commitment        *Commitment           `json:"commitment,omitempty"`
+	HealthProbe       *HealthProbe          `json:"health_probe,omitempty"`
+	HealthPolicy      *HealthPolicyOverride `json:"health_policy,omitempty"`
+	SharedTokenQuotas []SharedTokenQuota    `json:"shared_token_quotas,omitempty"`
 }
 
 // Configuration is the subset of a provider configuration the gateway needs.
@@ -110,6 +112,7 @@ func DecodeProviderRevision(revision ProviderRevision) (Provider, error) {
 		ProjectID:         revision.ProjectID,
 		Limits:            cfg.Options.Limits,
 		HealthProbe:       cfg.Options.HealthProbe,
+		HealthPolicy:      cfg.Options.HealthPolicy,
 		Commitment:        cfg.Options.Commitment,
 		SharedTokenQuotas: cfg.Options.SharedTokenQuotas,
 		Capabilities:      []Capability{},
@@ -158,6 +161,7 @@ type RouteRevision struct {
 	ProjectID                             *string
 	Operations, Targets, Policy, Fidelity []byte
 	Behavior                              []byte
+	ExposeUpstreamModels                  bool
 }
 
 // DecodeRouteRevision reconstructs a route without checking ownership,
@@ -168,6 +172,7 @@ func DecodeRouteRevision(revision RouteRevision) (Route, error) {
 		Revision: revision.Revision, OverallTimeout: revision.OverallTimeout,
 		MaxAttempts: revision.MaxAttempts, PublishedAt: revision.PublishedAt.UTC(),
 		ProjectID: revision.ProjectID, RoutingID: revision.ID,
+		ExposeUpstreamModels: revision.ExposeUpstreamModels,
 	}
 	var targets []PublishedTarget
 	err := json.Unmarshal(revision.Operations, &route.Operations)
@@ -200,7 +205,7 @@ func TargetsFromPublished(targets []PublishedTarget) []Target {
 	result := make([]Target, len(targets))
 	for i, target := range targets {
 		result[i] = Target{
-			ID: target.ID, RoutingID: target.ProviderModelID,
+			ID: target.ID, RoutingID: cmp.Or(target.ProviderModelID, target.ID),
 			ProviderID: target.ProviderID, ProviderModel: target.ProviderModel,
 			Priority: target.Priority, Weight: target.Weight, Timeout: target.TimeoutMS,
 			Tags: target.Tags, Shadow: target.Shadow,

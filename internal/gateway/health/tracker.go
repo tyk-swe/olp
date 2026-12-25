@@ -6,30 +6,31 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const (
-	circuitFailures    = 5
-	circuitWindow      = 30 * time.Second
-	CircuitOpenFor     = 30 * time.Second
-	CredentialCooldown = time.Minute
-	rateLimitCooldown  = 10 * time.Second
-	maxCooldown        = time.Minute
+	circuitFailures    = routing.DefaultHealthFailureThreshold
+	circuitWindow      = routing.DefaultHealthFailureWindowSeconds * time.Second
+	CircuitOpenFor     = routing.DefaultHealthCircuitOpenSeconds * time.Second
+	CredentialCooldown = routing.DefaultHealthCredentialCooldownSeconds * time.Second
+	rateLimitCooldown  = routing.DefaultHealthRateLimitCooldownSeconds * time.Second
+	maxCooldown        = routing.DefaultHealthMaxCooldownSeconds * time.Second
 )
 
 // Tracker keeps in-memory provider circuit state and credential slot
 // cooldowns.
 type Tracker struct {
-	mu        sync.RWMutex
-	providers map[string]*providerHealth
-	now       func() time.Time
+	mu             sync.RWMutex
+	providers      map[string]*providerHealth
+	now            func() time.Time
+	policyResolver atomic.Pointer[func(string) routing.HealthPolicy]
 	// changes carries circuit transitions to the fleet.
 	changes chan circuitChange
 }
 
 type providerHealth struct {
-	failures      int
-	failureTimes  [circuitFailures]time.Time
+	failureTimes  []time.Time
 	openUntil     time.Time
 	openUntilNano atomic.Int64
 	probing       atomic.Bool
@@ -38,6 +39,24 @@ type providerHealth struct {
 
 func NewTracker(now func() time.Time) *Tracker {
 	return &Tracker{providers: map[string]*providerHealth{}, now: now, changes: make(chan circuitChange, 64)}
+}
+
+// SetPolicyResolver configures the callback that resolves each provider's
+// effective health policy from the active runtime snapshot. Passing nil
+// restores the built-in default policy.
+func (h *Tracker) SetPolicyResolver(resolver func(string) routing.HealthPolicy) {
+	if resolver == nil {
+		h.policyResolver.Store(nil)
+		return
+	}
+	h.policyResolver.Store(&resolver)
+}
+
+func (h *Tracker) policy(providerID string) routing.HealthPolicy {
+	if resolver := h.policyResolver.Load(); resolver != nil && *resolver != nil {
+		return (*resolver)(providerID).Normalized()
+	}
+	return routing.DefaultHealthPolicy()
 }
 
 func (h *Tracker) provider(id string) *providerHealth {
@@ -113,9 +132,14 @@ func (h *Tracker) CoolingDown(providerID, slotID string) bool {
 }
 
 func (h *Tracker) Cooldown(providerID, slotID string, d time.Duration) {
+	policy := h.policy(providerID)
+	h.setCooldown(providerID, slotID, policy.CooldownDuration(d))
+}
+
+func (h *Tracker) setCooldown(providerID, slotID string, d time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.provider(providerID).cooldowns[slotID] = h.now().Add(CooldownDuration(d))
+	h.provider(providerID).cooldowns[slotID] = h.now().Add(d)
 }
 
 // EndCooldown ends a credential slot's cooldown before it runs out.
@@ -143,12 +167,13 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	if !probe && fact.Class == "success" {
 		h.mu.RLock()
 		p := h.providers[providerID]
-		clean := p == nil || (p.failures == 0 && p.openUntilNano.Load() == 0 && len(p.cooldowns) == 0)
+		clean := p == nil || (len(p.failureTimes) == 0 && p.openUntilNano.Load() == 0 && len(p.cooldowns) == 0)
 		h.mu.RUnlock()
 		if clean {
 			return
 		}
 	}
+	policy := h.policy(providerID)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.now()
@@ -168,7 +193,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	}
 	switch fact.Class {
 	case "success":
-		p.failures = 0
+		p.failureTimes = nil
 		if probe && !p.openUntil.IsZero() {
 			p.setOpenUntil(time.Time{})
 			h.publish(providerID, p.openUntil)
@@ -190,23 +215,25 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 		return
 	}
 	if probe {
-		p.setOpenUntil(now.Add(CircuitOpenFor))
-		p.failures = 0
+		p.setOpenUntil(now.Add(policy.CircuitOpenDuration()))
+		p.failureTimes = nil
 		h.publish(providerID, p.openUntil)
 		return
 	}
+	window := policy.FailureWindow()
 	expired := 0
-	for expired < p.failures && now.Sub(p.failureTimes[expired]) > circuitWindow {
+	for expired < len(p.failureTimes) && now.Sub(p.failureTimes[expired]) > window {
 		expired++
 	}
 	if expired > 0 {
-		p.failures = copy(p.failureTimes[:], p.failureTimes[expired:p.failures])
+		remaining := copy(p.failureTimes, p.failureTimes[expired:])
+		clear(p.failureTimes[remaining:])
+		p.failureTimes = p.failureTimes[:remaining]
 	}
-	p.failureTimes[p.failures] = now
-	p.failures++
-	if p.failures >= circuitFailures {
-		p.setOpenUntil(now.Add(CircuitOpenFor))
-		p.failures = 0
+	p.failureTimes = append(p.failureTimes, now)
+	if len(p.failureTimes) >= policy.FailureThreshold {
+		p.setOpenUntil(now.Add(policy.CircuitOpenDuration()))
+		p.failureTimes = nil
 		h.publish(providerID, p.openUntil)
 	}
 }

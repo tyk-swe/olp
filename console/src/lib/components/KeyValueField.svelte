@@ -21,6 +21,7 @@
     full = false,
     disabled = false,
     required = false,
+    showJson = true,
     jsonPlaceholder,
     onChange
   }: {
@@ -36,6 +37,7 @@
     full?: boolean;
     disabled?: boolean;
     required?: boolean;
+    showJson?: boolean;
     jsonPlaceholder?: string;
     onChange?: (value: string) => void;
   } = $props();
@@ -192,23 +194,25 @@
     {/if}
   </fieldset>
 
-  <Advanced label="Edit as JSON" open={Boolean(error)} defer={false}>
-    <JsonField
-      label={jsonLabel ?? `${label} (JSON)`}
-      rootType="object"
-      {error}
-      {template}
-      {disabled}
-      {required}
-      rows={4}
-      placeholder={jsonPlaceholder}
-      autocomplete={secret ? 'off' : undefined}
-      bind:value
-      onValueChange={(next) => {
-        onChange?.(next);
-      }}
-    />
-  </Advanced>
+  {#if showJson}
+    <Advanced label="Edit as JSON" open={Boolean(error)} defer={false}>
+      <JsonField
+        label={jsonLabel ?? `${label} (JSON)`}
+        rootType="object"
+        {error}
+        {template}
+        {disabled}
+        {required}
+        rows={4}
+        placeholder={jsonPlaceholder}
+        autocomplete={secret ? 'off' : undefined}
+        bind:value
+        onValueChange={(next) => {
+          onChange?.(next);
+        }}
+      />
+    </Advanced>
+  {/if}
 </div>
 
 <style>

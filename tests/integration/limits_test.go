@@ -17,6 +17,8 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -245,5 +247,138 @@ func TestSupplyBudgetChanges(t *testing.T) {
 	replace()
 	if err := tx.QueryRow(ctx, "SELECT NOT EXISTS (SELECT FROM olp.supply_budgets)").Scan(&matches); err != nil || !matches {
 		t.Fatalf("retired caps: %v %v", matches, err)
+	}
+}
+
+func TestSpendResetIgnoresLateUsageAndPreservesReservations(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy='{"total_cost_limit":"10","model_limits":{"test":{"total_cost_limit":"10","budget_duration":"1h"}}}' WHERE id=$1`, f.keyID)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := ledger.EnsureKeyModelBudget(ctx, tx, f.keyID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	resetAt := time.Now().UTC().Truncate(time.Second).Add(-time.Millisecond)
+	reset, err := ledger.ResetKeySpend(ctx, tx, f.keyID, "", resetAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, owner := range map[limits.OwnerKind]string{limits.OwnerKey: f.keyID, limits.OwnerAggregate: limits.KeyModelBudgetID(f.keyID, "test")} {
+		for _, at := range []time.Time{resetAt.Add(-time.Microsecond), resetAt} {
+			_, err := ledger.AddDelta(ctx, tx, kind, owner, ledger.Delta{ObservedAt: at, Cost: "2", Charge: "3", Unpriced: 1, Uncharged: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		var valid bool
+		err := tx.QueryRow(ctx, `SELECT count(*)=4 AND bool_and(accrued=2 AND charged=3) AND sum(unpriced_attempts)=1 AND sum(uncharged_attempts)=1
+			FROM olp.execution_owner_spend WHERE owner_id=$1`, owner).Scan(&valid)
+		if err != nil || !valid {
+			t.Errorf("%s balances must include only the usage at the reset boundary: %v", kind, err)
+		}
+	}
+
+	runner := newRunner(t)
+	caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: f.keyID, Basis: limits.BasisCost}, Total: "10"}
+	for _, s := range reset {
+		if s.OwnerID == f.keyID && s.Basis == limits.BasisCost {
+			s.ForceReset = false
+			s.TotalAccrued = "3"
+			if _, err := runner.InstallSnapshot(ctx, s, &scripts.Durable{Open: "0"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	reserve := func(amount string) error {
+		return runner.ReserveCost(ctx, caps, amount, uuid.NewString(), time.Minute)
+	}
+	if err := reserve("6"); err != nil {
+		t.Fatal(err)
+	}
+	if err := admission.NewDurable(runner, nil).InstallResetSnapshots(ctx, reset); err != nil {
+		t.Fatal(err)
+	}
+	if err := reserve("5"); refusal(err).Dimension != limits.DimensionTotalCost {
+		t.Fatalf("reset lost the pending reservation: %v", err)
+	}
+	if err := reserve("4"); err != nil {
+		t.Fatalf("reset retained the old accrued spend: %v", err)
+	}
+}
+
+func TestTotalBudgetDurationChangeRequiresReconciliation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	now := time.Now().UTC()
+	f.observedAt = now.Add(-90 * time.Minute)
+	mustExec(t, pool, `UPDATE olp.api_keys SET created_at=$2, policy='{"total_cost_limit":"0.000000000001"}' WHERE id=$1`, f.keyID, now.Add(-150*time.Minute))
+	mustExec(t, pool, `UPDATE olp.pricing_revisions SET effective_at=$1`, f.observedAt.Add(-time.Hour))
+	event, err := usage.NewAccountingEvent(f.event(f.attempt(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ingest.PersistEvent(ctx, pool, event)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runner := newRunner(t)
+	owner := limits.Owner{Kind: limits.OwnerKey, ID: f.keyID, Basis: limits.BasisCost}
+	caps := func(duration *string) scripts.CostCaps {
+		return scripts.BudgetCaps(*limits.BudgetWithTotal(owner, nil, nil, nil, new("0.000000000001"), duration, ""))
+	}
+	lifetime, hourly := caps(nil), caps(new("1h"))
+	install := func(snapshots []limits.Snapshot) {
+		t.Helper()
+		for _, s := range snapshots {
+			if s.OwnerID == f.keyID && s.Basis == limits.BasisCost {
+				if _, err := runner.InstallSnapshot(ctx, s, &scripts.Durable{Open: "0"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	reconcile := func() []limits.Snapshot {
+		t.Helper()
+		snapshots, err := ledger.Snapshots(ctx, pool, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		install(snapshots)
+		return snapshots
+	}
+	install(result.CostSnapshots)
+	if err := runner.CheckCost(ctx, lifetime); !errors.Is(err, limits.ErrUninitializedCost) {
+		t.Fatalf("an incremental event initialized an unreconciled total: %v", err)
+	}
+	old := reconcile()
+	if err := runner.CheckCost(ctx, lifetime); refusal(err).Dimension != limits.DimensionTotalCost {
+		t.Fatalf("lifetime should include the old event: %v", err)
+	}
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy=policy || '{"budget_duration":"1h"}' WHERE id=$1`, f.keyID)
+	if err := runner.CheckCost(ctx, hourly); !errors.Is(err, limits.ErrUninitializedCost) {
+		t.Fatalf("hourly policy used a lifetime window: %v", err)
+	}
+	reconcile()
+	install(old)
+	install(result.CostSnapshots)
+	if err := runner.CheckCost(ctx, hourly); err != nil {
+		t.Fatalf("hourly window should exclude the old event even after replay: %v", err)
+	}
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy=policy - 'budget_duration' WHERE id=$1`, f.keyID)
+	if err := runner.CheckCost(ctx, lifetime); !errors.Is(err, limits.ErrUninitializedCost) {
+		t.Fatalf("lifetime policy used an hourly window: %v", err)
+	}
+	reconcile()
+	if err := runner.CheckCost(ctx, lifetime); refusal(err).Dimension != limits.DimensionTotalCost {
+		t.Fatalf("reverting to lifetime should recover historical spend: %v", err)
 	}
 }

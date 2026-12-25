@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { buildApiKeyPolicyInput, compileApiKeyPolicy, createApiKeyFormState } from './apiKeyPolicy';
+import { buildApiKeyPolicyInput, compileApiKeyPolicy, createApiKeyFormState, serverFields } from './apiKeyPolicy';
 import { validateApiKey } from './keyValidation';
+import { apiKey } from './test/fixtures';
 
 it.each([
   ['delegation_pair', [], 'delegation_pair'],
@@ -69,4 +70,73 @@ it('checks expiry syntax independently of the browser clock', () => {
   expect(buildApiKeyPolicyInput({ ...createApiKeyFormState(), allowedCIDRs: '192.0.2.1, 2001:db8::1' })).toMatchObject({
     allowed_cidrs: ['192.0.2.1/32', '2001:db8::1/128']
   });
+});
+
+it('validates totalCostLimit and budgetDuration together', () => {
+  expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '10d' })).toEqual({});
+  expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '' })).toEqual({});
+  expect(validateApiKey({ name: 'key', totalCostLimit: '', budgetDuration: '10d' })).toHaveProperty('budgetDuration');
+  expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '0d' })).toHaveProperty(
+    'budgetDuration'
+  );
+  expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '1y' })).toHaveProperty(
+    'budgetDuration'
+  );
+});
+
+it('compiles model_limits, total_cost_limit, and budget_duration into key policy input', () => {
+  const form = {
+    ...createApiKeyFormState(null),
+    name: 'Model capped key',
+    allowAllRoutes: true,
+    totalCostLimit: '250.00',
+    budgetDuration: '30d',
+    modelLimits: [
+      {
+        id: '1',
+        name: 'gpt-4o',
+        limits: {
+          requests_per_minute: '30',
+          tokens_per_minute: '',
+          max_concurrency: '5',
+          daily_cost_limit: '25.00',
+          weekly_cost_limit: '',
+          monthly_cost_limit: '',
+          total_cost_limit: '100.00',
+          budget_duration: '10d',
+          cost_basis: 'cost',
+          enforcement_mode: 'hard'
+        }
+      }
+    ]
+  };
+  const compiled = compileApiKeyPolicy(form, { kind: 'create' });
+  expect(compiled.ok).toBe(true);
+  if (compiled.ok) {
+    expect(compiled.value.input).toMatchObject({
+      total_cost_limit: '250.00',
+      budget_duration: '30d',
+      model_limits: {
+        'gpt-4o': {
+          requests_per_minute: 30,
+          max_concurrency: 5,
+          daily_cost_limit: '25.00',
+          total_cost_limit: '100.00',
+          budget_duration: '10d'
+        }
+      }
+    });
+  }
+});
+
+it('defaults enforcement_mode to hard, preserves soft mode on edit, and maps serverFields', () => {
+  const created = createApiKeyFormState(null);
+  expect(created.enforcementMode).toBe('hard');
+  expect(buildApiKeyPolicyInput(created).enforcement_mode).toBe('hard');
+
+  const softKey = apiKey({ enforcement_mode: 'soft' });
+  const edited = createApiKeyFormState(softKey);
+  expect(edited.enforcementMode).toBe('soft');
+  expect(buildApiKeyPolicyInput(edited, softKey).enforcement_mode).toBe('soft');
+  expect(serverFields.enforcement_mode).toBe('enforcementMode');
 });

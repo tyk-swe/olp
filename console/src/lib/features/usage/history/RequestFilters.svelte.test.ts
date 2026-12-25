@@ -177,6 +177,15 @@ describe('RequestFilters', () => {
     const opValues = [...(opSelect?.options ?? [])].map((option) => option.value).filter(Boolean);
     expect(opValues).toEqual([...OPERATION_KINDS]);
 
+    // Cache status select contains all supported cache_result values and binds to listState.cacheResult
+    const cacheSelect = target.querySelector<HTMLSelectElement>('select[name="cache_result"]');
+    expect(cacheSelect).not.toBeNull();
+    const cacheValues = [...(cacheSelect?.options ?? [])].map((option) => option.value).filter(Boolean);
+    expect(cacheValues).toEqual(['any_hit', 'hit', 'semantic-hit', 'miss', 'bypass']);
+    cacheSelect!.value = 'semantic-hit';
+    cacheSelect!.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(stateRef.cacheResult).toBe('semantic-hit');
+
     // Open deferred "More filters" disclosure before inspecting error class input
     const details = target.querySelector<HTMLDetailsElement>('details')!;
     details.open = true;

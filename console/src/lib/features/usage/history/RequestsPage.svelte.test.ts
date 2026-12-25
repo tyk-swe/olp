@@ -1,15 +1,19 @@
+import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
-import { mountWithState } from '#test/mount.js';
+import { eventually } from '#test/eventually.js';
+import { clickButton, findControl, mountWithState } from '#test/mount.js';
 import RequestsPage from './RequestsPage.svelte';
 import { requestUrl } from './requestListState.js';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
+const capabilities = { local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true };
+
 it('sets document.title to Requests on the list view and Request <requestId> on detail views', async () => {
   serve(
     routes({
-      'GET /api/v1/auth/capabilities': () => json({ limits_enforced: true }),
+      'GET /api/v1/auth/capabilities': () => json(capabilities),
       'GET /api/v1/requests': () => json({ items: [], next_cursor: null }),
       'GET /api/v1/requests/req-42': () => json({ id: 'req-42', attempts: [] })
     }),
@@ -24,4 +28,165 @@ it('sets document.title to Requests on the list view and Request <requestId> on 
   const detailState = $state(requestUrl.state(new URLSearchParams()));
   mountWithState(RequestsPage, { requestId: 'req-42', listState: detailState });
   expect(document.title.startsWith('Request req-42 · ')).toBe(true);
+});
+
+it('renders Open in Playground with resolved route slug and opens multi-language code export for authorized users', async () => {
+  const routeId = '11111111-1111-4111-8111-111111111111';
+  serve(
+    routes({
+      'GET /api/v1/auth/capabilities': () => json(capabilities),
+      'GET /api/v1/requests/req-100': () =>
+        json({
+          id: 'req-100',
+          route: routeId,
+          surface: 'anthropic',
+          operation: 'generation',
+          runtime_generation_id: 'gen-1',
+          started_at: '2026-12-24T00:00:00Z',
+          attempts: []
+        }),
+      [`GET /api/v1/routes/${routeId}`]: () => json({ id: routeId, slug: 'support-chat' })
+    }),
+    ['read', 'usage', 'playground']
+  );
+
+  const detailState = $state(requestUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(RequestsPage, { requestId: 'req-100', listState: detailState }, { attach: true });
+
+  await eventually(() => {
+    const link = target.querySelector<HTMLAnchorElement>('header a[href*="/playground"]');
+    expect(link?.textContent?.trim()).toBe('Open in Playground');
+    expect(link?.getAttribute('href')).toBe('/playground?route=support-chat&surface=anthropic&operation=generation');
+  });
+
+  clickButton(target, 'Export code');
+  flushSync();
+
+  const dialog = target.querySelector('dialog[open]');
+  expect(dialog).not.toBeNull();
+  expect(dialog?.textContent).toContain('Metadata-based template');
+  expect(dialog?.textContent).toContain('$OLP_API_KEY');
+
+  const snippet = () => target.querySelector('[data-testid="export-code-snippet"]')?.textContent ?? '';
+  expect(snippet()).toContain('/v1/messages');
+  expect(snippet()).toContain('"model": "support-chat"');
+  expect(snippet()).toContain('$OLP_API_KEY');
+  expect(snippet()).toContain('Replace with your test prompt.');
+
+  findControl(target, 'Python').click();
+  flushSync();
+  expect(snippet()).toContain('from anthropic import Anthropic');
+  expect(snippet()).toContain('os.environ["OLP_API_KEY"]');
+  expect(snippet()).toContain('model="support-chat"');
+
+  findControl(target, 'TypeScript').click();
+  flushSync();
+  expect(snippet()).toContain("import Anthropic from '@anthropic-ai/sdk'");
+  expect(snippet()).toContain('process.env.OLP_API_KEY');
+  expect(snippet()).toContain('"model": "support-chat"');
+});
+
+it('hides Open in Playground without playground permission while keeping Export code available', async () => {
+  serve(
+    routes({
+      'GET /api/v1/auth/capabilities': () => json(capabilities),
+      'GET /api/v1/requests/req-viewer': () =>
+        json({
+          id: 'req-viewer',
+          route: 'chat-prod',
+          surface: 'openai',
+          operation: 'generation',
+          runtime_generation_id: 'gen-1',
+          started_at: '2026-12-24T00:00:00Z',
+          attempts: []
+        })
+    }),
+    ['read', 'usage']
+  );
+
+  const detailState = $state(requestUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(
+    RequestsPage,
+    { requestId: 'req-viewer', listState: detailState },
+    { attach: true }
+  );
+
+  await eventually(() => {
+    const buttons = [...target.querySelectorAll('header button')].map((button) => button.textContent?.trim());
+    expect(buttons).toContain('Export code');
+  });
+
+  expect(target.querySelector('header a[href*="/playground"]')).toBeNull();
+});
+
+it('shows a clear fallback note in Export code for unsupported surfaces or non-generation operations', async () => {
+  serve(
+    routes({
+      'GET /api/v1/auth/capabilities': () => json(capabilities),
+      'GET /api/v1/requests/req-embed': () =>
+        json({
+          id: 'req-embed',
+          route: 'embed-prod',
+          surface: 'native',
+          operation: 'embeddings',
+          runtime_generation_id: 'gen-1',
+          started_at: '2026-12-24T00:00:00Z',
+          attempts: []
+        })
+    }),
+    ['read', 'usage', 'playground']
+  );
+
+  const detailState = $state(requestUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(RequestsPage, { requestId: 'req-embed', listState: detailState }, { attach: true });
+
+  await eventually(() => {
+    const link = target.querySelector<HTMLAnchorElement>('header a[href*="/playground"]');
+    expect(link?.getAttribute('href')).toBe('/playground?route=embed-prod&surface=native&operation=embeddings');
+  });
+
+  clickButton(target, 'Export code');
+  flushSync();
+
+  expect(target.querySelector('[data-testid="export-code-snippet"]')).toBeNull();
+  expect(target.querySelector('dialog[open]')?.textContent).toContain('only supports OpenAI, Anthropic, and Gemini');
+  expect(target.querySelector('dialog[open]')?.textContent).toContain('native');
+});
+
+it('shows a clear fallback note in Export code for non-generation operations on a supported surface', async () => {
+  serve(
+    routes({
+      'GET /api/v1/auth/capabilities': () => json(capabilities),
+      'GET /api/v1/requests/req-openai-embed': () =>
+        json({
+          id: 'req-openai-embed',
+          route: 'embed-openai',
+          surface: 'openai',
+          operation: 'embeddings',
+          runtime_generation_id: 'gen-1',
+          started_at: '2026-12-24T00:00:00Z',
+          attempts: []
+        })
+    }),
+    ['read', 'usage', 'playground']
+  );
+
+  const detailState = $state(requestUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(
+    RequestsPage,
+    { requestId: 'req-openai-embed', listState: detailState },
+    { attach: true }
+  );
+
+  await eventually(() => {
+    const link = target.querySelector<HTMLAnchorElement>('header a[href*="/playground"]');
+    expect(link?.getAttribute('href')).toBe('/playground?route=embed-openai&surface=openai&operation=embeddings');
+  });
+
+  clickButton(target, 'Export code');
+  flushSync();
+
+  expect(target.querySelector('[data-testid="export-code-snippet"]')).toBeNull();
+  expect(target.querySelector('dialog[open]')?.textContent).toContain('chat and generation templates only');
+  expect(target.querySelector('dialog[open]')?.textContent).toContain('Embeddings');
 });

@@ -147,6 +147,27 @@ console drafts. Published updates require the observed published ETag and an
 Idempotency-Key, retaining the current routing policy and preserving
 independent drafts.
 
+To publish 1 to 100 routes in one transaction and a single runtime generation,
+use `olp routes create-routes-batch` (or `olp api create_routes_batch`) with
+`--idempotency-key` and a JSON body defining `routes` and optional
+`conflict_policy` (`fail` or `skip_existing`):
+
+```sh
+olp routes create-routes-batch --body-file routes-batch.json \
+  --idempotency-key BATCH_ROUTES_KEY
+olp api create_routes_batch --body-file routes-batch.json \
+  --idempotency-key BATCH_ROUTES_KEY
+```
+
+`olp routes list` supports server-side SQL filtering by slug substring (`q`),
+lifecycle status (`status`), and project scope (`project_id`, either a project
+UUID or `installation`), and can walk every page with `--all-pages=true`:
+
+```sh
+olp routes list --query q=assistant --query status=active \
+  --query project_id=installation --all-pages=true
+```
+
 To inspect the published route from [Getting Started](../getting-started.md)
 without sending a provider request, save this example as `preview.json`.
 The published endpoint nests the route or native request under `operation`.

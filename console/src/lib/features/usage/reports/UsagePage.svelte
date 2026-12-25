@@ -11,8 +11,14 @@
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { usageActivity } from '#lib/domain/usage/api.js';
-  import { usageBreakdown, exportUsageCsv } from '#lib/features/usage/usage.js';
+  import {
+    cacheStatistics,
+    cacheStatisticsFilters,
+    usageBreakdown,
+    exportUsageCsv
+  } from '#lib/features/usage/usage.js';
   import { getApiKey } from '#lib/domain/api-keys/api.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import UsageDetails from './UsageDetails.svelte';
   import UsageReport from './UsageReport.svelte';
   import UsageFilterForm from './UsageFilterForm.svelte';
@@ -55,6 +61,9 @@
     }
   });
 
+  const role = useRole();
+  const canViewCacheStats = $derived(role.allows('GET /api/v1/cache/statistics'));
+
   const queryClient = useQueryClient();
   const usage = createQuery(() => {
     const snapshot = applied;
@@ -76,8 +85,19 @@
     };
   });
 
+  const cacheStats = createQuery(() => {
+    const filters = cacheStatisticsFilters(applied.filters);
+    return {
+      queryKey: usageKeys.cacheStatistics(filters),
+      enabled: !urlProblem && canViewCacheStats,
+      notifyOnChangeProps: 'all',
+      queryFn: ({ signal }) => cacheStatistics(filters, signal)
+    };
+  });
+
   function refreshUsage() {
     void usage.refetch();
+    if (canViewCacheStats) void cacheStats.refetch();
     void queryClient.invalidateQueries({ queryKey: usageKeys.unpriced(applied.filters) });
   }
 
@@ -156,6 +176,7 @@
         <UsageReport
           report={{ summary: usage.data.summary, points: usage.data.points, breakdown: usage.data.breakdown }}
           {applied}
+          cacheStats={canViewCacheStats ? cacheStats : undefined}
         />
       {/if}
     </QueryView>

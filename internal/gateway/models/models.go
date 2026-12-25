@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -40,8 +42,12 @@ type capabilities struct {
 	GatewayExecution *routing.WorkflowCapability `json:"gateway_execution,omitempty"`
 }
 
-func (h *Handler) capabilities(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) capabilities {
-	caps, ok := rel.Snapshot().RouteCapabilities(route.Slug)
+func (h *Handler) capabilities(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string, dynamic bool) capabilities {
+	var caps routing.RouteCapabilities
+	var ok bool
+	if !dynamic {
+		caps, ok = rel.Snapshot().RouteCapabilities(route.Slug)
+	}
 	if !ok {
 		caps = routing.EffectiveCapabilities(rel.Snapshot(), route)
 	}
@@ -90,13 +96,62 @@ type geminiModelList struct {
 	Models []geminiModel `json:"models"`
 }
 
-func (h *Handler) object(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route *routing.Route) openAIModel {
+type expandedWildcardModel struct {
+	id     string
+	suffix string
+}
+
+func expandWildcardModels(snapshot *routing.View, route routing.Route) []expandedWildcardModel {
+	if !route.ExposeUpstreamModels || !ids.IsWildcardRouteSlug(route.Slug) {
+		return nil
+	}
+	prefix, ok := ids.WildcardRoutePrefix(route.Slug)
+	if !ok {
+		return nil
+	}
+	seen := map[string]string{}
+	for _, target := range route.Targets {
+		if target.Shadow != nil {
+			continue
+		}
+		provider, ok := snapshot.LookupProvider(target.ProviderID)
+		if !ok || !provider.Enabled() {
+			continue
+		}
+		for _, model := range provider.ModelsForOperations(route.Operations) {
+			suffix, matched := routing.ExpandWildcardModelSuffix(target.ProviderModel, model)
+			if !matched {
+				continue
+			}
+			expandedID := prefix + suffix
+			// Only the winning route may advertise an ID. Exact and more
+			// specific wildcard routes have their own authorization checks.
+			if winner, ok := snapshot.LookupRoute(expandedID); !ok || winner.Slug() != route.Slug {
+				continue
+			}
+			if _, dup := seen[expandedID]; !dup {
+				seen[expandedID] = suffix
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	expanded := make([]expandedWildcardModel, 0, len(seen))
+	for id, suffix := range seen {
+		expanded = append(expanded, expandedWildcardModel{id: id, suffix: suffix})
+	}
+	slices.SortFunc(expanded, func(a, b expandedWildcardModel) int { return strings.Compare(a.id, b.id) })
+	return expanded
+}
+
+func (h *Handler) object(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route *routing.Route, id string, dynamic bool) openAIModel {
 	return openAIModel{
-		ID:           route.Slug,
+		ID:           id,
 		Object:       "model",
 		Created:      route.PublishedAt.Unix(),
 		OwnedBy:      "openllmproxy",
-		Capabilities: h.capabilities(ctx, rel, authority, *route, "openai"),
+		Capabilities: h.capabilities(ctx, rel, authority, *route, "openai", dynamic),
 	}
 }
 
@@ -109,14 +164,21 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	now := h.now()
 	snapshot := rel.Snapshot()
+	slugs := snapshot.RouteSlugs()
 	data := []openAIModel{}
-	for _, slug := range snapshot.RouteSlugs() {
+	for _, slug := range slugs {
 		rv, ok := snapshot.LookupRoute(slug)
 		if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
 			continue
 		}
 		route := rv.Clone()
-		data = append(data, h.object(r.Context(), rel, authority, &route))
+		data = append(data, h.object(r.Context(), rel, authority, &route, route.Slug, false))
+		if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
+			for _, item := range expandWildcardModels(snapshot, route) {
+				bound := routing.BindRouteTargets(route, item.suffix)
+				data = append(data, h.object(r.Context(), rel, authority, &bound, item.id, true))
+			}
+		}
 	}
 	fault.WriteJSON(w, openAIModelList{Object: "list", Data: data})
 }
@@ -129,21 +191,28 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug := r.PathValue("model")
-	route, ok := rel.Snapshot().FindRoute(slug)
-	if !ok || !authority.Allows("models_read", slug, route.ProjectID, h.now()) {
+	route, suffix, ok := rel.Snapshot().ResolveRoute(slug)
+	if !ok || !authority.Allows("models_read", route.Slug, route.ProjectID, h.now()) {
 		fault.WriteError(w, fault.ModelNotFound(slug))
 		return
 	}
-	fault.WriteJSON(w, h.object(r.Context(), rel, authority, &route))
+	id := route.Slug
+	dynamic := false
+	if suffix != "" {
+		route = routing.BindRouteTargets(route, suffix)
+		id = slug
+		dynamic = true
+	}
+	fault.WriteJSON(w, h.object(r.Context(), rel, authority, &route, id, dynamic))
 }
 
-func (h *Handler) anthropic(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route) anthropicModel {
+func (h *Handler) anthropic(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, id string, dynamic bool) anthropicModel {
 	return anthropicModel{
-		ID:           route.Slug,
+		ID:           id,
 		Type:         "model",
-		DisplayName:  route.Slug,
+		DisplayName:  id,
 		CreatedAt:    route.PublishedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		Capabilities: h.capabilities(ctx, rel, authority, route, "anthropic"),
+		Capabilities: h.capabilities(ctx, rel, authority, route, "anthropic", dynamic),
 	}
 }
 
@@ -205,7 +274,7 @@ func geminiEmbeddingSupport(view *routing.View, route routing.Route) (single, ba
 	return single, batch
 }
 
-func (h *Handler) gemini(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) geminiModel {
+func (h *Handler) gemini(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface, id string, dynamic bool) geminiModel {
 	methods := []string{}
 	if geminiSupports(rel.Snapshot(), route, "generation", "unary") {
 		methods = append(methods, "generateContent")
@@ -224,10 +293,10 @@ func (h *Handler) gemini(ctx context.Context, rel *release.Release, authority ke
 		methods = append(methods, "batchEmbedContents")
 	}
 	return geminiModel{
-		Name:                       "models/" + route.Slug,
-		DisplayName:                route.Slug,
+		Name:                       "models/" + id,
+		DisplayName:                id,
 		SupportedGenerationMethods: methods,
-		Capabilities:               h.capabilities(ctx, rel, authority, route, surface),
+		Capabilities:               h.capabilities(ctx, rel, authority, route, surface, dynamic),
 	}
 }
 
@@ -240,28 +309,43 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if slug := r.PathValue("model"); slug != "" {
-		route, ok := rel.Snapshot().FindRoute(slug)
-		if !ok || !authority.Allows("models_read", slug, route.ProjectID, h.now()) {
+		route, suffix, ok := rel.Snapshot().ResolveRoute(slug)
+		if !ok || !authority.Allows("models_read", route.Slug, route.ProjectID, h.now()) {
 			fault.WriteSurfaceError(w, fault.ModelNotFound(slug), surface)
 			return
 		}
+		id := route.Slug
+		dynamic := false
+		if suffix != "" {
+			route = routing.BindRouteTargets(route, suffix)
+			id = slug
+			dynamic = true
+		}
 		if surface == "anthropic" {
-			fault.WriteJSON(w, h.anthropic(r.Context(), rel, authority, route))
+			fault.WriteJSON(w, h.anthropic(r.Context(), rel, authority, route, id, dynamic))
 			return
 		}
-		fault.WriteJSON(w, h.gemini(r.Context(), rel, authority, route, surface))
+		fault.WriteJSON(w, h.gemini(r.Context(), rel, authority, route, surface, id, dynamic))
 		return
 	}
 	now := h.now()
 	snapshot := rel.Snapshot()
+	slugs := snapshot.RouteSlugs()
 	if surface == "anthropic" {
 		rows := []anthropicModel{}
-		for _, slug := range snapshot.RouteSlugs() {
+		for _, slug := range slugs {
 			rv, ok := snapshot.LookupRoute(slug)
 			if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
 				continue
 			}
-			rows = append(rows, h.anthropic(r.Context(), rel, authority, rv.Clone()))
+			route := rv.Clone()
+			rows = append(rows, h.anthropic(r.Context(), rel, authority, route, route.Slug, false))
+			if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
+				for _, item := range expandWildcardModels(snapshot, route) {
+					bound := routing.BindRouteTargets(route, item.suffix)
+					rows = append(rows, h.anthropic(r.Context(), rel, authority, bound, item.id, true))
+				}
+			}
 		}
 		var first, last *string
 		if len(rows) > 0 {
@@ -272,12 +356,19 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := []geminiModel{}
-	for _, slug := range snapshot.RouteSlugs() {
+	for _, slug := range slugs {
 		rv, ok := snapshot.LookupRoute(slug)
 		if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
 			continue
 		}
-		rows = append(rows, h.gemini(r.Context(), rel, authority, rv.Clone(), surface))
+		route := rv.Clone()
+		rows = append(rows, h.gemini(r.Context(), rel, authority, route, surface, route.Slug, false))
+		if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
+			for _, item := range expandWildcardModels(snapshot, route) {
+				bound := routing.BindRouteTargets(route, item.suffix)
+				rows = append(rows, h.gemini(r.Context(), rel, authority, bound, surface, item.id, true))
+			}
+		}
 	}
 	fault.WriteJSON(w, geminiModelList{Models: rows})
 }

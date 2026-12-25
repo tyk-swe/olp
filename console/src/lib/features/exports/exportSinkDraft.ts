@@ -2,6 +2,13 @@ import { validated, type Validation } from '#lib/editing/validation.js';
 import type { CreateExportSinkInput, ExportSink, UpdateExportSinkInput } from './api';
 import type { SinkOutcome } from './presentation';
 import {
+  compilePresetCredential,
+  detectPreset,
+  emptyPresetFields,
+  findPreset,
+  type ExportSinkPresetId
+} from './presets';
+import {
   editSinkDelivery,
   newSinkDelivery,
   parseSinkCredential,
@@ -10,6 +17,9 @@ import {
 } from './sinkSettings';
 
 export type ExportSinkDraft = {
+  preset: ExportSinkPresetId;
+  presetRegion: string;
+  presetFields: Record<string, string>;
   name: string;
   destination: string;
   project: string;
@@ -28,7 +38,12 @@ type ExportSinkRequests = { create: CreateExportSinkInput; update: UpdateExportS
 
 export function exportSinkDraft(sink: ExportSink | null): ExportSinkDraft {
   const filter = sink?.filter ?? {};
+  const detected = sink ? detectPreset(sink) : { preset: 'custom' as const, region: '' };
+  const preset = findPreset(detected.preset);
   return {
+    preset: detected.preset,
+    presetRegion: detected.region,
+    presetFields: emptyPresetFields(preset),
     name: sink?.name ?? '',
     destination: sink?.destination ?? '',
     project: sink?.project_id ?? '',
@@ -66,12 +81,15 @@ export function validateExportSink(
   };
   const settings = parseSinkSettings(draft.delivery, { editing: Boolean(current), stripeKey: draft.stripeKey });
   if (settings.kind === 'invalid') return { ok: false, fieldErrors, formError: settings.message };
-  const credential = parseSinkCredential({
-    clear: draft.clearCredential,
-    type: draft.delivery.type,
-    stripeKey: draft.stripeKey,
-    json: draft.credential
-  });
+  const credential =
+    draft.preset !== 'custom' && draft.delivery.type !== 'stripe_meter'
+      ? compilePresetCredential({ preset: draft.preset, clear: draft.clearCredential, fields: draft.presetFields })
+      : parseSinkCredential({
+          clear: draft.clearCredential,
+          type: draft.delivery.type,
+          stripeKey: draft.stripeKey,
+          json: draft.credential
+        });
   if (credential.kind === 'invalid')
     return { ok: false, fieldErrors: { ...fieldErrors, credential: credential.message } };
   return validated<ExportSinkRequests, ExportSinkField>(fieldErrors, () => {

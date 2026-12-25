@@ -86,7 +86,39 @@
         ],
         "parameters": [
           {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "description": "Inclusive RFC 3339 start timestamp. Defaults to 30 days ago when both start and end are omitted.",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "description": "Exclusive RFC 3339 end timestamp.",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
             "$ref": "./shared.json#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
           }
         ],
         "responses": {
@@ -99,6 +131,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
             "description": "Authentication required"
@@ -145,6 +180,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "exact_hits": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "semantic_hits": {
+            "type": "integer",
+            "format": "int64"
+          },
           "hits": {
             "type": "integer",
             "format": "int64"
@@ -156,6 +199,12 @@
           "bypasses": {
             "type": "integer",
             "format": "int64"
+          },
+          "hit_rate": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0,
+            "maximum": 1
           },
           "avoided_costs": {
             "type": "array",
@@ -179,9 +228,12 @@
         "required": [
           "configured",
           "requests",
+          "exact_hits",
+          "semantic_hits",
           "hits",
           "misses",
           "bypasses",
+          "hit_rate",
           "avoided_costs"
         ]
       }

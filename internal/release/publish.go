@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -90,14 +91,14 @@ func ReadSnapshot(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
 	if err := readSnapshotProviders(ctx, tx, snapshot, nil); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, "SELECT r.id::text,r.slug,v.id::text,v.revision,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.activated_at,v.routing_policy,r.project_id::text,v.fidelity,v.behavior FROM olp.routes r JOIN olp.route_revisions v ON v.id=r.latest_revision_id WHERE r.state='active'")
+	rows, err := tx.Query(ctx, "SELECT r.id::text,r.slug,v.id::text,v.revision,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.activated_at,v.routing_policy,r.project_id::text,v.fidelity,v.behavior,COALESCE(c.expose_upstream_models,false) FROM olp.routes r JOIN olp.route_revisions v ON v.id=r.latest_revision_id LEFT JOIN olp.model_catalog_route_settings c ON c.route_id=r.id WHERE r.state='active'")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var revision routing.RouteRevision
-		if err = rows.Scan(&revision.ID, &revision.Slug, &revision.RevisionID, &revision.Revision, &revision.Operations, &revision.OverallTimeout, &revision.MaxAttempts, &revision.Targets, &revision.PublishedAt, &revision.Policy, &revision.ProjectID, &revision.Fidelity, &revision.Behavior); err != nil {
+		if err = rows.Scan(&revision.ID, &revision.Slug, &revision.RevisionID, &revision.Revision, &revision.Operations, &revision.OverallTimeout, &revision.MaxAttempts, &revision.Targets, &revision.PublishedAt, &revision.Policy, &revision.ProjectID, &revision.Fidelity, &revision.Behavior, &revision.ExposeUpstreamModels); err != nil {
 			return nil, err
 		}
 		route, err := routing.DecodeRouteRevision(revision)
@@ -148,7 +149,69 @@ func ReadSnapshot(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	healthPolicy, err := readInstallationHealthPolicy(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	snapshot.InstallationHealthPolicy = &healthPolicy
 	return snapshot, compileCodeMode(ctx, tx, snapshot)
+}
+
+func readInstallationHealthPolicy(ctx context.Context, tx pgx.Tx) (routing.HealthPolicy, error) {
+	policy := routing.DefaultHealthPolicy()
+	rows, err := tx.Query(ctx, "SELECT key, value FROM olp.settings WHERE key LIKE 'health.%'")
+	if err != nil {
+		return routing.HealthPolicy{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, value string
+		if err = rows.Scan(&key, &value); err != nil {
+			return routing.HealthPolicy{}, err
+		}
+		switch key {
+		case "health.failure_threshold":
+			n, parseErr := strconv.Atoi(value)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.FailureThreshold = n
+		case "health.failure_window_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.FailureWindowSeconds = n
+		case "health.circuit_open_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.CircuitOpenSeconds = n
+		case "health.rate_limit_cooldown_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.RateLimitCooldownSeconds = n
+		case "health.max_cooldown_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.MaxCooldownSeconds = n
+		case "health.credential_cooldown_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.CredentialCooldownSeconds = n
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return routing.HealthPolicy{}, err
+	}
+	return policy, nil
 }
 
 // ReadRouteDependencies builds just the inputs ValidateRouteContracts reads.

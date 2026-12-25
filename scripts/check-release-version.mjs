@@ -27,11 +27,9 @@ export function checkReleaseVersion(read, tag) {
   for (const [file, extract] of versionCopies) {
     const extracted = extract(read(file));
     const actuals = Array.isArray(extracted) ? extracted : [extracted];
-    if (actuals.length === 0)
-      throw new Error(`${file} has no matching version; expected workspace ${version}`);
+    if (actuals.length === 0) throw new Error(`${file} has no matching version; expected workspace ${version}`);
     for (const actual of actuals) {
-      if (actual !== version)
-        throw new Error(`${file} version ${actual} does not match workspace ${version}`);
+      if (actual !== version) throw new Error(`${file} version ${actual} does not match workspace ${version}`);
     }
   }
   if (tag && tag !== `v${version}`) throw new Error(`Tag must equal v${version}`);
@@ -39,9 +37,6 @@ export function checkReleaseVersion(read, tag) {
 }
 
 if (import.meta.main) {
-  const version = checkReleaseVersion(
-    (file) => readFileSync(join(repoRoot, file), 'utf8'),
-    process.argv[2]
-  );
+  const version = checkReleaseVersion((file) => readFileSync(join(repoRoot, file), 'utf8'), process.argv[2]);
   console.log(`Release version: ${version}`);
 }

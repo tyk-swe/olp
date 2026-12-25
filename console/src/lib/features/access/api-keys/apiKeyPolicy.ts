@@ -1,7 +1,7 @@
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import {
   namedLimitForm,
-  namedLimitsInput,
+  keyScopedNamedLimitsInput,
   namedLimitsError,
   type NamedLimitRow
 } from '#lib/features/budgets/namedLimits.js';
@@ -38,7 +38,10 @@ export type ApiKeyFormState = {
   dailyCostLimit: string;
   monthlyCostLimit: string;
   weeklyCostLimit: string;
+  totalCostLimit: string;
+  budgetDuration: string;
   costBasis: string;
+  enforcementMode: 'hard' | 'soft';
   expiresAt: string;
   allowProviderState: boolean;
   responseMetadata: boolean;
@@ -46,6 +49,7 @@ export type ApiKeyFormState = {
   endUserSource: '' | EndUserSource;
   endUserPolicy: PolicyForm;
   routeLimits: NamedLimitRow[];
+  modelLimits: NamedLimitRow[];
   limitTemplate: string;
   allowedAttributionKeys: string[];
   attributionPolicy: AttributionForm;
@@ -77,7 +81,10 @@ export function createApiKeyFormState(editing: ApiKey | null = null): ApiKeyForm
     dailyCostLimit: editing?.budget.daily.limit ?? '',
     monthlyCostLimit: editing?.budget.monthly.limit ?? '',
     weeklyCostLimit: editing?.budget.weekly?.limit ?? '',
+    totalCostLimit: editing?.total_cost_limit ?? editing?.budget.total?.limit ?? '',
+    budgetDuration: editing?.budget_duration ?? '',
     costBasis: editing?.cost_basis ?? '',
+    enforcementMode: editing?.enforcement_mode ?? 'hard',
     expiresAt: editing?.expires_at ? dateTimeLocalValue(editing.expires_at) : '',
     allowProviderState: editing?.allow_provider_state ?? false,
     responseMetadata: editing?.response_metadata ?? false,
@@ -85,6 +92,7 @@ export function createApiKeyFormState(editing: ApiKey | null = null): ApiKeyForm
     endUserSource: editing?.end_user_source ?? '',
     endUserPolicy: policyForm(editing?.end_user_policy),
     routeLimits: namedLimitForm(editing?.route_limits),
+    modelLimits: namedLimitForm(editing?.model_limits),
     limitTemplate: editing?.limit_template ?? '',
     attributionPolicy: attributionForm(
       editing
@@ -138,16 +146,20 @@ export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey |
     daily_cost_limit: optionalDecimal(state.dailyCostLimit),
     monthly_cost_limit: optionalDecimal(state.monthlyCostLimit),
     weekly_cost_limit: optionalDecimal(state.weeklyCostLimit),
+    total_cost_limit: optionalDecimal(state.totalCostLimit),
+    budget_duration: state.budgetDuration.trim() || null,
     ...(state.costBasis && state.costBasis !== editing?.cost_basis
       ? { cost_basis: state.costBasis as CreateApiKeyInput['cost_basis'] }
       : {}),
+    enforcement_mode: state.enforcementMode,
     expires_at: state.expiresAt ? new Date(state.expiresAt).toISOString() : null,
     allow_provider_state: state.allowProviderState,
     response_metadata: state.responseMetadata,
     forbid_response_cache: state.forbidResponseCache,
     end_user_source: state.endUserSource || null,
     end_user_policy: policyInput(state.endUserPolicy),
-    route_limits: namedLimitsInput(state.routeLimits),
+    route_limits: keyScopedNamedLimitsInput(state.routeLimits),
+    model_limits: keyScopedNamedLimitsInput(state.modelLimits),
     limit_template: state.limitTemplate.trim() || null,
     allowed_attribution_keys: state.allowedAttributionKeys,
     required_attribution_keys: attributionInput(state.attributionPolicy)?.required_attribution_keys ?? [],
@@ -173,6 +185,9 @@ export const serverFields = {
   max_concurrency: 'maxConcurrency',
   daily_cost_limit: 'dailyCostLimit',
   weekly_cost_limit: 'weeklyCostLimit',
+  total_cost_limit: 'totalCostLimit',
+  budget_duration: 'budgetDuration',
+  enforcement_mode: 'enforcementMode',
   priority: 'priority',
   max_priority: 'maxPriority',
   rotation_interval_days: 'rotationIntervalDays',
@@ -188,6 +203,7 @@ export const serverFields = {
   response_metadata: 'advanced',
   budget_group_id: 'advanced',
   route_limits: 'advanced',
+  model_limits: 'advanced',
   run_limits: 'advanced',
   end_user_source: 'advanced',
   end_user_policy: 'advanced',
@@ -219,6 +235,8 @@ export function compileApiKeyPolicy(
     dailyCostLimit: form.dailyCostLimit,
     monthlyCostLimit: form.monthlyCostLimit,
     weeklyCostLimit: form.weeklyCostLimit,
+    totalCostLimit: form.totalCostLimit,
+    budgetDuration: form.budgetDuration,
     expiresAt: expiryUnchanged(form, editing) ? undefined : form.expiresAt,
     priority: form.priority,
     maxPriority: form.maxPriority
@@ -254,6 +272,7 @@ export function compileApiKeyPolicy(
       : form.endUserPolicy.enabled && !form.endUserSource
         ? 'Choose an identifier source before enabling end-user limits.'
         : namedLimitsError(form.routeLimits, 'route') ||
+          namedLimitsError(form.modelLimits, 'model') ||
           policyError(form.endUserPolicy) ||
           attributionError(form.attributionPolicy) ||
           groupNamesError(groupNames(form.allowedRouteGroups)) ||

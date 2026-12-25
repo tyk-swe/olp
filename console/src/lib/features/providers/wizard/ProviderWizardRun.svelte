@@ -212,6 +212,11 @@
               errors={operation.fieldErrors}
               issues={operation.issues}
               grantEnrolled={connection.grantEnrolled}
+              onTest={async (event) => {
+                const root = (event.currentTarget as HTMLElement).closest('main');
+                await connection.testConnection();
+                await focusFormError(root);
+              }}
               onSubmit={async (event) => {
                 event.preventDefault();
                 const root = (event.currentTarget as HTMLFormElement).closest('main');

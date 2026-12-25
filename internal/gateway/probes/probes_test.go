@@ -684,6 +684,83 @@ func TestProberRunCancellationStopsWorkers(t *testing.T) {
 	}
 }
 
+func TestShareProbeUsesProviderEffectiveCircuitOpenDuration(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	valkey := newFakeValkey()
+	providerID := uuid.NewString()
+	rel, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{
+		Generation: routing.Generation{ID: uuid.NewString()},
+		Providers: map[string]routing.Provider{
+			providerID: {
+				ID:          providerID,
+				Name:        "flaky",
+				RevisionID:  uuid.NewString(),
+				Enabled:     true,
+				HealthProbe: &routing.HealthProbe{IntervalSeconds: 60},
+				HealthPolicy: &routing.HealthPolicyOverride{
+					CircuitOpenSeconds: new(int64(180)),
+				},
+				Identity: config.Identity[string]{
+					Kind:            "openai_compatible",
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        "https://example.invalid/v1",
+					AuthMode:        "api_key",
+				},
+			},
+		},
+		Routes: map[string]routing.Route{
+			"route-a": {
+				ID:             uuid.NewString(),
+				RoutingID:      uuid.NewString(),
+				Slug:           "route-a",
+				RevisionID:     uuid.NewString(),
+				Operations:     []string{"generation"},
+				OverallTimeout: 60000,
+				MaxAttempts:    2,
+				Fidelity:       routing.RouteFidelity{Mode: routing.FidelityTransformed},
+				Targets: []routing.Target{{
+					ID:            uuid.NewString(),
+					ProviderID:    providerID,
+					ProviderModel: "model-1",
+					Weight:        1,
+					Timeout:       3000,
+					RoutingID:     uuid.NewString(),
+				}},
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := Prober{
+		Now:       func() time.Time { return now },
+		Runtime:   staticRuntime{rel: rel},
+		Admission: newTestAdmission(t, valkey),
+		Generate: func(_ context.Context, _ *release.Release, _ routing.Route, _ *wire.Request) kernel.ProbeAttempt {
+			return kernel.ProbeAttempt{Reached: true, Failed: true, Class: kernel.ClassUpstreamServer}
+		},
+	}
+
+	probed, err := p.probeDue(t.Context())
+	if err != nil {
+		t.Fatalf("probeDue failed: %v", err)
+	}
+	if probed != 1 {
+		t.Fatalf("probed = %d, want 1", probed)
+	}
+	wantUntil := fmt.Sprintf("%d", now.Add(180*time.Second).UnixMilli())
+	valkey.mu.Lock()
+	gotUntil := valkey.circuits[providerID]
+	valkey.mu.Unlock()
+	if gotUntil != wantUntil {
+		t.Fatalf("published circuit until = %q, want %q (180s override)", gotUntil, wantUntil)
+	}
+}
+
 func BenchmarkProbeDue(b *testing.B) {
 	const (
 		numTargets   = 8

@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -835,5 +836,104 @@ func TestRegionalStreamGaps(t *testing.T) {
 	}
 	if missing != 2 || malformed != 2 {
 		t.Fatalf("wanted one gap per loss per region, got missing=%d malformed=%d", missing, malformed)
+	}
+}
+
+func TestUnpricedUsageWithTotalBudgets(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	const model = "unpriced-model"
+	account := limits.KeyModelBudgetID(f.keyID, model)
+	const route = "team/chat/*"
+	routeAccount := limits.KeyRouteBudgetID(f.keyID, route)
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,api_key_id,route_slug,initialized) VALUES($1,$2,$3,true)`, routeAccount, f.keyID, route)
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy='{"total_cost_limit":"5","route_limits":{"team/chat/*":{"total_cost_limit":"3"}},"model_limits":{"unpriced-model":{"total_cost_limit":"2","budget_duration":"1h"}}}' WHERE id=$1`, f.keyID)
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,api_key_id,upstream_model,initialized) VALUES($1,$2,$3,true)`, account, f.keyID, model)
+	f.observedAt = time.Now().UTC()
+	attempt := f.attempt(1)
+	attempt.UpstreamModel = model
+	request := f.event(attempt)
+	request.RouteSlug = route
+	event, err := usage.NewAccountingEvent(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ingest.PersistEvent(ctx, pool, event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(stage string, snapshots []limits.Snapshot) {
+		t.Helper()
+		for _, owner := range []string{f.keyID, account, routeAccount} {
+			for _, basis := range []limits.Basis{limits.BasisCost, limits.BasisCharge} {
+				if !slices.ContainsFunc(snapshots, func(s limits.Snapshot) bool {
+					return s.OwnerID == owner && s.Basis == basis && s.Windows.HasTotal && s.UnpricedAttempts == 1
+				}) {
+					t.Fatalf("%s: missing total window or monthly missing-price count for %s (%s): %+v", stage, owner, basis, snapshots)
+				}
+			}
+		}
+	}
+	check("ingestion", result.CostSnapshots)
+	mustExec(t, pool, `DELETE FROM olp.api_key_cost_windows WHERE api_key_id=$1`, f.keyID)
+	mustExec(t, pool, `DELETE FROM olp.aggregate_cost_windows WHERE account_id IN ($1,$2)`, account, routeAccount)
+	rebuilt, err := ledger.Snapshots(ctx, pool, f.observedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("reconciliation", rebuilt)
+}
+
+func TestRetentionPreservesMidHourBudgetBoundaries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	hour := time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
+	at := func(minute int) time.Time { return hour.Add(time.Duration(minute) * time.Minute) }
+	const route = "usage-fixture"
+	routeID := limits.KeyRouteBudgetID(f.keyID, route)
+	modelID := limits.KeyModelBudgetID(f.keyID, vendor.Model)
+	mustExec(t, pool, `UPDATE olp.pricing_revisions SET effective_at=$1`, hour)
+	mustExec(t, pool, `UPDATE olp.api_keys SET created_at=$2, spend_reset_at=$3,
+		policy='{"total_cost_limit":"1","route_limits":{"usage-fixture":{"total_cost_limit":"1","budget_duration":"10m"}}}'
+		WHERE id=$1`, f.keyID, hour, at(5))
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,api_key_id,route_slug,upstream_model,spend_reset_at)
+		VALUES ($1,$2,$3,NULL,$4), ($5,$2,NULL,$6,$7)`, routeID, f.keyID, route, at(5), modelID, vendor.Model, at(27))
+	mustExec(t, pool, `INSERT INTO olp.settings(key,value,etag,updated_by) VALUES('retention.usage_days','1',gen_random_uuid(),$1)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, f.ownerID)
+	for _, minutes := range [][]int{{2, 7, 28, 36}, {37}} {
+		for _, minute := range minutes {
+			f.observedAt = at(minute)
+			event, err := usage.NewAccountingEvent(f.event(f.attempt(1)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ingest.PersistEvent(ctx, pool, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if report, err := retention.RunMaintenance(ctx, pool, hour.Add(48*time.Hour), maintenancePurges()); err != nil || report.UsageRows != int64(len(minutes)) {
+			t.Fatalf("roll up %v: %+v, %v", minutes, report, err)
+		}
+	}
+	mustExec(t, pool, `DELETE FROM olp.api_key_cost_windows WHERE api_key_id=$1`, f.keyID)
+	mustExec(t, pool, `DELETE FROM olp.aggregate_cost_windows WHERE account_id IN ($1,$2)`, routeID, modelID)
+	if _, err := ledger.Snapshots(ctx, pool, at(39)); err != nil {
+		t.Fatal(err)
+	}
+	var valid bool
+	err := pool.QueryRow(ctx, `WITH hourly AS (
+		SELECT min(bucket) AS first_hour,max(bucket) AS last_hour,sum(request_count) AS requests,sum(estimated_cost)/5 AS unit_cost
+		FROM olp.attempt_usage_hourly WHERE api_key_id=$1
+	) SELECT first_hour=$2 AND last_hour=$2 AND requests=5 AND unit_cost>0
+		AND (SELECT accrued FROM olp.api_key_cost_windows WHERE api_key_id=$1 AND window_kind='total')=4*unit_cost
+		AND (SELECT accrued FROM olp.aggregate_cost_windows WHERE account_id=$3 AND window_kind='day')=3*unit_cost
+		AND (SELECT accrued FROM olp.aggregate_cost_windows WHERE account_id=$4 AND window_kind='total')=2*unit_cost
+		FROM hourly`, f.keyID, hour, modelID, routeID).Scan(&valid)
+	if err != nil || !valid {
+		t.Fatalf("expected 5 hourly requests, 4 after key reset, 3 after model reset and 2 in current route window: %v", err)
 	}
 }

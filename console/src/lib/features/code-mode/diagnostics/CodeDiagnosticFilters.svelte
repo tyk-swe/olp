@@ -86,7 +86,7 @@
           {/if}
           {#if section.filters.endUser}
             <InputField
-              label="End-user digest"
+              label="End-user hash"
               bind:value={filterForm.endUser}
               placeholder="64-char hex or unidentified"
             />

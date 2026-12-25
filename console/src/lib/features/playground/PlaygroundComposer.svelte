@@ -17,6 +17,7 @@
   import { translationFormats } from './audioTranslation';
   import { nativeDialects } from './nativeOperation';
   import { playgroundTemplates } from '#lib/requestTemplates.js';
+  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { errorMessage } from '#lib/management/http.js';
   import { isApplePlatform } from '#lib/platform.js';
   import type { PlaygroundState, PlaygroundValidationField } from './playgroundState.svelte';
@@ -73,6 +74,27 @@
   const isMac = isApplePlatform();
 
   const running = $derived(playground.running);
+  let composerEl = $state<HTMLFormElement>();
+  let threadListEl = $state<HTMLDivElement>();
+
+  function promptTextarea() {
+    return composerEl?.querySelector<HTMLTextAreaElement>('textarea[data-prompt-input]');
+  }
+
+  function clearThread(origin?: Element | null) {
+    playground.clearThread();
+    void restoreFocusAfterUnmount(promptTextarea, { origin, preventScroll: true });
+  }
+
+  function removeTurn(index: number, origin?: Element | null) {
+    playground.removeMessage(index);
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => threadListEl?.querySelectorAll<HTMLButtonElement>('[data-remove-turn]'),
+      fallback: promptTextarea
+    });
+  }
 
   function submitShortcut(event: KeyboardEvent) {
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
@@ -82,7 +104,7 @@
   }
 </script>
 
-<form class="card composer stack" onsubmit={playground.submit}>
+<form class="card composer stack" onsubmit={playground.submit} bind:this={composerEl}>
   <SegmentedRadioGroup
     label="Composer"
     name="playground-composer"
@@ -290,10 +312,10 @@
               <NavIcon name="plus" size={13} />
               Add turn
             </Button>
-            <Button small variant="quiet" onclick={playground.clearThread}>Clear thread</Button>
+            <Button small variant="quiet" onclick={(event) => clearThread(event.currentTarget)}>Clear thread</Button>
           </div>
         </div>
-        <div class="thread-list">
+        <div class="thread-list" bind:this={threadListEl}>
           {#each playground.messages as msg, index (index)}
             <div class="thread-item" data-testid={`thread-turn-${index}`}>
               <div class="thread-item-head">
@@ -316,8 +338,9 @@
                   variant="quiet"
                   icon
                   small
+                  data-remove-turn
                   aria-label={`Remove turn ${index + 1}`}
-                  onclick={() => playground.removeMessage(index)}
+                  onclick={(event) => removeTurn(index, event.currentTarget)}
                 >
                   <NavIcon name="close" size={14} />
                 </Button>
@@ -337,6 +360,7 @@
     {/if}
     <TextareaField
       label={playground.messages.length > 0 ? 'Follow-up prompt' : 'Prompt'}
+      data-prompt-input
       bind:value={playground.input}
       rows={playground.messages.length > 0 ? 4 : 9}
       onkeydown={submitShortcut}
@@ -430,7 +454,7 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
-    align-items: start;
+    align-items: end;
   }
   .thread-section {
     display: grid;

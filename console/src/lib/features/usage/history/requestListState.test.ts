@@ -106,4 +106,18 @@ describe('request history filters', () => {
   ] satisfies [Partial<RequestForm>, string][])('rejects invalid status class or ID filter %o', (fields, error) => {
     expect(requestProblem({ ...blank, ...fields })).toBe(error);
   });
+
+  it('round trips cache_result in URL search parameters and rejects unknown values', () => {
+    for (const value of ['any_hit', 'hit', 'semantic-hit', 'miss', 'bypass'] as const) {
+      const source = new URLSearchParams({ cache_result: value.toUpperCase() });
+      const state = requestUrl.state(source);
+      expect(state.applied.cache_result).toBe(value);
+      expect(requestProblem(state, true)).toBeNull();
+      const serialized = requestSearch(state.applied);
+      expect(serialized).toContain(`cache_result=${value}`);
+      expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
+    }
+
+    expect(requestProblem({ ...blank, cacheResult: 'unknown' })).toBe('Unknown cache status: unknown');
+  });
 });

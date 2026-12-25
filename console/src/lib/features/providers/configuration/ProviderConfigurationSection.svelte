@@ -53,7 +53,13 @@
           editorView.fieldErrors.authMode ||
           editorView.fieldErrors.profileId ||
           editorView.fieldErrors.apiVersion ||
-          editorView.fieldErrors.deployment
+          editorView.fieldErrors.deployment ||
+          editorView.fieldErrors.healthFailureThreshold ||
+          editorView.fieldErrors.healthFailureWindowSeconds ||
+          editorView.fieldErrors.healthCircuitOpenSeconds ||
+          editorView.fieldErrors.healthRateLimitCooldownSeconds ||
+          editorView.fieldErrors.healthMaxCooldownSeconds ||
+          editorView.fieldErrors.healthCredentialCooldownSeconds
         )}
       >
         <div class="form-grid">
@@ -70,6 +76,7 @@
           values={editValues}
           idPrefix="detail"
           error={editorView.fieldErrors.profileId}
+          errors={editorView.fieldErrors}
           {editor}
           disabled={!canManage || Boolean(busy)}
           onChange={editor.touch}

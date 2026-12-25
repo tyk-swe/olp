@@ -1,11 +1,14 @@
 package reports
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
@@ -58,7 +61,7 @@ func TestUsageBreakdownDefaultsToRoute(t *testing.T) {
 }
 
 func TestOversizedExportIsUnprocessable(t *testing.T) {
-	_, err := RequestCSV(make([]RequestSummary, 10001))
+	_, err := RequestCSV(make([]RequestExportRow, 10001))
 	got := usageProblem(t, err)
 	if got.Status != 422 || got.Code != "export_too_large" {
 		t.Fatalf("problem = %d %s, want 422 export_too_large", got.Status, got.Code)
@@ -150,5 +153,249 @@ func TestRequestFiltersStatusClassAndIDs(t *testing.T) {
 		if len(q.args) != 3 {
 			t.Fatalf("args len = %d, want 3", len(q.args))
 		}
+	}
+}
+
+func TestRequestFiltersCacheResult(t *testing.T) {
+	bad := "cached"
+	if p := usageProblem(t, RequestFilters{CacheResult: &bad}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("bad cache_result gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	anyHit := "any_hit"
+	fAny := RequestFilters{CacheResult: &anyHit, Projects: AllProjects()}
+	if err := fAny.Validate(); err != nil {
+		t.Fatalf("any_hit validation failed: %v", err)
+	}
+	var qAny filterQuery
+	fAny.push(&qAny)
+	if got, want := qAny.sql(), " AND r.cache_result IN ('hit', 'semantic-hit')"; got != want {
+		t.Fatalf("any_hit sql = %q, want %q", got, want)
+	}
+	if len(qAny.args) != 0 {
+		t.Fatalf("any_hit args = %v, want empty", qAny.args)
+	}
+
+	for _, exact := range []string{"hit", "semantic-hit", "miss", "bypass"} {
+		v := exact
+		f := RequestFilters{CacheResult: &v, Projects: AllProjects()}
+		if err := f.Validate(); err != nil {
+			t.Fatalf("cache_result=%q validation failed: %v", exact, err)
+		}
+		var q filterQuery
+		f.push(&q)
+		if got, want := q.sql(), " AND r.cache_result = $1"; got != want {
+			t.Fatalf("cache_result=%q sql = %q, want %q", exact, got, want)
+		}
+		if len(q.args) != 1 || q.args[0] != exact {
+			t.Fatalf("cache_result=%q args = %v, want [%s]", exact, q.args, exact)
+		}
+	}
+}
+
+type recordingQueryer struct {
+	queries []string
+}
+
+func (r *recordingQueryer) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	r.queries = append(r.queries, sql)
+	return emptyRows{}, nil
+}
+
+func (r *recordingQueryer) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	r.queries = append(r.queries, sql)
+	return errRow{err: pgx.ErrNoRows}
+}
+
+type emptyRows struct {
+	pgx.Rows
+}
+
+func (emptyRows) Close()     {}
+func (emptyRows) Err() error { return nil }
+func (emptyRows) Next() bool { return false }
+
+type errRow struct{ err error }
+
+func (e errRow) Scan(_ ...any) error { return e.err }
+
+func TestListRequestsProjectionOmitsHeavyJSONB(t *testing.T) {
+	key, val := "session", "sess-123"
+	rec := &recordingQueryer{}
+	items, next, err := ListRequests(t.Context(), rec, RequestFilters{
+		AttributionKey:   &key,
+		AttributionValue: &val,
+		Projects:         AllProjects(),
+	}, nil, 50)
+	if err != nil {
+		t.Fatalf("ListRequests: %v", err)
+	}
+	if len(items) != 0 || next != nil {
+		t.Fatalf("unexpected items=%d next=%v", len(items), next)
+	}
+	if len(rec.queries) != 1 {
+		t.Fatalf("recorded %d queries, want 1", len(rec.queries))
+	}
+	selectFrom, whereClause, ok := strings.Cut(rec.queries[0], " WHERE true")
+	if !ok {
+		t.Fatalf("missing WHERE true clause in SQL: %s", rec.queries[0])
+	}
+	for _, forbidden := range []string{"guardrail_decisions", "attribution", "container_sessions", "jsonb_array_elements"} {
+		if strings.Contains(selectFrom, forbidden) {
+			t.Errorf("ListRequests SELECT/FROM unexpectedly contains %q:\n%s", forbidden, selectFrom)
+		}
+	}
+	if !strings.Contains(whereClause, "r.attribution ?") || !strings.Contains(whereClause, "r.attribution->>") {
+		t.Errorf("ListRequests WHERE clause lost attribution filtering:\n%s", whereClause)
+	}
+}
+
+func TestReadRequestExportProjectionOmitsGuardrailDecisions(t *testing.T) {
+	rec := &recordingQueryer{}
+	items, err := ReadRequestExport(t.Context(), rec, RequestFilters{Projects: AllProjects()})
+	if err != nil {
+		t.Fatalf("ReadRequestExport: %v", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("unexpected items=%d", len(items))
+	}
+	if len(rec.queries) != 1 {
+		t.Fatalf("recorded %d queries, want 1", len(rec.queries))
+	}
+	sql := rec.queries[0]
+	if strings.Contains(sql, "guardrail_decisions") {
+		t.Errorf("ReadRequestExport unexpectedly selects guardrail_decisions:\n%s", sql)
+	}
+	if !strings.Contains(sql, "COALESCE(r.attribution->>'session', '')") {
+		t.Errorf("ReadRequestExport missing session projection:\n%s", sql)
+	}
+	if !strings.Contains(sql, "u.container_sessions") {
+		t.Errorf("ReadRequestExport missing container_sessions projection:\n%s", sql)
+	}
+	if strings.Contains(sql, "r.attribution,") {
+		t.Errorf("ReadRequestExport should not select full r.attribution map:\n%s", sql)
+	}
+}
+
+func TestGetRequestProjectionIncludesDetailFields(t *testing.T) {
+	rec := &recordingQueryer{}
+	_, err := GetRequest(t.Context(), rec, "123e4567-e89b-12d3-a456-426614174000")
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("GetRequest err = %v, want pgx.ErrNoRows", err)
+	}
+	if len(rec.queries) != 1 {
+		t.Fatalf("recorded %d queries, want 1", len(rec.queries))
+	}
+	sql := rec.queries[0]
+	for _, required := range []string{"r.attribution", "r.guardrail_decisions", "u.container_sessions"} {
+		if !strings.Contains(sql, required) {
+			t.Errorf("GetRequest missing %q:\n%s", required, sql)
+		}
+	}
+}
+
+func TestRequestListItemJSONOmitsDetailOnlyFields(t *testing.T) {
+	tokens := int64(42)
+	storage := "100"
+	cache := "200"
+	item := RequestListItem{
+		ID:                  "123e4567-e89b-12d3-a456-426614174000",
+		RuntimeGenerationID: "223e4567-e89b-12d3-a456-426614174000",
+		Route:               "chat-prod",
+		Operation:           "chat.completions",
+		Surface:             "openai",
+		Origin:              "caller",
+		StartedAt:           time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+		RetainedCounters: RetainedCounters{
+			TrainingTokens:     &tokens,
+			StorageByteSeconds: &storage,
+			CacheTokenSeconds:  &cache,
+		},
+	}
+	raw, err := json.Marshal(item)
+	if err != nil {
+		t.Fatalf("marshal RequestListItem: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal RequestListItem: %v", err)
+	}
+	for _, omitted := range []string{"attribution", "guardrail_decisions", "container_sessions"} {
+		if _, exists := decoded[omitted]; exists {
+			t.Errorf("RequestListItem JSON unexpectedly contains %q", omitted)
+		}
+	}
+	for _, present := range []string{"id", "route", "training_tokens", "storage_byte_seconds", "cache_token_seconds"} {
+		if _, exists := decoded[present]; !exists {
+			t.Errorf("RequestListItem JSON missing %q", present)
+		}
+	}
+}
+
+func TestRequestCSVFormatAndColumns(t *testing.T) {
+	started := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	completed := started.Add(150 * time.Millisecond)
+	apiKey := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	status := int32(200)
+	latency := int64(150)
+	ttft := int64(40)
+	inTok := int64(100)
+	outTok := int64(50)
+	cost := "0.0012"
+	currency := "USD"
+	unpriced := false
+	complete := true
+	rows := []RequestExportRow{
+		{
+			RequestListItem: RequestListItem{
+				ID:                  "11111111-1111-7111-8111-111111111111",
+				RuntimeGenerationID: "22222222-2222-7222-8222-222222222222",
+				APIKeyID:            &apiKey,
+				Origin:              "caller",
+				Route:               "chat-prod",
+				Operation:           "chat.completions",
+				Surface:             "openai",
+				StartedAt:           started,
+				CompletedAt:         &completed,
+				StatusCode:          &status,
+				TotalLatencyMS:      &latency,
+				FirstByteMS:         &ttft,
+				AttemptCount:        1,
+				TokenTotals:         TokenTotals{InputTokens: &inTok, OutputTokens: &outTok},
+				EstimatedCost:       &cost,
+				Charge:              &cost,
+				Currency:            &currency,
+				Unpriced:            &unpriced,
+				UsageComplete:       &complete,
+				EndUserDigest:       "abcd",
+				PayloadCaptured:     true,
+			},
+			SessionID:         "sess-42",
+			ContainerSessions: map[string]int64{"small": 2},
+		},
+		{
+			RequestListItem: RequestListItem{
+				ID:                  "33333333-3333-7333-8333-333333333333",
+				RuntimeGenerationID: "22222222-2222-7222-8222-222222222222",
+				Origin:              "caller",
+				Route:               "chat-prod",
+				Operation:           "chat.completions",
+				Surface:             "openai",
+				StartedAt:           started,
+			},
+		},
+	}
+	got, err := RequestCSV(rows)
+	if err != nil {
+		t.Fatalf("RequestCSV: %v", err)
+	}
+	want := strings.Join([]string{
+		"request_id,runtime_generation_id,api_key_id,origin,parent_request_id,route,operation,surface,started_at,completed_at,status_code,error_class,total_latency_ms,first_byte_ms,attempt_count,input_tokens,output_tokens,cached_input_tokens,cache_write_input_tokens,cache_write_5m_input_tokens,cache_write_1h_input_tokens,audio_input_tokens,cached_audio_input_tokens,audio_output_tokens,image_input_tokens,cached_image_input_tokens,image_output_tokens,training_tokens,storage_byte_seconds,cache_token_seconds,container_sessions,estimated_cost,charge,currency,unpriced,usage_complete,end_user_digest,session_id,payload_captured",
+		`11111111-1111-7111-8111-111111111111,22222222-2222-7222-8222-222222222222,aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee,caller,,chat-prod,chat.completions,openai,2026-06-01T12:00:00Z,2026-06-01T12:00:00.15Z,200,,150,40,1,100,50,,,,,,,,,,,,,,"{""small"":2}",0.0012,0.0012,USD,false,true,abcd,sess-42,true`,
+		`33333333-3333-7333-8333-333333333333,22222222-2222-7222-8222-222222222222,,caller,,chat-prod,chat.completions,openai,2026-06-01T12:00:00Z,,,,,,0,,,,,,,,,,,,,,,,,,,,,,,,false`,
+		"",
+	}, "\r\n")
+	if string(got) != want {
+		t.Fatalf("RequestCSV mismatch:\ngot:\n%s\nwant:\n%s", string(got), want)
 	}
 }

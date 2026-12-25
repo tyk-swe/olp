@@ -64,6 +64,11 @@ func (x *Run) admissionLimits(authority keyauthority.Authority) keyauthority.App
 	return admitted.LimitsFor(x.limitRoute())
 }
 
+func (x *Run) admissionLimitsForModel(authority keyauthority.Authority, model string) keyauthority.ApplicableLimits {
+	admitted := x.AdmissionAuthority(authority)
+	return admitted.LimitsForModel(x.limitRoute(), model)
+}
+
 // limitRoute matches the route used by request accounting. Collection reads have
 // no single route; collection readers admit each represented route separately.
 func (x *Run) limitRoute() string {

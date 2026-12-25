@@ -132,3 +132,29 @@ func TestRequestFiltersParseStatusClassTraceAndRequestID(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestFiltersParseCacheResult(t *testing.T) {
+	api := &API{}
+	for _, valid := range []string{"hit", "semantic-hit", "miss", "bypass", "any_hit", "HIT"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/requests?cache_result="+valid, nil)
+		filters, err := api.requestFilters(req, authz.Principal{AllProjects: true})
+		if err != nil {
+			t.Fatalf("cache_result=%q rejected: %v", valid, err)
+		}
+		want := valid
+		if valid == "HIT" {
+			want = "hit"
+		}
+		if filters.CacheResult == nil || *filters.CacheResult != want {
+			t.Fatalf("cache_result=%q parsed as %v, want %q", valid, filters.CacheResult, want)
+		}
+	}
+
+	for _, bad := range []string{"unknown", "semantic", "cached"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/requests?cache_result="+bad, nil)
+		_, err := api.requestFilters(req, authz.Principal{AllProjects: true})
+		if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
+			t.Fatalf("cache_result=%q gave %d %s, want 400 invalid_filter", bad, p.Status, p.Code)
+		}
+	}
+}

@@ -128,9 +128,22 @@ describe('semantic border token contrast', () => {
 
     it(`keeps focus indicator contrast at or above 3:1 in ${theme} mode`, () => {
       const focus = color('--focus');
-      for (const surfaceToken of ['--canvas', '--surface', '--surface-subtle', '--surface-selected']) {
+      for (const surfaceToken of [
+        '--canvas',
+        '--surface',
+        '--surface-subtle',
+        '--surface-selected',
+        '--surface-raised',
+        '--surface-hover'
+      ]) {
         expect(contrastRatio(focus, color(surfaceToken))).toBeGreaterThanOrEqual(3);
       }
+    });
+
+    it(`meets WCAG 2.2 SC 1.4.3 text contrast on --surface-hover in ${theme} mode`, () => {
+      const surfaceHover = color('--surface-hover');
+      expect(contrastRatio(color('--foreground'), surfaceHover)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(color('--foreground-muted'), surfaceHover)).toBeGreaterThanOrEqual(4.5);
     });
   }
 
@@ -223,6 +236,115 @@ describe('minimum target size token and hit-area utilities', () => {
     );
     expect(toasterSvelte).toMatch(
       /\.toast-action\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+  });
+});
+
+describe('playground alignment, compare ellipsis, and elevated sticky card bars', () => {
+  const tokens = parseRootTokens(tokensCss);
+  const playgroundPageSvelte = readFileSync(
+    new URL('../lib/features/playground/PlaygroundPage.svelte', import.meta.url),
+    'utf8'
+  );
+  const playgroundComposerSvelte = readFileSync(
+    new URL('../lib/features/playground/PlaygroundComposer.svelte', import.meta.url),
+    'utf8'
+  );
+  const playgroundCompareViewSvelte = readFileSync(
+    new URL('../lib/features/playground/PlaygroundCompareView.svelte', import.meta.url),
+    'utf8'
+  );
+
+  it('defines a light-dark upward elevation shadow token for sticky card bars', () => {
+    const shadow = tokens.get('--shadow-sticky-bar');
+    expect(shadow).toBeDefined();
+    expect(shadow).toMatch(/^0 -\d+px \d+px -\d+px light-dark\(/);
+  });
+
+  it('bleeds .card .form-actions.is-sticky across card padding with elevation shadow without altering dialog sticky bars', () => {
+    expect(controlsCss).toMatch(
+      /\.card \.form-actions\.is-sticky\s*\{[^}]*margin-inline:\s*calc\(-1 \* var\(--pad-card\)\);[^}]*margin-bottom:\s*calc\(-1 \* var\(--pad-card\)\);[^}]*padding:\s*0\.75rem var\(--pad-card\);[^}]*border-radius:\s*0 0 calc\(var\(--radius-card\) - 1px\) calc\(var\(--radius-card\) - 1px\);[^}]*background:\s*var\(--surface\);[^}]*box-shadow:\s*var\(--shadow-sticky-bar\);/
+    );
+    expect(controlsCss).toMatch(
+      /dialog \.form-actions\.is-sticky\s*\{[^}]*bottom:\s*-1\.5rem;[^}]*background:\s*var\(--surface-raised\);/
+    );
+  });
+
+  it('hides Playground mode legend visually, bottom-aligns params-grid, and truncates compare route inputs with title', () => {
+    expect(playgroundPageSvelte).toMatch(/<SegmentedRadioGroup[\s\S]*label="Playground mode"[\s\S]*hideLabel/);
+    expect(playgroundComposerSvelte).toMatch(/\.params-grid\s*\{[^}]*align-items:\s*end;/);
+    expect(playgroundCompareViewSvelte).toMatch(
+      /<input[\s\S]*class="lane-route-input mono"[\s\S]*title=\{lane\.model \|\| undefined\}/
+    );
+    expect(playgroundCompareViewSvelte).toMatch(
+      /\.lane-route-input\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/
+    );
+  });
+});
+
+describe('shared active-option focus outline utility', () => {
+  const entityPickerSvelte = readFileSync(new URL('../lib/components/EntityPicker.svelte', import.meta.url), 'utf8');
+  const commandPaletteSvelte = readFileSync(new URL('../lib/shell/CommandPalette.svelte', import.meta.url), 'utf8');
+
+  it('defines .active-option in controls.css with --surface-hover and a 2px inset --focus outline', () => {
+    expect(controlsCss).toMatch(
+      /\.active-option\s*\{[^}]*background:\s*var\(--surface-hover\);[^}]*outline:\s*2px solid var\(--focus\);[^}]*outline-offset:\s*-2px;/
+    );
+    expect(baseCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*--focus:\s*Highlight;/);
+  });
+
+  it('applies .active-option in EntityPicker and CommandPalette without local color-mix or duplicate forced-colors overrides', () => {
+    expect(entityPickerSvelte).toContain('class:active-option={index === activeIndex}');
+    expect(entityPickerSvelte).not.toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*\.picker-option\.is-active/);
+
+    expect(commandPaletteSvelte).toContain('class:active-option={entry === selected}');
+    expect(commandPaletteSvelte).not.toMatch(/\.option\.selected\s*\{[^}]*color-mix\(/);
+    expect(commandPaletteSvelte).not.toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*\.option\.selected/);
+  });
+});
+
+describe('sticky header and bulk bar scroll-padding tokens and rules', () => {
+  const tokens = parseRootTokens(tokensCss);
+  const bulkActionBarSvelte = readFileSync(new URL('../lib/components/BulkActionBar.svelte', import.meta.url), 'utf8');
+  const apiKeyInventorySvelte = readFileSync(
+    new URL('../lib/features/access/api-keys/ApiKeyInventory.svelte', import.meta.url),
+    'utf8'
+  );
+  const membersPanelSvelte = readFileSync(
+    new URL('../lib/features/identity/users/MembersPanel.svelte', import.meta.url),
+    'utf8'
+  );
+  const bulkRoutePublishPanelSvelte = readFileSync(
+    new URL('../lib/features/routes/BulkRoutePublishPanel.svelte', import.meta.url),
+    'utf8'
+  );
+
+  it('defines shared scroll-padding tokens for sticky actions, bulk bars, and table headers', () => {
+    expect(tokens.get('--scroll-padding-sticky-actions')).toBe('5.5rem');
+    expect(tokens.get('--scroll-padding-sticky-bulk-bar')).toBe('12rem');
+    expect(tokens.get('--scroll-padding-sticky-table-header')).toBe('3.5rem');
+  });
+
+  it('expands html scroll-padding-top whenever a sticky bulk bar is rendered', () => {
+    expect(baseCss).toMatch(
+      /html:has\(\.bulk-bar\)\s*\{[^}]*scroll-padding-top:\s*var\(--scroll-padding-sticky-bulk-bar\);/s
+    );
+  });
+
+  it('standardizes sticky bulk bars through BulkActionBar and shared controls.css rules', () => {
+    expect(controlsCss).toMatch(/\.bulk-bar\s*\{[^}]*position:\s*sticky;[^}]*top:\s*4rem;/s);
+    expect(controlsCss).toMatch(/\.bulk-bar\s*>\s*\.bulk-actions\s*\{/s);
+    expect(bulkActionBarSvelte).toContain('class="bulk-bar"');
+    expect(bulkActionBarSvelte).toContain('class="bulk-actions"');
+    expect(apiKeyInventorySvelte).toContain('<BulkActionBar');
+    expect(apiKeyInventorySvelte).not.toMatch(/\.bulk-bar-wrapper\s*\{/);
+    expect(membersPanelSvelte).toContain('<BulkActionBar');
+    expect(membersPanelSvelte).not.toMatch(/\.bulk-actions\s*\{/);
+  });
+
+  it('applies sticky table header scroll-padding-top to BulkRoutePublishPanel preview container', () => {
+    expect(bulkRoutePublishPanelSvelte).toMatch(
+      /\.preview-table-wrap\s*\{[^}]*scroll-padding-top:\s*var\(--scroll-padding-sticky-table-header\);/s
     );
   });
 });

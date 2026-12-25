@@ -6,8 +6,10 @@
   let {
     paused = $bindable(false),
     onPausedChange,
+    active = true,
     intervalMs,
     refreshing = false,
+    refreshDisabled = false,
     lastUpdatedAt = 0,
     onRefresh,
     refreshLabel = 'Refresh',
@@ -17,8 +19,10 @@
   }: {
     paused?: boolean;
     onPausedChange?: (paused: boolean) => void;
+    active?: boolean;
     intervalMs: number;
     refreshing?: boolean;
+    refreshDisabled?: boolean;
     lastUpdatedAt?: number;
     onRefresh: () => void | Promise<unknown>;
     refreshLabel?: string;
@@ -28,10 +32,24 @@
   } = $props();
 
   let announcement = $state('');
+  let actionsEl = $state<HTMLDivElement | null>(null);
+  let previousActive: boolean | undefined;
   let destroyed = false;
 
   onDestroy(() => {
     destroyed = true;
+  });
+
+  $effect.pre(() => {
+    const isActive = active;
+    if (previousActive && !isActive && actionsEl) {
+      const pauseButton = actionsEl.querySelector<HTMLButtonElement>('[data-live-refresh-toggle]');
+      const refreshButton = actionsEl.querySelector<HTMLButtonElement>('[data-live-refresh-trigger]');
+      if (pauseButton && document.activeElement === pauseButton && refreshButton && !refreshButton.disabled) {
+        refreshButton.focus();
+      }
+    }
+    previousActive = isActive;
   });
 
   function formatInterval(ms: number): string {
@@ -41,11 +59,19 @@
   }
 
   const intervalLabel = $derived(formatInterval(intervalMs));
-  const statusSummary = $derived(
-    `${paused ? 'Updates paused.' : `Refreshes every ${intervalLabel}.`}${
-      lastUpdatedAt > 0 ? ` Last checked ${formatTime(lastUpdatedAt)}.` : ''
-    }${refreshing ? ' Checking now…' : ''}`
-  );
+  const statusSummary = $derived.by(() => {
+    const parts: string[] = [];
+    if (active) {
+      parts.push(paused ? 'Updates paused.' : `Refreshes every ${intervalLabel}.`);
+    }
+    if (lastUpdatedAt > 0) {
+      parts.push(`Last checked ${formatTime(lastUpdatedAt)}.`);
+    }
+    if (refreshing) {
+      parts.push('Checking now…');
+    }
+    return parts.join(' ');
+  });
 
   function togglePaused() {
     paused = !paused;
@@ -54,6 +80,7 @@
   }
 
   async function handleRefresh() {
+    if (refreshDisabled) return;
     try {
       await onRefresh();
       await tick();
@@ -67,12 +94,16 @@
 </script>
 
 <div class="live-refresh">
-  <p class="inline-status live-refresh-status">{statusSummary}</p>
-  <div class="live-refresh-actions">
-    <Button {small} aria-pressed={paused} onclick={togglePaused}>
-      {paused ? resumeLabel : pauseLabel}
-    </Button>
-    <Button {small} busy={refreshing} onclick={handleRefresh}>
+  {#if statusSummary}
+    <p class="inline-status live-refresh-status">{statusSummary}</p>
+  {/if}
+  <div class="live-refresh-actions" bind:this={actionsEl}>
+    {#if active}
+      <Button {small} data-live-refresh-toggle="" onclick={togglePaused}>
+        {paused ? resumeLabel : pauseLabel}
+      </Button>
+    {/if}
+    <Button {small} data-live-refresh-trigger="" busy={refreshing} disabled={refreshDisabled} onclick={handleRefresh}>
       {refreshLabel}
     </Button>
   </div>

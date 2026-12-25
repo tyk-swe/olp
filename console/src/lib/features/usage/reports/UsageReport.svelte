@@ -3,7 +3,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, type CreateQueryResult } from '@tanstack/svelte-query';
   import EntityLink from '#lib/components/EntityLink.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -11,13 +11,14 @@
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { providerQueries } from '#lib/domain/providers/api.js';
   import { routeQueries } from '#lib/domain/routes/api.js';
+  import ResponseCacheSummary from './ResponseCacheSummary.svelte';
   import UsageChart from './UsageChart.svelte';
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
   import { isUsageDimensionSentinel, usageRowRequestsHref } from './usageLinks.js';
   import { formatCompact, formatCost } from '#lib/format.js';
   import type { UsagePoint, UsageSummary } from '#lib/domain/usage/api.js';
-  import type { usageBreakdown } from '#lib/features/usage/usage.js';
+  import type { CacheStatistics, usageBreakdown } from '#lib/features/usage/usage.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { dimensionLabels, type UsageState } from './usageState.js';
 
@@ -27,7 +28,15 @@
     breakdown: Awaited<ReturnType<typeof usageBreakdown>>['items'];
   };
 
-  let { report, applied }: { report: Pick<Report, 'summary' | 'points' | 'breakdown'>; applied: UsageState } = $props();
+  let {
+    report,
+    applied,
+    cacheStats
+  }: {
+    report: Pick<Report, 'summary' | 'points' | 'breakdown'>;
+    applied: UsageState;
+    cacheStats?: CreateQueryResult<CacheStatistics>;
+  } = $props();
 
   const role = useRole();
   const canViewRequests = $derived(role.allows('GET /api/v1/requests'));
@@ -241,6 +250,10 @@
   </Advanced>
 </div>
 
+{#if cacheStats}
+  <ResponseCacheSummary query={cacheStats} {applied} />
+{/if}
+
 <UsageChart
   points={report.points}
   granularity={applied.granularity}
@@ -272,8 +285,7 @@
       { label: 'Estimated cost', num: true },
       { label: 'Charge', num: true },
       'Completeness',
-      ...(canViewRequests ? [{ label: 'Actions', num: true }] : []),
-      { label: 'Details', hidden: true, class: 'details-col' }
+      ...(canViewRequests ? [{ label: 'Actions', num: true }] : [])
     ]}
   >
     {#snippet row(item, index)}
@@ -281,15 +293,32 @@
       {@const detailId = `usage-breakdown-detail-${index}`}
       {@const target = dimensionTarget(item.dimension)}
       <td class="dimension-cell">
-        <EntityLink
-          kind={target.kind}
-          id={target.id}
-          label={target.label}
-          strong
-          copy={Boolean(target.copyValue)}
-          copyValue={target.copyValue}
-          copyAriaLabel={target.copyAriaLabel}
-        />
+        <div class="dimension-cell-content">
+          <Button
+            variant="quiet"
+            small
+            icon
+            class="row-expand-toggle"
+            aria-expanded={expanded}
+            aria-controls={detailId}
+            aria-label={`${expanded ? 'Hide' : 'Show'} details for ${item.dimension}`}
+            onclick={() => toggleRow(item.dimension)}
+          >
+            <span class={['row-expand-icon', expanded && 'expanded']}>
+              <NavIcon name="chevron" size={16} />
+            </span>
+          </Button>
+          <EntityLink
+            kind={target.kind}
+            id={target.id}
+            label={target.label}
+            strong
+            truncate
+            copy={Boolean(target.copyValue)}
+            copyValue={target.copyValue}
+            copyAriaLabel={target.copyAriaLabel}
+          />
+        </div>
       </td>
       <td class="num">{formatCompact(item.request_count)}</td>
       <td class="num">
@@ -300,7 +329,7 @@
       </td>
       <td class="num">
         {formatCost(item.charge, item.currency)}{#if item.uncharged_attempt_count > 0}
-          <StatusBadge tone="warning" label={String(item.uncharged_attempt_count)} />
+          <StatusBadge tone="warning" label={`${item.uncharged_attempt_count} uncharged`} />
         {/if}
       </td>
       <td>
@@ -319,28 +348,12 @@
           </a>
         </td>
       {/if}
-      <td class="details-col">
-        <Button
-          variant="quiet"
-          small
-          icon
-          class="row-expand-toggle"
-          aria-expanded={expanded}
-          aria-controls={detailId}
-          aria-label={`${expanded ? 'Hide' : 'Show'} details for ${item.dimension}`}
-          onclick={() => toggleRow(item.dimension)}
-        >
-          <span class={['row-expand-icon', expanded && 'expanded']}>
-            <NavIcon name="chevron" size={16} />
-          </span>
-        </Button>
-      </td>
     {/snippet}
     {#snippet detail(item, index)}
       {#if isRowExpanded(item.dimension)}
         {@const rowEstimate = presentEstimate(item)}
         <tr id={`usage-breakdown-detail-${index}`} class="detail-row">
-          <td colspan={canViewRequests ? 8 : 7}>
+          <td colspan={canViewRequests ? 7 : 6}>
             <dl class="breakdown-details">
               <div>
                 <dt>Cached input</dt>
@@ -398,11 +411,6 @@
     margin-top: 0.5rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
-  }
-
-  .details-col {
-    width: 2.75rem;
-    text-align: right;
   }
 
   .row-expand-icon {
@@ -464,10 +472,33 @@
     font-variant-numeric: tabular-nums;
   }
   .dimension-cell {
+    max-width: clamp(14.5rem, 19.5vw, 18rem);
     white-space: nowrap;
   }
-  .dimension-cell :global(.entity-ref) {
-    flex-wrap: nowrap;
+
+  .dimension-cell-content {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: clamp(14rem, 19vw, 17.5rem);
+    min-width: 0;
+  }
+
+  .dimension-cell-content :global(.row-expand-toggle) {
+    flex: none;
+    margin-inline-start: -0.375rem;
+  }
+
+  .dimension-cell-content :global(.entity-ref) {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  @media (max-width: 40rem) {
+    .dimension-cell-content {
+      max-width: 100%;
+    }
   }
   .requests-link {
     font-size: var(--text-control-sm);

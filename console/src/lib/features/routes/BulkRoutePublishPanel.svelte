@@ -128,6 +128,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     background: var(--surface);
+    scroll-padding-top: var(--scroll-padding-sticky-table-header);
   }
 
   .preview-table-wrap :global(.scroll-table) {

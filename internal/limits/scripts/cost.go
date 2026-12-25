@@ -17,13 +17,16 @@ type CostCaps struct {
 	Daily     string
 	Weekly    string
 	Monthly   string
+	Total     string
+	Duration  time.Duration
 	Increases string
 }
 
 func BudgetCaps(b limits.CostBudget) CostCaps {
+	duration, _ := limits.ParseBudgetDuration(ptr.Value(b.BudgetDuration))
 	return CostCaps{
 		Owner: b.Owner, Daily: ptr.Value(b.Daily), Weekly: ptr.Value(b.Weekly), Monthly: ptr.Value(b.Monthly),
-		Increases: b.Increases,
+		Total: ptr.Value(b.Total), Duration: duration, Increases: b.Increases,
 	}
 }
 
@@ -38,27 +41,35 @@ type Durable struct {
 	Blocked bool
 }
 
-type costKeys struct{ day, month, pending, expiry, week, durable string }
+type costKeys struct{ day, month, pending, expiry, week, durable, total string }
 
 func (r Runner) costKeys(owner limits.Owner) costKeys {
 	prefix := r.Key("{" + limits.SimpleUUID(owner.ID) + "}:" + string(owner.Basis.Normalized()))
 	return costKeys{
 		day: prefix + ":day", month: prefix + ":month", pending: prefix + ":pending",
 		expiry: prefix + ":expiry", week: prefix + ":week", durable: prefix + ":durable",
+		total: prefix + ":total",
 	}
 }
 
 func (k costKeys) windows(durable bool) []string {
 	keys := []string{k.day, k.month, k.pending, k.expiry, k.week}
 	if durable {
-		return append(keys, k.durable)
+		keys = append(keys, k.durable)
 	}
-	return keys
+	return append(keys, k.total)
 }
 
 func (r Runner) costCall(c CostCaps, amount, leaseID string, ttl time.Duration) call {
+	calendar := ""
+	if c.Total != "" {
+		calendar = strconv.FormatInt(c.Duration.Milliseconds(), 10)
+		if c.Duration == 0 {
+			calendar = "until:" + strconv.FormatInt(limits.LifetimeWindowEnd.UnixMilli(), 10)
+		}
+	}
 	return call{script: reserveCost, keys: r.costKeys(c.Owner).windows(true), args: []string{
-		c.Daily, c.Monthly, amount, leaseID, strconv.FormatInt(ttl.Milliseconds(), 10), c.Weekly, c.Increases,
+		c.Daily, c.Monthly, amount, leaseID, strconv.FormatInt(ttl.Milliseconds(), 10), c.Weekly, c.Increases, c.Total, calendar,
 	}}
 }
 
@@ -104,7 +115,8 @@ func decodeCost(value any, basis limits.Basis) error {
 	case failed && h.detail == "uninitialized_durable_cost_state":
 		return ErrDurableMissing
 	case failed && (h.detail == "unsettled_durable_cost_state" || h.detail == "uninitialized_daily_cost_state" ||
-		h.detail == "uninitialized_monthly_cost_state" || h.detail == "uninitialized_weekly_cost_state"):
+		h.detail == "uninitialized_monthly_cost_state" || h.detail == "uninitialized_weekly_cost_state" ||
+		h.detail == "uninitialized_total_cost_state"):
 		return limits.ErrUninitializedCost
 	case failed && malformedCost(h.detail):
 		return limits.ErrMalformedState
@@ -115,7 +127,7 @@ func decodeCost(value any, basis limits.Basis) error {
 
 func malformedCost(detail string) bool {
 	switch detail {
-	case "malformed_durable_cost_state", "malformed_daily_cost_state", "malformed_monthly_cost_state", "malformed_weekly_cost_state":
+	case "malformed_durable_cost_state", "malformed_daily_cost_state", "malformed_monthly_cost_state", "malformed_weekly_cost_state", "malformed_total_cost_state":
 		return true
 	default:
 		return false
@@ -129,6 +141,7 @@ var costWindows = [...]struct {
 	{limits.DimensionDailyCost, 3 * dayMS},
 	{limits.DimensionWeeklyCost, 9 * dayMS},
 	{limits.DimensionMonthlyCost, maxMonthMS},
+	{limits.DimensionTotalCost, limits.MaxCounter},
 }
 
 func costExceeded(h head, basis limits.Basis) error {
@@ -254,10 +267,22 @@ func snapshotArgs(s limits.Snapshot, durable *Durable) []string {
 		strconv.FormatInt(w.MonthlyStart.UnixMilli(), 10), strconv.FormatInt(w.MonthlyEnd.UnixMilli(), 10),
 		strconv.FormatInt(w.WeeklyStart.UnixMilli(), 10), strconv.FormatInt(w.WeeklyEnd.UnixMilli(), 10),
 	}
-	if durable == nil {
-		return args
+	if durable != nil {
+		args = append(args, strconv.FormatInt(durable.Version, 10), durable.Open, switchArg(durable.Blocked))
 	}
-	return append(args, strconv.FormatInt(durable.Version, 10), durable.Open, switchArg(durable.Blocked))
+	if w.HasTotal {
+		args = append(args,
+			strconv.FormatInt(w.TotalID, 10), s.TotalAccrued,
+			strconv.FormatInt(w.TotalStart.UnixMilli(), 10), strconv.FormatInt(w.TotalEnd.UnixMilli(), 10),
+		)
+	} else {
+		args = append(args, "", "", "", "")
+	}
+	args = append(args, switchArg(s.ForceReset))
+	if w.HasTotal && !w.TotalReconciledAt.IsZero() {
+		args = append(args, strconv.FormatInt(w.TotalReconciledAt.UnixMicro(), 10))
+	}
+	return args
 }
 
 type SupplyQuery struct {

@@ -523,4 +523,60 @@ describe('provider wizard', () => {
       );
     }
   );
+
+  it('tests the connection before saving, shows success feedback, and preserves the credential', async () => {
+    const draftProbe = vi.fn(async (request: Request) => {
+      expect(await request.json()).toMatchObject({
+        credential: 'secret',
+        configuration: { kind: 'openai_compatible', endpoint: 'https://example.test/v1', auth_mode: 'api_key' }
+      });
+      return json({
+        checked_at: '2026-01-01T00:00:00Z',
+        detail: 'Reached the upstream; 2 models listed.',
+        discovered_models: 2,
+        probe_type: 'models',
+        succeeded: true
+      });
+    });
+    const { create } = serveWizard({ endpoints: { 'POST /api/v1/providers/probe': draftProbe } });
+    const wizard = await openWizard();
+    await wizard.fill('secret');
+
+    await wizard.press('Test connection');
+
+    await wizard.shows('Connection succeeded: Reached the upstream; 2 models listed.');
+    expect(draftProbe).toHaveBeenCalledOnce();
+    expect(create).not.toHaveBeenCalled();
+    expect(wizard.field('API key').value).toBe('secret');
+    expect(wizard.step()).toContain('Connect');
+  });
+
+  it('shows inline error feedback when the pre-save connection test fails without saving', async () => {
+    const draftProbe = vi.fn(() =>
+      json({
+        checked_at: '2026-01-01T00:00:00Z',
+        detail: 'The upstream rejected the credential (HTTP 401).',
+        discovered_models: null,
+        probe_type: 'models',
+        succeeded: false
+      })
+    );
+    const { create } = serveWizard({ endpoints: { 'POST /api/v1/providers/probe': draftProbe } });
+    const wizard = await openWizard();
+    await wizard.fill('wrong-key');
+
+    await wizard.press('Test connection');
+
+    await eventually(() => expect(wizard.summary()).toContain('The upstream rejected the credential (HTTP 401).'));
+    expect(draftProbe).toHaveBeenCalledOnce();
+    expect(create).not.toHaveBeenCalled();
+    expect(wizard.field('API key').value).toBe('wrong-key');
+    expect(wizard.step()).toContain('Connect');
+  });
+
+  it('hides Test connection for grant-enrolled providers that require upstream sign-in', async () => {
+    serveWizard({ kind: grantKind });
+    const wizard = await openWizard();
+    expect(findButton(wizard.target, 'Test connection')).toBeUndefined();
+  });
 });

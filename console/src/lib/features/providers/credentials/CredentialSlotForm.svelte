@@ -1,8 +1,11 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { apiKeyOptions, routeSlugOptions } from '#lib/domain/options.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { SlotField } from './credentialSlotDraft.js';
   import ExternalReferenceEditor from './ExternalReferenceEditor.svelte';
@@ -79,18 +82,30 @@
         placeholder="One upstream model ID per line, or blank for all models"
         rows={2}
       />
-      <InputField
-        label="Allowed routes"
-        error={errors.routes}
-        bind:value={routes}
-        placeholder="All routes, or comma-separated route names"
-      />
-      <InputField
-        label="Allowed gateway keys"
-        error={errors.keys}
-        bind:value={keys}
-        placeholder="All keys, or comma-separated key IDs"
-      />
+      <FormField label="Allowed routes" error={errors.routes}>
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            multiple
+            source={routeSlugOptions}
+            emptyLabel="All routes"
+            disabled={!canManage || Boolean(busy)}
+            bind:value={routes}
+          />
+        {/snippet}
+      </FormField>
+      <FormField label="Allowed gateway keys" error={errors.keys}>
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            multiple
+            source={apiKeyOptions}
+            emptyLabel="All API keys"
+            disabled={!canManage || Boolean(busy)}
+            bind:value={keys}
+          />
+        {/snippet}
+      </FormField>
       {#each limits as [limit, label] (limit)}
         <InputField {label} type="number" min="1" bind:value={slot[limit]} />
       {/each}

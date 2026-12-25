@@ -3,7 +3,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import { resolve } from '$app/paths';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import RouteKey from './RouteKey.svelte';
@@ -256,7 +256,7 @@
   }
 </script>
 
-<Dialog title="Set up a client" placement="side" size="wide" {busy} {dirty} dismissOnBackdrop={false} {onClose}>
+<FormDialog title="Set up a client" placement="side" size="wide" {busy} {dirty} {onClose}>
   {#snippet children(close)}
     <ol class="steps" aria-label="Setup steps">
       <li class:active={step === 1} class:done={step > 1}>
@@ -364,7 +364,7 @@
       </div>
     {/if}
   {/snippet}
-</Dialog>
+</FormDialog>
 
 <style>
   .steps {

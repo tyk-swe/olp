@@ -16,7 +16,11 @@
   {#each form as row (row.id)}
     <div class="limit-row">
       <InputField label={editor.label} maxlength={100} bind:value={row.name} />
-      <LimitFields prefix={`route-limit-${row.id}`} bind:form={row.limits} />
+      <LimitFields
+        keyScoped={kind === 'route' || kind === 'model'}
+        prefix={`route-limit-${row.id}`}
+        bind:form={row.limits}
+      />
       <Button
         variant="quiet"
         small

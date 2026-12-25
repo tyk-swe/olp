@@ -45,6 +45,10 @@ func KeyRouteBudgetID(key, route string) string {
 	return AggregateBudgetID("key_route", key+"\x00"+route)
 }
 
+func KeyModelBudgetID(key, model string) string {
+	return AggregateBudgetID("key_model", key+"\x00"+model)
+}
+
 func AttributionBudgetID(project, key, value string) string {
 	return AggregateBudgetID("attribution", project+"\x00"+key+"\x00"+value)
 }

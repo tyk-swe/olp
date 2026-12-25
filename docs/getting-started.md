@@ -87,7 +87,10 @@ testing. A loopback address inside the container points to the container itself.
    enter the exact upstream identifier and choose **Add models**. For the fastest
    setup, select only that model, set **Model slug** to `assistant` and choose
    **Activate & publish**. This creates a route in the provider's scope.
-   To customize routing first, choose **Activate provider** instead.
+   Selecting two or more models switches the wizard to bulk route publishing
+   (**Activate & publish N routes**), where you can choose a slug format, review
+   slugs and set conflict handling. To customize routing first, choose
+   **Activate provider** instead.
 
 Wait for **Provider activated**. If publication fails, the provider stays
 active. Check the slug and retry publication. The gateway needs time to

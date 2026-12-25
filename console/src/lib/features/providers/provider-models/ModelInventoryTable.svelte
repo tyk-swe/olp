@@ -46,6 +46,7 @@
 {#snippet selectionHeader()}
   <input
     type="checkbox"
+    data-select-all
     aria-label="Select all eligible models on this page"
     checked={allEligibleSelected}
     indeterminate={someEligibleSelected}

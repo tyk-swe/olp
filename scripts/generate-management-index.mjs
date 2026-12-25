@@ -46,8 +46,7 @@ const referencesIn = (node) => {
   );
 };
 
-const definedTwice = (items, identify) =>
-  [...Map.groupBy(items, identify)].filter(([, group]) => group.length > 1);
+const definedTwice = (items, identify) => [...Map.groupBy(items, identify)].filter(([, group]) => group.length > 1);
 
 function problemsIn(fragments, entries) {
   const operations = entries.flatMap(operationsOf);
@@ -64,9 +63,7 @@ function problemsIn(fragments, entries) {
     ),
     ...operations.flatMap(({ file, label, tags: [tag] = [] }) => {
       const home = tag && `${tag.toLowerCase()}.json`;
-      return home && home !== file
-        ? [`${label} in ${file} is tagged ${tag}, so it belongs in ${home}`]
-        : [];
+      return home && home !== file ? [`${label} in ${file} is tagged ${tag}, so it belongs in ${home}`] : [];
     }),
     ...fragments.flatMap(({ file, body }) =>
       [...new Set(referencesIn(body))]
@@ -79,20 +76,15 @@ function problemsIn(fragments, entries) {
   ];
 }
 
-const pointer = (steps) =>
-  steps.map((step) => step.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
+const pointer = (steps) => steps.map((step) => step.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
 
-const indexValue = ({ path, at, node }) =>
-  at.length > 1 ? { $ref: `${path}#/${pointer(at)}` } : node;
+const indexValue = ({ path, at, node }) => (at.length > 1 ? { $ref: `${path}#/${pointer(at)}` } : node);
 
 const indexOf = (entries, depth = 0) =>
   Object.fromEntries(
     [...Map.groupBy(entries, ({ at }) => at[depth])]
       .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([key, group]) => [
-        key,
-        group[0].at.length === depth + 1 ? indexValue(group[0]) : indexOf(group, depth + 1)
-      ])
+      .map(([key, group]) => [key, group[0].at.length === depth + 1 ? indexValue(group[0]) : indexOf(group, depth + 1)])
   );
 
 function managementIndex(directory) {

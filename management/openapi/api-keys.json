@@ -529,6 +529,90 @@
         ]
       }
     },
+    "/api/v1/api-keys/{api_key_id}/reset-spend": {
+      "post": {
+        "operationId": "reset_api_key_spend",
+        "description": "Advances the spend-reset watermark for the API key (or a specific upstream model on the key), refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ResetApiKeySpendRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetApiKeySpendResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
     "/api/v1/api-keys/{api_key_id}/rotate": {
       "post": {
         "operationId": "rotate_api_key",
@@ -618,6 +702,17 @@
           },
           "monthly": {
             "$ref": "#/components/schemas/ApiKeyBudgetWindowResponse"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyBudgetWindowResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime or custom-duration total spend window when total_cost_limit is configured."
           },
           "unpriced_attempts": {
             "format": "int64",
@@ -986,6 +1081,39 @@
               }
             ]
           },
+          "model_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional custom rolling window duration for total_cost_limit (e.g. 1h, 10d, 30d)."
+          },
+          "spend_reset_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Watermark timestamp of the most recent explicit spend reset, or null if never reset."
+          },
           "limit_template": {
             "type": [
               "string",
@@ -1256,6 +1384,29 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+          },
+          "model_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "expires_at": {
@@ -1564,6 +1715,19 @@
               "null"
             ]
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+          },
           "overlap_seconds": {
             "type": "integer",
             "minimum": 0,
@@ -1672,6 +1836,29 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+          },
+          "model_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "expires_at": {
@@ -1925,12 +2112,66 @@
         "type": "object",
         "maxProperties": 100,
         "propertyNames": {
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+          "maxLength": 256
         },
         "additionalProperties": {
-          "$ref": "./shared.json#/components/schemas/EndUserLimits"
+          "$ref": "./shared.json#/components/schemas/KeyScopedLimits"
         },
-        "description": "Additional per-key limits by ingress route slug. All ordinary key and hierarchy limits still apply. No entry or an empty entry adds no limit. Fallback costs and retries accrue to the original named route; classifier requests use their own route. Subscription routes enforce rates and concurrency but remain exempt from USD budgets. Clearing entries never resets accrued spend."
+        "description": "Additional per-key limits by published ingress route slug, including wildcard slugs such as team/chat/*. All ordinary key and hierarchy limits still apply. No entry or an empty entry adds no limit. Fallback costs and retries accrue to the original named route; classifier requests use their own route. Subscription routes enforce rates and concurrency but remain exempt from USD budgets. Clearing entries never resets accrued spend."
+      },
+      "ApiKeyModelLimits": {
+        "type": "object",
+        "maxProperties": 100,
+        "propertyNames": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$"
+        },
+        "additionalProperties": {
+          "$ref": "./shared.json#/components/schemas/KeyScopedLimits"
+        },
+        "description": "Additional per-key limits keyed by upstream model identifier (at most 100 entries). Enforced during attempt admission once the target model is resolved; exhausting one model preserves fallback to uncapped models on the same route."
+      },
+      "ResetApiKeySpendRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$",
+            "description": "Optional upstream model identifier to reset only that model's accrued spend. Omit or send null to reset total key spend."
+          }
+        }
+      },
+      "ResetApiKeySpendResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spend_reset_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "model": {
+            "type": "string"
+          },
+          "runtime_generation": {
+            "$ref": "./shared.json#/components/schemas/RuntimeGenerationResponse"
+          }
+        },
+        "required": [
+          "id",
+          "etag",
+          "spend_reset_at",
+          "runtime_generation"
+        ]
       },
       "RegionalRateLimits": {
         "type": "object",

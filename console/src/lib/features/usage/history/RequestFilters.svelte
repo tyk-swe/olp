@@ -23,6 +23,14 @@
 
   const OPERATION_OPTIONS = OPERATION_KINDS.map((kind) => ({ value: kind, label: stateTitle(kind) }));
 
+  const CACHE_RESULT_OPTIONS = [
+    { value: 'any_hit', label: 'Any hit' },
+    { value: 'hit', label: 'Exact hit' },
+    { value: 'semantic-hit', label: 'Semantic hit' },
+    { value: 'miss', label: 'Miss' },
+    { value: 'bypass', label: 'Bypass' }
+  ] as const;
+
   const COMMON_ERROR_CLASSES = [
     'upstream_error',
     'upstream_unavailable',
@@ -156,6 +164,13 @@
       options={OPERATION_OPTIONS}
       bind:value={listState.operation}
     />
+    <SelectField
+      label="Cache status"
+      name="cache_result"
+      placeholder="Any cache status"
+      options={CACHE_RESULT_OPTIONS}
+      bind:value={listState.cacheResult}
+    />
     <DateTimeField
       label="From"
       name="after"
@@ -255,7 +270,7 @@
   }
   @container (min-width: 52rem) {
     .report-filters .request-fields {
-      grid-template-columns: repeat(3, minmax(0, 1fr)) repeat(2, minmax(12rem, 1.15fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 </style>

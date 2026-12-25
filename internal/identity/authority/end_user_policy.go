@@ -19,6 +19,8 @@ type AdmissionLimits struct {
 	DailyCostLimit    *string `json:"daily_cost_limit"`
 	MonthlyCostLimit  *string `json:"monthly_cost_limit"`
 	WeeklyCostLimit   *string `json:"weekly_cost_limit"`
+	TotalCostLimit    *string `json:"total_cost_limit,omitempty"`
+	BudgetDuration    *string `json:"budget_duration,omitempty"`
 	// CostBasis is "cost" (the provider-billed amount, the default) or
 	// "charge" (what the consumer owes under its rate card).
 	CostBasis string `json:"cost_basis,omitempty"`
@@ -36,7 +38,7 @@ func (p AdmissionLimits) Limited() bool {
 }
 
 func (p AdmissionLimits) CostBudgeted() bool {
-	return p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil
+	return p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil || p.TotalCostLimit != nil
 }
 
 // EndUserPolicy applies independently at each boundary. An override replaces
@@ -134,6 +136,23 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
+	total, err := normalizeCostLimit("total_cost_limit", policy.TotalCostLimit)
+	if err != nil {
+		return AdmissionLimits{}, err
+	}
+	var duration *string
+	if policy.BudgetDuration != nil {
+		trimmed := strings.TrimSpace(*policy.BudgetDuration)
+		if trimmed != "" {
+			if !limits.ValidBudgetDuration(trimmed) {
+				return AdmissionLimits{}, invalid("budget_duration", "Use a positive duration like 1h, 10d, or 30d (units m, h, d, w; between 1m and 3650d).")
+			}
+			if total == nil {
+				return AdmissionLimits{}, invalid("budget_duration", "budget_duration requires total_cost_limit to be set.")
+			}
+			duration = &trimmed
+		}
+	}
 	return AdmissionLimits{
 		RequestsPerMinute: policy.RequestsPerMinute,
 		TokensPerMinute:   policy.TokensPerMinute,
@@ -141,9 +160,19 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 		DailyCostLimit:    daily,
 		MonthlyCostLimit:  monthly,
 		WeeklyCostLimit:   weekly,
+		TotalCostLimit:    total,
+		BudgetDuration:    duration,
 		CostBasis:         policy.CostBasis,
 		EnforcementMode:   policy.EnforcementMode,
 	}, nil
+}
+
+// Shared policies also apply to accounts whose ledgers have calendar windows only.
+func (policy AdmissionLimits) normalizedShared() (AdmissionLimits, error) {
+	if policy.TotalCostLimit != nil || policy.BudgetDuration != nil {
+		return AdmissionLimits{}, invalid("total_cost_limit", "Total budgets require an API key, route, or upstream model.")
+	}
+	return policy.Normalized()
 }
 
 func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
@@ -156,7 +185,7 @@ func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 	if len(p.Overrides) > 256 || len(p.Blocked) > 256 {
 		return nil, invalid("end_user_policy", "At most 256 overrides and 256 blocked digests are supported.")
 	}
-	defaults, err := p.Defaults.Normalized()
+	defaults, err := p.Defaults.normalizedShared()
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +193,7 @@ func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 		if !attribution.ValidEndUserDigest(digest) {
 			return AdmissionLimits{}, invalid("end_user_policy.overrides", "Use project-scoped SHA-256 digests as override keys.")
 		}
-		return policy.Normalized()
+		return policy.normalizedShared()
 	})
 	if err != nil {
 		return nil, err

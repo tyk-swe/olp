@@ -110,8 +110,7 @@
       <div class="route-path">
         <code>/code/{route.slug}</code>
         <CopyButton
-          label=""
-          copiedLabel=""
+          iconOnly
           class="button button-quiet button-icon button-sm"
           value={`/code/${route.slug}`}
           ariaLabel={`Copy path for ${route.slug}`}

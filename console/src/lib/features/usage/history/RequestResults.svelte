@@ -10,7 +10,7 @@
   import { readResult } from '#lib/editing/result.js';
   import { exportRequestsCsv } from '#lib/features/usage/history/api.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
-  import type { RequestPollInterval, RequestSummary } from '#lib/domain/requests/api.js';
+  import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
   let {
     requests,
     listState = $bindable(),
@@ -22,7 +22,7 @@
     problem,
     queryProblem
   }: {
-    requests: CreateQueryResult<CursorPage<RequestSummary>>;
+    requests: CreateQueryResult<CursorPage<RequestListItem>>;
     listState: RequestListState;
     applyFilters: (event: SubmitEvent) => void;
     resetFilters: () => void;

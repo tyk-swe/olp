@@ -36,7 +36,7 @@ func publicationTargets(route routing.Route, targets []routing.PublishedTarget, 
 	}
 	published := slices.Clone(targets)
 	for i, t := range targets {
-		r, ok := live[t.ProviderModelID]
+		r, ok := live[targetKey(t)]
 		label := t.ProviderName + "/" + t.ProviderModel
 		switch {
 		case !ok:
@@ -46,15 +46,22 @@ func publicationTargets(route routing.Route, targets []routing.PublishedTarget, 
 		case !r.Published:
 			return nil, problem.Fail(422, "model_not_published", "Target "+label+" is not part of the connection's activated revision.")
 		}
+		wildcardTarget := t.ProviderModelID == "" && routing.IsWildcardTargetPattern(t.ProviderModel)
 		for _, op := range route.Operations {
 			if route.IsPassthrough() && op == routing.PassthroughOperation {
+				continue
+			}
+			if wildcardTarget && route.AllowsUncatalogedModels() {
 				continue
 			}
 			if !r.Operations[op] {
 				return nil, problem.Fail(422, "capability_not_published", "Target "+label+" has no published "+op+" capability.")
 			}
 		}
-		published[i].ProviderID, published[i].ProviderName, published[i].ProviderModel = r.ProviderID, r.ProviderName, r.ProviderModel
+		published[i].ProviderID, published[i].ProviderName = r.ProviderID, r.ProviderName
+		if !wildcardTarget {
+			published[i].ProviderModel = r.ProviderModel
+		}
 	}
 	return published, nil
 }

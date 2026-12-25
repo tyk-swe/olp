@@ -11,6 +11,7 @@ import { CompareState } from './compareState.svelte';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
 import { PlaygroundInspection } from './playgroundInspection.svelte';
 import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
+import { resolvePlaygroundInitialParams, type PlaygroundInitialParams } from './playgroundParams';
 import { StreamCapabilityCheck } from './streamCapability.svelte';
 import {
   buildPlaygroundRequest,
@@ -39,6 +40,20 @@ export type PlaygroundValidationField =
   | 'stream';
 
 export type PlaygroundViewMode = 'single' | 'compare';
+
+export function orderCompareRouteSlugs(routes: readonly string[], activeModel: string): string[] {
+  const ordered: string[] = [];
+  const active = activeModel.trim();
+  if (active) {
+    ordered.push(active);
+  }
+  for (const slug of routes) {
+    const trimmed = slug.trim();
+    if (!trimmed || ordered.includes(trimmed)) continue;
+    ordered.push(trimmed);
+  }
+  return ordered;
+}
 
 const defaultToolsJson =
   '[\n  {\n    "name": "get_weather",\n    "description": "Get weather for a city",\n    "input_schema": {\n      "type": "object",\n      "properties": { "city": { "type": "string" } },\n      "required": ["city"]\n    }\n  }\n]';
@@ -91,7 +106,10 @@ export class PlaygroundState {
   activeOperation = $derived<PlaygroundOperation>(this.composer === 'advanced' ? this.operation : 'generation');
   operationKnown = $derived(this.routeOperations == null || this.routeOperations.includes(this.activeOperation));
 
+  private submitEpoch = 0;
+
   private readonly capturePrincipal = usePrincipalLifetime(() => {
+    this.submitEpoch += 1;
     this.publicApiKey = '';
     this.streamCapability.reset();
     this.execution.resetForPrincipalChange();
@@ -281,10 +299,10 @@ export class PlaygroundState {
   setViewMode = (mode: PlaygroundViewMode) => {
     this.viewMode = mode;
     if (mode === 'compare') {
-      const slugs = (this.routes.data ?? []).map((route) => route.slug);
-      if (this.model.trim() && !slugs.includes(this.model.trim())) {
-        slugs.unshift(this.model.trim());
-      }
+      const slugs = orderCompareRouteSlugs(
+        (this.routes.data ?? []).map((route) => route.slug),
+        this.model
+      );
       this.compare.seedRoutes(slugs);
     }
   };
@@ -302,6 +320,7 @@ export class PlaygroundState {
   };
 
   clearThread = () => {
+    this.submitEpoch += 1;
     this.messages = [];
     this.execution.clear();
   };
@@ -330,6 +349,7 @@ export class PlaygroundState {
   };
 
   clearResult = () => {
+    this.submitEpoch += 1;
     this.execution.clear();
     this.messages = [];
   };
@@ -472,6 +492,7 @@ export class PlaygroundState {
       return;
     }
 
+    const epoch = ++this.submitEpoch;
     const userTurnContent = !isAdvanced && trimmedInput ? this.input : null;
     if (!isAdvanced && userTurnContent !== null) {
       this.messages = [...cleanedHistory, { role: 'user', content: userTurnContent }];
@@ -479,16 +500,46 @@ export class PlaygroundState {
     }
 
     const result = await this.execution.run(built.value, this.streamEnabled);
+    if (epoch !== this.submitEpoch) return;
+    if (!isAdvanced && !result.ok) {
+      if (userTurnContent !== null) {
+        const last = this.messages.at(-1);
+        if (
+          this.messages.length === cleanedHistory.length + 1 &&
+          last?.role === 'user' &&
+          last.content === userTurnContent
+        ) {
+          this.messages = cleanedHistory;
+        }
+        if (!this.input) {
+          this.input = userTurnContent;
+        }
+      }
+      return;
+    }
     if (!isAdvanced && result.ok && result.assistantText) {
       this.messages = [...this.messages, { role: 'assistant', content: result.assistantText }];
     }
   };
 
-  constructor(initialRoute?: string) {
-    const requestedRoute = (initialRoute ?? page.url?.searchParams?.get('route') ?? '').trim();
-    if (requestedRoute) {
-      this.model = requestedRoute;
+  constructor(initial?: string | PlaygroundInitialParams) {
+    const searchParams = page.url?.searchParams;
+    const explicit = typeof initial === 'string' ? { route: initial } : initial;
+    const hydrated = resolvePlaygroundInitialParams({
+      route: explicit?.route || searchParams?.get('route') || searchParams?.get('model') || '',
+      surface: explicit?.surface || searchParams?.get('surface') || '',
+      operation: explicit?.operation || searchParams?.get('operation') || ''
+    });
+
+    if (hydrated.route) {
+      this.model = hydrated.route;
     }
+    this.composer = hydrated.composer;
+    if (hydrated.templateKey) {
+      this.applyTemplate(hydrated.templateKey);
+    }
+    this.operation = hydrated.operation;
+    this.surface = hydrated.surface;
 
     $effect(() => {
       void this.model;
@@ -509,7 +560,12 @@ export class PlaygroundState {
 
     $effect(() => {
       if (this.viewMode === 'compare' && this.routes.data?.length) {
-        this.compare.seedRoutes(this.routes.data.map((route) => route.slug));
+        this.compare.seedRoutes(
+          orderCompareRouteSlugs(
+            this.routes.data.map((route) => route.slug),
+            this.model
+          )
+        );
       }
     });
 

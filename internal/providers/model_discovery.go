@@ -2,6 +2,7 @@ package providers
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
@@ -100,6 +102,113 @@ func probeOutcome(models []probe.DiscoveredModel, err error) (bool, *int, string
 		return false, nil, probe.Classify(err).Detail
 	}
 	return true, new(len(models)), fmt.Sprintf("Reached the upstream; %d models listed.", len(models))
+}
+
+type probeDraftRequest struct {
+	Configuration       connection.Configuration `json:"configuration"`
+	Credential          *string                  `json:"credential"`
+	CredentialReference *store.Reference         `json:"credential_reference,omitempty"`
+	Model               *string                  `json:"model"`
+	ProjectID           *string                  `json:"project_id"`
+}
+
+type probeDraftReply struct {
+	Succeeded        bool      `json:"succeeded"`
+	CheckedAt        time.Time `json:"checked_at"`
+	ProbeType        string    `json:"probe_type"`
+	Detail           string    `json:"detail"`
+	DiscoveredModels *int      `json:"discovered_models"`
+}
+
+func checkDraftProbeConfiguration(cfg connection.Configuration, credential secrets.Credential) error {
+	if cfg.Grant() {
+		return problem.Fail(422, "grant_enrollment_required", "Sign in upstream after saving this provider before testing the connection.")
+	}
+	if cfg.Options.Network != nil && cfg.Options.Network.CredentialID != "" {
+		return problem.Invalid("configuration.options.network.credential_id", "Save the provider before probing with a stored network credential.")
+	}
+	switch {
+	case cfg.CredentialRequired() && credential == nil:
+		return problem.Invalid("credential", "This authentication mode requires a credential.")
+	case !cfg.CredentialRequired() && credential != nil:
+		return problem.Invalid("credential", "This authentication mode takes no stored credential.")
+	}
+	return nil
+}
+
+func (s *modelService) validateDraftProbe(ctx context.Context, q database.Queryer, p authz.Principal, input probeDraftRequest, credential secrets.Credential) (connection.Prepared, error) {
+	if err := authorizeCredential(p, credential); err != nil {
+		return connection.Prepared{}, err
+	}
+	prepared, err := s.drafts.Prepare(ctx, q, input.Configuration)
+	if err != nil {
+		return connection.Prepared{}, err
+	}
+	if err := checkDraftProbeConfiguration(prepared.Document(), credential); err != nil {
+		return connection.Prepared{}, err
+	}
+	return prepared, nil
+}
+
+func (s *modelService) runDraftProbe(ctx context.Context, prepared connection.Prepared, credential secrets.Credential, model *string) (probeDraftReply, error) {
+	raw, err := s.credentials.resolveCredential(ctx, credential)
+	if err != nil {
+		return probeDraftReply{}, err
+	}
+	var probeModels []string
+	if model != nil && *model != "" {
+		probeModels = []string{*model}
+	}
+	target := probe.Target{
+		Connection:  prepared,
+		Credential:  raw,
+		ProbeModels: probeModels,
+	}
+	defer clear(target.Credential)
+	at := time.Now().UTC()
+	models, err := s.prober.ListModelFacts(ctx, target)
+	succeeded, discovered, detail := probeOutcome(models, err)
+	return probeDraftReply{
+		Succeeded:        succeeded,
+		CheckedAt:        at,
+		ProbeType:        "models",
+		Detail:           detail,
+		DiscoveredModels: discovered,
+	}, nil
+}
+
+func (s *modelService) probeDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	var input probeDraftRequest
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
+		return httpkit.Reply{}, err
+	}
+	credential, err := decodeCredential(input.Credential, input.CredentialReference)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if input.Model != nil {
+		if err := connection.ValidModelName("model", *input.Model); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	plan := access.WritePlan{}.InProject(input.ProjectID)
+	if digest := input.Configuration.PluginDigest(); digest != "" {
+		plan = plan.With(database.Root("plugins", digest, database.Shared))
+	}
+	prepared, err := access.Prepare(s.access, r, plan, func(tx pgx.Tx, p authz.Principal) (connection.Prepared, error) {
+		if err := s.access.RequireProject(r.Context(), tx, p, input.ProjectID); err != nil {
+			return connection.Prepared{}, err
+		}
+		return s.validateDraftProbe(r.Context(), tx, p, input, credential)
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	reply, err := s.runDraftProbe(r.Context(), prepared, credential, input.Model)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(reply), nil
 }
 
 func (s *modelService) probe(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

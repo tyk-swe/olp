@@ -48,6 +48,7 @@ const (
 	DimensionDailyCost    Dimension = "daily_cost"
 	DimensionWeeklyCost   Dimension = "weekly_cost"
 	DimensionMonthlyCost  Dimension = "monthly_cost"
+	DimensionTotalCost    Dimension = "total_cost"
 )
 
 var (
@@ -152,7 +153,7 @@ func AmountEqual(a, b string) bool {
 
 func ValidBudgetBoundary(boundary string) bool {
 	switch boundary {
-	case "api_key", "budget_group", "key_route", "key_end_user", "project_end_user", "attribution", "project", "organization", "installation":
+	case "api_key", "budget_group", "key_route", "key_model", "key_end_user", "project_end_user", "attribution", "project", "organization", "installation":
 		return true
 	default:
 		return false

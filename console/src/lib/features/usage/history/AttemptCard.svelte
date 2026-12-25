@@ -54,7 +54,7 @@
           <code>{attempt.provider_request_id}</code>
           <CopyButton
             value={attempt.provider_request_id}
-            ariaLabel={`Copy provider request ID ${attempt.provider_request_id}`}
+            context={`provider request ID ${attempt.provider_request_id}`}
           />
         </dd>
       </div>

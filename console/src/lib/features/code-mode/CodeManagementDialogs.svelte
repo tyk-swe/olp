@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
@@ -62,13 +63,12 @@
 </script>
 
 {#if editing}
-  <Dialog
+  <FormDialog
     title={editorTitle}
     placement="side"
     size={editing.kind === 'routes' ? 'wide' : 'normal'}
     busy={editorBusy}
     dirty={editorDirty}
-    dismissOnBackdrop={false}
     onClose={() => {
       editorBusy = false;
       onCloseEditor();
@@ -101,7 +101,7 @@
     {:else if !refsError}
       <Skeleton label="Loading editor choices…" rows={3} />
     {/if}
-  </Dialog>
+  </FormDialog>
 {/if}
 
 {#if connectRoute}

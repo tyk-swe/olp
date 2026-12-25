@@ -4,7 +4,7 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
-  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
   import SessionTimeline from './SessionTimeline.svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -13,7 +13,7 @@
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
-  import type { RequestPollInterval, RequestSummary } from '#lib/domain/requests/api.js';
+  import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
 
   const POLL_OPTIONS = [
     { value: 'off', label: 'Off' },
@@ -31,7 +31,7 @@
     onPollChange,
     onExport
   }: {
-    requests: CreateQueryResult<CursorPage<RequestSummary>>;
+    requests: CreateQueryResult<CursorPage<RequestListItem>>;
     listState: RequestListState;
     queryProblem: string | null;
     exporting: boolean;
@@ -50,6 +50,19 @@
     if (value === '10000') onPollChange(10_000);
     else if (value === '30000') onPollChange(30_000);
     else onPollChange(false);
+  }
+
+  function cacheResultTone(result: string): StatusTone {
+    switch (result) {
+      case 'hit':
+        return 'success';
+      case 'semantic-hit':
+        return 'accent';
+      case 'bypass':
+        return 'warning';
+      default:
+        return 'neutral';
+    }
   }
 </script>
 
@@ -121,10 +134,20 @@
           </small>
         </td>
         <td>
-          <StatusBadge
-            tone={statusTone(request.status_code, request.error_class)}
-            label={statusLabel(request.status_code, request.error_class)}
-          />{#if request.payload_captured}<br /><small
+          <div class="status-badges">
+            <StatusBadge
+              tone={statusTone(request.status_code, request.error_class)}
+              label={statusLabel(request.status_code, request.error_class)}
+            />
+            {#if request.cache_result}
+              <StatusBadge
+                tone={cacheResultTone(request.cache_result)}
+                label={`Cache: ${request.cache_result}`}
+                title={`Response cache: ${request.cache_result}`}
+              />
+            {/if}
+          </div>
+          {#if request.payload_captured}<small
               class="capture-note"
               title="Queued for capture, so delivery is not guaranteed"
             >
@@ -170,16 +193,25 @@
                 {stateTitle(request.operation)} · {request.surface}
               </small>
             </div>
-            <StatusBadge
-              tone={statusTone(request.status_code, request.error_class)}
-              label={statusLabel(request.status_code, request.error_class)}
-            />
-            {#if request.payload_captured}<small
-                class="capture-note"
-                title="Queued for capture, so delivery is not guaranteed"
-              >
-                Capture queued
-              </small>{/if}
+            <div class="mobile-badges">
+              <StatusBadge
+                tone={statusTone(request.status_code, request.error_class)}
+                label={statusLabel(request.status_code, request.error_class)}
+              />
+              {#if request.cache_result}
+                <StatusBadge
+                  tone={cacheResultTone(request.cache_result)}
+                  label={`Cache: ${request.cache_result}`}
+                  title={`Response cache: ${request.cache_result}`}
+                />
+              {/if}
+              {#if request.payload_captured}<small
+                  class="capture-note"
+                  title="Queued for capture, so delivery is not guaranteed"
+                >
+                  Capture queued
+                </small>{/if}
+            </div>
           </div>
           <dl class="stack">
             <div>
@@ -243,6 +275,19 @@
   .capture-note {
     color: var(--warning);
     font-size: var(--text-caption);
+  }
+  .status-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .mobile-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.375rem;
   }
   td strong,
   td small {

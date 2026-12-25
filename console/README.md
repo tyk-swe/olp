@@ -24,12 +24,12 @@ Set `OLP_DEV_API_ORIGIN` to override its default `http://127.0.0.1:8082` target.
 
 Run these commands from the repository root after setup.
 
-| Command                    | Purpose                                                       |
-| -------------------------- | ------------------------------------------------------------- |
-| `make check-console`       | Generate types and check formatting, Svelte types, and ESLint |
-| `make test-unit-console`   | Run Vitest `unit` and `svelte` projects                       |
-| `make test-e2e-browser`    | Run Playwright browser journeys against a built console       |
-| `pnpm --dir console build` | Static assets                                                 |
+| Command                    | Purpose                                                                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `make check-console`       | Generate types and check Prettier formatting, Svelte types (`svelte-check --fail-on-warnings`), and ESLint (`eslint --max-warnings=0`) |
+| `make test-unit-console`   | Run Vitest `unit` and `svelte` projects                                                                                                |
+| `make test-e2e-browser`    | Run Playwright browser journeys against a built console                                                                                |
+| `pnpm --dir console build` | Static assets                                                                                                                          |
 
 Management requests use the generated `openapi-fetch` client and route
 authorization metadata. Update the fragments in `management/openapi/` alongside
@@ -153,16 +153,20 @@ error-level rules in `eslint.config.mjs`:
   `<Skeleton label="..." />` instead of raw `Loading…` text), and
   `console-ux/require-button-busy` (pass `busy` or `aria-busy` on non-cancel
   `Button` elements disabled on a busy flag).
+  `console-ux/no-generic-aria-label` requires a semantic role on labelled generic elements.
+  `console-ux/no-bare-numeric-status-badge` requires descriptive text or a screen reader label on colored numeric badges.
+  The `console-ux/require-form-dialog` rule requires forms in dialogs to use `FormDialog` so busy and dirty state guard dismissal.
 - Across feature Svelte files (`src/lib/features/**/*.svelte`), `primitives`
   enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`
   (`StatusBadge`), `primitives/no-raw-text-button` (`Button`),
-  `primitives/no-raw-textarea` (`TextareaField`), and `primitives/no-raw-select`
-  (`SelectField`).
+  `primitives/no-raw-textarea` (`TextareaField`), `primitives/no-raw-select`
+  (`SelectField`), `primitives/no-raw-switch` (`Switch`), and
+  `primitives/no-raw-field-error` (`FieldError` or `FormField`).
 
-- The shared layers (`src/lib/*.ts`, `management/`, `session/`, `editing/`,
-  `listing/`, `components/`, `copy/`, `domain/` and `shell/`) never import from
-  `src/lib/features/`. "Feature ownership" above says where code that two
-  features need goes.
+- The shared layers (`src/lib/*.ts`, `a11y/`, `management/`, `session/`,
+  `editing/`, `listing/`, `components/`, `copy/`, `domain/`, `navigation/` and
+  `shell/`) never import from `src/lib/features/`. "Feature ownership" above
+  says where code that two features need goes.
 - Nothing under `src/lib` imports from `src/routes`.
 - Only a test file imports a `*.test.ts` file, a `test/` folder, `#test/*`, or
   `console/tests/`.
@@ -188,6 +192,8 @@ The shared layers are the folders under `src/lib` outside `features/`.
 
 - `src/lib/*.ts` holds pure helpers such as formatting and static data such as
   the request templates.
+- `a11y/` (`focusHandoff.ts`) holds accessibility helpers for restoring focus
+  when controls or list items unmount.
 - `management/` is the management API transport, its generated schema and its
   query and header helpers.
 - `session/` is the signed-in principal, its permissions and the authenticated
@@ -200,6 +206,8 @@ The shared layers are the folders under `src/lib` outside `features/`.
   field copy, secret hints) and banned-term doc-sync guardrails.
 - `domain/` holds the reads and pickers that features share, one folder per
   entity. See "Domain layer" below.
+- `navigation/` (`entityLinks.ts`) maps entity kinds and audit resource types to
+  permission-checked console links.
 - `shell/` is the application frame, which is the sidebar, navigation and
   section layout.
 
@@ -301,14 +309,22 @@ It is read only, so a component reports a refusal of its own through
 
 `FormField.svelte` renders a labelled control with its error and hands the
 control the `id` and ARIA attributes to spread, while `InputField.svelte`,
-`SelectField.svelte`, `TextareaField.svelte`, `CheckField.svelte` and
-`FormErrorSummary.svelte` wrap the common input, select, textarea, checkbox and
-form-error patterns used by `SinkEditor.svelte`. `SelectField` takes its choices
-as `options`, either a list of `{ value, label }` or a record from value to
-label, and `placeholder` adds an empty first choice. `FormActions.svelte` renders
-the submit and cancel buttons at the end of a form, with `busyLabel` while the
-write runs and `sticky` for a long editor. Required fields and whole-number
-inputs use `required` and `wholeNumber` from `src/lib/editing/validation.ts`. Set `novalidate` on
+`SelectField.svelte`, `TextareaField.svelte`, `CheckField.svelte`,
+`Switch.svelte`, `DateTimeField.svelte`, `FieldError.svelte` and
+`FormErrorSummary.svelte` wrap the common input, select, textarea, checkbox,
+toggle switch, local-time timestamp, standalone field-error and form-error
+patterns used by `SinkEditor.svelte` and other editors. `SelectField` takes its
+choices as `options`, either a list of `{ value, label }` or a record from value
+to label, and `placeholder` adds an empty first choice. `DateTimeField` wraps
+`InputField` for `datetime-local` values and appends a `Local time (<TZ>)` hint
+derived from the browser time zone. `FieldError` renders a standalone
+`role="alert"` validation message when a control sits outside `FormField`.
+`EntityPicker` provides a searchable, lazy-loading single- or multi-select
+combobox that defers fetching options until activated and supports an optional
+custom-entry fallback. `FormActions.svelte` renders the submit and cancel
+buttons at the end of a form, with `busyLabel` while the write runs and `sticky`
+for a long editor. Required fields and whole-number inputs use `required` and
+`wholeNumber` from `src/lib/editing/validation.ts`. Set `novalidate` on
 the form so the browser does not report a second set of errors, render form-level
 errors with `FormErrorSummary.svelte` (which provides `tabindex="-1"` and
 `data-error-summary`), and call `focusFormError(form)` after a failed check or
@@ -332,17 +348,25 @@ keeps the current content on screen and a `ScrollTable` marks itself busy. A
 list with one row per item of one query is a `QueryTable`, which takes the
 column labels, the empty state, optional cursor `pages` and a `row` snippet that
 renders the cells. Every button is a `Button` with a `variant`, and `busy`
-disables it and sets `aria-busy`. Lists open create and
-edit forms in a `Dialog` with `placement="side"`. Errors use `Callout` and empty
-regions use `EmptyState`. Rarely used fields go in `Advanced`, copy buttons are
-`CopyButton`, and a switch between a few views of the same data is a
-`SegmentedRadioGroup`. A state from the API is shown through `stateTitle` from
-`format.ts`. A long editor keeps its actions in `.form-actions.is-sticky`.
-Destructive or hard-to-undo actions await `confirmAction` from `confirm.ts` or
-use `ConfirmAction`, which opens the same dialog, and successful saves call
-`notify` from `toasts.svelte.ts` instead of leaving a notice on the page. Add a new
-navigation item to `src/lib/shell/navigationTree.ts` so it appears in the
-sidebar, breadcrumbs and command palette.
+disables it and sets `aria-busy`. Lists open create and edit forms in a
+`FormDialog` (typically with `placement="side"`), which wraps `Dialog` and lets
+nested editors register their dirty and busy state through
+`registerFormDialogGuard` so unsaved changes and in-flight writes block
+dismissal. `LiveRefreshControl` renders polling pause/resume toggles, interval
+and last-checked status, and a manual refresh button. `EntityLink` renders
+permission-checked links resolved through `navigation/entityLinks.ts` with an
+optional inline `CopyButton`, and `EntityName` pairs with
+`domain/entityLookup.svelte.ts` to resolve entity IDs to display names with a
+monospace ID fallback. Errors use `Callout` and empty regions use `EmptyState`.
+Rarely used fields go in `Advanced`, copy buttons are `CopyButton`, and a switch
+between a few views of the same data is a `SegmentedRadioGroup`. A state from
+the API is shown through `stateTitle` from `format.ts`. A long editor keeps its
+actions in `.form-actions.is-sticky`. Destructive or hard-to-undo actions await
+`confirmAction` from `confirm.ts` or use `ConfirmAction`, which opens the same
+dialog, and successful saves call `notify` from `toasts.svelte.ts` instead of
+leaving a notice on the page. Add a new navigation item to
+`src/lib/shell/navigationTree.ts` so it appears in the sidebar, breadcrumbs and
+command palette.
 
 ## Design system
 

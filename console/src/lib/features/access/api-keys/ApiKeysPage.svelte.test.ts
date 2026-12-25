@@ -117,7 +117,7 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
     const editor = renderEditor({ onPatch: () => validationProblem({ allowed_agents: 'Unknown agent' }) });
     await eventually(() => expect(editor.saveButton()).toBeDefined());
     editor.submit();
-    const agents = findControl(editor.target, 'Allowed published agent UUIDs');
+    const agents = findControl(editor.target, 'Allowed published agents');
     await eventually(() => expect(agents.closest('details')?.open).toBe(true));
     expect(agents.getAttribute('aria-invalid')).toBe('true');
     expect(editor.target.textContent).toContain('Unknown agent');
@@ -142,6 +142,249 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
       expect(limits?.textContent).toContain('75.00');
       expect(limits?.textContent).toContain('150.00');
     });
+  });
+
+  it('edits an API key with soft cap enforcement and syncs threshold alerts', async () => {
+    const patches = vi.fn<(body: UpdateApiKeyInput) => void>();
+    const ruleCreates = vi.fn();
+    const ruleUpdates = vi.fn();
+    const ruleDeletes = vi.fn();
+    const destinations = [
+      { id: 'dest-1', name: 'Ops Slack', type: 'slack', project_id: null, etag: 'd1' },
+      { id: 'dest-2', name: 'Finance Email', type: 'email', project_id: null, etag: 'd2' }
+    ];
+    const rules = [
+      {
+        id: 'rule-existing',
+        name: 'browser-key monthly 80% alert',
+        event: 'budget.threshold',
+        project_id: null,
+        subject_kind: 'api_key',
+        subject_id: baseKey.id,
+        window_kind: 'month',
+        threshold_percent: 80,
+        destination_id: 'dest-1',
+        destination_name: 'Ops Slack',
+        enabled: true,
+        etag: 'r1'
+      },
+      {
+        id: 'rule-remove',
+        name: 'browser-key daily 90% alert',
+        event: 'budget.threshold',
+        project_id: null,
+        subject_kind: 'api_key',
+        subject_id: baseKey.id,
+        window_kind: 'day',
+        threshold_percent: 90,
+        destination_id: 'dest-1',
+        destination_name: 'Ops Slack',
+        enabled: true,
+        etag: 'r2'
+      }
+    ];
+
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${baseKey.id}`]: () => ({
+          ...baseKey,
+          model_limits: { 'chat-model': { total_cost_limit: '50', budget_duration: '30d' } }
+        }),
+        [`PATCH /api/v1/api-keys/${baseKey.id}`]: async (request) => {
+          const body = (await request.json()) as UpdateApiKeyInput;
+          patches(body);
+          return { etag: 'etag-2', runtime_generation: runtimeGeneration };
+        },
+        'GET /api/v1/notifications/rules': { items: rules },
+        'GET /api/v1/notifications/destinations': { items: destinations },
+        'POST /api/v1/notifications/rules': async (request) => {
+          const body = await request.json();
+          ruleCreates(body);
+          return { ...rules[0], id: 'rule-new', ...body, etag: 'r-new' };
+        },
+        'PATCH /api/v1/notifications/rules/rule-existing': async (request) => {
+          const body = await request.json();
+          ruleUpdates(body);
+          return { ...rules[0], ...body, etag: 'r1-next' };
+        },
+        'DELETE /api/v1/notifications/rules/rule-remove': () => {
+          ruleDeletes('rule-remove');
+          return undefined;
+        }
+      }),
+      ['read', 'keys', 'configure', 'settings']
+    );
+
+    const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(2));
+
+    const modeSelect = findControl(target, 'Enforcement mode', HTMLSelectElement);
+    setFieldValue(modeSelect, 'soft', 'change');
+    await eventually(() => expect(target.textContent).toContain('Soft cap'));
+
+    // Update first alert threshold to 75, remove second alert, add a third alert
+    const firstThreshold = target.querySelector<HTMLInputElement>('[data-alert-row="0"] input')!;
+    setFieldValue(firstThreshold, '75');
+    target.querySelector<HTMLButtonElement>('button[aria-label="Remove alert 2"]')!.click();
+    await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(1));
+
+    clickButton(target, '+ Add alert');
+    await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(2));
+    const newThreshold = target.querySelector<HTMLInputElement>('[data-alert-row="1"] input')!;
+    const newDest = target.querySelectorAll<HTMLSelectElement>('[data-alert-row="1"] select')[1]!;
+    setFieldValue(newThreshold, '95');
+    setFieldValue(newDest, 'dest-2', 'change');
+
+    submitForm(target);
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys'));
+    expect(patches).toHaveBeenCalledOnce();
+    expect(patches.mock.calls[0][0]).toHaveProperty('enforcement_mode', 'soft');
+    expect(patches.mock.calls[0][0].model_limits).toMatchObject({
+      'chat-model': { total_cost_limit: '50', budget_duration: '30d' }
+    });
+    expect(ruleDeletes).toHaveBeenCalledExactlyOnceWith('rule-remove');
+    expect(ruleUpdates).toHaveBeenCalledExactlyOnceWith({
+      window_kind: 'month',
+      threshold_percent: 75,
+      destination_id: 'dest-1'
+    });
+    expect(ruleCreates).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: 'budget.threshold',
+        subject_kind: 'api_key',
+        subject_id: baseKey.id,
+        window_kind: 'month',
+        threshold_percent: 95,
+        destination_id: 'dest-2'
+      })
+    );
+  });
+
+  it('creates an API key with soft cap and inline threshold alerts', async () => {
+    const keyCreates = vi.fn();
+    const ruleCreates = vi.fn();
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        'GET /api/v1/routes': { items: [] },
+        'GET /api/v1/notifications/destinations': {
+          items: [{ id: 'dest-1', name: 'Ops Slack', type: 'slack', project_id: null, etag: 'd1' }]
+        },
+        'POST /api/v1/api-keys': async (request) => {
+          keyCreates(await request.json());
+          return {
+            id: 'created-key-1',
+            lookup_id: 'lookup-created',
+            secret: 'olp_soft_secret',
+            runtime_generation: runtimeGeneration
+          };
+        },
+        'POST /api/v1/notifications/rules': async (request) => {
+          const body = await request.json();
+          ruleCreates(body);
+          return { id: 'rule-1', ...body, etag: 'r1' };
+        }
+      }),
+      ['read', 'keys', 'configure', 'settings']
+    );
+
+    navigation.currentPath = '/keys/new';
+    const { target } = mountWithState(ApiKeyEditorPage, { RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findButton(target, '+ Add alert')?.disabled).toBe(false));
+
+    setFieldValue(findControl(target, 'Key name'), 'soft-key');
+    const allowAll = findControl(target, 'Allow all current and future routes in scope', HTMLInputElement);
+    allowAll.click();
+    setFieldValue(findControl(target, 'Monthly cost budget'), '250');
+    setFieldValue(findControl(target, 'Enforcement mode', HTMLSelectElement), 'soft', 'change');
+
+    clickButton(target, '+ Add alert');
+    await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(1));
+
+    submitForm(target);
+    await eventually(() => expect(target.textContent).toContain('olp_soft_secret'));
+    expect(keyCreates).toHaveBeenCalledOnce();
+    expect(keyCreates.mock.calls[0][0]).toMatchObject({
+      name: 'soft-key',
+      monthly_cost_limit: '250',
+      enforcement_mode: 'soft'
+    });
+    expect(ruleCreates).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: 'budget.threshold',
+        subject_kind: 'api_key',
+        subject_id: 'created-key-1',
+        window_kind: 'month',
+        threshold_percent: 80,
+        destination_id: 'dest-1'
+      })
+    );
+  });
+
+  it('shows read-only alerts when operator lacks notification write permission and links Notifications when no destinations exist', async () => {
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${baseKey.id}`]: () => baseKey,
+        'GET /api/v1/notifications/rules': {
+          items: [
+            {
+              id: 'rule-ro',
+              name: 'Read-only alert',
+              event: 'budget.threshold',
+              project_id: null,
+              subject_kind: 'api_key',
+              subject_id: baseKey.id,
+              window_kind: 'month',
+              threshold_percent: 80,
+              destination_id: 'dest-1',
+              destination_name: 'Ops Slack',
+              enabled: true,
+              etag: 'r1'
+            }
+          ]
+        },
+        'GET /api/v1/notifications/destinations': {
+          items: [{ id: 'dest-1', name: 'Ops Slack', type: 'slack', project_id: null, etag: 'd1' }]
+        }
+      }),
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('Read-only'));
+    expect(findButton(target, '+ Add alert')).toBeUndefined();
+    expect(target.textContent).toContain('80%');
+    expect(target.textContent).toContain('Ops Slack');
+  });
+
+  it('surfaces a non-destructive error if API key update succeeds but threshold alert sync fails', async () => {
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${baseKey.id}`]: () => baseKey,
+        [`PATCH /api/v1/api-keys/${baseKey.id}`]: () => ({ etag: 'etag-2', runtime_generation: runtimeGeneration }),
+        'GET /api/v1/notifications/rules': { items: [] },
+        'GET /api/v1/notifications/destinations': {
+          items: [{ id: 'dest-1', name: 'Ops Slack', type: 'slack', project_id: null, etag: 'd1' }]
+        },
+        'POST /api/v1/notifications/rules': () => problem(500, 'Notification service unavailable')
+      }),
+      ['read', 'keys', 'configure', 'settings']
+    );
+
+    const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findButton(target, '+ Add alert')?.disabled).toBe(false));
+
+    clickButton(target, '+ Add alert');
+    await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(1));
+
+    submitForm(target);
+    await eventually(() =>
+      expect(target.textContent).toContain('API key saved, but threshold alerts could not be updated.')
+    );
+    expect(navigation.navigated).toEqual([]);
   });
 });
 

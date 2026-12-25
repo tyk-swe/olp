@@ -2,12 +2,16 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formatCost, formatInteger } from '#lib/format.js';
+  import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
@@ -17,6 +21,44 @@
   const compare = $derived(playground.compare);
   const routes = $derived(playground.routes.data ?? []);
   const laneCount = $derived(compare.lanes.length);
+  const hasMessages = $derived(compare.lanes.some((lane) => lane.messages.length > 0));
+  const routeNoun = $derived(`${laneCount} ${laneCount === 1 ? 'route' : 'routes'}`);
+  const promptAriaLabel = $derived(hasMessages ? 'Follow-up message' : 'Comparison prompt');
+  const promptPlaceholder = $derived(
+    hasMessages ? `Send a follow-up message to all ${routeNoun}…` : `Send a prompt to all ${routeNoun}…`
+  );
+
+  function submitShortcut(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    if (compare.running) return;
+    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
+
+  let workbenchEl = $state<HTMLDivElement>();
+  let lanesGridEl = $state<HTMLDivElement>();
+
+  function setSettingsCollapsed(collapsed: boolean, origin?: Element | null) {
+    compare.settingsCollapsed = collapsed;
+    const selector = collapsed ? '[data-settings-toggle="expand"]' : '[data-settings-toggle="collapse"]';
+    void restoreFocusAfterUnmount(() => workbenchEl?.querySelector<HTMLButtonElement>(selector), {
+      origin,
+      preventScroll: true
+    });
+  }
+
+  function removeLane(laneId: string, index: number, origin?: Element | null) {
+    compare.removeLane(laneId);
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => lanesGridEl?.querySelectorAll<HTMLButtonElement>('[data-remove-lane]'),
+      fallback: [
+        () => lanesGridEl?.querySelector<HTMLInputElement>('.lane-route-input'),
+        () => workbenchEl?.querySelector<HTMLTextAreaElement>('.followup-input')
+      ]
+    });
+  }
 
   function isBestTtft(lane: CompareLane): boolean {
     return compare.bestTtft !== null && lane.ttftMs !== null && lane.ttftMs === compare.bestTtft;
@@ -38,6 +80,25 @@
   function formatMs(value: number | null): string {
     return value === null ? '—' : `${formatInteger(value)} ms`;
   }
+
+  const lifecycleStatus = $derived.by(() => {
+    const runningCount = compare.lanes.filter((lane) => lane.running).length;
+    const completedCount = compare.lanes.filter((lane) => !lane.running && !lane.error && lane.hasMetrics).length;
+    const failedCount = compare.lanes.filter((lane) => !lane.running && Boolean(lane.error)).length;
+    const total = runningCount + completedCount + failedCount;
+
+    if (runningCount > 0) {
+      if (completedCount === 0) return 'Comparing routes…';
+      return `${completedCount} of ${total} routes complete.`;
+    }
+    if (completedCount > 0) {
+      if (failedCount > 0) return `${completedCount} of ${total} routes complete.`;
+      return completedCount === 1
+        ? 'Comparison complete. 1 route finished.'
+        : `Comparison complete. All ${completedCount} routes finished.`;
+    }
+    return '';
+  });
 </script>
 
 <datalist id="compare-routes-list">
@@ -46,16 +107,17 @@
   {/each}
 </datalist>
 
-<div class="compare-workbench" class:rail-collapsed={compare.settingsCollapsed}>
+<div class="compare-workbench" class:rail-collapsed={compare.settingsCollapsed} bind:this={workbenchEl}>
   {#if compare.settingsCollapsed}
     <aside class="card settings-rail collapsed" aria-label="Shared settings">
       <Button
         variant="quiet"
         icon
         small
+        data-settings-toggle="expand"
         aria-label="Expand shared settings"
         title="Expand shared settings"
-        onclick={() => (compare.settingsCollapsed = false)}
+        onclick={(event) => setSettingsCollapsed(false, event.currentTarget)}
       >
         <NavIcon name="sidebar" size={16} />
       </Button>
@@ -68,9 +130,10 @@
           variant="quiet"
           icon
           small
+          data-settings-toggle="collapse"
           aria-label="Collapse shared settings"
           title="Collapse shared settings"
-          onclick={() => (compare.settingsCollapsed = true)}
+          onclick={(event) => setSettingsCollapsed(true, event.currentTarget)}
         >
           <NavIcon name="back" size={15} />
         </Button>
@@ -122,7 +185,20 @@
   {/if}
 
   <section class="compare-main" aria-label="Route comparison lanes">
-    <div class="lanes-grid" style:--lane-count={laneCount}>
+    <QueryView
+      query={playground.routes}
+      loading="Loading active routes…"
+      failure={`${errorMessage(playground.routes.error, 'Active routes could not be loaded.')} You can still enter a route slug.`}
+      retryLabel="Retry routes"
+      compact
+    >
+      {#if playground.routes.data?.length === 0}
+        <small>No active routes are available. Activate a route to get started.</small>
+      {/if}
+    </QueryView>
+
+    <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
+    <div class="lanes-grid" style:--lane-count={laneCount} bind:this={lanesGridEl}>
       {#each compare.lanes as lane, index (lane.id)}
         <article class="card lane-card" data-testid={`compare-lane-${index}`}>
           <header class="lane-header">
@@ -130,6 +206,7 @@
               <input
                 class="lane-route-input mono"
                 aria-label={`Lane ${index + 1} route slug`}
+                title={lane.model || undefined}
                 bind:value={lane.model}
                 list="compare-routes-list"
                 autocomplete="off"
@@ -141,8 +218,9 @@
                   variant="quiet"
                   icon
                   small
+                  data-remove-lane
                   aria-label={`Remove lane ${index + 1}`}
-                  onclick={() => compare.removeLane(lane.id)}
+                  onclick={(event) => removeLane(lane.id, index, event.currentTarget)}
                 >
                   <NavIcon name="close" size={14} />
                 </Button>
@@ -154,7 +232,7 @@
                 {lane.providerModel ?? (lane.model.trim() ? 'Ready' : 'No route selected')}
               </span>
               <div class="lane-controls">
-                {#if lane.execution.streaming}
+                {#if lane.running}
                   <Button small onclick={lane.cancel}>Cancel</Button>
                 {/if}
                 <label class="raw-switch">
@@ -165,7 +243,8 @@
             </div>
           </header>
 
-          <div class="lane-thread" aria-live="polite">
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling overflowed conversation threads.) -->
+          <div class="lane-thread" role="region" aria-label={`Lane ${index + 1} conversation thread`} tabindex="0">
             {#if lane.messages.length === 0 && !lane.running && !lane.error}
               <p class="empty-thread">Send a prompt below to compare this route.</p>
             {:else}
@@ -184,7 +263,14 @@
             {#if lane.showRawFrames && lane.execution.streamText}
               <div class="turn">
                 <span class="turn-role">Raw frames</span>
-                <pre class="code-block raw-frames">{lane.execution.streamText}</pre>
+                <CodeBlock
+                  label={`Lane ${index + 1} raw frames`}
+                  maxHeight="14rem"
+                  class="raw-frames"
+                  data-testid={`compare-lane-${index}-raw-frames`}
+                >
+                  {lane.execution.streamText}
+                </CodeBlock>
               </div>
             {:else if lane.execution.streaming}
               <div class="turn">
@@ -192,24 +278,39 @@
                 {#if lane.execution.streamAssistantText}
                   <div class="assistant-text streaming">{lane.execution.streamAssistantText}</div>
                 {:else}
-                  <Skeleton label="Streaming response…" />
+                  <div aria-hidden="true">
+                    <Skeleton label="Streaming response…" />
+                  </div>
                 {/if}
               </div>
             {:else if lane.execution.mutation.isPending}
-              <Skeleton label="Waiting for the route…" />
+              <div aria-hidden="true">
+                <Skeleton label="Waiting for the route…" />
+              </div>
             {/if}
 
             {#if lane.error}
-              <Callout tone="danger">{lane.error}</Callout>
+              {#if lane.failedPrompt && !lane.running}
+                <Callout tone="danger">
+                  {lane.error}
+                  {#snippet actions()}
+                    <Button small onclick={() => compare.retryLane(lane.id)}>Retry</Button>
+                  {/snippet}
+                </Callout>
+              {:else}
+                <Callout tone="danger">{lane.error}</Callout>
+              {/if}
             {/if}
           </div>
 
           <footer class="lane-footer mono">
             <span class="metric" class:metric-best={isBestTtft(lane)}>
-              TTFT {formatMs(lane.ttftMs)}
+              TTFT {formatMs(lane.ttftMs)}{#if isBestTtft(lane)}
+                <span class="metric-best-cue">Fastest</span>{/if}
             </span>
             <span class="metric" class:metric-best={isBestLatency(lane)}>
-              Latency {formatMs(lane.latencyMs)}
+              Latency {formatMs(lane.latencyMs)}{#if isBestLatency(lane)}
+                <span class="metric-best-cue">Fastest</span>{/if}
             </span>
             <span class="metric">
               Tokens {lane.usage ? formatInteger(lane.usage.total_tokens) : '—'}
@@ -219,7 +320,8 @@
                 {formatCost(lane.estimatedCost, lane.currency ?? 'USD')}
               {:else}
                 —
-              {/if}
+              {/if}{#if isBestCost(lane)}
+                <span class="metric-best-cue">Cheapest</span>{/if}
             </span>
           </footer>
         </article>
@@ -228,17 +330,17 @@
 
     <FieldError id={`${id}-error`} message={compare.validationError} />
 
-    <form
-      class="card followup-bar"
-      aria-describedby={compare.validationError ? `${id}-error` : undefined}
-      onsubmit={compare.submit}
-    >
-      <input
+    <form class="card followup-bar" onsubmit={compare.submit}>
+      <TextareaField
+        inline
         class="followup-input"
-        type="text"
-        aria-label="Follow-up message"
+        rows={2}
+        label={promptAriaLabel}
+        aria-invalid={compare.validationError ? 'true' : undefined}
+        aria-describedby={compare.validationError ? `${id}-error` : undefined}
         bind:value={compare.followUpInput}
-        placeholder={`Send a follow-up message to all ${laneCount} ${laneCount === 1 ? 'route' : 'routes'}…`}
+        placeholder={promptPlaceholder}
+        onkeydown={submitShortcut}
       />
       {#if compare.running}
         <Button onclick={compare.cancelAll}>Cancel all</Button>
@@ -350,6 +452,9 @@
     color: var(--foreground);
     font-size: var(--text-body-sm);
     font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .lane-route-input:hover,
@@ -395,6 +500,11 @@
     min-height: 0;
   }
 
+  .lane-thread:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
   .empty-thread {
     color: var(--foreground-muted);
     font-size: var(--text-body-sm);
@@ -435,8 +545,7 @@
     overflow-wrap: anywhere;
   }
 
-  .raw-frames {
-    max-height: 14rem;
+  .turn :global(.raw-frames) {
     margin: 0;
     font-size: var(--text-caption);
   }
@@ -460,32 +569,50 @@
   }
 
   .metric-best {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     padding: 0.1rem 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--success) 45%, transparent);
     border-radius: var(--radius-pill);
     background: var(--success-soft);
     color: var(--success);
     font-weight: 600;
   }
 
+  .metric-best-cue {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+
   .followup-bar {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     gap: 0.5rem;
     padding: 0.5rem 0.625rem;
   }
 
-  .followup-input {
+  .followup-bar :global(.followup-input) {
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 2.75rem;
+    max-height: 12rem;
     border: 0;
     background: transparent;
     padding: 0.375rem 0.5rem;
     color: var(--foreground);
+    font-family: inherit;
     font-size: var(--text-body-sm);
+    line-height: 1.45;
+    resize: vertical;
   }
 
-  .followup-input:focus {
-    outline: none;
+  .followup-bar :global(.followup-input:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
+    border-radius: var(--radius-field);
   }
 
   @media (max-width: 72rem) {

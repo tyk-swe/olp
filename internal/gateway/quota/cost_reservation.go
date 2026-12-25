@@ -46,6 +46,8 @@ const (
 	SharedGroup = "shared_group"
 	// quotaRoute is a route's own spend cap, which every target shares.
 	Route = "route"
+	// Model is an API key's per-model limit for a resolved upstream model.
+	Model = "model"
 )
 
 func (a *Admission) GrowCost(ctx context.Context, lease *admission.Lease, hold CostReservation, ttl time.Duration) *fault.Error {

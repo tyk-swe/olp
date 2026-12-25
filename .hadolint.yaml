@@ -1,0 +1,5 @@
+ignored:
+  # Debian security updates supersede package versions in apt repositories, so
+  # pinning exact apt package versions breaks builds. Base images are pinned by
+  # digest and scanned with Trivy during image qualification.
+  - DL3008

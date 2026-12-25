@@ -17,7 +17,7 @@ func (s *Snapshot) Clone() *Snapshot {
 	if s == nil {
 		return nil
 	}
-	out := &Snapshot{Commitments: maps.Clone(s.Commitments), Generation: s.Generation, Providers: maps.Clone(s.Providers), Routes: maps.Clone(s.Routes), CodeRoutes: maps.Clone(s.CodeRoutes), CodeConnections: maps.Clone(s.CodeConnections), CodePaidConnections: maps.Clone(s.CodePaidConnections), InstallationPolicy: s.InstallationPolicy.Clone(), KeyPolicies: maps.Clone(s.KeyPolicies)}
+	out := &Snapshot{Commitments: maps.Clone(s.Commitments), Generation: s.Generation, Providers: maps.Clone(s.Providers), Routes: maps.Clone(s.Routes), CodeRoutes: maps.Clone(s.CodeRoutes), CodeConnections: maps.Clone(s.CodeConnections), CodePaidConnections: maps.Clone(s.CodePaidConnections), InstallationPolicy: s.InstallationPolicy.Clone(), InstallationHealthPolicy: ptr.Clone(s.InstallationHealthPolicy), KeyPolicies: maps.Clone(s.KeyPolicies)}
 	out.Guardrails = s.Guardrails.Clone()
 	out.MCPServers = make([]MCPServer, 0, len(s.MCPServers))
 	for _, server := range s.MCPServers {
@@ -153,6 +153,7 @@ func cloneProviderFields(provider Provider) Provider {
 	p.Commitment = cloneCommitment(p.Commitment)
 	p.PendingCommitment = cloneCommitment(p.PendingCommitment)
 	p.HealthProbe = ptr.Clone(p.HealthProbe)
+	p.HealthPolicy = p.HealthPolicy.Clone()
 	p.SharedTokenQuotas = slices.Clone(p.SharedTokenQuotas)
 	p.Slots = slices.Clone(p.Slots)
 	for i := range p.Slots {
@@ -282,6 +283,7 @@ func cloneConfiguration(c Configuration) Configuration {
 		Limits:            cloneLimits(c.Options.Limits),
 		Commitment:        cloneCommitment(c.Options.Commitment),
 		HealthProbe:       ptr.Clone(c.Options.HealthProbe),
+		HealthPolicy:      c.Options.HealthPolicy.Clone(),
 		SharedTokenQuotas: slices.Clone(c.Options.SharedTokenQuotas),
 	}
 	return out

@@ -14,7 +14,10 @@ it('reports each refused budget limit at the input that holds it', async () => {
   const writes = vi.fn();
   serve(
     async (request) => {
-      if (request.method === 'GET') return json(budget);
+      if (request.method === 'GET') {
+        if (new URL(request.url).pathname.endsWith('/budget')) return json(budget);
+        return json({ items: [] });
+      }
       writes(await request.json());
       return json(
         {
@@ -204,4 +207,187 @@ it('renders inline threshold alerts read-only when operator lacks notification w
   expect(target.textContent).toContain('Ops Webhook');
   expect(target.textContent).toContain('Read-only');
   expect([...target.querySelectorAll('button')].some((b) => b.textContent?.includes('Add alert'))).toBe(false);
+});
+
+it('commits budget ETag immediately on partial alert failure and skips stale PUT on retry', async () => {
+  const budgetPutHeaders: string[] = [];
+  const createdThresholds: number[] = [];
+  const destinations = [
+    { id: 'dest-1', name: 'Slack #finops', type: 'slack', project_id: 'project', etag: 'd1' },
+    { id: 'dest-2', name: 'PagerDuty', type: 'pagerduty', project_id: 'project', etag: 'd2' }
+  ];
+  let currentEtag = 'etag-v1';
+  let currentPolicy = {
+    daily_cost_limit: null as string | null,
+    weekly_cost_limit: null as string | null,
+    monthly_cost_limit: '100' as string | null,
+    cost_basis: 'cost',
+    enforcement_mode: 'hard'
+  };
+  const rules: Array<Record<string, unknown>> = [];
+  let failSecondAlert = true;
+
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path === '/api/v1/projects/project/budget') {
+        return json({ ...budget, subject_id: 'project', etag: currentEtag, policy: currentPolicy });
+      }
+      if (request.method === 'GET' && path === '/api/v1/notifications/rules') return json({ items: rules });
+      if (request.method === 'GET' && path === '/api/v1/notifications/destinations') {
+        return json({ items: destinations });
+      }
+      if (request.method === 'PUT' && path === '/api/v1/projects/project/budget') {
+        const ifMatch = request.headers.get('If-Match') ?? '';
+        budgetPutHeaders.push(ifMatch);
+        if (ifMatch !== `"${currentEtag}"`) {
+          return json(
+            {
+              type: 'https://openllmproxy.dev/problems/etag_mismatch',
+              title: 'Precondition Failed',
+              status: 412,
+              detail: 'Budget changed since you loaded it.'
+            },
+            412
+          );
+        }
+        const body = await request.json();
+        currentPolicy = body.policy;
+        currentEtag = `etag-v${budgetPutHeaders.length + 1}`;
+        return json({ ...budget, subject_id: 'project', etag: currentEtag, policy: currentPolicy });
+      }
+      if (request.method === 'POST' && path === '/api/v1/notifications/rules') {
+        const body = await request.json();
+        createdThresholds.push(body.threshold_percent);
+        if (body.threshold_percent === 95 && failSecondAlert) {
+          return json(
+            { title: 'Destination unavailable', status: 502, detail: 'PagerDuty rejected the webhook.' },
+            502
+          );
+        }
+        const created = {
+          id: `rule-${rules.length + 1}`,
+          name: body.name,
+          event: 'budget.threshold',
+          project_id: 'project',
+          subject_kind: 'project',
+          subject_id: 'project',
+          window_kind: body.window_kind,
+          threshold_percent: body.threshold_percent,
+          destination_id: body.destination_id,
+          destination_name: 'Slack #finops',
+          enabled: true,
+          etag: `r-${rules.length + 1}`
+        };
+        rules.push(created);
+        return json(created, 201);
+      }
+      return json({ items: [] });
+    },
+    ['read', 'configure', 'settings']
+  );
+
+  const { target } = mountWithState(AggregateBudgetPanel, { projectId: 'project' }, { attach: true });
+  const monthly = await eventually(() => findControl(target, 'Monthly cost limit (USD)'));
+  setFieldValue(monthly, '250');
+
+  const addButton = await eventually(() =>
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('Add alert'))!
+  );
+  addButton.click();
+  addButton.click();
+  await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(2));
+
+  const rows = target.querySelectorAll('[data-alert-row]');
+  setFieldValue(rows[0].querySelector<HTMLInputElement>('input')!, '80');
+  setFieldValue(rows[1].querySelector<HTMLInputElement>('input')!, '95');
+
+  submitForm(target);
+
+  // Budget saved and first alert succeeded, second alert failed.
+  await eventually(() =>
+    expect(target.querySelector('[data-error-summary]')?.textContent).toContain('Project budget saved')
+  );
+  expect(target.querySelector('[data-error-summary]')?.textContent).toContain('PagerDuty rejected the webhook.');
+  const secondInput = target.querySelectorAll('[data-alert-row]')[1].querySelector<HTMLInputElement>('input')!;
+  expect(reportedError(secondInput)).toBe('PagerDuty rejected the webhook.');
+  expect(budgetPutHeaders).toEqual(['"etag-v1"']);
+  expect(createdThresholds).toEqual([80, 95]);
+
+  // Retry without editing the budget: PUT is skipped and only the failed alert is retried.
+  failSecondAlert = false;
+  submitForm(target);
+  await eventually(() => expect(createdThresholds).toEqual([80, 95, 95]));
+  await eventually(() => expect(target.querySelector('[data-error-summary]')).toBeNull());
+  expect(budgetPutHeaders).toEqual(['"etag-v1"']);
+
+  // Editing the budget afterwards sends the committed ETag (etag-v2), never the stale etag-v1.
+  setFieldValue(monthly, '300');
+  submitForm(target);
+  await eventually(() => expect(budgetPutHeaders).toEqual(['"etag-v1"', '"etag-v2"']));
+});
+
+it('shows alert query load error details and retries failed alert queries', async () => {
+  let failRules = true;
+  let rulesFetches = 0;
+  let releaseRetry: (() => void) | null = null;
+
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path === '/api/v1/projects/project/budget') {
+        return json({ ...budget, subject_id: 'project' });
+      }
+      if (request.method === 'GET' && path === '/api/v1/notifications/rules') {
+        rulesFetches += 1;
+        if (failRules) {
+          return json({ title: 'Service unavailable', status: 500, detail: 'Notification store offline.' }, 500);
+        }
+        await new Promise<void>((resolve) => {
+          releaseRetry = resolve;
+        });
+        return json({
+          items: [
+            {
+              id: 'rule-1',
+              name: 'Project monthly 80% alert',
+              event: 'budget.threshold',
+              project_id: 'project',
+              subject_kind: 'project',
+              subject_id: 'project',
+              window_kind: 'month',
+              threshold_percent: 80,
+              destination_id: 'dest-1',
+              destination_name: 'Slack #finops',
+              enabled: true,
+              etag: 'r1'
+            }
+          ]
+        });
+      }
+      if (request.method === 'GET' && path === '/api/v1/notifications/destinations') {
+        return json({
+          items: [{ id: 'dest-1', name: 'Slack #finops', type: 'slack', project_id: 'project', etag: 'd1' }]
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'configure', 'settings']
+  );
+
+  const { target } = mountWithState(AggregateBudgetPanel, { projectId: 'project' }, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('Notification store offline.'));
+  const retryButton = [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('Retry alerts'))!;
+  expect(retryButton).toBeDefined();
+
+  failRules = false;
+  retryButton.click();
+  await eventually(() => expect(releaseRetry).not.toBeNull());
+  expect(
+    [...target.querySelectorAll('button')].some((b) => b.textContent?.includes('Retry alerts') && !b.disabled)
+  ).toBe(false);
+  releaseRetry!();
+  await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(1));
+  expect(target.textContent).not.toContain('Notification store offline.');
+  expect(rulesFetches).toBeGreaterThanOrEqual(2);
 });

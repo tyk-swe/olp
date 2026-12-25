@@ -4,7 +4,7 @@ import { findButton, mountWithState } from '#test/mount.js';
 import LiveRefreshControl from './LiveRefreshControl.svelte';
 
 describe('LiveRefreshControl', () => {
-  it('renders pause toggle with aria-pressed, refresh button with busy, non-live visual status, and mounted status region', () => {
+  it('renders pause button without aria-pressed, refresh button with busy, non-live visual status, and mounted status region', () => {
     const props = $state({
       paused: false,
       intervalMs: 15_000,
@@ -20,7 +20,7 @@ describe('LiveRefreshControl', () => {
     const liveRegion = target.querySelector('[role="status"]');
 
     expect(toggle).toBeDefined();
-    expect(toggle?.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle?.hasAttribute('aria-pressed')).toBe(false);
     expect(refresh).toBeDefined();
     expect(refresh?.hasAttribute('aria-busy')).toBe(false);
 
@@ -34,7 +34,7 @@ describe('LiveRefreshControl', () => {
     expect(liveRegion?.getAttribute('aria-live')).not.toBe('assertive');
   });
 
-  it('toggles pause and resume state, updates aria-pressed, and announces each user action', () => {
+  it('swaps pause and resume labels without aria-pressed and announces each user action', () => {
     const onPausedChange = vi.fn();
     const props = $state({ paused: false, onPausedChange, intervalMs: 15_000, refreshing: false, onRefresh: vi.fn() });
     const { target } = mountWithState(LiveRefreshControl, props);
@@ -48,7 +48,7 @@ describe('LiveRefreshControl', () => {
 
     expect(onPausedChange).toHaveBeenLastCalledWith(true);
     expect(pauseButton.textContent?.trim()).toBe('Resume updates');
-    expect(pauseButton.getAttribute('aria-pressed')).toBe('true');
+    expect(pauseButton.hasAttribute('aria-pressed')).toBe(false);
     expect(visualStatus.textContent).toContain('Updates paused.');
     expect(liveRegion.textContent).toBe('Live updates paused.');
 
@@ -57,7 +57,7 @@ describe('LiveRefreshControl', () => {
 
     expect(onPausedChange).toHaveBeenLastCalledWith(false);
     expect(pauseButton.textContent?.trim()).toBe('Pause updates');
-    expect(pauseButton.getAttribute('aria-pressed')).toBe('false');
+    expect(pauseButton.hasAttribute('aria-pressed')).toBe(false);
     expect(visualStatus.textContent).toContain('Refreshes every 15 seconds.');
     expect(liveRegion.textContent).toBe('Live updates resumed.');
   });
@@ -130,5 +130,70 @@ describe('LiveRefreshControl', () => {
     expect(visualStatus.textContent).not.toBe(initialVisual);
     expect(visualStatus.textContent).not.toContain('Checking now…');
     expect(liveRegion.textContent).toBe('');
+  });
+
+  it('omits interval claim and pause toggle when inactive while keeping manual refresh and role="status" mounted', async () => {
+    const onRefresh = vi.fn().mockResolvedValue(undefined);
+    const props = $state({
+      active: false,
+      paused: false,
+      intervalMs: 10_000,
+      refreshing: false,
+      lastUpdatedAt: 0,
+      refreshLabel: 'Refresh status',
+      onRefresh
+    });
+    const { target } = mountWithState(LiveRefreshControl, props);
+
+    expect(findButton(target, 'Pause updates')).toBeUndefined();
+    expect(findButton(target, 'Resume updates')).toBeUndefined();
+    expect(target.querySelector('.inline-status')).toBeNull();
+
+    const refresh = findButton(target, 'Refresh status')!;
+    const liveRegion = target.querySelector('[role="status"]')!;
+    expect(refresh).toBeDefined();
+    expect(liveRegion).not.toBeNull();
+    expect(liveRegion.textContent).toBe('');
+
+    props.lastUpdatedAt = Date.UTC(2026, 0, 1, 12, 5, 0);
+    flushSync();
+    const visualStatus = target.querySelector('.inline-status');
+    expect(visualStatus?.textContent).toContain('Last checked');
+    expect(visualStatus?.textContent).not.toContain('Refreshes every');
+    expect(visualStatus?.textContent).not.toContain('Updates paused');
+
+    refresh.click();
+    await vi.waitFor(() => {
+      expect(onRefresh).toHaveBeenCalledOnce();
+      expect(liveRegion.textContent).toContain('Refreshed. Last checked');
+    });
+  });
+
+  it('disables manual refresh when refreshDisabled is true', () => {
+    const onRefresh = vi.fn();
+    const props = $state({ active: false, intervalMs: 3_000, refreshDisabled: true, onRefresh });
+    const { target } = mountWithState(LiveRefreshControl, props);
+
+    const refresh = findButton(target, 'Refresh')!;
+    expect(refresh.disabled).toBe(true);
+    refresh.click();
+    flushSync();
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it('moves focus from the pause toggle to the manual refresh button when active becomes false', () => {
+    const props = $state({ active: true, paused: false, intervalMs: 3_000, onRefresh: vi.fn() });
+    const { target } = mountWithState(LiveRefreshControl, props, { attach: true });
+
+    const pauseButton = findButton(target, 'Pause updates')!;
+    const refreshButton = findButton(target, 'Refresh')!;
+    pauseButton.focus();
+    expect(document.activeElement).toBe(pauseButton);
+
+    props.active = false;
+    flushSync();
+
+    expect(findButton(target, 'Pause updates')).toBeUndefined();
+    expect(document.activeElement).toBe(refreshButton);
   });
 });

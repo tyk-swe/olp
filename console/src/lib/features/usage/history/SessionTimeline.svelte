@@ -3,9 +3,9 @@
   import { page } from '$app/state';
   import { formatDate, stateTitle, statusLabel } from '#lib/format.js';
   import { timeOrder } from '#lib/listing/filters.js';
-  import type { RequestSummary } from '#lib/domain/requests/api.js';
+  import type { RequestListItem } from '#lib/domain/requests/api.js';
 
-  let { items, sessionId }: { items: RequestSummary[]; sessionId: string } = $props();
+  let { items, sessionId }: { items: RequestListItem[]; sessionId: string } = $props();
 
   const sessionItems = $derived(
     [...items].sort((a, b) =>

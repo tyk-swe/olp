@@ -29,6 +29,7 @@ type RouteLeg struct {
 	prepared        *requestPreparation
 	affinity        []byte
 	Route           *routing.Route
+	modelSuffix     string
 	attempts        []routing.Attempt
 	budget          int
 	decisions       []routing.Decision
@@ -73,6 +74,7 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 		CheckSlots: true, CredentialEligibility: s.Runtime.Eligibility,
 		Context:          ctx,
 		CallerCostExempt: x.CallerCostExempt(),
+		ModelSuffix:      x.Plan.Leg.modelSuffix,
 	}
 	x.Pricing.commitmentsAt = options.Now
 	if s.Admission.Ready() {
@@ -86,6 +88,12 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 		caller := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
 		applicable := caller.LimitsFor(named.Slug)
 		options.WorkLimits = routing.WorkLimits{Tokens: applicable.TokenBudgeted(), Costs: applicable.CostBudgeted(), NamedBudget: named.Budget}
+		if len(caller.Policy.ModelLimits) != 0 {
+			options.ModelWorkLimits = func(model string) routing.WorkLimits {
+				resolved := caller.LimitsForModel(named.Slug, model)
+				return routing.WorkLimits{Tokens: resolved.TokenBudgeted(), Costs: resolved.CostBudgeted(), NamedBudget: named.Budget}
+			}
+		}
 	}
 	// Only a route with selectors pays to describe the request to them.
 	if x.Plan.Leg.Route != nil && len(x.Plan.Leg.Route.Selectors) > 0 {

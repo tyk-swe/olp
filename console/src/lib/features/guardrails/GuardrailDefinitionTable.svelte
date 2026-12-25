@@ -5,6 +5,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { Definition } from '#lib/domain/guardrails/api.js';
+  import { guardrailTypeLabel } from '#lib/domain/guardrails/labels.js';
 
   let {
     query,
@@ -44,7 +45,7 @@
 >
   {#snippet row(value)}
     <td><button class="table-link" onclick={() => onEdit(value)}>{value.name}</button></td>
-    <td><code>{value.type}</code></td>
+    <td><span title={value.type}>{guardrailTypeLabel(value.type)}</span></td>
     <td>
       {value.revision}
       <StatusBadge

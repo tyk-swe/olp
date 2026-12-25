@@ -1,6 +1,7 @@
 <script lang="ts">
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import BulkActionBar from '#lib/components/BulkActionBar.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -463,45 +464,42 @@
 <p class="sr-only" role="status" aria-atomic="true">{filterResultStatus}</p>
 
 {#if canManage && selected.length > 0}
-  <div class="bulk-bar-wrapper" role="region" aria-label="Selected API keys" bind:this={bulkBarEl}>
-    <div class="bulk-actions">
-      <div class="bulk-actions-primary">
-        <strong>{selected.length} selected</strong>
-        <span class="bulk-divider" aria-hidden="true"></span>
-        <div class="bulk-buttons">
-          <Button
-            variant="secondary"
-            small
-            disabled={busy}
-            busy={busyKey === 'bulk-pause'}
-            onclick={() => void runBulk('pause')}
-          >
-            Pause
-          </Button>
-          <Button
-            variant="secondary"
-            small
-            disabled={busy}
-            busy={busyKey === 'bulk-resume'}
-            onclick={() => void runBulk('resume')}
-          >
-            Resume
-          </Button>
-          <Button
-            variant="danger"
-            small
-            disabled={busy}
-            busy={busyKey === 'bulk-revoke'}
-            onclick={() => void runBulk('revoke')}
-          >
-            Revoke
-          </Button>
-        </div>
+  <BulkActionBar label="Selected API keys" note="Bulk changes apply in one authority update." bind:el={bulkBarEl}>
+    <div class="bulk-actions-primary">
+      <strong>{selected.length} selected</strong>
+      <span class="bulk-divider" aria-hidden="true"></span>
+      <div class="bulk-buttons">
+        <Button
+          variant="secondary"
+          small
+          disabled={busy}
+          busy={busyKey === 'bulk-pause'}
+          onclick={() => void runBulk('pause')}
+        >
+          Pause
+        </Button>
+        <Button
+          variant="secondary"
+          small
+          disabled={busy}
+          busy={busyKey === 'bulk-resume'}
+          onclick={() => void runBulk('resume')}
+        >
+          Resume
+        </Button>
+        <Button
+          variant="danger"
+          small
+          disabled={busy}
+          busy={busyKey === 'bulk-revoke'}
+          onclick={() => void runBulk('revoke')}
+        >
+          Revoke
+        </Button>
       </div>
-      <Button variant="quiet" small disabled={busy} onclick={clearSelection}>Clear</Button>
     </div>
-    <p class="bulk-note muted">Bulk changes apply in one authority update.</p>
-  </div>
+    <Button variant="quiet" small disabled={busy} onclick={clearSelection}>Clear</Button>
+  </BulkActionBar>
 {/if}
 
 <QueryView
@@ -641,34 +639,12 @@
     margin: 0;
   }
 
-  .bulk-bar-wrapper {
-    position: sticky;
-    z-index: 5;
-    top: 4rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.375rem;
-    margin-top: 1rem;
-  }
-
-  .bulk-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.5rem 1rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-card);
-    background: var(--surface-raised);
-    box-shadow: var(--shadow-popover);
-  }
-
   .bulk-actions-primary {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
+    margin-right: auto;
   }
 
   .bulk-divider {
@@ -682,12 +658,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-  }
-
-  .bulk-note {
-    margin: 0;
-    padding-inline: 0.25rem;
-    font-size: var(--text-caption);
   }
 
   .rotation .form-actions {

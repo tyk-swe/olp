@@ -5,7 +5,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
-  import { agentPublicationOptions, toolsetOptions } from '#lib/domain/options.js';
+  import { agentPublicationOptions, limitTemplateOptions, toolsetOptions } from '#lib/domain/options.js';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
   import AttributionFields from '../attribution/AttributionFields.svelte';
@@ -18,15 +18,19 @@
     form = $bindable(),
     errors,
     canManage,
+    projectId = '',
     toggle,
     touch
   }: {
     form: ApiKeyFormState;
     errors: FieldErrors<PolicyField>;
     canManage: boolean;
+    projectId?: string;
     toggle: (list: string[], value: string, checked: boolean) => string[];
     touch: () => void;
   } = $props();
+
+  const trimmedProjectId = $derived(projectId.trim());
 
   const scopeLabels: Record<components['schemas']['WorkloadMapping']['scopes'][number], string> = {
     inference: 'Inference requests',
@@ -52,7 +56,7 @@
     />{/each}
 </fieldset>
 <div class="form-grid">
-  <FormField label="Allowed published toolset UUIDs" error={errors.allowedToolsets} hint="Blank denies all.">
+  <FormField label="Allowed published toolsets" error={errors.allowedToolsets} hint="Blank denies all.">
     {#snippet control(attributes)}
       <EntityPicker
         {...attributes}
@@ -65,7 +69,7 @@
       />
     {/snippet}
   </FormField>
-  <FormField label="Allowed published agent UUIDs" error={errors.allowedAgents} hint="Blank denies all.">
+  <FormField label="Allowed published agents" error={errors.allowedAgents} hint="Blank denies all.">
     {#snippet control(attributes)}
       <EntityPicker
         {...attributes}
@@ -106,7 +110,7 @@
     hint={FIELDS.endUserIdentifierSource.hint}
   />
 </fieldset>
-<PolicyFields bind:form={form.endUserPolicy} prefix="key-end-user" disabled={!canManage} />
+<PolicyFields bind:form={form.endUserPolicy} prefix="key-end-user" disabled={!canManage} projectId={trimmedProjectId} />
 <TextareaField
   label="Allowed client networks"
   full
@@ -127,16 +131,42 @@
   disabled={!canManage}
   hint="1–3650 days."
 />
-<InputField
-  label="Limit template"
-  full
-  bind:value={form.limitTemplate}
-  error={errors.limitTemplate}
-  maxlength={100}
-  disabled={!canManage}
-  hint="Stricter of template or inline limit applies."
-/>
+{#if trimmedProjectId}
+  <FormField
+    label="Limit template"
+    full
+    error={errors.limitTemplate}
+    hint="Stricter of template or inline limit applies."
+  >
+    {#snippet control(attributes)}
+      {#key trimmedProjectId}
+        <EntityPicker
+          {...attributes}
+          source={limitTemplateOptions(trimmedProjectId)}
+          emptyLabel="Choose a limit template"
+          allowCustom
+          disabled={!canManage}
+          manualLabel="Enter template name"
+          manualPlaceholder="Template name"
+          bind:value={form.limitTemplate}
+          onchange={() => touch()}
+        />
+      {/key}
+    {/snippet}
+  </FormField>
+{:else}
+  <InputField
+    label="Limit template"
+    full
+    bind:value={form.limitTemplate}
+    error={errors.limitTemplate}
+    maxlength={100}
+    disabled={!canManage}
+    hint="Stricter of template or inline limit applies."
+  />
+{/if}
 <NamedLimitFields kind="route" bind:form={form.routeLimits} disabled={!canManage} />
+<NamedLimitFields kind="model" bind:form={form.modelLimits} disabled={!canManage} />
 <AttributionFields bind:form={form.attributionPolicy} disabled={!canManage} />
 <fieldset class="checks">
   <legend>{FIELDS.allowedAttributionKeys.label}</legend>

@@ -1,20 +1,21 @@
 <script lang="ts">
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { costBasisLabels, limitFields, type LimitForm } from './limitForm';
+  import { costBasisLabels, keyScopedLimitFields, limitFields, type LimitForm } from './limitForm';
   let {
     form = $bindable(),
+    keyScoped = false,
     allowInheritedBasis = false
-  }: { form: LimitForm; prefix: string; allowInheritedBasis?: boolean } = $props();
+  }: { form: LimitForm; prefix: string; keyScoped?: boolean; allowInheritedBasis?: boolean } = $props();
 </script>
 
 <div class="limits-grid">
-  {#each limitFields as field (field.key)}
+  {#each keyScoped ? keyScopedLimitFields : limitFields as field (field.key)}
     <InputField
       label={field.label}
       type="text"
-      inputmode={field.numeric ? 'numeric' : 'decimal'}
-      placeholder="Unlimited"
+      inputmode={field.kind === 'numeric' ? 'numeric' : field.kind === 'decimal' ? 'decimal' : undefined}
+      placeholder={field.placeholder}
       bind:value={form[field.key]}
     />
   {/each}

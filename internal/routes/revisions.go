@@ -374,11 +374,11 @@ func (s *Server) revisionDiff(r *http.Request, p authz.Principal) (httpkit.Reply
 	label := func(t routing.PublishedTarget) string { return t.ProviderName + "/" + t.ProviderModel }
 	before := map[string]routing.PublishedTarget{}
 	for _, t := range from.Targets {
-		before[t.ProviderModelID] = t
+		before[targetKey(t)] = t
 	}
 	after := map[string]routing.PublishedTarget{}
 	for _, t := range to.Targets {
-		after[t.ProviderModelID] = t
+		after[targetKey(t)] = t
 	}
 	added, removed, changed := []string{}, []string{}, []string{}
 	for key, t := range after {

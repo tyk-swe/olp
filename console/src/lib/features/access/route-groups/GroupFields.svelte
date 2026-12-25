@@ -1,7 +1,9 @@
 <script lang="ts">
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import { routeSlugOptions } from '#lib/domain/options.js';
   import type { GroupForm } from './policy';
   let { form = $bindable(), disabled = false }: { form: GroupForm; disabled?: boolean } = $props();
 </script>
@@ -11,13 +13,18 @@
   {#each form as row (row.id)}
     <div class="group-row">
       <InputField label="Group name" bind:value={row.name} maxlength={100} />
-      <TextareaField
-        label="Member routes"
-        bind:value={row.routes}
-        placeholder="chat, embeddings"
-        rows={2}
-        hint="Separate route slugs with commas or spaces."
-      />
+      <FormField label="Member routes">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            multiple
+            source={routeSlugOptions}
+            emptyLabel="Choose member routes"
+            {disabled}
+            bind:value={row.routes}
+          />
+        {/snippet}
+      </FormField>
       <Button variant="quiet" small onclick={() => (form = form.filter((item) => item.id !== row.id))}>
         Remove group {row.name}
       </Button>

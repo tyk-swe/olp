@@ -24,7 +24,7 @@
 </script>
 
 <fieldset class="form-grid" disabled={busy === source.id}>
-  <InputField label="Name" required bind:value={name} />
+  <InputField label="Name" required data-edit-name bind:value={name} />
   <InputField
     label={`Document URL${source.format === 'catalog' ? ' (empty for the bundled catalog)' : ''}`}
     type="url"

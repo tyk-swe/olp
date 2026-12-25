@@ -11,7 +11,10 @@ const files = new Map(
     readFileSync(join(repoRoot, file), 'utf8')
   ])
 );
-const reader = (overrides = new Map()) => (file) => overrides.get(file) ?? files.get(file);
+const reader =
+  (overrides = new Map()) =>
+  (file) =>
+    overrides.get(file) ?? files.get(file);
 
 function replaceSingleCopy(text, extract, value) {
   const copy = extract(text);
@@ -48,9 +51,7 @@ test('a non-0.x workspace version is rejected', () => {
 });
 
 test('a stale deploy/Dockerfile.runner version is rejected', () => {
-  const stale = files
-    .get('deploy/Dockerfile.runner')
-    .replace(/^ARG OLP_VERSION=.+$/m, 'ARG OLP_VERSION=0.99.0');
+  const stale = files.get('deploy/Dockerfile.runner').replace(/^ARG OLP_VERSION=.+$/m, 'ARG OLP_VERSION=0.99.0');
   assert.throws(
     () => checkReleaseVersion(reader(new Map([['deploy/Dockerfile.runner', stale]]))),
     /deploy\/Dockerfile\.runner version 0\.99\.0 does not match workspace/

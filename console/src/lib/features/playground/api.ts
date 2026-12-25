@@ -35,12 +35,12 @@ type PlaygroundStreamHandlers = {
   error: (problem: PlaygroundStreamProblem) => void;
 };
 
-export async function runPlayground(input: PlaygroundRequest): Promise<PlaygroundResponse> {
+export async function runPlayground(input: PlaygroundRequest, signal?: AbortSignal): Promise<PlaygroundResponse> {
   return requestNative(
     apiClient,
     'post',
     '/api/v1/playground',
-    { cache: 'no-store', headers: { 'cache-control': 'no-store' }, body: input },
+    { cache: 'no-store', headers: { 'cache-control': 'no-store' }, body: input, signal },
     [['response'], ['structured_output']],
     maxPlaygroundResponseBytes
   );

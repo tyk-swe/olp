@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -57,6 +58,8 @@ type gateResult struct {
 type dispatchHold struct {
 	provider    string
 	reservation *quota.TargetReservation
+	modelLease  *admission.Lease
+	modelLog    *slog.Logger
 	probed      bool
 	settled     bool
 	budgets     []string
@@ -71,24 +74,34 @@ func (s *Executor) gateAttempt(ctx context.Context, x *Run, attempt routing.Atte
 }
 
 func (s *Executor) gateAttemptForRoute(ctx context.Context, x *Run, attempt routing.Attempt, route *routing.Route, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time, freeControl bool) gateResult {
-	if x.model.workflow != nil {
-		gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.lineage.priority, attempt.UpstreamModel, generationOrdinal(x))
-		if gate.hold != nil && !(x.CallerCostExempt() && provider.CredentialSource == "caller") {
-			for _, owner := range quota.AttemptCaps(route, provider, slot) {
-				if owner.Limits != nil {
-					gate.hold.budgets = append(gate.hold.budgets, owner.ID)
-				}
-			}
-		}
-		return gate
+	if route == nil {
+		return gateResult{verdict: gateUnmeterable, quota: quota.Route}
 	}
-	x.mu.Lock()
-	x.Pricing.commitmentsAt = s.Now()
+	if end, ok := ctx.Deadline(); ok && (deadline.IsZero() || end.Before(deadline)) {
+		deadline = end
+	}
+	if deadline.IsZero() {
+		deadline = s.Now().Add(time.Duration(route.OverallTimeout) * time.Millisecond)
+	}
+	if ctx.Err() != nil || time.Until(deadline) < time.Millisecond {
+		return gateResult{verdict: gateExpired}
+	}
 	var caps quota.CapResult
 	if !freeControl && !(x.CallerCostExempt() && provider.CredentialSource == "caller") {
-		caps = x.Accounting.holds.Reserve(ctx, s.Admission, quota.AttemptCaps(route, provider, slot), x.Identity.accountingID(), deadline, func() rates.Cost { return x.attemptBoundsForRoute(attempt, route).Cost })
+		if x.model.workflow != nil {
+			// The workflow debit owns the supply and caller cost holds.
+			for _, owner := range quota.AttemptCaps(route, provider, slot) {
+				if owner.Limits != nil {
+					caps.Owners = append(caps.Owners, owner.ID)
+				}
+			}
+		} else {
+			x.mu.Lock()
+			x.Pricing.commitmentsAt = s.Now()
+			caps = x.Accounting.holds.Reserve(ctx, s.Admission, quota.AttemptCaps(route, provider, slot), x.Identity.accountingID(), deadline, func() rates.Cost { return x.attemptBoundsForRoute(attempt, route).Cost })
+			x.mu.Unlock()
+		}
 	}
-	x.mu.Unlock()
 	if caps.Refusal != nil {
 		return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: classBudget, quota: caps.Quota, retryAfter: caps.Refusal.RetryAfter}}
 	}
@@ -96,8 +109,27 @@ func (s *Executor) gateAttemptForRoute(ctx context.Context, x *Run, attempt rout
 		return gateResult{verdict: gateUnmeterable, quota: caps.Quota}
 	}
 	gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.lineage.priority, attempt.UpstreamModel, generationOrdinal(x))
-	if gate.hold != nil {
-		gate.hold.budgets = caps.Owners
+	if gate.hold == nil {
+		return gate
+	}
+	gate.hold.budgets = caps.Owners
+	if !freeControl && attempt.UpstreamModel != "" && x.Caller.authority.ID != "" && x.Caller.authority.Policy.ModelLimits[attempt.UpstreamModel].Limited() {
+		failure := s.reserveModel(ctx, x, route, attempt, gate.hold, deadline)
+		if ctx.Err() != nil || !time.Now().Before(deadline) {
+			s.core.settle.ReleaseHold(ctx, gate.hold)
+			return gateResult{verdict: gateExpired}
+		}
+		if failure != nil {
+			s.core.settle.ReleaseHold(ctx, gate.hold)
+			if failure.Status == http.StatusServiceUnavailable {
+				return gateResult{verdict: gateUnmeterable, quota: quota.Model}
+			}
+			class := classRateLimit
+			if failure.Code == "budget_exhausted" {
+				class = classBudget
+			}
+			return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: class, quota: quota.Model, retryAfter: failure.RetryAfter, faultErr: failure}}
+		}
 	}
 	return gate
 }
@@ -121,6 +153,9 @@ func (h *dispatchHold) settle(ctx context.Context, dispatched bool, usage *admis
 	}
 	h.settled = true
 	h.reservation.Settle(ctx, dispatched, usage)
+	if h.modelLease != nil {
+		quota.SettleLease(ctx, h.modelLease, dispatched, usage, h.modelLog)
+	}
 }
 
 func totalUsage(actual *int64) *admission.TokenUsage {

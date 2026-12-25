@@ -3,13 +3,15 @@ package limits
 import "github.com/google/uuid"
 
 type CostBudget struct {
-	Owner     Owner
-	Daily     *string
-	Weekly    *string
-	Monthly   *string
-	Increases string
-	Estimate  *Estimate
-	Soft      bool
+	Owner          Owner
+	Daily          *string
+	Weekly         *string
+	Monthly        *string
+	Total          *string
+	BudgetDuration *string
+	Increases      string
+	Estimate       *Estimate
+	Soft           bool
 }
 
 type Estimate struct {
@@ -29,6 +31,16 @@ func Budget(owner Owner, daily, weekly, monthly *string, increases string) *Cost
 	return &CostBudget{Owner: owner, Daily: daily, Weekly: weekly, Monthly: monthly, Increases: increases}
 }
 
+func BudgetWithTotal(owner Owner, daily, weekly, monthly, total, duration *string, increases string) *CostBudget {
+	if daily == nil && weekly == nil && monthly == nil && total == nil {
+		return nil
+	}
+	return &CostBudget{
+		Owner: owner, Daily: daily, Weekly: weekly, Monthly: monthly,
+		Total: total, BudgetDuration: duration, Increases: increases,
+	}
+}
+
 func (b CostBudget) Validate() error {
 	if _, err := uuid.Parse(b.Owner.ID); err != nil {
 		return &InvalidRequestError{Reason: "cost owner ID must be a UUID"}
@@ -36,16 +48,19 @@ func (b CostBudget) Validate() error {
 	if !b.Owner.Basis.Valid() {
 		return &InvalidRequestError{Reason: `cost basis must be "cost" or "charge"`}
 	}
-	if b.Daily == nil && b.Weekly == nil && b.Monthly == nil {
-		return &InvalidRequestError{Reason: "a cost budget needs a daily, weekly or monthly limit"}
+	if b.Daily == nil && b.Weekly == nil && b.Monthly == nil && b.Total == nil {
+		return &InvalidRequestError{Reason: "a cost budget needs a daily, weekly, monthly, or total limit"}
 	}
 	for _, limit := range [...]struct {
 		value *string
 		name  string
-	}{{b.Daily, "daily"}, {b.Monthly, "monthly"}, {b.Weekly, "weekly"}} {
+	}{{b.Daily, "daily"}, {b.Monthly, "monthly"}, {b.Weekly, "weekly"}, {b.Total, "total"}} {
 		if limit.value != nil && !ValidCostLimit(*limit.value) {
 			return &InvalidRequestError{Reason: limit.name + " cost limit must be a positive decimal with at most 12 integer and 12 fractional digits"}
 		}
+	}
+	if b.BudgetDuration != nil && !ValidBudgetDuration(*b.BudgetDuration) {
+		return &InvalidRequestError{Reason: "budget duration must be a valid interval such as 1h, 10d, or 30d"}
 	}
 	if b.Estimate == nil {
 		return nil
@@ -68,7 +83,8 @@ func (b *CostBudget) Holding(amount, requestID string) *CostBudget {
 		return b
 	}
 	return &CostBudget{
-		Owner: b.Owner, Daily: b.Daily, Weekly: b.Weekly, Monthly: b.Monthly, Increases: b.Increases,
+		Owner: b.Owner, Daily: b.Daily, Weekly: b.Weekly, Monthly: b.Monthly,
+		Total: b.Total, BudgetDuration: b.BudgetDuration, Increases: b.Increases,
 		Estimate: &Estimate{Amount: amount, RequestID: requestID},
 		Soft:     b.Soft,
 	}

@@ -4,6 +4,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import LiveRefreshControl from '#lib/components/LiveRefreshControl.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { holds } from '#lib/session/authorization.js';
@@ -11,7 +12,17 @@
   import { pluginQueries } from '#lib/domain/plugins/api.js';
   import PairDialog from './PairDialog.svelte';
   import RunnerCard from './RunnerCard.svelte';
-  import { runnerQuery } from './api.js';
+  import { runnerQuery, type Runner } from './api.js';
+
+  const RUNNERS_POLL_INTERVAL = 10_000;
+
+  function hasActiveManagedContainerRunner(items: readonly Runner[] | undefined): boolean {
+    return (
+      items?.some(
+        (runner) => runner.placement === 'managed' && runner.execution_mode === 'container' && !runner.revoked_at
+      ) ?? false
+    );
+  }
 
   let {
     projectId,
@@ -27,16 +38,26 @@
   const container = $derived(managed && !!runtime.data?.enabled);
   let expanded = $state<boolean>();
   let pairing = $state(untrack(() => initialRunner));
+  let paused = $state(false);
+  let previousProjectId: string | undefined;
+
+  $effect(() => {
+    const currentProjectId = projectId;
+    if (previousProjectId !== undefined && previousProjectId !== currentProjectId) {
+      paused = false;
+    }
+    previousProjectId = currentProjectId;
+  });
+
   const runners = createQuery(() => ({
     ...runnerQuery(projectId, access.user?.id ?? ''),
     enabled: visible && Boolean(projectId),
-    refetchInterval: ({ state }) =>
-      state.data?.some(
-        (runner) => runner.placement === 'managed' && runner.execution_mode === 'container' && !runner.revoked_at
-      )
-        ? 10000
-        : false
+    refetchInterval: paused
+      ? false
+      : ({ state }) => (hasActiveManagedContainerRunner(state.data) ? RUNNERS_POLL_INTERVAL : false),
+    refetchIntervalInBackground: false
   }));
+  const pollingActive = $derived(hasActiveManagedContainerRunner(runners.data));
   const owned = $derived(
     (runners.data ?? []).filter((runner) => runner.project_id === projectId && runner.owner_id === access.user?.id)
   );
@@ -61,7 +82,20 @@
           Add plugin account
         </Button>
       {/if}
-      {#if open}<Button small busy={runners.isFetching} onclick={refresh}>Refresh status</Button>{/if}
+      {#if open}
+        {#key projectId}
+          <LiveRefreshControl
+            bind:paused
+            active={pollingActive}
+            intervalMs={RUNNERS_POLL_INTERVAL}
+            refreshing={runners.isFetching}
+            lastUpdatedAt={runners.dataUpdatedAt}
+            refreshLabel="Refresh status"
+            small
+            onRefresh={() => runners.refetch({ throwOnError: true })}
+          />
+        {/key}
+      {/if}
     {/if}
   </div>
 {/if}

@@ -11,12 +11,12 @@ GOFMT_PATHS = \
 	tests/e2e tests/fidelity tests/fixtures/*.go tests/fixtures/fidelity tests/harness tests/integration tests/qualification
 
 .PHONY: \
-	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts lint fmt-check vet \
+	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts check-dockerfiles lint fmt-check mod-tidy-check vet \
 	test test-unit test-unit-go test-unit-console test-unit-scripts test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
 
-setup api check-go check-contracts vet lint build-go build-runner catalog \
+setup api check-go check-contracts mod-tidy-check vet lint build-go build-runner catalog \
 	test-unit-go test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code: | trim-go-cache
 
@@ -47,9 +47,11 @@ api: ## Regenerate tracked contracts and ignored console types
 	./scripts/api.sh
 	pnpm --dir console api:generate
 
-fmt: ## Format Go and console source
+fmt: ## Format Go, console, and root script source
 	gofmt -w $(GOFMT_PATHS)
 	pnpm --dir console format
+	@test -x ./console/node_modules/.bin/prettier || { printf 'Install workspace dependencies with make setup (or pnpm install --frozen-lockfile), then rerun make fmt\n' >&2; exit 1; }
+	find scripts -type f -name '*.mjs' -exec ./console/node_modules/.bin/prettier --config console/prettier.config.js --write -- {} +
 
 build: ## Build the native Go binary, provider runner and static console from prepared contracts
 	$(MAKE) build-go build-runner
@@ -57,9 +59,9 @@ build: ## Build the native Go binary, provider runner and static console from pr
 	pnpm --dir console build
 
 ##@ Focused checks
-check-go: ## Check indexed plugins, Go formatting, vet, and static analysis
+check-go: ## Check indexed plugins, Go module tidiness, formatting, vet, and static analysis
 	@modules=$$(mktemp -d); trap 'rm -rf -- "$$modules"' EXIT; go run ./cmd/pluginindex check "$$modules"
-	$(MAKE) fmt-check vet lint
+	$(MAKE) mod-tidy-check fmt-check vet lint
 
 check-console: ## Prepare console types and check formatting, types, and lint
 	pnpm --dir console api:generate
@@ -69,9 +71,18 @@ check-console: ## Prepare console types and check formatting, types, and lint
 check-contracts: ## Check all tracked generated contracts without rewriting them
 	./scripts/check-contracts.sh
 
-check-scripts: ## Check shell scripts under scripts/ and .githooks/ with shellcheck
+check-scripts: ## Check shell and Node.js scripts under scripts/ and .githooks/
 	@command -v shellcheck >/dev/null || { printf 'Install shellcheck, then rerun make check-scripts\n' >&2; exit 1; }
+	@test -x ./console/node_modules/.bin/prettier && test -x ./console/node_modules/.bin/eslint || { printf 'Install workspace dependencies with make setup (or pnpm install --frozen-lockfile), then rerun make check-scripts\n' >&2; exit 1; }
 	find scripts .githooks -type f \( -path 'scripts/*.sh' -o -path '.githooks/*' \) -exec shellcheck -x -- {} +
+	find scripts -type f -name '*.mjs' -exec ./console/node_modules/.bin/prettier --config console/prettier.config.js --check -- {} +
+	find scripts -type f -name '*.mjs' -exec ./console/node_modules/.bin/eslint --config console/eslint.config.mjs --max-warnings=0 -- {} +
+
+check-dockerfiles: ## Lint Dockerfiles with hadolint and verify BuildKit syntax
+	./scripts/check-dockerfiles.sh
+
+mod-tidy-check: ## Check go.mod and go.sum tidiness without modifying files
+	go mod tidy -diff
 
 fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
@@ -98,7 +109,7 @@ test-unit-console: ## Run the console unit tests
 	pnpm --dir console test --project unit --project svelte
 
 test-unit-scripts: ## Run Node.js unit tests for repository scripts
-	node --test scripts/check-release-version.test.mjs
+	node --test scripts/*.test.mjs
 
 test-integration: ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh

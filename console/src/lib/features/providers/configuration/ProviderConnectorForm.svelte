@@ -8,6 +8,7 @@
   import PluginProfileField from './PluginProfileField.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
@@ -27,6 +28,7 @@
     errors = {},
     issues = [],
     grantEnrolled = false,
+    onTest,
     onSubmit
   }: {
     draft: ProviderDraft;
@@ -42,6 +44,7 @@
     /** Set while a live grant of the plugin build the form pins backs the
      * draft, so saving skips upstream sign-in. */
     grantEnrolled?: boolean;
+    onTest?: (event: MouseEvent) => void | Promise<void>;
     onSubmit: (event: SubmitEvent) => void | Promise<void>;
   } = $props();
 
@@ -168,7 +171,13 @@
     busyLabel="Connecting…"
     busy={busy === 'create'}
     disabled={Boolean(busy)}
-  />
+  >
+    {#if onTest && !grantRequired}
+      <Button variant="secondary" busy={busy === 'test'} disabled={Boolean(busy)} onclick={onTest}>
+        {busy === 'test' ? 'Testing…' : 'Test connection'}
+      </Button>
+    {/if}
+  </FormActions>
 </form>
 
 <style>

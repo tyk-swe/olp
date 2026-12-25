@@ -37,15 +37,8 @@ while (queue.length > 0) {
   }
 }
 
-const prunedSchemas = Object.fromEntries(
-  [...keep].sort().map((name) => [name, schemas[name]])
-);
+const prunedSchemas = Object.fromEntries([...keep].sort().map((name) => [name, schemas[name]]));
 
-const pruned = {
-  openapi: doc.openapi,
-  info: doc.info,
-  paths: {},
-  components: { schemas: prunedSchemas }
-};
+const pruned = { openapi: doc.openapi, info: doc.info, paths: {}, components: { schemas: prunedSchemas } };
 
 writeFileSync(outputPath, `${JSON.stringify(pruned, null, 2)}\n`);

@@ -7,7 +7,7 @@ import { consoleUxPlugin } from './scripts/eslint-ux-rules.mjs';
 const tsFiles = ['**/*.{ts,tsx}'];
 const scriptFiles = ['eslint.config.mjs', 'scripts/**/*.mjs', 'prettier.config.js'];
 const svelteFiles = ['src/**/*.svelte', 'tests/**/*.svelte'];
-const featureSvelteFiles = ['src/lib/features/**/*.svelte'];
+const primitiveGuardedSvelteFiles = ['src/lib/features/**/*.svelte', 'src/lib/domain/**/*.svelte'];
 const javaScriptRules = js.configs.recommended.rules;
 const typeScriptRecommendedRules = tseslint.configs.recommended.reduce(
   (rules, config) => ({ ...rules, ...config.rules }),
@@ -227,11 +227,13 @@ export default [
       'svelte/no-navigation-without-resolve': ['error', { ignoreLinks: true }],
       'console-ux/no-bare-empty-state': 'error',
       'console-ux/no-raw-loading-text': 'error',
-      'console-ux/require-button-busy': 'error'
+      'console-ux/require-button-busy': 'error',
+      'console-ux/no-generic-aria-label': 'error',
+      'console-ux/no-bare-numeric-status-badge': 'error'
     }
   },
   {
-    files: featureSvelteFiles,
+    files: primitiveGuardedSvelteFiles,
     plugins: { primitives: consolePrimitivesPlugin },
     rules: {
       'primitives/no-raw-table': 'error',
@@ -240,7 +242,8 @@ export default [
       'primitives/no-raw-textarea': 'error',
       'primitives/no-raw-select': 'error',
       'primitives/no-raw-switch': 'error',
-      'primitives/no-raw-field-error': 'error'
+      'primitives/no-raw-field-error': 'error',
+      'console-ux/require-form-dialog': 'error'
     }
   }
 ];

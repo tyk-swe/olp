@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mediaTimeline } from './mediaTimeline';
 import {
+  MEDIA_JOB_POLL_INTERVAL,
   mediaJobPending,
   mediaJobPollInterval,
   mediaJobProblem,
@@ -38,9 +39,11 @@ describe('media job polling', () => {
     expect(mediaJobPending(job)).toBe(pending);
     const interval = mediaJobPollInterval(pending);
     if (pending) {
-      expect(interval).toBeGreaterThan(0);
+      expect(interval).toBe(MEDIA_JOB_POLL_INTERVAL);
+      expect(mediaJobPollInterval(pending, true)).toBe(false);
     } else {
       expect(interval).toBe(false);
+      expect(mediaJobPollInterval(pending, true)).toBe(false);
     }
   });
 });
