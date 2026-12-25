@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -144,11 +145,72 @@ func ReadSnapshot(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
 	if snapshot.MCPServers, err = readMCPServers(ctx, tx); err != nil {
 		return nil, err
 	}
+	snapshot.HealthDefaults, err = readHealthDefaults(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	snapshot.Guardrails, err = publication.ReadRegistry(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	return snapshot, compileCodeMode(ctx, tx, snapshot)
+}
+
+func readHealthDefaults(ctx context.Context, tx pgx.Tx) (*routing.HealthPolicy, error) {
+	rows, err := tx.Query(ctx, "SELECT key, value FROM olp.settings WHERE key LIKE 'health.%'")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var policy routing.HealthPolicy
+	for rows.Next() {
+		var key, raw string
+		if err := rows.Scan(&key, &raw); err != nil {
+			return nil, err
+		}
+		switch key {
+		case "health.failure_threshold":
+			n, err := strconv.Atoi(raw)
+			if err != nil {
+				return nil, fmt.Errorf("invalid setting %s: %w", key, err)
+			}
+			policy.FailureThreshold = &n
+		case "health.failure_window_seconds":
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("invalid setting %s: %w", key, err)
+			}
+			policy.FailureWindowSeconds = &n
+		case "health.circuit_open_seconds":
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("invalid setting %s: %w", key, err)
+			}
+			policy.CircuitOpenSeconds = &n
+		case "health.rate_limit_cooldown_seconds":
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("invalid setting %s: %w", key, err)
+			}
+			policy.RateLimitCooldownSeconds = &n
+		case "health.max_cooldown_seconds":
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("invalid setting %s: %w", key, err)
+			}
+			policy.MaxCooldownSeconds = &n
+		case "health.credential_cooldown_seconds":
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("invalid setting %s: %w", key, err)
+			}
+			policy.CredentialCooldownSeconds = &n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return policy.Configured(), nil
 }
 
 // ReadRouteDependencies builds just the inputs ValidateRouteContracts reads.

@@ -72,7 +72,8 @@ export class ConfigurationDraft {
       'operation_defaults',
       'bindings',
       'models',
-      'plugin_options'
+      'plugin_options',
+      'health_policy'
     ]) {
       const value = this.at(['options', name]);
       if (value !== undefined && value !== null && !nativeObject(value))
@@ -132,7 +133,8 @@ export class ConfigurationDraft {
               'models',
               'plugin_options',
               'credential_headers',
-              'shared_token_quotas'
+              'shared_token_quotas',
+              'health_policy'
             ].includes(key)
         )
       );

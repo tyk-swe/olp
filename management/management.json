@@ -41508,6 +41508,16 @@
               }
             ]
           },
+          "health_policy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HealthPolicy"
+              }
+            ]
+          },
           "commitment": {
             "$ref": "#/components/schemas/Commitment"
           },
@@ -45530,6 +45540,71 @@
           "decision_model",
           "typesafe"
         ]
+      },
+      "HealthPolicy": {
+        "description": "Optional per-provider circuit-breaker and cooldown overrides. Omitted or null fields inherit installation defaults.",
+        "properties": {
+          "failure_threshold": {
+            "description": "Consecutive or windowed upstream failures required to open the provider circuit.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failure_window_seconds": {
+            "description": "Sliding window in seconds over which upstream failures are counted.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "circuit_open_seconds": {
+            "description": "Duration in seconds a tripped provider circuit stays open before half-open probing.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rate_limit_cooldown_seconds": {
+            "description": "Default cooldown duration in seconds for a rate-limited credential slot when no Retry-After header is provided.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_cooldown_seconds": {
+            "description": "Upper bound in seconds on any single rate-limit cooldown duration.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "credential_cooldown_seconds": {
+            "description": "Cooldown duration in seconds after a credential failure on a slot.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
       },
       "HealthProbe": {
         "description": "Opts the connection into active health probes: bounded synthetic requests accounted to the installation.",

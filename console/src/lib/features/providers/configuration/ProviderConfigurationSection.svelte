@@ -3,6 +3,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import ProviderProfileEditor from './ProviderProfileEditor.svelte';
   import ProviderConnectionFields from './ProviderConnectionFields.svelte';
+  import ProviderHealthPolicyEditor from './ProviderHealthPolicyEditor.svelte';
   import PluginProfileField from './PluginProfileField.svelte';
   import type { Provider, ProviderKindCapability } from '#lib/domain/providers/api.js';
   import ProviderActivationControls from '#lib/features/providers/ProviderActivationControls.svelte';
@@ -53,7 +54,13 @@
           editorView.fieldErrors.authMode ||
           editorView.fieldErrors.profileId ||
           editorView.fieldErrors.apiVersion ||
-          editorView.fieldErrors.deployment
+          editorView.fieldErrors.deployment ||
+          editorView.fieldErrors.healthFailureThreshold ||
+          editorView.fieldErrors.healthFailureWindowSeconds ||
+          editorView.fieldErrors.healthCircuitOpenSeconds ||
+          editorView.fieldErrors.healthRateLimitCooldownSeconds ||
+          editorView.fieldErrors.healthMaxCooldownSeconds ||
+          editorView.fieldErrors.healthCredentialCooldownSeconds
         )}
       >
         <div class="form-grid">
@@ -66,6 +73,13 @@
               onChange={editor.touch}
             />{/if}
         </div>
+        <ProviderHealthPolicyEditor
+          values={editValues}
+          idPrefix="detail"
+          errors={editorView.fieldErrors}
+          disabled={!canManage || Boolean(busy)}
+          onChange={editor.touch}
+        />
         <ProviderProfileEditor
           values={editValues}
           idPrefix="detail"

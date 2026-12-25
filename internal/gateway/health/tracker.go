@@ -6,30 +6,35 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const (
-	circuitFailures    = 5
-	circuitWindow      = 30 * time.Second
-	CircuitOpenFor     = 30 * time.Second
-	CredentialCooldown = time.Minute
-	rateLimitCooldown  = 10 * time.Second
-	maxCooldown        = time.Minute
+	circuitFailures    = routing.DefaultFailureThreshold
+	circuitWindow      = routing.DefaultFailureWindowSeconds * time.Second
+	CircuitOpenFor     = routing.DefaultCircuitOpenSeconds * time.Second
+	CredentialCooldown = routing.DefaultCredentialCooldownSeconds * time.Second
+	rateLimitCooldown  = routing.DefaultRateLimitCooldownSeconds * time.Second
+	maxCooldown        = routing.DefaultMaxCooldownSeconds * time.Second
 )
+
+// PolicyLookup resolves the effective circuit-breaker and cooldown policy for a
+// provider ID from the active runtime snapshot.
+type PolicyLookup func(providerID string) routing.EffectiveHealthPolicy
 
 // Tracker keeps in-memory provider circuit state and credential slot
 // cooldowns.
 type Tracker struct {
-	mu        sync.RWMutex
-	providers map[string]*providerHealth
-	now       func() time.Time
+	mu           sync.RWMutex
+	providers    map[string]*providerHealth
+	now          func() time.Time
+	policyLookup atomic.Pointer[PolicyLookup]
 	// changes carries circuit transitions to the fleet.
 	changes chan circuitChange
 }
 
 type providerHealth struct {
-	failures      int
-	failureTimes  [circuitFailures]time.Time
+	failureTimes  []time.Time
 	openUntil     time.Time
 	openUntilNano atomic.Int64
 	probing       atomic.Bool
@@ -38,6 +43,23 @@ type providerHealth struct {
 
 func NewTracker(now func() time.Time) *Tracker {
 	return &Tracker{providers: map[string]*providerHealth{}, now: now, changes: make(chan circuitChange, 64)}
+}
+
+// SetPolicyLookup configures a dynamic lookup for per-provider health policies.
+// Passing nil restores the built-in default policy for all providers.
+func (h *Tracker) SetPolicyLookup(lookup PolicyLookup) {
+	if lookup == nil {
+		h.policyLookup.Store(nil)
+		return
+	}
+	h.policyLookup.Store(&lookup)
+}
+
+func (h *Tracker) effectivePolicy(providerID string) routing.EffectiveHealthPolicy {
+	if lookup := h.policyLookup.Load(); lookup != nil && *lookup != nil {
+		return (*lookup)(providerID)
+	}
+	return routing.DefaultHealthPolicy()
 }
 
 func (h *Tracker) provider(id string) *providerHealth {
@@ -113,9 +135,15 @@ func (h *Tracker) CoolingDown(providerID, slotID string) bool {
 }
 
 func (h *Tracker) Cooldown(providerID, slotID string, d time.Duration) {
+	duration := h.effectivePolicy(providerID).CooldownDuration(d)
+	h.CooldownFor(providerID, slotID, duration)
+}
+
+// CooldownFor records an already-resolved cooldown duration for a credential or slot.
+func (h *Tracker) CooldownFor(providerID, slotID string, d time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.provider(providerID).cooldowns[slotID] = h.now().Add(CooldownDuration(d))
+	h.provider(providerID).cooldowns[slotID] = h.now().Add(d)
 }
 
 // EndCooldown ends a credential slot's cooldown before it runs out.
@@ -125,16 +153,10 @@ func (h *Tracker) EndCooldown(providerID, slotID string) {
 	delete(h.provider(providerID).cooldowns, slotID)
 }
 
-// CooldownDuration bounds how long one rejection sidelines a credential slot.
-// An upstream that named no delay gets the default wait, and one that named an
-// implausible delay is not believed past the cap: a slot that never comes back
-// is a slot that silently shrinks the pool. The shared cooldown every replica
-// reads is written for the same span as the local one.
+// CooldownDuration bounds how long one rejection sidelines a credential slot
+// using the default health policy.
 func CooldownDuration(d time.Duration) time.Duration {
-	if d <= 0 {
-		return rateLimitCooldown
-	}
-	return min(d, maxCooldown)
+	return routing.DefaultHealthPolicy().CooldownDuration(d)
 }
 
 // Record folds one attempt into the circuit. probe says
@@ -143,12 +165,13 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	if !probe && fact.Class == "success" {
 		h.mu.RLock()
 		p := h.providers[providerID]
-		clean := p == nil || (p.failures == 0 && p.openUntilNano.Load() == 0 && len(p.cooldowns) == 0)
+		clean := p == nil || (len(p.failureTimes) == 0 && p.openUntilNano.Load() == 0 && len(p.cooldowns) == 0)
 		h.mu.RUnlock()
 		if clean {
 			return
 		}
 	}
+	policy := h.effectivePolicy(providerID)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.now()
@@ -168,7 +191,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	}
 	switch fact.Class {
 	case "success":
-		p.failures = 0
+		p.resetFailures(policy.FailureThreshold)
 		if probe && !p.openUntil.IsZero() {
 			p.setOpenUntil(time.Time{})
 			h.publish(providerID, p.openUntil)
@@ -190,25 +213,33 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 		return
 	}
 	if probe {
-		p.setOpenUntil(now.Add(CircuitOpenFor))
-		p.failures = 0
+		p.setOpenUntil(now.Add(policy.CircuitOpenFor))
+		p.resetFailures(policy.FailureThreshold)
 		h.publish(providerID, p.openUntil)
 		return
 	}
 	expired := 0
-	for expired < p.failures && now.Sub(p.failureTimes[expired]) > circuitWindow {
+	for expired < len(p.failureTimes) && now.Sub(p.failureTimes[expired]) > policy.FailureWindow {
 		expired++
 	}
 	if expired > 0 {
-		p.failures = copy(p.failureTimes[:], p.failureTimes[expired:p.failures])
+		remaining := copy(p.failureTimes, p.failureTimes[expired:])
+		p.failureTimes = p.failureTimes[:remaining]
 	}
-	p.failureTimes[p.failures] = now
-	p.failures++
-	if p.failures >= circuitFailures {
-		p.setOpenUntil(now.Add(CircuitOpenFor))
-		p.failures = 0
+	p.failureTimes = append(p.failureTimes, now)
+	if len(p.failureTimes) >= policy.FailureThreshold {
+		p.setOpenUntil(now.Add(policy.CircuitOpenFor))
+		p.resetFailures(policy.FailureThreshold)
 		h.publish(providerID, p.openUntil)
 	}
+}
+
+func (p *providerHealth) resetFailures(threshold int) {
+	if cap(p.failureTimes) > threshold {
+		p.failureTimes = nil
+		return
+	}
+	p.failureTimes = p.failureTimes[:0]
 }
 
 // publish hands a circuit transition to the fleet without waiting: a full

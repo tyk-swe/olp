@@ -151,6 +151,7 @@ type Provider struct {
 	Commitment        *Commitment               `json:"commitment,omitempty"`
 	PendingCommitment *Commitment               `json:"pending_commitment,omitempty"`
 	HealthProbe       *HealthProbe              `json:"health_probe,omitempty"`
+	HealthPolicy      *HealthPolicy             `json:"health_policy,omitempty"`
 	SharedTokenQuotas []SharedTokenQuota        `json:"shared_token_quotas,omitempty"`
 	Slots             []Slot                    `json:"slots,omitempty"`
 	ObservedPrincipal string                    `json:"observed_principal,omitempty"`
@@ -204,6 +205,7 @@ type Snapshot struct {
 	Providers           map[string]Provider      `json:"providers"`
 	Routes              map[string]Route         `json:"routes"`
 	InstallationPolicy  *Policy                  `json:"installation_policy,omitempty"`
+	HealthDefaults      *HealthPolicy            `json:"health_defaults,omitempty"`
 	KeyPolicies         map[string]*Policy       `json:"key_policies,omitempty"`
 	contracts           compiledContracts
 	artifacts           compiledArtifacts
@@ -237,8 +239,9 @@ func (s *Snapshot) Digest() (string, error) {
 		Providers           map[string]Provider      `json:"providers"`
 		Routes              map[string]Route         `json:"routes"`
 		InstallationPolicy  *Policy                  `json:"installation_policy,omitempty"`
+		HealthDefaults      *HealthPolicy            `json:"health_defaults,omitempty"`
 		KeyPolicies         map[string]*Policy       `json:"key_policies,omitempty"`
-	}{s.AgentPublications, s.MCPServers, s.Commitments, s.Guardrails, s.CodeRoutes, s.CodePaidConnections, s.CodeConnections, s.Providers, s.Routes, s.InstallationPolicy, s.KeyPolicies})
+	}{s.AgentPublications, s.MCPServers, s.Commitments, s.Guardrails, s.CodeRoutes, s.CodePaidConnections, s.CodeConnections, s.Providers, s.Routes, s.InstallationPolicy, s.HealthDefaults, s.KeyPolicies})
 	if err != nil {
 		return "", err
 	}
@@ -270,6 +273,9 @@ func (s *Snapshot) validate() error {
 	if err := s.validateCodeMode(); err != nil {
 		return err
 	}
+	if err := s.HealthDefaults.Validate("health_defaults"); err != nil {
+		return err
+	}
 	if _, err := uuid.Parse(s.Generation.ID); err != nil || s.Generation.Ordinal < 0 {
 		return errors.New("generation identity is malformed")
 	}
@@ -288,6 +294,9 @@ func (s *Snapshot) validate() error {
 		}
 		if p.ActiveCredential != nil && !validUUID(*p.ActiveCredential) {
 			return fmt.Errorf("provider %q credential reference is malformed", id)
+		}
+		if err := p.HealthPolicy.Validate("provider.health_policy"); err != nil {
+			return fmt.Errorf("provider %q health policy: %w", id, err)
 		}
 		seen := map[string]bool{}
 		for _, slot := range p.Slots {

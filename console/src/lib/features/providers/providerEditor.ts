@@ -1,4 +1,4 @@
-import { validated, type Validation } from '#lib/editing/validation.js';
+import { validated, type FieldErrors, type Validation } from '#lib/editing/validation.js';
 import {
   ConfigurationDraft,
   type ConfigurationPatch
@@ -6,12 +6,14 @@ import {
 import { ProviderCreateDraft, ProviderEditDraft } from './providerDraft.svelte';
 import type { ExternalCredentialReference } from '#lib/features/providers/credentials/credentials.js';
 import { parseExternalReference } from '#lib/features/providers/credentials/externalReference.js';
-import { nativeObject } from '#lib/nativeJson.js';
+import { NativeNumber, nativeObject } from '#lib/nativeJson.js';
 import type { Provider, ProviderKind, ProviderKindCapability, ProviderProfile } from '#lib/domain/providers/api.js';
 import type { CreateProviderInput, ProviderAuthMode, UpdateProviderInput } from '#lib/features/providers/providers.js';
 import { pluginOptionFields } from '#lib/features/providers/configuration/profiles.js';
 import { requiresCredential } from '#lib/features/providers/configuration/providerKindSpec.js';
 import { parseManualModelNames } from '#lib/features/providers/models/modelNames.js';
+import { HEALTH_SETTINGS, type HealthSettingSpec } from '#lib/features/settings/validation.js';
+import type { ConnectionField } from './wizard/connectionValidation';
 
 export type ProviderEditValues = {
   document: ConfigurationDraft;
@@ -118,9 +120,43 @@ export function providerEditValues(current: Pick<Provider, 'name' | 'configurati
   return new ProviderEditDraft(current.name, current.configuration, current.configuration.kind);
 }
 
+const HEALTH_ERROR_FIELD: Record<HealthSettingSpec['policyField'], ConnectionField> = {
+  failure_threshold: 'healthFailureThreshold',
+  failure_window_seconds: 'healthFailureWindowSeconds',
+  circuit_open_seconds: 'healthCircuitOpenSeconds',
+  rate_limit_cooldown_seconds: 'healthRateLimitCooldownSeconds',
+  max_cooldown_seconds: 'healthMaxCooldownSeconds',
+  credential_cooldown_seconds: 'healthCredentialCooldownSeconds'
+};
+
+function validateHealthPolicyDraft(values: ProviderEditValues): FieldErrors<ConnectionField> {
+  const raw = values.document.at(['options', 'health_policy']);
+  if (!nativeObject(raw)) return {};
+  const errors: Partial<Record<ConnectionField, string>> = {};
+  for (const spec of HEALTH_SETTINGS) {
+    const value = raw[spec.policyField];
+    if (value === undefined || value === null || value === '') continue;
+    const numeric =
+      value instanceof NativeNumber
+        ? /^-?\d+$/.test(value.source)
+          ? Number.parseInt(value.source, 10)
+          : Number.NaN
+        : typeof value === 'number'
+          ? value
+          : Number.NaN;
+    const valid = Number.isInteger(numeric) && numeric >= spec.min && numeric <= spec.max;
+    if (!valid) {
+      const suffix = spec.unit === 'seconds' ? ' seconds' : '';
+      errors[HEALTH_ERROR_FIELD[spec.policyField]] = `Use an integer from ${spec.min} to ${spec.max}${suffix}.`;
+    }
+  }
+  return errors;
+}
+
 export function validateProviderSettings(values: ProviderEditValues) {
-  return validated({ name: values.name.trim() ? undefined : 'Enter a provider name.' }, () =>
-    buildUpdateProviderInput(values)
+  return validated<UpdateProviderInput, ConnectionField>(
+    { name: values.name.trim() ? undefined : 'Enter a provider name.', ...validateHealthPolicyDraft(values) },
+    () => buildUpdateProviderInput(values)
   );
 }
 

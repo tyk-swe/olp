@@ -42,6 +42,7 @@ type ConfigurationOptions struct {
 	Limits            *Limits            `json:"limits"`
 	Commitment        *Commitment        `json:"commitment,omitempty"`
 	HealthProbe       *HealthProbe       `json:"health_probe,omitempty"`
+	HealthPolicy      *HealthPolicy      `json:"health_policy,omitempty"`
 	SharedTokenQuotas []SharedTokenQuota `json:"shared_token_quotas,omitempty"`
 }
 
@@ -110,6 +111,7 @@ func DecodeProviderRevision(revision ProviderRevision) (Provider, error) {
 		ProjectID:         revision.ProjectID,
 		Limits:            cfg.Options.Limits,
 		HealthProbe:       cfg.Options.HealthProbe,
+		HealthPolicy:      cfg.Options.HealthPolicy.Configured(),
 		Commitment:        cfg.Options.Commitment,
 		SharedTokenQuotas: cfg.Options.SharedTokenQuotas,
 		Capabilities:      []Capability{},

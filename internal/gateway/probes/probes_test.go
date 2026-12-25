@@ -684,6 +684,73 @@ func TestProberRunCancellationStopsWorkers(t *testing.T) {
 	}
 }
 
+func TestProbeUsesEffectiveCircuitOpenDuration(t *testing.T) {
+	t.Parallel()
+	installOpen := int64(90)
+	overrideOpen := int64(180)
+	snapshot := (&routing.Snapshot{
+		HealthDefaults: &routing.HealthPolicy{CircuitOpenSeconds: &installOpen},
+		Providers: map[string]routing.Provider{
+			"inherited": {
+				ID:          "inherited",
+				Enabled:     true,
+				HealthProbe: &routing.HealthProbe{IntervalSeconds: 60},
+			},
+			"overridden": {
+				ID:           "overridden",
+				Enabled:      true,
+				HealthProbe:  &routing.HealthProbe{IntervalSeconds: 60},
+				HealthPolicy: &routing.HealthPolicy{CircuitOpenSeconds: &overrideOpen},
+			},
+		},
+		Routes: map[string]routing.Route{
+			"r": {
+				Slug:       "r",
+				Fidelity:   routing.RouteFidelity{Mode: routing.FidelityTransformed},
+				Operations: []string{"generation"},
+				Targets: []routing.Target{
+					{ProviderID: "inherited", ProviderModel: "m1"},
+					{ProviderID: "overridden", ProviderModel: "m2"},
+				},
+			},
+		},
+	}).ReadOnly()
+
+	targets := probeTargets(snapshot)
+	if len(targets) != 2 {
+		t.Fatalf("got %d targets, want 2", len(targets))
+	}
+	byProvider := map[string]probeTarget{}
+	for _, target := range targets {
+		byProvider[target.provider] = target
+	}
+	if byProvider["inherited"].openFor != 90*time.Second {
+		t.Fatalf("inherited openFor = %v, want 90s", byProvider["inherited"].openFor)
+	}
+	if byProvider["overridden"].openFor != 180*time.Second {
+		t.Fatalf("overridden openFor = %v, want 180s", byProvider["overridden"].openFor)
+	}
+
+	now := time.Unix(2000, 0)
+	valkey := newFakeValkey()
+	admission := newTestAdmission(t, valkey)
+	prober := Prober{Now: func() time.Time { return now }}
+	unhealthy := fleet.ProbeResult{Status: fleet.ProbeUnhealthy, Model: "m2", ObservedAt: now}
+	if err := prober.shareProbe(t.Context(), admission.Fleet(), byProvider["overridden"], unhealthy); err != nil {
+		t.Fatal(err)
+	}
+	valkey.mu.Lock()
+	rawUntil, ok := valkey.circuits["overridden"]
+	valkey.mu.Unlock()
+	if !ok {
+		t.Fatal("overridden provider circuit not published to fleet")
+	}
+	wantUntil := fmt.Sprintf("%d", now.Add(180*time.Second).UnixMilli())
+	if rawUntil != wantUntil {
+		t.Fatalf("fleet circuit open deadline = %s, want %s (180s)", rawUntil, wantUntil)
+	}
+}
+
 func BenchmarkProbeDue(b *testing.B) {
 	const (
 		numTargets   = 8

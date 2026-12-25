@@ -201,6 +201,15 @@ func New(deps Options, cfg Config) Assembly {
 	sink := configuredSink(deps.Sink, log)
 	stores, now := deps.Stores, deps.clock()
 	tracker := health.New(now, deps.Runtime, deps.Admission.Fleet(), log)
+	if deps.Runtime != nil {
+		tracker.SetPolicyLookup(func(providerID string) routing.EffectiveHealthPolicy {
+			rel := deps.Runtime.Release()
+			if rel == nil || rel.Snapshot() == nil {
+				return routing.DefaultHealthPolicy()
+			}
+			return rel.Snapshot().EffectiveHealthPolicy(providerID)
+		})
+	}
 	gate := ingress.NewGate(deps.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, now)
 	references := refs.New(stores.Resources, stores.Contracts, stores.Retained, deps.Admission, now, log, config.MaxResponseBytes, config.MaxEventBytes)
 	flow := &workflow.Engine{

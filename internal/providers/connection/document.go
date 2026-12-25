@@ -22,6 +22,7 @@ type Options struct {
 	Limits            *routing.Limits            `json:"limits"`
 	Commitment        *routing.Commitment        `json:"commitment,omitempty"`
 	HealthProbe       *routing.HealthProbe       `json:"health_probe,omitempty"`
+	HealthPolicy      *routing.HealthPolicy      `json:"health_policy,omitempty"`
 	SharedTokenQuotas []routing.SharedTokenQuota `json:"shared_token_quotas,omitempty"`
 }
 
@@ -63,6 +64,7 @@ func (o Options) normalized(kind connectors.Kind) Options {
 	normalized.Models = ptr.NonNilMap(o.Models)
 	normalized.PluginOptions = setOptions(o.PluginOptions)
 	normalized.VendorID = DefaultVendor(kind, o.VendorID)
+	normalized.HealthPolicy = o.HealthPolicy.Configured()
 	return normalized
 }
 
@@ -147,6 +149,7 @@ func (c Configuration) Serving() (routing.Configuration, error) {
 			Limits:            c.Options.Limits,
 			Commitment:        c.Options.Commitment,
 			HealthProbe:       c.Options.HealthProbe,
+			HealthPolicy:      c.Options.HealthPolicy.Configured(),
 			SharedTokenQuotas: c.Options.SharedTokenQuotas,
 		},
 	}
@@ -161,6 +164,7 @@ func FromProvider(p routing.Provider) Configuration {
 			Limits:            p.Limits,
 			Commitment:        p.Commitment,
 			HealthProbe:       p.HealthProbe,
+			HealthPolicy:      p.HealthPolicy.Configured(),
 			SharedTokenQuotas: p.SharedTokenQuotas,
 		},
 	}

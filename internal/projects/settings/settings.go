@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails/publication"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 var defaultInstallationSettings = []struct{ key, value string }{
@@ -28,6 +30,12 @@ var defaultInstallationSettings = []struct{ key, value string }{
 	{"guardrails.stream_window_bytes", "65536"},
 	{"auth.mfa_required", "false"},
 	{"auth.local_login_enabled", "true"},
+	{"health.failure_threshold", strconv.Itoa(routing.DefaultFailureThreshold)},
+	{"health.failure_window_seconds", strconv.FormatInt(routing.DefaultFailureWindowSeconds, 10)},
+	{"health.circuit_open_seconds", strconv.FormatInt(routing.DefaultCircuitOpenSeconds, 10)},
+	{"health.rate_limit_cooldown_seconds", strconv.FormatInt(routing.DefaultRateLimitCooldownSeconds, 10)},
+	{"health.max_cooldown_seconds", strconv.FormatInt(routing.DefaultMaxCooldownSeconds, 10)},
+	{"health.credential_cooldown_seconds", strconv.FormatInt(routing.DefaultCredentialCooldownSeconds, 10)},
 }
 
 func SeedDefaults(ctx context.Context, tx pgx.Tx, userID string) error {
@@ -105,6 +113,18 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		if input.Value != "true" && input.Value != "false" {
 			return httpkit.Reply{}, problem.Invalid("value", "Use true or false.")
 		}
+	case "health.failure_threshold":
+		if err := validateHealthSetting(key, input.Value); err != nil {
+			return httpkit.Reply{}, err
+		}
+	case "health.failure_window_seconds",
+		"health.circuit_open_seconds",
+		"health.rate_limit_cooldown_seconds",
+		"health.max_cooldown_seconds",
+		"health.credential_cooldown_seconds":
+		if err := validateHealthSetting(key, input.Value); err != nil {
+			return httpkit.Reply{}, err
+		}
 	default:
 		return httpkit.Reply{}, problem.Fail(404, "not_found", "This setting does not exist.")
 	}
@@ -150,6 +170,11 @@ func (a *API) store(r *http.Request, tx pgx.Tx, p authz.Principal, key, value st
 			return httpkit.Reply{}, publication.FieldError(err, "value", "The window is incompatible with published guardrails.")
 		}
 	}
+	if isHealthSettingKey(key) && a.runtimePublisher != nil {
+		if err := a.runtimePublisher(r.Context(), tx, p.UserID()); err != nil {
+			return httpkit.Reply{}, publication.FieldError(err, "value", "The health setting is incompatible with the runtime snapshot.")
+		}
+	}
 	var data []byte
 	err := tx.QueryRow(r.Context(), "SELECT "+settingJSON+" FROM olp.settings s WHERE key=$1", key).Scan(&data)
 	return httpkit.Detail(json.RawMessage(data), etag), err
@@ -175,6 +200,35 @@ func validTraceURLTemplate(value string) bool {
 	return portErr == nil
 }
 
+func isHealthSettingKey(key string) bool {
+	switch key {
+	case "health.failure_threshold",
+		"health.failure_window_seconds",
+		"health.circuit_open_seconds",
+		"health.rate_limit_cooldown_seconds",
+		"health.max_cooldown_seconds",
+		"health.credential_cooldown_seconds":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateHealthSetting(key, value string) error {
+	if key == "health.failure_threshold" {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < routing.MinFailureThreshold || n > routing.MaxFailureThreshold {
+			return problem.Invalid("value", fmt.Sprintf("Use an integer from %d to %d.", routing.MinFailureThreshold, routing.MaxFailureThreshold))
+		}
+		return nil
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || n < routing.MinHealthDurationSeconds || n > routing.MaxHealthDurationSeconds {
+		return problem.Invalid("value", fmt.Sprintf("Use an integer from %d to %d seconds.", routing.MinHealthDurationSeconds, routing.MaxHealthDurationSeconds))
+	}
+	return nil
+}
+
 func settingPlan(key string) access.WritePlan {
 	plan := access.Change("settings", key)
 	switch key {
@@ -183,6 +237,9 @@ func settingPlan(key string) access.WritePlan {
 	case "guardrails.stream_window_bytes":
 		return plan.Publish()
 	default:
+		if isHealthSettingKey(key) {
+			return plan.Publish()
+		}
 		return plan
 	}
 }

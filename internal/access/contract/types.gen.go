@@ -3634,6 +3634,7 @@ type ConnectionOptions struct {
 
 	// DocumentUriPrefixes Operator-managed GCS document prefixes accepted by Vertex document processing. Empty grants no document locations.
 	DocumentUriPrefixes *[]string                           `json:"document_uri_prefixes,omitempty"`
+	HealthPolicy        nullable.Nullable[HealthPolicy]     `json:"health_policy,omitempty"`
 	HealthProbe         nullable.Nullable[HealthProbe]      `json:"health_probe,omitempty"`
 	Limits              nullable.Nullable[ConnectionLimits] `json:"limits,omitempty"`
 	Models              *map[string]ModelMetadata           `json:"models,omitempty"`
@@ -3888,6 +3889,27 @@ type GuardrailPolicyEntryPhase string
 
 // GuardrailType defines model for GuardrailType.
 type GuardrailType string
+
+// HealthPolicy Optional per-provider circuit-breaker and cooldown overrides. Omitted or null fields inherit installation defaults.
+type HealthPolicy struct {
+	// CircuitOpenSeconds Duration in seconds a tripped provider circuit stays open before half-open probing.
+	CircuitOpenSeconds nullable.Nullable[int64] `json:"circuit_open_seconds,omitempty"`
+
+	// CredentialCooldownSeconds Cooldown duration in seconds after a credential failure on a slot.
+	CredentialCooldownSeconds nullable.Nullable[int64] `json:"credential_cooldown_seconds,omitempty"`
+
+	// FailureThreshold Consecutive or windowed upstream failures required to open the provider circuit.
+	FailureThreshold nullable.Nullable[int] `json:"failure_threshold,omitempty"`
+
+	// FailureWindowSeconds Sliding window in seconds over which upstream failures are counted.
+	FailureWindowSeconds nullable.Nullable[int64] `json:"failure_window_seconds,omitempty"`
+
+	// MaxCooldownSeconds Upper bound in seconds on any single rate-limit cooldown duration.
+	MaxCooldownSeconds nullable.Nullable[int64] `json:"max_cooldown_seconds,omitempty"`
+
+	// RateLimitCooldownSeconds Default cooldown duration in seconds for a rate-limited credential slot when no Retry-After header is provided.
+	RateLimitCooldownSeconds nullable.Nullable[int64] `json:"rate_limit_cooldown_seconds,omitempty"`
+}
 
 // HealthProbe Opts the connection into active health probes: bounded synthetic requests accounted to the installation.
 type HealthProbe struct {

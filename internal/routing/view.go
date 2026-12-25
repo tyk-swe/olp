@@ -143,6 +143,22 @@ func (v *View) Providers() iter.Seq2[string, Provider] {
 	}
 }
 func (v *View) InstallationPolicy() *Policy { return v.snapshot.InstallationPolicy.Clone() }
+func (v *View) HealthDefaults() *HealthPolicy {
+	if v == nil || v.snapshot == nil {
+		return nil
+	}
+	return v.snapshot.HealthDefaults.Clone()
+}
+func (v *View) EffectiveHealthPolicy(providerID string) EffectiveHealthPolicy {
+	if v == nil || v.snapshot == nil {
+		return DefaultHealthPolicy()
+	}
+	var override *HealthPolicy
+	if provider, ok := v.snapshot.Providers[providerID]; ok {
+		override = provider.HealthPolicy
+	}
+	return ResolveHealthPolicy(v.snapshot.HealthDefaults, override)
+}
 func (v *View) KeyPolicy(id string) *Policy { return v.snapshot.KeyPolicies[id].Clone() }
 func (v *View) AgentPublications() []agent.Revision {
 	return slices.Collect(func(yield func(agent.Revision) bool) {
@@ -214,6 +230,7 @@ func (v *View) Historical(provider Provider, route Route) (*View, error) {
 		Providers:          map[string]Provider{provider.ID: cloneProvider(provider)},
 		Routes:             map[string]Route{route.Slug: cloneRoute(route)},
 		InstallationPolicy: v.snapshot.InstallationPolicy,
+		HealthDefaults:     v.snapshot.HealthDefaults.Clone(),
 		KeyPolicies:        v.snapshot.KeyPolicies,
 		Guardrails:         v.snapshot.Guardrails,
 	}
