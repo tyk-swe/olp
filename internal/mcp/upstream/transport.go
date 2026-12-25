@@ -31,10 +31,20 @@ func (e *RPCError) Error() string {
 	if e == nil {
 		return ""
 	}
-	if e.Message != "" {
-		return "upstream MCP RPC error " + strconv.Itoa(e.Code) + ": " + e.Message
-	}
 	return "upstream MCP RPC error " + strconv.Itoa(e.Code)
+}
+
+// ReflectsCredential checks decoded diagnostics, including escaped JSON keys and values.
+func (e *RPCError) ReflectsCredential(credential []byte) bool {
+	if len(credential) == 0 {
+		return false
+	}
+	token := string(credential)
+	if reflectsCredential(e.Message, token) {
+		return true
+	}
+	var data any
+	return len(e.Data) > 0 && (json.Unmarshal(e.Data, &data) != nil || reflectsCredential(data, token))
 }
 
 type ExecutableStarter interface {

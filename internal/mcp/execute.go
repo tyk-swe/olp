@@ -288,6 +288,10 @@ func (s *Executor) executeReserved(ctx context.Context, in CallRequest) (Executi
 	}
 	if dispatched.callErr != nil {
 		if rpcErr, ok := errors.AsType[*upstream.RPCError](dispatched.callErr); ok {
+			// Arbitrary diagnostics cannot be inspected as ordinary tool output.
+			if state != nil || rpcErr.ReflectsCredential(credential) {
+				rpcErr = &upstream.RPCError{Code: rpcErr.Code, Message: "The upstream MCP server returned an error."}
+			}
 			return s.settleUpstreamRPCError(ctx, in, reservation, dispatched, state, rpcErr), true
 		}
 		evidence := accounting.AttemptEvidence{

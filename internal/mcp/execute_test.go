@@ -321,6 +321,33 @@ func TestExecuteUpstreamRPCErrorSettlesAsUpstreamError(t *testing.T) {
 	}
 }
 
+func TestExecuteSuppressesSensitiveRPCDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, message, data string
+		guarded             bool
+	}{
+		{"message", "Bearer credential", "null", false},
+		{"nested data", "invalid query", `{"details":[{"token":"cred\u0065ntial"}]}`, false},
+		{"output guardrails", "original", `{"query":"original"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scenario := executionScenario{rpcErr: &upstream.RPCError{Code: -32602, Message: tc.message, Data: json.RawMessage(tc.data)}}
+			if tc.guarded {
+				scenario.guard = func(_ context.Context, eval GuardrailEvaluation) (guardrails.Result, error) {
+					return guardrails.Result{Segments: eval.Segments}, nil
+				}
+			}
+			fixture := newExecutionFixture(t, scenario)
+			fixture.request.Tool.OAuth = &routing.MCPOAuth{}
+			execution := fixture.executor.Execute(t.Context(), fixture.request)
+			failure, ok := execution.Outcome.(UpstreamFailed)
+			if !ok || failure.Error == nil || failure.Error.Code != -32602 || failure.Error.Message == tc.message || len(failure.Error.Data) != 0 {
+				t.Fatal("expected upstream code with sensitive diagnostics suppressed")
+			}
+		})
+	}
+}
+
 func TestCloneToolResultDeepClonesResourceBlocks(t *testing.T) {
 	text := "original"
 	size := int64(42)
