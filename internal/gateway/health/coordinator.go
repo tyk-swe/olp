@@ -111,16 +111,18 @@ func (h *Coordinator) SkipSiblings(ctx context.Context, provider string, slot *r
 	if failure.Dispatched && slot.CredentialID != nil && (failure.CredentialRefused || credential || failure.Status == http.StatusUnauthorized) {
 		h.grants.CredentialRefused(*slot.CredentialID, generation)
 	}
+	policy := h.policy(provider)
 	switch {
 	case credential:
 		if generation != h.generation(slot) {
 			return false
 		}
-		h.Cooldown(provider, credentialKey(slot, generation), CredentialCooldown)
-		h.publish(ctx, provider, fleet.CredentialScope(provider, slot.CredentialID, generation), CredentialCooldown)
+		duration := policy.CredentialCooldown()
+		h.setCooldown(provider, credentialKey(slot, generation), duration)
+		h.publish(ctx, provider, fleet.CredentialScope(provider, slot.CredentialID, generation), duration)
 	case limited:
-		duration := CooldownDuration(failure.RetryAfter)
-		h.Cooldown(provider, slot.ID, duration)
+		duration := policy.CooldownDuration(failure.RetryAfter)
+		h.setCooldown(provider, slot.ID, duration)
 		h.publish(ctx, provider, fleet.SlotScope(slot.ID), duration)
 	default:
 		return true

@@ -22,8 +22,11 @@
     LIMITS_OUTAGE_POLICIES,
     RETENTION_MAX_DAYS,
     RETENTION_MIN_DAYS,
+    healthSettingSpec,
+    isHealthSettingKey,
     settingHelp,
     settingLabel,
+    validateHealthSetting,
     validateTraceURLTemplate,
     isLimitsOutagePolicy,
     isRetentionKey
@@ -92,6 +95,10 @@
     saveAction.dismiss();
     delete fieldErrors[setting.key];
     if (setting.key === 'trace_url_template' && !saveAction.check(validateTraceURLTemplate(draft.value))) {
+      fieldErrors[setting.key] = saveAction.fieldErrors.value ?? '';
+      return;
+    }
+    if (isHealthSettingKey(setting.key) && !saveAction.check(validateHealthSetting(setting.key, draft.value))) {
       fieldErrors[setting.key] = saveAction.fieldErrors.value ?? '';
       return;
     }
@@ -175,7 +182,8 @@
       {@const id = `setting-${setting.key}`}
       {@const fieldError = fieldErrors[setting.key]}
       {@const dirty = valueOf(setting) !== setting.value}
-      <form class="row" onsubmit={(event) => save(event, setting)}>
+      {@const healthSpec = healthSettingSpec(setting.key)}
+      <form class="row" novalidate onsubmit={(event) => save(event, setting)}>
         <div class="text">
           <label for={id}>{label(setting.key)}</label>
           {#if help(setting.key)}<p id="{id}-help">{help(setting.key)}</p>{/if}
@@ -237,6 +245,23 @@
                 oninput={(event) => edit(setting, event.currentTarget.value)}
               />
               <span aria-hidden="true">days</span>
+            </span>
+          {:else if healthSpec}
+            <span class="suffix">
+              <input
+                {id}
+                type="number"
+                inputmode="numeric"
+                min={healthSpec.min}
+                max={healthSpec.max}
+                step="1"
+                value={valueOf(setting)}
+                readonly={!editable(setting)}
+                aria-describedby={fieldError ? `${id}-help ${id}-error` : `${id}-help`}
+                aria-invalid={fieldError ? 'true' : undefined}
+                oninput={(event) => edit(setting, event.currentTarget.value)}
+              />
+              <span aria-hidden="true">{healthSpec.unit}</span>
             </span>
           {:else}
             <input

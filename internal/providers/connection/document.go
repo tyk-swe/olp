@@ -19,10 +19,11 @@ import (
 
 type Options struct {
 	config.Options[*string]
-	Limits            *routing.Limits            `json:"limits"`
-	Commitment        *routing.Commitment        `json:"commitment,omitempty"`
-	HealthProbe       *routing.HealthProbe       `json:"health_probe,omitempty"`
-	SharedTokenQuotas []routing.SharedTokenQuota `json:"shared_token_quotas,omitempty"`
+	Limits            *routing.Limits               `json:"limits"`
+	Commitment        *routing.Commitment           `json:"commitment,omitempty"`
+	HealthProbe       *routing.HealthProbe          `json:"health_probe,omitempty"`
+	HealthPolicy      *routing.HealthPolicyOverride `json:"health_policy,omitempty"`
+	SharedTokenQuotas []routing.SharedTokenQuota    `json:"shared_token_quotas,omitempty"`
 }
 
 type Configuration struct {
@@ -63,6 +64,11 @@ func (o Options) normalized(kind connectors.Kind) Options {
 	normalized.Models = ptr.NonNilMap(o.Models)
 	normalized.PluginOptions = setOptions(o.PluginOptions)
 	normalized.VendorID = DefaultVendor(kind, o.VendorID)
+	if o.HealthPolicy.IsEmpty() {
+		normalized.HealthPolicy = nil
+	} else {
+		normalized.HealthPolicy = o.HealthPolicy.Clone()
+	}
 	return normalized
 }
 
@@ -147,6 +153,7 @@ func (c Configuration) Serving() (routing.Configuration, error) {
 			Limits:            c.Options.Limits,
 			Commitment:        c.Options.Commitment,
 			HealthProbe:       c.Options.HealthProbe,
+			HealthPolicy:      c.Options.HealthPolicy,
 			SharedTokenQuotas: c.Options.SharedTokenQuotas,
 		},
 	}
@@ -161,6 +168,7 @@ func FromProvider(p routing.Provider) Configuration {
 			Limits:            p.Limits,
 			Commitment:        p.Commitment,
 			HealthProbe:       p.HealthProbe,
+			HealthPolicy:      p.HealthPolicy,
 			SharedTokenQuotas: p.SharedTokenQuotas,
 		},
 	}

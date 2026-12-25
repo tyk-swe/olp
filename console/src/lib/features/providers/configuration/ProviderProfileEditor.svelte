@@ -14,13 +14,17 @@
   import NativeMapEditor from './NativeMapEditor.svelte';
   import OperationDefaultsEditor from './OperationDefaultsEditor.svelte';
   import ServingBindingsEditor from './ServingBindingsEditor.svelte';
+  import type { FieldErrors } from '#lib/editing/validation.js';
+  import type { ConnectionField } from '../wizard/connectionValidation';
   import NetworkCredentialsEditor from '#lib/features/providers/credentials/NetworkCredentialsEditor.svelte';
+  import ProviderHealthPolicyEditor from './ProviderHealthPolicyEditor.svelte';
   let {
     values,
     idPrefix,
     disabled = false,
     editor,
     error,
+    errors = {},
     onChange
   }: {
     values: ProviderEditValues;
@@ -28,6 +32,7 @@
     disabled?: boolean;
     editor?: ProviderEditor;
     error?: string;
+    errors?: FieldErrors<ConnectionField>;
     onChange: () => void;
   } = $props();
   const profiles = createQuery(providerQueries.profiles);
@@ -52,6 +57,17 @@
   const selected = $derived(
     compatible.find((profile) => profile.id === values.profileId && profile.revision === values.profileRevision)
   );
+  const hasHealthError = $derived(
+    Boolean(
+      errors.healthFailureThreshold ||
+      errors.healthFailureWindowSeconds ||
+      errors.healthCircuitOpenSeconds ||
+      errors.healthRateLimitCooldownSeconds ||
+      errors.healthMaxCooldownSeconds ||
+      errors.healthCredentialCooldownSeconds
+    )
+  );
+  const hasHealthOverride = $derived(draft.at(['options', 'health_policy']) !== undefined);
   const editDisabled = $derived(disabled || !draft.fieldsAvailable);
   const networkFields = $derived(
     Object.entries(schemas.data?.ProviderNetworkOptions?.properties ?? {}).filter(([name]) => name !== 'credential_id')
@@ -157,6 +173,9 @@
       />
     </Advanced>
   {/if}
+  <Advanced label="Health and failover" defer open={hasHealthError || hasHealthOverride}>
+    <ProviderHealthPolicyEditor {draft} {idPrefix} disabled={editDisabled} {errors} {onChange} />
+  </Advanced>
   <Advanced label="Network connection" defer>
     <div class="form-grid">
       {#each networkFields as [name, definition] (name)}<NativeValueField

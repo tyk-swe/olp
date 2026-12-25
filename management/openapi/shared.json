@@ -787,6 +787,16 @@
               }
             ]
           },
+          "health_policy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HealthPolicyOverride"
+              }
+            ]
+          },
           "commitment": {
             "$ref": "#/components/schemas/Commitment"
           },
@@ -1253,6 +1263,71 @@
         "required": [
           "interval_seconds"
         ],
+        "type": "object"
+      },
+      "HealthPolicyOverride": {
+        "description": "Optional per-provider overrides for circuit-breaker and cooldown thresholds. Omitted or null fields inherit installation defaults.",
+        "properties": {
+          "failure_threshold": {
+            "description": "Consecutive upstream failures within the failure window required to open the circuit.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failure_window_seconds": {
+            "description": "Sliding window in seconds over which upstream failures are counted.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "circuit_open_seconds": {
+            "description": "Duration in seconds that an opened circuit stays open before a half-open probe.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rate_limit_cooldown_seconds": {
+            "description": "Default slot cooldown in seconds when an upstream rate limit omits Retry-After.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_cooldown_seconds": {
+            "description": "Maximum slot cooldown cap in seconds applied to upstream Retry-After delays.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "credential_cooldown_seconds": {
+            "description": "Duration in seconds a refused credential is cooled down across the fleet.",
+            "format": "int64",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "InspectedEffectiveRequest": {

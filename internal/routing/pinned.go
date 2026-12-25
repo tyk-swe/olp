@@ -57,7 +57,8 @@ func (s *Snapshot) pinnedCurrent(route Route, provider Provider, target Target, 
 	retained := &Snapshot{
 		Generation: s.Generation, Providers: map[string]Provider{provider.ID: currentProvider},
 		Routes: map[string]Route{route.Slug: currentRoute}, InstallationPolicy: s.InstallationPolicy,
-		KeyPolicies: s.KeyPolicies, Guardrails: s.Guardrails,
+		InstallationHealthPolicy: s.InstallationHealthPolicy,
+		KeyPolicies:              s.KeyPolicies, Guardrails: s.Guardrails,
 		contracts: compiledContracts{interactions: interactions},
 		artifacts: compiledArtifacts{guardrailIndex: s.artifacts.guardrailIndex, guardrailEngines: s.artifacts.guardrailEngines},
 	}

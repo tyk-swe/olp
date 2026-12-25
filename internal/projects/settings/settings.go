@@ -16,6 +16,16 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails/publication"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/routing"
+)
+
+const (
+	SettingHealthFailureThreshold          = "health.failure_threshold"
+	SettingHealthFailureWindowSeconds      = "health.failure_window_seconds"
+	SettingHealthCircuitOpenSeconds        = "health.circuit_open_seconds"
+	SettingHealthRateLimitCooldownSeconds  = "health.rate_limit_cooldown_seconds"
+	SettingHealthMaxCooldownSeconds        = "health.max_cooldown_seconds"
+	SettingHealthCredentialCooldownSeconds = "health.credential_cooldown_seconds"
 )
 
 var defaultInstallationSettings = []struct{ key, value string }{
@@ -26,6 +36,12 @@ var defaultInstallationSettings = []struct{ key, value string }{
 	{"limits.valkey_unavailable", "fail_closed"},
 	{"budgets.time_zone", "UTC"},
 	{"guardrails.stream_window_bytes", "65536"},
+	{SettingHealthFailureThreshold, strconv.Itoa(routing.DefaultHealthFailureThreshold)},
+	{SettingHealthFailureWindowSeconds, strconv.FormatInt(routing.DefaultHealthFailureWindowSeconds, 10)},
+	{SettingHealthCircuitOpenSeconds, strconv.FormatInt(routing.DefaultHealthCircuitOpenSeconds, 10)},
+	{SettingHealthRateLimitCooldownSeconds, strconv.FormatInt(routing.DefaultHealthRateLimitCooldownSeconds, 10)},
+	{SettingHealthMaxCooldownSeconds, strconv.FormatInt(routing.DefaultHealthMaxCooldownSeconds, 10)},
+	{SettingHealthCredentialCooldownSeconds, strconv.FormatInt(routing.DefaultHealthCredentialCooldownSeconds, 10)},
 	{"auth.mfa_required", "false"},
 	{"auth.local_login_enabled", "true"},
 }
@@ -93,6 +109,15 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		if err != nil || n < 256 || n > 1<<20 {
 			return httpkit.Reply{}, problem.Invalid("value", "Use a byte window between 256 and 1048576.")
 		}
+	case SettingHealthFailureThreshold,
+		SettingHealthFailureWindowSeconds,
+		SettingHealthCircuitOpenSeconds,
+		SettingHealthRateLimitCooldownSeconds,
+		SettingHealthMaxCooldownSeconds,
+		SettingHealthCredentialCooldownSeconds:
+		if err := ValidateHealthSetting(key, input.Value); err != nil {
+			return httpkit.Reply{}, err
+		}
 	case "budgets.time_zone":
 		if err := ValidateBudgetTimeZone(input.Value); err != nil {
 			return httpkit.Reply{}, problem.Invalid("value", "Use a supported IANA time zone.")
@@ -150,6 +175,11 @@ func (a *API) store(r *http.Request, tx pgx.Tx, p authz.Principal, key, value st
 			return httpkit.Reply{}, publication.FieldError(err, "value", "The window is incompatible with published guardrails.")
 		}
 	}
+	if isHealthSetting(key) && a.runtimePublisher != nil {
+		if err := a.runtimePublisher(r.Context(), tx, p.UserID()); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
 	var data []byte
 	err := tx.QueryRow(r.Context(), "SELECT "+settingJSON+" FROM olp.settings s WHERE key=$1", key).Scan(&data)
 	return httpkit.Detail(json.RawMessage(data), etag), err
@@ -180,9 +210,52 @@ func settingPlan(key string) access.WritePlan {
 	switch key {
 	case "auth.mfa_required", "auth.local_login_enabled":
 		return plan.Directory().Owners()
-	case "guardrails.stream_window_bytes":
+	case "guardrails.stream_window_bytes",
+		SettingHealthFailureThreshold,
+		SettingHealthFailureWindowSeconds,
+		SettingHealthCircuitOpenSeconds,
+		SettingHealthRateLimitCooldownSeconds,
+		SettingHealthMaxCooldownSeconds,
+		SettingHealthCredentialCooldownSeconds:
 		return plan.Publish()
 	default:
 		return plan
+	}
+}
+
+func isHealthSetting(key string) bool {
+	switch key {
+	case SettingHealthFailureThreshold,
+		SettingHealthFailureWindowSeconds,
+		SettingHealthCircuitOpenSeconds,
+		SettingHealthRateLimitCooldownSeconds,
+		SettingHealthMaxCooldownSeconds,
+		SettingHealthCredentialCooldownSeconds:
+		return true
+	default:
+		return false
+	}
+}
+
+func ValidateHealthSetting(key, value string) error {
+	switch key {
+	case SettingHealthFailureThreshold:
+		n, err := strconv.Atoi(value)
+		if err != nil || n < routing.MinHealthFailureThreshold || n > routing.MaxHealthFailureThreshold {
+			return problem.Invalid("value", "Use an integer from 1 to 1000.")
+		}
+		return nil
+	case SettingHealthFailureWindowSeconds,
+		SettingHealthCircuitOpenSeconds,
+		SettingHealthRateLimitCooldownSeconds,
+		SettingHealthMaxCooldownSeconds,
+		SettingHealthCredentialCooldownSeconds:
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || n < routing.MinHealthDurationSeconds || n > routing.MaxHealthDurationSeconds {
+			return problem.Invalid("value", "Use an integer from 1 to 3600 seconds.")
+		}
+		return nil
+	default:
+		return problem.Fail(404, "not_found", "This setting does not exist.")
 	}
 }
