@@ -356,3 +356,134 @@ func TestGrowCostHonorsSoftTotalBudget(t *testing.T) {
 		}
 	}
 }
+
+type recordingSyncer struct {
+	mu    sync.Mutex
+	calls map[string]int
+	errs  map[string]error
+}
+
+func (r *recordingSyncer) SyncOwner(_ context.Context, ownerID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.calls == nil {
+		r.calls = map[string]int{}
+	}
+	r.calls[ownerID]++
+	return r.errs[ownerID]
+}
+
+func TestRepairCostBatchDeduplicatesOwners(t *testing.T) {
+	t.Parallel()
+	const otherOwner = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50609"
+	durableMissing := []any{int64(1), int64(-1), "uninitialized_durable_cost_state", int64(0), int64(0), int64(0)}
+
+	makeCostReq := func(ownerID string, basis limits.Basis) Request {
+		budget := limits.Budget(limits.Owner{ID: ownerID, Kind: limits.OwnerKey, Basis: basis}, new("10"), nil, nil, "")
+		return Request{Lookup: "lookup_one_abc", LeaseTTL: 5 * time.Second, Cost: budget}
+	}
+
+	t.Run("syncs each missing owner once and retries all entries", func(t *testing.T) {
+		t.Parallel()
+		var attempt int
+		var mu sync.Mutex
+		client := &scriptedBatchServer{
+			handle: func(commands [][]string) []any {
+				mu.Lock()
+				attempt++
+				cur := attempt
+				mu.Unlock()
+				replies := make([]any, len(commands))
+				for i := range commands {
+					if cur == 1 {
+						replies[i] = durableMissing
+					} else {
+						replies[i] = costGranted
+					}
+				}
+				return replies
+			},
+		}
+		runner, err := scripts.NewRunner(client, "olp:test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		syncer := &recordingSyncer{}
+		lim := NewDurable(runner, syncer)
+
+		reqs := []Request{
+			makeCostReq(owner, limits.BasisCost),
+			makeCostReq(owner, limits.BasisCharge),
+			makeCostReq(otherOwner, limits.BasisCost),
+			makeCostReq(owner, limits.BasisCost),
+		}
+		leases, failIdx, err := lim.ReserveAll(t.Context(), reqs)
+		if err != nil || failIdx != -1 || len(leases) != 4 {
+			t.Fatalf("ReserveAll = (%d, %d, %v), want 4 leases", len(leases), failIdx, err)
+		}
+		if got := syncer.calls[owner]; got != 1 {
+			t.Fatalf("SyncOwner(%s) calls = %d, want 1", owner, got)
+		}
+		if got := syncer.calls[otherOwner]; got != 1 {
+			t.Fatalf("SyncOwner(%s) calls = %d, want 1", otherOwner, got)
+		}
+	})
+
+	t.Run("reuses sync error across duplicate entries without resyncing", func(t *testing.T) {
+		t.Parallel()
+		syncFailure := errors.New("sync boom")
+		var retryCount int
+		client := &scriptedBatchServer{
+			handle: func(commands [][]string) []any {
+				retryCount++
+				replies := make([]any, len(commands))
+				for i := range commands {
+					if retryCount == 1 {
+						replies[i] = durableMissing
+					} else {
+						replies[i] = costGranted
+					}
+				}
+				return replies
+			},
+		}
+		runner, err := scripts.NewRunner(client, "olp:test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		syncer := &recordingSyncer{errs: map[string]error{owner: syncFailure}}
+		lim := NewDurable(runner, syncer)
+
+		reqs := []Request{
+			makeCostReq(owner, limits.BasisCost),
+			makeCostReq(owner, limits.BasisCharge),
+			makeCostReq(otherOwner, limits.BasisCost),
+		}
+		_, failIdx, err := lim.ReserveAll(t.Context(), reqs)
+		if !errors.Is(err, syncFailure) || failIdx != 0 {
+			t.Fatalf("ReserveAll = (failIdx=%d, err=%v), want (0, %v)", failIdx, err, syncFailure)
+		}
+		if got := syncer.calls[owner]; got != 1 {
+			t.Fatalf("SyncOwner(%s) calls = %d, want 1", owner, got)
+		}
+		if got := syncer.calls[otherOwner]; got != 1 {
+			t.Fatalf("SyncOwner(%s) calls = %d, want 1", otherOwner, got)
+		}
+	})
+}
+
+type scriptedBatchServer struct {
+	handle func(commands [][]string) []any
+}
+
+func (s *scriptedBatchServer) Do(_ context.Context, args ...string) (any, error) {
+	replies := s.handle([][]string{args})
+	if err, ok := replies[0].(error); ok {
+		return nil, err
+	}
+	return replies[0], nil
+}
+
+func (s *scriptedBatchServer) Pipeline(_ context.Context, commands ...[]string) ([]any, error) {
+	return s.handle(commands), nil
+}
