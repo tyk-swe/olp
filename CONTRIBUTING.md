@@ -9,7 +9,7 @@ are unqualified.
 
 Run commands from the repository root. The development stack uses Docker
 Compose and Python 3. Dependency, end-to-end and image scripts use `jq` and
-`curl`, and `make check` / `make check-scripts` require `shellcheck` on `PATH`.
+`curl`, and `make check` / `make check-scripts` require `shellcheck` on `PATH` and workspace dependencies installed (`make setup` or `pnpm install --frozen-lockfile`).
 [Backup and restore](docs/operate/operations.md#backup-and-restore)
 use PostgreSQL 19 clients for the bundled database. Code-mode fixture
 qualification also needs [the sandbox and pinned clients](docs/develop/qualification.md#code-mode-qualification).
@@ -23,8 +23,8 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make check-go` | Check indexed plugin digests, Go module tidiness, formatting, vet, and static analysis |
 | `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
-| `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/` |
 | `make check-dockerfiles` | Lint `deploy/Dockerfile` and `deploy/Dockerfile.runner` with `hadolint` and `docker buildx build --check` (requires Docker) |
+| `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/`, plus Prettier and ESLint on `scripts/**/*.mjs` |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
 | `make test-unit` | Go, console, and script unit tests, which need no services, in [tests/README.md](tests/README.md#unit-tier) |
 | `make test-integration` | Tests against PostgreSQL and Valkey in disposable Docker containers, in [tests/README.md](tests/README.md#integration-tier) |
@@ -37,7 +37,7 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make build-runner` | Build the optional Linux provider runner at `.local/bin/olp-runner` |
 | `make catalog` | Rewrite the reference catalog and plugin index in canonical form |
 | `make catalog-sign` | Sign the reference catalog and plugin index with the development key |
-| `make fmt` | Format Go and console source |
+| `make fmt` | Format Go, console, and root script source |
 | `make dev-stop` | Stop this checkout's development containers and preserve data |
 | `make dev-reset` | Delete this checkout's development containers and volumes, preserving local secrets |
 | `make trim-go-cache` | Trim the local Go build cache if the last check was at least an hour ago |
@@ -138,8 +138,8 @@ spaces, single quotes, no trailing commas, `camelCase` helpers and
 
 Once configured by `make setup` (or `make hooks`), `.githooks/pre-commit` runs
 fast checks on staged files before each commit: `gofmt -l` on staged Go files in
-`GOFMT_PATHS`, Prettier and ESLint on staged `console/` files, `shellcheck -x`
-on staged `scripts/**/*.sh` and `.githooks/**` files, and
+`GOFMT_PATHS`, Prettier and ESLint on staged `console/` and `scripts/**/*.mjs`
+files, `shellcheck -x` on staged `scripts/**/*.sh` and `.githooks/**` files, and
 `./scripts/check-contracts.sh` when staged files touch contract sources or
 tracked generated outputs. Fix reported issues with `make fmt`, `make api`, or
 `make check-scripts`, and run `make check` before pushing for full Go, console,

@@ -31,31 +31,22 @@ test('verifyPromotionReview accepts matching clean plans and rejects mismatches 
   const reviewed = promotionReview(saved);
   assert.doesNotThrow(() => verifyPromotionReview(saved, reviewed));
 
-  const drifted = makeSavedPlan({
-    plan: { ...saved.plan, digest: 'sha256:different' }
-  });
+  const drifted = makeSavedPlan({ plan: { ...saved.plan, digest: 'sha256:different' } });
   assert.throws(() => verifyPromotionReview(drifted, reviewed), /differs from the committed review/);
 
-  const withConflict = makeSavedPlan({
-    plan: { ...saved.plan, conflicts: [{ target: 'route/default' }] }
-  });
+  const withConflict = makeSavedPlan({ plan: { ...saved.plan, conflicts: [{ target: 'route/default' }] } });
   assert.throws(
     () => verifyPromotionReview(withConflict, promotionReview(withConflict)),
     /differs from the committed review/
   );
 
-  const withBlocker = makeSavedPlan({
-    plan: { ...saved.plan, blockers: [{ reason: 'missing secret' }] }
-  });
+  const withBlocker = makeSavedPlan({ plan: { ...saved.plan, blockers: [{ reason: 'missing secret' }] } });
   assert.throws(
     () => verifyPromotionReview(withBlocker, promotionReview(withBlocker)),
     /differs from the committed review/
   );
 
-  assert.throws(
-    () => verifyPromotionReview(null, { error: 'planning_failed' }),
-    /differs from the committed review/
-  );
+  assert.throws(() => verifyPromotionReview(null, { error: 'planning_failed' }), /differs from the committed review/);
 });
 
 test('CLI execution verifies reviews directly and via symlink, and fails on mismatch', () => {
@@ -68,43 +59,26 @@ test('CLI execution verifies reviews directly and via symlink, and fails on mism
     const reviewed = promotionReview(saved);
     writeFileSync(planPath, JSON.stringify(saved));
     writeFileSync(reviewPath, JSON.stringify(reviewed));
-    writeFileSync(
-      mismatchedReviewPath,
-      JSON.stringify({ ...reviewed, destination_digest: 'sha256:stale' })
-    );
+    writeFileSync(mismatchedReviewPath, JSON.stringify({ ...reviewed, destination_digest: 'sha256:stale' }));
 
-    const ok = spawnSync(process.execPath, [scriptPath, planPath, reviewPath], {
-      encoding: 'utf8'
-    });
+    const ok = spawnSync(process.execPath, [scriptPath, planPath, reviewPath], { encoding: 'utf8' });
     assert.equal(ok.status, 0, ok.stderr);
     assert.equal(ok.stderr, '');
 
     const linkPath = join(dir, 'verify-promotion-review-link.mjs');
     symlinkSync(scriptPath, linkPath);
-    const okViaSymlink = spawnSync(process.execPath, [linkPath, planPath, reviewPath], {
-      encoding: 'utf8'
-    });
+    const okViaSymlink = spawnSync(process.execPath, [linkPath, planPath, reviewPath], { encoding: 'utf8' });
     assert.equal(okViaSymlink.status, 0, okViaSymlink.stderr);
 
-    const mismatch = spawnSync(process.execPath, [scriptPath, planPath, mismatchedReviewPath], {
+    const mismatch = spawnSync(process.execPath, [scriptPath, planPath, mismatchedReviewPath], { encoding: 'utf8' });
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /The current plan must match a valid committed review before applying\./);
+
+    const missing = spawnSync(process.execPath, [scriptPath, join(dir, 'missing.json'), reviewPath], {
       encoding: 'utf8'
     });
-    assert.equal(mismatch.status, 1);
-    assert.match(
-      mismatch.stderr,
-      /The current plan must match a valid committed review before applying\./
-    );
-
-    const missing = spawnSync(
-      process.execPath,
-      [scriptPath, join(dir, 'missing.json'), reviewPath],
-      { encoding: 'utf8' }
-    );
     assert.equal(missing.status, 1);
-    assert.match(
-      missing.stderr,
-      /The current plan must match a valid committed review before applying\./
-    );
+    assert.match(missing.stderr, /The current plan must match a valid committed review before applying\./);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

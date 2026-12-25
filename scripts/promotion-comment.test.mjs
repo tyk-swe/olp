@@ -34,34 +34,21 @@ test('promotionReview normalizes valid plans and rejects incomplete ones', () =>
     destination: 'https://olp.example.com',
     destination_digest: 'sha256:dest',
     external_bindings_digest: 'sha256:bindings',
-    plan: {
-      digest: 'sha256:plan',
-      actions: [{ kind: 'update', target: 'route/default' }],
-      conflicts: [],
-      blockers: []
-    }
+    plan: { digest: 'sha256:plan', actions: [{ kind: 'update', target: 'route/default' }], conflicts: [], blockers: [] }
   });
 
   assert.deepEqual(promotionReview(null), { error: 'planning_failed' });
   assert.deepEqual(promotionReview(makeSavedPlan({ version: 2 })), { error: 'planning_failed' });
-  assert.deepEqual(promotionReview(makeSavedPlan({ destination: '' })), {
+  assert.deepEqual(promotionReview(makeSavedPlan({ destination: '' })), { error: 'planning_failed' });
+  assert.deepEqual(promotionReview(makeSavedPlan({ plan: { digest: 'sha256:plan', actions: [], conflicts: [] } })), {
     error: 'planning_failed'
   });
-  assert.deepEqual(
-    promotionReview(makeSavedPlan({ plan: { digest: 'sha256:plan', actions: [], conflicts: [] } })),
-    { error: 'planning_failed' }
-  );
 });
 
 test('promotionComment escapes HTML, truncates long plans, and handles missing plans', () => {
   const comment = promotionComment(
     makeSavedPlan({
-      plan: {
-        digest: 'sha256:plan',
-        actions: [{ note: '<script>&@team</script>' }],
-        conflicts: [],
-        blockers: []
-      }
+      plan: { digest: 'sha256:plan', actions: [{ note: '<script>&@team</script>' }], conflicts: [], blockers: [] }
     })
   );
   assert.match(comment, /^OLP configuration plan\n\n<pre>[\s\S]+<\/pre>$/);
@@ -69,19 +56,10 @@ test('promotionComment escapes HTML, truncates long plans, and handles missing p
 
   const longComment = promotionComment(
     makeSavedPlan({
-      plan: {
-        digest: 'sha256:plan',
-        actions: [{ payload: 'x'.repeat(50000) }],
-        conflicts: [],
-        blockers: []
-      }
+      plan: { digest: 'sha256:plan', actions: [{ payload: 'x'.repeat(50000) }], conflicts: [], blockers: [] }
     })
   );
-  assert.ok(
-    longComment.endsWith(
-      '\n\nComment truncated. Download the complete OLP plan review artifact.'
-    )
-  );
+  assert.ok(longComment.endsWith('\n\nComment truncated. Download the complete OLP plan review artifact.'));
 
   assert.equal(
     promotionComment(null),
@@ -97,10 +75,7 @@ test('isMainModule checks import.meta.main first and falls back to resolved argv
   assert.equal(isMainModule({ main: undefined, url: scriptURL }, scriptPath), true);
   assert.equal(isMainModule({ main: undefined, url: scriptURL }, otherScriptPath), false);
   assert.equal(isMainModule({ main: undefined, url: scriptURL }, undefined), false);
-  assert.equal(
-    isMainModule({ main: undefined, url: scriptURL }, join(tmpdir(), 'nonexistent-olp-script.mjs')),
-    false
-  );
+  assert.equal(isMainModule({ main: undefined, url: scriptURL }, join(tmpdir(), 'nonexistent-olp-script.mjs')), false);
 
   const dir = mkdtempSync(join(tmpdir(), 'olp-promotion-comment-symlink-'));
   try {
@@ -122,9 +97,7 @@ test('CLI execution writes comment and review files directly and via symlink', (
     writeFileSync(planPath, JSON.stringify(saved));
 
     execFileSync(process.execPath, [scriptPath, planPath, commentPath, reviewPath]);
-    assert.deepEqual(JSON.parse(readFileSync(commentPath, 'utf8')), {
-      body: promotionComment(saved)
-    });
+    assert.deepEqual(JSON.parse(readFileSync(commentPath, 'utf8')), { body: promotionComment(saved) });
     assert.deepEqual(JSON.parse(readFileSync(reviewPath, 'utf8')), promotionReview(saved));
 
     const linkPath = join(dir, 'promotion-comment-link.mjs');
@@ -132,12 +105,8 @@ test('CLI execution writes comment and review files directly and via symlink', (
     const linkReviewPath = join(dir, 'link-review.json');
     symlinkSync(scriptPath, linkPath);
     execFileSync(process.execPath, [linkPath, join(dir, 'missing-plan.json'), linkCommentPath, linkReviewPath]);
-    assert.deepEqual(JSON.parse(readFileSync(linkCommentPath, 'utf8')), {
-      body: promotionComment(null)
-    });
-    assert.deepEqual(JSON.parse(readFileSync(linkReviewPath, 'utf8')), {
-      error: 'planning_failed'
-    });
+    assert.deepEqual(JSON.parse(readFileSync(linkCommentPath, 'utf8')), { body: promotionComment(null) });
+    assert.deepEqual(JSON.parse(readFileSync(linkReviewPath, 'utf8')), { error: 'planning_failed' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

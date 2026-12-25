@@ -47,9 +47,11 @@ api: ## Regenerate tracked contracts and ignored console types
 	./scripts/api.sh
 	pnpm --dir console api:generate
 
-fmt: ## Format Go and console source
+fmt: ## Format Go, console, and root script source
 	gofmt -w $(GOFMT_PATHS)
 	pnpm --dir console format
+	@test -x ./console/node_modules/.bin/prettier || { printf 'Install workspace dependencies with make setup (or pnpm install --frozen-lockfile), then rerun make fmt\n' >&2; exit 1; }
+	find scripts -type f -name '*.mjs' -exec ./console/node_modules/.bin/prettier --config console/prettier.config.js --write -- {} +
 
 build: ## Build the native Go binary, provider runner and static console from prepared contracts
 	$(MAKE) build-go build-runner
@@ -69,9 +71,12 @@ check-console: ## Prepare console types and check formatting, types, and lint
 check-contracts: ## Check all tracked generated contracts without rewriting them
 	./scripts/check-contracts.sh
 
-check-scripts: ## Check shell scripts under scripts/ and .githooks/ with shellcheck
+check-scripts: ## Check shell and Node.js scripts under scripts/ and .githooks/
 	@command -v shellcheck >/dev/null || { printf 'Install shellcheck, then rerun make check-scripts\n' >&2; exit 1; }
+	@test -x ./console/node_modules/.bin/prettier && test -x ./console/node_modules/.bin/eslint || { printf 'Install workspace dependencies with make setup (or pnpm install --frozen-lockfile), then rerun make check-scripts\n' >&2; exit 1; }
 	find scripts .githooks -type f \( -path 'scripts/*.sh' -o -path '.githooks/*' \) -exec shellcheck -x -- {} +
+	find scripts -type f -name '*.mjs' -exec ./console/node_modules/.bin/prettier --config console/prettier.config.js --check -- {} +
+	find scripts -type f -name '*.mjs' -exec ./console/node_modules/.bin/eslint --config console/eslint.config.mjs --max-warnings=0 -- {} +
 
 check-dockerfiles: ## Lint Dockerfiles with hadolint and verify BuildKit syntax
 	./scripts/check-dockerfiles.sh

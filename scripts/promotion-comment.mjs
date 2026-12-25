@@ -34,33 +34,15 @@ export function promotionReview(saved) {
     destination: saved.destination,
     destination_digest: saved.destination_digest,
     external_bindings_digest: saved.external_bindings_digest,
-    plan: {
-      digest: plan.digest,
-      actions: plan.actions,
-      conflicts: plan.conflicts,
-      blockers: plan.blockers
-    }
+    plan: { digest: plan.digest, actions: plan.actions, conflicts: plan.conflicts, blockers: plan.blockers }
   };
 }
 
 export function promotionComment(saved) {
   const plan = saved?.plan;
-  if (
-    !plan ||
-    !Array.isArray(plan.actions) ||
-    !Array.isArray(plan.conflicts) ||
-    !Array.isArray(plan.blockers)
-  )
+  if (!plan || !Array.isArray(plan.actions) || !Array.isArray(plan.conflicts) || !Array.isArray(plan.blockers))
     return 'OLP configuration planning failed before a reviewable plan was produced. Check the workflow logs for its content-free error.';
-  const safe = JSON.stringify(
-    {
-      actions: plan.actions,
-      conflicts: plan.conflicts,
-      blockers: plan.blockers
-    },
-    null,
-    2
-  )
+  const safe = JSON.stringify({ actions: plan.actions, conflicts: plan.conflicts, blockers: plan.blockers }, null, 2)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -76,14 +58,6 @@ if (isMainModule(import.meta)) {
   } catch {
     saved = null;
   }
-  await writeFile(
-    process.argv[3],
-    JSON.stringify({ body: promotionComment(saved) }),
-    { mode: 0o600 }
-  );
-  await writeFile(
-    process.argv[4],
-    JSON.stringify(promotionReview(saved), null, 2),
-    { mode: 0o600 }
-  );
+  await writeFile(process.argv[3], JSON.stringify({ body: promotionComment(saved) }), { mode: 0o600 });
+  await writeFile(process.argv[4], JSON.stringify(promotionReview(saved), null, 2), { mode: 0o600 });
 }
