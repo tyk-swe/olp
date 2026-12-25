@@ -5,9 +5,11 @@
   import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { formatCost, formatInteger } from '#lib/format.js';
+  import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
@@ -122,6 +124,18 @@
   {/if}
 
   <section class="compare-main" aria-label="Route comparison lanes">
+    <QueryView
+      query={playground.routes}
+      loading="Loading active routes…"
+      failure={`${errorMessage(playground.routes.error, 'Active routes could not be loaded.')} You can still enter a route slug.`}
+      retryLabel="Retry routes"
+      compact
+    >
+      {#if playground.routes.data?.length === 0}
+        <small>No active routes are available. Activate a route to get started.</small>
+      {/if}
+    </QueryView>
+
     <div class="lanes-grid" style:--lane-count={laneCount}>
       {#each compare.lanes as lane, index (lane.id)}
         <article class="card lane-card" data-testid={`compare-lane-${index}`}>
@@ -154,7 +168,7 @@
                 {lane.providerModel ?? (lane.model.trim() ? 'Ready' : 'No route selected')}
               </span>
               <div class="lane-controls">
-                {#if lane.execution.streaming}
+                {#if lane.running}
                   <Button small onclick={lane.cancel}>Cancel</Button>
                 {/if}
                 <label class="raw-switch">
@@ -200,7 +214,16 @@
             {/if}
 
             {#if lane.error}
-              <Callout tone="danger">{lane.error}</Callout>
+              {#if lane.failedPrompt && !lane.running}
+                <Callout tone="danger">
+                  {lane.error}
+                  {#snippet actions()}
+                    <Button small onclick={() => compare.retryLane(lane.id)}>Retry</Button>
+                  {/snippet}
+                </Callout>
+              {:else}
+                <Callout tone="danger">{lane.error}</Callout>
+              {/if}
             {/if}
           </div>
 

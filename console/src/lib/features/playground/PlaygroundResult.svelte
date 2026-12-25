@@ -8,7 +8,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { formatCost, formatInteger, stateLabel, stateTitle } from '#lib/format.js';
-  import { errorMessage } from '#lib/management/http.js';
+  import { abortError, errorMessage } from '#lib/management/http.js';
   import OperationResult from './OperationResult.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
@@ -175,7 +175,7 @@
     {/if}
   {:else if playground.mutation.isPending}
     <Skeleton label="Waiting for the route…" />
-  {:else if playground.mutation.isError}
+  {:else if playground.mutation.isError && !abortError(playground.mutation.error)}
     <Callout tone="danger">
       {errorMessage(playground.mutation.error, 'The playground request failed.')}
     </Callout>

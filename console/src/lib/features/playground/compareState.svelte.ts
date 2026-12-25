@@ -1,5 +1,5 @@
 import { useQueryClient, type QueryClient } from '@tanstack/svelte-query';
-import { errorMessage } from '#lib/management/http.js';
+import { abortError, errorMessage } from '#lib/management/http.js';
 import type { PlaygroundMessage, PlaygroundRequest } from './api';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
 import type { PlaygroundSurface } from './playgroundPlan';
@@ -22,7 +22,9 @@ export class CompareLane {
   messages = $state<PlaygroundMessage[]>([]);
   showRawFrames = $state(false);
   laneError = $state<string | null>(null);
+  failedPrompt = $state<string | null>(null);
   readonly execution: PlaygroundExecution;
+  private laneEpoch = 0;
 
   constructor(id: string, model: string, capturePrincipal: () => () => boolean, queryClient: QueryClient) {
     this.id = id;
@@ -38,7 +40,7 @@ export class CompareLane {
     if (this.laneError) return this.laneError;
     if (this.execution.streamProblem) return this.execution.streamProblem;
     if (this.execution.lastError) return this.execution.lastError;
-    if (this.execution.mutation.isError) {
+    if (this.execution.mutation.isError && !abortError(this.execution.mutation.error)) {
       return errorMessage(this.execution.mutation.error, 'The playground request failed.');
     }
     return null;
@@ -83,26 +85,42 @@ export class CompareLane {
     return Boolean(this.execution.streamDone || this.unaryData);
   }
 
+  beginRun(): number {
+    this.laneEpoch += 1;
+    this.laneError = null;
+    this.failedPrompt = null;
+    return this.laneEpoch;
+  }
+
+  isCurrentRun(epoch: number): boolean {
+    return this.laneEpoch === epoch;
+  }
+
   cancel = () => {
-    this.execution.cancelStream();
+    this.execution.cancel();
   };
 
   clear = () => {
+    this.laneEpoch += 1;
     this.execution.clear();
     this.messages = [];
     this.laneError = null;
+    this.failedPrompt = null;
   };
 
   resetForPrincipalChange = () => {
+    this.laneEpoch += 1;
     this.execution.resetForPrincipalChange();
     this.messages = [];
     this.laneError = null;
+    this.failedPrompt = null;
   };
 }
 
 export class CompareState {
   private readonly pool: CompareLane[];
   private activeIds = $state<string[]>([]);
+  private submitEpoch = 0;
   followUpInput = $state('');
   settingsCollapsed = $state(false);
   validationError = $state('');
@@ -180,6 +198,7 @@ export class CompareState {
   };
 
   clearAll = () => {
+    this.submitEpoch += 1;
     this.validationError = '';
     this.followUpInput = '';
     for (const lane of this.lanes) {
@@ -194,11 +213,85 @@ export class CompareState {
   };
 
   resetForPrincipalChange = () => {
+    this.submitEpoch += 1;
     this.validationError = '';
     this.followUpInput = '';
     for (const lane of this.lanes) {
       lane.resetForPrincipalChange();
     }
+  };
+
+  private parseSharedParams() {
+    const shared = this.readShared();
+    const temperature = parseTemperature(shared.temperature);
+    if (!temperature.ok) {
+      this.validationError = temperature.error;
+      return null;
+    }
+    const topP = parseTopP(shared.topP);
+    if (!topP.ok) {
+      this.validationError = topP.error;
+      return null;
+    }
+    const maxOutputTokens = parseMaxOutputTokens(shared.maxOutputTokens);
+    if (!maxOutputTokens.ok) {
+      this.validationError = maxOutputTokens.error;
+      return null;
+    }
+    const system = shared.systemPrompt.trim() ? shared.systemPrompt.trim() : undefined;
+    return { shared, system, temperature: temperature.value, topP: topP.value, maxOutputTokens: maxOutputTokens.value };
+  }
+
+  private async runLanePrompt(
+    lane: CompareLane,
+    prompt: string,
+    params: NonNullable<ReturnType<CompareState['parseSharedParams']>>
+  ): Promise<'ok' | 'failed' | 'canceled' | 'cleared'> {
+    const epoch = lane.beginRun();
+    const previousMessages = [...lane.messages];
+    const nextMessages: PlaygroundMessage[] = [...previousMessages, { role: 'user', content: prompt }];
+    lane.messages = nextMessages;
+    const req: PlaygroundRequest = {
+      model: lane.model.trim(),
+      surface: params.shared.surface,
+      messages: nextMessages,
+      ...(params.system !== undefined ? { system: params.system } : {}),
+      ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
+      ...(params.topP !== undefined ? { top_p: params.topP } : {}),
+      ...(params.maxOutputTokens !== undefined ? { max_output_tokens: params.maxOutputTokens } : {}),
+      ...(params.shared.stream ? { stream: true } : {})
+    };
+    const result = await lane.execution.run(req, params.shared.stream);
+    if (!lane.isCurrentRun(epoch)) {
+      return 'cleared';
+    }
+    if (result.ok) {
+      if (result.assistantText) {
+        lane.messages = [...lane.messages, { role: 'assistant', content: result.assistantText }];
+      }
+      lane.failedPrompt = null;
+      return 'ok';
+    }
+    lane.messages = previousMessages;
+    if (result.canceled) {
+      lane.failedPrompt = null;
+      return 'canceled';
+    }
+    lane.failedPrompt = prompt;
+    return 'failed';
+  }
+
+  retryLane = async (id: string) => {
+    const lane = this.lanes.find((item) => item.id === id);
+    if (!lane || lane.running || !lane.failedPrompt) return;
+    if (!lane.model.trim()) {
+      lane.laneError = 'Select a route slug to retry.';
+      return;
+    }
+    this.validationError = '';
+    const params = this.parseSharedParams();
+    if (!params) return;
+    await this.runLanePrompt(lane, lane.failedPrompt, params);
   };
 
   submit = async (event?: SubmitEvent) => {
@@ -215,46 +308,19 @@ export class CompareState {
       return;
     }
 
-    const shared = this.readShared();
-    const temperature = parseTemperature(shared.temperature);
-    if (!temperature.ok) {
-      this.validationError = temperature.error;
-      return;
-    }
-    const topP = parseTopP(shared.topP);
-    if (!topP.ok) {
-      this.validationError = topP.error;
-      return;
-    }
-    const maxOutputTokens = parseMaxOutputTokens(shared.maxOutputTokens);
-    if (!maxOutputTokens.ok) {
-      this.validationError = maxOutputTokens.error;
-      return;
-    }
+    const params = this.parseSharedParams();
+    if (!params) return;
 
-    const system = shared.systemPrompt.trim() ? shared.systemPrompt.trim() : undefined;
+    const epoch = ++this.submitEpoch;
     this.followUpInput = '';
 
-    await Promise.allSettled(
-      activeLanes.map(async (lane) => {
-        lane.laneError = null;
-        const nextMessages: PlaygroundMessage[] = [...lane.messages, { role: 'user', content: prompt }];
-        lane.messages = nextMessages;
-        const req: PlaygroundRequest = {
-          model: lane.model.trim(),
-          surface: shared.surface,
-          messages: nextMessages,
-          ...(system !== undefined ? { system } : {}),
-          ...(temperature.value !== undefined ? { temperature: temperature.value } : {}),
-          ...(topP.value !== undefined ? { top_p: topP.value } : {}),
-          ...(maxOutputTokens.value !== undefined ? { max_output_tokens: maxOutputTokens.value } : {}),
-          ...(shared.stream ? { stream: true } : {})
-        };
-        const result = await lane.execution.run(req, shared.stream);
-        if (result.ok && result.assistantText) {
-          lane.messages = [...lane.messages, { role: 'assistant', content: result.assistantText }];
-        }
-      })
-    );
+    const outcomes = await Promise.all(activeLanes.map((lane) => this.runLanePrompt(lane, prompt, params)));
+    if (
+      epoch === this.submitEpoch &&
+      outcomes.every((outcome) => outcome === 'failed' || outcome === 'canceled') &&
+      !this.followUpInput
+    ) {
+      this.followUpInput = prompt;
+    }
   };
 }

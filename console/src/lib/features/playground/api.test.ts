@@ -33,6 +33,29 @@ describe('playground requests', () => {
     await expect(runPlayground(request)).resolves.toEqual(response);
   });
 
+  it('forwards an optional AbortSignal on unary playground requests', async () => {
+    const controller = new AbortController();
+    let receivedSignal: AbortSignal | undefined;
+    serve((received) => {
+      route(received, 'POST', '/api/v1/playground');
+      receivedSignal = received.signal;
+      if (received.signal.aborted) {
+        return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+      }
+      return new Promise<Response>((_, reject) => {
+        received.signal.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      });
+    });
+
+    const pending = runPlayground(request, controller.signal);
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(receivedSignal?.aborted).toBe(true);
+  });
+
   it('decodes a native result alongside its original JSON', async () => {
     const text = 'x'.repeat(3 * 1024 * 1024);
     const raw = JSON.stringify({ text });

@@ -91,7 +91,10 @@ export class PlaygroundState {
   activeOperation = $derived<PlaygroundOperation>(this.composer === 'advanced' ? this.operation : 'generation');
   operationKnown = $derived(this.routeOperations == null || this.routeOperations.includes(this.activeOperation));
 
+  private submitEpoch = 0;
+
   private readonly capturePrincipal = usePrincipalLifetime(() => {
+    this.submitEpoch += 1;
     this.publicApiKey = '';
     this.streamCapability.reset();
     this.execution.resetForPrincipalChange();
@@ -302,6 +305,7 @@ export class PlaygroundState {
   };
 
   clearThread = () => {
+    this.submitEpoch += 1;
     this.messages = [];
     this.execution.clear();
   };
@@ -330,6 +334,7 @@ export class PlaygroundState {
   };
 
   clearResult = () => {
+    this.submitEpoch += 1;
     this.execution.clear();
     this.messages = [];
   };
@@ -472,6 +477,7 @@ export class PlaygroundState {
       return;
     }
 
+    const epoch = ++this.submitEpoch;
     const userTurnContent = !isAdvanced && trimmedInput ? this.input : null;
     if (!isAdvanced && userTurnContent !== null) {
       this.messages = [...cleanedHistory, { role: 'user', content: userTurnContent }];
@@ -479,6 +485,23 @@ export class PlaygroundState {
     }
 
     const result = await this.execution.run(built.value, this.streamEnabled);
+    if (epoch !== this.submitEpoch) return;
+    if (!isAdvanced && !result.ok) {
+      if (userTurnContent !== null) {
+        const last = this.messages.at(-1);
+        if (
+          this.messages.length === cleanedHistory.length + 1 &&
+          last?.role === 'user' &&
+          last.content === userTurnContent
+        ) {
+          this.messages = cleanedHistory;
+        }
+        if (!this.input) {
+          this.input = userTurnContent;
+        }
+      }
+      return;
+    }
     if (!isAdvanced && result.ok && result.assistantText) {
       this.messages = [...this.messages, { role: 'assistant', content: result.assistantText }];
     }
