@@ -13,7 +13,9 @@ import (
 
 type openAPISchema struct {
 	Ref        string                   `json:"$ref"`
+	AllOf      []openAPISchema          `json:"allOf"`
 	OneOf      []openAPISchema          `json:"oneOf"`
+	Items      *openAPISchema           `json:"items"`
 	Properties map[string]openAPISchema `json:"properties"`
 }
 
@@ -46,17 +48,70 @@ func TestAttemptOpenAPIContract(t *testing.T) {
 	}
 }
 
+func TestRequestOpenAPIContract(t *testing.T) {
+	var doc struct {
+		Components struct {
+			Schemas map[string]openAPISchema `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(management.Document, &doc); err != nil {
+		t.Fatalf("unmarshal management.Document: %v", err)
+	}
+
+	assertStructMatchesSchema(t, doc.Components.Schemas, "RequestListItem", reflect.TypeFor[RequestListItem]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "RequestDetailResponse", reflect.TypeFor[RequestDetail]())
+
+	listItemProps := schemaProperties(t, doc.Components.Schemas, doc.Components.Schemas["RequestListItem"])
+	for _, omitted := range []string{"attribution", "guardrail_decisions", "container_sessions"} {
+		if _, exists := listItemProps[omitted]; exists {
+			t.Errorf("RequestListItem schema must not include %q", omitted)
+		}
+	}
+
+	listResp, ok := doc.Components.Schemas["RequestListResponse"]
+	if !ok {
+		t.Fatal("missing schema RequestListResponse in management.json")
+	}
+	itemsProp, ok := listResp.Properties["items"]
+	if !ok || itemsProp.Items == nil || itemsProp.Items.Ref != "#/components/schemas/RequestListItem" {
+		t.Fatalf("RequestListResponse.items ref = %+v, want #/components/schemas/RequestListItem", itemsProp.Items)
+	}
+
+	detailProps := schemaProperties(t, doc.Components.Schemas, doc.Components.Schemas["RequestDetailResponse"])
+	for _, required := range []string{"attribution", "guardrail_decisions", "container_sessions"} {
+		if _, exists := detailProps[required]; !exists {
+			t.Errorf("RequestDetailResponse schema missing %q", required)
+		}
+	}
+}
+
 func assertStructMatchesSchema(t *testing.T, schemas map[string]openAPISchema, schemaName string, typ reflect.Type) {
 	t.Helper()
 	schema, ok := schemas[schemaName]
 	if !ok {
 		t.Fatalf("missing schema %s in management.json", schemaName)
 	}
+	props := schemaProperties(t, schemas, schema)
 	for _, field := range serializedJSONFields(typ) {
-		if _, exists := schema.Properties[field]; !exists {
+		if _, exists := props[field]; !exists {
 			t.Errorf("%s missing property %q from %s", schemaName, field, typ.Name())
 		}
 	}
+}
+
+func schemaProperties(t *testing.T, schemas map[string]openAPISchema, schema openAPISchema) map[string]openAPISchema {
+	t.Helper()
+	resolved := resolveSchema(t, schemas, schema)
+	merged := make(map[string]openAPISchema, len(resolved.Properties))
+	for _, branch := range resolved.AllOf {
+		for k, v := range schemaProperties(t, schemas, branch) {
+			merged[k] = v
+		}
+	}
+	for k, v := range resolved.Properties {
+		merged[k] = v
+	}
+	return merged
 }
 
 func resolveSchema(t *testing.T, schemas map[string]openAPISchema, schema openAPISchema) openAPISchema {

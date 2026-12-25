@@ -43,7 +43,7 @@ func csvOptional[T string | bool | int32 | int64](value *T) string {
 	return fmt.Sprint(*value)
 }
 
-func RequestCSV(items []RequestSummary) ([]byte, error) {
+func RequestCSV(items []RequestExportRow) ([]byte, error) {
 	if len(items) > 10000 {
 		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
 	}
@@ -75,7 +75,7 @@ func RequestCSV(items []RequestSummary) ([]byte, error) {
 			csvOptional(item.ImageInputTokens), csvOptional(item.CachedImageInputTokens), csvOptional(item.ImageOutputTokens),
 			csvOptional(item.TrainingTokens), csvOptional(item.StorageByteSeconds), csvOptional(item.CacheTokenSeconds), containerSessionsCSV(item.ContainerSessions),
 			csvOptional(item.EstimatedCost), csvOptional(item.Charge), csvOptional(item.Currency),
-			csvOptional(item.Unpriced), csvOptional(item.UsageComplete), item.EndUserDigest, item.Attribution["session"], strconv.FormatBool(item.PayloadCaptured),
+			csvOptional(item.Unpriced), csvOptional(item.UsageComplete), item.EndUserDigest, item.SessionID, strconv.FormatBool(item.PayloadCaptured),
 		}
 		for i, value := range row {
 			row[i] = csvCell(value)

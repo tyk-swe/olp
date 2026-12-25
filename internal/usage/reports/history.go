@@ -53,19 +53,26 @@ type TokenTotals struct {
 	ImageOutputTokens       *int64 `json:"image_output_tokens"`
 }
 
-// RetainedTotals holds the 4 retained-resource usage counters shared by request and attempt summaries.
-type RetainedTotals struct {
-	TrainingTokens     *int64           `json:"training_tokens"`
-	StorageByteSeconds *string          `json:"storage_byte_seconds"`
-	CacheTokenSeconds  *string          `json:"cache_token_seconds"`
-	ContainerSessions  map[string]int64 `json:"container_sessions"`
+// RetainedCounters holds the scalar retained-resource usage counters shared by
+// request list, export, detail, and attempt summaries.
+type RetainedCounters struct {
+	TrainingTokens     *int64  `json:"training_tokens"`
+	StorageByteSeconds *string `json:"storage_byte_seconds"`
+	CacheTokenSeconds  *string `json:"cache_token_seconds"`
 }
 
-// RequestSummary is one row of the request explorer: the request's own
-// metadata plus the usage its attempts accounted for. Token totals and money
-// are absent (null) when no fact exists yet, which is different from zero.
-type RequestSummary struct {
-	RetainedTotals
+// RetainedTotals holds the 4 retained-resource usage counters shared by request detail and attempt summaries.
+type RetainedTotals struct {
+	RetainedCounters
+	ContainerSessions map[string]int64 `json:"container_sessions"`
+}
+
+// RequestListItem is one lean row of the request explorer: the request's core
+// metadata plus the usage its attempts accounted for, omitting heavy JSONB
+// fields (attribution, guardrail_decisions, container_sessions). Token totals
+// and money are absent (null) when no fact exists yet, which is different from zero.
+type RequestListItem struct {
+	RetainedCounters
 	CacheResult          *string    `json:"cache_result"`
 	EvaluatorGuardrailID *string    `json:"evaluator_guardrail_id,omitempty"`
 	BudgetBoundary       string     `json:"budget_boundary,omitempty"`
@@ -85,15 +92,31 @@ type RequestSummary struct {
 	FirstByteMS          *int64     `json:"first_byte_ms"`
 	AttemptCount         int32      `json:"attempt_count"`
 	TokenTotals
-	EstimatedCost      *string              `json:"estimated_cost"`
-	Charge             *string              `json:"charge"`
-	Currency           *string              `json:"currency"`
-	Unpriced           *bool                `json:"unpriced"`
-	UsageComplete      *bool                `json:"usage_complete"`
-	EndUserDigest      string               `json:"end_user_digest"`
+	EstimatedCost   *string `json:"estimated_cost"`
+	Charge          *string `json:"charge"`
+	Currency        *string `json:"currency"`
+	Unpriced        *bool   `json:"unpriced"`
+	UsageComplete   *bool   `json:"usage_complete"`
+	EndUserDigest   string  `json:"end_user_digest"`
+	PayloadCaptured bool    `json:"payload_captured"`
+}
+
+// RequestExportRow is one row for CSV export: the lean request fields plus the
+// session attribution value and aggregated container sessions, without reading
+// guardrail_decisions or the full attribution map.
+type RequestExportRow struct {
+	RequestListItem
+	SessionID         string
+	ContainerSessions map[string]int64
+}
+
+// RequestSummary is the full request header returned by detail reads, adding
+// attribution, guardrail decisions, and container sessions to RequestListItem.
+type RequestSummary struct {
+	RequestListItem
+	ContainerSessions  map[string]int64     `json:"container_sessions"`
 	Attribution        map[string]string    `json:"attribution"`
 	GuardrailDecisions []guardrail.Evidence `json:"guardrail_decisions"`
-	PayloadCaptured    bool                 `json:"payload_captured"`
 }
 
 // AttemptDetail is one provider attempt of a request, with the routing
@@ -146,24 +169,22 @@ type RequestDetail struct {
 	Attempts          []AttemptDetail          `json:"attempts"`
 }
 
-// requestColumns projects a request with the usage its facts add up to. The
-// lateral join is filtered by HAVING so a request with no facts yet reports
-// null totals rather than zeros it never earned.
-const requestColumns = "SELECT " + requestProjection
-
-const requestProjection = `r.id::text, r.runtime_generation_id::text, r.api_key_id::text,
+// requestListSelectColumns projects the lean request metadata and scalar usage
+// totals shared by list, export, and detail queries.
+const requestListSelectColumns = `r.id::text, r.runtime_generation_id::text, r.api_key_id::text,
         r.route_slug, r.operation, r.surface, r.started_at, r.completed_at,
         r.status_code::int, r.error_class, r.total_latency_ms::bigint, r.first_byte_ms::bigint,
         r.attempt_count::int, u.input_tokens, u.output_tokens, u.cached_input_tokens,
         u.cache_write_input_tokens, u.cache_write_5m_input_tokens, u.cache_write_1h_input_tokens,
         u.audio_input_tokens, u.cached_audio_input_tokens, u.audio_output_tokens,
         u.image_input_tokens, u.cached_image_input_tokens, u.image_output_tokens,
-        u.estimated_cost, u.charge, u.currency, u.unpriced, u.usage_complete, r.attribution, r.guardrail_decisions, r.end_user_digest,
-        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured,r.evaluator_guardrail_id::text,r.cache_result,u.training_tokens,u.storage_byte_seconds,u.cache_token_seconds,u.container_sessions
-    FROM olp.requests r LEFT JOIN LATERAL (
-      SELECT SUM(f.training_tokens)::bigint AS training_tokens,SUM(f.storage_byte_seconds)::text AS storage_byte_seconds,SUM(f.cache_token_seconds)::text AS cache_token_seconds,
- (SELECT jsonb_object_agg(tier,quantity) FROM (SELECT e.key AS tier,sum(e.value::bigint) AS quantity FROM jsonb_array_elements(COALESCE(jsonb_agg(f.container_sessions) FILTER (WHERE f.container_sessions IS NOT NULL AND f.container_sessions<>'{}'::jsonb),'[]'::jsonb)) cs CROSS JOIN LATERAL jsonb_each_text(cs) e GROUP BY e.key) counts) AS container_sessions,
- SUM(f.input_tokens)::bigint AS input_tokens,
+        u.estimated_cost, u.charge, u.currency, u.unpriced, u.usage_complete, r.end_user_digest,
+        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured, r.evaluator_guardrail_id::text, r.cache_result, u.training_tokens, u.storage_byte_seconds, u.cache_token_seconds`
+
+const requestUsageTotalsSelect = `SUM(f.training_tokens)::bigint AS training_tokens,
+             SUM(f.storage_byte_seconds)::text AS storage_byte_seconds,
+             SUM(f.cache_token_seconds)::text AS cache_token_seconds,
+             SUM(f.input_tokens)::bigint AS input_tokens,
              SUM(f.output_tokens)::bigint AS output_tokens,
              SUM(f.cached_input_tokens)::bigint AS cached_input_tokens,
              SUM(f.cache_write_input_tokens)::bigint AS cache_write_input_tokens,
@@ -178,25 +199,65 @@ const requestProjection = `r.id::text, r.runtime_generation_id::text, r.api_key_
              SUM(f.estimated_cost)::text AS estimated_cost,
              SUM(f.charge)::text AS charge,
              btrim(MAX(f.currency)) AS currency, BOOL_OR(f.unpriced) AS unpriced,
-             BOOL_AND(f.charge_status = 'not_billable' OR f.usage_complete) AS usage_complete
+             BOOL_AND(f.charge_status = 'not_billable' OR f.usage_complete) AS usage_complete`
+
+const requestUsageContainerSessionsSelect = `(SELECT jsonb_object_agg(tier,quantity) FROM (SELECT e.key AS tier,sum(e.value::bigint) AS quantity FROM jsonb_array_elements(COALESCE(jsonb_agg(f.container_sessions) FILTER (WHERE f.container_sessions IS NOT NULL AND f.container_sessions<>'{}'::jsonb),'[]'::jsonb)) cs CROSS JOIN LATERAL jsonb_each_text(cs) e GROUP BY e.key) counts) AS container_sessions`
+
+// The lateral joins are filtered by HAVING so a request with no facts yet
+// reports null totals rather than zeros it never earned.
+const requestListUsageJoin = `
+    FROM olp.requests r LEFT JOIN LATERAL (
+      SELECT ` + requestUsageTotalsSelect + `
         FROM olp.attempt_usage_facts f
        WHERE f.request_id = r.id AND f.request_started_at = r.started_at
       HAVING count(*) > 0
     ) u ON true`
 
-func (s *RequestSummary) scanTargets() []any {
+const requestContainerUsageJoin = `
+    FROM olp.requests r LEFT JOIN LATERAL (
+      SELECT ` + requestUsageContainerSessionsSelect + `,
+             ` + requestUsageTotalsSelect + `
+        FROM olp.attempt_usage_facts f
+       WHERE f.request_id = r.id AND f.request_started_at = r.started_at
+      HAVING count(*) > 0
+    ) u ON true`
+
+// requestListProjection omits r.attribution, r.guardrail_decisions, and the
+// nested container_sessions lateral aggregation for list views.
+const requestListProjection = requestListSelectColumns + requestListUsageJoin
+
+// requestExportProjection omits r.guardrail_decisions and projects only
+// r.attribution->>'session' alongside u.container_sessions for CSV export.
+const requestExportProjection = requestListSelectColumns + `, COALESCE(r.attribution->>'session', ''), u.container_sessions` + requestContainerUsageJoin
+
+// requestDetailProjection loads full attribution, guardrail_decisions, and
+// container_sessions for single-request detail inspection.
+const requestDetailProjection = requestListSelectColumns + `, r.attribution, r.guardrail_decisions, u.container_sessions` + requestContainerUsageJoin
+
+const requestListColumns = "SELECT " + requestListProjection
+const requestExportColumns = "SELECT " + requestExportProjection
+
+func (s *RequestListItem) scanTargets() []any {
 	return []any{&s.ID, &s.RuntimeGenerationID, &s.APIKeyID, &s.Route, &s.Operation, &s.Surface,
 		&s.StartedAt, &s.CompletedAt, &s.StatusCode, &s.ErrorClass, &s.TotalLatencyMS,
 		&s.FirstByteMS, &s.AttemptCount, &s.InputTokens, &s.OutputTokens, &s.CachedInputTokens,
 		&s.CacheWriteInputTokens, &s.CacheWrite5MInputTokens, &s.CacheWrite1HInputTokens,
 		&s.AudioInputTokens, &s.CachedAudioInputTokens, &s.AudioOutputTokens,
 		&s.ImageInputTokens, &s.CachedImageInputTokens, &s.ImageOutputTokens,
-		&s.EstimatedCost, &s.Charge, &s.Currency, &s.Unpriced, &s.UsageComplete, &s.Attribution, &s.GuardrailDecisions, &s.EndUserDigest,
-		&s.Origin, &s.ParentRequestID, &s.BudgetBoundary, &s.PayloadCaptured, &s.EvaluatorGuardrailID, &s.CacheResult, &s.TrainingTokens, &s.StorageByteSeconds, &s.CacheTokenSeconds, &s.ContainerSessions}
+		&s.EstimatedCost, &s.Charge, &s.Currency, &s.Unpriced, &s.UsageComplete, &s.EndUserDigest,
+		&s.Origin, &s.ParentRequestID, &s.BudgetBoundary, &s.PayloadCaptured, &s.EvaluatorGuardrailID, &s.CacheResult, &s.TrainingTokens, &s.StorageByteSeconds, &s.CacheTokenSeconds}
+}
+
+func (s *RequestExportRow) scanTargets() []any {
+	return append(s.RequestListItem.scanTargets(), &s.SessionID, &s.ContainerSessions)
+}
+
+func (s *RequestSummary) scanTargets() []any {
+	return append(s.RequestListItem.scanTargets(), &s.Attribution, &s.GuardrailDecisions, &s.ContainerSessions)
 }
 
 // normalize pins the timestamps to UTC so the JSON always renders as Z.
-func (s *RequestSummary) normalize() {
+func (s *RequestListItem) normalize() {
 	s.StartedAt = s.StartedAt.UTC()
 	if s.CompletedAt != nil {
 		completed := s.CompletedAt.UTC()
@@ -207,7 +268,7 @@ func (s *RequestSummary) normalize() {
 // ListRequests pages the request explorer newest first. The page is keyed by
 // (started_at, id) rather than an offset, so rows arriving during paging cannot
 // shift a reader onto a page it has already seen.
-func ListRequests(ctx context.Context, q database.Queryer, f RequestFilters, cursor *usage.Cursor, limit int) ([]RequestSummary, *string, error) {
+func ListRequests(ctx context.Context, q database.Queryer, f RequestFilters, cursor *usage.Cursor, limit int) ([]RequestListItem, *string, error) {
 	if limit < 1 {
 		limit = 1
 	}
@@ -215,7 +276,7 @@ func ListRequests(ctx context.Context, q database.Queryer, f RequestFilters, cur
 		limit = 200
 	}
 	var query filterQuery
-	query.push(requestColumns + " WHERE true")
+	query.push(requestListColumns + " WHERE true")
 	f.push(&query)
 	if cursor != nil {
 		query.push(" AND (r.started_at, r.id) < (" + query.bind(cursor.At) + ", " + query.bind(cursor.ID) + ")")
@@ -226,9 +287,9 @@ func ListRequests(ctx context.Context, q database.Queryer, f RequestFilters, cur
 		return nil, nil, fmt.Errorf("list requests: %w", err)
 	}
 	defer rows.Close()
-	items := []RequestSummary{}
+	items := []RequestListItem{}
 	for rows.Next() {
-		var item RequestSummary
+		var item RequestListItem
 		if err = rows.Scan(item.scanTargets()...); err != nil {
 			return nil, nil, fmt.Errorf("list requests: %w", err)
 		}
@@ -315,9 +376,9 @@ func (f RequestFilters) push(q *filterQuery) {
 	}
 }
 
-func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestFilters) ([]RequestSummary, error) {
+func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestFilters) ([]RequestExportRow, error) {
 	var query filterQuery
-	query.push(requestColumns + " WHERE true")
+	query.push(requestExportColumns + " WHERE true")
 	filters.push(&query)
 	query.push(" ORDER BY r.started_at DESC,r.id DESC LIMIT 10001")
 	rows, err := q.Query(ctx, query.sql(), query.args...)
@@ -325,12 +386,12 @@ func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestF
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RequestSummary{}
+	items := []RequestExportRow{}
 	for rows.Next() {
 		if len(items) == 10000 {
 			return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
 		}
-		var item RequestSummary
+		var item RequestExportRow
 		if err := rows.Scan(item.scanTargets()...); err != nil {
 			return nil, err
 		}
@@ -364,7 +425,7 @@ const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, a.provider
 func GetRequest(ctx context.Context, q database.Queryer, id string) (RequestDetail, error) {
 	var detail RequestDetail
 	err := q.QueryRow(ctx, `SELECT encode(r.trace_id,'hex'), replace((SELECT NULLIF(value,'') FROM olp.settings WHERE key='trace_url_template'),
- '{trace_id}',encode(r.trace_id,'hex')), r.cache_lookup_reason, `+requestProjection+" WHERE r.id = $1 ORDER BY r.started_at DESC LIMIT 1", id).
+ '{trace_id}',encode(r.trace_id,'hex')), r.cache_lookup_reason, `+requestDetailProjection+" WHERE r.id = $1 ORDER BY r.started_at DESC LIMIT 1", id).
 		Scan(append([]any{&detail.TraceID, &detail.TraceURL, &detail.CacheLookupReason}, detail.RequestSummary.scanTargets()...)...)
 	if err != nil {
 		return RequestDetail{}, err
