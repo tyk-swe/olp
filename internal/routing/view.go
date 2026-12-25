@@ -266,8 +266,7 @@ func (s *Snapshot) resolveRoute(slug string) (Route, string, bool) {
 	}
 	if s.artifacts.wildcardRoutes != nil {
 		for _, w := range s.artifacts.wildcardRoutes {
-			if strings.HasPrefix(slug, w.prefix) {
-				suffix := strings.TrimPrefix(slug, w.prefix)
+			if suffix, ok := strings.CutPrefix(slug, w.prefix); ok {
 				if !ids.ValidWildcardModelSuffix(suffix) {
 					return Route{}, "", false
 				}
