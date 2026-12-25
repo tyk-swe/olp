@@ -327,7 +327,7 @@ describe('sticky header and bulk bar scroll-padding tokens and rules', () => {
 
   it('expands html scroll-padding-top whenever a sticky bulk bar is rendered', () => {
     expect(baseCss).toMatch(
-      /html:has\(\.bulk-actions\)\s*\{[^}]*scroll-padding-top:\s*var\(--scroll-padding-sticky-bulk-bar\);/s
+      /html:has\(\.bulk-bar\)\s*\{[^}]*scroll-padding-top:\s*var\(--scroll-padding-sticky-bulk-bar\);/s
     );
   });
 

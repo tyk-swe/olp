@@ -2,6 +2,7 @@
   import type { HTMLTextareaAttributes } from 'svelte/elements';
   import Button from './Button.svelte';
   import FormField from './FormField.svelte';
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formatJsonText, validateJsonText, type JsonRootType } from '#lib/editing/json.js';
 
   type Props = Omit<
@@ -44,6 +45,7 @@
   }: Props = $props();
 
   let touched = $state(false);
+  let textareaEl = $state<HTMLTextAreaElement>();
 
   const effectiveAllowEmpty = $derived(allowEmpty ?? !required);
   const trimmed = $derived(value.trim());
@@ -67,11 +69,12 @@
     onValueChange?.(value);
   }
 
-  function insertExample() {
+  function insertExample(origin?: Element | null) {
     if (!template || disabled || readonly) return;
     value = typeof template === 'function' ? template() : template;
     touched = true;
     onValueChange?.(value);
+    void restoreFocusAfterUnmount(() => textareaEl, { origin, preventScroll: true });
   }
 </script>
 
@@ -80,11 +83,12 @@
     <div class="json-field">
       <div class="json-toolbar">
         {#if canInsertTemplate}
-          <Button small variant="quiet" onclick={insertExample}>{templateLabel}</Button>
+          <Button small variant="quiet" onclick={(event) => insertExample(event.currentTarget)}>{templateLabel}</Button>
         {/if}
         <Button small variant="quiet" disabled={disabled || readonly || !trimmed} onclick={format}>Format</Button>
       </div>
       <textarea
+        bind:this={textareaEl}
         {...attributes}
         {...input}
         class={['mono', className].filter(Boolean).join(' ')}

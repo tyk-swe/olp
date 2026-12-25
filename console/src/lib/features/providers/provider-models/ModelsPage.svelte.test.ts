@@ -135,4 +135,59 @@ describe('ModelsPage bulk route publishing', () => {
 
     await eventually(() => expect(target.textContent).not.toContain('models selected'));
   });
+
+  it('restores focus to the select-all checkbox or search input when Clear selection unmounts the bulk bar', async () => {
+    const items: ProviderModelInventory[] = [
+      inventoryEntry({ id: 'm1', upstream: 'gpt-4o', enabled: true, available: true })
+    ];
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/api/v1/provider-models') {
+          const surfaceFilter = url.searchParams.get('surface');
+          const filtered = surfaceFilter === 'anthropic' ? [] : items;
+          return json({ items: filtered, next_cursor: null });
+        }
+        return json({ items: [], next_cursor: null });
+      },
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('gpt-4o'));
+
+    const selectAll = target.querySelector<HTMLInputElement>(
+      'input[aria-label="Select all eligible models on this page"]'
+    )!;
+    selectAll.click();
+    flushSync();
+
+    const clearBtn = await eventually(() => {
+      const btn = findButton(target, 'Clear selection');
+      expect(btn).toBeDefined();
+      return btn!;
+    });
+    clearBtn.focus();
+    clearBtn.click();
+    flushSync();
+
+    await eventually(() => expect(document.activeElement).toBe(selectAll));
+
+    // When the table has no matching rows, Clear selection falls back to the search input
+    selectAll.click();
+    flushSync();
+    await eventually(() => expect(findButton(target, 'Clear selection')).toBeDefined());
+
+    const surfaceSelect = target.querySelector<HTMLSelectElement>('.filter-bar select')!;
+    setFieldValue(surfaceSelect, 'anthropic');
+    await eventually(() => expect(target.textContent).toContain('No matching models'));
+
+    const searchInput = target.querySelector<HTMLInputElement>('.filter-bar input[type="search"]')!;
+    const clearBtnEmpty = findButton(target, 'Clear selection')!;
+    clearBtnEmpty.focus();
+    clearBtnEmpty.click();
+    flushSync();
+
+    await eventually(() => expect(document.activeElement).toBe(searchInput));
+  });
 });

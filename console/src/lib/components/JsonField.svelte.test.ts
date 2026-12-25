@@ -68,4 +68,24 @@ describe('JsonField', () => {
     const textarea = findControl(target, 'Secret JSON', HTMLTextAreaElement);
     expect(reportedError(textarea)).toBe('Server rejected this value.');
   });
+
+  it('moves focus to the textarea when Insert example unmounts', async () => {
+    const template = '{\n  "words": ["secret"]\n}';
+    const { target } = mountWithState(
+      JsonField,
+      { label: 'Template JSON', value: '', rootType: 'object', template },
+      { attach: true }
+    );
+    const textarea = findControl(target, 'Template JSON', HTMLTextAreaElement);
+    const insertButton = findButton(target, 'Insert example')!;
+    insertButton.focus();
+    expect(document.activeElement).toBe(insertButton);
+
+    insertButton.click();
+    flushSync();
+    await Promise.resolve();
+
+    expect(findButton(target, 'Insert example')).toBeUndefined();
+    expect(document.activeElement).toBe(textarea);
+  });
 });

@@ -9,6 +9,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formatCost, formatInteger } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
@@ -32,6 +33,31 @@
     event.preventDefault();
     if (compare.running) return;
     (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
+
+  let workbenchEl = $state<HTMLDivElement>();
+  let lanesGridEl = $state<HTMLDivElement>();
+
+  function setSettingsCollapsed(collapsed: boolean, origin?: Element | null) {
+    compare.settingsCollapsed = collapsed;
+    const selector = collapsed ? '[data-settings-toggle="expand"]' : '[data-settings-toggle="collapse"]';
+    void restoreFocusAfterUnmount(() => workbenchEl?.querySelector<HTMLButtonElement>(selector), {
+      origin,
+      preventScroll: true
+    });
+  }
+
+  function removeLane(laneId: string, index: number, origin?: Element | null) {
+    compare.removeLane(laneId);
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => lanesGridEl?.querySelectorAll<HTMLButtonElement>('[data-remove-lane]'),
+      fallback: [
+        () => lanesGridEl?.querySelector<HTMLInputElement>('.lane-route-input'),
+        () => workbenchEl?.querySelector<HTMLTextAreaElement>('.followup-input')
+      ]
+    });
   }
 
   function isBestTtft(lane: CompareLane): boolean {
@@ -81,16 +107,17 @@
   {/each}
 </datalist>
 
-<div class="compare-workbench" class:rail-collapsed={compare.settingsCollapsed}>
+<div class="compare-workbench" class:rail-collapsed={compare.settingsCollapsed} bind:this={workbenchEl}>
   {#if compare.settingsCollapsed}
     <aside class="card settings-rail collapsed" aria-label="Shared settings">
       <Button
         variant="quiet"
         icon
         small
+        data-settings-toggle="expand"
         aria-label="Expand shared settings"
         title="Expand shared settings"
-        onclick={() => (compare.settingsCollapsed = false)}
+        onclick={(event) => setSettingsCollapsed(false, event.currentTarget)}
       >
         <NavIcon name="sidebar" size={16} />
       </Button>
@@ -103,9 +130,10 @@
           variant="quiet"
           icon
           small
+          data-settings-toggle="collapse"
           aria-label="Collapse shared settings"
           title="Collapse shared settings"
-          onclick={() => (compare.settingsCollapsed = true)}
+          onclick={(event) => setSettingsCollapsed(true, event.currentTarget)}
         >
           <NavIcon name="back" size={15} />
         </Button>
@@ -170,7 +198,7 @@
     </QueryView>
 
     <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
-    <div class="lanes-grid" style:--lane-count={laneCount}>
+    <div class="lanes-grid" style:--lane-count={laneCount} bind:this={lanesGridEl}>
       {#each compare.lanes as lane, index (lane.id)}
         <article class="card lane-card" data-testid={`compare-lane-${index}`}>
           <header class="lane-header">
@@ -190,8 +218,9 @@
                   variant="quiet"
                   icon
                   small
+                  data-remove-lane
                   aria-label={`Remove lane ${index + 1}`}
-                  onclick={() => compare.removeLane(lane.id)}
+                  onclick={(event) => removeLane(lane.id, index, event.currentTarget)}
                 >
                   <NavIcon name="close" size={14} />
                 </Button>

@@ -86,7 +86,7 @@ html:has(.form-actions.is-sticky) {
   scroll-padding-bottom: var(--scroll-padding-sticky-actions);
 }
 
-html:has(.bulk-actions) {
+html:has(.bulk-bar) {
   scroll-padding-top: var(--scroll-padding-sticky-bulk-bar);
 }
 
