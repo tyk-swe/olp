@@ -66,6 +66,7 @@ func (v *View) HasBodyLimits() bool { return v != nil && v.snapshot.HasBodyLimit
 type RouteView struct{ route Route }
 
 func (r RouteView) Clone() Route       { return cloneRoute(r.route) }
+func (r RouteView) Slug() string       { return r.route.Slug }
 func (r RouteView) ProjectID() *string { return ptr.Clone(r.route.ProjectID) }
 func (r RouteView) Strict() bool       { return r.route.Fidelity.Strict() }
 func (r RouteView) ExceedsBodyLimit(size int64) bool {
