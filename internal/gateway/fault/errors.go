@@ -97,18 +97,25 @@ var Overloaded = &Error{
 	RetryAfter: time.Second,
 }
 
+// ResponsesStreamBody renders an in-band OpenAI Responses SSE ResponseErrorEvent
+// payload with the given monotonic sequence_number.
+func (e *Error) ResponsesStreamBody(sequenceNumber int) []byte {
+	b, _ := json.Marshal(map[string]any{
+		"type":            "error",
+		"code":            e.Code,
+		"message":         e.Message,
+		"param":           e.Param,
+		"sequence_number": sequenceNumber,
+	})
+	return b
+}
+
 // StreamBody renders an in-band SSE error payload for the given wire family.
 // Committed OpenAI Responses streams use a flat ResponseErrorEvent object,
 // while unary HTTP responses and all other stream families use SurfaceBody.
 func (e *Error) StreamBody(family wire.Format) []byte {
 	if family == wire.Responses {
-		b, _ := json.Marshal(map[string]any{
-			"type":    "error",
-			"code":    e.Code,
-			"message": e.Message,
-			"param":   e.Param,
-		})
-		return b
+		return e.ResponsesStreamBody(0)
 	}
 	return e.SurfaceBody(family.Surface())
 }
