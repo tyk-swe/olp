@@ -11,7 +11,7 @@ GOFMT_PATHS = \
 	tests/e2e tests/fidelity tests/fixtures/*.go tests/fixtures/fidelity tests/harness tests/integration tests/qualification
 
 .PHONY: \
-	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts lint fmt-check vet \
+	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts check-dockerfiles lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-unit-scripts test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
@@ -72,6 +72,9 @@ check-contracts: ## Check all tracked generated contracts without rewriting them
 check-scripts: ## Check shell scripts under scripts/ and .githooks/ with shellcheck
 	@command -v shellcheck >/dev/null || { printf 'Install shellcheck, then rerun make check-scripts\n' >&2; exit 1; }
 	find scripts .githooks -type f \( -path 'scripts/*.sh' -o -path '.githooks/*' \) -exec shellcheck -x -- {} +
+
+check-dockerfiles: ## Lint Dockerfiles with hadolint and verify BuildKit syntax
+	./scripts/check-dockerfiles.sh
 
 fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
