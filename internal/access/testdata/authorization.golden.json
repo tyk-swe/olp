@@ -389,6 +389,7 @@
     "POST /api/v1/provider-resources/{id}/reconcile": "YYYY----YYYY--",
     "POST /api/v1/provider-resources/{id}/usage-evidence": "Y-Y-----Y-Y---",
     "POST /api/v1/providers": "YYYY----YYYY--",
+    "POST /api/v1/providers/probe": "YYYY----YYYY--",
     "POST /api/v1/providers/{provider_id}/activate": "YYYY----YYYY--",
     "POST /api/v1/providers/{provider_id}/billing-import/run": "YYYY----YYYY--",
     "POST /api/v1/providers/{provider_id}/codex-import": "YYYY----YYYY--",

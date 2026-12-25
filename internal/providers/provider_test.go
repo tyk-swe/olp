@@ -1,15 +1,30 @@
 package providers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
+	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/providers/probe"
 )
 
 type stubRow struct {
@@ -317,6 +332,267 @@ func BenchmarkScanSummaryVsScanDetail(b *testing.B) {
 			if _, err := drafts.scanDetail(detailRow); err != nil {
 				b.Fatal(err)
 			}
+		}
+	})
+}
+
+type readOnlyQueryer struct {
+	writes int
+}
+
+func (q *readOnlyQueryer) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	q.writes++
+	return pgconn.CommandTag{}, errors.New("unexpected database write during stateless probe")
+}
+
+func (q *readOnlyQueryer) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, errors.New("unexpected Query")
+}
+
+func (q *readOnlyQueryer) QueryRow(context.Context, string, ...any) pgx.Row {
+	return errRow{err: pgx.ErrNoRows}
+}
+
+type errRow struct{ err error }
+
+func (r errRow) Scan(...any) error { return r.err }
+
+func newTestModelService(policy *egress.Policy) *modelService {
+	creds := &credentialService{}
+	return &modelService{
+		prober:      probe.New(policy, func(string) string { return "" }, nil, nil),
+		credentials: creds,
+		drafts:      &Drafts{credentialService: creds, egress: policy},
+	}
+}
+
+func TestStatelessDraftProbe(t *testing.T) {
+	t.Parallel()
+
+	permissive := &egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	owner := authz.Principal{User: authz.User{Role: authz.RoleOwner}, AllProjects: true}
+	operator := authz.Principal{User: authz.User{Role: authz.RoleOperator}}
+
+	t.Run("valid probe succeeds with zero database writes", func(t *testing.T) {
+		t.Parallel()
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/models" {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Header.Get("Authorization") != "Bearer sk-valid" {
+				http.Error(w, "bad key", http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o"},{"id":"gpt-4o-mini"}]}`))
+		}))
+		t.Cleanup(upstream.Close)
+
+		svc := newTestModelService(permissive)
+		q := &readOnlyQueryer{}
+		input := probeDraftRequest{
+			Configuration: connection.Configuration{
+				Identity: config.Identity[*string]{
+					Kind:            connectors.KindOpenAICompatible,
+					AuthMode:        connectors.AuthAPIKey,
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        new(upstream.URL),
+				},
+			},
+			Credential: new("sk-valid"),
+		}
+		credential, err := decodeCredential(input.Credential, input.CredentialReference)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := svc.validateDraftProbe(t.Context(), q, owner, input, credential)
+		if err != nil {
+			t.Fatalf("validateDraftProbe() error = %v", err)
+		}
+		reply, err := svc.runDraftProbe(t.Context(), prepared, credential, input.Model)
+		if err != nil {
+			t.Fatalf("runDraftProbe() error = %v", err)
+		}
+		if !reply.Succeeded {
+			t.Fatalf("reply.Succeeded = false, detail = %q", reply.Detail)
+		}
+		if reply.DiscoveredModels == nil || *reply.DiscoveredModels != 2 {
+			t.Fatalf("reply.DiscoveredModels = %v, want 2", reply.DiscoveredModels)
+		}
+		if q.writes != 0 {
+			t.Fatalf("database writes = %d, want 0", q.writes)
+		}
+	})
+
+	t.Run("upstream auth failure returns classified failure without leaking body", func(t *testing.T) {
+		t.Parallel()
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, `{"error":{"message":"sk-secret-echoed"}}`, http.StatusUnauthorized)
+		}))
+		t.Cleanup(upstream.Close)
+
+		svc := newTestModelService(permissive)
+		q := &readOnlyQueryer{}
+		input := probeDraftRequest{
+			Configuration: connection.Configuration{
+				Identity: config.Identity[*string]{
+					Kind:            connectors.KindOpenAICompatible,
+					AuthMode:        connectors.AuthAPIKey,
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        new(upstream.URL),
+				},
+			},
+			Credential: new("sk-bad"),
+		}
+		credential, err := decodeCredential(input.Credential, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := svc.validateDraftProbe(t.Context(), q, owner, input, credential)
+		if err != nil {
+			t.Fatalf("validateDraftProbe() error = %v", err)
+		}
+		reply, err := svc.runDraftProbe(t.Context(), prepared, credential, nil)
+		if err != nil {
+			t.Fatalf("runDraftProbe() error = %v", err)
+		}
+		if reply.Succeeded {
+			t.Fatal("reply.Succeeded = true, want false")
+		}
+		if reply.DiscoveredModels != nil {
+			t.Fatalf("reply.DiscoveredModels = %v, want nil", *reply.DiscoveredModels)
+		}
+		if !strings.Contains(reply.Detail, "HTTP 401") || strings.Contains(reply.Detail, "sk-secret-echoed") {
+			t.Fatalf("reply.Detail = %q, want safe HTTP 401 message", reply.Detail)
+		}
+		if q.writes != 0 {
+			t.Fatalf("database writes = %d, want 0", q.writes)
+		}
+	})
+
+	t.Run("blocks SSRF loopback endpoint under strict egress policy", func(t *testing.T) {
+		t.Parallel()
+		svc := newTestModelService(&egress.Policy{Strict: true})
+		q := &readOnlyQueryer{}
+		input := probeDraftRequest{
+			Configuration: connection.Configuration{
+				Identity: config.Identity[*string]{
+					Kind:            connectors.KindOpenAICompatible,
+					AuthMode:        connectors.AuthAPIKey,
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        new("http://127.0.0.1:8080/v1"),
+				},
+			},
+			Credential: new("sk-test"),
+		}
+		credential := secrets.Sealed{Secret: "sk-test"}
+		_, err := svc.validateDraftProbe(t.Context(), q, owner, input, credential)
+		prob, ok := httpkit.ProblemFor(err)
+		if !ok || prob.Status != 422 {
+			t.Fatalf("validateDraftProbe() err = %#v, want 422 problem", err)
+		}
+		if q.writes != 0 {
+			t.Fatalf("database writes = %d, want 0", q.writes)
+		}
+	})
+
+	t.Run("rejects grant-enrolled providers", func(t *testing.T) {
+		t.Parallel()
+		svc := newTestModelService(permissive)
+		q := &readOnlyQueryer{}
+		input := probeDraftRequest{
+			Configuration: connection.Configuration{
+				Identity: config.Identity[*string]{
+					Kind:            connectors.KindOpenAICompatible,
+					AuthMode:        connectors.AuthGrant,
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        new("http://127.0.0.1:8080/v1"),
+				},
+			},
+		}
+		_, err := svc.validateDraftProbe(t.Context(), q, owner, input, nil)
+		prob, ok := httpkit.ProblemFor(err)
+		if !ok || prob.Status != 422 {
+			t.Fatalf("validateDraftProbe() err = %#v, want 422 problem", err)
+		}
+		stored, err := json.Marshal(connection.Configuration{
+			Identity: config.Identity[*string]{
+				Kind:            connectors.KindPlugin,
+				AuthMode:        connectors.AuthGrant,
+				ProfileID:       "plugin-profile",
+				ProfileRevision: "1",
+				Endpoint:        new("https://example.test/v1"),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := connection.Load(stored, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = checkDraftProbeConfiguration(prepared.Document(), nil)
+		prob, ok = httpkit.ProblemFor(err)
+		if !ok || prob.Status != 422 || prob.Code != "grant_enrollment_required" {
+			t.Fatalf("checkDraftProbeConfiguration() err = %#v, want 422 grant_enrollment_required", err)
+		}
+	})
+
+	t.Run("rejects saved network credential references", func(t *testing.T) {
+		t.Parallel()
+		svc := newTestModelService(permissive)
+		q := &readOnlyQueryer{}
+		input := probeDraftRequest{
+			Configuration: connection.Configuration{
+				Identity: config.Identity[*string]{
+					Kind:            connectors.KindOpenAICompatible,
+					AuthMode:        connectors.AuthAPIKey,
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        new("http://127.0.0.1:8080/v1"),
+				},
+				Options: connection.Options{
+					Network: &egress.ConnectionOptions{CredentialID: "11111111-1111-1111-1111-111111111111"},
+				},
+			},
+		}
+		_, err := svc.validateDraftProbe(t.Context(), q, owner, input, secrets.Sealed{Secret: "sk-test"})
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != 422 {
+			t.Fatalf("validateDraftProbe() err = %#v, want 422 problem", err)
+		}
+		if prob.Field != "configuration.options.network.credential_id" {
+			t.Fatalf("prob.Field = %q, want configuration.options.network.credential_id", prob.Field)
+		}
+	})
+
+	t.Run("enforces settings authority for external secret references", func(t *testing.T) {
+		t.Parallel()
+		svc := newTestModelService(permissive)
+		q := &readOnlyQueryer{}
+		input := probeDraftRequest{
+			Configuration: connection.Configuration{
+				Identity: config.Identity[*string]{
+					Kind:            connectors.KindOpenAICompatible,
+					AuthMode:        connectors.AuthAPIKey,
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        new("http://127.0.0.1:8080/v1"),
+				},
+			},
+		}
+		ext := secrets.External{Reference: store.Reference{Store: "aws", SecretID: "prod/openai", Version: "1"}}
+		_, err := svc.validateDraftProbe(t.Context(), q, operator, input, ext)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != 403 {
+			t.Fatalf("validateDraftProbe() err = %#v, want 403 problem", err)
 		}
 	})
 }

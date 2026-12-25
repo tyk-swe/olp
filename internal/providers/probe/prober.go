@@ -77,19 +77,20 @@ func Budget(ctx context.Context) (context.Context, context.CancelFunc) {
 
 func (p *Prober) Client(ctx context.Context, t Target) (*http.Client, error) {
 	document := t.Connection.Document()
-	if t.ProviderID == "" {
-		return nil, errors.New("provider identity is required for configured connections")
-	}
 	var secret []byte
 	if document.Options.Network != nil && document.Options.Network.CredentialID != "" {
+		if t.ProviderID == "" {
+			return nil, errors.New("provider identity is required for stored network credentials")
+		}
 		read, err := p.secrets.NetworkSecret(ctx, t.ProviderID, document.Options.Network.CredentialID)
 		if err != nil {
 			return nil, err
 		}
 		secret = read
 	}
+	identity := cmp.Or(t.ProviderID, "stateless")
 	digest := sha256.Sum256(t.Credential)
-	scope := t.ProviderID + "/" + document.Fingerprint() + "/" + hex.EncodeToString(digest[:])
+	scope := identity + "/" + document.Fingerprint() + "/" + hex.EncodeToString(digest[:])
 	if document.Kind == connectors.KindPlugin && document.AuthMode == connectors.AuthGrant && p.fingerprints != nil {
 		if profile := grants.FingerprintProfile(document.ProfileID); profile != egress.ProfileDefault {
 			return p.fingerprints.Client(
