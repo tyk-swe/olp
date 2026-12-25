@@ -27,13 +27,14 @@ const (
 )
 
 type rpcErrorData struct {
-	Code              string `json:"code"`
-	Capability        string `json:"capability,omitempty"`
-	Limit             int    `json:"limit,omitempty"`
-	RetryAfterSeconds int64  `json:"retry_after_seconds,omitempty"`
-	Status            string `json:"status,omitempty"`
-	AttemptID         string `json:"attempt_id,omitempty"`
-	DispatchID        string `json:"dispatch_id,omitempty"`
+	Code              string          `json:"code"`
+	Capability        string          `json:"capability,omitempty"`
+	Limit             int             `json:"limit,omitempty"`
+	RetryAfterSeconds int64           `json:"retry_after_seconds,omitempty"`
+	Status            string          `json:"status,omitempty"`
+	AttemptID         string          `json:"attempt_id,omitempty"`
+	DispatchID        string          `json:"dispatch_id,omitempty"`
+	UpstreamData      json.RawMessage `json:"upstream_data,omitempty"`
 }
 
 type rpcFailure struct {
