@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
@@ -38,6 +39,25 @@
   function formatMs(value: number | null): string {
     return value === null ? '—' : `${formatInteger(value)} ms`;
   }
+
+  const lifecycleStatus = $derived.by(() => {
+    const runningCount = compare.lanes.filter((lane) => lane.running).length;
+    const completedCount = compare.lanes.filter((lane) => !lane.running && !lane.error && lane.hasMetrics).length;
+    const failedCount = compare.lanes.filter((lane) => !lane.running && Boolean(lane.error)).length;
+    const total = runningCount + completedCount + failedCount;
+
+    if (runningCount > 0) {
+      if (completedCount === 0) return 'Comparing routes…';
+      return `${completedCount} of ${total} routes complete.`;
+    }
+    if (completedCount > 0) {
+      if (failedCount > 0) return `${completedCount} of ${total} routes complete.`;
+      return completedCount === 1
+        ? 'Comparison complete. 1 route finished.'
+        : `Comparison complete. All ${completedCount} routes finished.`;
+    }
+    return '';
+  });
 </script>
 
 <datalist id="compare-routes-list">
@@ -122,6 +142,7 @@
   {/if}
 
   <section class="compare-main" aria-label="Route comparison lanes">
+    <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
     <div class="lanes-grid" style:--lane-count={laneCount}>
       {#each compare.lanes as lane, index (lane.id)}
         <article class="card lane-card" data-testid={`compare-lane-${index}`}>
@@ -165,7 +186,8 @@
             </div>
           </header>
 
-          <div class="lane-thread" aria-live="polite">
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling overflowed conversation threads.) -->
+          <div class="lane-thread" role="region" aria-label={`Lane ${index + 1} conversation thread`} tabindex="0">
             {#if lane.messages.length === 0 && !lane.running && !lane.error}
               <p class="empty-thread">Send a prompt below to compare this route.</p>
             {:else}
@@ -184,7 +206,14 @@
             {#if lane.showRawFrames && lane.execution.streamText}
               <div class="turn">
                 <span class="turn-role">Raw frames</span>
-                <pre class="code-block raw-frames">{lane.execution.streamText}</pre>
+                <CodeBlock
+                  label={`Lane ${index + 1} raw frames`}
+                  maxHeight="14rem"
+                  class="raw-frames"
+                  data-testid={`compare-lane-${index}-raw-frames`}
+                >
+                  {lane.execution.streamText}
+                </CodeBlock>
               </div>
             {:else if lane.execution.streaming}
               <div class="turn">
@@ -192,11 +221,15 @@
                 {#if lane.execution.streamAssistantText}
                   <div class="assistant-text streaming">{lane.execution.streamAssistantText}</div>
                 {:else}
-                  <Skeleton label="Streaming response…" />
+                  <div aria-hidden="true">
+                    <Skeleton label="Streaming response…" />
+                  </div>
                 {/if}
               </div>
             {:else if lane.execution.mutation.isPending}
-              <Skeleton label="Waiting for the route…" />
+              <div aria-hidden="true">
+                <Skeleton label="Waiting for the route…" />
+              </div>
             {/if}
 
             {#if lane.error}
@@ -228,15 +261,13 @@
 
     <FieldError id={`${id}-error`} message={compare.validationError} />
 
-    <form
-      class="card followup-bar"
-      aria-describedby={compare.validationError ? `${id}-error` : undefined}
-      onsubmit={compare.submit}
-    >
+    <form class="card followup-bar" onsubmit={compare.submit}>
       <input
         class="followup-input"
         type="text"
         aria-label="Follow-up message"
+        aria-invalid={compare.validationError ? 'true' : undefined}
+        aria-describedby={compare.validationError ? `${id}-error` : undefined}
         bind:value={compare.followUpInput}
         placeholder={`Send a follow-up message to all ${laneCount} ${laneCount === 1 ? 'route' : 'routes'}…`}
       />
@@ -395,6 +426,11 @@
     min-height: 0;
   }
 
+  .lane-thread:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
   .empty-thread {
     color: var(--foreground-muted);
     font-size: var(--text-body-sm);
@@ -435,8 +471,7 @@
     overflow-wrap: anywhere;
   }
 
-  .raw-frames {
-    max-height: 14rem;
+  .turn :global(.raw-frames) {
     margin: 0;
     font-size: var(--text-caption);
   }
@@ -484,8 +519,10 @@
     font-size: var(--text-body-sm);
   }
 
-  .followup-input:focus {
-    outline: none;
+  .followup-input:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
+    border-radius: var(--radius-field);
   }
 
   @media (max-width: 72rem) {
