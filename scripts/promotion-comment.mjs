@@ -1,4 +1,16 @@
+import { realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+
+export function isMainModule(meta, argv1 = process.argv[1]) {
+  if (typeof meta.main === 'boolean') return meta.main;
+  if (!argv1) return false;
+  try {
+    return meta.url === pathToFileURL(realpathSync(argv1)).href;
+  } catch {
+    return false;
+  }
+}
 
 export function promotionReview(saved) {
   const plan = saved?.plan;
@@ -57,7 +69,7 @@ export function promotionComment(saved) {
   return `OLP configuration plan\n\n<pre>${safe.slice(0, 48000)}</pre>${clipped ? '\n\nComment truncated. Download the complete OLP plan review artifact.' : ''}`;
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   let saved;
   try {
     saved = JSON.parse(await readFile(process.argv[2], 'utf8'));
