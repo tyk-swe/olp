@@ -2,6 +2,7 @@ package reports
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -104,13 +105,9 @@ func schemaProperties(t *testing.T, schemas map[string]openAPISchema, schema ope
 	resolved := resolveSchema(t, schemas, schema)
 	merged := make(map[string]openAPISchema, len(resolved.Properties))
 	for _, branch := range resolved.AllOf {
-		for k, v := range schemaProperties(t, schemas, branch) {
-			merged[k] = v
-		}
+		maps.Copy(merged, schemaProperties(t, schemas, branch))
 	}
-	for k, v := range resolved.Properties {
-		merged[k] = v
-	}
+	maps.Copy(merged, resolved.Properties)
 	return merged
 }
 
