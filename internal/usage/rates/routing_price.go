@@ -244,13 +244,17 @@ func NewRoutingDiscount(loaded RoutingDiscount) (*RoutingDiscount, error) {
 	return &loaded, nil
 }
 
+type explicitPriceKey struct {
+	kind, model, operation string
+}
+
 // RoutingCardRevision is one card revision: a markup and explicit prices.
 type RoutingCardRevision struct {
 	ID          string    `json:"id"`
 	Revision    int       `json:"revision"`
 	Markup      string    `json:"markup"`
 	EffectiveAt time.Time `json:"effective_at"`
-	prices      []RoutingPrice
+	priceIndex  map[explicitPriceKey][]*RoutingPrice
 
 	markupUnits *big.Int
 }
@@ -303,14 +307,12 @@ func (r *RoutingCardRevision) Explicit(kind, vendor, model, operation string) *R
 }
 
 func (r *RoutingCardRevision) explicit(kind, vendor, model, operation string) *RoutingPrice {
-	if r == nil {
+	if r == nil || len(r.priceIndex) == 0 {
 		return nil
 	}
 	var found *RoutingPrice
-	for index := range r.prices {
-		p := &r.prices[index]
-		if p.ProviderKind != kind || p.Model != model || p.Operation != operation ||
-			p.VendorID != nil && *p.VendorID != vendor {
+	for _, p := range r.priceIndex[explicitPriceKey{kind, model, operation}] {
+		if p.VendorID != nil && *p.VendorID != vendor {
 			continue
 		}
 		if found == nil || p.VendorID != nil {
