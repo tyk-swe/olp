@@ -128,7 +128,7 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint st
 		x.Accounting.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	if err != nil {
-		if resp != nil && resp.StatusCode != 0 {
+		if resp != nil && resp.StatusCode != 0 && ctx.Err() == nil {
 			fact.Status = resp.StatusCode
 			class, failure := parseUpstreamRejection(resp, p.Provider.Connector(), x, &state, s.Now)
 			if failure.retryAfter > 0 {
@@ -139,13 +139,19 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint st
 			}
 			return nil, finish(class, UpstreamError(failure))
 		}
+		if resp != nil {
+			if resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			fact.Status, state.status = resp.StatusCode, resp.StatusCode
+		}
 		evidence := state.evidence()
 		evidence.Interrupted, evidence.Err = ctx.Err(), err
 		outcome := state.classifier.Classify(evidence)
 		if fact.Interaction != nil {
 			fact.Interaction.UpstreamState = outcome.Acceptance
 		}
-		return nil, finish(string(outcome.Class), UpstreamError(&AttemptFailure{}))
+		return nil, finish(string(outcome.Class), UpstreamError(&AttemptFailure{Status: fact.Status}))
 	}
 	fact.Class = "success"
 	fact.Status = http.StatusOK
