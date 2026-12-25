@@ -19,13 +19,13 @@ func TestKeyCreationsReplayAfterTheirExpiryPasses(t *testing.T) {
 	t.Parallel()
 	s := startService(t)
 	owner := s.Owner()
-	expiry := time.Now().UTC().Add(300 * time.Millisecond)
+	expiry := time.Now().UTC().Add(2 * time.Second)
 	keyBody := map[string]any{"allow_all_routes": true, "name": "short lived", "scopes": []string{"inference"}, "expires_at": expiry}
 	tokenBody := map[string]any{"name": "short lived", "scopes": []string{"keys"}, "expires_at": expiry}
 	keyRetry, tokenRetry := harness.Idempotent(), harness.Idempotent()
 	key := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]
 	token := s.Want(owner, "POST", "/api/v1/management-tokens", tokenBody, tokenRetry, http.StatusCreated)["id"]
-	time.Sleep(time.Until(expiry))
+	time.Sleep(time.Until(expiry) + 50*time.Millisecond)
 	s.expectStatus(owner, "POST", "/api/v1/api-keys", keyBody, harness.Idempotent(), http.StatusUnprocessableEntity)
 	s.expectStatus(owner, "POST", "/api/v1/management-tokens", tokenBody, harness.Idempotent(), http.StatusUnprocessableEntity)
 	if replayed := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]; replayed != key {
