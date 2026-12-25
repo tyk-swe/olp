@@ -1,5 +1,6 @@
 import { isPositiveAmount } from '#lib/editing/formats.js';
 import { normalizeDecimal, wholeNumber, validated, type Validation } from '#lib/editing/validation.js';
+import { isValidBudgetDuration } from '#lib/features/budgets/limitForm.js';
 import { ADMISSION_PRIORITIES } from '#lib/management/enums.js';
 import { keyNetworkError } from './keyNetwork';
 
@@ -12,6 +13,8 @@ export type ApiKeyFormValue = {
   dailyCostLimit?: string;
   monthlyCostLimit?: string;
   weeklyCostLimit?: string;
+  totalCostLimit?: string;
+  budgetDuration?: string;
   /** `datetime-local` control value, or an empty string when no expiry is set. */
   expiresAt?: string;
   /** Admission classes; empty means normal, and a ceiling of the default. */
@@ -41,10 +44,19 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
     }
   }
 
-  for (const field of ['dailyCostLimit', 'weeklyCostLimit', 'monthlyCostLimit'] as const) {
+  for (const field of ['dailyCostLimit', 'weeklyCostLimit', 'monthlyCostLimit', 'totalCostLimit'] as const) {
     const limit = value[field] ? normalizeDecimal(value[field]) : '';
     if (limit && !isPositiveAmount(limit)) {
       errors[field] = 'Use a positive decimal with at most 12 digits before and after the decimal point.';
+    }
+  }
+
+  const budgetDuration = value.budgetDuration?.trim() ?? '';
+  if (budgetDuration) {
+    if (!isValidBudgetDuration(budgetDuration)) {
+      errors.budgetDuration = 'Use a positive duration like 1h, 10d, or 30d (units m, h, d, w; between 1m and 3650d).';
+    } else if (!normalizeDecimal(value.totalCostLimit ?? '')) {
+      errors.budgetDuration = 'Budget duration requires a total / lifetime cost budget.';
     }
   }
 

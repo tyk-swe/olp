@@ -19,6 +19,8 @@ type AdmissionLimits struct {
 	DailyCostLimit    *string `json:"daily_cost_limit"`
 	MonthlyCostLimit  *string `json:"monthly_cost_limit"`
 	WeeklyCostLimit   *string `json:"weekly_cost_limit"`
+	TotalCostLimit    *string `json:"total_cost_limit,omitempty"`
+	BudgetDuration    *string `json:"budget_duration,omitempty"`
 	// CostBasis is "cost" (the provider-billed amount, the default) or
 	// "charge" (what the consumer owes under its rate card).
 	CostBasis string `json:"cost_basis,omitempty"`
@@ -36,7 +38,7 @@ func (p AdmissionLimits) Limited() bool {
 }
 
 func (p AdmissionLimits) CostBudgeted() bool {
-	return p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil
+	return p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil || p.TotalCostLimit != nil
 }
 
 // EndUserPolicy applies independently at each boundary. An override replaces
@@ -134,6 +136,23 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
+	total, err := normalizeCostLimit("total_cost_limit", policy.TotalCostLimit)
+	if err != nil {
+		return AdmissionLimits{}, err
+	}
+	var duration *string
+	if policy.BudgetDuration != nil {
+		trimmed := strings.TrimSpace(*policy.BudgetDuration)
+		if trimmed != "" {
+			if !limits.ValidBudgetDuration(trimmed) {
+				return AdmissionLimits{}, invalid("budget_duration", "Use a positive duration like 1h, 10d, or 30d (units m, h, d, w; between 1m and 3650d).")
+			}
+			if total == nil {
+				return AdmissionLimits{}, invalid("budget_duration", "budget_duration requires total_cost_limit to be set.")
+			}
+			duration = &trimmed
+		}
+	}
 	return AdmissionLimits{
 		RequestsPerMinute: policy.RequestsPerMinute,
 		TokensPerMinute:   policy.TokensPerMinute,
@@ -141,6 +160,8 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 		DailyCostLimit:    daily,
 		MonthlyCostLimit:  monthly,
 		WeeklyCostLimit:   weekly,
+		TotalCostLimit:    total,
+		BudgetDuration:    duration,
 		CostBasis:         policy.CostBasis,
 		EnforcementMode:   policy.EnforcementMode,
 	}, nil

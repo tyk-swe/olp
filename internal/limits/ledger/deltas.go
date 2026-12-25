@@ -34,10 +34,10 @@ func (d Delta) validate() error {
 }
 
 var deltaSQL = map[limits.OwnerKind]string{
-	limits.OwnerKey:       costDeltaSQL(keyWindows),
+	limits.OwnerKey:       keyCostDeltaSQL,
 	limits.OwnerGroup:     costDeltaSQL(groupWindows),
 	limits.OwnerEndUser:   costDeltaSQL(endUserWindows),
-	limits.OwnerAggregate: costDeltaSQL(aggregateWindows),
+	limits.OwnerAggregate: aggregateCostDeltaSQL,
 }
 
 func AddDelta(ctx context.Context, tx pgx.Tx, kind limits.OwnerKind, ownerID string, d Delta) ([]limits.Snapshot, error) {
@@ -53,6 +53,9 @@ func AddDelta(ctx context.Context, tx pgx.Tx, kind limits.OwnerKind, ownerID str
 	query, ok := deltaSQL[kind]
 	if !ok {
 		return nil, fmt.Errorf("budget owner kind %q keeps no cost windows", kind)
+	}
+	if kind == limits.OwnerKey || kind == limits.OwnerAggregate {
+		return scanPairWithTotal(tx.QueryRow(ctx, query, ownerID, d.Cost, d.Unpriced, d.Charge, d.Uncharged, d.ObservedAt))
 	}
 	return scanPair(tx.QueryRow(ctx, query, ownerID, d.Cost, d.Unpriced, d.Charge, d.Uncharged, d.ObservedAt))
 }
@@ -91,6 +94,7 @@ type AggregateEvent struct {
 	KeyID      string
 	ProviderID *string
 	Route      string
+	Model      string
 	Labels     map[string]string
 	At         time.Time
 }
@@ -101,7 +105,7 @@ type aggregateDelta struct {
 }
 
 func AddAggregateDeltas(ctx context.Context, tx pgx.Tx, e AggregateEvent) ([]limits.Snapshot, error) {
-	rows, err := tx.Query(ctx, aggregateEventDeltasSQL, e.KeyID, e.ProviderID, e.Route, attribution.JSON(e.Labels), e.EventID, e.AttemptID)
+	rows, err := tx.Query(ctx, aggregateEventDeltasSQL, e.KeyID, e.ProviderID, e.Route, attribution.JSON(e.Labels), e.EventID, e.AttemptID, e.Model)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +134,7 @@ func addAggregateDelta(ctx context.Context, tx pgx.Tx, owed aggregateDelta) ([]l
 		return nil, err
 	}
 	if tag.RowsAffected() > 0 {
-		return scanPair(tx.QueryRow(ctx, aggregateSnapshotsSQL, owed.delta.ObservedAt, owed.id))
+		return scanPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, owed.delta.ObservedAt, owed.id))
 	}
 	return AddDelta(ctx, tx, limits.OwnerAggregate, owed.id, owed.delta)
 }

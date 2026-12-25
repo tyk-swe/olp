@@ -59,7 +59,7 @@
 
   let creating = $state(false);
 
-  const rateFields = limitFields.filter((field) => field.numeric);
+  const rateFields = limitFields.filter((field) => field.kind === 'numeric');
 
   let editingId = $state('');
   let editingGroup = $state.raw<BudgetGroup | null>(null);

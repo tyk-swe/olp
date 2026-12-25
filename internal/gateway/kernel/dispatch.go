@@ -57,6 +57,7 @@ type gateResult struct {
 type dispatchHold struct {
 	provider    string
 	reservation *quota.TargetReservation
+	modelLease  *admission.Lease
 	probed      bool
 	settled     bool
 	budgets     []string
@@ -95,9 +96,32 @@ func (s *Executor) gateAttemptForRoute(ctx context.Context, x *Run, attempt rout
 	if caps.Quota != "" {
 		return gateResult{verdict: gateUnmeterable, quota: caps.Quota}
 	}
+	var modelLease *admission.Lease
+	if !freeControl && attempt.UpstreamModel != "" && x.Caller.authority.ID != "" {
+		admitted := x.admissionLimitsForModel(x.Caller.authority, attempt.UpstreamModel)
+		if len(x.Caller.authority.Policy.ModelLimits) > 0 {
+			overall := time.Duration(route.OverallTimeout) * time.Millisecond
+			if !deadline.IsZero() {
+				if remaining := time.Until(deadline); remaining > 0 {
+					overall = min(overall, remaining)
+				}
+			}
+			var modelErr *fault.Error
+			modelLease, modelErr = s.Admission.ReserveModel(ctx, admitted, x.keyRequest(x.Input.estimate, overall, x.attemptCostReservation(admitted, attempt)))
+			if modelErr != nil {
+				if modelErr.Status == http.StatusServiceUnavailable {
+					return gateResult{verdict: gateUnmeterable, quota: quota.Model}
+				}
+				return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: classRateLimit, quota: quota.Model, retryAfter: modelErr.RetryAfter, faultErr: modelErr}}
+			}
+		}
+	}
 	gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.lineage.priority, attempt.UpstreamModel, generationOrdinal(x))
 	if gate.hold != nil {
 		gate.hold.budgets = caps.Owners
+		gate.hold.modelLease = modelLease
+	} else if modelLease != nil {
+		_ = modelLease.Refund(ctx)
 	}
 	return gate
 }
@@ -121,6 +145,13 @@ func (h *dispatchHold) settle(ctx context.Context, dispatched bool, usage *admis
 	}
 	h.settled = true
 	h.reservation.Settle(ctx, dispatched, usage)
+	if h.modelLease != nil {
+		if dispatched {
+			_ = h.modelLease.SettleUsage(ctx, usage)
+		} else {
+			_ = h.modelLease.Refund(ctx)
+		}
+	}
 }
 
 func totalUsage(actual *int64) *admission.TokenUsage {

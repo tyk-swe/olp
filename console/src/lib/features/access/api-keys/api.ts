@@ -14,6 +14,7 @@ export type ApiKeyPauseRollout = Schemas['ApiKeyPauseRolloutResponse'];
 export type BulkApiKeysAction = Schemas['BulkApiKeysAction'];
 export type BulkApiKeyTarget = Schemas['BulkApiKeyTarget'];
 export type BulkApiKeysResponse = Schemas['BulkApiKeysResponse'];
+export type ResetApiKeySpendResponse = Schemas['ResetApiKeySpendResponse'];
 
 export async function createApiKey(input: CreateApiKeyInput, requestId: string): Promise<ApiKeySecret> {
   return unwrap(
@@ -69,6 +70,19 @@ export async function revokeApiKey(key: Pick<ApiKey, 'id' | 'etag'>, requestId: 
     params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, requestId) }
   });
   unwrap(response);
+}
+
+export async function resetApiKeySpend(
+  key: Pick<ApiKey, 'id' | 'etag'>,
+  requestId: string,
+  model?: string
+): Promise<ResetApiKeySpendResponse> {
+  return unwrap(
+    await apiClient.POST('/api/v1/api-keys/{api_key_id}/reset-spend', {
+      params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, requestId) },
+      body: model ? { model } : {}
+    })
+  );
 }
 
 export async function bulkApiKeys(

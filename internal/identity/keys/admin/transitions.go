@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	auditActionPause  = "api_key.pause"
-	auditActionResume = "api_key.resume"
-	auditActionRevoke = "api_key.revoke"
+	auditActionPause      = "api_key.pause"
+	auditActionResume     = "api_key.resume"
+	auditActionRevoke     = "api_key.revoke"
+	auditActionResetSpend = "api_key.reset_spend"
 )
 
 func pauseKeyRow(ctx context.Context, tx pgx.Tx, id, etag string, authoritySequence int64) (*time.Time, error) {

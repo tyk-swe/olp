@@ -64,6 +64,17 @@ func ensureRouteBudgetAccounts(ctx context.Context, tx pgx.Tx, id string, polici
 	return nil
 }
 
+func ensureModelBudgetAccounts(ctx context.Context, tx pgx.Tx, id string, policies authority.ModelLimits) error {
+	for model, policy := range policies {
+		if policy.CostBudgeted() {
+			if err := ledger.EnsureKeyModelBudget(ctx, tx, id, model); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func checkBudgetGroup(ctx context.Context, q database.Queryer, groupID, projectID *string) error {
 	if groupID == nil {
 		return nil

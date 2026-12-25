@@ -10,7 +10,12 @@
   import { errorMessage } from '#lib/management/http.js';
   import { readResult } from '#lib/editing/result.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { createApiKey, updateApiKey, type ApiKeySecret } from '#lib/features/access/api-keys/api.js';
+  import {
+    createApiKey,
+    resetApiKeySpend,
+    updateApiKey,
+    type ApiKeySecret
+  } from '#lib/features/access/api-keys/api.js';
   import { getApiKey, type ApiKey } from '#lib/domain/api-keys/api.js';
   import ApiKeyPolicyForm from '#lib/features/access/api-keys/ApiKeyPolicyForm.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
@@ -56,6 +61,7 @@
   const queryClient = useQueryClient();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/api-keys'));
+  const canResetSpend = $derived(access.allows('POST /api/v1/api-keys/{api_key_id}/reset-spend') || canManage);
   let editing = $state<ApiKey | null>(null);
   let policyDirty = $state(false);
   let policyBusy = $state(false);
@@ -136,6 +142,31 @@
     );
   }
 
+  function resetSpend(model?: string) {
+    if (!editing || !canResetSpend || write.busy || policyBusy) return;
+    const target = editing;
+    void write.submit(
+      { target, model },
+      ({ target: key, model: targetModel }, requestId) => resetApiKeySpend(key, requestId, targetModel),
+      async (result, current) => {
+        if (editing?.id === target.id) {
+          editing = {
+            ...editing,
+            etag: result.etag,
+            spend_reset_at: result.spend_reset_at
+          };
+        }
+        notify(
+          model
+            ? `Reset spend for ${target.name} (${model}).`
+            : `Reset spend for ${target.name}.`
+        );
+        await refreshSaved(current);
+      },
+      { key: 'reset-spend', serverFields }
+    );
+  }
+
   function dismissSecret(destination: SecretDialogDestination = 'keys', routeSlug?: string) {
     issued = null;
     if (destination === 'overview') {
@@ -178,6 +209,8 @@
       if (keyId && !write.error) void goto(resolve('keys'));
     }}
     onCancel={cancelEdit}
+    onResetSpend={resetSpend}
+    {canResetSpend}
     errors={write.fieldErrors}
   />
 {/if}

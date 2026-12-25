@@ -86,6 +86,25 @@
     disabled={!canManage}
   />
 </div>
+<div class="form-grid custom-budget-inputs">
+  <InputField
+    label="Total / lifetime cost budget (optional)"
+    error={errors.totalCostLimit}
+    inputmode="decimal"
+    placeholder="500.00"
+    hint="Non-resetting lifetime cap unless a budget duration is set."
+    bind:value={form.totalCostLimit}
+    disabled={!canManage}
+  />
+  <InputField
+    label="Budget duration (optional)"
+    error={errors.budgetDuration}
+    placeholder="1h, 10d, 30d"
+    hint="Custom rolling window for the total budget (units m, h, d, w)."
+    bind:value={form.budgetDuration}
+    disabled={!canManage}
+  />
+</div>
 <RunLimits
   prefix="key-run"
   value={form.runLimits}
@@ -99,9 +118,14 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .custom-budget-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   @media (max-width: 40rem) {
     .limits,
-    .budget-inputs {
+    .budget-inputs,
+    .custom-budget-inputs {
       grid-template-columns: 1fr;
     }
   }

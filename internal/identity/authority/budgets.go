@@ -169,7 +169,7 @@ func (l ApplicableLimits) CostBoundaries() CostBoundaries {
 	if l.delegated {
 		result = append(result, l.Boundary(Agent))
 	}
-	for _, scope := range [...]Scope{Group, Route} {
+	for _, scope := range [...]Scope{Group, Route, Model} {
 		if l.debitCapped(scope) {
 			result = append(result, l.Boundary(scope))
 		}

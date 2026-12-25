@@ -1422,6 +1422,90 @@
         ]
       }
     },
+    "/api/v1/api-keys/{api_key_id}/reset-spend": {
+      "post": {
+        "operationId": "reset_api_key_spend",
+        "description": "Advances the spend-reset watermark for the API key (or a specific upstream model on the key), refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ResetApiKeySpendRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetApiKeySpendResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
     "/api/v1/api-keys/{api_key_id}/resume": {
       "post": {
         "operationId": "resume_api_key",
@@ -31611,6 +31695,17 @@
           "monthly": {
             "$ref": "#/components/schemas/ApiKeyBudgetWindowResponse"
           },
+          "total": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyBudgetWindowResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime or custom-duration total spend window when total_cost_limit is configured."
+          },
           "unpriced_attempts": {
             "format": "int64",
             "minimum": 0,
@@ -31978,6 +32073,39 @@
               }
             ]
           },
+          "model_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional custom rolling window duration for total_cost_limit (e.g. 1h, 10d, 30d)."
+          },
+          "spend_reset_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Watermark timestamp of the most recent explicit spend reset, or null if never reset."
+          },
           "limit_template": {
             "type": [
               "string",
@@ -32113,6 +32241,17 @@
           "items"
         ],
         "type": "object"
+      },
+      "ApiKeyModelLimits": {
+        "type": "object",
+        "maxProperties": 100,
+        "propertyNames": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$"
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/EndUserLimits"
+        },
+        "description": "Additional per-key limits keyed by upstream model identifier (at most 100 entries). Enforced during attempt admission once the target model is resolved; exhausting one model preserves fallback to uncapped models on the same route."
       },
       "ApiKeyMutationResponse": {
         "properties": {
@@ -41592,6 +41731,29 @@
               "null"
             ]
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+          },
+          "model_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "expires_at": {
             "format": "date-time",
             "type": [
@@ -43781,6 +43943,21 @@
               "null"
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional custom rolling window duration for total_cost_limit (e.g. 1h, 10d, 30d). Requires total_cost_limit."
           },
           "cost_basis": {
             "type": "string",
@@ -57326,6 +57503,48 @@
         ],
         "type": "object"
       },
+      "ResetApiKeySpendRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$",
+            "description": "Optional upstream model identifier to reset only that model's accrued spend. Omit or send null to reset total key spend."
+          }
+        }
+      },
+      "ResetApiKeySpendResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spend_reset_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "model": {
+            "type": "string"
+          },
+          "runtime_generation": {
+            "$ref": "#/components/schemas/RuntimeGenerationResponse"
+          }
+        },
+        "required": [
+          "id",
+          "etag",
+          "spend_reset_at",
+          "runtime_generation"
+        ]
+      },
       "ResponseCacheEvidence": {
         "type": "object",
         "properties": {
@@ -57948,6 +58167,19 @@
               "string",
               "null"
             ]
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$"
           },
           "overlap_seconds": {
             "type": "integer",
@@ -62121,6 +62353,29 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+          },
+          "model_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "expires_at": {

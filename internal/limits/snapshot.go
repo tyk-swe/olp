@@ -18,6 +18,10 @@ type Windows struct {
 	MonthlyStart time.Time
 	MonthlyEnd   time.Time
 	MonthlyID    int64
+	TotalStart   time.Time
+	TotalEnd     time.Time
+	TotalID      int64
+	HasTotal     bool
 }
 
 func (w Windows) validate() error {
@@ -31,6 +35,14 @@ func (w Windows) validate() error {
 			return errors.New("invalid budget calendar bounds")
 		}
 	}
+	if w.HasTotal {
+		if w.TotalID < 0 || w.TotalID > MaxCounter {
+			return errors.New("total cost snapshot window ID exceeds the Valkey Lua integer range")
+		}
+		if w.TotalStart.IsZero() || !w.TotalEnd.After(w.TotalStart) || w.TotalStart.UnixMilli() < 0 || w.TotalEnd.UnixMilli() > MaxCounter {
+			return errors.New("invalid total budget window bounds")
+		}
+	}
 	return nil
 }
 
@@ -41,8 +53,10 @@ type Snapshot struct {
 	DailyAccrued     string
 	WeeklyAccrued    string
 	MonthlyAccrued   string
+	TotalAccrued     string
 	UnpricedAttempts int64
 	RequestID        string
+	ForceReset       bool
 }
 
 func (s Snapshot) Validate() error {
@@ -63,6 +77,9 @@ func (s Snapshot) Validate() error {
 	}
 	if !ValidDecimal(s.MonthlyAccrued) {
 		return fmt.Errorf("monthly accrued cost %q is not a non-negative decimal with at most 12 fractional digits", s.MonthlyAccrued)
+	}
+	if s.Windows.HasTotal && !ValidDecimal(s.TotalAccrued) {
+		return fmt.Errorf("total accrued cost %q is not a non-negative decimal with at most 12 fractional digits", s.TotalAccrued)
 	}
 	if s.UnpricedAttempts < 0 || s.UnpricedAttempts > MaxCounter {
 		return fmt.Errorf("unpriced attempt count %d exceeds the Valkey Lua integer range", s.UnpricedAttempts)

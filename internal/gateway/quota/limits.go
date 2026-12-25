@@ -34,6 +34,7 @@ type Admission struct {
 	dailyBudgetRejections       atomic.Int64
 	monthlyBudgetRejections     atomic.Int64
 	weeklyBudgetRejections      atomic.Int64
+	totalBudgetRejections       atomic.Int64
 }
 
 func NewAdmission(limiter *admission.Limiter, shared *fleet.State, policy func() admission.OutagePolicy, log *slog.Logger) *Admission {
@@ -58,6 +59,8 @@ func (a *Admission) BudgetRejections(dimension limits.Dimension) int64 {
 		return a.weeklyBudgetRejections.Load()
 	case limits.DimensionMonthlyCost:
 		return a.monthlyBudgetRejections.Load()
+	case limits.DimensionTotalCost:
+		return a.totalBudgetRejections.Load()
 	}
 	return 0
 }
@@ -70,11 +73,13 @@ func (a *Admission) RecordRejection(dimension limits.Dimension) {
 		a.weeklyBudgetRejections.Add(1)
 	case limits.DimensionMonthlyCost:
 		a.monthlyBudgetRejections.Add(1)
+	case limits.DimensionTotalCost:
+		a.totalBudgetRejections.Add(1)
 	}
 }
 
 func isCostDimension(dimension limits.Dimension) bool {
-	return dimension == limits.DimensionDailyCost || dimension == limits.DimensionWeeklyCost || dimension == limits.DimensionMonthlyCost
+	return dimension == limits.DimensionDailyCost || dimension == limits.DimensionWeeklyCost || dimension == limits.DimensionMonthlyCost || dimension == limits.DimensionTotalCost
 }
 
 func (a *Admission) recordSoftExhaustion(dimension limits.Dimension, owner string) {
@@ -119,7 +124,7 @@ func RateLimitedBasis(dimension limits.Dimension, retryAfter time.Duration, esti
 		message = "The API key output tokens per minute limit was exceeded."
 	case limits.DimensionConcurrency:
 		message = "The API key concurrency limit was exceeded."
-	case limits.DimensionDailyCost, limits.DimensionWeeklyCost, limits.DimensionMonthlyCost:
+	case limits.DimensionDailyCost, limits.DimensionWeeklyCost, limits.DimensionMonthlyCost, limits.DimensionTotalCost:
 		code = "budget_exhausted"
 		budgetKind := "cost budget"
 		if basis == limits.BasisCharge {

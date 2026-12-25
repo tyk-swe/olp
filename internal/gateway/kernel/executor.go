@@ -147,6 +147,9 @@ type AttemptFailure struct {
 	// aggregateTooLarge reports a forced stream whose non-streaming result
 	// exceeded the response size limit.
 	aggregateTooLarge bool
+	// faultErr carries an explicit client-facing fault (such as a per-model 429
+	// limit exhaustion) when a quota refusal identifies a specific boundary.
+	faultErr *fault.Error
 }
 
 type AttemptFailureSpec struct {
@@ -238,6 +241,9 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 			}
 		}
 	}()
+	if f.faultErr != nil {
+		return f.faultErr
+	}
 	if f.contractCode != "" {
 		return fault.ServerError(http.StatusBadGateway, f.contractCode, "The provider result did not satisfy the admitted interaction contract.")
 	}
