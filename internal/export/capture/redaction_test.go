@@ -116,17 +116,14 @@ func TestCollectorLifecycleSpoilageAndLimits(t *testing.T) {
 		if redactor != nil {
 			r = pinned{engine: redactor, project: project}
 		}
-		m.cache.Store(&snapshot{
-			at: time.Now(),
-			policies: []active{{
-				Policy: Policy{
-					ID:       "policy-1",
-					Settings: Settings{ProjectID: &project, MaxBytes: maxBytes, Include: include},
-				},
-				ratio:     big.NewRat(1, 1),
-				redaction: r,
-			}},
-		})
+		m.cache.Store(newSnapshot([]active{{
+			Policy: Policy{
+				ID:       "policy-1",
+				Settings: Settings{ProjectID: &project, MaxBytes: maxBytes, Include: include},
+			},
+			ratio:     big.NewRat(1, 1),
+			redaction: r,
+		}}, time.Now()))
 		c := m.Resolve(project, "route-1", "", "", "req-1")
 		if c == nil {
 			t.Fatal("Resolve returned nil collector")
