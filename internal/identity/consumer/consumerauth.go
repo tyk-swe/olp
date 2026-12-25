@@ -17,6 +17,10 @@ type Authenticator interface {
 	Authenticate(secret string) (*keyauthority.Authority, error)
 }
 
+type ContextAuthenticator interface {
+	AuthenticateContext(ctx context.Context, secret string) (*keyauthority.Authority, error)
+}
+
 type DelegationAuthenticator interface {
 	AuthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error)
 }
@@ -126,6 +130,9 @@ func authenticate(auth Authenticator, r *http.Request, token, scope string) (*ke
 		return capability.AuthenticateTaskCapability(r.Context(), token)
 	}
 	if !strings.HasPrefix(token, "olpd_") {
+		if ctxAuth, ok := auth.(ContextAuthenticator); ok {
+			return ctxAuth.AuthenticateContext(r.Context(), token)
+		}
 		return auth.Authenticate(token)
 	}
 	delegation, ok := auth.(DelegationAuthenticator)
