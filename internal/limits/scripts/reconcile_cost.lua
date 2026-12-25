@@ -258,13 +258,9 @@ if has_total and total_active then
   end
 end
 
--- A spend reset clears pending leases so new traffic under the cap is admitted immediately.
-if force_reset then
-  redis.call("DEL", KEYS[3], KEYS[4])
-elseif request_id ~= "" then
-  -- The request this snapshot accounts for stops being reserved in the same step
-  -- that its spend is installed, so the budget never counts it twice, and a replay
-  -- finds nothing left to remove.
+-- Resetting accrued spend must preserve outstanding reservations. Only
+-- release the request this snapshot accounts for, including late deliveries.
+if request_id ~= "" then
   release_lease(KEYS[3], KEYS[4], request_id)
 end
 

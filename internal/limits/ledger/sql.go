@@ -54,10 +54,16 @@ func costDeltaWithTotalSQL(s storage, totalMetaCTE string) string {
   UNION ALL
   SELECT 'week'::text,(SELECT weekly_id FROM budget_calendar),$2::text::numeric,0::bigint,$4::text::numeric,0::bigint
   UNION ALL
-  SELECT 'total'::text,total_id,$2::text::numeric,$3::bigint,$4::text::numeric,$5::bigint FROM total_meta WHERE has_total
+  SELECT 'total'::text,total_id,$2::text::numeric,0::bigint,$4::text::numeric,0::bigint FROM total_meta WHERE has_total
  ), applied AS (
  INSERT INTO %[1]s (%[2]s,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts)
- SELECT $1::uuid,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts FROM deltas
+ -- Late delivery still returns balances so the request's reservation can be released.
+ SELECT $1::uuid,window_kind,window_id,
+  CASE WHEN before_reset THEN 0 ELSE accrued END,
+  CASE WHEN before_reset THEN 0 ELSE unpriced_attempts END,
+  CASE WHEN before_reset THEN 0 ELSE charged END,
+  CASE WHEN before_reset THEN 0 ELSE uncharged_attempts END
+ FROM deltas CROSS JOIN total_meta
  ON CONFLICT (%[2]s,window_kind,window_id) DO UPDATE SET
  accrued=%[1]s.accrued+EXCLUDED.accrued,
  unpriced_attempts=%[1]s.unpriced_attempts+EXCLUDED.unpriced_attempts,
@@ -87,7 +93,8 @@ func costDeltaWithTotalSQL(s storage, totalMetaCTE string) string {
 }
 
 var keyCostDeltaSQL = costDeltaWithTotalSQL(keyWindows, `total_meta AS MATERIALIZED (
- SELECT (k.effective_limits->>'total_cost_limit' IS NOT NULL) AS has_total,
+ SELECT $6::timestamptz < k.spend_reset_at AS before_reset,
+  (k.effective_limits->>'total_cost_limit' IS NOT NULL) AS has_total,
   cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end
  FROM olp.api_keys_with_limits k
  LEFT JOIN LATERAL olp.custom_budget_window(
@@ -99,7 +106,8 @@ var keyCostDeltaSQL = costDeltaWithTotalSQL(keyWindows, `total_meta AS MATERIALI
 )`)
 
 var aggregateCostDeltaSQL = costDeltaWithTotalSQL(aggregateWindows, `total_meta AS MATERIALIZED (
- SELECT (cfg.lim->>'total_cost_limit' IS NOT NULL) AS has_total,
+ SELECT $6::timestamptz < COALESCE(a.spend_reset_at, k.spend_reset_at) AS before_reset,
+  (cfg.lim->>'total_cost_limit' IS NOT NULL) AS has_total,
   cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end
  FROM olp.aggregate_budget_accounts a
  LEFT JOIN olp.api_keys k ON k.id = a.api_key_id
@@ -176,13 +184,11 @@ func reconcileCostWindowsWithTotalSQL(s storage, scoped bool, head string) strin
   COALESCE(SUM(u.cost) FILTER (WHERE u.observed_at >= GREATEST((SELECT weekly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz)) AND u.observed_at < (SELECT weekly_end FROM budget_calendar)),0) AS weekly_accrued,
   COALESCE(SUM(u.cost) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0) AS total_accrued,
   COALESCE(SUM(u.unpriced_attempts) FILTER (WHERE u.observed_at >= GREATEST((SELECT monthly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz)) AND u.observed_at < (SELECT monthly_end FROM budget_calendar)),0)::bigint AS unpriced_attempts,
-  COALESCE(SUM(u.unpriced_attempts) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0)::bigint AS total_unpriced,
   COALESCE(SUM(u.charge) FILTER (WHERE u.observed_at >= GREATEST((SELECT daily_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz)) AND u.observed_at < (SELECT daily_end FROM budget_calendar)),0) AS daily_charged,
   COALESCE(SUM(u.charge) FILTER (WHERE u.observed_at >= GREATEST((SELECT monthly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz)) AND u.observed_at < (SELECT monthly_end FROM budget_calendar)),0) AS monthly_charged,
   COALESCE(SUM(u.charge) FILTER (WHERE u.observed_at >= GREATEST((SELECT weekly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz)) AND u.observed_at < (SELECT weekly_end FROM budget_calendar)),0) AS weekly_charged,
   COALESCE(SUM(u.charge) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0) AS total_charged,
-  COALESCE(SUM(u.uncharged_attempts) FILTER (WHERE u.observed_at >= GREATEST((SELECT monthly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz)) AND u.observed_at < (SELECT monthly_end FROM budget_calendar)),0)::bigint AS uncharged_attempts,
-  COALESCE(SUM(u.uncharged_attempts) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0)::bigint AS total_uncharged
+  COALESCE(SUM(u.uncharged_attempts) FILTER (WHERE u.observed_at >= GREATEST((SELECT monthly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz)) AND u.observed_at < (SELECT monthly_end FROM budget_calendar)),0)::bigint AS uncharged_attempts
  FROM accounts a LEFT JOIN usage u ON u.id=a.id GROUP BY a.id, a.has_total, a.total_id, a.total_start, a.total_end
 ), pruned AS (
  DELETE FROM %[1]s
@@ -197,7 +203,7 @@ func reconcileCostWindowsWithTotalSQL(s storage, scoped bool, head string) strin
  UNION ALL
  SELECT id,'month',(SELECT monthly_id FROM budget_calendar),monthly_accrued,unpriced_attempts,monthly_charged,uncharged_attempts FROM totals
  UNION ALL SELECT id,'week',(SELECT weekly_id FROM budget_calendar),weekly_accrued,0,weekly_charged,0 FROM totals
- UNION ALL SELECT id,'total',total_id,total_accrued,total_unpriced,total_charged,total_uncharged FROM totals WHERE has_total
+ UNION ALL SELECT id,'total',total_id,total_accrued,0,total_charged,0 FROM totals WHERE has_total
 ), reconciled AS (
  INSERT INTO %[1]s (%[2]s,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts)
  SELECT id,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts FROM desired
