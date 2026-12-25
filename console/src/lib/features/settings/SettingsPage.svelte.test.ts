@@ -60,3 +60,51 @@ it('rebases a draft edited during a save onto the returned etag', async () => {
   expect(body.value).toBe('60');
   await eventually(() => expect(saveButton()).toBeUndefined());
 });
+
+it('validates and saves health default settings with units', async () => {
+  const healthSetting = {
+    key: 'health.failure_threshold',
+    value: '5',
+    etag: 'etag-h1',
+    updated_at: '2026-01-01T00:00:00Z',
+    updated_by: 'owner'
+  };
+  const writes = vi.fn<(body: { value: string }) => void>();
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities') return json({ local_login_enabled: true, oidc_login_enabled: false });
+      if (path === '/api/v1/branding') return json({ display_name: 'OLP', accent_color: '#2563eb' });
+      if (request.method === 'PUT') {
+        const body = (await request.json()) as { value: string };
+        writes(body);
+        return json({ ...healthSetting, value: body.value, etag: 'etag-h2' });
+      }
+      return json({ items: [healthSetting] });
+    },
+    ['read', 'settings']
+  );
+  const { target } = mountWithState(SettingsPage, { view: 'general' as const });
+  const input = () => {
+    const found = target.querySelector<HTMLInputElement>('#setting-health\\.failure_threshold');
+    if (!found) throw new Error('Missing health.failure_threshold input');
+    return found;
+  };
+  await eventually(() => expect(input().value).toBe('5'));
+  expect(target.textContent).toContain('failures');
+
+  // Out-of-range value shows inline validation error and does not call PUT.
+  setFieldValue(input(), '1500');
+  const form = input().closest('form');
+  if (!form) throw new Error('Missing setting form');
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await eventually(() =>
+    expect(target.querySelector('#setting-health\\.failure_threshold-error')?.textContent).toContain('1 to 1000')
+  );
+  expect(writes).not.toHaveBeenCalled();
+
+  // Valid value saves cleanly.
+  setFieldValue(input(), '12');
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await eventually(() => expect(writes).toHaveBeenCalledWith({ value: '12' }));
+});

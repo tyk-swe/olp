@@ -143,6 +143,23 @@ func (v *View) Providers() iter.Seq2[string, Provider] {
 	}
 }
 func (v *View) InstallationPolicy() *Policy { return v.snapshot.InstallationPolicy.Clone() }
+func (v *View) InstallationHealthPolicy() HealthPolicy {
+	if v == nil || v.snapshot == nil || v.snapshot.InstallationHealthPolicy == nil {
+		return DefaultHealthPolicy()
+	}
+	return v.snapshot.InstallationHealthPolicy.Normalized()
+}
+func (v *View) EffectiveHealthPolicy(providerID string) HealthPolicy {
+	base := v.InstallationHealthPolicy()
+	if v == nil || v.snapshot == nil {
+		return base
+	}
+	provider, ok := v.snapshot.Providers[providerID]
+	if !ok {
+		return base
+	}
+	return base.WithOverride(provider.HealthPolicy)
+}
 func (v *View) KeyPolicy(id string) *Policy { return v.snapshot.KeyPolicies[id].Clone() }
 func (v *View) AgentPublications() []agent.Revision {
 	return slices.Collect(func(yield func(agent.Revision) bool) {
@@ -222,12 +239,13 @@ func (v *View) PinnedCurrent(route Route, provider Provider, target Target, slot
 }
 func (v *View) Historical(provider Provider, route Route) (*View, error) {
 	snapshot := &Snapshot{
-		Generation:         v.snapshot.Generation,
-		Providers:          map[string]Provider{provider.ID: cloneProvider(provider)},
-		Routes:             map[string]Route{route.Slug: cloneRoute(route)},
-		InstallationPolicy: v.snapshot.InstallationPolicy,
-		KeyPolicies:        v.snapshot.KeyPolicies,
-		Guardrails:         v.snapshot.Guardrails,
+		Generation:               v.snapshot.Generation,
+		Providers:                map[string]Provider{provider.ID: cloneProvider(provider)},
+		Routes:                   map[string]Route{route.Slug: cloneRoute(route)},
+		InstallationPolicy:       v.snapshot.InstallationPolicy,
+		InstallationHealthPolicy: ptr.Clone(v.snapshot.InstallationHealthPolicy),
+		KeyPolicies:              v.snapshot.KeyPolicies,
+		Guardrails:               v.snapshot.Guardrails,
 	}
 	if err := snapshot.compile(true); err != nil {
 		return nil, err

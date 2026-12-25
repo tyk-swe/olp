@@ -39,6 +39,7 @@ type probeTarget struct {
 	provider  string
 	operation string
 	interval  time.Duration
+	openFor   time.Duration
 }
 
 func (t probeTarget) key() string { return t.provider + "/" + t.target.ProviderModel }
@@ -186,7 +187,14 @@ func probeTargets(snapshot *routing.View) []probeTarget {
 			if target.Shadow != nil || !ok || !provider.Enabled || provider.HealthProbe == nil {
 				continue
 			}
-			candidate := probeTarget{route: route, target: target, provider: provider.ID, operation: operation, interval: provider.HealthProbe.Interval()}
+			candidate := probeTarget{
+				route:     route,
+				target:    target,
+				provider:  provider.ID,
+				operation: operation,
+				interval:  provider.HealthProbe.Interval(),
+				openFor:   snapshot.EffectiveHealthPolicy(provider.ID).CircuitOpenDuration(),
+			}
 			if !seen[candidate.key()] {
 				seen[candidate.key()] = true
 				targets = append(targets, candidate)
@@ -254,7 +262,11 @@ func (s Prober) shareProbe(ctx context.Context, limiter *fleet.State, target pro
 	}
 	var until time.Time
 	if result.Status == fleet.ProbeUnhealthy {
-		until = s.Now().Add(max(target.interval, health.CircuitOpenFor))
+		openFor := target.openFor
+		if openFor <= 0 {
+			openFor = health.CircuitOpenFor
+		}
+		until = s.Now().Add(max(target.interval, openFor))
 	}
 	return limiter.PublishCircuit(call, target.provider, until)
 }

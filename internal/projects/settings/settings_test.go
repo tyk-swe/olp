@@ -14,3 +14,43 @@ func TestTraceURLTemplateValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthSettingValidation(t *testing.T) {
+	t.Parallel()
+
+	for _, valid := range []struct{ key, value string }{
+		{SettingHealthFailureThreshold, "1"},
+		{SettingHealthFailureThreshold, "5"},
+		{SettingHealthFailureThreshold, "1000"},
+		{SettingHealthFailureWindowSeconds, "1"},
+		{SettingHealthFailureWindowSeconds, "3600"},
+		{SettingHealthCircuitOpenSeconds, "120"},
+		{SettingHealthRateLimitCooldownSeconds, "10"},
+		{SettingHealthMaxCooldownSeconds, "60"},
+		{SettingHealthCredentialCooldownSeconds, "300"},
+	} {
+		if err := ValidateHealthSetting(valid.key, valid.value); err != nil {
+			t.Errorf("ValidateHealthSetting(%q, %q) failed: %v", valid.key, valid.value, err)
+		}
+		if !isHealthSetting(valid.key) {
+			t.Errorf("isHealthSetting(%q) = false, want true", valid.key)
+		}
+	}
+
+	for _, invalid := range []struct{ key, value string }{
+		{SettingHealthFailureThreshold, "0"},
+		{SettingHealthFailureThreshold, "-1"},
+		{SettingHealthFailureThreshold, "1001"},
+		{SettingHealthFailureThreshold, "abc"},
+		{SettingHealthFailureWindowSeconds, "0"},
+		{SettingHealthFailureWindowSeconds, "3601"},
+		{SettingHealthCircuitOpenSeconds, "-10"},
+		{SettingHealthRateLimitCooldownSeconds, "0"},
+		{SettingHealthMaxCooldownSeconds, "7200"},
+		{SettingHealthCredentialCooldownSeconds, "3601"},
+	} {
+		if err := ValidateHealthSetting(invalid.key, invalid.value); err == nil {
+			t.Errorf("ValidateHealthSetting(%q, %q) unexpectedly succeeded", invalid.key, invalid.value)
+		}
+	}
+}

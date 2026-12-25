@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -148,7 +149,69 @@ func ReadSnapshot(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	healthPolicy, err := readInstallationHealthPolicy(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	snapshot.InstallationHealthPolicy = &healthPolicy
 	return snapshot, compileCodeMode(ctx, tx, snapshot)
+}
+
+func readInstallationHealthPolicy(ctx context.Context, tx pgx.Tx) (routing.HealthPolicy, error) {
+	policy := routing.DefaultHealthPolicy()
+	rows, err := tx.Query(ctx, "SELECT key, value FROM olp.settings WHERE key LIKE 'health.%'")
+	if err != nil {
+		return routing.HealthPolicy{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, value string
+		if err = rows.Scan(&key, &value); err != nil {
+			return routing.HealthPolicy{}, err
+		}
+		switch key {
+		case "health.failure_threshold":
+			n, parseErr := strconv.Atoi(value)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.FailureThreshold = n
+		case "health.failure_window_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.FailureWindowSeconds = n
+		case "health.circuit_open_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.CircuitOpenSeconds = n
+		case "health.rate_limit_cooldown_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.RateLimitCooldownSeconds = n
+		case "health.max_cooldown_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.MaxCooldownSeconds = n
+		case "health.credential_cooldown_seconds":
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				return routing.HealthPolicy{}, fmt.Errorf("invalid setting %s: %w", key, parseErr)
+			}
+			policy.CredentialCooldownSeconds = n
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return routing.HealthPolicy{}, err
+	}
+	return policy, nil
 }
 
 // ReadRouteDependencies builds just the inputs ValidateRouteContracts reads.

@@ -3633,10 +3633,11 @@ type ConnectionOptions struct {
 	CredentialHeaders *[]string `json:"credential_headers,omitempty"`
 
 	// DocumentUriPrefixes Operator-managed GCS document prefixes accepted by Vertex document processing. Empty grants no document locations.
-	DocumentUriPrefixes *[]string                           `json:"document_uri_prefixes,omitempty"`
-	HealthProbe         nullable.Nullable[HealthProbe]      `json:"health_probe,omitempty"`
-	Limits              nullable.Nullable[ConnectionLimits] `json:"limits,omitempty"`
-	Models              *map[string]ModelMetadata           `json:"models,omitempty"`
+	DocumentUriPrefixes *[]string                               `json:"document_uri_prefixes,omitempty"`
+	HealthPolicy        nullable.Nullable[HealthPolicyOverride] `json:"health_policy,omitempty"`
+	HealthProbe         nullable.Nullable[HealthProbe]          `json:"health_probe,omitempty"`
+	Limits              nullable.Nullable[ConnectionLimits]     `json:"limits,omitempty"`
+	Models              *map[string]ModelMetadata               `json:"models,omitempty"`
 
 	// Network Public per-provider transport configuration. max_idle_conns_per_host must not exceed either explicitly configured total idle or per-host active connection limits. Redirects and environment proxies are refused.
 	Network *ProviderNetworkOptions `json:"network,omitempty"`
@@ -3894,6 +3895,27 @@ type GuardrailPolicyEntryPhase string
 
 // GuardrailType defines model for GuardrailType.
 type GuardrailType string
+
+// HealthPolicyOverride Optional per-provider overrides for circuit-breaker and cooldown thresholds. Omitted or null fields inherit installation defaults.
+type HealthPolicyOverride struct {
+	// CircuitOpenSeconds Duration in seconds that an opened circuit stays open before a half-open probe.
+	CircuitOpenSeconds nullable.Nullable[int64] `json:"circuit_open_seconds,omitempty"`
+
+	// CredentialCooldownSeconds Duration in seconds a refused credential is cooled down across the fleet.
+	CredentialCooldownSeconds nullable.Nullable[int64] `json:"credential_cooldown_seconds,omitempty"`
+
+	// FailureThreshold Consecutive upstream failures within the failure window required to open the circuit.
+	FailureThreshold nullable.Nullable[int] `json:"failure_threshold,omitempty"`
+
+	// FailureWindowSeconds Sliding window in seconds over which upstream failures are counted.
+	FailureWindowSeconds nullable.Nullable[int64] `json:"failure_window_seconds,omitempty"`
+
+	// MaxCooldownSeconds Maximum slot cooldown cap in seconds applied to upstream Retry-After delays.
+	MaxCooldownSeconds nullable.Nullable[int64] `json:"max_cooldown_seconds,omitempty"`
+
+	// RateLimitCooldownSeconds Default slot cooldown in seconds when an upstream rate limit omits Retry-After.
+	RateLimitCooldownSeconds nullable.Nullable[int64] `json:"rate_limit_cooldown_seconds,omitempty"`
+}
 
 // HealthProbe Opts the connection into active health probes: bounded synthetic requests accounted to the installation.
 type HealthProbe struct {

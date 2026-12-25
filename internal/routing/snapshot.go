@@ -152,6 +152,7 @@ type Provider struct {
 	Commitment        *Commitment               `json:"commitment,omitempty"`
 	PendingCommitment *Commitment               `json:"pending_commitment,omitempty"`
 	HealthProbe       *HealthProbe              `json:"health_probe,omitempty"`
+	HealthPolicy      *HealthPolicyOverride     `json:"health_policy,omitempty"`
 	SharedTokenQuotas []SharedTokenQuota        `json:"shared_token_quotas,omitempty"`
 	Slots             []Slot                    `json:"slots,omitempty"`
 	ObservedPrincipal string                    `json:"observed_principal,omitempty"`
@@ -194,21 +195,22 @@ type Route struct {
 
 // Snapshot is mutable construction data. ReadOnly detaches the published view.
 type Snapshot struct {
-	AgentPublications   []agent.Revision         `json:"agent_publications,omitempty"`
-	MCPServers          []MCPServer              `json:"mcp_servers,omitempty"`
-	Commitments         map[string][]Commitment  `json:"commitments,omitempty"`
-	Guardrails          *guardrails.Registry     `json:"guardrails,omitempty"`
-	CodeRoutes          map[string]code.Route    `json:"code_routes,omitempty"`
-	CodePaidConnections map[string]Provider      `json:"code_paid_connections,omitempty"`
-	CodeConnections     map[string]Configuration `json:"code_connections,omitempty"`
-	Generation          Generation               `json:"generation"`
-	Providers           map[string]Provider      `json:"providers"`
-	Routes              map[string]Route         `json:"routes"`
-	InstallationPolicy  *Policy                  `json:"installation_policy,omitempty"`
-	KeyPolicies         map[string]*Policy       `json:"key_policies,omitempty"`
-	contracts           compiledContracts
-	artifacts           compiledArtifacts
-	policies            *policyCache
+	AgentPublications        []agent.Revision         `json:"agent_publications,omitempty"`
+	MCPServers               []MCPServer              `json:"mcp_servers,omitempty"`
+	Commitments              map[string][]Commitment  `json:"commitments,omitempty"`
+	Guardrails               *guardrails.Registry     `json:"guardrails,omitempty"`
+	CodeRoutes               map[string]code.Route    `json:"code_routes,omitempty"`
+	CodePaidConnections      map[string]Provider      `json:"code_paid_connections,omitempty"`
+	CodeConnections          map[string]Configuration `json:"code_connections,omitempty"`
+	Generation               Generation               `json:"generation"`
+	Providers                map[string]Provider      `json:"providers"`
+	Routes                   map[string]Route         `json:"routes"`
+	InstallationPolicy       *Policy                  `json:"installation_policy,omitempty"`
+	InstallationHealthPolicy *HealthPolicy            `json:"installation_health_policy,omitempty"`
+	KeyPolicies              map[string]*Policy       `json:"key_policies,omitempty"`
+	contracts                compiledContracts
+	artifacts                compiledArtifacts
+	policies                 *policyCache
 }
 
 type compiledArtifacts struct {
@@ -228,18 +230,19 @@ type compiledArtifacts struct {
 // configuration yields the same digest.
 func (s *Snapshot) Digest() (string, error) {
 	encoded, err := json.Marshal(struct {
-		AgentPublications   []agent.Revision         `json:"agent_publications,omitempty"`
-		MCPServers          []MCPServer              `json:"mcp_servers,omitempty"`
-		Commitments         map[string][]Commitment  `json:"commitments,omitempty"`
-		Guardrails          *guardrails.Registry     `json:"guardrails,omitempty"`
-		CodeRoutes          map[string]code.Route    `json:"code_routes,omitempty"`
-		CodePaidConnections map[string]Provider      `json:"code_paid_connections,omitempty"`
-		CodeConnections     map[string]Configuration `json:"code_connections,omitempty"`
-		Providers           map[string]Provider      `json:"providers"`
-		Routes              map[string]Route         `json:"routes"`
-		InstallationPolicy  *Policy                  `json:"installation_policy,omitempty"`
-		KeyPolicies         map[string]*Policy       `json:"key_policies,omitempty"`
-	}{s.AgentPublications, s.MCPServers, s.Commitments, s.Guardrails, s.CodeRoutes, s.CodePaidConnections, s.CodeConnections, s.Providers, s.Routes, s.InstallationPolicy, s.KeyPolicies})
+		AgentPublications        []agent.Revision         `json:"agent_publications,omitempty"`
+		MCPServers               []MCPServer              `json:"mcp_servers,omitempty"`
+		Commitments              map[string][]Commitment  `json:"commitments,omitempty"`
+		Guardrails               *guardrails.Registry     `json:"guardrails,omitempty"`
+		CodeRoutes               map[string]code.Route    `json:"code_routes,omitempty"`
+		CodePaidConnections      map[string]Provider      `json:"code_paid_connections,omitempty"`
+		CodeConnections          map[string]Configuration `json:"code_connections,omitempty"`
+		Providers                map[string]Provider      `json:"providers"`
+		Routes                   map[string]Route         `json:"routes"`
+		InstallationPolicy       *Policy                  `json:"installation_policy,omitempty"`
+		InstallationHealthPolicy *HealthPolicy            `json:"installation_health_policy,omitempty"`
+		KeyPolicies              map[string]*Policy       `json:"key_policies,omitempty"`
+	}{s.AgentPublications, s.MCPServers, s.Commitments, s.Guardrails, s.CodeRoutes, s.CodePaidConnections, s.CodeConnections, s.Providers, s.Routes, s.InstallationPolicy, s.InstallationHealthPolicy, s.KeyPolicies})
 	if err != nil {
 		return "", err
 	}
@@ -275,9 +278,17 @@ func (s *Snapshot) validate() (map[string]*connectors.CompiledProfile, error) {
 		return nil, errors.New("generation identity is malformed")
 	}
 	compiledProfiles := make(map[string]*connectors.CompiledProfile, len(s.Providers))
+	if s.InstallationHealthPolicy != nil {
+		if err := s.InstallationHealthPolicy.Validate("installation_health_policy"); err != nil {
+			return nil, err
+		}
+	}
 	for id, p := range s.Providers {
 		if id != p.ID || !validUUID(p.ID) || p.RevisionID == "" || p.Name == "" || p.Kind == "" {
 			return nil, fmt.Errorf("provider %q is malformed", id)
+		}
+		if err := p.HealthPolicy.Validate(fmt.Sprintf("providers[%s].health_policy", id)); err != nil {
+			return nil, err
 		}
 		if err := connectors.ValidateCredentialSource(p.CredentialSource, p.Kind, p.Connector().AuthMode); err != nil {
 			return nil, err

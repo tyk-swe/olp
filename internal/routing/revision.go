@@ -39,10 +39,11 @@ type RevisionSlot struct {
 
 type ConfigurationOptions struct {
 	config.Options[string]
-	Limits            *Limits            `json:"limits"`
-	Commitment        *Commitment        `json:"commitment,omitempty"`
-	HealthProbe       *HealthProbe       `json:"health_probe,omitempty"`
-	SharedTokenQuotas []SharedTokenQuota `json:"shared_token_quotas,omitempty"`
+	Limits            *Limits               `json:"limits"`
+	Commitment        *Commitment           `json:"commitment,omitempty"`
+	HealthProbe       *HealthProbe          `json:"health_probe,omitempty"`
+	HealthPolicy      *HealthPolicyOverride `json:"health_policy,omitempty"`
+	SharedTokenQuotas []SharedTokenQuota    `json:"shared_token_quotas,omitempty"`
 }
 
 // Configuration is the subset of a provider configuration the gateway needs.
@@ -110,6 +111,7 @@ func DecodeProviderRevision(revision ProviderRevision) (Provider, error) {
 		ProjectID:         revision.ProjectID,
 		Limits:            cfg.Options.Limits,
 		HealthProbe:       cfg.Options.HealthProbe,
+		HealthPolicy:      cfg.Options.HealthPolicy,
 		Commitment:        cfg.Options.Commitment,
 		SharedTokenQuotas: cfg.Options.SharedTokenQuotas,
 		Capabilities:      []Capability{},

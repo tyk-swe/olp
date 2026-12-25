@@ -135,7 +135,7 @@ func validate(policy *egress.Policy, p Prepared) (Prepared, error) {
 	if err != nil {
 		return Prepared{}, err
 	}
-	if err := firstViolation(committed, healthProbe, quota, sharedQuotas); err != nil {
+	if err := firstViolation(committed, healthProbe, healthPolicy, quota, sharedQuotas); err != nil {
 		return Prepared{}, err
 	}
 	return committed, nil
@@ -346,6 +346,13 @@ func healthProbe(p Prepared) error {
 		return nil
 	}
 	return p.document.Options.HealthProbe.Validate("configuration.options.health_probe")
+}
+
+func healthPolicy(p Prepared) error {
+	if p.document.Options.HealthPolicy == nil {
+		return nil
+	}
+	return p.document.Options.HealthPolicy.Validate("configuration.options.health_policy")
 }
 
 func quota(p Prepared) error {

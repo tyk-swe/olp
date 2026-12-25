@@ -72,7 +72,8 @@ export class ConfigurationDraft {
       'operation_defaults',
       'bindings',
       'models',
-      'plugin_options'
+      'plugin_options',
+      'health_policy'
     ]) {
       const value = this.at(['options', name]);
       if (value !== undefined && value !== null && !nativeObject(value))
@@ -120,10 +121,10 @@ export class ConfigurationDraft {
     }
     if (nativeObject(snapshot.options)) {
       const cleanedOptions = nativeObjectFromEntries(
-        nativeEntries(snapshot.options).filter(
-          ([key, value]) =>
-            value !== null ||
-            ![
+        nativeEntries(snapshot.options).filter(([key, value]) => {
+          if (
+            value === null &&
+            [
               'network',
               'semantic_headers',
               'query_settings',
@@ -132,9 +133,21 @@ export class ConfigurationDraft {
               'models',
               'plugin_options',
               'credential_headers',
-              'shared_token_quotas'
+              'shared_token_quotas',
+              'health_policy'
             ].includes(key)
-        )
+          ) {
+            return false;
+          }
+          if (
+            key === 'health_policy' &&
+            nativeObject(value) &&
+            nativeEntries(value).every(([, item]) => item === null || item === undefined)
+          ) {
+            return false;
+          }
+          return true;
+        })
       );
       return nativeObjectFromEntries(
         nativeEntries(snapshot).map(([key, value]) => [key, key === 'options' ? cleanedOptions : value] as const)
