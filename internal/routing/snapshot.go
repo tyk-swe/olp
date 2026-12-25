@@ -133,9 +133,10 @@ func (p *HealthProbe) Interval() time.Duration {
 }
 
 type Provider struct {
-	metadata      map[string]decodedMetadata
-	capabilitySet map[capabilityKey]bool
-	modelOps      map[string]map[string]struct{}
+	metadata        map[string]decodedMetadata
+	capabilitySet   map[capabilityKey]bool
+	modelOps        map[string]map[string]struct{}
+	compiledProfile *connectors.CompiledProfile
 	config.Identity[string]
 	config.Options[string]
 	Plugin            *connectors.PluginProfile `json:"plugin,omitempty"`
@@ -257,78 +258,84 @@ func (p *Provider) SupportsToolCalls(model, surface, mode string) bool {
 
 // validate rejects snapshots that could not serve safely: dangling references,
 // non-positive budgets, malformed identifiers.
-func (s *Snapshot) validate() error {
+func (s *Snapshot) validate() (map[string]*connectors.CompiledProfile, error) {
 	if err := agent.ValidateRevisions(s.AgentPublications); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.validateMCPServers(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.validateSharedTokenQuotas(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.validateCodeMode(); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := uuid.Parse(s.Generation.ID); err != nil || s.Generation.Ordinal < 0 {
-		return errors.New("generation identity is malformed")
+		return nil, errors.New("generation identity is malformed")
 	}
+	compiledProfiles := make(map[string]*connectors.CompiledProfile, len(s.Providers))
 	for id, p := range s.Providers {
 		if id != p.ID || !validUUID(p.ID) || p.RevisionID == "" || p.Name == "" || p.Kind == "" {
-			return fmt.Errorf("provider %q is malformed", id)
+			return nil, fmt.Errorf("provider %q is malformed", id)
 		}
 		if err := connectors.ValidateCredentialSource(p.CredentialSource, p.Kind, p.Connector().AuthMode); err != nil {
-			return err
+			return nil, err
 		}
-		if err := p.Connector().ValidateProfile(); err != nil {
-			return fmt.Errorf("provider %q profile: %w", id, err)
+		compiled, err := p.Connector().CompileProfile()
+		if err != nil {
+			return nil, fmt.Errorf("provider %q profile: %w", id, err)
 		}
+		compiledProfiles[id] = compiled
 		if p.Network != nil && p.Network.CredentialID != "" && !validUUID(p.Network.CredentialID) {
-			return fmt.Errorf("provider %q network credential reference is malformed", id)
+			return nil, fmt.Errorf("provider %q network credential reference is malformed", id)
 		}
 		if p.ActiveCredential != nil && !validUUID(*p.ActiveCredential) {
-			return fmt.Errorf("provider %q credential reference is malformed", id)
+			return nil, fmt.Errorf("provider %q credential reference is malformed", id)
 		}
 		seen := map[string]bool{}
 		for _, slot := range p.Slots {
 			if !validUUID(slot.ID) || seen[slot.ID] || slot.Weight < 1 {
-				return fmt.Errorf("provider %q slot is malformed", id)
+				return nil, fmt.Errorf("provider %q slot is malformed", id)
 			}
 			seen[slot.ID] = true
 			if slot.CredentialID != nil && !validUUID(*slot.CredentialID) {
-				return fmt.Errorf("provider %q slot credential reference is malformed", id)
+				return nil, fmt.Errorf("provider %q slot credential reference is malformed", id)
 			}
 		}
 	}
 	for slug, r := range s.Routes {
 		if slug != r.Slug || !ids.ValidRouteSlug(slug) || !validUUID(r.ID) || !validUUID(r.RoutingID) {
-			return fmt.Errorf("route %q is malformed", slug)
+			return nil, fmt.Errorf("route %q is malformed", slug)
 		}
 		if r.OverallTimeout < 1 || r.MaxAttempts < 1 || len(r.Operations) == 0 || len(r.Targets) == 0 {
-			return fmt.Errorf("route %q has no serving budget or targets", slug)
+			return nil, fmt.Errorf("route %q has no serving budget or targets", slug)
 		}
 		if err := validateFidelity(r.Fidelity); err != nil {
-			return fmt.Errorf("route %q fidelity: %w", slug, err)
+			return nil, fmt.Errorf("route %q fidelity: %w", slug, err)
 		}
 		if err := r.ValidatePassthrough(); err != nil {
-			return fmt.Errorf("route %q: %w", slug, err)
+			return nil, fmt.Errorf("route %q: %w", slug, err)
 		}
 		seen := map[string]bool{}
 		for _, t := range r.Targets {
 			if !validUUID(t.ID) || !validUUID(t.RoutingID) || seen[t.ID] || t.Weight < 1 || t.Timeout < 1 || t.ProviderModel == "" {
-				return fmt.Errorf("route %q target is malformed", slug)
+				return nil, fmt.Errorf("route %q target is malformed", slug)
 			}
 			seen[t.ID] = true
 			if _, ok := s.Providers[t.ProviderID]; !ok {
-				return fmt.Errorf("route %q references unknown provider %s", slug, t.ProviderID)
+				return nil, fmt.Errorf("route %q references unknown provider %s", slug, t.ProviderID)
 			}
 		}
 		if err := s.validateCallerCostPolicy(r); err != nil {
-			return err
+			return nil, err
 		}
 
 	}
-	return checkRouteGraph(s.Routes)
+	if err := checkRouteGraph(s.Routes); err != nil {
+		return nil, err
+	}
+	return compiledProfiles, nil
 }
 
 // Compile installs all derived contracts atomically. A failed compilation leaves
@@ -338,12 +345,23 @@ func (s *Snapshot) Compile() error {
 }
 
 func (s *Snapshot) compile(retained bool) error {
-	if err := s.validate(); err != nil {
+	providerProfiles, err := s.validate()
+	if err != nil {
 		return err
 	}
 	next := *s
 	next.Providers = compileProviderMetadata(s.Providers)
+	for id, provider := range next.Providers {
+		provider.compiledProfile = providerProfiles[id]
+		next.Providers[id] = provider
+	}
 	next.CodePaidConnections = compileProviderMetadata(s.CodePaidConnections)
+	for id, provider := range next.CodePaidConnections {
+		if compiled, err := provider.Connector().CompileProfile(); err == nil {
+			provider.compiledProfile = compiled
+			next.CodePaidConnections[id] = provider
+		}
+	}
 	next.compileRoutingCache()
 	next.Guardrails = s.Guardrails.Clone()
 	next.artifacts = compiledArtifacts{}
@@ -381,7 +399,7 @@ func (p *Provider) Connector() connectors.Config {
 	if identity.AuthMode == "" {
 		identity.AuthMode = connectors.AuthAPIKey
 	}
-	return identity.Connector(p.Options, p.Plugin, p.CredentialSource, p.ObservedPrincipal)
+	return identity.Connector(p.Options, p.Plugin, p.CredentialSource, p.ObservedPrincipal).WithCompiledProfile(p.compiledProfile)
 }
 
 // HasBodyLimits reports whether ingress needs byte measurements for ordinary routes.

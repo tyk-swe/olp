@@ -92,7 +92,7 @@ func (p ProviderView) Metadata(model string) (ModelMetadata, bool) {
 	return p.provider.Metadata(model)
 }
 func (p ProviderView) Connector() connectors.Config {
-	return p.provider.Connector().Clone()
+	return p.provider.Connector().Clone().WithCompiledProfile(p.provider.compiledProfile)
 }
 
 func (v *View) LookupRoute(slug string) (RouteView, bool) {

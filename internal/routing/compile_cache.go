@@ -195,6 +195,7 @@ func (s *Snapshot) attachCompiled(src *Snapshot) {
 		provider.metadata = orig.metadata
 		provider.capabilitySet = orig.capabilitySet
 		provider.modelOps = orig.modelOps
+		provider.compiledProfile = orig.compiledProfile
 		for i := range provider.Slots {
 			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
 				provider.Slots[i].idUUID = orig.Slots[i].idUUID
@@ -207,6 +208,7 @@ func (s *Snapshot) attachCompiled(src *Snapshot) {
 		provider.metadata = orig.metadata
 		provider.capabilitySet = orig.capabilitySet
 		provider.modelOps = orig.modelOps
+		provider.compiledProfile = orig.compiledProfile
 		for i := range provider.Slots {
 			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
 				provider.Slots[i].idUUID = orig.Slots[i].idUUID
