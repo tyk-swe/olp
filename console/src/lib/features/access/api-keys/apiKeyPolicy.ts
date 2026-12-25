@@ -1,7 +1,7 @@
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import {
   namedLimitForm,
-  namedLimitsInput,
+  keyScopedNamedLimitsInput,
   namedLimitsError,
   type NamedLimitRow
 } from '#lib/features/budgets/namedLimits.js';
@@ -158,8 +158,8 @@ export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey |
     forbid_response_cache: state.forbidResponseCache,
     end_user_source: state.endUserSource || null,
     end_user_policy: policyInput(state.endUserPolicy),
-    route_limits: namedLimitsInput(state.routeLimits),
-    model_limits: namedLimitsInput(state.modelLimits),
+    route_limits: keyScopedNamedLimitsInput(state.routeLimits),
+    model_limits: keyScopedNamedLimitsInput(state.modelLimits),
     limit_template: state.limitTemplate.trim() || null,
     allowed_attribution_keys: state.allowedAttributionKeys,
     required_attribution_keys: attributionInput(state.attributionPolicy)?.required_attribution_keys ?? [],
