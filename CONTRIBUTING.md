@@ -220,7 +220,9 @@ Go license check ignores the root module itself and rejects third-party
 strong-copyleft dependencies (such as AGPL, GPL, or LGPL) so the repository
 stays eligible for future relicensing and commercial licensing.
 `scripts/check-helm.sh` runs in CI to verify `deploy/helm/LICENSE`,
-`helm lint --strict`, and Kubernetes schema compliance via `kubeconform`. Image qualification
+`helm lint --strict`, and Kubernetes schema compliance via `kubeconform`.
+CI pins Helm v4.3.3. The script caches schemas in `.local/cache/kubeconform`
+by default. Set `KUBECONFORM_CACHE_DIR` to change that path. Image qualification
 also scans runtime and build SBOMs and retains native linking and license
 evidence.
 

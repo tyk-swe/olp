@@ -160,14 +160,14 @@ jobs:
             runner_sources+=("$IMAGE-runner@$runner_digest")
           done
           docker buildx imagetools create --metadata-file "$RUNNER_TEMP/candidate-metadata.json" \
-            --tag "$IMAGE:candidate-$GITHUB_SHA" "${sources[@]}"
+            --tag "$IMAGE:rehearsal-$GITHUB_SHA" "${sources[@]}"
           digest=$(jq -er '.["containerimage.descriptor"].digest' "$RUNNER_TEMP/candidate-metadata.json")
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
           docker buildx imagetools inspect "$IMAGE@$digest" --raw | jq -e \
             '[.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort == ["amd64", "arm64"]'
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           docker buildx imagetools create --metadata-file "$RUNNER_TEMP/runner-metadata.json" \
-            --tag "$IMAGE-runner:candidate-$GITHUB_SHA" "${runner_sources[@]}"
+            --tag "$IMAGE-runner:rehearsal-$GITHUB_SHA" "${runner_sources[@]}"
           runner_digest=$(jq -er '.["containerimage.descriptor"].digest' "$RUNNER_TEMP/runner-metadata.json")
           [[ $runner_digest =~ ^sha256:[0-9a-f]{64}$ ]]
           docker buildx imagetools inspect "$IMAGE-runner@$runner_digest" --raw | jq -e \

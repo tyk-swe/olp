@@ -123,7 +123,8 @@ release includes `catalog.json`, `catalog.json.sig`, `catalog.schema.json`,
 index. Manual pre-release rehearsals on branches run through the
 [release rehearsal workflow](../../.github/workflows/release-rehearsal.yml),
 which verifies the committed `dev-2026a` signatures, builds images without
-`-tags release`, and never accesses `OLP_SIGNING_KEY`.
+`-tags release`, and never accesses `OLP_SIGNING_KEY`. Rehearsals push server and
+runner images to GHCR with `rehearsal-<commit SHA>` tags for qualification.
 
 The release workflow targets the `release` GitHub Actions environment in both
 `candidate-build` and `promote`. Maintainers must provision this environment in
@@ -131,7 +132,7 @@ repository settings with:
 
 - **Deployment branches and tags**: Selected branches and tags restricted to
   tags matching `v0.*` only.
-- **Environment secrets**: `OLP_SIGNING_KEY` (the Ed25519 signing seed).
+- **Environment secrets**: `OLP_SIGNING_KEY` (the base64-encoded Ed25519 signing seed).
 - **Environment variables**: `OLP_SIGNING_KEY_ID` (the signing key identifier,
   for example `release-2026a`).
 

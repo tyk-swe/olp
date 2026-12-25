@@ -7,26 +7,28 @@ belongs in the cheapest tier that can catch the failure it guards against.
 | --- | --- | --- |
 | `make test-unit-go` | Go tests in the default build | Go with a C compiler |
 | `make test-unit-console` | Vitest `unit` and `svelte` projects | pnpm workspace, Node.js |
-| `make test-unit-scripts` | Node.js unit tests for repository scripts (`scripts/check-release-version.test.mjs`) | Node.js |
+| `make test-unit-scripts` | Node.js unit tests for repository scripts (`scripts/*.test.mjs`) | Node.js |
 | `make test-integration` | `tests/integration` | Docker, Go with a C compiler |
 | `make test-e2e-api` | `tests/e2e` | Docker, Go with a C compiler, Node.js, `jq` |
 | `make test-e2e-browser` | `console/tests/e2e` | Docker, Go with a C compiler, `pnpm` and Node.js, Chromium, Python 3, `jq`, `curl` |
 
 `make test-unit` runs all three unit suites in parallel, `make test-e2e` runs
 both end-to-end suites, and `make test` runs every tier with the cheapest first.
-`make check` runs contract freshness, indexed plugin digests, Go formatting, vet
-and lint, console formatting, types and lint (failing on warnings), shell script
-lint (`make check-scripts`), then the unit tier. CI runs each suite as its own
-job when the [CI path filter](../.github/workflows/ci.yml) selects code changes,
+`make check` runs contract freshness, indexed plugin digests, Go module tidiness, formatting, vet
+and lint, console formatting, types and lint (failing on warnings), shell and Node.js script
+lint (`make check-scripts`), then the unit tier. CI runs the suites
+when the [CI path filter](../.github/workflows/ci.yml) selects code changes,
 and runs all non-fuzz jobs on `merge_group` (`checks_requested`) and pushes to
 `main`. Markdown-only pull requests outside `.github/` generally skip those
-jobs, except for four targeted doc filters: `contracts_docs`
-(`docs/operate/deployment.md` triggers `contracts`, including
-`make test-unit-scripts`), `console_docs` (`console/**/*.md` triggers
-`check-console`), `metrics_docs` (`docs/operate/observability.md` and
-`deploy/helm/templates/monitoring.yaml` trigger `test-unit-go`), and
-`guardrails_docs` (`docs/use/guardrails.md` triggers `test-unit-go`). The final
-`ci-gate` accepts jobs that succeeded or were skipped.
+jobs. The `contracts_docs` filter runs `contracts` (including `make test-unit-scripts`)
+for `docs/operate/deployment.md`. The `console_docs` filter runs `check-console`
+and `test-unit-console` for `console/**/*.md` and `docs/use/console.md`.
+Four filters run `test-unit-go` for documentation changes. They cover
+`docs/operate/observability.md` and `deploy/helm/templates/monitoring.yaml`
+(`metrics_docs`), `docs/use/guardrails.md` (`guardrails_docs`),
+`docs/operate/configuration.md` (`config_docs`) and `docs/operate/operations.md`
+(`operations_docs`).
+The final `ci-gate` accepts jobs that succeeded or were skipped.
 
 The service-backed targets start PostgreSQL 19 and Valkey with the
 [development](../deploy/compose.dev.yaml) and [test](../deploy/compose.test.yaml)
@@ -73,7 +75,7 @@ the jsdom `svelte` project. Both sit beside their code under `console/src`, and
 shared helpers in `console/tests/unit/support/` are imported via `#test/*`.
 
 Repository script unit tests run via `make test-unit-scripts`, which executes
-`node --test scripts/check-release-version.test.mjs` alongside the Go and
+`node --test scripts/*.test.mjs` alongside the Go and
 console suites during `make test-unit` (and in the CI `contracts` job).
 
 ### Go fuzzing
@@ -233,7 +235,7 @@ smokes and the vulnerability scan through `scripts/qualify-image.sh`.
 
 Use `make check-go`, `make check-console`, `make check-contracts`, or
 `make check-scripts` for focused static validation. Helm
-(`scripts/check-helm.sh`), dependency (`scripts/check-dependencies.sh`),
+(`scripts/check-helm.sh`), Dockerfile (`make check-dockerfiles`), dependency (`scripts/check-dependencies.sh`),
 workflow, and release checks run separately in CI.
 
 Run one package, file or test directly while iterating. Unit tests run with
