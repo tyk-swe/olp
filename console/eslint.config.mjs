@@ -227,7 +227,9 @@ export default [
       'svelte/no-navigation-without-resolve': ['error', { ignoreLinks: true }],
       'console-ux/no-bare-empty-state': 'error',
       'console-ux/no-raw-loading-text': 'error',
-      'console-ux/require-button-busy': 'error'
+      'console-ux/require-button-busy': 'error',
+      'console-ux/no-generic-aria-label': 'error',
+      'console-ux/no-bare-numeric-status-badge': 'error'
     }
   },
   {

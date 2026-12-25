@@ -117,7 +117,7 @@
   }
 </script>
 
-<div class="editor-shell stack" aria-label={`Code-mode ${title} editor`}>
+<section class="editor-shell stack" aria-label={`Code-mode ${title} editor`}>
   {#if referenceError}
     <p role="alert" class="inline-problem">
       Some choices could not be loaded. Existing selections are kept. Close and reopen to retry.
@@ -149,7 +149,7 @@
       <Button variant="quiet" disabled={mutation.busy || enrolling} onclick={cancel}>Cancel</Button>
     </div>
   </form>
-</div>
+</section>
 
 <style>
   form :global(legend) {

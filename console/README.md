@@ -153,6 +153,8 @@ error-level rules in `eslint.config.mjs`:
   `<Skeleton label="..." />` instead of raw `Loading…` text), and
   `console-ux/require-button-busy` (pass `busy` or `aria-busy` on non-cancel
   `Button` elements disabled on a busy flag).
+  `console-ux/no-generic-aria-label` requires a semantic role on labelled generic elements.
+  `console-ux/no-bare-numeric-status-badge` requires descriptive text or a screen reader label on colored numeric badges.
   The `console-ux/require-form-dialog` rule requires forms in dialogs to use `FormDialog` so busy and dirty state guard dismissal.
 - Across feature Svelte files (`src/lib/features/**/*.svelte`), `primitives`
   enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`

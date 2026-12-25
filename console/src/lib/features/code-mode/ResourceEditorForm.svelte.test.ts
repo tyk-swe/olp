@@ -136,6 +136,13 @@ describe('code-mode resource editor submissions', () => {
     expect(persist.mock.calls[1][1]).not.toBe(persist.mock.calls[0][1]);
   });
 
+  it('renders a semantic section landmark for the code-mode editor shell', () => {
+    const { target } = renderForm();
+    const section = target.querySelector('section.editor-shell[aria-label="Code-mode resource editor"]');
+    expect(section).not.toBeNull();
+    expect(target.querySelector('div.editor-shell')).toBeNull();
+  });
+
   it('ignores a completed request after the editor is closed', async () => {
     const pending = Promise.withResolvers<void>();
     const { target, unmount, onSaved, onDraftChange } = renderForm({ persist: () => pending.promise });

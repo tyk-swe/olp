@@ -329,7 +329,7 @@
       </td>
       <td class="num">
         {formatCost(item.charge, item.currency)}{#if item.uncharged_attempt_count > 0}
-          <StatusBadge tone="warning" label={String(item.uncharged_attempt_count)} />
+          <StatusBadge tone="warning" label={`${item.uncharged_attempt_count} uncharged`} />
         {/if}
       </td>
       <td>
