@@ -88,7 +88,7 @@ func costDeltaWithTotalSQL(s storage, totalMetaCTE string) string {
  MAX(window_id) FILTER(WHERE window_kind='total')::bigint,
  MAX(accrued) FILTER(WHERE window_kind='total')::text,
  MAX(charged) FILTER(WHERE window_kind='total')::text,
- (SELECT total_start FROM total_meta),(SELECT total_end FROM total_meta)
+ (SELECT total_start FROM total_meta),(SELECT total_end FROM total_meta),NULL::timestamptz
  FROM applied GROUP BY %[2]s`, s.table, s.column, totalMetaCTE)
 }
 
@@ -225,7 +225,7 @@ func reconcileCostWindowsWithTotalSQL(s storage, scoped bool, head string) strin
  MAX(r.window_id) FILTER (WHERE r.window_kind='total')::bigint,
  MAX(r.accrued) FILTER (WHERE r.window_kind='total')::text,
  MAX(r.charged) FILTER (WHERE r.window_kind='total')::text,
- a.total_start, a.total_end
+ a.total_start, a.total_end, statement_timestamp()
 FROM reconciled r JOIN accounts a ON a.id=r.%[2]s GROUP BY r.%[2]s, a.total_start, a.total_end ORDER BY r.%[2]s`, s.table, s.column, s.pruneScope(scoped), head)
 }
 

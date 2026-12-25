@@ -48,6 +48,9 @@ func (s *Sessions) reserveSessionDebit(ctx context.Context, x *Run, authority ke
 	}
 	bounds := x.attemptBounds(attempt)
 	applicable := x.admissionLimits(authority)
+	if x.model.workflow != nil {
+		applicable = x.admissionLimitsForModel(authority, attempt.UpstreamModel)
+	}
 	debit, failure := s.core.flow.ReserveDebit(ctx, workflow.DebitRequest{
 		ReleaseID: snapshot.Generation().ID, RouteRevisionID: x.Plan.Leg.Route.RevisionID, Authority: authority,
 		Attempt: attempt, Boundaries: applicable.CostBoundaries(), Supply: supply,

@@ -43,6 +43,7 @@ type Accounting struct {
 	holds         quota.Holds
 	lease         *admission.Lease
 	costGrowMu    sync.Mutex
+	modelCosts    modelCostHolds
 	sessionDebit  *workflow.Debit
 	firstStep     *modelStepAccounting
 	deferred      *events.Deferred
