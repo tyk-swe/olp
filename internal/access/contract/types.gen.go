@@ -3710,9 +3710,6 @@ type CreateGuardrailRequestOnError string
 
 // EndUserLimits A complete limit set. Null or omitted dimensions are unlimited.
 type EndUserLimits struct {
-	// BudgetDuration Optional custom rolling window duration for total_cost_limit (e.g. 1h, 10d, 30d). Requires total_cost_limit.
-	BudgetDuration nullable.Nullable[string] `json:"budget_duration,omitempty"`
-
 	// CostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 	CostBasis      *EndUserLimitsCostBasis   `json:"cost_basis,omitempty"`
 	DailyCostLimit nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
@@ -3723,9 +3720,6 @@ type EndUserLimits struct {
 	MonthlyCostLimit  nullable.Nullable[string]     `json:"monthly_cost_limit,omitempty"`
 	RequestsPerMinute nullable.Nullable[int32]      `json:"requests_per_minute,omitempty"`
 	TokensPerMinute   nullable.Nullable[int64]      `json:"tokens_per_minute,omitempty"`
-
-	// TotalCostLimit Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset.
-	TotalCostLimit nullable.Nullable[string] `json:"total_cost_limit,omitempty"`
 
 	// WeeklyCostLimit Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed.
 	WeeklyCostLimit nullable.Nullable[string] `json:"weekly_cost_limit,omitempty"`

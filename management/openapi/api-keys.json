@@ -2115,7 +2115,7 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
         },
         "additionalProperties": {
-          "$ref": "./shared.json#/components/schemas/EndUserLimits"
+          "$ref": "./shared.json#/components/schemas/KeyScopedLimits"
         },
         "description": "Additional per-key limits by ingress route slug. All ordinary key and hierarchy limits still apply. No entry or an empty entry adds no limit. Fallback costs and retries accrue to the original named route; classifier requests use their own route. Subscription routes enforce rates and concurrency but remain exempt from USD budgets. Clearing entries never resets accrued spend."
       },
@@ -2126,7 +2126,7 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$"
         },
         "additionalProperties": {
-          "$ref": "./shared.json#/components/schemas/EndUserLimits"
+          "$ref": "./shared.json#/components/schemas/KeyScopedLimits"
         },
         "description": "Additional per-key limits keyed by upstream model identifier (at most 100 entries). Enforced during attempt admission once the target model is resolved; exhausting one model preserves fallback to uncapped models on the same route."
       },

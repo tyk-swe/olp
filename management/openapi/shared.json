@@ -887,21 +887,6 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
-          "total_cost_limit": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
-          },
-          "budget_duration": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
-            "description": "Optional custom rolling window duration for total_cost_limit (e.g. 1h, 10d, 30d). Requires total_cost_limit."
-          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -919,6 +904,34 @@
             "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         }
+      },
+      "KeyScopedLimits": {
+        "description": "Per-route or per-model limits on one API key. Total budgets apply only to key-scoped accounts.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EndUserLimits"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "total_cost_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+              },
+              "budget_duration": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+                "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+              }
+            }
+          }
+        ]
       },
       "EndUserPolicy": {
         "type": "object",
