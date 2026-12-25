@@ -134,7 +134,7 @@ func TestDynamicThresholdsAndLiveReload(t *testing.T) {
 		}
 		select {
 		case change := <-tracker.changes:
-			if change.provider != lowQPS || change.until.Sub(time.Now()) != 120*time.Second {
+			if change.provider != lowQPS || time.Until(change.until) != 120*time.Second {
 				t.Fatalf("unexpected fleet circuit change: %+v", change)
 			}
 		default:
