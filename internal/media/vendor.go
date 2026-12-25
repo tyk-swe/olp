@@ -1,8 +1,13 @@
 package media
 
 import (
+	"mime"
+	"path/filepath"
+	"strings"
+
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/internal/platform/staging"
 )
 
 type encoder[P Params] func(r *Request, p P, cfg connectors.Config, model string) (*UpstreamCall, *Error)
@@ -103,4 +108,23 @@ func runJob[J JobCall](encode func(J) (*UpstreamCall, *Error), job J) (*Upstream
 
 func unservedOperation() *Error {
 	return invalidMedia("The vendor's media codec does not serve this operation.")
+}
+
+func mediaContentType(file staging.Part, prefix, fallback string) (string, bool) {
+	mediaType := strings.ToLower(strings.TrimSpace(file.ContentType))
+	if semi := strings.IndexByte(mediaType, ';'); semi >= 0 {
+		mediaType = strings.TrimSpace(mediaType[:semi])
+	}
+	if strings.HasPrefix(mediaType, prefix) {
+		return mediaType, true
+	}
+	if mediaType != "" && mediaType != "application/octet-stream" {
+		return "", false
+	}
+	if ext := filepath.Ext(file.Filename); ext != "" {
+		if detected, _, err := mime.ParseMediaType(mime.TypeByExtension(ext)); err == nil && strings.HasPrefix(strings.ToLower(detected), prefix) {
+			return strings.ToLower(detected), true
+		}
+	}
+	return fallback, true
 }
