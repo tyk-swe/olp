@@ -123,6 +123,23 @@ export interface SyncInlineAlertsParams {
   newRequestId?: () => string;
 }
 
+export interface InlineAlertsPlan {
+  readonly initialRules: readonly Rule[];
+  readonly rows: readonly InlineAlertRow[];
+  reconcile: (result: SyncInlineAlertsResult) => void;
+}
+
+export async function saveInlineAlerts(
+  plan: InlineAlertsPlan,
+  subject: Omit<SyncInlineAlertsParams, 'initialRules' | 'rows'>
+) {
+  const result = await syncInlineAlerts({ ...subject, initialRules: plan.initialRules, rows: plan.rows });
+  if (!result.ok) {
+    plan.reconcile(result);
+    throw new Error(formatAlertSyncFailure(result, { budgetSaved: false, subjectLabel: subject.subjectLabel }));
+  }
+}
+
 export interface InlineAlertFailure {
   action: 'delete' | 'update' | 'create';
   key?: string;

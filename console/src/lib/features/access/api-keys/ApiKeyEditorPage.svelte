@@ -29,14 +29,8 @@
   import type { ConnectionPolicy } from './connectionExample';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
-  import {
-    createRule,
-    deleteRule,
-    notificationQueries,
-    updateRule,
-    type Rule
-  } from '#lib/features/notifications/api.js';
-  import { syncInlineAlerts, type InlineAlertRow } from '#lib/features/budgets/inlineAlerts.js';
+  import { createRule, deleteRule, notificationQueries, updateRule } from '#lib/features/notifications/api.js';
+  import { saveInlineAlerts, type InlineAlertsPlan } from '#lib/features/budgets/inlineAlerts.js';
   import type { Component } from 'svelte';
 
   const write = useMutation<PolicyField>();
@@ -115,10 +109,7 @@
       write.check(formProblem(`API key saved, but refreshing failed. ${errorMessage(refreshed.error)}`));
   }
 
-  function submit(
-    result: ApiKeyPolicyResult,
-    alertsPlan: { readonly initialRules: readonly Rule[]; readonly rows: readonly InlineAlertRow[] } | null = null
-  ) {
+  function submit(result: ApiKeyPolicyResult, alertsPlan: InlineAlertsPlan | null = null) {
     if (!canManage || write.busy || policyDirty || policyBusy) return Promise.resolve(false);
     if (!write.check(result)) return Promise.resolve(false);
     const command = result.value;
@@ -138,9 +129,7 @@
           }
           if (alertsPlan) {
             try {
-              await syncInlineAlerts({
-                initialRules: alertsPlan.initialRules,
-                rows: alertsPlan.rows,
+              await saveInlineAlerts(alertsPlan, {
                 subjectKind: 'api_key',
                 subjectId: command.key.id,
                 projectId: command.key.project_id ?? null,
@@ -183,9 +172,7 @@
         issued = { secret: created, policy: command.input };
         if (alertsPlan) {
           try {
-            await syncInlineAlerts({
-              initialRules: [],
-              rows: alertsPlan.rows,
+            await saveInlineAlerts(alertsPlan, {
               subjectKind: 'api_key',
               subjectId: created.id,
               projectId: command.input.project_id ?? null,

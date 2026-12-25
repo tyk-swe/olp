@@ -619,7 +619,7 @@ describe('playground composer', () => {
 
     setFieldValue(target.querySelector<HTMLInputElement>('input[aria-label="Lane 1 route slug"]')!, 'route-a');
     setFieldValue(target.querySelector<HTMLInputElement>('input[aria-label="Lane 2 route slug"]')!, 'route-b');
-    const followUp = target.querySelector<HTMLInputElement>('input[aria-label="Follow-up message"]')!;
+    const followUp = target.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comparison prompt"]')!;
     setFieldValue(followUp, 'Compare unary abort');
 
     clickButton(target, 'Run test');

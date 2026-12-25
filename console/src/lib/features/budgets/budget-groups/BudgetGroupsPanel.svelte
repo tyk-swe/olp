@@ -18,29 +18,21 @@
     type UpdateBudgetGroupInput
   } from '#lib/features/budgets/budget-groups/api.js';
   import { type BudgetGroup, budgetGroupKeys, budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
-  import {
-    createRule,
-    deleteRule,
-    notificationQueries,
-    updateRule,
-    type Rule
-  } from '#lib/features/notifications/api.js';
+  import { createRule, deleteRule, notificationQueries, updateRule } from '#lib/features/notifications/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import BudgetGroupCreateDialog from './BudgetGroupCreateDialog.svelte';
-  import { syncInlineAlerts, type InlineAlertRow } from '../inlineAlerts.js';
+  import { saveInlineAlerts, type InlineAlertsPlan } from '../inlineAlerts.js';
   import { budgetGroupServerFields, type BudgetGroupField } from './budgetGroupDraft';
 
-  type AlertsPlan = { readonly initialRules: readonly Rule[]; readonly rows: readonly InlineAlertRow[] };
-
   type DrawerSubmitPayload =
-    | { readonly kind: 'create'; readonly input: CreateBudgetGroupInput; readonly alerts: AlertsPlan | null }
+    | { readonly kind: 'create'; readonly input: CreateBudgetGroupInput; readonly alerts: InlineAlertsPlan | null }
     | {
         readonly kind: 'update';
         readonly group: BudgetGroup;
         readonly input: UpdateBudgetGroupInput;
-        readonly alerts: AlertsPlan | null;
+        readonly alerts: InlineAlertsPlan | null;
       };
 
   const drawerAction = useMutation<BudgetGroupField>();
@@ -119,9 +111,7 @@
           const created = await createBudgetGroup(value, requestId);
           if (payload.alerts) {
             try {
-              await syncInlineAlerts({
-                initialRules: [],
-                rows: payload.alerts.rows,
+              await saveInlineAlerts(payload.alerts, {
                 subjectKind: 'budget_group',
                 subjectId: created.id,
                 projectId: value.project_id ?? null,
@@ -204,9 +194,7 @@
         }
         if (payload.alerts) {
           try {
-            await syncInlineAlerts({
-              initialRules: payload.alerts.initialRules,
-              rows: payload.alerts.rows,
+            await saveInlineAlerts(payload.alerts, {
               subjectKind: 'budget_group',
               subjectId: payload.group.id,
               projectId: payload.group.project_id ?? null,

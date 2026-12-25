@@ -153,6 +153,7 @@ error-level rules in `eslint.config.mjs`:
   `<Skeleton label="..." />` instead of raw `Loading…` text), and
   `console-ux/require-button-busy` (pass `busy` or `aria-busy` on non-cancel
   `Button` elements disabled on a busy flag).
+  The `console-ux/require-form-dialog` rule requires forms in dialogs to use `FormDialog` so busy and dirty state guard dismissal.
 - Across feature Svelte files (`src/lib/features/**/*.svelte`), `primitives`
   enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`
   (`StatusBadge`), `primitives/no-raw-text-button` (`Button`),

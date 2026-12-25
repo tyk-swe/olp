@@ -16,7 +16,7 @@
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { holds } from '#lib/session/authorization.js';
-  import { notificationQueries, type Rule } from '#lib/features/notifications/api.js';
+  import { notificationQueries } from '#lib/features/notifications/api.js';
   import { canChangeNotification } from '#lib/features/notifications/presentation.js';
   import { costBasisLabels, enforcementModeLabels, limitFields } from '../limitForm.js';
   import InlineThresholdAlerts from '../InlineThresholdAlerts.svelte';
@@ -27,6 +27,7 @@
     matchingThresholdRules,
     validateInlineAlerts,
     type InlineAlertRow,
+    type InlineAlertsPlan,
     type InlineAlertRowError
   } from '../inlineAlerts.js';
   import type { CreateBudgetGroupInput, UpdateBudgetGroupInput } from './api.js';
@@ -37,15 +38,13 @@
     type BudgetGroupField
   } from './budgetGroupDraft';
 
-  type BudgetGroupAlertsPlan = { readonly initialRules: readonly Rule[]; readonly rows: readonly InlineAlertRow[] };
-
   type BudgetGroupSubmitPayload =
-    | { readonly kind: 'create'; readonly input: CreateBudgetGroupInput; readonly alerts: BudgetGroupAlertsPlan | null }
+    | { readonly kind: 'create'; readonly input: CreateBudgetGroupInput; readonly alerts: InlineAlertsPlan | null }
     | {
         readonly kind: 'update';
         readonly group: BudgetGroup;
         readonly input: UpdateBudgetGroupInput;
-        readonly alerts: BudgetGroupAlertsPlan | null;
+        readonly alerts: InlineAlertsPlan | null;
       };
 
   let {
@@ -174,8 +173,15 @@
 
     if (!groupValid || !checked.ok) return focusFormError(form);
 
-    const alerts: BudgetGroupAlertsPlan | null = shouldSyncAlerts
-      ? { initialRules: matchedRules, rows: $state.snapshot(alertRows) }
+    const alerts: InlineAlertsPlan | null = shouldSyncAlerts
+      ? {
+          initialRules: matchedRules,
+          rows: $state.snapshot(alertRows),
+          reconcile: (result) => {
+            alertRows = result.reconciledRows;
+            alertRowErrors = result.rowErrors;
+          }
+        }
       : null;
 
     const saved = currentEditing
@@ -261,7 +267,6 @@
             />
           {/if}
 
-
           <div class="rate-grid">
             {#each rateFields as { key, label } (key)}
               <InputField {label} error={action.fieldErrors[key]} bind:value={draft[key]} inputmode="numeric" />
@@ -300,6 +305,13 @@
             busy={action.busy}
             loading={isEdit ? rulesQuery.isPending || destinationsQuery.isPending : destinationsQuery.isPending}
             unavailable={isEdit ? rulesQuery.isError || destinationsQuery.isError : destinationsQuery.isError}
+            error={rulesQuery.isError ? rulesQuery.error : destinationsQuery.error}
+            retrying={rulesQuery.isFetching || destinationsQuery.isFetching}
+            onRetry={() =>
+              Promise.all([
+                rulesQuery.isError && rulesQuery.refetch(),
+                destinationsQuery.isError && destinationsQuery.refetch()
+              ])}
             rowErrors={alertRowErrors}
           />
         {/if}

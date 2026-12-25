@@ -19,7 +19,7 @@
   import { focusFormError, focusErrorSummary } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { routeQueries } from '#lib/domain/routes/api.js';
-  import { notificationQueries, type Rule } from '#lib/features/notifications/api.js';
+  import { notificationQueries } from '#lib/features/notifications/api.js';
   import { canChangeNotification } from '#lib/features/notifications/presentation.js';
   import { enforcementModeLabels } from '#lib/features/budgets/limitForm.js';
   import InlineThresholdAlerts from '#lib/features/budgets/InlineThresholdAlerts.svelte';
@@ -30,6 +30,7 @@
     matchingThresholdRules,
     validateInlineAlerts,
     type InlineAlertRow,
+    type InlineAlertsPlan,
     type InlineAlertRowError
   } from '#lib/features/budgets/inlineAlerts.js';
 
@@ -70,10 +71,7 @@
     submitError: string;
     canManage: boolean;
     publicationBlocked?: boolean;
-    onSubmit: (
-      result: ApiKeyPolicyResult,
-      alerts: { readonly initialRules: readonly Rule[]; readonly rows: readonly InlineAlertRow[] } | null
-    ) => boolean | Promise<boolean>;
+    onSubmit: (result: ApiKeyPolicyResult, alerts: InlineAlertsPlan | null) => boolean | Promise<boolean>;
     onSaved: () => void;
     onCancel: () => void;
     errors: FieldErrors<PolicyField>;
@@ -210,7 +208,16 @@
         return;
       }
     }
-    const alertsPlan = shouldSyncAlerts ? { initialRules: matchedRules, rows: $state.snapshot(alertRows) } : null;
+    const alertsPlan: InlineAlertsPlan | null = shouldSyncAlerts
+      ? {
+          initialRules: matchedRules,
+          rows: $state.snapshot(alertRows),
+          reconcile: (result) => {
+            alertRows = result.reconciledRows;
+            alertRowErrors = result.rowErrors;
+          }
+        }
+      : null;
     const submittedRevision = editRevision;
     const saved = await onSubmit(result, alertsPlan);
     if (saved && editRevision === submittedRevision) {
@@ -362,6 +369,13 @@
           busy={Boolean(busy)}
           loading={editing ? rulesQuery.isPending || destinationsQuery.isPending : destinationsQuery.isPending}
           unavailable={editing ? rulesQuery.isError || destinationsQuery.isError : destinationsQuery.isError}
+          error={rulesQuery.isError ? rulesQuery.error : destinationsQuery.error}
+          retrying={rulesQuery.isFetching || destinationsQuery.isFetching}
+          onRetry={() =>
+            Promise.all([
+              rulesQuery.isError && rulesQuery.refetch(),
+              destinationsQuery.isError && destinationsQuery.refetch()
+            ])}
           rowErrors={alertRowErrors}
         />
       {/if}
