@@ -128,9 +128,22 @@ describe('semantic border token contrast', () => {
 
     it(`keeps focus indicator contrast at or above 3:1 in ${theme} mode`, () => {
       const focus = color('--focus');
-      for (const surfaceToken of ['--canvas', '--surface', '--surface-subtle', '--surface-selected']) {
+      for (const surfaceToken of [
+        '--canvas',
+        '--surface',
+        '--surface-subtle',
+        '--surface-selected',
+        '--surface-raised',
+        '--surface-hover'
+      ]) {
         expect(contrastRatio(focus, color(surfaceToken))).toBeGreaterThanOrEqual(3);
       }
+    });
+
+    it(`meets WCAG 2.2 SC 1.4.3 text contrast on --surface-hover in ${theme} mode`, () => {
+      const surfaceHover = color('--surface-hover');
+      expect(contrastRatio(color('--foreground'), surfaceHover)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(color('--foreground-muted'), surfaceHover)).toBeGreaterThanOrEqual(4.5);
     });
   }
 
@@ -266,5 +279,26 @@ describe('playground alignment, compare ellipsis, and elevated sticky card bars'
     expect(playgroundCompareViewSvelte).toMatch(
       /\.lane-route-input\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/
     );
+  });
+});
+
+describe('shared active-option focus outline utility', () => {
+  const entityPickerSvelte = readFileSync(new URL('../lib/components/EntityPicker.svelte', import.meta.url), 'utf8');
+  const commandPaletteSvelte = readFileSync(new URL('../lib/shell/CommandPalette.svelte', import.meta.url), 'utf8');
+
+  it('defines .active-option in controls.css with --surface-hover and a 2px inset --focus outline', () => {
+    expect(controlsCss).toMatch(
+      /\.active-option\s*\{[^}]*background:\s*var\(--surface-hover\);[^}]*outline:\s*2px solid var\(--focus\);[^}]*outline-offset:\s*-2px;/
+    );
+    expect(baseCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*--focus:\s*Highlight;/);
+  });
+
+  it('applies .active-option in EntityPicker and CommandPalette without local color-mix or duplicate forced-colors overrides', () => {
+    expect(entityPickerSvelte).toContain('class:active-option={index === activeIndex}');
+    expect(entityPickerSvelte).not.toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*\.picker-option\.is-active/);
+
+    expect(commandPaletteSvelte).toContain('class:active-option={entry === selected}');
+    expect(commandPaletteSvelte).not.toMatch(/\.option\.selected\s*\{[^}]*color-mix\(/);
+    expect(commandPaletteSvelte).not.toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*\.option\.selected/);
   });
 });

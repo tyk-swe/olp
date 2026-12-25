@@ -570,6 +570,7 @@
                 id={optionId(index)}
                 class="picker-option"
                 class:is-active={index === activeIndex}
+                class:active-option={index === activeIndex}
                 class:is-selected={selected}
                 role="option"
                 aria-selected={selected}
@@ -823,7 +824,6 @@
     cursor: pointer;
   }
 
-  .picker-option.is-active,
   .picker-option:hover {
     background: var(--surface-hover);
   }
@@ -897,8 +897,7 @@
   }
 
   @media (forced-colors: active) {
-    .combobox-shell.is-multiple:focus-within,
-    .picker-option.is-active {
+    .combobox-shell.is-multiple:focus-within {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }

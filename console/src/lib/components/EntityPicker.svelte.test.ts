@@ -99,12 +99,17 @@ it('supports ArrowDown, ArrowUp, and Escape keyboard navigation', async () => {
   key(input, 'ArrowDown');
   expect(input.getAttribute('aria-expanded')).toBe('true');
   await eventually(() => expect(input.getAttribute('aria-activedescendant')).toBe('probe-opt-0'));
+  expect(target.querySelector('#probe-opt-0')?.classList.contains('active-option')).toBe(true);
+  expect(target.querySelector('#probe-opt-1')?.classList.contains('active-option')).toBe(false);
 
   key(input, 'ArrowDown');
   expect(input.getAttribute('aria-activedescendant')).toBe('probe-opt-1');
+  expect(target.querySelector('#probe-opt-0')?.classList.contains('active-option')).toBe(false);
+  expect(target.querySelector('#probe-opt-1')?.classList.contains('active-option')).toBe(true);
 
   key(input, 'ArrowUp');
   expect(input.getAttribute('aria-activedescendant')).toBe('probe-opt-0');
+  expect(target.querySelector('#probe-opt-0')?.classList.contains('active-option')).toBe(true);
 
   key(input, 'Escape');
   expect(input.getAttribute('aria-expanded')).toBe('false');
@@ -386,8 +391,9 @@ it('scrolls the active option into view on ArrowDown and ArrowUp', async () => {
 
 it('defines forced-colors highlight outlines and listbox scroll padding', () => {
   expect(entityPickerSource).toMatch(/\.picker-listbox\s*\{[^}]*scroll-padding-block:/s);
+  expect(entityPickerSource).toContain('class:active-option={index === activeIndex}');
   expect(entityPickerSource).toMatch(
-    /@media\s*\(forced-colors:\s*active\)\s*\{[^}]*\.combobox-shell\.is-multiple:focus-within[^}]*\.picker-option\.is-active[^}]*outline:\s*2px solid Highlight;\s*outline-offset:\s*-2px;/s
+    /@media\s*\(forced-colors:\s*active\)\s*\{[^}]*\.combobox-shell\.is-multiple:focus-within\s*\{\s*outline:\s*2px solid Highlight;\s*outline-offset:\s*-2px;/s
   );
 });
 
