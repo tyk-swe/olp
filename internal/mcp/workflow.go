@@ -188,6 +188,7 @@ func (s *Server) Resolve(_ context.Context, authority keyauthority.Authority, re
 		return nil, workflowFailure(errToolsetNotFound)
 	}
 	var tools []WorkflowTool
+	seen := map[string]struct{}{}
 	for _, id := range toolsets {
 		resolved, failure := s.resolveToolset(authority, release.Snapshot(), id)
 		if failure != nil {
@@ -197,9 +198,10 @@ func (s *Server) Resolve(_ context.Context, authority keyauthority.Authority, re
 			return nil, workflowFailure(errToolDefinitionChanged)
 		}
 		for _, tool := range resolved.tools {
-			if slices.ContainsFunc(tools, func(existing WorkflowTool) bool { return existing.Definition.Alias == tool.Alias }) {
+			if _, duplicate := seen[tool.Alias]; duplicate {
 				return nil, &WorkflowError{Status: http.StatusBadRequest, Code: "duplicate_tool_alias", Message: "Selected toolsets must not contain duplicate aliases."}
 			}
+			seen[tool.Alias] = struct{}{}
 			tools = append(tools, WorkflowTool{ToolsetID: id, RevisionID: resolved.revisionID, Definition: tool})
 		}
 	}
@@ -235,15 +237,18 @@ func (s *Server) Call(ctx context.Context, call WorkflowCall) (json.RawMessage, 
 	if s == nil || s.runtime == nil || !s.executor.available() || call.Authority.ProjectID == nil || call.Release == nil || call.Release.Snapshot() == nil {
 		return nil, workflowFailure(errLedger)
 	}
-	resolved, failure := s.resolveToolset(call.Authority, call.Release.Snapshot(), call.Tool.ToolsetID)
+	snapshot := call.Release.Snapshot()
+	resolved, failure := s.resolveToolsetSummary(call.Authority, snapshot, call.Tool.ToolsetID)
 	if failure != nil {
 		return nil, workflowFailure(failure)
 	}
-	index := slices.IndexFunc(resolved.tools, func(tool routing.MCPToolsetTool) bool { return tool.Alias == call.Tool.Definition.Alias })
-	if resolved.revisionID != call.Tool.RevisionID || index < 0 {
+	if resolved.revisionID != call.Tool.RevisionID {
 		return nil, workflowFailure(errToolDefinitionChanged)
 	}
-	tool := resolved.tools[index]
+	tool, status, ok := snapshot.MCPToolsetLookup(resolved.revisionID, call.Tool.Definition.Alias)
+	if !ok || status != routing.MCPToolsetLookupFound {
+		return nil, workflowFailure(errToolDefinitionChanged)
+	}
 	if tool.Classification != "read_only" && call.Approval == nil {
 		return nil, &WorkflowError{Status: http.StatusForbidden, Code: "tool_approval_required", Message: "This tool requires approval before it can be called."}
 	}

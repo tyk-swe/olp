@@ -213,7 +213,7 @@ type Snapshot struct {
 type compiledArtifacts struct {
 	agentPublications    *agentPublicationIndex
 	guardrailIndex       *guardrails.Index
-	mcpTools             map[string]MCPToolsetResolution
+	mcpTools             map[string]compiledMCPToolset
 	guardrailEngines     map[string]guardrails.Engines
 	toolGuardrailEngines map[string]guardrails.Engines
 	hasBodyLimits        bool
