@@ -152,3 +152,40 @@ func TestRequestFiltersStatusClassAndIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestFiltersCacheResult(t *testing.T) {
+	bad := "cached"
+	if p := usageProblem(t, RequestFilters{CacheResult: &bad}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("bad cache_result gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	anyHit := "any_hit"
+	fAny := RequestFilters{CacheResult: &anyHit, Projects: AllProjects()}
+	if err := fAny.Validate(); err != nil {
+		t.Fatalf("any_hit validation failed: %v", err)
+	}
+	var qAny filterQuery
+	fAny.push(&qAny)
+	if got, want := qAny.sql(), " AND r.cache_result IN ('hit', 'semantic-hit')"; got != want {
+		t.Fatalf("any_hit sql = %q, want %q", got, want)
+	}
+	if len(qAny.args) != 0 {
+		t.Fatalf("any_hit args = %v, want empty", qAny.args)
+	}
+
+	for _, exact := range []string{"hit", "semantic-hit", "miss", "bypass"} {
+		v := exact
+		f := RequestFilters{CacheResult: &v, Projects: AllProjects()}
+		if err := f.Validate(); err != nil {
+			t.Fatalf("cache_result=%q validation failed: %v", exact, err)
+		}
+		var q filterQuery
+		f.push(&q)
+		if got, want := q.sql(), " AND r.cache_result = $1"; got != want {
+			t.Fatalf("cache_result=%q sql = %q, want %q", exact, got, want)
+		}
+		if len(q.args) != 1 || q.args[0] != exact {
+			t.Fatalf("cache_result=%q args = %v, want [%s]", exact, q.args, exact)
+		}
+	}
+}

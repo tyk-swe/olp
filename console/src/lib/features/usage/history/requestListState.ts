@@ -9,6 +9,8 @@ import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export const STATUS_CLASSES = ['errors', '4xx', '5xx', '2xx'] as const;
 export type StatusClass = (typeof STATUS_CLASSES)[number];
+export const CACHE_RESULTS = ['any_hit', 'hit', 'semantic-hit', 'miss', 'bypass'] as const;
+export type CacheResultFilter = (typeof CACHE_RESULTS)[number];
 export const TRACE_ID = /^[0-9a-f]{32}$/i;
 
 export type RequestForm = {
@@ -23,6 +25,7 @@ export type RequestForm = {
   operation: string;
   statusCode: string;
   statusClass: string;
+  cacheResult: string;
   traceId: string;
   requestId: string;
   errorClass: string;
@@ -45,6 +48,7 @@ const params = {
   operation: 'operation',
   statusCode: 'status_code',
   statusClass: 'status_class',
+  cacheResult: 'cache_result',
   traceId: 'trace_id',
   requestId: 'request_id',
   errorClass: 'error_class',
@@ -63,6 +67,10 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
   const statusClass = state.statusClass.trim().toLowerCase();
   query.status_class = (STATUS_CLASSES as readonly string[]).includes(statusClass)
     ? (statusClass as StatusClass)
+    : undefined;
+  const cacheResult = state.cacheResult.trim().toLowerCase();
+  query.cache_result = (CACHE_RESULTS as readonly string[]).includes(cacheResult)
+    ? (cacheResult as CacheResultFilter)
     : undefined;
   const traceId = state.traceId.trim().toLowerCase();
   query.trace_id = traceId || undefined;
@@ -84,6 +92,9 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
   if (statusClass && !(STATUS_CLASSES as readonly string[]).includes(statusClass))
     return `Unknown status class: ${form.statusClass}`;
   if (statusClass && statusCode) return 'Use either a status preset or an exact status code, not both.';
+  const cacheResult = form.cacheResult.trim().toLowerCase();
+  if (cacheResult && !(CACHE_RESULTS as readonly string[]).includes(cacheResult))
+    return `Unknown cache status: ${form.cacheResult}`;
   const statusError = statusCode
     ? wholeNumber(statusCode, { max: 65535 }, `Status code must be an integer from 0 to 65535: ${statusCode}`)
     : undefined;

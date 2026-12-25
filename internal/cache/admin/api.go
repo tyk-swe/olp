@@ -2,6 +2,9 @@ package admin
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -11,6 +14,8 @@ import (
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/param"
 )
 
 type API struct {
@@ -51,9 +56,12 @@ type avoidedCost struct {
 type statisticsReply struct {
 	Configured   bool          `json:"configured"`
 	Requests     int64         `json:"requests"`
+	ExactHits    int64         `json:"exact_hits"`
+	SemanticHits int64         `json:"semantic_hits"`
 	Hits         int64         `json:"hits"`
 	Misses       int64         `json:"misses"`
 	Bypasses     int64         `json:"bypasses"`
+	HitRate      float64       `json:"hit_rate"`
 	AvoidedCosts []avoidedCost `json:"avoided_costs"`
 }
 
@@ -103,18 +111,137 @@ func (a *API) purge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	})
 }
 
-func (a *API) statistics(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	route := r.URL.Query().Get("route")
-	if route != "" && !ids.ValidRouteSlug(route) {
-		return httpkit.Reply{}, problem.Invalid("route", "Use a route slug.")
+type statisticsFilters struct {
+	Start     *time.Time
+	End       *time.Time
+	ProjectID *string
+	Route     *string
+	APIKeyID  *string
+	Model     *string
+	Operation *string
+}
+
+func parseStatisticsFilters(r *http.Request, p authz.Principal, now time.Time) (statisticsFilters, error) {
+	query := r.URL.Query()
+	var (
+		f   statisticsFilters
+		err error
+	)
+	if f.Start, err = param.Time(query, "start"); err != nil {
+		return f, err
 	}
-	var requests, hits, misses, bypasses int64
-	const bounds = ` FROM olp.requests r JOIN olp.api_keys k ON k.id=r.api_key_id WHERE r.started_at>=now()-interval '30 days' AND ($1 OR k.project_id=ANY($2::uuid[])) AND ($3='' OR r.route_slug=$3)`
-	err := a.server.Pool.QueryRow(r.Context(), `SELECT count(*) FILTER (WHERE r.cache_result IS NOT NULL),count(*) FILTER (WHERE r.cache_result IN ('hit','semantic-hit')),count(*) FILTER (WHERE r.cache_result='miss'),count(*) FILTER (WHERE r.cache_result='bypass')`+bounds, p.AllProjects, p.ProjectIDs(), route).Scan(&requests, &hits, &misses, &bypasses)
+	if f.End, err = param.Time(query, "end"); err != nil {
+		return f, err
+	}
+	if f.Start == nil && f.End == nil {
+		defaultStart := now.UTC().Add(-30 * 24 * time.Hour)
+		f.Start = &defaultStart
+	}
+	if f.Start != nil && f.End != nil && !f.End.After(*f.Start) {
+		return f, problem.Fail(http.StatusBadRequest, "invalid_range", "Use a positive start to end range.")
+	}
+	if f.Route = param.Text(query, "route"); f.Route != nil && !ids.ValidRouteSlug(*f.Route) {
+		return f, problem.Invalid("route", "Use a route slug.")
+	}
+	if f.ProjectID, err = param.UUID(query, "project_id"); err != nil {
+		return f, err
+	}
+	if f.ProjectID != nil {
+		if err = p.Project(f.ProjectID, authz.View); err != nil {
+			return f, err
+		}
+	}
+	if f.APIKeyID, err = param.UUID(query, "api_key_id"); err != nil {
+		return f, err
+	}
+	f.Model = param.Text(query, "model")
+	if f.Operation = param.Text(query, "operation"); f.Operation != nil && !usage.ValidOperation(*f.Operation) {
+		return f, problem.Fail(http.StatusBadRequest, "invalid_operation", "The operation filter is invalid.")
+	}
+	return f, nil
+}
+
+type sqlBuilder struct {
+	text strings.Builder
+	args []any
+}
+
+func (b *sqlBuilder) push(fragment string) { b.text.WriteString(fragment) }
+
+func (b *sqlBuilder) bind(value any) string {
+	b.args = append(b.args, value)
+	return "$" + strconv.Itoa(len(b.args))
+}
+
+func (b *sqlBuilder) appendCommonFilters(f statisticsFilters, p authz.Principal) {
+	b.push(" AND (" + b.bind(p.AllProjects) + " OR k.project_id=ANY(" + b.bind(p.ProjectIDs()) + "::uuid[]))")
+	if f.Start != nil {
+		b.push(" AND r.started_at>=" + b.bind(*f.Start))
+	}
+	if f.End != nil {
+		b.push(" AND r.started_at<" + b.bind(*f.End))
+	}
+	if f.ProjectID != nil {
+		b.push(" AND k.project_id=" + b.bind(*f.ProjectID) + "::uuid")
+	}
+	if f.Route != nil {
+		b.push(" AND r.route_slug=" + b.bind(*f.Route))
+	}
+	if f.APIKeyID != nil {
+		b.push(" AND r.api_key_id=" + b.bind(*f.APIKeyID) + "::uuid")
+	}
+	if f.Operation != nil {
+		b.push(" AND r.operation=" + b.bind(*f.Operation))
+	}
+}
+
+func buildStatisticsQueries(f statisticsFilters, p authz.Principal) (countsSQL string, countsArgs []any, costsSQL string, costsArgs []any) {
+	var counts sqlBuilder
+	counts.push(`SELECT count(*) FILTER (WHERE r.cache_result IS NOT NULL),` +
+		`count(*) FILTER (WHERE r.cache_result='hit'),` +
+		`count(*) FILTER (WHERE r.cache_result='semantic-hit'),` +
+		`count(*) FILTER (WHERE r.cache_result IN ('hit','semantic-hit')),` +
+		`count(*) FILTER (WHERE r.cache_result='miss'),` +
+		`count(*) FILTER (WHERE r.cache_result='bypass')` +
+		` FROM olp.requests r JOIN olp.api_keys k ON k.id=r.api_key_id WHERE true`)
+	counts.appendCommonFilters(f, p)
+	if f.Model != nil {
+		counts.push(` AND EXISTS (SELECT 1 FROM olp.attempts a WHERE a.request_id=r.id AND a.request_started_at=r.started_at AND a.upstream_model=` + counts.bind(*f.Model) + `)`)
+	}
+
+	var costs sqlBuilder
+	costs.push(`SELECT COALESCE(btrim(f.currency),''),sum(f.cache_avoided_cost)::text` +
+		` FROM olp.attempt_usage_facts f` +
+		` JOIN olp.requests r ON r.id=f.request_id AND r.started_at=f.request_started_at` +
+		` JOIN olp.api_keys k ON k.id=r.api_key_id` +
+		` WHERE f.response_cache`)
+	costs.appendCommonFilters(f, p)
+	if f.Model != nil {
+		costs.push(` AND f.upstream_model=` + costs.bind(*f.Model))
+	}
+	costs.push(` GROUP BY btrim(f.currency) ORDER BY btrim(f.currency)`)
+
+	return counts.text.String(), counts.args, costs.text.String(), costs.args
+}
+
+func computeHitRate(requests, hits int64) float64 {
+	if requests <= 0 {
+		return 0
+	}
+	return float64(hits) / float64(requests)
+}
+
+func (a *API) statistics(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := parseStatisticsFilters(r, p, time.Now())
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := a.server.Pool.Query(r.Context(), `SELECT COALESCE(f.currency,''),sum(f.cache_avoided_cost)::text FROM olp.attempt_usage_facts f JOIN olp.requests r ON r.id=f.request_id AND r.started_at=f.request_started_at JOIN olp.api_keys k ON k.id=r.api_key_id WHERE f.response_cache AND r.started_at>=now()-interval '30 days' AND ($1 OR k.project_id=ANY($2::uuid[])) AND ($3='' OR r.route_slug=$3) GROUP BY f.currency ORDER BY f.currency`, p.AllProjects, p.ProjectIDs(), route)
+	countsSQL, countsArgs, costsSQL, costsArgs := buildStatisticsQueries(filters, p)
+	var requests, exactHits, semanticHits, hits, misses, bypasses int64
+	if err = a.server.Pool.QueryRow(r.Context(), countsSQL, countsArgs...).Scan(&requests, &exactHits, &semanticHits, &hits, &misses, &bypasses); err != nil {
+		return httpkit.Reply{}, err
+	}
+	rows, err := a.server.Pool.Query(r.Context(), costsSQL, costsArgs...)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -130,5 +257,15 @@ func (a *API) statistics(r *http.Request, p authz.Principal) (httpkit.Reply, err
 	if err = rows.Err(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(statisticsReply{Configured: a.store != nil, Requests: requests, Hits: hits, Misses: misses, Bypasses: bypasses, AvoidedCosts: costs}), nil
+	return httpkit.OK(statisticsReply{
+		Configured:   a.store != nil,
+		Requests:     requests,
+		ExactHits:    exactHits,
+		SemanticHits: semanticHits,
+		Hits:         hits,
+		Misses:       misses,
+		Bypasses:     bypasses,
+		HitRate:      computeHitRate(requests, hits),
+		AvoidedCosts: costs,
+	}), nil
 }

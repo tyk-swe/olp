@@ -113,4 +113,48 @@ describe('RequestResultsList accessible names', () => {
 
     expect(labelContentNameMismatches(target)).toEqual([]);
   });
+
+  it('renders compact cache_result badges in desktop and mobile rows when present', async () => {
+    const withCache = [
+      { ...sampleRequests[0], cache_result: 'semantic-hit' },
+      { ...sampleRequests[1], cache_result: 'bypass' }
+    ];
+    serve(() => json({ items: withCache, next_cursor: null }), ['read', 'usage']);
+    const listState = requestUrl.state(new URLSearchParams());
+
+    const { target, value: component } = mountState(
+      ({ target }) => {
+        const requests = createQuery(() => ({
+          queryKey: ['requests', 'cache-badges'],
+          queryFn: ({ signal }) => listRequests({ limit: 50 }, signal)
+        }));
+        return mount(RequestResultsList, {
+          target,
+          props: {
+            requests,
+            listState,
+            queryProblem: null,
+            exporting: false,
+            exportError: '',
+            pollInterval: false,
+            onPollChange: () => {},
+            onExport: () => {}
+          },
+          context: getAllContexts()
+        });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      const desktopBadges = [...target.querySelectorAll('.desktop-results .badge')].map((el) => el.textContent?.trim());
+      expect(desktopBadges).toContain('Cache: semantic-hit');
+      expect(desktopBadges).toContain('Cache: bypass');
+    });
+
+    const mobileBadges = [...target.querySelectorAll('.mobile-results .badge')].map((el) => el.textContent?.trim());
+    expect(mobileBadges).toContain('Cache: semantic-hit');
+    expect(mobileBadges).toContain('Cache: bypass');
+  });
 });

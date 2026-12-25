@@ -156,6 +156,9 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 	if filters.StatusClass, err = param.StatusClass(query); err != nil {
 		return filters, err
 	}
+	if filters.CacheResult, err = param.CacheResult(query); err != nil {
+		return filters, err
+	}
 	if filters.TraceID, err = param.TraceID(query); err != nil {
 		return filters, err
 	}

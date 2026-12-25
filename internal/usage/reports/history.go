@@ -24,6 +24,7 @@ type RequestFilters struct {
 	Operation   *string
 	StatusCode  *int
 	StatusClass *string
+	CacheResult *string
 	TraceID     []byte
 	RequestID   *string
 	ErrorClass  *string
@@ -301,6 +302,13 @@ func (f RequestFilters) push(q *filterQuery) {
 	if f.ErrorClass != nil {
 		q.pushBind(" AND r.error_class = ", *f.ErrorClass)
 	}
+	if f.CacheResult != nil {
+		if *f.CacheResult == "any_hit" {
+			q.push(" AND r.cache_result IN ('hit', 'semantic-hit')")
+		} else {
+			q.pushBind(" AND r.cache_result = ", *f.CacheResult)
+		}
+	}
 	if f.AttributionKey != nil {
 		q.pushBind(" AND r.attribution ? ", *f.AttributionKey)
 	}
@@ -442,6 +450,13 @@ func (f RequestFilters) Validate() error {
 		}
 		if f.StatusCode != nil {
 			return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use either status_code or status_class, not both.")
+		}
+	}
+	if f.CacheResult != nil {
+		switch *f.CacheResult {
+		case "hit", "semantic-hit", "miss", "bypass", "any_hit":
+		default:
+			return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use a cache_result of hit, semantic-hit, miss, bypass, or any_hit.")
 		}
 	}
 	if len(f.TraceID) > 0 && len(f.TraceID) != 16 {

@@ -94,6 +94,21 @@ func StatusClass(query url.Values) (*string, error) {
 	}
 }
 
+// CacheResult validates the response-cache outcome filter used by the request explorer.
+func CacheResult(query url.Values) (*string, error) {
+	raw := Text(query, "cache_result")
+	if raw == nil {
+		return nil, nil
+	}
+	normalized := strings.ToLower(*raw)
+	switch normalized {
+	case "hit", "semantic-hit", "miss", "bypass", "any_hit":
+		return &normalized, nil
+	default:
+		return nil, problem.Fail(400, "invalid_filter", "Use a cache_result of hit, semantic-hit, miss, bypass, or any_hit.")
+	}
+}
+
 // TraceID decodes a 32-character hexadecimal W3C trace ID into its 16-byte form.
 func TraceID(query url.Values) ([]byte, error) {
 	raw := Text(query, "trace_id")
