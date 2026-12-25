@@ -89,8 +89,18 @@ func (rpcRuntimeFixture) AuthorizeAgentResource(keyauthority.Authority, string, 
 	return nil
 }
 
+type rpcDispatch struct{}
+
+func (rpcDispatch) Capability() string                                    { return "task-capability" }
+func (rpcDispatch) MarkDispatched(context.Context) error                  { return nil }
+func (rpcDispatch) Settle(context.Context, tasks.Outcome) (string, error) { return "public-task", nil }
+func (rpcDispatch) Abort(context.Context)                                 {}
+func (rpcDispatch) Unknown(context.Context)                               {}
+func (rpcDispatch) Finish(context.Context)                                {}
+
 type rpcTaskStore struct {
 	owned      tasks.Task
+	dispatch   tasks.Dispatch
 	prepareErr error
 }
 
@@ -102,23 +112,32 @@ func (s rpcTaskStore) Find(_ context.Context, _ keyauthority.Authority, _, id st
 }
 
 func (s rpcTaskStore) Prepare(context.Context, tasks.SendIntent) (tasks.Dispatch, error) {
-	return nil, s.prepareErr
+	return s.dispatch, s.prepareErr
 }
 
 func (rpcTaskStore) RecordState(context.Context, string, tasks.State) error { return nil }
 
 type rpcPeer struct {
 	streaming bool
+	send      func(*protocol.SendMessageRequest) (protocol.SendMessageResult, error)
+	stream    func(*protocol.SendMessageRequest) iter.Seq2[protocol.Event, error]
 	cancel    func(*protocol.CancelTaskRequest) (*protocol.Task, error)
 	get       func(*protocol.GetTaskRequest) (*protocol.Task, error)
+	subscribe func(*protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error]
 }
 
-func (rpcPeer) Send(context.Context, *protocol.SendMessageRequest, string) (protocol.SendMessageResult, error) {
-	return nil, errors.New("unexpected send")
+func (p rpcPeer) Send(_ context.Context, req *protocol.SendMessageRequest, _ string) (protocol.SendMessageResult, error) {
+	if p.send == nil {
+		return nil, errors.New("unexpected send")
+	}
+	return p.send(req)
 }
 
-func (rpcPeer) Stream(context.Context, *protocol.SendMessageRequest, string) iter.Seq2[protocol.Event, error] {
-	return func(func(protocol.Event, error) bool) {}
+func (p rpcPeer) Stream(_ context.Context, req *protocol.SendMessageRequest, _ string) iter.Seq2[protocol.Event, error] {
+	if p.stream == nil {
+		return func(func(protocol.Event, error) bool) {}
+	}
+	return p.stream(req)
 }
 
 func (p rpcPeer) Get(_ context.Context, req *protocol.GetTaskRequest) (*protocol.Task, error) {
@@ -135,16 +154,25 @@ func (p rpcPeer) Cancel(_ context.Context, req *protocol.CancelTaskRequest) (*pr
 	return p.cancel(req)
 }
 
-func (rpcPeer) Subscribe(context.Context, *protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error] {
-	return func(func(protocol.Event, error) bool) {}
+func (p rpcPeer) Subscribe(_ context.Context, req *protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error] {
+	if p.subscribe == nil {
+		return func(func(protocol.Event, error) bool) {}
+	}
+	return p.subscribe(req)
 }
 
 func (p rpcPeer) Streaming() bool { return p.streaming }
 func (rpcPeer) Close()            {}
 
-type rpcPeers struct{ peer agents.Peer }
+type rpcPeers struct {
+	peer    agents.Peer
+	openErr error
+}
 
 func (p rpcPeers) Open(context.Context, agent.Definition, []byte, bool) (agents.Peer, error) {
+	if p.openErr != nil {
+		return nil, p.openErr
+	}
 	return p.peer, nil
 }
 
@@ -453,4 +481,316 @@ func extractA2ADocSection(markdown, heading string) (string, bool) {
 		return "", false
 	}
 	return b.String(), true
+}
+
+func newTestRPCServer(t *testing.T, store rpcTaskStore, peers rpcPeers) (http.Handler, string) {
+	t.Helper()
+	projectID := uuid.NewString()
+	publicationID := uuid.NewString()
+	revisionID := uuid.NewString()
+	if store.owned.ID != "" && store.owned.RevisionID == "" {
+		store.owned.RevisionID = revisionID
+	}
+	draft := agent.Draft{
+		ProjectID: projectID,
+		Name:      "test-agent",
+		Agent: &agent.Definition{
+			Protocol:          "a2a-1.0.0",
+			Endpoint:          "https://agent.example",
+			CardDigest:        strings.Repeat("0", 64),
+			PricingRevisionID: uuid.NewString(),
+			MaxCost:           "1.00",
+		},
+	}
+	revision := agent.Revision{
+		ID:            revisionID,
+		PublicationID: publicationID,
+		ProjectID:     projectID,
+		Kind:          "agent",
+		Current:       true,
+		Digest:        agent.DraftDigest(draft),
+		Definition:    draft,
+	}
+	snapshot := &routing.Snapshot{
+		Generation:        routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		AgentPublications: []agent.Revision{revision},
+	}
+	rel, err := release.NewRelease(uuid.NewString(), 1, snapshot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := keyauthority.Authority{
+		ID:        uuid.NewString(),
+		ProjectID: &projectID,
+		Policy:    keyauthority.KeyPolicy{Scopes: []string{"agents"}},
+	}
+	executor := agents.New(agents.Options{
+		Tasks: store,
+		Peers: peers,
+	})
+	server := a2a.New(a2a.Options{
+		Runtime:  rpcRuntimeFixture{authority: auth, rel: rel},
+		Executor: executor,
+	})
+	mux := http.NewServeMux()
+	server.Register(mux)
+	return mux, publicationID
+}
+
+func TestSendStreamingPeerOpenFailureReturnsInternalError(t *testing.T) {
+	sendParams := `{"message":{"messageId":"msg-1","role":"ROLE_USER","parts":[{"text":"hello"}]}}`
+	for _, tc := range []struct {
+		name        string
+		peers       rpcPeers
+		wantCode    int
+		wantMessage string
+	}{
+		{
+			name:        "peer open transport error maps to -32603",
+			peers:       rpcPeers{openErr: errors.New("tls handshake failed: secret-host")},
+			wantCode:    -32603,
+			wantMessage: "Internal error",
+		},
+		{
+			name:        "peer open credential error maps to -32603 with credential message",
+			peers:       rpcPeers{openErr: agents.ErrCredential},
+			wantCode:    -32603,
+			wantMessage: "Agent credential unavailable",
+		},
+		{
+			name:        "peer without streaming capability maps to -32004",
+			peers:       rpcPeers{peer: rpcPeer{streaming: false}},
+			wantCode:    -32004,
+			wantMessage: "Streaming unavailable",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, publicationID := newTestRPCServer(t, rpcTaskStore{dispatch: rpcDispatch{}}, tc.peers)
+			body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"SendStreamingMessage","params":%s}`, sendParams)
+			req := httptest.NewRequest(http.MethodPost, "/a2a/"+publicationID, bytes.NewBufferString(body))
+			req.Header.Set("Authorization", "Bearer olp_test_key")
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("HTTP status = %d, body = %s, want 200", rec.Code, rec.Body.String())
+			}
+			var resp struct {
+				Error *struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("unmarshal response %s: %v", rec.Body.String(), err)
+			}
+			if resp.Error == nil {
+				t.Fatalf("expected JSON-RPC error, got response %s", rec.Body.String())
+			}
+			if resp.Error.Code != tc.wantCode || resp.Error.Message != tc.wantMessage {
+				t.Fatalf("JSON-RPC error = (%d, %q), want (%d, %q)", resp.Error.Code, resp.Error.Message, tc.wantCode, tc.wantMessage)
+			}
+		})
+	}
+}
+
+func TestMidStreamSSEErrorCodes(t *testing.T) {
+	wrapUpstream := func(sentinel error) error {
+		err := protocol.NewError(sentinel, "secret-upstream-detail remote-task-42").
+			WithDetails(map[string]any{"upstream_task": "remote-task-42"})
+		err.ServiceParams = map[string][]string{"x-upstream-secret": {"do-not-leak"}}
+		return err
+	}
+
+	errorCases := []struct {
+		name        string
+		upstreamErr error
+		wantCode    int
+		wantMessage string
+	}{
+		{name: "task not found", upstreamErr: wrapUpstream(protocol.ErrTaskNotFound), wantCode: -32001, wantMessage: "Task not found"},
+		{name: "task not cancelable", upstreamErr: wrapUpstream(protocol.ErrTaskNotCancelable), wantCode: -32002, wantMessage: "Task not cancelable"},
+		{name: "push notification not supported", upstreamErr: wrapUpstream(protocol.ErrPushNotificationNotSupported), wantCode: -32003, wantMessage: "Push notification not supported"},
+		{name: "unsupported operation", upstreamErr: wrapUpstream(protocol.ErrUnsupportedOperation), wantCode: -32004, wantMessage: "Unsupported operation"},
+		{name: "unsupported content type", upstreamErr: wrapUpstream(protocol.ErrUnsupportedContentType), wantCode: -32005, wantMessage: "Unsupported content type"},
+		{name: "extension support required", upstreamErr: wrapUpstream(protocol.ErrExtensionSupportRequired), wantCode: -32008, wantMessage: "Extension support required"},
+		{name: "version not supported", upstreamErr: wrapUpstream(protocol.ErrVersionNotSupported), wantCode: -32009, wantMessage: "Version not supported"},
+		{name: "invalid params", upstreamErr: wrapUpstream(protocol.ErrInvalidParams), wantCode: -32602, wantMessage: "Invalid parameters"},
+		{name: "unauthenticated collapses to internal", upstreamErr: wrapUpstream(protocol.ErrUnauthenticated), wantCode: -32603, wantMessage: "Internal error"},
+		{name: "unauthorized collapses to internal", upstreamErr: wrapUpstream(protocol.ErrUnauthorized), wantCode: -32603, wantMessage: "Internal error"},
+		{name: "transport error collapses to internal", upstreamErr: errors.New("connection reset secret-upstream-detail"), wantCode: -32603, wantMessage: "Internal error"},
+	}
+
+	sendParams := `{"message":{"messageId":"msg-1","role":"ROLE_USER","parts":[{"text":"hello"}]}}`
+	initialTask := func() *protocol.Task {
+		return &protocol.Task{ID: "remote-task", ContextID: "remote-context", Status: protocol.TaskStatus{State: protocol.TaskStateWorking}}
+	}
+
+	for _, method := range []string{"SendStreamingMessage", "SubscribeToTask"} {
+		for _, tc := range errorCases {
+			t.Run(method+"/"+tc.name, func(t *testing.T) {
+				streamSeq := func(yield func(protocol.Event, error) bool) {
+					if !yield(initialTask(), nil) {
+						return
+					}
+					yield(nil, tc.upstreamErr)
+				}
+				peer := rpcPeer{
+					streaming: true,
+					stream: func(*protocol.SendMessageRequest) iter.Seq2[protocol.Event, error] {
+						return streamSeq
+					},
+					subscribe: func(*protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error] {
+						return streamSeq
+					},
+				}
+				store := rpcTaskStore{dispatch: rpcDispatch{}}
+				params := sendParams
+				if method == "SubscribeToTask" {
+					store.owned = tasks.Task{
+						ID:         "public-task",
+						UpstreamID: "remote-task",
+						ContextID:  "remote-context",
+					}
+					params = `{"id":"public-task"}`
+				}
+				mux, publicationID := newTestRPCServer(t, store, rpcPeers{peer: peer})
+
+				body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)
+				req := httptest.NewRequest(http.MethodPost, "/a2a/"+publicationID, bytes.NewBufferString(body))
+				req.Header.Set("Authorization", "Bearer olp_test_key")
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusOK {
+					t.Fatalf("HTTP status = %d, body = %s, want 200", rec.Code, rec.Body.String())
+				}
+				if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {
+					t.Fatalf("Content-Type = %q, want text/event-stream", ct)
+				}
+				rawBody := rec.Body.String()
+				if strings.Contains(rawBody, "secret-upstream-detail") || strings.Contains(rawBody, "remote-task-42") || strings.Contains(rawBody, "do-not-leak") {
+					t.Fatalf("SSE response leaked upstream details: %s", rawBody)
+				}
+				var frames []string
+				for line := range strings.SplitSeq(rawBody, "\n") {
+					if payload, ok := strings.CutPrefix(line, "data: "); ok {
+						frames = append(frames, payload)
+					}
+				}
+				if len(frames) != 2 {
+					t.Fatalf("expected 2 SSE frames (initial event + error), got %d: %s", len(frames), rawBody)
+				}
+				var errFrame struct {
+					Error *struct {
+						Code    int    `json:"code"`
+						Message string `json:"message"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal([]byte(frames[1]), &errFrame); err != nil {
+					t.Fatalf("unmarshal error frame %s: %v", frames[1], err)
+				}
+				if errFrame.Error == nil {
+					t.Fatalf("expected JSON-RPC error in second SSE frame, got %s", frames[1])
+				}
+				if errFrame.Error.Code != tc.wantCode || errFrame.Error.Message != tc.wantMessage {
+					t.Fatalf("SSE error = (%d, %q), want (%d, %q)", errFrame.Error.Code, errFrame.Error.Message, tc.wantCode, tc.wantMessage)
+				}
+			})
+		}
+	}
+}
+
+func TestUnaryUpstreamErrorCodes(t *testing.T) {
+	wrapUpstream := func(sentinel error) error {
+		err := protocol.NewError(sentinel, "secret-upstream-detail remote-task-42").
+			WithDetails(map[string]any{"upstream_task": "remote-task-42"})
+		err.ServiceParams = map[string][]string{"x-upstream-secret": {"do-not-leak"}}
+		return err
+	}
+
+	errorCases := []struct {
+		name        string
+		upstreamErr error
+		wantCode    int
+		wantMessage string
+	}{
+		{name: "task not found", upstreamErr: wrapUpstream(protocol.ErrTaskNotFound), wantCode: -32001, wantMessage: "Task not found"},
+		{name: "invalid params", upstreamErr: wrapUpstream(protocol.ErrInvalidParams), wantCode: -32602, wantMessage: "Invalid parameters"},
+		{name: "push notification not supported", upstreamErr: wrapUpstream(protocol.ErrPushNotificationNotSupported), wantCode: -32003, wantMessage: "Push notification not supported"},
+		{name: "unsupported operation", upstreamErr: wrapUpstream(protocol.ErrUnsupportedOperation), wantCode: -32004, wantMessage: "Unsupported operation"},
+		{name: "unsupported content type", upstreamErr: wrapUpstream(protocol.ErrUnsupportedContentType), wantCode: -32005, wantMessage: "Unsupported content type"},
+		{name: "extension support required", upstreamErr: wrapUpstream(protocol.ErrExtensionSupportRequired), wantCode: -32008, wantMessage: "Extension support required"},
+		{name: "version not supported", upstreamErr: wrapUpstream(protocol.ErrVersionNotSupported), wantCode: -32009, wantMessage: "Version not supported"},
+		{name: "unauthenticated collapses to internal", upstreamErr: wrapUpstream(protocol.ErrUnauthenticated), wantCode: -32603, wantMessage: "Internal error"},
+		{name: "unauthorized collapses to internal", upstreamErr: wrapUpstream(protocol.ErrUnauthorized), wantCode: -32603, wantMessage: "Internal error"},
+	}
+
+	methods := []struct {
+		name   string
+		params string
+	}{
+		{name: "SendMessage", params: `{"message":{"messageId":"msg-1","role":"ROLE_USER","parts":[{"text":"hello"}]}}`},
+		{name: "GetTask", params: `{"id":"public-task"}`},
+		{name: "CancelTask", params: `{"id":"public-task"}`},
+	}
+
+	for _, method := range methods {
+		for _, tc := range errorCases {
+			t.Run(method.name+"/"+tc.name, func(t *testing.T) {
+				peer := rpcPeer{
+					streaming: true,
+					send: func(*protocol.SendMessageRequest) (protocol.SendMessageResult, error) {
+						return nil, tc.upstreamErr
+					},
+					get: func(*protocol.GetTaskRequest) (*protocol.Task, error) {
+						return nil, tc.upstreamErr
+					},
+					cancel: func(*protocol.CancelTaskRequest) (*protocol.Task, error) {
+						return nil, tc.upstreamErr
+					},
+				}
+				store := rpcTaskStore{
+					dispatch: rpcDispatch{},
+					owned: tasks.Task{
+						ID:         "public-task",
+						UpstreamID: "remote-task",
+						ContextID:  "remote-context",
+					},
+				}
+				mux, publicationID := newTestRPCServer(t, store, rpcPeers{peer: peer})
+				body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method.name, method.params)
+				req := httptest.NewRequest(http.MethodPost, "/a2a/"+publicationID, bytes.NewBufferString(body))
+				req.Header.Set("Authorization", "Bearer olp_test_key")
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusOK {
+					t.Fatalf("HTTP status = %d, body = %s, want 200", rec.Code, rec.Body.String())
+				}
+				rawBody := rec.Body.String()
+				if strings.Contains(rawBody, "secret-upstream-detail") || strings.Contains(rawBody, "remote-task-42") || strings.Contains(rawBody, "do-not-leak") {
+					t.Fatalf("JSON-RPC response leaked upstream details: %s", rawBody)
+				}
+				var resp struct {
+					Error *struct {
+						Code    int    `json:"code"`
+						Message string `json:"message"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("unmarshal response %s: %v", rawBody, err)
+				}
+				if resp.Error == nil {
+					t.Fatalf("expected JSON-RPC error, got response %s", rawBody)
+				}
+				if resp.Error.Code != tc.wantCode || resp.Error.Message != tc.wantMessage {
+					t.Fatalf("JSON-RPC error = (%d, %q), want (%d, %q)", resp.Error.Code, resp.Error.Message, tc.wantCode, tc.wantMessage)
+				}
+			})
+		}
+	}
 }
