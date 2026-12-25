@@ -4,11 +4,14 @@ import { unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
-export type RequestSummary = components['schemas']['RequestSummary'];
+export type RequestListItem = components['schemas']['RequestListItem'];
 export type RequestFilters = NonNullable<paths['/api/v1/requests']['get']['parameters']['query']>;
 export type RequestPollInterval = false | 10_000 | 30_000;
 
-export async function listRequests(filters: RequestFilters, signal?: AbortSignal): Promise<CursorPage<RequestSummary>> {
+export async function listRequests(
+  filters: RequestFilters,
+  signal?: AbortSignal
+): Promise<CursorPage<RequestListItem>> {
   return unwrapPage(await apiClient.GET('/api/v1/requests', { params: { query: compactQuery(filters) }, signal }));
 }
 

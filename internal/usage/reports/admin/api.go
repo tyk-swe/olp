@@ -192,7 +192,7 @@ func (s *API) listRequests(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(param.Page[reports.RequestSummary]{Items: items, NextCursor: next}), nil
+	return httpkit.OK(param.Page[reports.RequestListItem]{Items: items, NextCursor: next}), nil
 }
 
 func (s *API) getRequest(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

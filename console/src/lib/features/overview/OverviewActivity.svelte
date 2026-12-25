@@ -7,7 +7,7 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
-  import type { RequestSummary } from '#lib/domain/requests/api.js';
+  import type { RequestListItem } from '#lib/domain/requests/api.js';
   import { formatDate, formatInteger, stateLabel, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import { errorMessage, type CursorPage } from '#lib/management/http.js';
   import type { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
@@ -17,7 +17,7 @@
     recentRequests
   }: {
     services: ReturnType<typeof useServiceCapabilities>;
-    recentRequests: CreateQueryResult<CursorPage<RequestSummary>>;
+    recentRequests: CreateQueryResult<CursorPage<RequestListItem>>;
   } = $props();
 </script>
 

@@ -13,7 +13,7 @@
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
-  import type { RequestPollInterval, RequestSummary } from '#lib/domain/requests/api.js';
+  import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
 
   const POLL_OPTIONS = [
     { value: 'off', label: 'Off' },
@@ -31,7 +31,7 @@
     onPollChange,
     onExport
   }: {
-    requests: CreateQueryResult<CursorPage<RequestSummary>>;
+    requests: CreateQueryResult<CursorPage<RequestListItem>>;
     listState: RequestListState;
     queryProblem: string | null;
     exporting: boolean;

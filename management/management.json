@@ -57325,11 +57325,302 @@
           }
         ]
       },
+      "RequestListItem": {
+        "properties": {
+          "api_key_id": {
+            "description": "Null for installation traffic: shadow and probe requests.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attempt_count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cache_write_1h_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cache_write_5m_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cache_write_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cached_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "completed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "estimated_cost": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_byte_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "operation": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "route": {
+            "type": "string"
+          },
+          "runtime_generation_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status_code": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "surface": {
+            "type": "string"
+          },
+          "total_latency_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unpriced": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "usage_complete": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "origin": {
+            "$ref": "#/components/schemas/RequestOrigin"
+          },
+          "parent_request_id": {
+            "description": "The caller request a shadow or classifier request derives from.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "end_user_digest": {
+            "description": "Project-scoped HMAC-SHA256 identity, or empty when not identified. Never the raw identifier.",
+            "type": "string",
+            "pattern": "^([0-9a-f]{64})?$"
+          },
+          "budget_boundary": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "budget_group",
+              "key_route",
+              "key_end_user",
+              "project_end_user",
+              "attribution",
+              "project",
+              "organization",
+              "installation"
+            ],
+            "description": "Present for a cost-budget refusal: identifies the exhausted hierarchy level without retaining labels, digests or owner IDs."
+          },
+          "payload_captured": {
+            "type": "boolean"
+          },
+          "audio_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cached_audio_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "audio_output_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "image_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cached_image_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "image_output_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "charge": {
+            "description": "Sum of the request's attempt charges, an exact decimal string.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evaluator_guardrail_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cache_result": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "hit",
+              "semantic-hit",
+              "miss",
+              "bypass",
+              null
+            ]
+          },
+          "training_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "storage_byte_seconds": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exact byte-seconds, without monetary rounding."
+          },
+          "cache_token_seconds": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exact cached token-seconds."
+          }
+        },
+        "required": [
+          "id",
+          "runtime_generation_id",
+          "api_key_id",
+          "route",
+          "operation",
+          "surface",
+          "started_at",
+          "attempt_count",
+          "origin",
+          "payload_captured"
+        ],
+        "type": "object"
+      },
       "RequestListResponse": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/RequestSummary"
+              "$ref": "#/components/schemas/RequestListItem"
             },
             "type": "array"
           },
@@ -57557,321 +57848,44 @@
         "type": "string"
       },
       "RequestSummary": {
-        "properties": {
-          "api_key_id": {
-            "description": "Null for installation traffic: shadow and probe requests.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RequestListItem"
           },
-          "attempt_count": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "attribution": {
-            "additionalProperties": {
-              "type": "string"
+          {
+            "properties": {
+              "attribution": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Bounded allowlisted labels reported with this request; never content.",
+                "type": "object"
+              },
+              "guardrail_decisions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GuardrailEvidence"
+                },
+                "maxItems": 512
+              },
+              "container_sessions": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              }
             },
-            "description": "Bounded allowlisted labels reported with this request; never content.",
+            "required": [
+              "attribution"
+            ],
             "type": "object"
-          },
-          "cache_write_1h_input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "cache_write_5m_input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "cache_write_input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "cached_input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "completed_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "currency": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "error_class": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "estimated_cost": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "first_byte_ms": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "operation": {
-            "type": "string"
-          },
-          "output_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "route": {
-            "type": "string"
-          },
-          "runtime_generation_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "started_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "status_code": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "surface": {
-            "type": "string"
-          },
-          "total_latency_ms": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "unpriced": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "usage_complete": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "origin": {
-            "$ref": "#/components/schemas/RequestOrigin"
-          },
-          "parent_request_id": {
-            "description": "The caller request a shadow or classifier request derives from.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "end_user_digest": {
-            "description": "Project-scoped HMAC-SHA256 identity, or empty when not identified. Never the raw identifier.",
-            "type": "string",
-            "pattern": "^([0-9a-f]{64})?$"
-          },
-          "budget_boundary": {
-            "type": "string",
-            "enum": [
-              "api_key",
-              "budget_group",
-              "key_route",
-              "key_end_user",
-              "project_end_user",
-              "attribution",
-              "project",
-              "organization",
-              "installation"
-            ],
-            "description": "Present for a cost-budget refusal: identifies the exhausted hierarchy level without retaining labels, digests or owner IDs."
-          },
-          "payload_captured": {
-            "type": "boolean"
-          },
-          "audio_input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "cached_audio_input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "audio_output_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "image_input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "cached_image_input_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "image_output_tokens": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "charge": {
-            "description": "Sum of the request's attempt charges, an exact decimal string.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "guardrail_decisions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GuardrailEvidence"
-            },
-            "maxItems": 512
-          },
-          "evaluator_guardrail_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "cache_result": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "hit",
-              "semantic-hit",
-              "miss",
-              "bypass",
-              null
-            ]
-          },
-          "training_tokens": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "minimum": 0
-          },
-          "storage_byte_seconds": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Exact byte-seconds, without monetary rounding."
-          },
-          "cache_token_seconds": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Exact cached token-seconds."
-          },
-          "container_sessions": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
-            }
           }
-        },
-        "required": [
-          "id",
-          "runtime_generation_id",
-          "api_key_id",
-          "route",
-          "operation",
-          "surface",
-          "started_at",
-          "attempt_count",
-          "attribution",
-          "origin",
-          "payload_captured"
-        ],
-        "type": "object"
+        ]
       },
       "ResetApiKeySpendRequest": {
         "type": "object",
