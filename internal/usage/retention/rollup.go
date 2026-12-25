@@ -37,6 +37,27 @@ const rollupSQL = `WITH candidates AS (
                 charge_status <> 'not_billable' AND (NOT usage_complete OR unpriced OR NOT EXISTS(
                  SELECT 1 FROM olp.commitment_usage u WHERE u.attempt_id=fact.attempt_id)) AS focus_cost_detail_missing,
                 charge_status <> 'not_billable' AS focus_charge_detail_missing
+    ), bucketed AS (
+      -- Keep the UTC reporting hour. Split its accounting rows at the latest
+      -- applicable boundary, never at a reset that happened after the fact.
+      SELECT e.*, GREATEST(olp.budget_bucket(e.observed_at), (
+        SELECT max(CASE WHEN cfg->>'total_cost_limit' IS NULL THEN reset_at ELSE
+          (SELECT start_at FROM olp.custom_budget_window(COALESCE(reset_at,created_at),
+            olp.parse_budget_duration_secs(cfg->>'budget_duration'),e.observed_at))
+          END)
+        FROM (VALUES
+          (k.spend_reset_at,k.created_at,k.effective_limits),
+          (agent.spend_reset_at,agent.created_at,agent.effective_limits),
+          (COALESCE(r.spend_reset_at,k.spend_reset_at),r.created_at,k.policy->'route_limits'->r.route_slug),
+          (COALESCE(m.spend_reset_at,k.spend_reset_at),m.created_at,k.policy->'model_limits'->m.upstream_model)
+        ) AS owners(reset_at,created_at,cfg)
+        WHERE COALESCE(reset_at,created_at) <= e.observed_at
+      )) AS budget_bucket
+      FROM expired e
+      LEFT JOIN olp.api_keys_with_limits k ON k.id=e.api_key_id AND NOT e.budget_exempt
+      LEFT JOIN olp.api_keys_with_limits agent ON agent.id=e.agent_principal_id AND NOT e.budget_exempt
+      LEFT JOIN olp.aggregate_budget_accounts r ON r.api_key_id=k.id AND r.route_slug=e.route_slug
+      LEFT JOIN olp.aggregate_budget_accounts m ON m.api_key_id=k.id AND m.upstream_model=e.upstream_model
     ), rolled AS (
       INSERT INTO olp.attempt_usage_hourly
         (bucket, budget_bucket, route_slug, provider_id, upstream_model, operation, surface, api_key_id,
@@ -56,7 +77,7 @@ const rollupSQL = `WITH candidates AS (
          list_cost, contracted_cost, cache_budget_cost, cache_budget_charge, provider_cache_hit_count,training_tokens,storage_byte_seconds,cache_token_seconds,container_sessions,focus_cost_detail_missing,focus_charge_detail_missing,
          no_applicable_price_count, missing_price_component_count, incomplete_usage_unpriced_count,
          caller_credential, reconcil_caller_attempts)
-      SELECT date_trunc('hour', observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',olp.budget_bucket(observed_at),
+      SELECT date_trunc('hour', observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',budget_bucket,
              route_slug, provider_id, upstream_model, operation, surface, api_key_id,
              budget_group_id, attribution, end_user_digest, budget_exempt, agent_principal_id, COALESCE(delegation_pair_digest,''),
              COUNT(*) FILTER (WHERE request_counted),
@@ -102,8 +123,8 @@ const rollupSQL = `WITH candidates AS (
              COUNT(*) FILTER (WHERE unpriced_cause = 'incomplete_usage'),
              caller_credential,
              COUNT(*) FILTER (WHERE NOT response_cache AND charge_status <> 'not_billable' AND (caller_credential OR budget_exempt))
-        FROM expired
-       GROUP BY date_trunc('hour', observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',olp.budget_bucket(observed_at),
+        FROM bucketed
+       GROUP BY date_trunc('hour', observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',budget_bucket,
                 route_slug, provider_id, upstream_model, operation, surface, api_key_id,
                 budget_group_id, attribution, end_user_digest, budget_exempt, model_family, estimate_provenance,
                 commitment_amount, commitment_period, agent_principal_id, COALESCE(delegation_pair_digest,''), caller_credential

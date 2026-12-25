@@ -880,3 +880,55 @@ func TestUnpricedUsageWithTotalBudgets(t *testing.T) {
 	}
 	check("reconciliation", rebuilt)
 }
+
+func TestRetentionPreservesMidHourBudgetBoundaries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	hour := time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
+	at := func(minute int) time.Time { return hour.Add(time.Duration(minute) * time.Minute) }
+	const route = "usage-fixture"
+	routeID := limits.KeyRouteBudgetID(f.keyID, route)
+	modelID := limits.KeyModelBudgetID(f.keyID, vendor.Model)
+	mustExec(t, pool, `UPDATE olp.pricing_revisions SET effective_at=$1`, hour)
+	mustExec(t, pool, `UPDATE olp.api_keys SET created_at=$2, spend_reset_at=$3,
+		policy='{"total_cost_limit":"1","route_limits":{"usage-fixture":{"total_cost_limit":"1","budget_duration":"10m"}}}'
+		WHERE id=$1`, f.keyID, hour, at(5))
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,api_key_id,route_slug,upstream_model,spend_reset_at)
+		VALUES ($1,$2,$3,NULL,$4), ($5,$2,NULL,$6,$7)`, routeID, f.keyID, route, at(5), modelID, vendor.Model, at(27))
+	mustExec(t, pool, `INSERT INTO olp.settings(key,value,etag,updated_by) VALUES('retention.usage_days','1',gen_random_uuid(),$1)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, f.ownerID)
+	for _, minutes := range [][]int{{2, 7, 28, 36}, {37}} {
+		for _, minute := range minutes {
+			f.observedAt = at(minute)
+			event, err := usage.NewAccountingEvent(f.event(f.attempt(1)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ingest.PersistEvent(ctx, pool, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if report, err := retention.RunMaintenance(ctx, pool, hour.Add(48*time.Hour), maintenancePurges()); err != nil || report.UsageRows != int64(len(minutes)) {
+			t.Fatalf("roll up %v: %+v, %v", minutes, report, err)
+		}
+	}
+	mustExec(t, pool, `DELETE FROM olp.api_key_cost_windows WHERE api_key_id=$1`, f.keyID)
+	mustExec(t, pool, `DELETE FROM olp.aggregate_cost_windows WHERE account_id IN ($1,$2)`, routeID, modelID)
+	if _, err := ledger.Snapshots(ctx, pool, at(39)); err != nil {
+		t.Fatal(err)
+	}
+	var valid bool
+	err := pool.QueryRow(ctx, `WITH hourly AS (
+		SELECT min(bucket) AS first_hour,max(bucket) AS last_hour,sum(request_count) AS requests,sum(estimated_cost)/5 AS unit_cost
+		FROM olp.attempt_usage_hourly WHERE api_key_id=$1
+	) SELECT first_hour=$2 AND last_hour=$2 AND requests=5 AND unit_cost>0
+		AND (SELECT accrued FROM olp.api_key_cost_windows WHERE api_key_id=$1 AND window_kind='total')=4*unit_cost
+		AND (SELECT accrued FROM olp.aggregate_cost_windows WHERE account_id=$3 AND window_kind='day')=3*unit_cost
+		AND (SELECT accrued FROM olp.aggregate_cost_windows WHERE account_id=$4 AND window_kind='total')=2*unit_cost
+		FROM hourly`, f.keyID, hour, modelID, routeID).Scan(&valid)
+	if err != nil || !valid {
+		t.Fatalf("expected 5 hourly requests, 4 after key reset, 3 after model reset and 2 in current route window: %v", err)
+	}
+}
