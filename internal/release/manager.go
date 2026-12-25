@@ -358,12 +358,18 @@ func (m *Manager) Digest(purpose secrets.DigestPurpose, value string) []byte {
 // authority it returns is shared with the installed key records: callers read
 // it and copy it before changing it.
 func (m *Manager) Authenticate(secret string) (*authority.Authority, error) {
+	return m.AuthenticateContext(context.Background(), secret)
+}
+
+// AuthenticateContext resolves an API key against the last authority read,
+// propagating ctx cancellation and deadlines to workload authentication.
+func (m *Manager) AuthenticateContext(ctx context.Context, secret string) (*authority.Authority, error) {
 	a := m.currentAuthority()
 	if !a.loaded || time.Since(a.readAt) > AuthorityStaleAfter {
 		return nil, ErrStaleAuthority
 	}
 	if !strings.HasPrefix(secret, "olp_") {
-		return m.authenticateWorkload(secret)
+		return m.authenticateWorkload(ctx, secret)
 	}
 	presented := secret[len("olp_"):]
 	before, after, ok := strings.Cut(presented, "_")

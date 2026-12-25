@@ -2,12 +2,16 @@ package workload
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -147,4 +151,126 @@ func TestBackgroundRefreshReplacesUsableKeys(t *testing.T) {
 			t.Error("refresh failed to replace keys", err)
 		}
 	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestKeysWaiterCancellationDoesNotAbortSharedFetch(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			url          = "https://slow.example/jwks"
+			fetchLatency = 200 * time.Millisecond
+			shortTimeout = 20 * time.Millisecond
+		)
+		body := jwksBody(t, "kid-slow")
+		var calls atomic.Int32
+		started := make(chan struct{})
+		transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if calls.Add(1) == 1 {
+				close(started)
+			}
+			select {
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			case <-time.After(fetchLatency):
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(bytes.NewReader(body)),
+					Header:     http.Header{},
+					Request:    req,
+				}, nil
+			}
+		})
+		cache := NewCache(&http.Client{Transport: transport})
+		now := time.Date(2026, time.November, 16, 10, 0, 0, 0, time.UTC)
+
+		shortCtx, cancelShort := context.WithTimeout(t.Context(), shortTimeout)
+		defer cancelShort()
+
+		var (
+			shortErr     error
+			shortElapsed time.Duration
+			peerKeys     map[string]jose.JSONWebKey
+			peerErr      error
+			wg           sync.WaitGroup
+		)
+		wg.Go(func() {
+			start := time.Now()
+			_, shortErr = cache.Keys(shortCtx, "issuer-slow", url, "kid-slow", now)
+			shortElapsed = time.Since(start)
+		})
+		wg.Go(func() {
+			<-started
+			peerKeys, peerErr = cache.Keys(t.Context(), "issuer-slow", url, "kid-slow", now)
+		})
+		wg.Wait()
+
+		if !errors.Is(shortErr, ErrKeys) {
+			t.Fatalf("short-timeout caller got err=%v, want %v", shortErr, ErrKeys)
+		}
+		if shortElapsed >= fetchLatency {
+			t.Fatalf("short-timeout caller waited %v (expected prompt return near %v, well under %v fetch)", shortElapsed, shortTimeout, fetchLatency)
+		}
+		if peerErr != nil {
+			t.Fatalf("peer caller failed: %v", peerErr)
+		}
+		if _, ok := peerKeys["kid-slow"]; !ok {
+			t.Fatalf("peer caller got keys %v, want kid-slow", peerKeys)
+		}
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("expected 1 coalesced JWKS fetch, got %d", got)
+		}
+	})
+}
+
+func BenchmarkCacheKeysHotPath(b *testing.B) {
+	for _, issuerCount := range []int{1, 50, 200, 500} {
+		b.Run(fmt.Sprintf("issuers=%d", issuerCount), func(b *testing.B) {
+			bodies := make(map[string][]byte, issuerCount)
+			ids := make([]string, issuerCount)
+			urls := make([]string, issuerCount)
+			kids := make([]string, issuerCount)
+			for i := range issuerCount {
+				public, _, err := ed25519.GenerateKey(rand.Reader)
+				if err != nil {
+					b.Fatal(err)
+				}
+				kid := fmt.Sprintf("kid-%d", i)
+				body, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: public, KeyID: kid, Algorithm: string(jose.EdDSA), Use: "sig"}}})
+				if err != nil {
+					b.Fatal(err)
+				}
+				ids[i] = fmt.Sprintf("issuer-%d", i)
+				urls[i] = fmt.Sprintf("https://issuer-%d.example/jwks", i)
+				kids[i] = kid
+				bodies[urls[i]] = body
+			}
+			transport := &fakeTransport{bodies: bodies, counts: map[string]int{}, failing: map[string]bool{}}
+			cache := NewCache(&http.Client{Transport: transport})
+			base := time.Date(2026, time.November, 16, 10, 0, 0, 0, time.UTC)
+			ctx := b.Context()
+			for i := range issuerCount {
+				if _, err := cache.Keys(ctx, ids[i], urls[i], kids[i], base); err != nil {
+					b.Fatal(err)
+				}
+			}
+			hitTime := base.Add(10 * time.Second)
+			var seq atomic.Uint64
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() {
+					idx := int(seq.Add(1) % uint64(issuerCount))
+					if _, err := cache.Keys(ctx, ids[idx], urls[idx], kids[idx], hitTime); err != nil {
+						b.Error(err)
+					}
+				}
+			})
+		})
+	}
 }

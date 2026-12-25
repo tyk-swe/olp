@@ -148,7 +148,10 @@ func (m *Manager) compileWorkloadBindings(issuer workloadIssuer, state *authorit
 	return bindings, nil
 }
 
-func (m *Manager) authenticateWorkload(raw string) (*authority.Authority, error) {
+func (m *Manager) authenticateWorkload(ctx context.Context, raw string) (*authority.Authority, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	token, e := workload.Parse(raw)
 	if e != nil {
 		return nil, ErrInvalidKey
@@ -162,7 +165,7 @@ func (m *Manager) authenticateWorkload(raw string) (*authority.Authority, error)
 	if !token.Allowed(issuer.Config, time.Now()) {
 		return nil, ErrInvalidKey
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	keys, e := m.workloadKeys.Keys(ctx, issuer.ID, issuer.Config.JWKSURL, token.KeyID(), time.Now())
 	if e != nil {
@@ -320,7 +323,7 @@ func (m *Manager) VerifyEntraUser(ctx context.Context, raw string, expected auth
 	if ctx.Err() != nil || expected.WorkloadIssuerID == nil || expected.EndUserDigest == "" {
 		return workload.UserAssertion{}, ErrInvalidKey
 	}
-	current, err := m.Authenticate(raw)
+	current, err := m.AuthenticateContext(ctx, raw)
 	if err != nil || current.WorkloadIssuerID == nil || *current.WorkloadIssuerID != *expected.WorkloadIssuerID || current.ID != expected.ID || current.EndUserDigest != expected.EndUserDigest || current.WorkloadRevision != expected.WorkloadRevision {
 		return workload.UserAssertion{}, ErrInvalidKey
 	}
