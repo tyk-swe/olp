@@ -54,7 +54,7 @@ These CI checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) run ou
 | Check | Triggered by (`changes` filter) | Purpose |
 | --- | --- | --- |
 | `make test-unit-scripts`, `node scripts/check-release-version.mjs` | `code`, `contracts_docs` (runs in `contracts` job) | Release version script unit tests and version parity across `package.json`, `console/package.json`, Helm, Docker/Compose, contracts, and deployment docs |
-| `./scripts/check-helm.sh` | `helm` (`LICENSE`, `deploy/helm/**`, `scripts/check-helm.sh`, `.github/workflows/ci.yml`) | Helm `LICENSE` parity, `helm lint --strict`, and `kubeconform` schema validation |
+| `./scripts/check-helm.sh` | `helm` (`LICENSE`, `deploy/helm/**`, `scripts/check-helm.sh`, `.github/workflows/ci.yml`) | Helm `LICENSE` parity, `helm lint --strict`, and `kubeconform` schema validation (caches schemas in `.local/cache/kubeconform`; override with `KUBECONFORM_CACHE_DIR`) |
 | `./scripts/check-dependencies.sh` | `deps` (`go.mod`, `go.sum`, `**/*.go`, `**/package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `scripts/check-dependencies.sh`, `.github/workflows/ci.yml`) | Go vulnerability and license checks plus production JS dependency checks |
 | `zizmor` (`zizmorcore/zizmor-action`) | `workflows` (`.github/**`) | Static security analysis for GitHub Actions workflows |
 | `actionlint` (`raven-actions/actionlint`) | `workflows` (`.github/**`) | Static syntax, expression, and inline `shellcheck` validation for GitHub Actions workflows (run `actionlint` locally with `shellcheck` on `PATH`; config in `.github/actionlint.yaml`) |
