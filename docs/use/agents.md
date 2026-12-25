@@ -23,9 +23,31 @@ For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview
 
 Callers holding the `tools` scope and a toolset allowlist can list tools (`GET /v1/mcp/tools`), dry-run validation (`POST /v1/mcp/tools/simulate`, checking authority, schema, and pricing without upstream I/O), invoke tools via JSON (`POST /v1/mcp/tools/call`), or open Streamable HTTP sessions at `POST /mcp` (MCP `2025-03-26`, `2025-06-18`, or `2025-11-25`; select `toolset_id` when multiple are allowed; send `Mcp-Session-Id` and `MCP-Protocol-Version`; close with `DELETE /mcp`). Sessions store binding metadata in shared Valkey (15-minute idle TTL, up to 64 per key, refused without Valkey). Sampling, elicitation, roots, and standalone `GET /mcp` streams are refused.
 
+`POST /mcp` requires a single `Content-Type: application/json` header and an `Accept` header permitting `application/json` under RFC 9110 media-range specificity (`application/json` > `application/*` > `*/*`) and quality (`q`) rules (an omitted `Accept` header is permitted). `notifications/initialized` activates the session and returns HTTP 202 on success, or fails if the session is missing or the session store is unavailable:
+
+| HTTP status | Error code | Condition |
+| --- | --- | --- |
+| `400` | `parse_error` | Unreadable body or JSON-RPC `-32700` parse error. |
+| `400` | `invalid_request` | Invalid JSON-RPC 2.0 envelope or `initialize` without a request ID (`-32600`). |
+| `404` | `session_not_found` | Missing or expired session on `notifications/initialized` or session requests. |
+| `406` | `not_acceptable` | `Accept` header does not permit `application/json` under RFC 9110 specificity and `q`-value rules. |
+| `413` | `request_too_large` | Request body exceeds the 1 MiB limit. |
+| `415` | `unsupported_media_type` | Missing, duplicate, or non-`application/json` `Content-Type` header. |
+| `503` | `session_unavailable` | Session store unavailable during `notifications/initialized` or session lookup. |
+
 Opening a session and every tool dispatch certify the live upstream catalog against the pinned server revision digest, refusing drifted servers with `tool_definition_changed` (or `tool_schema_invalid` for broken pinned schemas) without dispatching. `notifications/tools/list_changed` invalidates cached session certification.
 
-Every tool call requires a caller retry key (`call_id` on JSON, `params._meta["olp.call_id"]` on `/mcp`, 1 to 256 bytes) bound to the calling key, pinned toolset revision, tool, and byte-exact argument digest for 24 hours. Exact repeats return the in-memory result (or `result_not_retained` / `call_in_progress`), changed arguments return `call_id_conflict`, and unconfirmed dispatches stay `outcome_unknown` until resolved via `POST /api/v1/mcp-tool-calls/{call_id}/resolve` with an `Idempotency-Key` and a SHA-256 evidence digest. Inspect attempts via `GET /api/v1/mcp-tool-calls` or **Agents & Code mode -> Activity -> Tool calls** (`/activity/tool-calls`).
+Both `streamable_http` and `stdio` transports support `text`, `image`, `audio`, `resource` (embedded text or base64 blob), `resource_link`, and object structured content blocks in tool results. Every tool call requires a caller retry key (`call_id` on JSON, `params._meta["olp.call_id"]` on `/mcp`, 1 to 256 bytes) bound to the calling key, pinned toolset revision, tool, and byte-exact argument digest for 24 hours. Exact repeats return the retained in-memory result—preserving `resource` and `resource_link` blocks (including embedded resource contents, icons, annotations, and metadata)—or `result_not_retained` / `call_in_progress`, while changed arguments return `call_id_conflict`.
+
+Unconfirmed transport or protocol failures (or failed settlement of an upstream error) stay `outcome_unknown` until resolved via `POST /api/v1/mcp-tool-calls/{call_id}/resolve` with an `Idempotency-Key` and a SHA-256 evidence digest. In contrast, typed upstream JSON-RPC errors settle as `upstream_error` rather than `outcome_unknown`:
+
+| Surface | HTTP status | `upstream_error` response shape |
+| --- | --- | --- |
+| `POST /v1/mcp/tools/call` | `502` | `status: "upstream_error"`, `attempt_id`, `dispatch_id`, and `error` (`code: "upstream_error"`, `upstream_code`, optional `upstream_data`). |
+| `POST /mcp` | `200` | JSON-RPC error preserving the upstream numeric code and message, with `error.data` (`code: "upstream_error"`, `status: "upstream_error"`, `attempt_id`, `dispatch_id`, optional `upstream_data`). |
+| Gateway tool workflows | `502` | Error code `upstream_error` preserving the sanitized upstream message. |
+
+When tool guardrails are active or the upstream error message or decoded JSON `data` reflects the server credential, OLP suppresses diagnostics by stripping `upstream_data` and replacing the error message with `"The upstream MCP server returned an error."`, preserving only the numeric error code. Inspect attempts via `GET /api/v1/mcp-tool-calls` or **Agents & Code mode -> Activity -> Tool calls** (`/activity/tool-calls`).
 
 Tool pricing (`unit_price` and per-tool `tool_prices`) pins in the certified server revision (`0` means free, omitted means unpriced and refuses with `tool_unpriced` when any monetary budget applies; tool calls settle the same unit price under both `cost` and `charge` bases). Mutable server limits (`calls_per_minute`, `max_concurrency`, `per_key_calls_per_minute`, `per_key_max_concurrency`, defaulting to 60/min and 8 concurrent, capped at 60,000/min and 1,024 concurrent) update in place without certifying a new revision or drifting toolsets.
 
@@ -53,7 +75,7 @@ Configure the tenant issuer as a [workload issuer](access.md#workload-jwt-identi
 
 ### Experimental stdio executables
 
-Setting `OLP_MCP_EXECUTABLE_DIR` enables host-executed native MCP binaries that run with the gateway's OS privileges outside HTTP egress policy. An owner reviews the SHA-256 digest and permits the exact `(executable, digest)` pair in **MCP servers -> Native MCP executables** (`GET /api/v1/mcp-executables`, `POST .../review`, `POST .../permit`, requiring an owner browser session, CSRF, and recent `mcp_executable_permit` proof; revoke via `DELETE .../permissions/{digest}`). Register with `transport: "stdio"` and `stdio: {"executable", "digest"}` (immutable). Each call runs an isolated subprocess with no extra args and an empty environment, discards stderr, rechecks permission/digest/catalog on every call, and supports text, image, audio, and object structured content. Owner permissions never export in [configuration promotion](../operate/automation.md#configuration-promotion).
+Setting `OLP_MCP_EXECUTABLE_DIR` enables host-executed native MCP binaries that run with the gateway's OS privileges outside HTTP egress policy. An owner reviews the SHA-256 digest and permits the exact `(executable, digest)` pair in **MCP servers -> Native MCP executables** (`GET /api/v1/mcp-executables`, `POST .../review`, `POST .../permit`, requiring an owner browser session, CSRF, and recent `mcp_executable_permit` proof; revoke via `DELETE .../permissions/{digest}`). Register with `transport: "stdio"` and `stdio: {"executable", "digest"}` (immutable). Each call runs an isolated subprocess with no extra args and an empty environment, discards stderr, rechecks permission/digest/catalog on every call, and supports `text`, `image`, `audio`, `resource`, `resource_link`, and object structured content. Owner permissions never export in [configuration promotion](../operate/automation.md#configuration-promotion).
 
 ## Toolsets, agents, and prompts
 
