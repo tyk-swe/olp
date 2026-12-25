@@ -511,8 +511,7 @@ func TestAnthropicInvokeReaderProtocolErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := io.ReadAll(cfg.StreamPayload(bytes.NewReader(tc.frame), 4096))
-			var protoErr *wire.ProtocolError
-			if !errors.As(err, &protoErr) {
+			if _, ok := errors.AsType[*wire.ProtocolError](err); !ok {
 				t.Fatalf("expected *wire.ProtocolError, got %T (%v)", err, err)
 			}
 		})
