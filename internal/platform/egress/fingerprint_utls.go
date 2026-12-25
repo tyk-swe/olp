@@ -20,6 +20,7 @@ import (
 	utls "github.com/refraction-networking/utls"
 	"golang.org/x/net/http2"
 
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
@@ -150,6 +151,15 @@ type preDialedConn struct {
 	conn atomic.Pointer[utls.UConn]
 }
 
+type h2DialCall struct {
+	done      chan struct{}
+	err       error
+	isH1      bool
+	preDialed *preDialedConn
+	waiters   int
+	completed bool
+}
+
 type chromeAutoRoundTripper struct {
 	prep     preparedConnection
 	cfg      FingerprintConfig
@@ -159,7 +169,8 @@ type chromeAutoRoundTripper struct {
 	h2       *http2.Transport
 
 	mu      sync.Mutex
-	h2Conns map[string]*http2.ClientConn
+	h2Conns map[string][]*http2.ClientConn
+	h2Dials map[string]*h2DialCall
 	h1Hosts map[string]bool
 }
 
@@ -179,7 +190,8 @@ func newChromeAutoRoundTripper(prep preparedConnection, cfg FingerprintConfig, s
 		plain:    plain,
 		h1:       h1,
 		h2:       h2,
-		h2Conns:  make(map[string]*http2.ClientConn),
+		h2Conns:  make(map[string][]*http2.ClientConn),
+		h2Dials:  make(map[string]*h2DialCall),
 		h1Hosts:  make(map[string]bool),
 	}
 	h1.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -207,24 +219,98 @@ func (t *chromeAutoRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 		return t.plain.RoundTrip(req)
 	}
 	addr := hostPortForURL(req.URL)
-	if !req.Close {
-		if cc := t.cachedH2Conn(addr); cc != nil {
+	if req.Close {
+		uconn, err := dialUTLS(req.Context(), t.prep, "tcp", addr, t.sessions, utls.HelloChrome_Auto, nil)
+		if err != nil {
+			return nil, err
+		}
+		return t.roundTripConn(req, addr, uconn)
+	}
+	refusedRetries := 0
+	for {
+		if err := req.Context().Err(); err != nil {
+			return nil, err
+		}
+		cc, isH1, call := t.acquireH2ConnOrDial(addr)
+		if cc != nil {
 			resp, err := t.roundTripH2(cc, req)
 			if err == nil {
 				return resp, nil
 			}
 			t.handleH2Error(addr, cc, true)
+			if refusedRetries < 5 {
+				if nextReq, ok := retryableH2Error(req, err); ok {
+					refusedRetries++
+					req = nextReq
+					timer := time.NewTimer(time.Duration(refusedRetries) * time.Millisecond)
+					select {
+					case <-timer.C:
+					case <-req.Context().Done():
+						timer.Stop()
+						return nil, req.Context().Err()
+					}
+					continue
+				}
+			}
 			return nil, err
 		}
-		if t.isH1Host(addr) {
+		if isH1 {
 			return t.h1.RoundTrip(req)
 		}
+		select {
+		case <-call.done:
+			var preDialed *utls.UConn
+			if call.isH1 && call.preDialed != nil {
+				preDialed = call.preDialed.conn.Swap(nil)
+			}
+			t.releaseDialWaiter(call)
+			if call.err != nil {
+				return nil, call.err
+			}
+			if call.isH1 {
+				if preDialed != nil {
+					return t.roundTripPreDialedH1(req, preDialed)
+				}
+				return t.h1.RoundTrip(req)
+			}
+		case <-req.Context().Done():
+			t.releaseDialWaiter(call)
+			return nil, req.Context().Err()
+		}
 	}
-	uconn, err := dialUTLS(req.Context(), t.prep, "tcp", addr, t.sessions, utls.HelloChrome_Auto, nil)
-	if err != nil {
-		return nil, err
+}
+
+func retryableH2Error(req *http.Request, err error) (*http.Request, bool) {
+	if err == nil {
+		return nil, false
 	}
-	return t.roundTripConn(req, addr, uconn)
+	// http2.ClientConn.RoundTrip can return errClientConnUnusable before writing
+	// any request bytes (e.g. when a peer's initial SETTINGS frame lowers
+	// MaxConcurrentStreams after ReserveNewRequest). Safe to retry directly.
+	if err.Error() == "http2: client conn not usable" {
+		return req, true
+	}
+	retryable := err.Error() == "http2: Transport received Server's graceful shutdown GOAWAY"
+	if !retryable {
+		var streamErr http2.StreamError
+		retryable = errors.As(err, &streamErr) && streamErr.Code == http2.ErrCodeRefusedStream
+	}
+	if !retryable {
+		return nil, false
+	}
+	if req.Body == nil || req.Body == http.NoBody {
+		return req, true
+	}
+	if req.GetBody == nil {
+		return nil, false
+	}
+	body, getErr := req.GetBody()
+	if getErr != nil {
+		return nil, false
+	}
+	cloned := req.Clone(req.Context())
+	cloned.Body = body
+	return cloned, true
 }
 
 func (t *chromeAutoRoundTripper) roundTripH2(cc *http2.ClientConn, req *http.Request) (*http.Response, error) {
@@ -313,26 +399,159 @@ func (t *chromeAutoRoundTripper) roundTripConn(req *http.Request, addr string, u
 		if !req.Close {
 			t.markH1Host(addr)
 		}
-		holder := &preDialedConn{}
-		holder.conn.Store(uconn)
-		defer func() {
-			if unused := holder.conn.Swap(nil); unused != nil {
-				_ = unused.Close()
-			}
-		}()
-		reqWithConn := req.WithContext(context.WithValue(req.Context(), preDialedConnKey{}, holder))
-		return t.h1.RoundTrip(reqWithConn)
+		return t.roundTripPreDialedH1(req, uconn)
 	default:
 		_ = uconn.Close()
 		return nil, fmt.Errorf("egress: unsupported negotiated protocol %q", proto)
 	}
 }
 
-func (t *chromeAutoRoundTripper) isH1Host(addr string) bool {
+func (t *chromeAutoRoundTripper) roundTripPreDialedH1(req *http.Request, uconn *utls.UConn) (*http.Response, error) {
+	holder := &preDialedConn{}
+	holder.conn.Store(uconn)
+	defer func() {
+		if unused := holder.conn.Swap(nil); unused != nil {
+			_ = unused.Close()
+		}
+	}()
+	reqWithConn := req.WithContext(context.WithValue(req.Context(), preDialedConnKey{}, holder))
+	return t.h1.RoundTrip(reqWithConn)
+}
+
+func (t *chromeAutoRoundTripper) dialTimeout() time.Duration {
+	timeout := t.prep.dialer.connectTimeout + t.prep.tlsTimeout
+	if timeout <= 0 {
+		return 10 * time.Second
+	}
+	return timeout
+}
+
+func (t *chromeAutoRoundTripper) maxH2ConnsPerHost() int {
+	if t.prep.options != nil {
+		return ptr.Or(t.prep.options.MaxConnsPerHost, 512)
+	}
+	return 512
+}
+
+func (t *chromeAutoRoundTripper) acquireH2ConnOrDial(addr string) (*http2.ClientConn, bool, *h2DialCall) {
 	t.mu.Lock()
-	ok := t.h1Hosts[addr]
+	selected, stale := t.cachedH2ConnLocked(addr)
+	if selected != nil {
+		t.mu.Unlock()
+		shutdownH2Conns(stale)
+		return selected, false, nil
+	}
+	if t.h1Hosts[addr] {
+		t.mu.Unlock()
+		shutdownH2Conns(stale)
+		return nil, true, nil
+	}
+	call := t.h2Dials[addr]
+	startDial := false
+	if call == nil {
+		call = &h2DialCall{done: make(chan struct{})}
+		t.h2Dials[addr] = call
+		startDial = true
+	}
+	call.waiters++
 	t.mu.Unlock()
-	return ok
+
+	shutdownH2Conns(stale)
+	if startDial {
+		go t.runH2Dial(addr, call)
+	}
+	return nil, false, call
+}
+
+func (t *chromeAutoRoundTripper) runH2Dial(addr string, call *h2DialCall) {
+	dialCtx, cancel := context.WithTimeout(context.Background(), t.dialTimeout())
+	defer cancel()
+
+	uconn, err := dialUTLS(dialCtx, t.prep, "tcp", addr, t.sessions, utls.HelloChrome_Auto, nil)
+	if err != nil {
+		t.finishH2DialError(addr, call, err)
+		return
+	}
+
+	switch proto := uconn.ConnectionState().NegotiatedProtocol; proto {
+	case "h2":
+		cc, err := t.h2.NewClientConn(uconn)
+		if err != nil {
+			_ = uconn.Close()
+			t.finishH2DialError(addr, call, fmt.Errorf("egress: initialize HTTP/2 connection: %w", err))
+			return
+		}
+		var evicted []*http2.ClientConn
+		t.mu.Lock()
+		active := t.h2Dials[addr] == call
+		if active {
+			delete(t.h2Dials, addr)
+			evicted = t.storeH2ConnLocked(addr, cc)
+		} else {
+			evicted = []*http2.ClientConn{cc}
+		}
+		call.completed = true
+		t.mu.Unlock()
+		close(call.done)
+		shutdownH2Conns(evicted)
+	case "", "http/1.1":
+		var closeConn *utls.UConn
+		t.mu.Lock()
+		active := t.h2Dials[addr] == call
+		if active {
+			delete(t.h2Dials, addr)
+			t.h1Hosts[addr] = true
+			call.isH1 = true
+			if call.waiters > 0 {
+				holder := &preDialedConn{}
+				holder.conn.Store(uconn)
+				call.preDialed = holder
+			} else {
+				closeConn = uconn
+			}
+		} else {
+			closeConn = uconn
+		}
+		call.completed = true
+		t.mu.Unlock()
+		if closeConn != nil {
+			_ = closeConn.Close()
+		}
+		close(call.done)
+	default:
+		_ = uconn.Close()
+		t.finishH2DialError(addr, call, fmt.Errorf("egress: unsupported negotiated protocol %q", proto))
+	}
+}
+
+func (t *chromeAutoRoundTripper) finishH2DialError(addr string, call *h2DialCall, err error) {
+	t.mu.Lock()
+	if t.h2Dials[addr] == call {
+		delete(t.h2Dials, addr)
+	}
+	call.err = err
+	call.completed = true
+	t.mu.Unlock()
+	close(call.done)
+}
+
+func (t *chromeAutoRoundTripper) releaseDialWaiter(call *h2DialCall) {
+	var orphan *utls.UConn
+	t.mu.Lock()
+	call.waiters--
+	if call.waiters == 0 && call.completed && call.preDialed != nil {
+		orphan = call.preDialed.conn.Swap(nil)
+	}
+	t.mu.Unlock()
+	if orphan != nil {
+		_ = orphan.Close()
+	}
+}
+
+func shutdownH2Conns(conns []*http2.ClientConn) {
+	for _, cc := range conns {
+		go func(conn *http2.ClientConn) { _ = conn.Shutdown(context.Background()) }(cc)
+	}
 }
 
 func (t *chromeAutoRoundTripper) markH1Host(addr string) {
@@ -347,31 +566,91 @@ func (t *chromeAutoRoundTripper) dropH1Host(addr string) {
 	t.mu.Unlock()
 }
 
-func (t *chromeAutoRoundTripper) cachedH2Conn(addr string) *http2.ClientConn {
-	t.mu.Lock()
-	cc := t.h2Conns[addr]
-	if cc == nil {
-		t.mu.Unlock()
-		return nil
+func (t *chromeAutoRoundTripper) cachedH2ConnLocked(addr string) (*http2.ClientConn, []*http2.ClientConn) {
+	conns := t.h2Conns[addr]
+	if len(conns) == 0 {
+		return nil, nil
 	}
-	if !cc.CanTakeNewRequest() {
+	var (
+		selected *http2.ClientConn
+		stale    []*http2.ClientConn
+		kept     = conns[:0]
+		knownMax uint32
+	)
+	for i, cc := range conns {
+		st := cc.State()
+		if st.Closed || st.Closing {
+			stale = append(stale, cc)
+			continue
+		}
+		kept = append(kept, cc)
+		if st.MaxConcurrentStreams > 0 && (knownMax == 0 || st.MaxConcurrentStreams < knownMax) {
+			knownMax = st.MaxConcurrentStreams
+		}
+		if st.MaxConcurrentStreams == 0 && knownMax > 0 && st.StreamsActive+st.StreamsReserved >= int(knownMax) {
+			continue
+		}
+		if cc.ReserveNewRequest() {
+			selected = cc
+			kept = append(kept, conns[i+1:]...)
+			break
+		}
+	}
+	if len(kept) == 0 {
 		delete(t.h2Conns, addr)
-		t.mu.Unlock()
-		go func() { _ = cc.Shutdown(context.Background()) }()
-		return nil
+	} else {
+		clear(conns[len(kept):])
+		t.h2Conns[addr] = kept
 	}
-	t.mu.Unlock()
-	return cc
+	return selected, stale
 }
 
 func (t *chromeAutoRoundTripper) storeH2Conn(addr string, cc *http2.ClientConn) {
 	t.mu.Lock()
-	previous := t.h2Conns[addr]
-	t.h2Conns[addr] = cc
+	evicted := t.storeH2ConnLocked(addr, cc)
 	t.mu.Unlock()
-	if previous != nil && previous != cc {
-		go func() { _ = previous.Shutdown(context.Background()) }()
+	shutdownH2Conns(evicted)
+}
+
+func (t *chromeAutoRoundTripper) storeH2ConnLocked(addr string, cc *http2.ClientConn) []*http2.ClientConn {
+	conns := t.h2Conns[addr]
+	var (
+		evicted []*http2.ClientConn
+		kept    = conns[:0]
+		present bool
+	)
+	for _, existing := range conns {
+		if existing == cc {
+			present = true
+			kept = append(kept, existing)
+			continue
+		}
+		st := existing.State()
+		if st.Closed || st.Closing {
+			evicted = append(evicted, existing)
+			continue
+		}
+		kept = append(kept, existing)
 	}
+	clear(conns[len(kept):])
+	if !present {
+		maxConns := t.maxH2ConnsPerHost()
+		for len(kept) >= maxConns {
+			evictIdx := 0
+			for i, candidate := range kept {
+				st := candidate.State()
+				if st.StreamsActive == 0 && st.StreamsReserved == 0 {
+					evictIdx = i
+					break
+				}
+			}
+			evicted = append(evicted, kept[evictIdx])
+			kept = slices.Delete(kept, evictIdx, evictIdx+1)
+		}
+		kept = append(kept, cc)
+	}
+	t.h2Conns[addr] = kept
+	return evicted
 }
 
 func (t *chromeAutoRoundTripper) handleH2Error(addr string, cc *http2.ClientConn, shared bool) {
@@ -379,15 +658,31 @@ func (t *chromeAutoRoundTripper) handleH2Error(addr string, cc *http2.ClientConn
 		_ = cc.Close()
 		return
 	}
-	if cc.CanTakeNewRequest() {
+	st := cc.State()
+	if !st.Closed && !st.Closing {
 		return
 	}
+	removed := false
 	t.mu.Lock()
-	if t.h2Conns[addr] == cc {
-		delete(t.h2Conns, addr)
+	conns := t.h2Conns[addr]
+	for i, existing := range conns {
+		if existing == cc {
+			conns = slices.Delete(conns, i, i+1)
+			removed = true
+			break
+		}
+	}
+	if removed {
+		if len(conns) == 0 {
+			delete(t.h2Conns, addr)
+		} else {
+			t.h2Conns[addr] = conns
+		}
 	}
 	t.mu.Unlock()
-	go func() { _ = cc.Shutdown(context.Background()) }()
+	if removed {
+		go func() { _ = cc.Shutdown(context.Background()) }()
+	}
 }
 
 func (t *chromeAutoRoundTripper) evictHost(host string) {
@@ -395,10 +690,15 @@ func (t *chromeAutoRoundTripper) evictHost(host string) {
 	t.h1.CloseIdleConnections()
 	var evicted []*http2.ClientConn
 	t.mu.Lock()
-	for addr, cc := range t.h2Conns {
+	for addr, conns := range t.h2Conns {
 		if host == "" || normalizeHost(addr) == host {
-			evicted = append(evicted, cc)
+			evicted = append(evicted, conns...)
 			delete(t.h2Conns, addr)
+		}
+	}
+	for addr := range t.h2Dials {
+		if host == "" || normalizeHost(addr) == host {
+			delete(t.h2Dials, addr)
 		}
 	}
 	for addr := range t.h1Hosts {
@@ -407,9 +707,7 @@ func (t *chromeAutoRoundTripper) evictHost(host string) {
 		}
 	}
 	t.mu.Unlock()
-	for _, cc := range evicted {
-		go func(conn *http2.ClientConn) { _ = conn.Shutdown(context.Background()) }(cc)
-	}
+	shutdownH2Conns(evicted)
 }
 
 func (t *chromeAutoRoundTripper) CloseIdleConnections() {
