@@ -54,6 +54,9 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	if modelOK {
 		target.ProviderModel = resolvedModel
 	}
+	if modelOK && e.options.ModelWorkLimits != nil {
+		e.options.WorkLimits = e.options.ModelWorkLimits(target.ProviderModel)
+	}
 	provider, exists := e.source.lookupProvider(target.ProviderID)
 	metadata, _ := provider.lookupMetadata(target.ProviderModel)
 	demand := e.targetDemand(target, metadata)

@@ -102,7 +102,10 @@ func TestWildcardPrefixRouteInferenceAndAuthorization(t *testing.T) {
 		Policy: authority.KeyPolicy{
 			Scopes:        []string{"inference", "models_read"},
 			AllowedRoutes: []string{"anthropic/*"},
-			ModelLimits:   authority.ModelLimits{"claude-limited": {RequestsPerMinute: new(int64(2))}},
+			ModelLimits: authority.ModelLimits{
+				"claude-limited":  {RequestsPerMinute: new(int64(2))},
+				"claude-unpriced": {DailyCostLimit: new("1")},
+			},
 		},
 	}
 	h.rt.mu.Unlock()
@@ -140,6 +143,15 @@ func TestWildcardPrefixRouteInferenceAndAuthorization(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable || h.mock.count("a") != before {
 		t.Fatalf("capped wildcard model status = %d, body = %s, upstream calls = %d", resp.StatusCode, body, h.mock.count("a")-before)
+	}
+
+	// An unpriced uncataloged candidate cannot satisfy a model budget.
+	resp = h.do(t.Context(), http.MethodPost, "/v1/chat/completions", wildcardKey,
+		[]byte(`{"model":"anthropic/claude-unpriced","messages":[{"role":"user","content":"hi"}]}`), nil)
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || h.mock.count("a") != before {
+		t.Fatalf("unpriced model status = %d, body = %s", resp.StatusCode, body)
 	}
 
 	// 3. Exact route takes precedence over wildcard route (uses provider B).

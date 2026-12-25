@@ -87,8 +87,10 @@ type Options struct {
 	StartedAt        time.Time
 	CallerCostExempt bool
 	WorkLimits       WorkLimits
-	Live             bool
-	LazyPrepare      bool
+	// ModelWorkLimits applies to the resolved provider model, including on wildcard routes.
+	ModelWorkLimits func(string) WorkLimits
+	Live            bool
+	LazyPrepare     bool
 	// ModelSuffix is the dynamic model identifier captured by a wildcard prefix
 	// route (e.g. "claude-sonnet-4-6" for route "anthropic/*").
 	ModelSuffix string

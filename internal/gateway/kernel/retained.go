@@ -127,6 +127,9 @@ func (s *Retained) gateRetainedSlot(ctx context.Context, x *Run, p *Pin, route *
 	if p.Hold != nil {
 		return nil
 	}
+	if route == nil {
+		return quota.LimitsUnavailable()
+	}
 	// Bound work crosses the same spend-cap boundary as a fresh attempt:
 	// gateSlot alone would reserve token quota but never the route,
 	// provider, or credential-slot spend caps pinned on the attempt.
