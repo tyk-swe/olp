@@ -48,11 +48,13 @@ export function mediaJobPending(job: { state: string; lifecycle: string }): bool
   return job.state === 'queued' || job.state === 'running' || reconcilingLifecycles.has(job.lifecycle);
 }
 
+export const MEDIA_JOB_POLL_INTERVAL = 3_000;
+
 // TanStack Query already skips interval fetches while the page is in the
 // background. Returning false for a hidden tab would clear the interval, and
 // nothing re-evaluates it when the tab becomes visible again.
-export function mediaJobPollInterval(pending: boolean): number | false {
-  return pending ? 3_000 : false;
+export function mediaJobPollInterval(pending: boolean, paused = false): number | false {
+  return pending && !paused ? MEDIA_JOB_POLL_INTERVAL : false;
 }
 
 export function mediaJobProblem(form: MediaJobForm, fromUrl = false, applied?: MediaJobQuery): string | null {
