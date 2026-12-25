@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { routes, serve } from '#lib/session/test/transport.js';
@@ -141,5 +143,80 @@ describe('Overview setup checklist', () => {
     const viewer = mountWithState(Overview, {}, { attach: true });
     await eventually(() => expect(viewer.target.textContent).toContain('0 of 4 complete'));
     expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
+  });
+});
+
+describe('Overview recent requests table', () => {
+  it('exposes full route slugs via title and aria-label alongside status badges and arrow icons', async () => {
+    const longRoute = 'prod-customer-support-claude-3-7-sonnet-20250219';
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: true
+        },
+        'GET /api/v1/overview': { active_providers: 1, enabled_models: 2, active_routes: 2, usable_api_key: true },
+        'GET /api/v1/usage/summary': emptyTraffic.summary,
+        'GET /api/v1/usage/time-series': { items: [] },
+        'GET /api/v1/requests': {
+          items: [
+            {
+              id: 'req-1',
+              route: longRoute,
+              operation: 'generation',
+              surface: 'openai',
+              status_code: 503,
+              error_class: 'upstream_unavailable',
+              total_latency_ms: 142,
+              started_at: '2026-12-24T21:58:00Z'
+            },
+            {
+              id: 'req-2',
+              route: 'code-review-gpt-4o-mini',
+              operation: 'generation',
+              surface: 'anthropic',
+              status_code: 402,
+              error_class: 'budget_exceeded',
+              total_latency_ms: 38,
+              started_at: '2026-12-24T21:50:00Z'
+            }
+          ]
+        }
+      }),
+      ['read', 'usage']
+    );
+
+    const { target } = mountWithState(Overview, {}, { attach: true });
+
+    await eventually(() => expect(target.querySelectorAll('.recent-table tbody tr')).toHaveLength(2));
+
+    const links = [...target.querySelectorAll<HTMLAnchorElement>('.recent-table td.route a.table-link')];
+    expect(links).toHaveLength(2);
+    expect(links[0]?.getAttribute('title')).toBe(longRoute);
+    expect(links[0]?.getAttribute('aria-label')).toContain(`View timeline for ${longRoute}`);
+    expect(links[0]?.querySelector('code')?.textContent).toBe(longRoute);
+    expect(links[0]?.querySelector('svg')).not.toBeNull();
+
+    const badges = [...target.querySelectorAll('.recent-table td.status .badge')].map((el) => el.textContent?.trim());
+    expect(badges).toEqual(['503 upstream unavailable', '402 budget exceeded']);
+
+    const latencies = [...target.querySelectorAll('.recent-table td.latency')].map((el) => el.textContent?.trim());
+    expect(latencies).toEqual(['142 ms', '38 ms']);
+  });
+
+  it('enforces minimum table width, single-line badges, and route truncation in stylesheets', () => {
+    const tablesCss = readFileSync(join(process.cwd(), 'src/styles/tables.css'), 'utf8');
+    const activitySvelte = readFileSync(
+      join(process.cwd(), 'src/lib/features/overview/OverviewActivity.svelte'),
+      'utf8'
+    );
+
+    expect(tablesCss).toMatch(/:is\([^)]*\.recent-table[^)]*\)\s+\.data-table\s*\{[^}]*min-width:\s*42rem/s);
+    expect(activitySvelte).not.toMatch(/\.status\s+:global\(\.badge\)\s*\{[^}]*white-space:\s*normal/s);
+    expect(activitySvelte).not.toMatch(/\.status\s+:global\(\.badge\)\s*\{[^}]*overflow-wrap:\s*anywhere/s);
+    expect(activitySvelte).toMatch(/\.route\s+code\s*\{[^}]*text-overflow:\s*ellipsis/s);
+    expect(activitySvelte).toMatch(/\.route\s+code\s*\{[^}]*white-space:\s*nowrap/s);
+    expect(activitySvelte).toMatch(/@media\s*\(max-width:\s*40rem\)[\s\S]*min-width:\s*min\(/);
   });
 });

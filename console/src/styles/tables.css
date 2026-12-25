@@ -71,7 +71,7 @@
   white-space: nowrap;
 }
 
-:is(.key-table, .route-section) .data-table {
+:is(.key-table, .route-section, .recent-table) .data-table {
   min-width: 42rem;
 }
 
