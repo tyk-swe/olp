@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,6 +132,7 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 		Identity:         config.Identity[string]{Kind: "anthropic", ProfileID: "anthropic-messages", ProfileRevision: "1", Endpoint: "https://api.anthropic.com", AuthMode: "api_key"},
 		ActiveCredential: &cred, RevisionID: uuid.NewString(),
 		Capabilities: []routing.Capability{
+			{Model: "private/example", Operation: "generation", Surface: "openai", Mode: "unary"},
 			{Model: "claude-sonnet-4-6", Operation: "generation", Surface: "openai", Mode: "unary"},
 			{Model: "claude-opus-4", Operation: "generation", Surface: "openai", Mode: "unary"},
 		},
@@ -162,6 +164,14 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 				},
 			},
 		}
+		privateID, privateTarget := uuid.NewString(), uuid.NewString()
+		snapshot.Routes["anthropic/private/*"] = routing.Route{
+			ID: privateID, Slug: "anthropic/private/*", Operations: []string{"generation"}, OverallTimeout: 5000,
+			MaxAttempts: 1, RoutingID: privateID, RevisionID: uuid.NewString(), Revision: 1,
+			PublishedAt: now, Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
+			ExposeUpstreamModels: expose,
+			Targets:              []routing.Target{{ID: privateTarget, ProviderID: providerID, ProviderModel: "private/*", Weight: 1, Timeout: 2000, RoutingID: privateTarget}},
+		}
 		rel, err := release.NewRelease(uuid.NewString(), 1, snapshot, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -180,7 +190,7 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 		})
 	}
 
-	// Without ExposeUpstreamModels: returns only the wildcard entry and exact route.
+	// Without ExposeUpstreamModels, list only published slugs.
 	rec := httptest.NewRecorder()
 	buildHandler(false, nil).List(rec, readRequest("/v1/models"))
 	if rec.Code != http.StatusOK {
@@ -194,7 +204,7 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Data) != 2 || list.Data[0].ID != "anthropic/*" || list.Data[1].ID != "anthropic/claude-opus-4" {
+	if len(list.Data) != 3 || list.Data[0].ID != "anthropic/*" || list.Data[1].ID != "anthropic/claude-opus-4" {
 		t.Fatalf("without expose got %+v", list.Data)
 	}
 
@@ -208,12 +218,24 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Data) != 3 || list.Data[0].ID != "anthropic/*" || list.Data[1].ID != "anthropic/claude-sonnet-4-6" || list.Data[2].ID != "anthropic/claude-opus-4" {
+	if len(list.Data) != 5 || list.Data[0].ID != "anthropic/*" || list.Data[1].ID != "anthropic/claude-sonnet-4-6" || list.Data[2].ID != "anthropic/claude-opus-4" {
 		t.Fatalf("with expose got %+v", list.Data)
 	}
 
 	// Key restricted to allowed_routes: ["anthropic/*"] can get anthropic/claude-sonnet-4-6 and is denied anthropic/claude-opus-4 (exact override).
 	h := buildHandler(true, []string{"anthropic/*"})
+	for _, path := range []string{"/v1/models", "/anthropic/v1/models", "/gemini/v1beta/models"} {
+		rec = httptest.NewRecorder()
+		if path == "/v1/models" {
+			h.List(rec, readRequest(path))
+		} else {
+			h.Native(rec, readRequest(path))
+		}
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "anthropic/claude-sonnet-4-6") || strings.Contains(rec.Body.String(), "anthropic/private/") {
+			t.Errorf("%s returned an unexpected catalog for the broad wildcard grant: %s", path, rec.Body)
+		}
+	}
+
 	rec = httptest.NewRecorder()
 	req := readRequest("/v1/models/anthropic/claude-sonnet-4-6")
 	req.SetPathValue("model", "anthropic/claude-sonnet-4-6")

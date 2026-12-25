@@ -102,6 +102,7 @@ func TestWildcardPrefixRouteInferenceAndAuthorization(t *testing.T) {
 		Policy: authority.KeyPolicy{
 			Scopes:        []string{"inference", "models_read"},
 			AllowedRoutes: []string{"anthropic/*"},
+			ModelLimits:   authority.ModelLimits{"claude-limited": {RequestsPerMinute: new(int64(2))}},
 		},
 	}
 	h.rt.mu.Unlock()
@@ -128,6 +129,17 @@ func TestWildcardPrefixRouteInferenceAndAuthorization(t *testing.T) {
 	}
 	if lastModelA != "claude-future-5" {
 		t.Fatalf("upstream provider A received model %q, want claude-future-5", lastModelA)
+	}
+
+	// The model limit uses the resolved upstream ID. This harness has no
+	// limiter, so only the capped model must fail closed before dispatch.
+	before := h.mock.count("a")
+	resp = h.do(t.Context(), http.MethodPost, "/v1/chat/completions", wildcardKey,
+		[]byte(`{"model":"anthropic/claude-limited","messages":[{"role":"user","content":"hi"}]}`), nil)
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || h.mock.count("a") != before {
+		t.Fatalf("capped wildcard model status = %d, body = %s, upstream calls = %d", resp.StatusCode, body, h.mock.count("a")-before)
 	}
 
 	// 3. Exact route takes precedence over wildcard route (uses provider B).

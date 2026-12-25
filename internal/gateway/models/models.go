@@ -101,7 +101,7 @@ type expandedWildcardModel struct {
 	suffix string
 }
 
-func expandWildcardModels(snapshot *routing.View, route routing.Route, exactSlugs map[string]struct{}) []expandedWildcardModel {
+func expandWildcardModels(snapshot *routing.View, route routing.Route) []expandedWildcardModel {
 	if !route.ExposeUpstreamModels || !ids.IsWildcardRouteSlug(route.Slug) {
 		return nil
 	}
@@ -124,7 +124,9 @@ func expandWildcardModels(snapshot *routing.View, route routing.Route, exactSlug
 				continue
 			}
 			expandedID := prefix + suffix
-			if _, exists := exactSlugs[expandedID]; exists {
+			// Only the winning route may advertise an ID. Exact and more
+			// specific wildcard routes have their own authorization checks.
+			if winner, ok := snapshot.LookupRoute(expandedID); !ok || winner.Slug() != route.Slug {
 				continue
 			}
 			if _, dup := seen[expandedID]; !dup {
@@ -141,14 +143,6 @@ func expandWildcardModels(snapshot *routing.View, route routing.Route, exactSlug
 	}
 	slices.SortFunc(expanded, func(a, b expandedWildcardModel) int { return strings.Compare(a.id, b.id) })
 	return expanded
-}
-
-func exactSlugSet(slugs []string) map[string]struct{} {
-	set := make(map[string]struct{}, len(slugs))
-	for _, slug := range slugs {
-		set[slug] = struct{}{}
-	}
-	return set
 }
 
 func (h *Handler) object(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route *routing.Route, id string, dynamic bool) openAIModel {
@@ -171,7 +165,6 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 	snapshot := rel.Snapshot()
 	slugs := snapshot.RouteSlugs()
-	var exact map[string]struct{}
 	data := []openAIModel{}
 	for _, slug := range slugs {
 		rv, ok := snapshot.LookupRoute(slug)
@@ -181,10 +174,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		route := rv.Clone()
 		data = append(data, h.object(r.Context(), rel, authority, &route, route.Slug, false))
 		if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
-			if exact == nil {
-				exact = exactSlugSet(slugs)
-			}
-			for _, item := range expandWildcardModels(snapshot, route, exact) {
+			for _, item := range expandWildcardModels(snapshot, route) {
 				bound := routing.BindRouteTargets(route, item.suffix)
 				data = append(data, h.object(r.Context(), rel, authority, &bound, item.id, true))
 			}
@@ -341,7 +331,6 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 	snapshot := rel.Snapshot()
 	slugs := snapshot.RouteSlugs()
-	var exact map[string]struct{}
 	if surface == "anthropic" {
 		rows := []anthropicModel{}
 		for _, slug := range slugs {
@@ -352,10 +341,7 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 			route := rv.Clone()
 			rows = append(rows, h.anthropic(r.Context(), rel, authority, route, route.Slug, false))
 			if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
-				if exact == nil {
-					exact = exactSlugSet(slugs)
-				}
-				for _, item := range expandWildcardModels(snapshot, route, exact) {
+				for _, item := range expandWildcardModels(snapshot, route) {
 					bound := routing.BindRouteTargets(route, item.suffix)
 					rows = append(rows, h.anthropic(r.Context(), rel, authority, bound, item.id, true))
 				}
@@ -378,10 +364,7 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 		route := rv.Clone()
 		rows = append(rows, h.gemini(r.Context(), rel, authority, route, surface, route.Slug, false))
 		if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
-			if exact == nil {
-				exact = exactSlugSet(slugs)
-			}
-			for _, item := range expandWildcardModels(snapshot, route, exact) {
+			for _, item := range expandWildcardModels(snapshot, route) {
 				bound := routing.BindRouteTargets(route, item.suffix)
 				rows = append(rows, h.gemini(r.Context(), rel, authority, bound, surface, item.id, true))
 			}
