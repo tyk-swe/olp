@@ -20,7 +20,7 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make hooks` | Configure Git (`core.hooksPath`) to run the versioned hooks in `.githooks/` |
 | `make dev` | Start this checkout's services, automatically reloaded Go and Vite |
 | `make check` | Check contract freshness, Go, console, scripts, and the unit tier without rewriting tracked files |
-| `make check-go` | Check indexed plugin digests, Go formatting, vet, and static analysis |
+| `make check-go` | Check indexed plugin digests, Go module tidiness, formatting, vet, and static analysis |
 | `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
 | `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/` |

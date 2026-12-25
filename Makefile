@@ -11,12 +11,12 @@ GOFMT_PATHS = \
 	tests/e2e tests/fidelity tests/fixtures/*.go tests/fixtures/fidelity tests/harness tests/integration tests/qualification
 
 .PHONY: \
-	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts lint fmt-check vet \
+	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts lint fmt-check mod-tidy-check vet \
 	test test-unit test-unit-go test-unit-console test-unit-scripts test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
 
-setup api check-go check-contracts vet lint build-go build-runner catalog \
+setup api check-go check-contracts mod-tidy-check vet lint build-go build-runner catalog \
 	test-unit-go test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code: | trim-go-cache
 
@@ -57,9 +57,9 @@ build: ## Build the native Go binary, provider runner and static console from pr
 	pnpm --dir console build
 
 ##@ Focused checks
-check-go: ## Check indexed plugins, Go formatting, vet, and static analysis
+check-go: ## Check indexed plugins, Go module tidiness, formatting, vet, and static analysis
 	@modules=$$(mktemp -d); trap 'rm -rf -- "$$modules"' EXIT; go run ./cmd/pluginindex check "$$modules"
-	$(MAKE) fmt-check vet lint
+	$(MAKE) mod-tidy-check fmt-check vet lint
 
 check-console: ## Prepare console types and check formatting, types, and lint
 	pnpm --dir console api:generate
@@ -72,6 +72,9 @@ check-contracts: ## Check all tracked generated contracts without rewriting them
 check-scripts: ## Check shell scripts under scripts/ and .githooks/ with shellcheck
 	@command -v shellcheck >/dev/null || { printf 'Install shellcheck, then rerun make check-scripts\n' >&2; exit 1; }
 	find scripts .githooks -type f \( -path 'scripts/*.sh' -o -path '.githooks/*' \) -exec shellcheck -x -- {} +
+
+mod-tidy-check: ## Check go.mod and go.sum tidiness without modifying files
+	go mod tidy -diff
 
 fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
