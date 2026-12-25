@@ -65,7 +65,7 @@ func TestTrackerDynamicThresholdsAndLiveReload(t *testing.T) {
 		}
 		// Fleet change should carry openUntil = now + 20s.
 		change := <-tracker.changes
-		if change.provider != "high-qps" || change.until.Sub(time.Now()) != 20*time.Second {
+		if change.provider != "high-qps" || time.Until(change.until) != 20*time.Second {
 			t.Fatalf("unexpected fleet change for high-qps: %+v", change)
 		}
 
@@ -77,7 +77,7 @@ func TestTrackerDynamicThresholdsAndLiveReload(t *testing.T) {
 			t.Fatal("flaky did not open on 2nd failure within 60s window")
 		}
 		change = <-tracker.changes
-		if change.provider != "flaky" || change.until.Sub(time.Now()) != 120*time.Second {
+		if change.provider != "flaky" || time.Until(change.until) != 120*time.Second {
 			t.Fatalf("unexpected fleet change for flaky: %+v", change)
 		}
 		time.Sleep(119 * time.Second)
