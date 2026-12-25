@@ -67,8 +67,9 @@ each gated on the paths a pull request touches. Pushes to `main` also run
 `test-fuzz`. The `ci-gate` job fails when any of
 them fails or is cancelled and accepts the ones that were skipped, so it is the
 single check to require on `main`. For a Markdown-only PR outside `.github/`,
-the path filter skips the code jobs. Check links, examples and the documented
-workflow directly. Helm, Dockerfile, dependency, workflow, and release checks
+the path filter skips most code jobs, while Markdown files covered by doc-sync
+or formatting checks still trigger their matching CI job. Check links, examples
+and the documented workflow directly. Helm, Dockerfile, dependency, workflow, and release checks
 run in CI rather than in the daily `make check`. Contract generation is reproducible.
 The fragments in `management/openapi/` are the source of the management
 contract. Update them alongside handlers and regenerate with `make api`, as
