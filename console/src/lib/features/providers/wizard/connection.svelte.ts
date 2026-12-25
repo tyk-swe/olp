@@ -13,6 +13,8 @@ import { useRole } from '#lib/session/useRole.svelte.js';
 import { GrantEnrollmentState } from '#lib/features/providers/credentials/grantEnrollment.svelte.js';
 import { refreshProviderReceipt } from '../providerChanges';
 import type { ProviderDraft } from '../providerEditor';
+import { probeSummary } from '../providerReadiness';
+import { testProviderConnection } from '../providers';
 import {
   isLiveGrant,
   resolveConnectionProgress,
@@ -145,6 +147,26 @@ export function useWizardConnection(dependencies: Dependencies) {
     },
     get grantEnrolled() {
       return grant.enrolled;
+    },
+    async testConnection() {
+      const { draft, spec } = form;
+      const busy = operation.busy || grant.enrollment.busy;
+      if (!canManage() || busy || !draft || !spec || form.grantRequired) return;
+      const checked = validateSubmission(queryClient, draft, spec, false);
+      if (!operation.check(checked)) return;
+      const { configuration, credential, credential_reference, model, project_id } = checked.value;
+      await operation.run(
+        'test',
+        () => testProviderConnection({ configuration, credential, credential_reference, model, project_id }),
+        {
+          serverFields: connectionServerFields(draft, spec),
+          accept: (result, isCurrent) => {
+            if (!isCurrent()) return;
+            if (result.succeeded) operation.announce(`Connection succeeded: ${probeSummary(result)}`);
+            else operation.report(result.detail);
+          }
+        }
+      );
     },
     async submit() {
       const { draft, spec } = form;

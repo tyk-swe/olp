@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
@@ -95,11 +96,138 @@ type probeReply struct {
 	DiscoveredModels *int      `json:"discovered_models"`
 }
 
+type probeConfigurationRequest struct {
+	Configuration       connection.Configuration `json:"configuration"`
+	Credential          *string                  `json:"credential"`
+	CredentialReference *store.Reference         `json:"credential_reference,omitempty"`
+	Model               *string                  `json:"model"`
+	ProjectID           *string                  `json:"project_id"`
+}
+
+type statelessProbeReply struct {
+	Succeeded        bool      `json:"succeeded"`
+	CheckedAt        time.Time `json:"checked_at"`
+	ProbeType        string    `json:"probe_type"`
+	Detail           string    `json:"detail"`
+	DiscoveredModels *int      `json:"discovered_models"`
+}
+
 func probeOutcome(models []probe.DiscoveredModel, err error) (bool, *int, string) {
 	if err != nil {
 		return false, nil, probe.Classify(err).Detail
 	}
 	return true, new(len(models)), fmt.Sprintf("Reached the upstream; %d models listed.", len(models))
+}
+
+func (s *modelService) probeConfiguration(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	var q database.Queryer
+	if s.access != nil && s.access.Pool != nil {
+		return s.probeConfigurationReadOnly(r, p)
+	}
+	return s.probeConfigurationWithQueryer(r, p, q)
+}
+
+func (s *modelService) probeConfigurationReadOnly(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	var input probeConfigurationRequest
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
+		return httpkit.Reply{}, err
+	}
+	credential, err := decodeCredential(input.Credential, input.CredentialReference)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err := authorizeCredential(p, credential); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if input.Model != nil {
+		if err := connection.ValidModelName("model", *input.Model); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	prepared, err := readTx(r.Context(), s.access.Pool, func(tx pgx.Tx) (connection.Prepared, error) {
+		if err := s.access.RequireProject(r.Context(), tx, p, input.ProjectID); err != nil {
+			return connection.Prepared{}, err
+		}
+		return s.drafts.Prepare(r.Context(), tx, input.Configuration)
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return s.executeStatelessProbe(r, prepared, credential, input.Model)
+}
+
+func (s *modelService) probeConfigurationWithQueryer(r *http.Request, p authz.Principal, q database.Queryer) (httpkit.Reply, error) {
+	var input probeConfigurationRequest
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
+		return httpkit.Reply{}, err
+	}
+	credential, err := decodeCredential(input.Credential, input.CredentialReference)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err := authorizeCredential(p, credential); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if input.Model != nil {
+		if err := connection.ValidModelName("model", *input.Model); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	if err := s.access.RequireProject(r.Context(), q, p, input.ProjectID); err != nil {
+		return httpkit.Reply{}, err
+	}
+	prepared, err := s.drafts.Prepare(r.Context(), q, input.Configuration)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return s.executeStatelessProbe(r, prepared, credential, input.Model)
+}
+
+func (s *modelService) executeStatelessProbe(r *http.Request, prepared connection.Prepared, credential secrets.Credential, model *string) (httpkit.Reply, error) {
+	cfg := prepared.Document()
+	if cfg.Grant() {
+		return httpkit.Reply{}, problem.Invalid("configuration.auth_mode", "Save the provider and complete upstream sign-in before testing a grant-authenticated connection.")
+	}
+	if cfg.Options.Network != nil && cfg.Options.Network.CredentialID != "" {
+		return httpkit.Reply{}, problem.Invalid("configuration.options.network.credential_id", "Save the provider before selecting a network credential.")
+	}
+	switch {
+	case cfg.CredentialRequired() && credential == nil:
+		return httpkit.Reply{}, problem.Invalid("credential", "This authentication mode requires a credential.")
+	case !cfg.CredentialRequired() && credential != nil:
+		return httpkit.Reply{}, problem.Invalid("credential", "This authentication mode takes no stored credential.")
+	}
+	var secret []byte
+	switch src := credential.(type) {
+	case secrets.Sealed:
+		secret = []byte(src.Secret)
+	case secrets.External:
+		resolved, err := s.credentials.resolveReference(r.Context(), src.Reference)
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+		secret = resolved
+	}
+	var probeModels []string
+	if model != nil {
+		probeModels = []string{*model}
+	}
+	target := probe.Target{
+		Connection:  prepared,
+		Credential:  secret,
+		ProbeModels: probeModels,
+	}
+	defer clear(target.Credential)
+	at := time.Now().UTC()
+	models, err := s.prober.ListModelFacts(r.Context(), target)
+	succeeded, discovered, detail := probeOutcome(models, err)
+	return httpkit.OK(statelessProbeReply{
+		Succeeded:        succeeded,
+		CheckedAt:        at,
+		ProbeType:        "models",
+		Detail:           detail,
+		DiscoveredModels: discovered,
+	}), nil
 }
 
 func (s *modelService) probe(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

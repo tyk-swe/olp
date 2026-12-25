@@ -11,6 +11,8 @@ export type ProviderAuthMode = Schemas['ProviderAuthMode'];
 export type CreateProviderInput = Schemas['CreateProviderRequest'];
 export type UpdateProviderInput = Schemas['UpdateProviderRequest'];
 export type ProviderProbe = Schemas['ProbeResponse'];
+export type TestProviderConnectionInput = Schemas['ProbeProviderRequest'];
+export type StatelessProviderProbe = Schemas['StatelessProbeResponse'];
 
 export type ProviderProbeReceipt = { result: ProviderProbe; etag: string };
 
@@ -44,6 +46,11 @@ export async function probeProvider(provider: Provider): Promise<ProviderProbeRe
   const etag = response.response.headers.get('ETag');
   if (!etag?.trim()) throw new Error('The probe response has no provider version. Refresh before continuing.');
   return { result, etag };
+}
+
+export async function testProviderConnection(input: TestProviderConnectionInput): Promise<StatelessProviderProbe> {
+  const response = await apiClient.POST('/api/v1/providers/probe', { body: input });
+  return unwrap(response);
 }
 
 export async function activateProvider(provider: Pick<Provider, 'id' | 'etag'>, requestId: string): Promise<number> {

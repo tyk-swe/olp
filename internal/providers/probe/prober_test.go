@@ -92,3 +92,81 @@ func TestModelDiscoveryFollowsPagesToTheEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestEphemeralTargetClientAndProbe(t *testing.T) {
+	t.Parallel()
+
+	t.Run("probes upstream with empty provider ID", func(t *testing.T) {
+		t.Parallel()
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/models" {
+				http.NotFound(w, r)
+				return
+			}
+			if got := r.Header.Get("Authorization"); got != "Bearer sk-ephemeral" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o-mini"}]}`))
+		}))
+		t.Cleanup(upstream.Close)
+
+		target := upstreamConnection(t, connectors.KindOpenAICompatible, upstream.URL)
+		target.ProviderID = ""
+		target.Credential = []byte("sk-ephemeral")
+
+		models, err := prober(loopback).ListModelFacts(t.Context(), target)
+		if err != nil {
+			t.Fatalf("ListModelFacts() error = %v", Classify(err))
+		}
+		want := []listedModel{{Name: "gpt-4o-mini", Display: "gpt-4o-mini"}}
+		if got := listedModels(models); !slices.Equal(got, want) {
+			t.Fatalf("listed %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("rejects empty provider ID when network credential ID is set", func(t *testing.T) {
+		t.Parallel()
+		stored, err := json.Marshal(connection.Configuration{
+			Identity: config.Identity[*string]{
+				Kind:            connectors.KindOpenAICompatible,
+				AuthMode:        connectors.AuthAPIKey,
+				ProfileID:       "compatible-chat",
+				ProfileRevision: connectors.ProfileRevision,
+				Endpoint:        new("https://api.example.com/v1"),
+			},
+			Options: connection.Options{
+				Network: &egress.ConnectionOptions{CredentialID: "018f1f77-9823-7b8a-b847-3658e91e4d03"},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := connection.Load(stored, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := prober(loopback).Client(t.Context(), Target{Connection: prepared, Credential: []byte("sk-test")}); err == nil {
+			t.Fatal("Client() error = nil, want error for empty ProviderID with network credential")
+		}
+	})
+
+	t.Run("enforces egress policy on ephemeral targets", func(t *testing.T) {
+		t.Parallel()
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o-mini"}]}`))
+		}))
+		t.Cleanup(upstream.Close)
+
+		target := upstreamConnection(t, connectors.KindOpenAICompatible, upstream.URL)
+		target.ProviderID = ""
+
+		_, err := prober(egress.Policy{Strict: true}).ListModelFacts(t.Context(), target)
+		if err == nil {
+			t.Fatal("ListModelFacts() error = nil, want egress policy failure")
+		}
+		if got := Classify(err).Reason; got != InvalidEndpoint {
+			t.Fatalf("Classify(err).Reason = %q, want %q", got, InvalidEndpoint)
+		}
+	})
+}

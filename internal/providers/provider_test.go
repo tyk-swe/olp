@@ -1,15 +1,28 @@
 package providers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/providers/probe"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type stubRow struct {
@@ -317,6 +330,192 @@ func BenchmarkScanSummaryVsScanDetail(b *testing.B) {
 			if _, err := drafts.scanDetail(detailRow); err != nil {
 				b.Fatal(err)
 			}
+		}
+	})
+}
+
+type readOnlyQueryer struct {
+	queries []string
+}
+
+func (q *readOnlyQueryer) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	q.queries = append(q.queries, sql)
+	if strings.Contains(sql, "FROM olp.projects") {
+		return stubRow{values: []any{true}}
+	}
+	return stubRow{values: []any{}}
+}
+
+func (q *readOnlyQueryer) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	q.queries = append(q.queries, sql)
+	return nil, fmt.Errorf("unexpected query %q", sql)
+}
+
+func newStatelessProbeService(policy *egress.Policy) *modelService {
+	acc := &access.Server{}
+	creds := &credentialService{access: acc}
+	drafts := &Drafts{credentialService: creds, egress: policy}
+	prober := probe.New(policy, func(string) string { return "" }, nil, nil)
+	return &modelService{
+		access:      acc,
+		prober:      prober,
+		credentials: creds,
+		drafts:      drafts,
+	}
+}
+
+func TestStatelessProbeConfiguration(t *testing.T) {
+	t.Parallel()
+
+	permissive := &egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	strict := &egress.Policy{Strict: true}
+	owner := authz.Principal{User: authz.User{Role: authz.RoleOwner}, AllProjects: true}
+	projectOperator := authz.Principal{User: authz.User{Role: authz.RoleOperator}, AllProjects: false}
+
+	t.Run("valid probe succeeds with zero database writes", func(t *testing.T) {
+		t.Parallel()
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/models" {
+				http.NotFound(w, r)
+				return
+			}
+			if got := r.Header.Get("Authorization"); got != "Bearer sk-valid" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o"},{"id":"gpt-4o-mini"}]}`))
+		}))
+		t.Cleanup(upstream.Close)
+
+		svc := newStatelessProbeService(permissive)
+		q := &readOnlyQueryer{}
+		body := fmt.Sprintf(`{"configuration":{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":%q,"options":{}},"credential":"sk-valid","model":"gpt-4o"}`, upstream.URL)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/probe", strings.NewReader(body))
+
+		reply, err := svc.probeConfigurationWithQueryer(req, owner, q)
+		if err != nil {
+			t.Fatalf("probeConfigurationWithQueryer() error = %v", err)
+		}
+		if reply.Status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", reply.Status)
+		}
+		got, ok := reply.Body.(statelessProbeReply)
+		if !ok {
+			t.Fatalf("body type = %T, want statelessProbeReply", reply.Body)
+		}
+		if !got.Succeeded {
+			t.Fatalf("Succeeded = false, detail = %q", got.Detail)
+		}
+		if got.DiscoveredModels == nil || *got.DiscoveredModels != 2 {
+			t.Fatalf("DiscoveredModels = %v, want 2", got.DiscoveredModels)
+		}
+		if len(q.queries) != 0 {
+			t.Fatalf("expected zero DB queries for global non-plugin probe, got %v", q.queries)
+		}
+	})
+
+	t.Run("upstream auth failure returns succeeded=false without DB writes", func(t *testing.T) {
+		t.Parallel()
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"invalid api key"}}`))
+		}))
+		t.Cleanup(upstream.Close)
+
+		svc := newStatelessProbeService(permissive)
+		q := &readOnlyQueryer{}
+		body := fmt.Sprintf(`{"configuration":{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":%q,"options":{}},"credential":"sk-bad"}`, upstream.URL)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/probe", strings.NewReader(body))
+
+		reply, err := svc.probeConfigurationWithQueryer(req, owner, q)
+		if err != nil {
+			t.Fatalf("probeConfigurationWithQueryer() error = %v", err)
+		}
+		got := reply.Body.(statelessProbeReply)
+		if got.Succeeded {
+			t.Fatalf("Succeeded = true, want false")
+		}
+		if got.DiscoveredModels != nil {
+			t.Fatalf("DiscoveredModels = %v, want nil", got.DiscoveredModels)
+		}
+		if got.Detail == "" {
+			t.Fatal("Detail is empty, want classified auth failure")
+		}
+		if len(q.queries) != 0 {
+			t.Fatalf("expected zero DB queries, got %v", q.queries)
+		}
+	})
+
+	t.Run("blocks SSRF endpoints under strict egress policy", func(t *testing.T) {
+		t.Parallel()
+		svc := newStatelessProbeService(strict)
+		q := &readOnlyQueryer{}
+		body := `{"configuration":{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"https://169.254.169.254/latest/meta-data","options":{}},"credential":"sk-test"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/probe", strings.NewReader(body))
+
+		_, err := svc.probeConfigurationWithQueryer(req, owner, q)
+		ve, ok := errors.AsType[*routing.ValidationError](err)
+		if !ok || ve.Field != "configuration.endpoint" {
+			t.Fatalf("err = %#v, want validation error on configuration.endpoint", err)
+		}
+	})
+
+	t.Run("rejects grant-authenticated providers", func(t *testing.T) {
+		t.Parallel()
+		svc := newStatelessProbeService(permissive)
+		raw, err := json.Marshal(connection.Configuration{
+			Identity: config.Identity[*string]{
+				Kind:            connectors.KindPlugin,
+				AuthMode:        connectors.AuthGrant,
+				ProfileID:       "codex-oauth",
+				ProfileRevision: "1",
+				Endpoint:        new("https://api.example.com/v1"),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := connection.Load(raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/probe", nil)
+
+		_, err = svc.executeStatelessProbe(req, prepared, nil, nil)
+		p, ok := errors.AsType[*problem.Problem](err)
+		if !ok || p.Status != http.StatusUnprocessableEntity {
+			t.Fatalf("err = %#v, want 422 problem for grant auth mode", err)
+		}
+	})
+
+	t.Run("rejects saved network credential references", func(t *testing.T) {
+		t.Parallel()
+		svc := newStatelessProbeService(permissive)
+		q := &readOnlyQueryer{}
+		body := `{"configuration":{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:8080/v1","options":{"network":{"credential_id":"018f1f77-9823-7b8a-b847-3658e91e4d03"}}},"credential":"sk-test"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/probe", strings.NewReader(body))
+
+		_, err := svc.probeConfigurationWithQueryer(req, owner, q)
+		p, ok := errors.AsType[*problem.Problem](err)
+		if !ok || p.Status != http.StatusUnprocessableEntity {
+			t.Fatalf("err = %#v, want 422 problem for saved network credential", err)
+		}
+	})
+
+	t.Run("enforces settings authority for external credential references", func(t *testing.T) {
+		t.Parallel()
+		svc := newStatelessProbeService(permissive)
+		q := &readOnlyQueryer{}
+		body := `{"configuration":{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:8080/v1","options":{}},"credential_reference":{"store":"gcp","secret_id":"projects/demo/secrets/api-key","version":"1"}}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/probe", strings.NewReader(body))
+
+		_, err := svc.probeConfigurationWithQueryer(req, projectOperator, q)
+		p, ok := errors.AsType[*problem.Problem](err)
+		if !ok || p.Status != http.StatusForbidden {
+			t.Fatalf("err = %#v, want 403 forbidden for operator using external secret reference", err)
 		}
 	})
 }

@@ -18700,6 +18700,61 @@
         ]
       }
     },
+    "/api/v1/providers/probe": {
+      "post": {
+        "operationId": "probe_provider_configuration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatelessProbeResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/api/v1/providers/{provider_id}": {
       "get": {
         "operationId": "get_provider",
@@ -53063,6 +53118,40 @@
         ],
         "type": "object"
       },
+      "ProbeProviderRequest": {
+        "properties": {
+          "configuration": {
+            "$ref": "#/components/schemas/ProviderConfiguration"
+          },
+          "credential": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "credential_reference": {
+            "$ref": "#/components/schemas/ExternalCredentialReference",
+            "description": "Testing an external reference requires installation-wide settings authority in addition to configure authority."
+          },
+          "model": {
+            "description": "Optional seed or probe model for connectors without upstream model discovery.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "description": "Owning project; omit or null for an installation-wide provider. Required for assigned principals.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "configuration"
+        ],
+        "type": "object"
+      },
       "ProbeResponse": {
         "properties": {
           "checked_at": {
@@ -61964,6 +62053,37 @@
         "required": [
           "api_key_id"
         ]
+      },
+      "StatelessProbeResponse": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "discovered_models": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "probe_type": {
+            "type": "string"
+          },
+          "succeeded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "succeeded",
+          "checked_at",
+          "probe_type",
+          "detail"
+        ],
+        "type": "object"
       },
       "Surface": {
         "enum": [
