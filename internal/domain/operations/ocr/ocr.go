@@ -73,6 +73,13 @@ func parseRequest(source oif.Request) (oif.View, error) {
 	if root.Kind() != oif.Object {
 		return r, invalid("request")
 	}
+	for _, m := range root.Members() {
+		switch m.Name {
+		case "model", "id", "document", "pages", "image_limit", "image_min_size", "include_image_base64", "extract_header", "extract_footer", "table_format":
+		default:
+			return r, invalid(m.Name)
+		}
+	}
 	if member(root, "model").Kind() != oif.String {
 		return r, invalid("model")
 	}

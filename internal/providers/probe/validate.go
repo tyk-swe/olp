@@ -63,14 +63,14 @@ func (p *Prober) validateBatch(ctx context.Context, t Target) error {
 		if err != nil {
 			return err
 		}
-		status, body, err := p.call(ctx, t, http.MethodGet, endpoint+"?pageSize=1", nil)
+		resp, err := p.call(ctx, t, http.MethodGet, endpoint+"?pageSize=1", nil)
 		if err != nil {
 			return err
 		}
-		if status != http.StatusOK {
-			return statusError(t, status, body)
+		if resp.status != http.StatusOK {
+			return statusError(t, resp.status, resp.header, resp.body)
 		}
-		if !validBatchListing(body, "batchPredictionJobs", true) {
+		if !validBatchListing(resp.body, "batchPredictionJobs", true) {
 			return &Failure{Reason: ProviderProtocolError, Detail: "Vertex returned a malformed batch job list."}
 		}
 		return nil
@@ -80,17 +80,17 @@ func (p *Prober) validateBatch(ctx context.Context, t Target) error {
 		if err != nil {
 			return err
 		}
-		status, body, err := p.call(ctx, t, http.MethodGet, endpoint+"?maxResults=1", nil)
+		resp, err := p.call(ctx, t, http.MethodGet, endpoint+"?maxResults=1", nil)
 		if err != nil {
 			return err
 		}
-		if status != http.StatusOK {
-			return statusError(t, status, body)
+		if resp.status != http.StatusOK {
+			return statusError(t, resp.status, resp.header, resp.body)
 		}
 		var listing struct {
 			Jobs []json.RawMessage `json:"invocationJobSummaries"`
 		}
-		if json.Unmarshal(body, &listing) != nil || listing.Jobs == nil {
+		if json.Unmarshal(resp.body, &listing) != nil || listing.Jobs == nil {
 			return &Failure{Reason: ProviderProtocolError, Detail: "Bedrock returned a malformed batch job list."}
 		}
 		return nil
@@ -133,7 +133,7 @@ func (p *Prober) validateBatch(ctx context.Context, t Target) error {
 		}
 		status, data := resp.status, resp.body
 		if status != http.StatusOK {
-			return statusError(t, status, data)
+			return statusError(t, status, resp.header, data)
 		}
 		if !validBatchListing(data, probe.array, probe.optional) {
 			return &Failure{Reason: ProviderProtocolError, Detail: "The upstream did not satisfy the batch listing contract."}
@@ -249,13 +249,14 @@ func (p *Prober) validateFamily(ctx context.Context, t Target, model string, tup
 	if err != nil {
 		return err
 	}
-	status, data, err := p.call(ctx, t, http.MethodPost, endpoint, transport.WrapRequest(body, model))
+	resp, err := p.call(ctx, t, http.MethodPost, endpoint, transport.WrapRequest(body, model))
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK {
-		return statusError(t, status, data)
+	if resp.status != http.StatusOK {
+		return statusError(t, resp.status, resp.header, resp.body)
 	}
+	data = resp.body
 	switch {
 	case tuple.Mode == "streaming":
 		_, err = protocols.Stream(encodedWire, family, transport.StreamPayload(bytes.NewReader(data), bodyLimit), bodyLimit, "certification", func([]byte) error { return nil })

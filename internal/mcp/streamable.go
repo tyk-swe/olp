@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -27,13 +28,14 @@ const (
 )
 
 type rpcErrorData struct {
-	Code              string `json:"code"`
-	Capability        string `json:"capability,omitempty"`
-	Limit             int    `json:"limit,omitempty"`
-	RetryAfterSeconds int64  `json:"retry_after_seconds,omitempty"`
-	Status            string `json:"status,omitempty"`
-	AttemptID         string `json:"attempt_id,omitempty"`
-	DispatchID        string `json:"dispatch_id,omitempty"`
+	Code              string          `json:"code"`
+	Capability        string          `json:"capability,omitempty"`
+	Limit             int             `json:"limit,omitempty"`
+	RetryAfterSeconds int64           `json:"retry_after_seconds,omitempty"`
+	Status            string          `json:"status,omitempty"`
+	AttemptID         string          `json:"attempt_id,omitempty"`
+	DispatchID        string          `json:"dispatch_id,omitempty"`
+	UpstreamData      json.RawMessage `json:"upstream_data,omitempty"`
 }
 
 type rpcFailure struct {
@@ -81,13 +83,130 @@ func parseRPCMessage(raw []byte) (messages.Message, int, bool) {
 	return message, 0, true
 }
 
-func acceptsStreamableHTTP(r *http.Request) bool {
-	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" {
+func hasJSONContentType(r *http.Request) bool {
+	values := r.Header.Values("Content-Type")
+	if len(values) != 1 {
 		return false
 	}
-	accept := r.Header.Get("Accept")
-	return accept == "" || strings.Contains(accept, "application/json") || strings.Contains(accept, "text/event-stream") || strings.Contains(accept, "*/*")
+	media, _, err := mime.ParseMediaType(values[0])
+	return err == nil && media == "application/json"
+}
+
+func acceptsJSON(r *http.Request) bool {
+	sawRange := false
+	bestSpec := 0
+	bestQ := 0.0
+	for _, header := range r.Header.Values("Accept") {
+		for _, part := range splitHeaderValues(header) {
+			trimmed := strings.TrimSpace(part)
+			if trimmed == "" {
+				continue
+			}
+			sawRange = true
+			media, params, err := mime.ParseMediaType(trimmed)
+			if err != nil {
+				continue
+			}
+			q := 1.0
+			if rawQ, ok := params["q"]; ok {
+				parsed, valid := parseQualityValue(rawQ)
+				if !valid {
+					continue
+				}
+				q = parsed
+			}
+			spec := jsonMediaRangeSpecificity(media)
+			if spec == 0 {
+				continue
+			}
+			if spec > bestSpec || (spec == bestSpec && q > bestQ) {
+				bestSpec = spec
+				bestQ = q
+			}
+		}
+	}
+	if !sawRange {
+		return true
+	}
+	return bestSpec > 0 && bestQ > 0
+}
+
+func jsonMediaRangeSpecificity(media string) int {
+	switch media {
+	case "application/json":
+		return 3
+	case "application/*":
+		return 2
+	case "*/*":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func splitHeaderValues(raw string) []string {
+	var parts []string
+	start := 0
+	inQuotes := false
+	escaped := false
+	for i := range len(raw) {
+		c := raw[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		switch c {
+		case '\\':
+			if inQuotes {
+				escaped = true
+			}
+		case '"':
+			inQuotes = !inQuotes
+		case ',':
+			if !inQuotes {
+				parts = append(parts, raw[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(parts, raw[start:])
+}
+
+func parseQualityValue(raw string) (float64, bool) {
+	if raw == "" {
+		return 0, false
+	}
+	switch raw[0] {
+	case '0':
+		if len(raw) == 1 {
+			return 0, true
+		}
+		if raw[1] != '.' || len(raw) > 5 {
+			return 0, false
+		}
+		for i := range len(raw) - 2 {
+			if c := raw[i+2]; c < '0' || c > '9' {
+				return 0, false
+			}
+		}
+		q, err := strconv.ParseFloat(raw, 64)
+		return q, err == nil
+	case '1':
+		if len(raw) == 1 {
+			return 1, true
+		}
+		if raw[1] != '.' || len(raw) > 5 {
+			return 0, false
+		}
+		for i := range len(raw) - 2 {
+			if raw[i+2] != '0' {
+				return 0, false
+			}
+		}
+		return 1, true
+	default:
+		return 0, false
+	}
 }
 
 func (s *Server) requireSession(ctx context.Context, r *http.Request, authority keyauthority.Authority) (sessions.Record, sessions.Binding, *rpcFailure) {
@@ -150,8 +269,12 @@ func (s *Server) serveStreamableDELETE(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serveStreamableHTTP(w http.ResponseWriter, r *http.Request) {
-	if !acceptsStreamableHTTP(r) {
-		writeRPCFailure(w, nil, rpcFailure{status: http.StatusNotAcceptable, code: rpcInvalidRequest, message: "Send application/json and accept application/json or text/event-stream.", data: rpcErrorData{Code: "not_acceptable"}})
+	if !hasJSONContentType(r) {
+		writeRPCFailure(w, nil, rpcFailure{status: http.StatusUnsupportedMediaType, code: rpcInvalidRequest, message: "Send requests with Content-Type: application/json.", data: rpcErrorData{Code: "unsupported_media_type"}})
+		return
+	}
+	if !acceptsJSON(r) {
+		writeRPCFailure(w, nil, rpcFailure{status: http.StatusNotAcceptable, code: rpcInvalidRequest, message: "This endpoint returns application/json; send an Accept header that permits application/json.", data: rpcErrorData{Code: "not_acceptable"}})
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCallBodyBytes))
@@ -165,7 +288,11 @@ func (s *Server) serveStreamableHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	message, code, ok := parseRPCMessage(raw)
 	if !ok {
-		writeRPCFailure(w, nil, rpcFailure{status: http.StatusBadRequest, code: code, message: "Supply one JSON-RPC 2.0 message.", data: rpcErrorData{Code: "invalid_request"}})
+		dataCode := "invalid_request"
+		if code == rpcParseError {
+			dataCode = "parse_error"
+		}
+		writeRPCFailure(w, nil, rpcFailure{status: http.StatusBadRequest, code: code, message: "Supply one JSON-RPC 2.0 message.", data: rpcErrorData{Code: dataCode}})
 		return
 	}
 	authority, failure := s.authenticateSessionMessage(r, message)
@@ -192,7 +319,15 @@ func (s *Server) serveStreamableHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(message.ID) == 0 {
 		if message.Method == "notifications/initialized" {
-			_ = s.sessions.Initialize(r.Context(), record.ID, binding)
+			initialized, err := s.sessions.Initialize(r.Context(), record.ID, binding)
+			if err != nil {
+				writeRPCFailure(w, nil, failureRPC(http.StatusServiceUnavailable, rpcServerError, errSessionUnavailable))
+				return
+			}
+			if !initialized {
+				writeRPCFailure(w, nil, failureRPC(http.StatusNotFound, rpcInvalidRequest, errSessionNotFound))
+				return
+			}
 		}
 		w.WriteHeader(http.StatusAccepted)
 		return

@@ -93,7 +93,12 @@ func (p *Prober) dialProbeWebSocket(ctx context.Context, t Target, endpoint stri
 	conn, resp, err := websocket.Dial(ctx, req.URL.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: req.Header})
 	if err != nil {
 		if resp != nil && resp.StatusCode != 0 {
-			return nil, statusError(t, resp.StatusCode, nil)
+			var body []byte
+			if resp.Body != nil {
+				body, _ = io.ReadAll(io.LimitReader(resp.Body, bodyLimit))
+				_ = resp.Body.Close()
+			}
+			return nil, statusError(t, resp.StatusCode, resp.Header, body)
 		}
 		return nil, Classify(err)
 	}
@@ -119,11 +124,13 @@ func (p *Prober) doProbeHTTP(ctx context.Context, t Target, client *http.Client,
 	if err != nil {
 		return nil, Classify(err)
 	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, bodyLimit))
+		_ = resp.Body.Close()
+		return nil, statusError(t, resp.StatusCode, resp.Header, errBody)
+	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, bodyLimit))
 	_ = resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, statusError(t, resp.StatusCode, nil)
-	}
 	return resp.Header, nil
 }
 

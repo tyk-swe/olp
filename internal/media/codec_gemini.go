@@ -6,7 +6,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -262,7 +261,7 @@ func encodeGeminiTranscription(_ *Request, p Transcription, _ connectors.Config,
 	case p.Stream:
 		return nil, invalidMedia("Gemini transcription does not support streaming.")
 	}
-	mimeType, ok := audioContentType(p.File)
+	mimeType, ok := mediaContentType(p.File, "audio/", "audio/mpeg")
 	if !ok {
 		return nil, invalidMedia("Gemini transcription needs an audio file.")
 	}
@@ -275,25 +274,6 @@ func encodeGeminiTranscription(_ *Request, p Transcription, _ connectors.Config,
 		Response:  TranscriptReply{Format: format, Decode: decodeGeminiTranscription},
 		Ambiguous: true,
 	}, nil
-}
-
-func audioContentType(file staging.Part) (string, bool) {
-	mediaType := strings.ToLower(strings.TrimSpace(file.ContentType))
-	if semi := strings.IndexByte(mediaType, ';'); semi >= 0 {
-		mediaType = strings.TrimSpace(mediaType[:semi])
-	}
-	if strings.HasPrefix(mediaType, "audio/") {
-		return mediaType, true
-	}
-	if mediaType != "" && mediaType != "application/octet-stream" {
-		return "", false
-	}
-	if ext := filepath.Ext(file.Filename); ext != "" {
-		if detected, _, err := mime.ParseMediaType(mime.TypeByExtension(ext)); err == nil && strings.HasPrefix(strings.ToLower(detected), "audio/") {
-			return strings.ToLower(detected), true
-		}
-	}
-	return "audio/mpeg", true
 }
 
 func geminiTranscriptionBody(file staging.Part, temperature *float64) InlineBody {

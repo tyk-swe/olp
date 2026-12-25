@@ -265,6 +265,12 @@ func (s *Server) Call(ctx context.Context, call WorkflowCall) (json.RawMessage, 
 		return nil, workflowFailure(apiFailure(outcome.Failure))
 	case Blocked:
 		return nil, workflowFailure(apiFailure(outcome.Failure))
+	case UpstreamFailed:
+		message := "The upstream MCP server returned an error."
+		if outcome.Error != nil && outcome.Error.Message != "" {
+			message = outcome.Error.Message
+		}
+		return nil, &WorkflowError{Status: http.StatusBadGateway, Code: "upstream_error", Message: message}
 	case Uncertain:
 		return nil, &WorkflowError{Status: http.StatusBadGateway, Code: "tool_outcome_unknown", Message: outcome.Message}
 	case ReplayUnavailable:

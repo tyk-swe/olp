@@ -34,6 +34,7 @@ type StreamWriter struct {
 	rc                *http.ResponseController
 	deadlineUpdated   time.Time
 	terminalDelivered bool
+	nextSequence      int
 }
 
 type StreamHeaders struct {
@@ -99,19 +100,62 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 	if err := rc.Flush(); err != nil {
 		return fmt.Errorf("%w: %v", ErrClientWrite, err)
 	}
-	if sw.Family == wire.Responses && isSSEEvent(frame, "response.failed") {
-		sw.terminalDelivered = true
+	if sw.Family == wire.Responses {
+		sw.trackResponsesFrame(frame)
 	}
 	return nil
 }
 
-func isSSEEvent(frame []byte, name string) bool {
-	head := frame
-	if i := bytes.Index(frame, []byte("\ndata: ")); i >= 0 {
-		head = frame[:i+1]
+func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
+	var dataBuf bytes.Buffer
+	var hasData bool
+	flushEvent := func() {
+		if !hasData {
+			return
+		}
+		var envelope struct {
+			SequenceNumber *int `json:"sequence_number"`
+		}
+		if err := json.Unmarshal(dataBuf.Bytes(), &envelope); err == nil && envelope.SequenceNumber != nil {
+			sw.nextSequence = max(sw.nextSequence, *envelope.SequenceNumber+1)
+		} else {
+			sw.nextSequence++
+		}
+		dataBuf.Reset()
+		hasData = false
 	}
-	line := "event: " + name + "\n"
-	return bytes.HasPrefix(head, []byte(line)) || bytes.Contains(head, []byte("\n"+line))
+
+	remaining := frame
+	for len(remaining) > 0 {
+		var line []byte
+		if idx := bytes.IndexByte(remaining, '\n'); idx >= 0 {
+			line = remaining[:idx]
+			remaining = remaining[idx+1:]
+		} else {
+			line = remaining
+			remaining = nil
+		}
+		line = bytes.TrimSuffix(line, []byte("\r"))
+		if len(line) == 0 {
+			flushEvent()
+			continue
+		}
+		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
+			if bytes.Equal(bytes.TrimSpace(name), []byte("response.failed")) {
+				sw.terminalDelivered = true
+			}
+			continue
+		}
+		if payload, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			payload = bytes.TrimPrefix(payload, []byte(" "))
+			if hasData {
+				dataBuf.WriteByte('\n')
+			}
+			dataBuf.Write(payload)
+			hasData = true
+		}
+	}
+	flushEvent()
 }
 
 // Finish completes the client response and returns the status it carried.
@@ -151,7 +195,13 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 	if !sw.SSEErrorDeadline.IsZero() && time.Until(sw.SSEErrorDeadline) <= 0 {
 		return http.StatusOK
 	}
-	frame := "data: " + string(failure.StreamBody(sw.Family)) + "\n\n"
+	var body []byte
+	if sw.Family == wire.Responses {
+		body = failure.ResponsesStreamBody(sw.nextSequence)
+	} else {
+		body = failure.StreamBody(sw.Family)
+	}
+	frame := "data: " + string(body) + "\n\n"
 	if sw.Family == wire.Responses || sw.Family.Surface() == "anthropic" {
 		frame = "event: error\n" + frame
 	}

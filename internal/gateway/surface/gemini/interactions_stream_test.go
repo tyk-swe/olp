@@ -75,7 +75,7 @@ func TestNonStoredInteractionRelay(t *testing.T) {
 				},
 				Slot: routing.Slot{ID: uuid.NewString(), CredentialID: new(uuid.NewString()), CredentialVersion: new(1)},
 			}}
-			response, bad := gw.Retained.PinnedPost(t.Context(), x, pin, provider.URL, []byte(`{"store":false}`), "application/json", "text/event-stream", nil)
+			response, bad := gw.Retained.PinnedPost(t.Context(), x, pin, provider.URL, []byte(`{"store":false}`), "application/json", "text/event-stream")
 			if bad != nil {
 				t.Fatal(bad)
 			}
