@@ -42,6 +42,7 @@ type Accounting struct {
 	dispatched    bool
 	holds         quota.Holds
 	lease         *admission.Lease
+	costGrowMu    sync.Mutex
 	sessionDebit  *workflow.Debit
 	firstStep     *modelStepAccounting
 	deferred      *events.Deferred

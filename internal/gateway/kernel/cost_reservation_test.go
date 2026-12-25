@@ -1,7 +1,12 @@
 package kernel
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -10,8 +15,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -137,5 +146,129 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 	now = start.Add(2 * time.Hour)
 	if hold := s.costReservation(x, x.admissionLimits(budgeted())); hold.Amount != "" {
 		t.Fatalf("costReservation during active commitment = %+v, want empty", hold)
+	}
+}
+
+type blockingCostStore struct {
+	block       atomic.Bool
+	enteredOnce sync.Once
+	entered     chan struct{}
+	release     chan struct{}
+	inFlight    atomic.Int64
+	maxInFlight atomic.Int64
+}
+
+func (s *blockingCostStore) Pipeline(ctx context.Context, cmds ...[]string) ([]any, error) {
+	replies := make([]any, len(cmds))
+	for i, cmd := range cmds {
+		reply, err := s.Do(ctx, cmd...)
+		if err != nil {
+			return nil, err
+		}
+		replies[i] = reply
+	}
+	return replies, nil
+}
+
+func (s *blockingCostStore) Do(ctx context.Context, a ...string) (any, error) {
+	key := a[3]
+	if !strings.HasSuffix(key, ":rate") && s.block.Load() {
+		cur := s.inFlight.Add(1)
+		defer s.inFlight.Add(-1)
+		for {
+			prev := s.maxInFlight.Load()
+			if cur <= prev || s.maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		s.enteredOnce.Do(func() { close(s.entered) })
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if !strings.HasSuffix(key, ":rate") {
+		return []any{int64(1), int64(1), "ok", int64(0), int64(1), int64(0)}, nil
+	}
+	return []any{int64(2), int64(1), "ok", int64(0), int64(1), int64(0)}, nil
+}
+
+func TestReserveRetainedCostForEntryReleasesRunMutex(t *testing.T) {
+	t.Parallel()
+	store := &blockingCostStore{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	runner, err := scripts.NewRunner(store, "quota")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adm := quota.NewAdmission(admission.NewDurable(runner, nil), nil, func() admission.OutagePolicy { return admission.FailClosed }, slog.New(slog.DiscardHandler))
+
+	auth := authority.Authority{
+		ID:       uuid.NewString(),
+		LookupID: "keylookup",
+		Policy:   authority.KeyPolicy{DailyCostLimit: new("50.00")},
+	}
+	lease, reserveErr := adm.ReserveKey(t.Context(), auth.LimitsFor(""), quota.KeyRequest{
+		Tokens: quota.ResourceEstimate,
+		TTL:    time.Minute,
+	})
+	if reserveErr != nil || lease == nil {
+		t.Fatalf("ReserveKey failed: lease=%v err=%v", lease, reserveErr)
+	}
+
+	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1, routing.Attempt{Price: costPrice()})
+	x.Identity.id = uuid.NewString()
+	x.Caller.authority = auth
+	x.Accounting.lease = lease
+	route := &routing.Route{Slug: "team-chat", OverallTimeout: 5000}
+	plan := pinned.AdmissionPlan{Attempt: x.Plan.Leg.attempts[0], Free: false}
+	ret := &Retained{
+		Admission: adm,
+		core:      &core{plan: &Planner{}},
+	}
+
+	store.block.Store(true)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p := &Pin{Binding: pinned.Binding{Attempt: plan.Attempt}}
+			if _, growErr := ret.reserveRetainedCostForEntry(t.Context(), x, p, route, plan); growErr != nil {
+				t.Errorf("reserveRetainedCostForEntry failed: %v", growErr)
+			}
+		}()
+	}
+
+	// Wait until GrowCost is actively blocked in I/O.
+	select {
+	case <-store.entered:
+	case <-time.After(time.Second):
+		close(store.release)
+		t.Fatal("timed out waiting for GrowCost to enter store")
+	}
+
+	// Acquiring x.mu must succeed immediately without blocking on GrowCost I/O.
+	locked := make(chan struct{})
+	go func() {
+		x.mu.Lock()
+		x.mu.Unlock()
+		close(locked)
+	}()
+	select {
+	case <-locked:
+	case <-time.After(time.Second):
+		close(store.release)
+		t.Fatal("x.mu remained blocked while reserveRetainedCostForEntry was in GrowCost I/O")
+	}
+
+	close(store.release)
+	wg.Wait()
+
+	if got := store.maxInFlight.Load(); got != 1 {
+		t.Fatalf("concurrent GrowCost calls on same x.Accounting.lease = %d, want 1 (serialized)", got)
 	}
 }
