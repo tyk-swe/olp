@@ -4,6 +4,7 @@ import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 export type Sink = components['schemas']['SinkResponse'];
 export type SinkInput = components['schemas']['CreateSinkRequest'];
+export type SinkTestResult = components['schemas']['SinkTestResult'];
 export const listSinks = (signal?: AbortSignal) =>
   collectAll((query) => apiClient.GET('/api/v1/sinks', { params: { query }, signal }));
 export async function saveSink(current: Sink | null, body: SinkInput, requestId: string) {
@@ -25,5 +26,8 @@ export const retireSink = async (value: Sink, requestId: string) =>
       params: { path: { sink_id: value.id }, header: mutationHeaders(value.etag, requestId) }
     })
   );
+
+export const testSink = async (sinkId: string): Promise<SinkTestResult> =>
+  unwrap(await apiClient.POST('/api/v1/sinks/{sink_id}/test', { params: { path: { sink_id: sinkId } } }));
 
 export const sinkKeys = { all: ['signed-fact-sinks'] as const };

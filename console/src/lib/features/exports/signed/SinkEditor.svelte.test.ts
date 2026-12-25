@@ -238,3 +238,23 @@ it.each(['New export', 'Edit'] as const)('locks the %s draft until the write set
   await eventually(() => expect(target.querySelector('form')).toBeNull());
   expect(writes.mock.calls[1][0]).toMatchObject({ name: 'Revised export' });
 });
+
+it('sends a synchronous test for a signed usage sink and displays the result', async () => {
+  const tested = vi
+    .fn<(path: string) => Response>()
+    .mockReturnValueOnce(json({ status: 'delivered', duration_ms: 27 }));
+  serve(
+    routes({
+      'GET /api/v1/project-memberships': { items: [] },
+      'GET /api/v1/sinks': { items: [sink] },
+      'POST /api/v1/sinks/*/test': (request) => tested(new URL(request.url).pathname)
+    }),
+    ['read', 'settings']
+  );
+  const { target } = mountWithState(SinksPage, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Send test')).toBeDefined());
+  clickButton(target, 'Send test');
+  await eventually(() => expect(target.textContent).toContain('27 ms'));
+  expect(target.textContent).toContain('The destination accepted the synthetic test event.');
+  expect(tested).toHaveBeenCalledExactlyOnceWith(`/api/v1/sinks/${sink.id}/test`);
+});

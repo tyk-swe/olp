@@ -60,9 +60,10 @@ const sinkJSON = `jsonb_build_object('export_sink_id',s.id,'name',s.name,'projec
 const (
 	listSinksSQL = `SELECT s.id::text,` + sinkJSON + ` FROM olp.export_sinks s
  WHERE s.id<$1::uuid AND ($2 OR s.project_id=ANY($3::uuid[])) ORDER BY s.id DESC LIMIT $4`
-	getSinkSQL  = `SELECT ` + sinkJSON + `,s.etag::text,s.project_id::text FROM olp.export_sinks s WHERE s.id=$1`
-	lockSinkSQL = `SELECT id::text,name,project_id::text,type,destination,streams,format,filter,settings,enabled,etag::text,credential_id::text
- FROM olp.export_sinks WHERE id=$1 FOR UPDATE`
+	getSinkSQL       = `SELECT ` + sinkJSON + `,s.etag::text,s.project_id::text FROM olp.export_sinks s WHERE s.id=$1`
+	getStoredSinkSQL = `SELECT id::text,name,project_id::text,type,destination,streams,format,filter,settings,enabled,etag::text,credential_id::text
+ FROM olp.export_sinks WHERE id=$1`
+	lockSinkSQL   = getStoredSinkSQL + ` FOR UPDATE`
 	createSinkSQL = `INSERT INTO olp.export_sinks(id,name,project_id,type,destination,streams,format,filter,settings,enabled,etag,created_by)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`
 	updateSinkSQL     = `UPDATE olp.export_sinks SET name=$2,destination=$3,filter=$4,enabled=$5,etag=$6,settings=$7,updated_at=now() WHERE id=$1`
@@ -104,6 +105,13 @@ func readSink(ctx context.Context, q database.Queryer, id string) (json.RawMessa
 		return nil, "", nil, database.NotFoundOr(err)
 	}
 	return body, etag, projectID, nil
+}
+
+func readStoredSink(ctx context.Context, q database.Queryer, id string) (stored, error) {
+	var sink stored
+	err := q.QueryRow(ctx, getStoredSinkSQL, id).Scan(&sink.ID, &sink.Name, &sink.ProjectID, &sink.Type, &sink.Destination,
+		&sink.Streams, &sink.Format, &sink.Filter, &sink.Settings, &sink.Enabled, &sink.ETag, &sink.CredentialID)
+	return sink, database.NotFoundOr(err)
 }
 
 func lockSink(ctx context.Context, q database.Queryer, id string) (stored, error) {
