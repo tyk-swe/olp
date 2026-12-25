@@ -72,7 +72,7 @@ func PrepareTargetWithPolicy(r *wire.Request, encodedWire wire.Format, kind, ven
 		return oif.Prepared{}, encodedWire, unsupported("operation")
 	}
 	var applied []oif.Provenance
-	body, encodedWire, err := encodeTransformed(r, encodedWire, kind, vendor, model, defaults, &applied, providerFetchedDocuments, policy)
+	doc, encodedWire, err := encodeTransformed(r, encodedWire, kind, vendor, model, defaults, &applied, providerFetchedDocuments, policy)
 	if err != nil {
 		return oif.Prepared{}, encodedWire, err
 	}
@@ -81,10 +81,6 @@ func PrepareTargetWithPolicy(r *wire.Request, encodedWire wire.Format, kind, ven
 	destination = wire.Descriptor(encodedWire, r.Stream)
 	if _, err := contracts.Binding(destination.Dialect, destination.Operation); err != nil {
 		return oif.Prepared{}, encodedWire, unsupported("operation")
-	}
-	doc, err := oif.ParseJSONString(body, r.OIF().Document().Limits())
-	if err != nil {
-		return oif.Prepared{}, encodedWire, err
 	}
 	p, err := oif.PrepareDestination(r.OIF(), destination, doc, oif.TransformedMapping, "transformed route codec")
 	slices.SortFunc(applied, func(a, b oif.Provenance) int { return strings.Compare(a.Pointer, b.Pointer) })

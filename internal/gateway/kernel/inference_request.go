@@ -131,16 +131,16 @@ func (q inferenceRequest) serve() {
 		q.refuse(e)
 		return
 	}
-	unary, err := s.selectUnary(q.x, q.family, q.dialect, caller.body, q.r.PathValue("model"), q.r.Header.Get(StateRouteHeader))
+	isUnary, parsedDoc, err := s.selectUnary(q.x, q.family, q.dialect, caller.body, q.r.PathValue("model"), q.r.Header.Get(StateRouteHeader))
 	if err != nil {
 		q.refuse(fault.Request(err))
 		return
 	}
-	if unary {
+	if isUnary {
 		q.end.out, q.end.status = s.serveUnary(q.w, q.r, q.x)
 		return
 	}
-	parsed, e := q.parse(caller.body)
+	parsed, e := q.parse(caller.body, parsedDoc)
 	if e != nil {
 		q.refuse(e)
 		return
@@ -196,9 +196,9 @@ func (q inferenceRequest) read() (inferenceCaller, *fault.Error) {
 	return inferenceCaller{token: token, authority: authority, body: body}, nil
 }
 
-func (q inferenceRequest) parse(body []byte) (*wire.Request, *fault.Error) {
+func (q inferenceRequest) parse(body []byte, doc oif.Document) (*wire.Request, *fault.Error) {
 	x := q.x
-	parsed, e := q.decode(body)
+	parsed, e := q.decode(body, doc)
 	if e != nil {
 		return nil, e
 	}
@@ -213,11 +213,17 @@ func (q inferenceRequest) parse(body []byte) (*wire.Request, *fault.Error) {
 	return parsed, nil
 }
 
-func (q inferenceRequest) decode(body []byte) (*wire.Request, *fault.Error) {
+func (q inferenceRequest) decode(body []byte, doc oif.Document) (*wire.Request, *fault.Error) {
 	s, x, model := q.server, q.x, q.r.PathValue("model")
 	switch q.family {
 	case wire.Chat, wire.Responses, wire.Anthropic, wire.Gemini, wire.GeminiStream:
-		prompt, e := s.parsePrompt(x, q.family, body, model, s.core.plan.keyAuthorizer(x.Caller.authority))
+		var prompt ParsedRequest
+		var e *fault.Error
+		if doc.Valid() {
+			prompt, e = s.parsePromptDocument(x.Identity.release, x.Input.body, q.family, doc, model, s.core.plan.keyAuthorizer(x.Caller.authority), nil)
+		} else {
+			prompt, e = s.parsePrompt(x, q.family, body, model, s.core.plan.keyAuthorizer(x.Caller.authority))
+		}
 		x.model.prompt = prompt.Reference
 		if x.Input.body != nil {
 			x.Input.body.Decoded = max(x.Input.body.Decoded, prompt.Decoded)
@@ -230,7 +236,13 @@ func (q inferenceRequest) decode(body []byte) (*wire.Request, *fault.Error) {
 		}
 		return parsed, nil
 	}
-	parsed, err := protocols.Parse(q.family, body, model)
+	var parsed *wire.Request
+	var err error
+	if doc.Valid() {
+		parsed, err = protocols.ParseDocument(q.family, doc, model)
+	} else {
+		parsed, err = protocols.Parse(q.family, body, model)
+	}
 	if err != nil {
 		return nil, fault.Request(err)
 	}

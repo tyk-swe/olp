@@ -12,16 +12,16 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance) (string, wire.Format, error) {
+func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance) (oif.Document, wire.Format, error) {
 	if target != wire.Chat {
-		return "", target, unsupported("completions_mapping")
+		return oif.Document{}, target, unsupported("completions_mapping")
 	}
 	f := r.Document()
 	var prompt string
 	if json.Unmarshal(f["prompt"], &prompt) != nil {
 		var prompts []string
 		if json.Unmarshal(f["prompt"], &prompts) != nil || len(prompts) != 1 {
-			return "", target, unsupported("prompt")
+			return oif.Document{}, target, unsupported("prompt")
 		}
 		prompt = prompts[0]
 	}
@@ -34,13 +34,13 @@ func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, mod
 	}
 	for _, key := range []string{"echo", "best_of", "suffix", "logprobs"} {
 		if present(f[key]) {
-			return "", target, unsupported(key)
+			return oif.Document{}, target, unsupported(key)
 		}
 		delete(f, key)
 	}
 	for key := range defaults {
 		if key == "model" || key == "prompt" || key == "stream" {
-			return "", target, unsupported("defaults/" + key)
+			return oif.Document{}, target, unsupported("defaults/" + key)
 		}
 	}
 	delete(f, "prompt")
@@ -53,7 +53,7 @@ func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, mod
 	f["model"] = raw(r.Route)
 	parsed, err := openai.Parse(wire.Chat, raw(f))
 	if err != nil {
-		return "", target, err
+		return oif.Document{}, target, err
 	}
 	return encodeTransformed(parsed, target, kind, vendor, model, defaults, applied, false, ReasoningPolicy{})
 }

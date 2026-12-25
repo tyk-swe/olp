@@ -103,6 +103,17 @@ func Parse(dialect string, body []byte, maxBytes int) (oif.Request, error) {
 	return oif.NewRequest(oif.Descriptor{Operation: d.Operation, Dialect: d.Identity, Execution: oif.Execution{Delivery: "unary", Lifetime: "request", Submission: "immediate", Effects: []string{"inference"}}}, doc)
 }
 
+func ParseDocument(dialect string, doc oif.Document) (oif.Request, error) {
+	d, ok := registry.Lookup(dialect)
+	if !ok {
+		return oif.Request{}, operations.Error("target_capability", "/dialect", "registered_dialect", "The native dialect is not registered.")
+	}
+	if !doc.Valid() || doc.Root().Kind() != oif.Object {
+		return oif.Request{}, operations.Invalid("request", "The native request must be one JSON object.")
+	}
+	return oif.NewRequest(oif.Descriptor{Operation: d.Operation, Dialect: d.Identity, Execution: oif.Execution{Delivery: "unary", Lifetime: "request", Submission: "immediate", Effects: []string{"inference"}}}, doc)
+}
+
 func (t *Template) SupportsSourceDialect(id string) bool {
 	source := oif.Identity{ID: id, Revision: operations.Revision}
 	_, mapped := registry.Catalog().Mapping(source, t.codec.Identity)

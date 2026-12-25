@@ -56,11 +56,7 @@ func (x *Run) prepareCacheDocument(provider *routing.Provider, attempt routing.A
 		if err != nil {
 			return oif.Document{}, fault.Request(err)
 		}
-		document, err := ingress.ParseJSON(plan.Body(), x.model.unary.source.Document().Limits())
-		if err != nil {
-			return oif.Document{}, fault.Request(err)
-		}
-		return document, nil
+		return plan.Prepared().Document(), nil
 	}
 	prepared, err := x.preparation().generationRequest(provider, attempt.TargetID, attempt.UpstreamModel)
 	if err != nil {

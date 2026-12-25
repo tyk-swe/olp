@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
+
+const promptCacheReason = "declared provider prompt-cache policy"
 
 // ApplyPromptCache changes only omitted provider controls. It runs as part of
 // transformed preparation, before input inspection and token estimation.
@@ -19,28 +22,24 @@ func ApplyPromptCache(inv Invocation, config connectors.Config, policy *cache.Pr
 		return inv, nil
 	}
 	source := inv.Prepared.Document()
-	if source.Root().Kind() != oif.Object {
+	root := source.Root()
+	if root.Kind() != oif.Object {
 		return inv, errors.New("prompt cache requires a JSON object request")
 	}
-	root := source.Fields()
-	changed := false
+	var changes []oif.Change
 	if (inv.Wire == wire.Chat || inv.Wire == wire.Responses) && (config.Kind == "openai" || config.Kind == "azure_openai") {
-		changed = applyOpenAIPromptCache(root, key)
+		changes = openAIPromptCacheChanges(root, key)
 	} else if inv.Wire == wire.Anthropic && (config.Kind == "anthropic" || config.Kind == "vertex_ai" || config.Kind == "bedrock") {
-		changed = applyAnthropicPromptCache(root, source.Root(), policy)
+		changes = anthropicPromptCacheChanges(root, policy)
 	}
-	if !changed {
+	if len(changes) == 0 {
 		return inv, nil
 	}
-	body, err := json.Marshal(root)
+	doc, err := oif.Apply(source, changes)
 	if err != nil {
 		return inv, err
 	}
-	doc, err := oif.ParseJSON(body, inv.Prepared.Document().Limits())
-	if err != nil {
-		return inv, err
-	}
-	p, err := oif.PrepareDestination(inv.Prepared.Request(), inv.Prepared.Descriptor(), doc, oif.ExplicitTransform, "declared provider prompt-cache policy")
+	p, err := oif.PrepareDestination(inv.Prepared.Request(), inv.Prepared.Descriptor(), doc, oif.ExplicitTransform, promptCacheReason)
 	if err != nil {
 		return inv, err
 	}
@@ -48,15 +47,23 @@ func ApplyPromptCache(inv Invocation, config connectors.Config, policy *cache.Pr
 	return inv, nil
 }
 
-func applyOpenAIPromptCache(root map[string]json.RawMessage, key string) bool {
-	if _, exists := root["prompt_cache_key"]; exists || key == "" {
-		return false
+func openAIPromptCacheChanges(root oif.Value, key string) []oif.Change {
+	if key == "" {
+		return nil
 	}
-	root["prompt_cache_key"], _ = json.Marshal(key)
-	return true
+	if _, exists := root.Lookup("prompt_cache_key"); exists {
+		return nil
+	}
+	encoded, _ := json.Marshal(key)
+	return []oif.Change{{
+		Pointer: "/prompt_cache_key",
+		Value:   string(encoded),
+		Origin:  oif.ExplicitTransform,
+		Reason:  promptCacheReason,
+	}}
 }
 
-func applyAnthropicPromptCache(root map[string]json.RawMessage, source oif.Value, policy *cache.PromptPolicy) bool {
+func anthropicPromptCacheChanges(root oif.Value, policy *cache.PromptPolicy) []oif.Change {
 	positions := policy.Positions
 	if len(positions) == 0 {
 		positions = []string{"system", "tools", "last_user"}
@@ -65,75 +72,135 @@ func applyAnthropicPromptCache(root map[string]json.RawMessage, source oif.Value
 	if ttl == "" {
 		ttl = "5m"
 	}
-	control, _ := json.Marshal(map[string]string{"type": "ephemeral", "ttl": ttl})
+	controlBytes, _ := json.Marshal(map[string]string{"type": "ephemeral", "ttl": ttl})
+	control := string(controlBytes)
 	// Respect caller-owned breakpoints and the provider's four-breakpoint
 	// limit. A caller's top-level automatic policy owns all insertion.
-	used, insertable := breakpointBudget(source, ttl)
+	used, insertable := breakpointBudget(root, ttl)
 	if !insertable {
-		return false
+		return nil
 	}
-	changed := false
-	if slices.Contains(positions, "tools") && used < 4 && markToolBreakpoint(root, control) {
-		changed = true
-		used++
+	var changes []oif.Change
+	if slices.Contains(positions, "tools") && used < 4 {
+		if change, ok := toolBreakpointChange(root, control); ok {
+			changes = append(changes, change)
+			used++
+		}
 	}
-	if slices.Contains(positions, "system") && used < 4 && markSystemBreakpoint(root, control) {
-		changed = true
-		used++
+	if slices.Contains(positions, "system") && used < 4 {
+		if change, ok := systemBreakpointChange(root, control); ok {
+			changes = append(changes, change)
+			used++
+		}
 	}
-	if slices.Contains(positions, "last_user") && used < 4 && markLastUserBreakpoint(root, control) {
-		changed = true
+	if slices.Contains(positions, "last_user") && used < 4 {
+		if change, ok := lastUserBreakpointChange(root, control); ok {
+			changes = append(changes, change)
+		}
 	}
-	return changed
+	return changes
 }
 
-func markToolBreakpoint(root map[string]json.RawMessage, control json.RawMessage) bool {
-	var blocks []map[string]json.RawMessage
-	if json.Unmarshal(root["tools"], &blocks) != nil || !markLast(blocks, control) {
-		return false
+func toolBreakpointChange(root oif.Value, control string) (oif.Change, bool) {
+	tools, ok := root.Lookup("tools")
+	if !ok || tools.Kind() != oif.Array || tools.Len() == 0 {
+		return oif.Change{}, false
 	}
-	root["tools"], _ = json.Marshal(blocks)
-	return true
+	lastIdx := tools.Len() - 1
+	last := tools.Elem(lastIdx)
+	if last.Kind() != oif.Object {
+		return oif.Change{}, false
+	}
+	if _, exists := last.Lookup("cache_control"); exists {
+		return oif.Change{}, false
+	}
+	return oif.Change{
+		Pointer: "/tools/" + strconv.Itoa(lastIdx) + "/cache_control",
+		Value:   control,
+		Origin:  oif.ExplicitTransform,
+		Reason:  promptCacheReason,
+	}, true
 }
 
-func markSystemBreakpoint(root map[string]json.RawMessage, control json.RawMessage) bool {
-	blocks := promptBlocks(root["system"], false)
-	if !markLast(blocks, control) {
-		return false
+func systemBreakpointChange(root oif.Value, control string) (oif.Change, bool) {
+	system, ok := root.Lookup("system")
+	if !ok {
+		return oif.Change{}, false
 	}
-	root["system"], _ = json.Marshal(blocks)
-	return true
+	if system.Kind() == oif.String {
+		text, _ := system.Chars()
+		if text == "" {
+			return oif.Change{}, false
+		}
+		return oif.Change{
+			Pointer: "/system",
+			Value:   `[{"type":"text","text":` + system.Raw() + `,"cache_control":` + control + `}]`,
+			Origin:  oif.ExplicitTransform,
+			Reason:  promptCacheReason,
+		}, true
+	}
+	if system.Kind() != oif.Array || system.Len() == 0 {
+		return oif.Change{}, false
+	}
+	lastIdx := system.Len() - 1
+	last := system.Elem(lastIdx)
+	if last.Kind() != oif.Object {
+		return oif.Change{}, false
+	}
+	if _, exists := last.Lookup("cache_control"); exists {
+		return oif.Change{}, false
+	}
+	return oif.Change{
+		Pointer: "/system/" + strconv.Itoa(lastIdx) + "/cache_control",
+		Value:   control,
+		Origin:  oif.ExplicitTransform,
+		Reason:  promptCacheReason,
+	}, true
 }
 
-func markLastUserBreakpoint(root map[string]json.RawMessage, control json.RawMessage) bool {
-	var messages []map[string]json.RawMessage
-	if json.Unmarshal(root["messages"], &messages) != nil {
-		return false
+func lastUserBreakpointChange(root oif.Value, control string) (oif.Change, bool) {
+	messages, ok := root.Lookup("messages")
+	if !ok || messages.Kind() != oif.Array {
+		return oif.Change{}, false
 	}
-	for _, message := range slices.Backward(messages) {
-		if string(message["role"]) != `"user"` {
+	for i := messages.Len() - 1; i >= 0; i-- {
+		message := messages.Elem(i)
+		if message.Kind() != oif.Object {
 			continue
 		}
-		blocks := promptBlocks(message["content"], true)
-		if markLast(blocks, control) {
-			message["content"], _ = json.Marshal(blocks)
-			root["messages"], _ = json.Marshal(messages)
-			return true
+		role, _ := message.Lookup("role")
+		if text, ok := role.Chars(); !ok || text != "user" {
+			continue
+		}
+		content, ok := message.Lookup("content")
+		if !ok {
+			break
+		}
+		if content.Kind() == oif.String {
+			return oif.Change{
+				Pointer: "/messages/" + strconv.Itoa(i) + "/content",
+				Value:   `[{"type":"text","text":` + content.Raw() + `,"cache_control":` + control + `}]`,
+				Origin:  oif.ExplicitTransform,
+				Reason:  promptCacheReason,
+			}, true
+		}
+		if content.Kind() == oif.Array && content.Len() > 0 {
+			lastIdx := content.Len() - 1
+			last := content.Elem(lastIdx)
+			if last.Kind() == oif.Object {
+				if _, exists := last.Lookup("cache_control"); !exists {
+					return oif.Change{
+						Pointer: "/messages/" + strconv.Itoa(i) + "/content/" + strconv.Itoa(lastIdx) + "/cache_control",
+						Value:   control,
+						Origin:  oif.ExplicitTransform,
+						Reason:  promptCacheReason,
+					}, true
+				}
+			}
 		}
 		break
 	}
-	return false
-}
-
-func promptBlocks(raw json.RawMessage, allowEmptyText bool) []map[string]json.RawMessage {
-	var text string
-	if json.Unmarshal(raw, &text) == nil && (allowEmptyText || text != "") {
-		encoded, _ := json.Marshal(text)
-		return []map[string]json.RawMessage{{"type": json.RawMessage(`"text"`), "text": encoded}}
-	}
-	var blocks []map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &blocks)
-	return blocks
+	return oif.Change{}, false
 }
 
 // Mixing TTLs requires ordering the long-lived breakpoints before the short
@@ -144,26 +211,37 @@ func breakpointBudget(root oif.Value, ttl string) (int, bool) {
 		return 0, false
 	}
 	tools, _ := root.Lookup("tools")
-	system, _ := root.Lookup("system")
-	count, ok := cacheControls(slices.Concat(tools.Elements(), system.Elements()), ttl)
+	count, ok := cacheControls(tools, ttl)
 	if !ok {
 		return 0, false
 	}
+	system, _ := root.Lookup("system")
+	n, ok := cacheControls(system, ttl)
+	if !ok {
+		return 0, false
+	}
+	count += n
 	messages, _ := root.Lookup("messages")
-	for _, message := range messages.Elements() {
-		content, _ := message.Lookup("content")
-		n, ok := cacheControls(content.Elements(), ttl)
-		if !ok {
-			return 0, false
+	if messages.Kind() == oif.Array {
+		for i := range messages.Len() {
+			content, _ := messages.Elem(i).Lookup("content")
+			n, ok := cacheControls(content, ttl)
+			if !ok {
+				return 0, false
+			}
+			count += n
 		}
-		count += n
 	}
 	return count, true
 }
 
-func cacheControls(blocks []oif.Value, ttl string) (int, bool) {
+func cacheControls(blocks oif.Value, ttl string) (int, bool) {
+	if blocks.Kind() != oif.Array {
+		return 0, true
+	}
 	count := 0
-	for _, block := range blocks {
+	for i := range blocks.Len() {
+		block := blocks.Elem(i)
 		control, exists := block.Lookup("cache_control")
 		if exists {
 			callerTTL, _ := control.Lookup("ttl")
@@ -177,7 +255,7 @@ func cacheControls(blocks []oif.Value, ttl string) (int, bool) {
 		switch text, _ := kind.Chars(); text {
 		case "tool_result", "search_result", "mcp_tool_result":
 			content, _ := block.Lookup("content")
-			nested, ok := cacheControls(content.Elements(), ttl)
+			nested, ok := cacheControls(content, ttl)
 			if !ok {
 				return 0, false
 			}
@@ -185,19 +263,4 @@ func cacheControls(blocks []oif.Value, ttl string) (int, bool) {
 		}
 	}
 	return count, true
-}
-
-func markLast(blocks []map[string]json.RawMessage, control json.RawMessage) bool {
-	if len(blocks) == 0 {
-		return false
-	}
-	last := blocks[len(blocks)-1]
-	if last == nil {
-		return false
-	}
-	if _, ok := last["cache_control"]; ok {
-		return false
-	}
-	last["cache_control"] = control
-	return true
 }

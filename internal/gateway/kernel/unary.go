@@ -1,9 +1,9 @@
 package kernel
 
 import (
+	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -53,26 +53,30 @@ func (x *Run) OperationName() string {
 func (x *Identity) surfaceName() string   { return x.surface }
 func (x *Identity) clientSurface() string { return x.ingress }
 
-func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride string, body []byte, pathModel, routeHeader string) (bool, error) {
+func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride string, body []byte, pathModel, routeHeader string) (bool, oif.Document, error) {
 	explicit := dialectOverride != ""
 	dialect := cmp.Or(dialectOverride, registry.UnaryDialect(family))
 	if dialect == "" {
-		return false, nil
+		return false, oif.Document{}, nil
 	}
 	model := pathModel
 	if family == wire.Search && !explicit {
 		// Perplexity Search has no model field; the route arrives by header.
 		if routeHeader == "" {
-			return true, fault.InvalidRequest("missing_required_parameter", "X-OLP-Route must name a search route.", nil)
+			return true, oif.Document{}, fault.InvalidRequest("missing_required_parameter", "X-OLP-Route must name a search route.", nil)
 		}
 		model = routeHeader
 	}
+	var parsedDoc oif.Document
 	if model == "" {
-		var header struct {
-			Model string `json:"model"`
+		if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '{' {
+			if doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.Config.MaxBodyBytes)}); err == nil {
+				parsedDoc = doc
+				if v, ok := doc.Root().Lookup("model"); ok && v.Kind() == oif.String {
+					model, _ = v.Text()
+				}
+			}
 		}
-		_ = json.Unmarshal(body, &header)
-		model = header.Model
 	}
 	route, suffix, exists := x.Identity.release.Snapshot().ResolveRoute(model)
 	if exists && ids.IsWildcardRouteSlug(route.Slug) && suffix == "" {
@@ -84,31 +88,37 @@ func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride stri
 	nativeOnly := family == wire.GeminiEmbeddings || family == wire.GeminiEmbeddingsBatch
 	serving := registry.PolicyFor(family.Operation()).TransformedUnary
 	if !explicit && !nativeOnly && !serving && (!exists || !route.Fidelity.Strict()) {
-		return false, nil
+		return false, parsedDoc, nil
 	}
 	if !exists {
-		return true, fault.ModelNotFound(model)
+		return true, oif.Document{}, fault.ModelNotFound(model)
 	}
 	x.Plan.Leg.Route = &route
 	x.Plan.Leg.modelSuffix = suffix
 	if !x.Plan.Strict() && !serving {
-		return true, operations.Error("target_capability", "/route", "strict_native_operation", "Registered native operation endpoints require a strict route.")
+		return true, oif.Document{}, operations.Error("target_capability", "/route", "strict_native_operation", "Registered native operation endpoints require a strict route.")
 	}
 	codec, ok := registry.Lookup(dialect)
 	if !ok {
-		return true, operations.Error("target_capability", "/dialect", "registered_dialect", "The native dialect is not registered.")
+		return true, oif.Document{}, operations.Error("target_capability", "/dialect", "registered_dialect", "The native dialect is not registered.")
 	}
 	x.model.unary = &unaryCall{dialect: codec, route: model}
 	x.Input.mode = "unary"
-	source, err := unary.Parse(dialect, body, int(s.Config.MaxBodyBytes))
+	var source oif.Request
+	var err error
+	if parsedDoc.Valid() {
+		source, err = unary.ParseDocument(dialect, parsedDoc)
+	} else {
+		source, err = unary.Parse(dialect, body, int(s.Config.MaxBodyBytes))
+	}
 	if err != nil {
-		return true, err
+		return true, oif.Document{}, err
 	}
 	if err := protocols.ValidateOperationInlineMedia(source.Document(), codec.Identity, s.Config.InlineMedia); err != nil {
-		return true, err
+		return true, oif.Document{}, err
 	}
 	x.model.unary.source = source
-	return true, nil
+	return true, oif.Document{}, nil
 }
 func (x *requestPreparation) unaryPlan(provider *routing.Provider, targetID, model string) (*unary.Plan, error) {
 	prepared, err := x.operation(provider, providerPreparationKey(provider, targetID, model), true, func() (unaryAdmission, error) {
