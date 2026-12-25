@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
@@ -22,6 +25,44 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
+const videoListWorkers = 12
+
+func boundedPool(ctx context.Context, total, workers int, fn func(context.Context, int)) {
+	if total <= 0 {
+		return
+	}
+	if workers <= 0 {
+		workers = videoListWorkers
+	}
+	workers = min(workers, total)
+	if workers == 1 {
+		for i := range total {
+			if ctx.Err() != nil {
+				return
+			}
+			fn(ctx, i)
+		}
+		return
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for {
+				if ctx.Err() != nil {
+					return
+				}
+				idx := int(next.Add(1) - 1)
+				if idx >= total {
+					return
+				}
+				fn(ctx, idx)
+			}
+		})
+	}
+	wg.Wait()
+}
+
 type videoJobPlan struct {
 	target   jobs.Resolved
 	call     *media.UpstreamCall
@@ -31,7 +72,12 @@ type videoJobPlan struct {
 }
 
 func (s surface) videoJobCall(ctx context.Context, x *kernel.Run, record *jobs.Record, job media.JobCall) (*transport.Result, *kernel.AttemptFailure, events.AttemptFact) {
-	plan, fact, refusal := s.planVideoJob(ctx, x, record, job, videoJobFact(record, s.kernel.Entry.Now()))
+	resolved, err := s.deps.Jobs.Target(ctx, *record)
+	return s.videoJobCallWithTarget(ctx, x, record, job, resolved, err)
+}
+
+func (s surface) videoJobCallWithTarget(ctx context.Context, x *kernel.Run, record *jobs.Record, job media.JobCall, resolved jobs.Resolved, resolveErr error) (*transport.Result, *kernel.AttemptFailure, events.AttemptFact) {
+	plan, fact, refusal := s.planVideoJobWithTarget(x, record, job, resolved, resolveErr, videoJobFact(record, s.kernel.Entry.Now()))
 	if refusal != nil {
 		return s.jobRefused(fact, refusal)
 	}
@@ -43,7 +89,7 @@ func (s surface) videoJobCall(ctx context.Context, x *kernel.Run, record *jobs.R
 		return s.jobRefused(fact, kernel.RateLimitedTarget(limited))
 	}
 	dispatched := false
-	defer func() { reservation.Settle(ctx, dispatched, nil) }()
+	defer func() { reservation.Settle(context.WithoutCancel(ctx), dispatched, nil) }()
 	if _, deleting := job.(media.VideoDelete); deleting {
 		if _, err := s.deps.Store.BeginDeletion(ctx, record.ID, jobs.Unfenced); err != nil {
 			return s.jobRefused(fact, classedFailure(kernel.ClassConnect))
@@ -83,9 +129,8 @@ func videoJobFact(record *jobs.Record, now time.Time) events.AttemptFact {
 	return fact
 }
 
-func (s surface) planVideoJob(ctx context.Context, x *kernel.Run, record *jobs.Record, job media.JobCall, started events.AttemptFact) (videoJobPlan, events.AttemptFact, *kernel.AttemptFailure) {
-	resolved, err := s.deps.Jobs.Target(ctx, *record)
-	if err != nil {
+func (s surface) planVideoJobWithTarget(x *kernel.Run, record *jobs.Record, job media.JobCall, resolved jobs.Resolved, resolveErr error, started events.AttemptFact) (videoJobPlan, events.AttemptFact, *kernel.AttemptFailure) {
+	if resolveErr != nil {
 		return videoJobPlan{}, started, classedFailure(kernel.ClassConnect)
 	}
 	credited := videoCredentialFact(x, resolved.Provider, started)
@@ -254,36 +299,146 @@ func (s surface) jobRefused(fact events.AttemptFact, failure *kernel.AttemptFail
 	return nil, failure, fact
 }
 
-func (s surface) refreshListRecord(ctx context.Context, x *kernel.Run, record jobs.Record) (jobs.Record, *fault.Error) {
-	updated, fact, dispatched, e := s.pollListRecord(ctx, x, record)
-	x.Accounting.RecordAttempt(fact, dispatched)
-	return updated, e
+type listPollCandidate struct {
+	pageIdx    int
+	record     jobs.Record
+	upstreamID string
 }
 
-func (s surface) pollListRecord(ctx context.Context, x *kernel.Run, record jobs.Record) (jobs.Record, *events.AttemptFact, bool, *fault.Error) {
-	upstreamID, ok := record.Upstream()
-	if !record.State.Polling() || !ok {
-		return record, nil, false, nil
+type listRefreshResult struct {
+	ran        bool
+	record     jobs.Record
+	fact       *events.AttemptFact
+	dispatched bool
+	cancelled  bool
+	err        *fault.Error
+}
+
+func shouldPollListRecord(record jobs.Record, now time.Time) (string, bool) {
+	if !record.State.Polling() {
+		return "", false
 	}
-	if record.StrictContract {
-		if _, current, e := s.jobRoute(ctx, record.RouteSlug); e != nil || pinned.RetainedContract(true, current, pinned.RetainedRetrieval) != nil {
-			return record, nil, false, nil
+	upstreamID, ok := record.Upstream()
+	if !ok {
+		return "", false
+	}
+	if record.LastPolledAt != nil && record.LastPolledAt.After(now.Add(-jobs.PollGate)) {
+		return "", false
+	}
+	return upstreamID, true
+}
+
+func (s surface) refreshListRecords(ctx context.Context, x *kernel.Run, items []jobs.Record, workers int) ([]jobs.Record, *fault.Error) {
+	refreshed := slices.Clone(items)
+	if len(items) == 0 {
+		return refreshed, nil
+	}
+	now := s.kernel.Entry.Now()
+	candidates := make([]listPollCandidate, 0, len(items))
+	var strictSlugs []string
+	for i, record := range items {
+		upstreamID, ok := shouldPollListRecord(record, now)
+		if !ok {
+			continue
+		}
+		candidates = append(candidates, listPollCandidate{pageIdx: i, record: record, upstreamID: upstreamID})
+		if record.StrictContract {
+			strictSlugs = append(strictSlugs, record.RouteSlug)
 		}
 	}
-	result, transportFailure, fact := s.videoJobCall(ctx, x, &record, media.VideoGet{ID: upstreamID})
+	if len(candidates) == 0 {
+		return refreshed, nil
+	}
+	if len(strictSlugs) > 0 {
+		routes, err := s.deps.Store.RouteAuthorities(ctx, strictSlugs)
+		filtered := candidates[:0]
+		for _, c := range candidates {
+			if c.record.StrictContract {
+				if err != nil {
+					continue
+				}
+				info, ok := routes[c.record.RouteSlug]
+				if !ok || pinned.RetainedContract(true, info.Fidelity, pinned.RetainedRetrieval) != nil {
+					continue
+				}
+			}
+			filtered = append(filtered, c)
+		}
+		candidates = filtered
+		if len(candidates) == 0 {
+			return refreshed, nil
+		}
+	}
+	records := make([]jobs.Record, len(candidates))
+	for i, c := range candidates {
+		records[i] = c.record
+	}
+	targets := s.deps.Jobs.Targets(ctx, records)
+
+	results := make([]listRefreshResult, len(candidates))
+	waveCtx, cancelWave := context.WithCancel(ctx)
+	boundedPool(waveCtx, len(candidates), workers, func(wctx context.Context, i int) {
+		c := candidates[i]
+		res := s.pollListRecordWithTarget(wctx, ctx, x, c.record, c.upstreamID, targets[i])
+		results[i] = res
+		if res.err != nil {
+			cancelWave()
+		}
+	})
+	cancelWave()
+
+	firstErrIdx, firstCancelIdx := -1, -1
+	for i, res := range results {
+		if !res.ran {
+			continue
+		}
+		refreshed[candidates[i].pageIdx] = res.record
+		x.Accounting.RecordAttempt(res.fact, res.dispatched)
+		if res.err != nil {
+			if res.cancelled {
+				if firstCancelIdx == -1 {
+					firstCancelIdx = i
+				}
+			} else if firstErrIdx == -1 {
+				firstErrIdx = i
+			}
+		}
+	}
+	if firstErrIdx >= 0 {
+		return refreshed, results[firstErrIdx].err
+	}
+	if firstCancelIdx >= 0 {
+		return refreshed, results[firstCancelIdx].err
+	}
+	return refreshed, nil
+}
+
+func (s surface) pollListRecordWithTarget(waveCtx, parentCtx context.Context, x *kernel.Run, record jobs.Record, upstreamID string, target jobs.TargetResult) listRefreshResult {
+	result, transportFailure, fact := s.videoJobCallWithTarget(waveCtx, x, &record, media.VideoGet{ID: upstreamID}, target.Resolved, target.Err)
 	if transportFailure != nil {
 		if transportFailure.Quota() != "" || transportFailure.Class() == kernel.ClassLimitsUnavailable {
-			return record, &fact, false, transportFailure.Fault()
+			return listRefreshResult{
+				ran:       true,
+				record:    record,
+				fact:      &fact,
+				cancelled: parentCtx.Err() == nil && waveCtx.Err() != nil,
+				err:       transportFailure.Fault(),
+			}
 		}
-		return record, &fact, transportFailure.Dispatched(), nil
+		return listRefreshResult{
+			ran:        true,
+			record:     record,
+			fact:       &fact,
+			dispatched: transportFailure.Dispatched(),
+		}
 	}
 	update, ok := jobs.Observe(mediaVideo(result), s.kernel.Entry.Now())
 	if !ok {
-		return record, &fact, true, nil
+		return listRefreshResult{ran: true, record: record, fact: &fact, dispatched: true}
 	}
-	updated, err := s.deps.Store.Refresh(ctx, record.ID, jobs.Unfenced, update)
+	updated, err := s.deps.Store.Refresh(parentCtx, record.ID, jobs.Unfenced, update)
 	if err != nil {
-		return record, &fact, true, nil
+		return listRefreshResult{ran: true, record: record, fact: &fact, dispatched: true}
 	}
-	return updated, &fact, true, nil
+	return listRefreshResult{ran: true, record: updated, fact: &fact, dispatched: true}
 }

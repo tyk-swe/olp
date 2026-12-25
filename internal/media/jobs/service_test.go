@@ -82,15 +82,50 @@ func recordRow(r Record) stubRow {
 	}}
 }
 
+type stubRows struct {
+	pgx.Rows
+	rows   [][]any
+	idx    int
+	closed bool
+}
+
+func (r *stubRows) Close()                                       { r.closed = true }
+func (r *stubRows) Err() error                                   { return nil }
+func (r *stubRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (r *stubRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (r *stubRows) RawValues() [][]byte                          { return nil }
+func (r *stubRows) Conn() *pgx.Conn                              { return nil }
+func (r *stubRows) Values() ([]any, error)                       { return r.rows[r.idx-1], nil }
+func (r *stubRows) Next() bool {
+	if r.closed || r.idx >= len(r.rows) {
+		return false
+	}
+	r.idx++
+	return true
+}
+func (r *stubRows) Scan(dest ...any) error {
+	return stubRow{values: r.rows[r.idx-1]}.Scan(dest...)
+}
+
+type stubRoute struct {
+	projectID *string
+	fidelity  []byte
+}
+
 type stubDB struct {
-	mu            sync.Mutex
-	records       map[string]Record
-	claimedUntil  map[string]*time.Time
-	snapshots     map[string][]byte
-	attachErr     error
-	finalizeErr   error
-	finishErr     error
-	extendRefused bool
+	mu                sync.Mutex
+	records           map[string]Record
+	claimedUntil      map[string]*time.Time
+	snapshots         map[string][]byte
+	routes            map[string]stubRoute
+	pinBatchQueries   int
+	pinBatchKeys      int
+	routeBatchQueries int
+	routeBatchSlugs   int
+	attachErr         error
+	finalizeErr       error
+	finishErr         error
+	extendRefused     bool
 }
 
 func newStubDB() *stubDB {
@@ -98,6 +133,7 @@ func newStubDB() *stubDB {
 		records:      map[string]Record{},
 		claimedUntil: map[string]*time.Time{},
 		snapshots:    map[string][]byte{},
+		routes:       map[string]stubRoute{},
 	}
 }
 
@@ -151,8 +187,40 @@ func (db *stubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Comma
 	return pgconn.NewCommandTag("UPDATE 0"), nil
 }
 
-func (db *stubDB) Query(_ context.Context, _ string, _ ...any) (pgx.Rows, error) {
-	return nil, errors.New("unexpected Query")
+func (db *stubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	switch {
+	case strings.Contains(sql, "FROM unnest($1::uuid[], $2::text[], $3::text[])"):
+		db.pinBatchQueries++
+		genIDs := args[0].([]string)
+		providerIDs := args[1].([]string)
+		routeSlugs := args[2].([]string)
+		db.pinBatchKeys += len(genIDs)
+		rows := make([][]any, 0, len(genIDs))
+		for i := range genIDs {
+			snap, ok := db.snapshots[genIDs[i]]
+			if !ok {
+				continue
+			}
+			rows = append(rows, []any{genIDs[i], providerIDs[i], routeSlugs[i], snap})
+		}
+		return &stubRows{rows: rows}, nil
+	case strings.Contains(sql, "FROM olp.routes r") && strings.Contains(sql, "WHERE r.slug = ANY($1::text[])"):
+		db.routeBatchQueries++
+		slugs := args[0].([]string)
+		db.routeBatchSlugs += len(slugs)
+		rows := make([][]any, 0, len(slugs))
+		for _, slug := range slugs {
+			rt, ok := db.routes[slug]
+			if !ok {
+				continue
+			}
+			rows = append(rows, []any{slug, rt.projectID, rt.fidelity})
+		}
+		return &stubRows{rows: rows}, nil
+	}
+	return nil, errors.New("unexpected Query: " + sql)
 }
 
 func (db *stubDB) Begin(_ context.Context) (pgx.Tx, error) {
@@ -798,5 +866,76 @@ func TestServiceContent(t *testing.T) {
 	data, err := io.ReadAll(opened.File)
 	if err != nil || string(data) != "PNGDATA" || artifact.ContentType != "image/png" {
 		t.Fatalf("artifact = (%q, %q, %v), want (PNGDATA, image/png, nil)", string(data), artifact.ContentType, err)
+	}
+}
+
+func TestStoreRouteAuthoritiesBatch(t *testing.T) {
+	t.Parallel()
+	db := newStubDB()
+	store := NewStore(db)
+	projA := uuid.NewString()
+	db.routes["strict-a"] = stubRoute{projectID: &projA, fidelity: []byte(`{"mode":"strict"}`)}
+	db.routes["transformed-b"] = stubRoute{fidelity: []byte(`{"mode":"transformed"}`)}
+
+	empty, err := store.RouteAuthorities(t.Context(), nil)
+	if err != nil || len(empty) != 0 || db.routeBatchQueries != 0 {
+		t.Fatalf("empty RouteAuthorities = (%v, %v), queries=%d", empty, err, db.routeBatchQueries)
+	}
+
+	got, err := store.RouteAuthorities(t.Context(), []string{"strict-a", "transformed-b", "strict-a", "", "missing"})
+	if err != nil {
+		t.Fatalf("RouteAuthorities error: %v", err)
+	}
+	if db.routeBatchQueries != 1 || db.routeBatchSlugs != 3 {
+		t.Fatalf("batch route queries = %d (slugs=%d), want 1 (slugs=3)", db.routeBatchQueries, db.routeBatchSlugs)
+	}
+	if len(got) != 2 {
+		t.Fatalf("len(got) = %d, want 2", len(got))
+	}
+	if got["strict-a"].Fidelity.Mode != routing.FidelityStrict || got["strict-a"].ProjectID == nil || *got["strict-a"].ProjectID != projA {
+		t.Fatalf("strict-a = %+v", got["strict-a"])
+	}
+	if got["transformed-b"].Fidelity.Mode != routing.FidelityTransformed || got["transformed-b"].ProjectID != nil {
+		t.Fatalf("transformed-b = %+v", got["transformed-b"])
+	}
+}
+
+func TestServiceTargetsBatchDeduplicationAndIsolation(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	if got := env.service.Targets(t.Context(), nil); len(got) != 0 || env.db.pinBatchQueries != 0 {
+		t.Fatalf("empty Targets = %v, queries=%d", got, env.db.pinBatchQueries)
+	}
+
+	r1 := env.record(Queued, Active, "vid_1")
+	r2 := env.record(Running, Active, "vid_2")
+	r3 := env.record(Queued, Active, "vid_3")
+	r3.SlotID = uuid.NewString() // invalid slot on same valid pin key
+	r4 := env.record(Queued, Active, "vid_4")
+	r4.RuntimeGenerationID = "not-a-uuid" // invalid UUID must not poison sibling lookup
+	r5 := env.record(Queued, Active, "vid_5")
+	r5.RuntimeGenerationID = uuid.NewString() // missing release
+
+	results := env.service.Targets(t.Context(), []Record{r1, r2, r3, r4, r5})
+	if len(results) != 5 {
+		t.Fatalf("len(results) = %d, want 5", len(results))
+	}
+	// r1, r2, r3 share 1 unique pinKey; r4 is skipped (bad UUID); r5 has 1 unique pinKey -> 2 keys in 1 query.
+	if env.db.pinBatchQueries != 1 || env.db.pinBatchKeys != 2 {
+		t.Fatalf("pin batch queries = %d (keys=%d), want 1 (keys=2)", env.db.pinBatchQueries, env.db.pinBatchKeys)
+	}
+	for _, idx := range []int{0, 1} {
+		if results[idx].Err != nil || results[idx].Resolved.Provider.ID != env.providerID || results[idx].Resolved.Slot.ID != env.slotID {
+			t.Fatalf("results[%d] = %+v, want valid resolved target", idx, results[idx])
+		}
+	}
+	for _, idx := range []int{2, 3, 4} {
+		var unavailable *Unavailable
+		if !errors.As(results[idx].Err, &unavailable) || unavailable.Code != "media_job_runtime_unavailable" {
+			t.Fatalf("results[%d].Err = %v, want media_job_runtime_unavailable", idx, results[idx].Err)
+		}
 	}
 }
