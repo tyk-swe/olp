@@ -233,14 +233,12 @@ func TestReserveRetainedCostForEntryReleasesRunMutex(t *testing.T) {
 	store.block.Store(true)
 	var wg sync.WaitGroup
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			p := &Pin{Binding: pinned.Binding{Attempt: plan.Attempt}}
 			if _, growErr := ret.reserveRetainedCostForEntry(t.Context(), x, p, route, plan); growErr != nil {
 				t.Errorf("reserveRetainedCostForEntry failed: %v", growErr)
 			}
-		}()
+		})
 	}
 
 	// Wait until GrowCost is actively blocked in I/O.
@@ -252,14 +250,19 @@ func TestReserveRetainedCostForEntryReleasesRunMutex(t *testing.T) {
 	}
 
 	// Acquiring x.mu must succeed immediately without blocking on GrowCost I/O.
-	locked := make(chan struct{})
+	locked := make(chan *admission.Lease, 1)
 	go func() {
 		x.mu.Lock()
+		gotLease := x.Accounting.lease
 		x.mu.Unlock()
-		close(locked)
+		locked <- gotLease
 	}()
 	select {
-	case <-locked:
+	case gotLease := <-locked:
+		if gotLease != lease {
+			close(store.release)
+			t.Fatalf("x.Accounting.lease = %v, want %v", gotLease, lease)
+		}
 	case <-time.After(time.Second):
 		close(store.release)
 		t.Fatal("x.mu remained blocked while reserveRetainedCostForEntry was in GrowCost I/O")
