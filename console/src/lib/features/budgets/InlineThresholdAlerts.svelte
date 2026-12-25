@@ -46,7 +46,7 @@
   }
 </script>
 
-<div class="inline-alerts" aria-labelledby={`${id}-heading`}>
+<section class="inline-alerts" aria-labelledby={`${id}-heading`}>
   <div class="inline-alerts-header">
     <div>
       <h3 id={`${id}-heading`}>Threshold alerts</h3>
@@ -160,7 +160,7 @@
       </div>
     {/if}
   {/if}
-</div>
+</section>
 
 <style>
   .inline-alerts {

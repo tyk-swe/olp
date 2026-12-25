@@ -218,6 +218,33 @@ describe('UsageReport', () => {
     expect(toggle!.getAttribute('aria-expanded')).toBe('false');
     expect(breakdownSection!.querySelector('tr.detail-row')).toBeNull();
   });
+
+  it('renders explicit uncharged text in breakdown row warning badges matching the summary card', () => {
+    serveEmptyUnpriced();
+    const { target } = mountWithState(UsageReport, {
+      report: {
+        summary: makeSummary({ uncharged_attempt_count: 5 }),
+        points: [],
+        breakdown: [
+          makeBreakdownItem({ dimension: 'route-with-uncharged', uncharged_attempt_count: 4 }),
+          makeBreakdownItem({ dimension: 'route-all-charged', uncharged_attempt_count: 0 })
+        ]
+      },
+      applied: appliedState
+    });
+
+    const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
+    const rows = [...breakdownSection!.querySelectorAll('tbody tr')];
+    expect(rows).toHaveLength(2);
+
+    const firstRowChargeCell = rows[0]!.querySelectorAll('td')[4];
+    const badge = firstRowChargeCell?.querySelector('.badge.warning');
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent?.trim()).toBe('4 uncharged');
+
+    const secondRowChargeCell = rows[1]!.querySelectorAll('td')[4];
+    expect(secondRowChargeCell?.querySelector('.badge.warning')).toBeNull();
+  });
 });
 
 const baseRowFields = {

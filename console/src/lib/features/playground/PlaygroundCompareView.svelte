@@ -206,10 +206,12 @@
 
           <footer class="lane-footer mono">
             <span class="metric" class:metric-best={isBestTtft(lane)}>
-              TTFT {formatMs(lane.ttftMs)}
+              TTFT {formatMs(lane.ttftMs)}{#if isBestTtft(lane)}
+                <span class="metric-best-cue">Fastest</span>{/if}
             </span>
             <span class="metric" class:metric-best={isBestLatency(lane)}>
-              Latency {formatMs(lane.latencyMs)}
+              Latency {formatMs(lane.latencyMs)}{#if isBestLatency(lane)}
+                <span class="metric-best-cue">Fastest</span>{/if}
             </span>
             <span class="metric">
               Tokens {lane.usage ? formatInteger(lane.usage.total_tokens) : '—'}
@@ -219,7 +221,8 @@
                 {formatCost(lane.estimatedCost, lane.currency ?? 'USD')}
               {:else}
                 —
-              {/if}
+              {/if}{#if isBestCost(lane)}
+                <span class="metric-best-cue">Cheapest</span>{/if}
             </span>
           </footer>
         </article>
@@ -460,11 +463,22 @@
   }
 
   .metric-best {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     padding: 0.1rem 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--success) 45%, transparent);
     border-radius: var(--radius-pill);
     background: var(--success-soft);
     color: var(--success);
     font-weight: 600;
+  }
+
+  .metric-best-cue {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
   }
 
   .followup-bar {

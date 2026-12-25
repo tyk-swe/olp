@@ -10,7 +10,7 @@
   const tokens = (value: number) => `${formatInteger(value)} tokens`;
 </script>
 
-<div class="routing-decisions" aria-label="Routing explanation">
+<section class="routing-decisions" aria-label="Routing explanation">
   {#if preview}
     <p role="status">
       Preview of published release {preview.published_sequence}.
@@ -126,7 +126,7 @@
       <InteractionInspector inspection={row.interaction} incompatibility={row.incompatibility} />
     </article>
   {/each}
-</div>
+</section>
 
 <style>
   article {

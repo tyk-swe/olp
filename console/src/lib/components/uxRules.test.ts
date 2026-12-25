@@ -13,7 +13,9 @@ const linter = new ESLint({
       rules: {
         'console-ux/no-bare-empty-state': 'error',
         'console-ux/no-raw-loading-text': 'error',
-        'console-ux/require-button-busy': 'error'
+        'console-ux/require-button-busy': 'error',
+        'console-ux/no-generic-aria-label': 'error',
+        'console-ux/no-bare-numeric-status-badge': 'error'
       }
     }
   ]
@@ -68,5 +70,61 @@ describe('console-ux ESLint rules', () => {
     expect(await lintSvelte(`<Button disabled={saving} onclick={close}>Cancel</Button>`)).toEqual([]);
     expect(await lintSvelte(`<Button disabled={saving} onclick={close}>Close</Button>`)).toEqual([]);
     expect(await lintSvelte(`<Button disabled={saving} onclick={back}>Back</Button>`)).toEqual([]);
+  });
+
+  it('flags aria-label or aria-labelledby on generic div/span elements without a valid role', async () => {
+    expect(await lintSvelte(`<div aria-label="Routing explanation">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+    expect(await lintSvelte(`<div aria-labelledby="heading-id">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+    expect(await lintSvelte(`<span aria-label="Status">ok</span>`)).toContain('console-ux/no-generic-aria-label');
+    expect(await lintSvelte(`<div role="presentation" aria-label="Ignored">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+    expect(await lintSvelte(`<div role="none" aria-label="Ignored">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+    expect(await lintSvelte(`<div role="generic" aria-labelledby="heading-id">content</div>`)).toContain(
+      'console-ux/no-generic-aria-label'
+    );
+
+    expect(await lintSvelte(`<section aria-label="Routing explanation">content</section>`)).toEqual([]);
+    expect(await lintSvelte(`<section aria-labelledby="heading-id">content</section>`)).toEqual([]);
+    expect(await lintSvelte(`<div role="region" aria-label="Selected items">content</div>`)).toEqual([]);
+    expect(await lintSvelte(`<div role="group" aria-labelledby="heading-id">content</div>`)).toEqual([]);
+    expect(await lintSvelte(`<span role="status" aria-label="Live status">ok</span>`)).toEqual([]);
+  });
+
+  it('flags bare numeric labels on colored StatusBadge without descriptive text or srLabel', async () => {
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={String(item.count)} />`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="danger" label="3" />`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="success" label={42} />`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={\`\${item.count}\`} />`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="warning">{String(item.count)}</StatusBadge>`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+    expect(await lintSvelte(`<StatusBadge tone="danger">5</StatusBadge>`)).toContain(
+      'console-ux/no-bare-numeric-status-badge'
+    );
+
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={\`\${item.count} uncharged\`} />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge tone="success" label="Complete" />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge tone="success" label={\`\${latency} ms\`} />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={String(item.count)} srLabel="uncharged" />`)).toEqual(
+      []
+    );
+    expect(await lintSvelte(`<StatusBadge tone="neutral" label="3" />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge label="3" />`)).toEqual([]);
+    expect(await lintSvelte(`<StatusBadge tone="warning" label={status.label} />`)).toEqual([]);
   });
 });

@@ -10,12 +10,124 @@ const CANCEL_LABEL_RE =
 
 const RAW_LOADING_TEXT_RE = /^\s*Loading\b[^]*?(?:…|\.\.\.)\s*$/i;
 
+const GENERIC_ELEMENTS = new Set(['div', 'span']);
+const INVALID_GENERIC_ROLES = new Set(['', 'generic', 'presentation', 'none']);
+const NUMERIC_ONLY_RE = /^\s*[+-]?\d+(?:[.,]\d+)?%?\s*$/;
+const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
+
 /** @param {AstNode} attr */
 function getAttrName(attr) {
   if (attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') {
     return attr.key?.name ?? null;
   }
   return null;
+}
+
+/** @param {AstNode} attr */
+function getStaticStringAttrValue(attr) {
+  if (attr.type !== 'SvelteAttribute') return null;
+  const parts = attr.value ?? [];
+  if (parts.length === 0) return '';
+  if (parts.every(/** @param {AstNode} part */ (part) => part.type === 'SvelteLiteral')) {
+    return parts.map(/** @param {AstNode} part */ (part) => part.value).join('');
+  }
+  if (
+    parts.length === 1 &&
+    parts[0].type === 'SvelteMustacheTag' &&
+    parts[0].expression?.type === 'Literal' &&
+    typeof parts[0].expression.value === 'string'
+  ) {
+    return parts[0].expression.value;
+  }
+  return null;
+}
+
+/** @param {AstNode} attr */
+function isNonEmptyAttr(attr) {
+  if (attr.type === 'SvelteShorthandAttribute') return true;
+  if (attr.type !== 'SvelteAttribute') return false;
+  const staticValue = getStaticStringAttrValue(attr);
+  if (staticValue !== null) return staticValue.trim().length > 0;
+  const parts = attr.value ?? [];
+  if (
+    parts.length === 1 &&
+    parts[0].type === 'SvelteMustacheTag' &&
+    parts[0].expression?.type === 'Identifier' &&
+    parts[0].expression.name === 'undefined'
+  ) {
+    return false;
+  }
+  return parts.length > 0;
+}
+
+/** @param {AstNode} expr */
+function isBareNumericExpression(expr) {
+  if (!expr) return false;
+  if (expr.type === 'Literal') {
+    if (typeof expr.value === 'number') return true;
+    if (typeof expr.value === 'string') return NUMERIC_ONLY_RE.test(expr.value);
+    return false;
+  }
+  if (expr.type === 'UnaryExpression' && (expr.operator === '+' || expr.operator === '-')) {
+    return isBareNumericExpression(expr.argument);
+  }
+  if (expr.type === 'TemplateLiteral') {
+    const quasis = expr.quasis ?? [];
+    const expressions = expr.expressions ?? [];
+    if (expressions.length === 0) {
+      const text = quasis.map(/** @param {AstNode} q */ (q) => q.value?.cooked ?? q.value?.raw ?? '').join('');
+      return NUMERIC_ONLY_RE.test(text);
+    }
+    return quasis.every(/** @param {AstNode} q */ (q) => NUMERIC_OR_WS_RE.test(q.value?.cooked ?? q.value?.raw ?? ''));
+  }
+  if (expr.type === 'CallExpression') {
+    if (expr.callee?.type === 'Identifier' && (expr.callee.name === 'String' || expr.callee.name === 'Number')) {
+      return true;
+    }
+    if (
+      expr.callee?.type === 'MemberExpression' &&
+      !expr.callee.computed &&
+      expr.callee.property?.type === 'Identifier' &&
+      expr.callee.property.name === 'toString'
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** @param {AstNode} attr */
+function isBareNumericLabelAttr(attr) {
+  if (attr.type !== 'SvelteAttribute') return false;
+  const parts = attr.value ?? [];
+  if (parts.length === 0) return false;
+  if (parts.length === 1) {
+    const only = parts[0];
+    if (only.type === 'SvelteLiteral') return NUMERIC_ONLY_RE.test(only.value);
+    if (only.type === 'SvelteMustacheTag') return isBareNumericExpression(only.expression);
+    return false;
+  }
+  return parts.every(
+    /** @param {AstNode} part */
+    (part) =>
+      (part.type === 'SvelteLiteral' && NUMERIC_OR_WS_RE.test(part.value)) ||
+      (part.type === 'SvelteMustacheTag' && isBareNumericExpression(part.expression))
+  );
+}
+
+/** @param {AstNode} node */
+function hasBareNumericChildren(node) {
+  const meaningful = (node.children ?? []).filter(
+    /** @param {AstNode} child */
+    (child) => !(child.type === 'SvelteText' && child.value.trim() === '') && child.type !== 'SvelteHTMLComment'
+  );
+  if (meaningful.length === 0) return false;
+  return meaningful.every(
+    /** @param {AstNode} child */
+    (child) =>
+      (child.type === 'SvelteText' && NUMERIC_ONLY_RE.test(child.value)) ||
+      (child.type === 'SvelteMustacheTag' && isBareNumericExpression(child.expression))
+  );
 }
 
 /** @param {AstNode} node */
@@ -244,6 +356,125 @@ export const consoleUxPlugin = {
             if (CANCEL_LABEL_RE.test(label)) return;
 
             context.report({ node, messageId: 'missingBusy' });
+          }
+        };
+      }
+    },
+
+    'no-generic-aria-label': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description: 'Disallow aria-label or aria-labelledby on generic div/span elements without a valid ARIA role.'
+        },
+        schema: [],
+        messages: {
+          genericAriaLabel:
+            '<{{element}}> cannot use {{attr}} without a valid ARIA role. Use a semantic landmark element (such as <section>) or add an explicit non-generic role.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        return {
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            if (node.kind !== 'html') return;
+            const name = getElementName(node);
+            if (!name || !GENERIC_ELEMENTS.has(name)) return;
+
+            const attrs = node.startTag?.attributes ?? [];
+            const ariaAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => {
+                const attrName = getAttrName(attr);
+                return attrName === 'aria-label' || attrName === 'aria-labelledby';
+              }
+            );
+            if (!ariaAttr) return;
+
+            const roleAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'role'
+            );
+            if (!roleAttr) {
+              context.report({
+                node,
+                messageId: 'genericAriaLabel',
+                data: { element: name, attr: getAttrName(ariaAttr) ?? 'aria-label' }
+              });
+              return;
+            }
+
+            const staticRole = getStaticStringAttrValue(roleAttr);
+            if (staticRole !== null && INVALID_GENERIC_ROLES.has(staticRole.trim().toLowerCase())) {
+              context.report({
+                node,
+                messageId: 'genericAriaLabel',
+                data: { element: name, attr: getAttrName(ariaAttr) ?? 'aria-label' }
+              });
+            }
+          }
+        };
+      }
+    },
+
+    'no-bare-numeric-status-badge': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow bare numeric labels on colored StatusBadge elements without descriptive text or srLabel.'
+        },
+        schema: [],
+        messages: {
+          bareNumericStatusBadge:
+            'Colored <StatusBadge> must include descriptive text (e.g. `${count} uncharged`) or an srLabel prop instead of a bare number.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const filename = context.filename ?? '';
+        if (filename.endsWith('/StatusBadge.svelte') || filename.endsWith('\\StatusBadge.svelte')) {
+          return {};
+        }
+
+        return {
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            if (getElementName(node) !== 'StatusBadge') return;
+            const attrs = node.startTag?.attributes ?? [];
+
+            const toneAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'tone'
+            );
+            if (!toneAttr || !isNonEmptyAttr(toneAttr)) return;
+
+            const staticTone = getStaticStringAttrValue(toneAttr);
+            if (staticTone !== null && (staticTone.trim() === '' || staticTone.trim() === 'neutral')) {
+              return;
+            }
+
+            const srLabelAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'srLabel'
+            );
+            if (srLabelAttr && isNonEmptyAttr(srLabelAttr)) return;
+
+            const labelAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'label'
+            );
+            if (labelAttr) {
+              if (isBareNumericLabelAttr(labelAttr)) {
+                context.report({ node, messageId: 'bareNumericStatusBadge' });
+              }
+              return;
+            }
+
+            if (hasBareNumericChildren(node)) {
+              context.report({ node, messageId: 'bareNumericStatusBadge' });
+            }
           }
         };
       }
