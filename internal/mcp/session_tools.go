@@ -44,7 +44,7 @@ func (s *Server) sessionListTools(w http.ResponseWriter, r *http.Request, author
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
-	if failure = s.reauthorizeSession(authority, current, resolved); failure != nil {
+	if failure = s.reauthorizeSession(authority, current, resolved.summary()); failure != nil {
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
@@ -91,7 +91,7 @@ func (s *Server) sessionCallTool(w http.ResponseWriter, r *http.Request, authori
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: failure.msg, data: rpcErrorData{Code: failure.code}})
 		return
 	}
-	resolved, release, snapshot, failure := s.pinnedToolset(current)
+	resolved, release, snapshot, failure := s.pinnedToolsetSummary(current)
 	if failure != nil {
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
@@ -100,7 +100,12 @@ func (s *Server) sessionCallTool(w http.ResponseWriter, r *http.Request, authori
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
-	tool, found := resolved.lookup(params.Name)
+	tool, status, ok := snapshot.MCPToolsetLookup(resolved.revisionID, params.Name)
+	if !ok {
+		s.writeSessionFailure(w, r, current, message.ID, errToolsetNotFound)
+		return
+	}
+	found := lookupStatus(status)
 	if found == toolServerMissing {
 		s.writeSessionFailure(w, r, current, message.ID, errToolsetNotFound)
 		return
@@ -133,7 +138,7 @@ func (s *Server) sessionCallTool(w http.ResponseWriter, r *http.Request, authori
 		return
 	}
 	s.recordCallCertification(r.Context(), current, tool, certification, outcome)
-	writeSessionExecution(w, message.ID, resolved, outcome)
+	writeSessionExecution(w, message.ID, resolvedToolset{id: resolved.id, revisionID: resolved.revisionID}, outcome)
 }
 
 func (s *Server) recordCallCertification(ctx context.Context, current sessions.Record, tool routing.MCPToolsetTool, before sessions.Certification, execution Execution) {

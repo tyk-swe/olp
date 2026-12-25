@@ -354,7 +354,7 @@ func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, aut
 	}
 	switch message.Method {
 	case "ping":
-		resolved, _, _, failure := s.pinnedToolset(current)
+		resolved, _, _, failure := s.pinnedToolsetSummary(current)
 		if failure != nil {
 			s.writeSessionFailure(w, r, current, message.ID, failure)
 			return
@@ -377,13 +377,13 @@ func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, aut
 	}
 }
 
-func (s *Server) reauthorizeSession(authority keyauthority.Authority, current sessions.Record, resolved resolvedToolset) *apiError {
+func (s *Server) reauthorizeSession(authority keyauthority.Authority, current sessions.Record, resolved resolvedToolsetSummary) *apiError {
 	if err := s.runtime.AuthorizeAgentResource(authority, "tools", current.ToolsetID, current.ToolsetRevisionID, *authority.ProjectID); err != nil {
 		if errors.Is(err, release.ErrStaleAuthority) {
 			return fail(http.StatusServiceUnavailable, "authority_unavailable", "api_error", "Key authority is unavailable; retry shortly.")
 		}
 		if s.driftScoped(authority, resolved) {
-			if len(resolved.tools) == 0 {
+			if resolved.summary.ToolCount == 0 {
 				return errToolDefinitionChanged
 			}
 			return nil
@@ -398,6 +398,21 @@ func (s *Server) writeSessionFailure(w http.ResponseWriter, r *http.Request, cur
 		s.endSession(r.Context(), current)
 	}
 	writeRPCFailure(w, id, failureRPC(http.StatusOK, rpcServerError, failure))
+}
+
+func (s *Server) pinnedToolsetSummary(current sessions.Record) (resolvedToolsetSummary, *release.Release, *routing.View, *apiError) {
+	release, snapshot, failure := s.snapshot()
+	if failure != nil {
+		return resolvedToolsetSummary{}, nil, nil, failure
+	}
+	if !snapshot.HasAgentPublicationRevision(current.Binding.ProjectID(), "toolset", current.ToolsetID, current.ToolsetRevisionID) {
+		return resolvedToolsetSummary{}, nil, nil, errToolsetNotFound
+	}
+	summary, ok := snapshot.MCPToolsetSummary(current.ToolsetRevisionID)
+	if !ok {
+		return resolvedToolsetSummary{}, nil, nil, errToolsetNotFound
+	}
+	return resolvedToolsetSummary{id: current.ToolsetID, revisionID: current.ToolsetRevisionID, summary: summary}, release, snapshot, nil
 }
 
 func (s *Server) pinnedToolset(current sessions.Record) (resolvedToolset, *release.Release, *routing.View, *apiError) {
