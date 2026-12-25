@@ -264,26 +264,7 @@ func (s *Store) GetByUpstreamsIncludingDeleted(ctx context.Context, identities [
 		statement, args := upstreamQuery(identity, choice)
 		batch.Queue(statement, args...)
 	}
-	br := s.pool.SendBatch(ctx, &batch)
-	defer func() { _ = br.Close() }()
-	out := make([]*Resource, len(identities))
-	errs := make([]error, len(identities))
-	for i := range identities {
-		r, err := scan(br.QueryRow())
-		if errors.Is(err, pgx.ErrNoRows) {
-			errs[i] = ErrNotFound
-			continue
-		}
-		if err != nil {
-			errs[i] = fmt.Errorf("provider resource get by upstream: %w", err)
-			continue
-		}
-		out[i] = r
-	}
-	if err := br.Close(); err != nil {
-		return nil, nil, err
-	}
-	return out, errs, nil
+	return s.sendUpstreamBatch(ctx, &batch)
 }
 
 func (s *Store) GetBatchFileByUpstream(ctx context.Context, identity NativeIdentity, batchID uuid.UUID) (*Resource, error) {
@@ -456,11 +437,24 @@ func (s *Store) GetReferencesOf(ctx context.Context, queries []ReferenceQuery) (
 		statement, args := upstreamQuery(q.Identity, upstreamAsOf(q.Owner.CreatedAt, &q.Owner.UUID))
 		batch.Queue(statement, args...)
 	}
-	br := s.pool.SendBatch(ctx, &batch)
+	return s.sendUpstreamBatch(ctx, &batch)
+}
+
+type resourceBatchSender interface {
+	SendBatch(context.Context, *pgx.Batch) pgx.BatchResults
+}
+
+func (s *Store) sendUpstreamBatch(ctx context.Context, batch *pgx.Batch) ([]*Resource, []error, error) {
+	return sendUpstreamBatch(ctx, s.pool, batch)
+}
+
+func sendUpstreamBatch(ctx context.Context, sender resourceBatchSender, batch *pgx.Batch) ([]*Resource, []error, error) {
+	br := sender.SendBatch(ctx, batch)
 	defer func() { _ = br.Close() }()
-	out := make([]*Resource, len(queries))
-	errs := make([]error, len(queries))
-	for i := range queries {
+	n := batch.Len()
+	out := make([]*Resource, n)
+	errs := make([]error, n)
+	for i := range n {
 		r, err := scan(br.QueryRow())
 		if errors.Is(err, pgx.ErrNoRows) {
 			errs[i] = ErrNotFound
