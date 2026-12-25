@@ -85,17 +85,16 @@ import (
 // cannot drift from the routes the contract declares.
 type Management struct {
 	foundation
-	serving        serving
-	documents      signedDocuments
-	Access         *access.Server
-	Identity       *identity.Server
-	mfa            *mfa.API
-	oidc           *oidc.API
-	saml           *saml.API
-	scim           *scim.API
-	ownerCheck     identity.OwnerCheck
-	IdentityClient *http.Client
-	PluginRuntime  *plugins.Runtime
+	serving       serving
+	documents     signedDocuments
+	Access        *access.Server
+	Identity      *identity.Server
+	mfa           *mfa.API
+	oidc          *oidc.API
+	saml          *saml.API
+	scim          *scim.API
+	ownerCheck    identity.OwnerCheck
+	PluginRuntime *plugins.Runtime
 }
 
 // Register mounts the whole management API: the published contract, every
@@ -170,7 +169,7 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 	}
 	return Management{
 		foundation: base, serving: served, documents: documents,
-		Access: control, Identity: signIn, IdentityClient: identityClient, PluginRuntime: pluginRuntime,
+		Access: control, Identity: signIn, PluginRuntime: pluginRuntime,
 		mfa:        localMFA,
 		oidc:       oidc.NewAPI(control, security, core.auth, sessions, checks),
 		saml:       saml.NewAPI(control, security, core.auth, sessions, checks),
@@ -353,14 +352,12 @@ func (m Management) registerAccounting(mux *http.ServeMux) {
 
 func (m Management) registerPromotion(mux *http.ServeMux, providerServer *providers.Server) {
 	promotionadmin.NewAPI(promotionadmin.Deps{
-		Access:         m.Access,
-		SAML:           m.saml,
-		SCIM:           m.scim,
-		Egress:         m.core.policy,
-		MCPExecutables: m.core.mcpExecutables,
-		Identity:       m.IdentityClient,
-		Normalizer:     pricebook.NewNormalizer(vendors.Kind),
-		Drafts:         providerServer.Drafts(),
-		Secrets:        m.installationSecrets(),
+		Access:     m.Access,
+		SAML:       m.saml,
+		SCIM:       m.scim,
+		Egress:     m.core.policy,
+		Normalizer: pricebook.NewNormalizer(vendors.Kind),
+		Drafts:     providerServer.Drafts(),
+		Secrets:    m.installationSecrets(),
 	}).Register(mux)
 }
