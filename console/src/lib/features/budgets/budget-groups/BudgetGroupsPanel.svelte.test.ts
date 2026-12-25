@@ -178,3 +178,152 @@ it.each(['create', 'edit'] as const)('saves the selected enforcement mode on %s'
   await eventually(() => expect(saved).toHaveBeenCalledOnce());
   expect(await saved.mock.calls[0][0].json()).toHaveProperty('enforcement_mode', 'soft');
 });
+
+it('updates group ETag immediately on partial alert failure so retry avoids ETag conflict', async () => {
+  const patchIfMatchHeaders: string[] = [];
+  const createdThresholds: number[] = [];
+  let groupFetchCount = 0;
+  let currentGroup = budgetGroup({ id: 'grp-1', name: 'Core', etag: 'grp-etag-1' });
+  const destinations = [{ id: 'dest-1', name: 'Ops Webhook', type: 'webhook', project_id: null, etag: 'd1' }];
+  const rules: Array<Record<string, unknown>> = [];
+  let failSecondAlert = true;
+
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path === '/api/v1/budget-groups') {
+        groupFetchCount += 1;
+        return json({ items: [currentGroup] });
+      }
+      if (request.method === 'GET' && path === '/api/v1/notifications/rules') return json({ items: rules });
+      if (request.method === 'GET' && path === '/api/v1/notifications/destinations') {
+        return json({ items: destinations });
+      }
+      if (request.method === 'PATCH' && path === '/api/v1/budget-groups/grp-1') {
+        const ifMatch = request.headers.get('If-Match') ?? '';
+        patchIfMatchHeaders.push(ifMatch);
+        if (ifMatch !== `"${currentGroup.etag}"`) {
+          return json(
+            {
+              type: 'https://openllmproxy.dev/problems/etag_mismatch',
+              title: 'Precondition Failed',
+              status: 412,
+              detail: 'Budget group ETag mismatch.'
+            },
+            412
+          );
+        }
+        const body = await request.json();
+        const nextEtag = `grp-etag-${patchIfMatchHeaders.length + 1}`;
+        currentGroup = { ...currentGroup, name: body.name, etag: nextEtag };
+        return json({ etag: nextEtag });
+      }
+      if (request.method === 'POST' && path === '/api/v1/notifications/rules') {
+        const body = await request.json();
+        createdThresholds.push(body.threshold_percent);
+        if (body.threshold_percent === 95 && failSecondAlert) {
+          return json({ title: 'Upstream failed', status: 500, detail: 'Alert service timeout.' }, 500);
+        }
+        const created = {
+          id: `rule-${rules.length + 1}`,
+          name: body.name,
+          event: 'budget.threshold',
+          project_id: null,
+          subject_kind: 'budget_group',
+          subject_id: 'grp-1',
+          window_kind: body.window_kind,
+          threshold_percent: body.threshold_percent,
+          destination_id: body.destination_id,
+          destination_name: 'Ops Webhook',
+          enabled: true,
+          etag: `r-${rules.length + 1}`
+        };
+        rules.push(created);
+        return json(created, 201);
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys', 'configure', 'settings']
+  );
+
+  const { target } = mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  const button = (label: string) => findButton(target, label)!;
+  await eventually(() => expect(button('Edit')).toBeDefined());
+  button('Edit').click();
+  flushSync();
+
+  const nameInput = target.querySelector<HTMLInputElement>('[aria-label="Group name"]')!;
+  setFieldValue(nameInput, 'Core Renamed');
+
+  const addButton = await eventually(() => {
+    const found = [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('Add alert'));
+    expect(found).toBeDefined();
+    return found!;
+  });
+  addButton.click();
+  addButton.click();
+  await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(2));
+
+  const rows = target.querySelectorAll('[data-alert-row]');
+  setFieldValue(rows[0].querySelector<HTMLInputElement>('input')!, '80');
+  setFieldValue(rows[1].querySelector<HTMLInputElement>('input')!, '95');
+
+  const fetchesBeforeSave = groupFetchCount;
+  button('Save').click();
+
+  // Budget group saved (ETag updated & list invalidated), first alert succeeded, second alert failed.
+  await eventually(() =>
+    expect(target.querySelector('[data-error-summary]')?.textContent).toContain('Budget group saved')
+  );
+  expect(target.querySelector('[data-error-summary]')?.textContent).toContain('Alert service timeout.');
+  const secondInput = target.querySelectorAll('[data-alert-row]')[1].querySelector<HTMLInputElement>('input')!;
+  expect(reportedError(secondInput)).toBe('Alert service timeout.');
+  expect(patchIfMatchHeaders).toEqual(['"grp-etag-1"']);
+  expect(groupFetchCount).toBeGreaterThan(fetchesBeforeSave);
+  expect(createdThresholds).toEqual([80, 95]);
+
+  // Retry Save: sends updated ETag (grp-etag-2), no 412 conflict, and only retries the failed alert.
+  failSecondAlert = false;
+  button('Save').click();
+  await eventually(() => expect(createdThresholds).toEqual([80, 95, 95]));
+  await eventually(() => expect(button('Edit')).toBeDefined());
+  expect(patchIfMatchHeaders).toEqual(['"grp-etag-1"', '"grp-etag-2"']);
+});
+
+it('shows alert query error and retries when editing a budget group', async () => {
+  let failDestinations = true;
+  const group = budgetGroup({ id: 'grp-1', name: 'Core', etag: 'grp-etag-1' });
+
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path === '/api/v1/budget-groups') return json({ items: [group] });
+      if (request.method === 'GET' && path === '/api/v1/notifications/rules') return json({ items: [] });
+      if (request.method === 'GET' && path === '/api/v1/notifications/destinations') {
+        if (failDestinations) {
+          return json({ title: 'Unavailable', status: 500, detail: 'Destinations service unreachable.' }, 500);
+        }
+        return json({ items: [{ id: 'dest-1', name: 'Ops Webhook', type: 'webhook', project_id: null, etag: 'd1' }] });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys', 'configure', 'settings']
+  );
+
+  const { target } = mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  const button = (label: string) => findButton(target, label)!;
+  await eventually(() => expect(button('Edit')).toBeDefined());
+  button('Edit').click();
+  flushSync();
+
+  await eventually(() => expect(target.textContent).toContain('Destinations service unreachable.'));
+  const retryButton = [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('Retry alerts'))!;
+  expect(retryButton).toBeDefined();
+
+  failDestinations = false;
+  retryButton.click();
+  await eventually(() =>
+    expect([...target.querySelectorAll('button')].some((b) => b.textContent?.includes('Add alert'))).toBe(true)
+  );
+  expect(target.textContent).not.toContain('Destinations service unreachable.');
+});

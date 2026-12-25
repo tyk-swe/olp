@@ -24,13 +24,15 @@
   import InlineThresholdAlerts from '../InlineThresholdAlerts.svelte';
   import {
     availableDestinations,
+    formatAlertSyncFailure,
     inlineAlertRows,
     inlineAlertsChanged,
     matchingThresholdRules,
     syncInlineAlerts,
     validateInlineAlerts,
     type InlineAlertRow,
-    type InlineAlertRowError
+    type InlineAlertRowError,
+    type SyncInlineAlertsResult
   } from '../inlineAlerts';
   import {
     budgetGroupDraft,
@@ -68,6 +70,7 @@
   let editAlertErrors = $state<Record<string, InlineAlertRowError>>({});
   let editAlertError = $state('');
   let editAlertsSignature = $state('');
+  let section = $state<HTMLElement>();
   let table = $state<HTMLTableElement>();
 
   const rulesQuery = createQuery(() => ({
@@ -87,6 +90,9 @@
   const editingDestinations = $derived(
     availableDestinations(destinationsQuery.data ?? [], editingGroup?.project_id ?? null)
   );
+  const alertsUnavailable = $derived(rulesQuery.isError || destinationsQuery.isError);
+  const alertsLoadError = $derived(rulesQuery.isError ? rulesQuery.error : destinationsQuery.error);
+  const alertsRetrying = $derived(rulesQuery.isFetching || destinationsQuery.isFetching);
   const canEditGroupAlerts = $derived(
     canManage &&
       canChangeNotification(editingGroup?.project_id ?? null, {
@@ -106,6 +112,16 @@
       editAlertsSignature = signature;
     }
   });
+
+  async function retryAlerts() {
+    const refetches: Promise<unknown>[] = [];
+    if (rulesQuery.isError) refetches.push(rulesQuery.refetch());
+    if (destinationsQuery.isError) refetches.push(destinationsQuery.refetch());
+    if (refetches.length === 0) {
+      refetches.push(rulesQuery.refetch(), destinationsQuery.refetch());
+    }
+    await Promise.all(refetches);
+  }
 
   function startEdit(group: BudgetGroup) {
     if (edit.busy) return;
@@ -152,7 +168,7 @@
     editAlertErrors = {};
     editAlertError = '';
     const checked = validateBudgetGroupChange($state.snapshot(editDraft));
-    if (!edit.check(checked)) return focusFormError(table);
+    if (!edit.check(checked)) return focusFormError(section ?? table);
 
     const shouldSyncAlerts =
       canEditGroupAlerts && canReadNotifications && inlineAlertsChanged(editingMatchedRules, editAlertRows);
@@ -161,18 +177,23 @@
       if (!alertCheck.ok) {
         editAlertErrors = alertCheck.rowErrors;
         editAlertError = alertCheck.summary;
-        return focusFormError(table);
+        return focusFormError(section ?? table);
       }
     }
 
     const snapshotRows = $state.snapshot(editAlertRows);
     const snapshotRules = editingMatchedRules;
+    let alertSyncFailed = false;
 
     const saved = await edit.run(
       async () => {
-        await updateBudgetGroup(current, checked.value);
+        const updated = await updateBudgetGroup(current, checked.value);
+        if (editingGroup?.id === current.id) {
+          editingGroup = { ...current, name: checked.value.name || current.name, etag: updated.etag };
+        }
+        await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root });
         if (shouldSyncAlerts) {
-          await syncInlineAlerts({
+          return await syncInlineAlerts({
             initialRules: snapshotRules,
             rows: snapshotRows,
             subjectKind: 'budget_group',
@@ -184,14 +205,22 @@
             remove: deleteRule
           });
         }
+        return null;
       },
-      async () => {
-        cancelEdit();
-        notify('Budget group updated.');
-        await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
-        if (shouldSyncAlerts) {
-          await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
+      async (alertResult: SyncInlineAlertsResult | null) => {
+        if (!alertResult || alertResult.ok) {
+          cancelEdit();
+          notify('Budget group updated.');
+          if (shouldSyncAlerts) {
+            await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
+          }
+          return;
         }
+        alertSyncFailed = true;
+        editAlertRows = alertResult.reconciledRows;
+        editAlertErrors = alertResult.rowErrors;
+        editAlertError = formatAlertSyncFailure(alertResult, { budgetSaved: true, subjectLabel: 'Budget group' });
+        await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
       },
       {
         acceptPrefix: 'Budget group updated, but refreshing failed.',
@@ -199,7 +228,7 @@
         serverFields: budgetGroupRowServerFields
       }
     );
-    if (!saved) await focusFormError(table);
+    if (!saved || alertSyncFailed) await focusFormError(section ?? table);
   }
 </script>
 
@@ -218,7 +247,7 @@
   <FieldError id={errorId} message={error} />
 {/snippet}
 
-<section aria-labelledby="budget-groups-heading">
+<section bind:this={section} aria-labelledby="budget-groups-heading">
   <div class="toolbar">
     <h2 id="budget-groups-heading" class="sr-only">Budget groups</h2>
     {#if !services.limitsEnforced}
@@ -386,7 +415,10 @@
             editable={canEditGroupAlerts}
             busy={edit.busy}
             loading={rulesQuery.isPending || destinationsQuery.isPending}
-            unavailable={rulesQuery.isError || destinationsQuery.isError}
+            unavailable={alertsUnavailable}
+            error={alertsLoadError}
+            retrying={alertsRetrying}
+            onRetry={retryAlerts}
             rowErrors={editAlertErrors}
           />
         </div>

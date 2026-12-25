@@ -1,4 +1,5 @@
 import type { components } from '#lib/management/schema.js';
+import { errorMessage } from '#lib/management/http.js';
 import type { CreateRuleInput, Destination, Rule, UpdateRuleInput } from '#lib/features/notifications/api.js';
 
 export type BudgetSubjectKind = components['schemas']['BudgetSubjectKind'];
@@ -19,6 +20,7 @@ export interface InlineAlertRowError {
   threshold_percent?: string;
   destination_id?: string;
   duplicate?: string;
+  save?: string;
 }
 
 export type InlineAlertValidation =
@@ -121,7 +123,25 @@ export interface SyncInlineAlertsParams {
   newRequestId?: () => string;
 }
 
-export async function syncInlineAlerts(params: SyncInlineAlertsParams): Promise<void> {
+export interface InlineAlertFailure {
+  action: 'delete' | 'update' | 'create';
+  key?: string;
+  ruleId?: string;
+  message: string;
+  cause: unknown;
+}
+
+export interface SyncInlineAlertsResult {
+  ok: boolean;
+  deletedIds: string[];
+  updated: Array<{ key: string; rule: Rule }>;
+  created: Array<{ key: string; rule: Rule }>;
+  failures: InlineAlertFailure[];
+  rowErrors: Record<string, InlineAlertRowError>;
+  reconciledRows: InlineAlertRow[];
+}
+
+export async function syncInlineAlerts(params: SyncInlineAlertsParams): Promise<SyncInlineAlertsResult> {
   const {
     initialRules,
     rows,
@@ -137,11 +157,26 @@ export async function syncInlineAlerts(params: SyncInlineAlertsParams): Promise<
 
   const keptIds = new Set(rows.flatMap((row) => (row.ruleId ? [row.ruleId] : [])));
   const initialById = new Map(initialRules.map((rule) => [rule.id, rule]));
+  const deletedIds: string[] = [];
+  const updated: Array<{ key: string; rule: Rule }> = [];
+  const created: Array<{ key: string; rule: Rule }> = [];
+  const failures: InlineAlertFailure[] = [];
+  const rowErrors: Record<string, InlineAlertRowError> = {};
 
   // Delete removed rules first so replacing a threshold/window/destination doesn't collide on uniqueness.
   for (const rule of initialRules) {
     if (!keptIds.has(rule.id)) {
-      await remove(rule, newRequestId());
+      try {
+        await remove(rule, newRequestId());
+        deletedIds.push(rule.id);
+      } catch (cause) {
+        failures.push({
+          action: 'delete',
+          ruleId: rule.id,
+          message: errorMessage(cause, 'The alert rule could not be deleted.'),
+          cause
+        });
+      }
     }
   }
 
@@ -155,26 +190,84 @@ export async function syncInlineAlerts(params: SyncInlineAlertsParams): Promise<
           existing.threshold_percent !== threshold ||
           existing.destination_id !== row.destination_id)
       ) {
-        await update(existing, {
-          window_kind: row.window_kind,
-          threshold_percent: threshold,
-          destination_id: row.destination_id
-        });
+        try {
+          const rule = await update(existing, {
+            window_kind: row.window_kind,
+            threshold_percent: threshold,
+            destination_id: row.destination_id
+          });
+          updated.push({ key: row.key, rule });
+        } catch (cause) {
+          const message = errorMessage(cause, 'The alert rule could not be updated.');
+          failures.push({ action: 'update', key: row.key, ruleId: row.ruleId, message, cause });
+          rowErrors[row.key] = { ...rowErrors[row.key], save: message };
+        }
       }
     } else {
-      await create(
-        {
-          name: defaultAlertName(subjectLabel, row.window_kind, threshold),
-          event: 'budget.threshold',
-          project_id: projectId || null,
-          subject_kind: subjectKind,
-          subject_id: subjectId,
-          window_kind: row.window_kind,
-          threshold_percent: threshold,
-          destination_id: row.destination_id
-        },
-        newRequestId()
-      );
+      try {
+        const rule = await create(
+          {
+            name: defaultAlertName(subjectLabel, row.window_kind, threshold),
+            event: 'budget.threshold',
+            project_id: projectId || null,
+            subject_kind: subjectKind,
+            subject_id: subjectId,
+            window_kind: row.window_kind,
+            threshold_percent: threshold,
+            destination_id: row.destination_id
+          },
+          newRequestId()
+        );
+        created.push({ key: row.key, rule });
+      } catch (cause) {
+        const message = errorMessage(cause, 'The alert rule could not be created.');
+        failures.push({ action: 'create', key: row.key, message, cause });
+        rowErrors[row.key] = { ...rowErrors[row.key], save: message };
+      }
     }
   }
+
+  const createdByKey = new Map(created.map(({ key, rule }) => [key, rule]));
+  const updatedByKey = new Map(updated.map(({ key, rule }) => [key, rule]));
+  const reconciledRows = rows.map((row) => {
+    const createdRule = createdByKey.get(row.key);
+    if (createdRule) {
+      return { ...row, key: createdRule.id, ruleId: createdRule.id, name: createdRule.name };
+    }
+    const updatedRule = updatedByKey.get(row.key);
+    if (updatedRule) {
+      return { ...row, name: updatedRule.name };
+    }
+    return row;
+  });
+
+  return { ok: failures.length === 0, deletedIds, updated, created, failures, rowErrors, reconciledRows };
+}
+
+export function formatAlertSyncFailure(
+  result: SyncInlineAlertsResult,
+  options: { budgetSaved: boolean; subjectLabel: string }
+): string {
+  const succeededCount = result.deletedIds.length + result.updated.length + result.created.length;
+  const failedCount = result.failures.length;
+  const firstFailure = result.failures[0]?.message ?? 'The control API could not complete the request.';
+
+  const savedParts: string[] = [];
+  if (options.budgetSaved) savedParts.push(`${options.subjectLabel} saved`);
+  if (succeededCount > 0) {
+    savedParts.push(`${succeededCount} alert ${succeededCount === 1 ? 'change' : 'changes'} saved`);
+  }
+
+  const failedPart =
+    failedCount === 1
+      ? `1 alert failed to save: ${firstFailure}`
+      : `${failedCount} alerts failed to save. First error: ${firstFailure}`;
+
+  if (savedParts.length === 0) {
+    return failedCount === 1
+      ? `Alert could not be saved: ${firstFailure}`
+      : `${failedCount} alerts could not be saved. First error: ${firstFailure}`;
+  }
+
+  return `${savedParts.join(' and ')}, but ${failedPart}`;
 }

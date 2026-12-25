@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { Destination } from '#lib/features/notifications/api.js';
@@ -13,6 +14,9 @@
     busy = false,
     loading = false,
     unavailable = false,
+    error,
+    retrying = false,
+    onRetry,
     rowErrors = {}
   }: {
     rows: InlineAlertRow[];
@@ -21,6 +25,9 @@
     busy?: boolean;
     loading?: boolean;
     unavailable?: boolean;
+    error?: unknown;
+    retrying?: boolean;
+    onRetry?: () => Promise<unknown> | unknown;
     rowErrors?: Readonly<Record<string, InlineAlertRowError>>;
   } = $props();
 
@@ -57,10 +64,14 @@
     {/if}
   </div>
 
-  {#if loading}
+  {#if unavailable}
+    <QueryError
+      query={{ isError: true, error, isFetching: retrying, refetch: async () => onRetry?.() }}
+      title="Threshold alerts couldn’t load"
+      retryLabel="Retry alerts"
+    />
+  {:else if loading}
     <Skeleton label="Loading threshold alerts…" rows={2} />
-  {:else if unavailable}
-    <p class="section-help">Threshold alerts are currently unavailable.</p>
   {:else}
     {#if !editable}
       <p class="section-help">Read-only: you do not have permission to modify notification rules for this scope.</p>
@@ -104,8 +115,8 @@
                     inputmode="numeric"
                     placeholder="80"
                     disabled={busy}
-                    aria-invalid={err?.threshold_percent || err?.duplicate ? 'true' : undefined}
-                    aria-describedby={err?.threshold_percent || err?.duplicate ? errorId : undefined}
+                    aria-invalid={err?.threshold_percent || err?.duplicate || err?.save ? 'true' : undefined}
+                    aria-describedby={err?.threshold_percent || err?.duplicate || err?.save ? errorId : undefined}
                     bind:value={row.threshold_percent}
                   />
                   <span class="percent-suffix" aria-hidden="true">%</span>
@@ -153,7 +164,7 @@
             <FieldError
               id={errorId}
               class="alert-row-error"
-              message={err?.threshold_percent ?? err?.destination_id ?? err?.duplicate}
+              message={err?.threshold_percent ?? err?.destination_id ?? err?.duplicate ?? err?.save}
             />
           </div>
         {/each}
