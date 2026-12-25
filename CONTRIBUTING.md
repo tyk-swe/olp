@@ -73,11 +73,12 @@ Markdown-only PRs outside `.github/` generally skip the code jobs.
 The `contracts_docs` filter runs `contracts` (including `make test-unit-scripts`)
 for `docs/operate/deployment.md`. The `console_docs` filter runs `check-console`
 and `test-unit-console` for `console/**/*.md` and `docs/use/console.md`.
-Four filters run `test-unit-go` for documentation changes. They cover
+Five filters run `test-unit-go` for documentation changes. They cover
 `docs/operate/observability.md` and `deploy/helm/templates/monitoring.yaml`
 (`metrics_docs`), `docs/use/guardrails.md` (`guardrails_docs`),
 `docs/operate/configuration.md` (`config_docs`) and `docs/operate/operations.md`
-(`operations_docs`).
+(`operations_docs`). The `api_docs` filter covers `docs/operate/automation.md`,
+`docs/use/access.md`, `docs/use/agents.md` and `docs/use/routing.md`.
 Check links, examples and the documented workflow directly. CI runs Helm,
 Dockerfile, dependency, workflow and release checks separately from `make check`.
 Contract generation is reproducible.
