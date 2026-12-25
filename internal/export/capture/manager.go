@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"maps"
 	"math/big"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -39,6 +38,7 @@ type Manager struct {
 	log          *slog.Logger
 
 	cache      atomic.Pointer[snapshot]
+	engines    map[[32]byte]*guardrails.Engine
 	budget     budget
 	queue      chan queued
 	collectors atomic.Int64
@@ -59,15 +59,118 @@ func NewManager(pool *pgxpool.Pool, keys *secrets.KeyRing, installation string, 
 	}
 }
 
+type scopeKey struct {
+	project string
+	route   string
+}
+
 type snapshot struct {
-	policies []active
-	at       time.Time
+	byProjectRoute    map[scopeKey][]active
+	byRouteOnly       map[string][]active
+	byProjectWildcard map[string][]active
+	unscoped          []active
+	at                time.Time
+}
+
+func newSnapshot(policies []active, at time.Time) *snapshot {
+	s := &snapshot{at: at}
+	for i, p := range policies {
+		p.order = i
+		p.keySet = selectorSet(p.KeyIDs)
+		p.userSet = selectorSet(p.EndUsers)
+		switch {
+		case p.ProjectID != nil && p.Route != nil:
+			if s.byProjectRoute == nil {
+				s.byProjectRoute = make(map[scopeKey][]active)
+			}
+			k := scopeKey{project: *p.ProjectID, route: *p.Route}
+			s.byProjectRoute[k] = append(s.byProjectRoute[k], p)
+		case p.Route != nil:
+			if s.byRouteOnly == nil {
+				s.byRouteOnly = make(map[string][]active)
+			}
+			s.byRouteOnly[*p.Route] = append(s.byRouteOnly[*p.Route], p)
+		case p.ProjectID != nil:
+			if s.byProjectWildcard == nil {
+				s.byProjectWildcard = make(map[string][]active)
+			}
+			s.byProjectWildcard[*p.ProjectID] = append(s.byProjectWildcard[*p.ProjectID], p)
+		default:
+			s.unscoped = append(s.unscoped, p)
+		}
+	}
+	return s
+}
+
+func selectorSet(values []string) map[string]struct{} {
+	if len(values) == 0 {
+		return nil
+	}
+	set := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		set[value] = struct{}{}
+	}
+	return set
+}
+
+func (s *snapshot) match(project, route, key, endUser string, now time.Time) (active, bool) {
+	best, found := firstMatch(s.byProjectRoute[scopeKey{project: project, route: route}], project, route, key, endUser, now, -1)
+	maxOrder := -1
+	if found {
+		maxOrder = best.order
+	}
+	if routeMatch, ok := firstMatch(s.byRouteOnly[route], project, route, key, endUser, now, maxOrder); ok {
+		return routeMatch, true
+	}
+	if found {
+		return best, true
+	}
+	if p, ok := firstMatch(s.byProjectWildcard[project], project, route, key, endUser, now, -1); ok {
+		return p, true
+	}
+	return firstMatch(s.unscoped, project, route, key, endUser, now, -1)
+}
+
+func firstMatch(policies []active, project, route, key, endUser string, now time.Time, beforeOrder int) (active, bool) {
+	for i := range policies {
+		p := &policies[i]
+		if beforeOrder >= 0 && p.order >= beforeOrder {
+			break
+		}
+		if beforeExpiry(p.ExpiresAt, now) && p.matches(project, route, key, endUser) {
+			return *p, true
+		}
+	}
+	return active{}, false
 }
 
 type active struct {
 	Policy
 	ratio     *big.Rat
 	redaction redaction
+	order     int
+	keySet    map[string]struct{}
+	userSet   map[string]struct{}
+}
+
+func (p *active) matches(project, route, key, endUser string) bool {
+	if p.ProjectID != nil && *p.ProjectID != project {
+		return false
+	}
+	if p.Route != nil && *p.Route != route {
+		return false
+	}
+	if len(p.keySet) > 0 {
+		if _, ok := p.keySet[key]; !ok {
+			return false
+		}
+	}
+	if len(p.userSet) > 0 {
+		if _, ok := p.userSet[endUser]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 type redaction interface {
@@ -96,14 +199,10 @@ func (m *Manager) Resolve(project, route, key, endUser, requestID string) *Colle
 	if cached == nil || time.Since(cached.at) > cacheTTL {
 		return nil
 	}
-	now := time.Now()
-	i := slices.IndexFunc(cached.policies, func(p active) bool {
-		return beforeExpiry(p.ExpiresAt, now) && p.matches(project, route, key, endUser)
-	})
-	if i < 0 || !sampled(cached.policies[i].ratio, cached.policies[i].ID, requestID) {
+	policy, ok := cached.match(project, route, key, endUser, time.Now())
+	if !ok || !sampled(policy.ratio, policy.ID, requestID) {
 		return nil
 	}
-	policy := cached.policies[i]
 	engine, ok := policy.redaction.engineFor(project)
 	if !ok {
 		m.redactionFailed.Add(1)
@@ -150,7 +249,7 @@ func (m *Manager) reload(ctx context.Context) {
 		m.log.Warn("capture policy load failed", "code", "database", "error", err)
 		return
 	}
-	m.cache.Store(&snapshot{policies: policies, at: time.Now()})
+	m.cache.Store(newSnapshot(policies, time.Now()))
 	m.budget.prune(time.Now())
 }
 
@@ -176,20 +275,44 @@ func (m *Manager) load(ctx context.Context) ([]active, error) {
 		return nil, err
 	}
 	definitions, definitionsErr := loadDefinitions(ctx, m.pool)
+	return m.activate(ctx, loaded, definitions, definitionsErr)
+}
+
+func (m *Manager) activate(ctx context.Context, loaded []loadedPolicy, definitions map[string]guardrails.Revision, definitionsErr error) ([]active, error) {
 	policies := make([]active, len(loaded))
+	nextEngines := make(map[[32]byte]*guardrails.Engine, len(m.engines))
 	for i, l := range loaded {
 		ratio, ok := new(big.Rat).SetString(l.policy.SampleRatio)
 		if !ok {
 			return nil, fmt.Errorf("capture policy %s has an unreadable sample ratio", l.policy.ID)
 		}
-		policies[i] = active{Policy: l.policy, ratio: ratio, redaction: compiled(ctx, l.policy, ptr.Value(l.project), definitions, definitionsErr)}
+		policies[i] = active{
+			Policy:    l.policy,
+			ratio:     ratio,
+			redaction: compiled(ctx, l.policy, ptr.Value(l.project), definitions, definitionsErr, m.engines, nextEngines),
+		}
 	}
+	m.engines = nextEngines
 	return policies, nil
 }
 
-func compiled(ctx context.Context, p Policy, project string, definitions map[string]guardrails.Revision, definitionsErr error) redaction {
+func compiled(ctx context.Context, p Policy, project string, definitions map[string]guardrails.Revision, definitionsErr error, prev, next map[[32]byte]*guardrails.Engine) redaction {
 	if ctx.Err() != nil || definitionsErr != nil && len(p.Redact) > 0 {
 		return unavailable{}
+	}
+	fp, hasRedactors, err := redactorFingerprint(project, p.Redact, p.RedactorRevisions, definitions)
+	if err != nil {
+		return unavailable{}
+	}
+	if !hasRedactors {
+		return unredacted{}
+	}
+	if engine, ok := next[fp]; ok {
+		return pinned{engine: engine, project: project}
+	}
+	if engine, ok := prev[fp]; ok {
+		next[fp] = engine
+		return pinned{engine: engine, project: project}
 	}
 	engine, err := compile(project, p.Redact, p.RedactorRevisions, definitions)
 	switch {
@@ -198,6 +321,7 @@ func compiled(ctx context.Context, p Policy, project string, definitions map[str
 	case engine == nil:
 		return unredacted{}
 	}
+	next[fp] = engine
 	return pinned{engine: engine, project: project}
 }
 
