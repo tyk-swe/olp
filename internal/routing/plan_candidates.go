@@ -3,9 +3,11 @@ package routing
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -16,6 +18,7 @@ type candidateEvaluator struct {
 	source      selectionSource
 	route       Route
 	routeID     uuid.UUID
+	modelSuffix string
 	operation   string
 	surface     string
 	mode        string
@@ -48,7 +51,25 @@ func evaluateCandidates(eval candidateEvaluator) ([]rankedCandidate, error) {
 	return rows, nil
 }
 
+func resolveTargetModel(pattern, suffix string) (string, bool) {
+	if !strings.Contains(pattern, "*") {
+		return pattern, pattern != ""
+	}
+	if suffix == "" || !ids.ValidModelSuffix(suffix) {
+		return "", false
+	}
+	resolved := strings.Replace(pattern, "*", suffix, 1)
+	if strings.Contains(resolved, "*") || !ids.ValidModelSuffix(resolved) {
+		return "", false
+	}
+	return resolved, true
+}
+
 func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
+	resolvedModel, modelOK := resolveTargetModel(target.ProviderModel, e.modelSuffix)
+	if modelOK {
+		target.ProviderModel = resolvedModel
+	}
 	provider, exists := e.source.lookupProvider(target.ProviderID)
 	metadata, _ := provider.lookupMetadata(target.ProviderModel)
 	demand := e.targetDemand(target, metadata)
@@ -69,8 +90,8 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 		locality:   e.localityPenalty(provider, metadata),
 		shadow:     target.Shadow != nil,
 	}
-	reason := e.qualify(&row, exists, demand)
-	if targetErr != nil {
+	reason := e.qualify(&row, exists && modelOK, demand)
+	if targetErr != nil || !modelOK {
 		reason = "target_unknown"
 	}
 	if reason != "" {
@@ -213,13 +234,28 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, exists bool, demand *T
 	return reason
 }
 
+func (e candidateEvaluator) allowsUncataloged(provider Provider, model string) bool {
+	if !e.route.AllowsUncatalogedModels() || e.route.Fidelity.Strict() {
+		return false
+	}
+	if provider.Cataloged(model) {
+		return false
+	}
+	if !slices.Contains(e.route.Operations, e.operation) {
+		return false
+	}
+	return provider.Connector().Supports(e.operation, e.surface, e.mode)
+}
+
 func (e candidateEvaluator) staticDisqualification(row *rankedCandidate, exists bool) string {
 	switch {
 	case !exists:
 		return "target_unknown"
 	case !row.provider.Enabled:
 		return "provider_not_active"
-	case !(e.route.IsPassthrough() && e.operation == PassthroughOperation) && !row.provider.Supports(row.target.ProviderModel, e.operation, e.surface, e.mode):
+	case !(e.route.IsPassthrough() && e.operation == PassthroughOperation) &&
+		!row.provider.Supports(row.target.ProviderModel, e.operation, e.surface, e.mode) &&
+		!e.allowsUncataloged(row.provider, row.target.ProviderModel):
 		return "capability_not_certified"
 	case row.shadow && (e.options.Mirror == nil || !sampled(row.target.ID, e.options.Mirror, row.target.Shadow.SampleRate)):
 		return "shadow_not_sampled"

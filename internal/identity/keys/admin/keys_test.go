@@ -101,3 +101,23 @@ func TestRouteGrantChangesRequireExplicitAll(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestKeyValidationAcceptsWildcardAllowedRoutes(t *testing.T) {
+	t.Parallel()
+	valid := keyInput{Name: "wildcard-key", KeyPolicy: authority.KeyPolicy{
+		Scopes:        []string{"inference"},
+		AllowedRoutes: []string{"anthropic/*", "team/openai/*"},
+	}}
+	if _, err := validateAndNormalizeKey(valid, false); err != nil {
+		t.Fatalf("valid wildcard allowed_routes rejected: %v", err)
+	}
+	for _, bad := range []string{"*", "/*", "a/*/b", "a/*/*"} {
+		invalid := keyInput{Name: "bad-key", KeyPolicy: authority.KeyPolicy{
+			Scopes:        []string{"inference"},
+			AllowedRoutes: []string{bad},
+		}}
+		if _, err := validateAndNormalizeKey(invalid, false); err == nil {
+			t.Errorf("invalid wildcard allowed_routes %q was accepted", bad)
+		}
+	}
+}

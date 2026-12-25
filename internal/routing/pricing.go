@@ -97,10 +97,15 @@ func (e candidateEvaluator) price(row *rankedCandidate, eligible bool) string {
 	if known && !e.options.CallerCostExempt {
 		a.CostBound, a.Committed = &cost, committed
 	}
-	if !eligible || e.policy.MaxCost == nil || committed {
+	if !eligible || committed {
 		return ""
 	}
-	if a.CostBound == nil || !e.policy.withinCeiling(cost.String()) {
+	if e.policy.MaxCost != nil {
+		if a.CostBound == nil || !e.policy.withinCeiling(cost.String()) {
+			return "cost_limit_exceeded"
+		}
+	}
+	if e.options.WorkLimits.Costs && !e.options.CallerCostExempt && a.CostBound == nil && e.route.AllowsUncatalogedModels() {
 		return "cost_limit_exceeded"
 	}
 	return ""

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/mcp"
@@ -17,11 +18,16 @@ func (s *Planner) prepareInference(ctx context.Context, call *Run, authorize fun
 	if call.model.generation.parsed.Stream {
 		call.Input.mode = "streaming"
 	}
-	route, ok := call.Snapshot().FindRoute(call.model.generation.parsed.Route)
+	requestedRoute := call.model.generation.parsed.Route
+	if ids.IsWildcardRouteSlug(requestedRoute) {
+		return fault.ModelNotFound(requestedRoute)
+	}
+	route, suffix, ok := call.Snapshot().MatchRoute(requestedRoute)
 	if !ok {
-		return fault.ModelNotFound(call.model.generation.parsed.Route)
+		return fault.ModelNotFound(requestedRoute)
 	}
 	call.Plan.Leg.Route = &route
+	call.Plan.Leg.modelSuffix = suffix
 	if e := authorize(&route); e != nil {
 		return e
 	}

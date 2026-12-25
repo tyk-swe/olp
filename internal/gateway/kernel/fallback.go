@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -64,11 +65,15 @@ func (x *Run) planCurrentRoute(ctx context.Context) *fault.Error {
 }
 
 func (s *Planner) PlanSurfaceRoute(ctx context.Context, x *Run, authority keyauthority.Authority, slug string, fixed bool, plan func(context.Context, *Run) *fault.Error) *fault.Error {
-	route, ok := x.Snapshot().FindRoute(slug)
+	if ids.IsWildcardRouteSlug(slug) {
+		return fault.ModelNotFound(slug)
+	}
+	route, suffix, ok := x.Snapshot().MatchRoute(slug)
 	if !ok {
 		return fault.ModelNotFound(slug)
 	}
 	x.Plan.Leg.Route = &route
+	x.Plan.Leg.modelSuffix = suffix
 	authorize := s.keyAuthorizer(authority)
 	if e := authorize(&route); e != nil {
 		return e

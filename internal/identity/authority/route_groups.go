@@ -78,11 +78,20 @@ func (a Authority) allowsRoute(route string) bool {
 	if len(a.Policy.AllowedRoutes) == 0 && len(a.Policy.AllowedRouteGroups) == 0 {
 		return true
 	}
-	if slices.Contains(a.Policy.AllowedRoutes, route) {
+	if slices.ContainsFunc(a.Policy.AllowedRoutes, func(allowed string) bool {
+		return ids.RouteSlugMatches(allowed, route)
+	}) {
 		return true
 	}
-	_, ok := a.allowedGroupRoutes[route]
-	return ok
+	if _, ok := a.allowedGroupRoutes[route]; ok {
+		return true
+	}
+	for allowed := range a.allowedGroupRoutes {
+		if ids.RouteSlugMatches(allowed, route) {
+			return true
+		}
+	}
+	return false
 }
 
 // RouteAllowlist is for collection queries: nil is unrestricted; a non-nil

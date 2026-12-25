@@ -175,3 +175,112 @@ func TestPublicationRequiresLiveCapabilities(t *testing.T) {
 		}
 	}
 }
+
+type wildcardDraftLookup struct {
+	database.Queryer
+	providerID string
+	project    *string
+}
+
+func (q wildcardDraftLookup) QueryRow(context.Context, string, ...any) pgx.Row { return q }
+
+func (q wildcardDraftLookup) Scan(dest ...any) error {
+	switch len(dest) {
+	case 1:
+		*dest[0].(*bool) = false
+	case 3:
+		*dest[0].(*string) = q.providerID
+		*dest[1].(*string) = "anthropic-main"
+		*dest[2].(**string) = q.project
+	case 4:
+		*dest[0].(*string) = ids.New()
+		*dest[1].(*string) = "provider"
+		*dest[2].(*string) = "model"
+		*dest[3].(**string) = q.project
+	default:
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+func TestDraftWildcardRouteTargets(t *testing.T) {
+	t.Parallel()
+	providerID := ids.New()
+	existingID := ids.New()
+	lookup := wildcardDraftLookup{providerID: providerID}
+
+	// Default upstream pattern "*" when provider_model is omitted.
+	in := DraftInput{
+		Slug:     "anthropic/*",
+		Behavior: routing.Behavior{UncatalogedModels: routing.UncatalogedModelsAllow},
+		Targets:  []TargetInput{{ProviderID: &providerID}},
+	}
+	got, err := PrepareDraft(t.Context(), lookup, in, nil, []routing.PublishedTarget{
+		{ID: existingID, ProviderID: providerID, ProviderModel: "*"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("PrepareDraft wildcard default: %v", err)
+	}
+	if len(got.Targets) != 1 || got.Targets[0].ID != existingID || got.Targets[0].ProviderID != providerID || got.Targets[0].ProviderModel != "*" || got.Targets[0].ProviderModelID != "" {
+		t.Fatalf("unexpected wildcard target: %+v", got.Targets)
+	}
+
+	// Custom upstream pattern "us.*".
+	inCustom := DraftInput{
+		Slug:    "bedrock/*",
+		Targets: []TargetInput{{ProviderID: &providerID, ProviderModel: new("us.*")}},
+	}
+	gotCustom, err := PrepareDraft(t.Context(), lookup, inCustom, nil, nil, nil)
+	if err != nil || len(gotCustom.Targets) != 1 || gotCustom.Targets[0].ProviderModel != "us.*" {
+		t.Fatalf("PrepareDraft custom pattern = (%+v, %v)", gotCustom, err)
+	}
+
+	// Invalid wildcard slugs, invalid patterns, and invalid uncataloged_models are rejected.
+	for _, bad := range []DraftInput{
+		{Slug: "*", Targets: []TargetInput{{ProviderID: &providerID}}},
+		{Slug: "a/*/b", Targets: []TargetInput{{ProviderID: &providerID}}},
+		{Slug: "chat", Targets: []TargetInput{{ProviderID: &providerID, ProviderModel: new("*")}}},
+		{Slug: "anthropic/*", Targets: []TargetInput{{ProviderID: &providerID, ProviderModel: new("a**b")}}},
+		{Slug: "anthropic/*", Behavior: routing.Behavior{UncatalogedModels: "bogus"}, Targets: []TargetInput{{ProviderID: &providerID}}},
+	} {
+		if _, err := PrepareDraft(t.Context(), lookup, bad, nil, nil, nil); err == nil {
+			t.Errorf("accepted invalid wildcard draft %+v", bad)
+		}
+	}
+}
+
+func TestPublicationWildcardTargets(t *testing.T) {
+	t.Parallel()
+	providerID := ids.New()
+	d := DraftContent{
+		Slug:       "anthropic/*",
+		Operations: []string{"generation"},
+		Targets:    []routing.PublishedTarget{{ID: ids.New(), ProviderID: providerID, ProviderModel: "us.*", Weight: 100, TimeoutMS: 5000}},
+	}
+	key := targetResolutionKey(d.Targets[0])
+	for _, tc := range []struct {
+		name   string
+		want   string
+		target *resolved
+	}{
+		{name: "unknown", want: "target_unknown", target: nil},
+		{name: "disabled", want: "provider_not_active", target: &resolved{ProviderID: providerID, ProviderState: "disabled", Published: true, Wildcard: true}},
+		{name: "unpublished", want: "provider_not_active", target: &resolved{ProviderID: providerID, ProviderState: "active", Published: false, Wildcard: true}},
+		{name: "active", want: "", target: &resolved{ProviderID: providerID, ProviderState: "active", Published: true, Wildcard: true}},
+	} {
+		live := map[string]*resolved{}
+		if tc.target != nil {
+			live[key] = tc.target
+		}
+		targets, err := publicationTargets(d.routingRoute("", d.Slug, nil, routing.RouteFidelity{}), d.Targets, live)
+		if tc.want == "" {
+			if err != nil || len(targets) != 1 || targets[0].ProviderModel != "us.*" || targets[0].ProviderModelID != "" {
+				t.Fatalf("%s: want valid wildcard publication target, got (%+v, %v)", tc.name, targets, err)
+			}
+			continue
+		}
+		if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != 422 || p.Code != tc.want {
+			t.Errorf("%s: want %q got %v", tc.name, tc.want, err)
+		}
+	}
+}

@@ -36,3 +36,22 @@ func TestEnforcementModeNormalizationAndDefaults(t *testing.T) {
 		t.Fatalf("invalid enforcement_mode err = %#v, want 422 for enforcement_mode", err)
 	}
 }
+
+func TestAllowsRouteMatchesWildcardPrefixes(t *testing.T) {
+	t.Parallel()
+	auth := Authority{
+		Policy: KeyPolicy{
+			AllowedRoutes: []string{"anthropic/*", "exact-chat"},
+		},
+	}
+	for _, allowed := range []string{"anthropic/*", "anthropic/claude-sonnet-4-6", "anthropic/v1/claude", "exact-chat"} {
+		if !auth.allowsRoute(allowed) {
+			t.Errorf("allowsRoute(%q) = false, want true", allowed)
+		}
+	}
+	for _, denied := range []string{"openai/gpt-4o", "anthropic-beta/claude", "anthropic/..", "anthropic/", "other"} {
+		if auth.allowsRoute(denied) {
+			t.Errorf("allowsRoute(%q) = true, want false", denied)
+		}
+	}
+}

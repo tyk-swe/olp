@@ -36,7 +36,7 @@ func publicationTargets(route routing.Route, targets []routing.PublishedTarget, 
 	}
 	published := slices.Clone(targets)
 	for i, t := range targets {
-		r, ok := live[t.ProviderModelID]
+		r, ok := live[targetResolutionKey(t)]
 		label := t.ProviderName + "/" + t.ProviderModel
 		switch {
 		case !ok:
@@ -44,17 +44,24 @@ func publicationTargets(route routing.Route, targets []routing.PublishedTarget, 
 		case r.ProviderState != "active":
 			return nil, problem.Fail(422, "provider_not_active", "Target "+label+" belongs to a connection that is not active.")
 		case !r.Published:
+			if t.ProviderModelID == "" {
+				return nil, problem.Fail(422, "provider_not_active", "Target "+label+" belongs to a connection without an activated revision.")
+			}
 			return nil, problem.Fail(422, "model_not_published", "Target "+label+" is not part of the connection's activated revision.")
 		}
-		for _, op := range route.Operations {
-			if route.IsPassthrough() && op == routing.PassthroughOperation {
-				continue
+		if t.ProviderModelID != "" {
+			for _, op := range route.Operations {
+				if route.IsPassthrough() && op == routing.PassthroughOperation {
+					continue
+				}
+				if !r.Operations[op] {
+					return nil, problem.Fail(422, "capability_not_published", "Target "+label+" has no published "+op+" capability.")
+				}
 			}
-			if !r.Operations[op] {
-				return nil, problem.Fail(422, "capability_not_published", "Target "+label+" has no published "+op+" capability.")
-			}
+			published[i].ProviderID, published[i].ProviderName, published[i].ProviderModel = r.ProviderID, r.ProviderName, r.ProviderModel
+		} else {
+			published[i].ProviderID, published[i].ProviderName = r.ProviderID, r.ProviderName
 		}
-		published[i].ProviderID, published[i].ProviderName, published[i].ProviderModel = r.ProviderID, r.ProviderName, r.ProviderModel
 	}
 	return published, nil
 }

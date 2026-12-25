@@ -39,6 +39,12 @@ const (
 	AffinityCacheKey = "cache_key"
 )
 
+// Uncataloged model policies for wildcard prefix routes.
+const (
+	UncatalogedModelsCatalogOnly = "catalog_only"
+	UncatalogedModelsAllow       = "allow_uncataloged"
+)
+
 // Limits on a route's adaptive behavior. MaxRouteDepth counts routes, so a
 // primary may fall back to a route that falls back once more.
 const (
@@ -78,6 +84,13 @@ type Behavior struct {
 	Affinity                 *Affinity              `json:"affinity,omitempty"`
 	Budget                   *CostLimits            `json:"budget,omitempty"`
 	Passthrough              *PassthroughConfig     `json:"passthrough,omitempty"`
+	UncatalogedModels        string                 `json:"uncataloged_models,omitempty"`
+}
+
+// AllowsUncatalogedModels reports whether the route permits forwarding models
+// that are absent from the provider's model catalog.
+func (b Behavior) AllowsUncatalogedModels() bool {
+	return b.UncatalogedModels == UncatalogedModelsAllow
 }
 
 // Fallback names another route that serves the request when this one ends
@@ -268,7 +281,7 @@ func DecodeBehavior(raw []byte) (Behavior, error) {
 // IsZero reports whether the behavior declares nothing.
 func (b Behavior) IsZero() bool {
 
-	return b.RunLimits == nil && b.ToolExecution == "" && len(b.Toolsets) == 0 && !b.ResponsesMCPItems && b.Cache == nil && b.PromptCache == nil && !b.CallerCostExempt && !b.ProviderFetchedDocuments && len(b.Fallbacks) == 0 && len(b.Selectors) == 0 && len(b.Retry) == 0 && b.Affinity == nil && b.Budget == nil && b.MaxBodyBytes == nil && b.Passthrough == nil
+	return b.RunLimits == nil && b.ToolExecution == "" && len(b.Toolsets) == 0 && !b.ResponsesMCPItems && b.Cache == nil && b.PromptCache == nil && !b.CallerCostExempt && !b.ProviderFetchedDocuments && len(b.Fallbacks) == 0 && len(b.Selectors) == 0 && len(b.Retry) == 0 && b.Affinity == nil && b.Budget == nil && b.MaxBodyBytes == nil && b.Passthrough == nil && b.UncatalogedModels == ""
 
 }
 

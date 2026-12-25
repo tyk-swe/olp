@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
@@ -73,7 +74,10 @@ func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride stri
 		_ = json.Unmarshal(body, &header)
 		model = header.Model
 	}
-	route, exists := x.Identity.release.Snapshot().FindRoute(model)
+	if ids.IsWildcardRouteSlug(model) {
+		return true, fault.ModelNotFound(model)
+	}
+	route, suffix, exists := x.Identity.release.Snapshot().MatchRoute(model)
 	// The native Gemini embedding methods exist only on strict routes, and the
 	// parser that takes any other request cannot read their bodies, so an
 	// unknown or transformed route is refused here with its own error.
@@ -86,6 +90,7 @@ func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride stri
 		return true, fault.ModelNotFound(model)
 	}
 	x.Plan.Leg.Route = &route
+	x.Plan.Leg.modelSuffix = suffix
 	if !x.Plan.Strict() && !serving {
 		return true, operations.Error("target_capability", "/route", "strict_native_operation", "Registered native operation endpoints require a strict route.")
 	}

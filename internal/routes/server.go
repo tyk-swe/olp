@@ -98,20 +98,32 @@ func loadDraft(ctx context.Context, q database.Queryer, id string, lock bool) (*
 	return scanDraft(q.QueryRow(ctx, query, id))
 }
 
-// resolved is the live state of one provider model referenced by a target.
+// resolved is the live state of one provider model (or provider for wildcard
+// targets) referenced by a target.
 type resolved struct {
 	ProviderID    string
 	ProviderName  string
 	ProviderModel string
 	ProviderState string
 	Published     bool
+	Wildcard      bool
 	Operations    map[string]bool
 	// Lifecycle is the target model's documented deprecation and retirement.
 	Lifecycle *catalog.LifecycleView
 }
 
 func (r *resolved) available() bool {
-	return r != nil && r.ProviderState == "active" && r.Published && len(r.Operations) > 0
+	if r == nil || r.ProviderState != "active" || !r.Published {
+		return false
+	}
+	return r.Wildcard || len(r.Operations) > 0
+}
+
+func targetResolutionKey(t routing.PublishedTarget) string {
+	if t.ProviderModelID != "" {
+		return t.ProviderModelID
+	}
+	return "provider:" + t.ProviderID
 }
 
 // resolveTargets looks up every provider model referenced by the targets against the
@@ -121,67 +133,102 @@ func resolveTargets(ctx context.Context, q database.Queryer, targets []routing.P
 	if len(targets) == 0 {
 		return map[string]*resolved{}, nil
 	}
-	ids := make([]string, 0, len(targets))
-	seen := make(map[string]struct{}, len(targets))
+	modelIDs := make([]string, 0, len(targets))
+	seenModels := make(map[string]struct{}, len(targets))
+	providerIDs := make([]string, 0)
+	seenProviders := make(map[string]struct{})
 	for _, t := range targets {
-		if _, ok := seen[t.ProviderModelID]; ok {
+		if t.ProviderModelID == "" {
+			if t.ProviderID == "" {
+				continue
+			}
+			if _, ok := seenProviders[t.ProviderID]; ok {
+				continue
+			}
+			seenProviders[t.ProviderID] = struct{}{}
+			providerIDs = append(providerIDs, t.ProviderID)
 			continue
 		}
-		seen[t.ProviderModelID] = struct{}{}
-		ids = append(ids, t.ProviderModelID)
+		if _, ok := seenModels[t.ProviderModelID]; ok {
+			continue
+		}
+		seenModels[t.ProviderModelID] = struct{}{}
+		modelIDs = append(modelIDs, t.ProviderModelID)
 	}
-	rows, err := q.Query(ctx, `WITH target_models AS (
-		SELECT m.id,p.id AS provider_id,p.name,m.upstream_model,p.state,p.active_revision_id,
-			p.configuration AS provider_configuration,p.kind AS provider_kind
-		FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id
-		WHERE m.id=ANY($1::uuid[])
-	),
-	active_revisions AS (
-		SELECT r.id,r.configuration,r.models
-		FROM olp.provider_revisions r
-		WHERE r.id IN (SELECT DISTINCT active_revision_id FROM target_models WHERE active_revision_id IS NOT NULL)
-	),
-	published_models AS (
-		SELECT ar.id AS revision_id,
-			elem->>'id' AS model_id,
-			coalesce(array_agg(DISTINCT coalesce(cap->>'operation','')) FILTER (WHERE cap IS NOT NULL),ARRAY[]::text[]) AS operations
-		FROM active_revisions ar
-		CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(ar.models)='array' THEN ar.models ELSE '[]'::jsonb END) AS elem
-		LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(elem->'capabilities')='array' THEN elem->'capabilities' ELSE '[]'::jsonb END) AS cap ON true
-		WHERE elem->>'id' IN (SELECT id::text FROM target_models)
-		GROUP BY ar.id,elem->>'id'
-	)
-	SELECT tm.id::text,tm.provider_id::text,tm.name,tm.upstream_model,tm.state,
-		pm.model_id IS NOT NULL,coalesce(pm.operations,ARRAY[]::text[]),
-		coalesce(coalesce(ar.configuration,tm.provider_configuration)->'options'->>'vendor_id',''),
-		coalesce(ar.configuration->>'kind',tm.provider_kind),
-		coalesce(coalesce(ar.configuration,tm.provider_configuration)->'options'->'models'->tm.upstream_model->>'canonical_model','')
-	FROM target_models tm
-	LEFT JOIN active_revisions ar ON ar.id=tm.active_revision_id
-	LEFT JOIN published_models pm ON pm.revision_id=tm.active_revision_id AND pm.model_id=tm.id::text`, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := make(map[string]*resolved, len(ids))
-	for rows.Next() {
-		var id string
-		var operations []string
-		var vendorID, kind, canonical string
-		r := &resolved{Operations: map[string]bool{}}
-		if err = rows.Scan(&id, &r.ProviderID, &r.ProviderName, &r.ProviderModel, &r.ProviderState, &r.Published, &operations, &vendorID, &kind, &canonical); err != nil {
+	out := make(map[string]*resolved, len(modelIDs)+len(providerIDs))
+	if len(modelIDs) > 0 {
+		rows, err := q.Query(ctx, `WITH target_models AS (
+			SELECT m.id,p.id AS provider_id,p.name,m.upstream_model,p.state,p.active_revision_id,
+				p.configuration AS provider_configuration,p.kind AS provider_kind
+			FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id
+			WHERE m.id=ANY($1::uuid[])
+		),
+		active_revisions AS (
+			SELECT r.id,r.configuration,r.models
+			FROM olp.provider_revisions r
+			WHERE r.id IN (SELECT DISTINCT active_revision_id FROM target_models WHERE active_revision_id IS NOT NULL)
+		),
+		published_models AS (
+			SELECT ar.id AS revision_id,
+				elem->>'id' AS model_id,
+				coalesce(array_agg(DISTINCT coalesce(cap->>'operation','')) FILTER (WHERE cap IS NOT NULL),ARRAY[]::text[]) AS operations
+			FROM active_revisions ar
+			CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(ar.models)='array' THEN ar.models ELSE '[]'::jsonb END) AS elem
+			LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(elem->'capabilities')='array' THEN elem->'capabilities' ELSE '[]'::jsonb END) AS cap ON true
+			WHERE elem->>'id' IN (SELECT id::text FROM target_models)
+			GROUP BY ar.id,elem->>'id'
+		)
+		SELECT tm.id::text,tm.provider_id::text,tm.name,tm.upstream_model,tm.state,
+			pm.model_id IS NOT NULL,coalesce(pm.operations,ARRAY[]::text[]),
+			coalesce(coalesce(ar.configuration,tm.provider_configuration)->'options'->>'vendor_id',''),
+			coalesce(ar.configuration->>'kind',tm.provider_kind),
+			coalesce(coalesce(ar.configuration,tm.provider_configuration)->'options'->'models'->tm.upstream_model->>'canonical_model','')
+		FROM target_models tm
+		LEFT JOIN active_revisions ar ON ar.id=tm.active_revision_id
+		LEFT JOIN published_models pm ON pm.revision_id=tm.active_revision_id AND pm.model_id=tm.id::text`, modelIDs)
+		if err != nil {
 			return nil, err
 		}
-		if vendorID == "" {
-			vendorID = vendors.DefaultFor(kind)
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var operations []string
+			var vendorID, kind, canonical string
+			r := &resolved{Operations: map[string]bool{}}
+			if err = rows.Scan(&id, &r.ProviderID, &r.ProviderName, &r.ProviderModel, &r.ProviderState, &r.Published, &operations, &vendorID, &kind, &canonical); err != nil {
+				return nil, err
+			}
+			if vendorID == "" {
+				vendorID = vendors.DefaultFor(kind)
+			}
+			r.Lifecycle = reference.Lifecycle(vendorID, r.ProviderModel, canonical)
+			for _, op := range operations {
+				r.Operations[op] = true
+			}
+			out[id] = r
 		}
-		r.Lifecycle = reference.Lifecycle(vendorID, r.ProviderModel, canonical)
-		for _, op := range operations {
-			r.Operations[op] = true
+		if err := rows.Err(); err != nil {
+			return nil, err
 		}
-		out[id] = r
 	}
-	return out, rows.Err()
+	if len(providerIDs) > 0 {
+		rows, err := q.Query(ctx, `SELECT p.id::text,p.name,p.state,p.active_revision_id IS NOT NULL FROM olp.providers p WHERE p.id=ANY($1::uuid[])`, providerIDs)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			r := &resolved{Wildcard: true, Operations: map[string]bool{}}
+			if err = rows.Scan(&r.ProviderID, &r.ProviderName, &r.ProviderState, &r.Published); err != nil {
+				return nil, err
+			}
+			out["provider:"+r.ProviderID] = r
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 type targetView struct {
@@ -217,6 +264,7 @@ type behaviorView struct {
 	ResponsesMCPItems        bool                       `json:"responses_mcp_items"`
 	RunLimits                *limits.WorkflowBounds     `json:"run_limits"`
 	Certification            string                     `json:"certification"`
+	UncatalogedModels        string                     `json:"uncataloged_models,omitempty"`
 }
 
 type draftCreatedView struct {
@@ -251,7 +299,10 @@ type draftDetailView struct {
 func targetJSON(t routing.PublishedTarget, live *resolved) targetView {
 	name, model, providerID := t.ProviderName, t.ProviderModel, t.ProviderID
 	if live != nil {
-		name, model, providerID = live.ProviderName, live.ProviderModel, live.ProviderID
+		name, providerID = live.ProviderName, live.ProviderID
+		if !live.Wildcard && live.ProviderModel != "" {
+			model = live.ProviderModel
+		}
 	}
 	var lifecycle *catalog.LifecycleView
 	if live != nil {
@@ -285,13 +336,14 @@ func viewBehavior(behavior routing.Behavior) behaviorView {
 		Cache: behavior.Cache, PromptCache: behavior.PromptCache, Passthrough: behavior.Passthrough,
 		ToolExecution: behavior.ToolExecution, Toolsets: ptr.NonNil(behavior.Toolsets),
 		ResponsesMCPItems: behavior.ResponsesMCPItems, RunLimits: behavior.RunLimits, Certification: certification,
+		UncatalogedModels: behavior.UncatalogedModels,
 	}
 }
 
 func targetsJSON(targets []routing.PublishedTarget, live map[string]*resolved) []targetView {
 	out := make([]targetView, 0, len(targets))
 	for _, t := range targets {
-		out = append(out, targetJSON(t, live[t.ProviderModelID]))
+		out = append(out, targetJSON(t, live[targetResolutionKey(t)]))
 	}
 	return out
 }

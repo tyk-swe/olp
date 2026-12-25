@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
@@ -63,7 +64,9 @@ func (s *Slot) Allows(model, route, keyID string) bool {
 func (s *Slot) AllowsModelRoute(model, route string) bool {
 	return s.Enabled &&
 		(len(s.AllowedModels) == 0 || slices.Contains(s.AllowedModels, model)) &&
-		(len(s.AllowedRoutes) == 0 || slices.Contains(s.AllowedRoutes, route))
+		(len(s.AllowedRoutes) == 0 || slices.ContainsFunc(s.AllowedRoutes, func(allowed string) bool {
+			return ids.RouteSlugMatches(allowed, route)
+		}))
 }
 
 type Limits struct {
@@ -174,20 +177,21 @@ type Target struct {
 
 // Route is the latest published revision of one slug.
 type Route struct {
-	routingUUID    parsedUUID
-	ID             string        `json:"id"`
-	Slug           string        `json:"slug"`
-	Operations     []string      `json:"operations"`
-	OverallTimeout int64         `json:"overall_timeout"`
-	MaxAttempts    int           `json:"max_attempts"`
-	Targets        []Target      `json:"targets"`
-	RoutingID      string        `json:"routing_id"`
-	RevisionID     string        `json:"revision_id,omitempty"`
-	Revision       int           `json:"revision,omitempty"`
-	PublishedAt    time.Time     `json:"published_at"`
-	Policy         *Policy       `json:"policy,omitempty"`
-	ProjectID      *string       `json:"project_id,omitempty"`
-	Fidelity       RouteFidelity `json:"fidelity"`
+	routingUUID          parsedUUID
+	ID                   string        `json:"id"`
+	Slug                 string        `json:"slug"`
+	Operations           []string      `json:"operations"`
+	OverallTimeout       int64         `json:"overall_timeout"`
+	MaxAttempts          int           `json:"max_attempts"`
+	Targets              []Target      `json:"targets"`
+	RoutingID            string        `json:"routing_id"`
+	RevisionID           string        `json:"revision_id,omitempty"`
+	Revision             int           `json:"revision,omitempty"`
+	PublishedAt          time.Time     `json:"published_at"`
+	Policy               *Policy       `json:"policy,omitempty"`
+	ProjectID            *string       `json:"project_id,omitempty"`
+	Fidelity             RouteFidelity `json:"fidelity"`
+	ExposeUpstreamModels bool          `json:"expose_upstream_models,omitempty"`
 	Behavior
 }
 
@@ -210,6 +214,11 @@ type Snapshot struct {
 	policies            *policyCache
 }
 
+type wildcardRouteEntry struct {
+	prefix string
+	slug   string
+}
+
 type compiledArtifacts struct {
 	agentPublications    *agentPublicationIndex
 	guardrailIndex       *guardrails.Index
@@ -219,6 +228,7 @@ type compiledArtifacts struct {
 	hasBodyLimits        bool
 	codeRevisions        map[string]codeRevision
 	routeSlugs           []string
+	wildcardRoutes       []wildcardRouteEntry
 	routeCapabilities    map[string]RouteCapabilities
 }
 
@@ -314,9 +324,13 @@ func (s *Snapshot) validate() error {
 			return fmt.Errorf("route %q: %w", slug, err)
 		}
 		seen := map[string]bool{}
+		isWildcard := ids.IsWildcardRouteSlug(slug)
 		for _, t := range r.Targets {
 			if !validUUID(t.ID) || !validUUID(t.RoutingID) || seen[t.ID] || t.Weight < 1 || t.Timeout < 1 || t.ProviderModel == "" {
 				return fmt.Errorf("route %q target is malformed", slug)
+			}
+			if strings.Contains(t.ProviderModel, "*") && (!isWildcard || !ids.ValidUpstreamModelPattern(t.ProviderModel)) {
+				return fmt.Errorf("route %q target model pattern is malformed", slug)
 			}
 			seen[t.ID] = true
 			if _, ok := s.Providers[t.ProviderID]; !ok {

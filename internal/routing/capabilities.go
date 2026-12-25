@@ -1,9 +1,11 @@
 package routing
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/limits"
 )
@@ -57,12 +59,23 @@ func (c RouteCapabilities) clone() RouteCapabilities {
 func (s *Snapshot) compileRouteArtifacts() {
 	slugs := make([]string, 0, len(s.Routes))
 	caps := make(map[string]RouteCapabilities, len(s.Routes))
+	var wildcards []wildcardRouteEntry
 	for slug, route := range s.Routes {
 		slugs = append(slugs, slug)
 		caps[slug] = EffectiveCapabilities(s, route)
+		if prefix, ok := ids.WildcardRoutePrefix(slug); ok {
+			wildcards = append(wildcards, wildcardRouteEntry{prefix: prefix, slug: slug})
+		}
 	}
 	slices.Sort(slugs)
+	slices.SortFunc(wildcards, func(a, b wildcardRouteEntry) int {
+		if order := cmp.Compare(len(b.prefix), len(a.prefix)); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.prefix, b.prefix)
+	})
 	s.artifacts.routeSlugs = slugs
+	s.artifacts.wildcardRoutes = wildcards
 	s.artifacts.routeCapabilities = caps
 }
 

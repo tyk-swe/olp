@@ -4,6 +4,7 @@ import (
 	"iter"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
@@ -14,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -102,6 +104,13 @@ func (v *View) LookupRoute(slug string) (RouteView, bool) {
 func (v *View) FindRoute(slug string) (Route, bool) {
 	route, ok := v.LookupRoute(slug)
 	return route.Clone(), ok
+}
+func (v *View) MatchRoute(slug string) (Route, string, bool) {
+	route, suffix, ok := v.matchRoute(slug)
+	if !ok {
+		return Route{}, "", false
+	}
+	return cloneRoute(route), suffix, true
 }
 func (v *View) Route(slug string) Route { route, _ := v.FindRoute(slug); return route }
 
@@ -230,20 +239,61 @@ func (v *View) commitmentAt(providerID string, at time.Time) *Commitment {
 type selectionSource interface {
 	commitmentAt(string, time.Time) *Commitment
 	lookupRoute(string) (Route, bool)
+	matchRoute(string) (Route, string, bool)
 	lookupProvider(string) (Provider, bool)
 	resolvePolicy(Route, string, *Preferences) (EffectivePolicy, error)
 }
 
+func (s *Snapshot) matchRoute(slug string) (Route, string, bool) {
+	if route, ok := s.Routes[slug]; ok {
+		return route, "", true
+	}
+	if ids.IsWildcardRouteSlug(slug) {
+		return Route{}, "", false
+	}
+	if s.artifacts.wildcardRoutes != nil {
+		for _, entry := range s.artifacts.wildcardRoutes {
+			if suffix, ok := strings.CutPrefix(slug, entry.prefix); ok {
+				if !ids.ValidModelSuffix(suffix) {
+					return Route{}, "", false
+				}
+				return s.Routes[entry.slug], suffix, true
+			}
+		}
+		return Route{}, "", false
+	}
+	var bestSlug, bestSuffix string
+	bestLen := -1
+	for candidateSlug := range s.Routes {
+		prefix, ok := ids.WildcardRoutePrefix(candidateSlug)
+		if !ok || len(prefix) <= bestLen {
+			continue
+		}
+		if suffix, matched := strings.CutPrefix(slug, prefix); matched {
+			if len(prefix) > bestLen || (len(prefix) == bestLen && candidateSlug < bestSlug) {
+				bestLen = len(prefix)
+				bestSlug = candidateSlug
+				bestSuffix = suffix
+			}
+		}
+	}
+	if bestLen < 0 || !ids.ValidModelSuffix(bestSuffix) {
+		return Route{}, "", false
+	}
+	return s.Routes[bestSlug], bestSuffix, true
+}
+
 func (s *Snapshot) lookupRoute(slug string) (Route, bool) {
-	route, ok := s.Routes[slug]
+	route, _, ok := s.matchRoute(slug)
 	return route, ok
 }
 func (s *Snapshot) lookupProvider(id string) (Provider, bool) {
 	provider, ok := s.Providers[id]
 	return provider, ok
 }
-func (v *View) lookupRoute(slug string) (Route, bool)     { return v.snapshot.lookupRoute(slug) }
-func (v *View) lookupProvider(id string) (Provider, bool) { return v.snapshot.lookupProvider(id) }
+func (v *View) matchRoute(slug string) (Route, string, bool) { return v.snapshot.matchRoute(slug) }
+func (v *View) lookupRoute(slug string) (Route, bool)        { return v.snapshot.lookupRoute(slug) }
+func (v *View) lookupProvider(id string) (Provider, bool)    { return v.snapshot.lookupProvider(id) }
 func (v *View) resolvePolicy(route Route, keyID string, requested *Preferences) (EffectivePolicy, error) {
 	return v.snapshot.resolvePolicy(route, keyID, requested)
 }
@@ -288,6 +338,7 @@ func (v *View) WithRoute(route Route) *View {
 	snapshot.Routes = map[string]Route{route.Slug: cloneRoute(route)}
 	snapshot.policies = nil
 	snapshot.artifacts.routeSlugs = nil
+	snapshot.artifacts.wildcardRoutes = nil
 	snapshot.artifacts.routeCapabilities = nil
 	return &View{snapshot: &snapshot}
 }

@@ -344,3 +344,118 @@ func TestListSkipsCloningUnauthorizedRoutes(t *testing.T) {
 		t.Fatalf("Handler.List allocated %.0f times for 50 unauthorized routes; expected LookupRoute without full route cloning", allocs)
 	}
 }
+
+func TestWildcardRouteDiscoveryAndExpansion(t *testing.T) {
+	t.Parallel()
+	credID := uuid.NewString()
+	version := 1
+	now := time.Unix(1700000000, 0)
+	provider := routing.Provider{
+		ID:               uuid.NewString(),
+		Name:             "anthropic",
+		Enabled:          true,
+		RevisionID:       uuid.NewString(),
+		ActiveCredential: &credID,
+		Identity:         config.Identity[string]{Kind: "anthropic", ProfileID: "anthropic-messages", ProfileRevision: "1"},
+		Capabilities: []routing.Capability{
+			{Model: "claude-sonnet-4-6", Operation: "generation", Surface: "openai", Mode: "unary"},
+			{Model: "claude-haiku-4-5", Operation: "generation", Surface: "openai", Mode: "unary"},
+		},
+		Slots: []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &credID, CredentialVersion: &version}},
+	}
+	wildcardID := uuid.NewString()
+	exactID := uuid.NewString()
+	openID := uuid.NewString()
+	snapshot := &routing.Snapshot{
+		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: now},
+		Providers:  map[string]routing.Provider{provider.ID: provider},
+		Routes: map[string]routing.Route{
+			"anthropic/*": {
+				ID: wildcardID, Slug: "anthropic/*", RoutingID: wildcardID, RevisionID: uuid.NewString(), Revision: 1,
+				PublishedAt: now, Operations: []string{"generation"}, OverallTimeout: 5000, MaxAttempts: 1,
+				Fidelity:             routing.RouteFidelity{Mode: routing.FidelityTransformed},
+				ExposeUpstreamModels: true,
+				Targets:              []routing.Target{{ID: uuid.NewString(), RoutingID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: "*", Weight: 100, Timeout: 2000}},
+			},
+			"anthropic/claude-haiku-4-5": {
+				ID: exactID, Slug: "anthropic/claude-haiku-4-5", RoutingID: exactID, RevisionID: uuid.NewString(), Revision: 1,
+				PublishedAt: now, Operations: []string{"generation"}, OverallTimeout: 5000, MaxAttempts: 1,
+				Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
+				Targets:  []routing.Target{{ID: uuid.NewString(), RoutingID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: "claude-haiku-4-5", Weight: 100, Timeout: 2000}},
+			},
+			"open/*": {
+				ID: openID, Slug: "open/*", RoutingID: openID, RevisionID: uuid.NewString(), Revision: 1,
+				PublishedAt: now, Operations: []string{"generation"}, OverallTimeout: 5000, MaxAttempts: 1,
+				Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
+				Behavior: routing.Behavior{UncatalogedModels: routing.UncatalogedModelsAllow},
+				Targets:  []routing.Target{{ID: uuid.NewString(), RoutingID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: "*", Weight: 100, Timeout: 2000}},
+			},
+		},
+	}
+	rel, err := release.NewRelease(uuid.NewString(), 1, snapshot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := plainKeys{bySecret: map[string]keyauthority.Authority{
+		readSecret: {ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{Scopes: []string{"models_read"}}},
+	}}
+	gate := ingress.NewGate(keys, concurrency.NewPool(1), nil, 0, func() time.Time { return now })
+	handler := New(Dependencies{
+		Gate:  gate,
+		Begin: func(http.ResponseWriter, *http.Request) *release.Release { return rel },
+		Now:   func() time.Time { return now },
+		Workflow: func(context.Context, *release.Release, keyauthority.Authority, routing.Route, string) *routing.WorkflowCapability {
+			return nil
+		},
+	})
+
+	// List returns wildcard entries plus expanded cataloged models for ExposeUpstreamModels=true (without duplicating exact overrides).
+	rec := httptest.NewRecorder()
+	handler.List(rec, readRequest("/v1/models"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status = %d, body %s", rec.Code, rec.Body)
+	}
+	var list openAIModelList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	var gotIDs []string
+	for _, item := range list.Data {
+		gotIDs = append(gotIDs, item.ID)
+	}
+	wantIDs := []string{"anthropic/*", "anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-6", "open/*"}
+	if !reflect.DeepEqual(gotIDs, wantIDs) {
+		t.Fatalf("list IDs = %v, want %v", gotIDs, wantIDs)
+	}
+
+	// GET cataloged model via wildcard route succeeds.
+	rec = httptest.NewRecorder()
+	req := readRequest("/v1/models/anthropic/claude-sonnet-4-6")
+	req.SetPathValue("model", "anthropic/claude-sonnet-4-6")
+	handler.Get(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get cataloged wildcard status = %d, body %s", rec.Code, rec.Body)
+	}
+	var got openAIModel
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.ID != "anthropic/claude-sonnet-4-6" {
+		t.Fatalf("get cataloged wildcard = %+v, err %v", got, err)
+	}
+
+	// GET uncataloged model on catalog_only wildcard route returns 404.
+	rec = httptest.NewRecorder()
+	req = readRequest("/v1/models/anthropic/claude-future-9")
+	req.SetPathValue("model", "anthropic/claude-future-9")
+	handler.Get(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("get uncataloged catalog_only status = %d, want 404, body %s", rec.Code, rec.Body)
+	}
+
+	// GET uncataloged model on allow_uncataloged wildcard route returns 200.
+	rec = httptest.NewRecorder()
+	req = readRequest("/v1/models/open/claude-future-9")
+	req.SetPathValue("model", "open/claude-future-9")
+	handler.Get(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get uncataloged allow_uncataloged status = %d, want 200, body %s", rec.Code, rec.Body)
+	}
+}

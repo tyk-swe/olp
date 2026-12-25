@@ -48,6 +48,20 @@ func (p *Provider) Supports(model, operation, surface, mode string) bool {
 	return false
 }
 
+// Cataloged reports whether the provider has any published capabilities for model.
+func (p *Provider) Cataloged(model string) bool {
+	if p.modelOps != nil {
+		_, ok := p.modelOps[model]
+		return ok
+	}
+	for _, c := range p.Capabilities {
+		if c.Model == model {
+			return true
+		}
+	}
+	return false
+}
+
 type parsedRat struct {
 	value *big.Rat
 	set   bool

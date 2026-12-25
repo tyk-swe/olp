@@ -117,6 +117,9 @@ func (b Behavior) Validate(slug string, tagged func(string) bool) error {
 			return err
 		}
 	}
+	if b.UncatalogedModels != "" && b.UncatalogedModels != UncatalogedModelsCatalogOnly && b.UncatalogedModels != UncatalogedModelsAllow {
+		return invalidValue("uncataloged_models", "Use catalog_only or allow_uncataloged.")
+	}
 	return nil
 }
 

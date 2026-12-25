@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
@@ -88,6 +89,10 @@ type Options struct {
 	WorkLimits       WorkLimits
 	Live             bool
 	LazyPrepare      bool
+	// ModelSuffix is the concrete model suffix extracted when a wildcard prefix
+	// route matched a caller's requested model (e.g. "claude-sonnet-4-6" for
+	// route "anthropic/*").
+	ModelSuffix string
 }
 
 type Decision struct {
@@ -229,8 +234,12 @@ type rankedCandidate struct {
 // credential authority and transient availability before dispatch.
 func Select(s selectionSource, slug, operation, surface, mode string, affinity []byte, options Options) (Plan, error) {
 	plan := Plan{Attempts: []Attempt{}, Decisions: []Decision{}}
-	route, ok := s.lookupRoute(slug)
+	route, matchedSuffix, ok := s.matchRoute(slug)
 	if !ok {
+		return plan, &SelectionError{Code: RouteNotFound}
+	}
+	modelSuffix := cmp.Or(options.ModelSuffix, matchedSuffix)
+	if ids.IsWildcardRouteSlug(route.Slug) && modelSuffix == "" {
 		return plan, &SelectionError{Code: RouteNotFound}
 	}
 	if !slices.Contains(route.Operations, operation) {
@@ -253,7 +262,7 @@ func Select(s selectionSource, slug, operation, surface, mode string, affinity [
 	}
 	lazyPrepare := options.LazyPrepare && options.Prepare != nil && !options.EstimateCost && policy.MaxCost == nil && policy.Strategy != strategyBoundedCost
 	rows, e := evaluateCandidates(candidateEvaluator{
-		source: s, route: route, operation: operation, surface: surface,
+		source: s, route: route, modelSuffix: modelSuffix, operation: operation, surface: surface,
 		mode: mode, affinity: affinity, policy: policy, chosen: chosen,
 		options: options, now: options.Now, lazyPrepare: lazyPrepare,
 	})

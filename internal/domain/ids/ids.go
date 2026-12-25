@@ -92,7 +92,84 @@ func ValidSHA256(value string) bool { return sha256Hex.MatchString(value) }
 
 func ValidPluginDigest(value string) bool { return sha256Hex.MatchString(value) }
 
-func ValidRouteSlug(value string) bool { return routeSlug.MatchString(value) }
+func ValidRouteSlug(value string) bool {
+	if len(value) > 256 {
+		return false
+	}
+	if prefix, ok := strings.CutSuffix(value, "/*"); ok {
+		return routeSlug.MatchString(prefix)
+	}
+	return routeSlug.MatchString(value)
+}
+
+// IsWildcardRouteSlug reports whether value is a valid trailing-wildcard prefix
+// route slug (e.g. "anthropic/*").
+func IsWildcardRouteSlug(value string) bool {
+	return strings.HasSuffix(value, "/*") && ValidRouteSlug(value)
+}
+
+// WildcardRoutePrefix returns the literal prefix including the trailing slash
+// (e.g. "anthropic/") when value is a valid wildcard route slug.
+func WildcardRoutePrefix(value string) (string, bool) {
+	if !IsWildcardRouteSlug(value) {
+		return "", false
+	}
+	return strings.TrimSuffix(value, "*"), true
+}
+
+// ValidModelSuffix reports whether value is a safe, non-empty concrete model
+// suffix extracted from a wildcard route match. It rejects empty strings,
+// wildcards, path traversal segments, and characters outside valid model IDs.
+func ValidModelSuffix(value string) bool {
+	if !routeSlug.MatchString(value) {
+		return false
+	}
+	if strings.Contains(value, "..") || strings.Contains(value, "//") || strings.HasSuffix(value, "/") {
+		return false
+	}
+	for segment := range strings.SplitSeq(value, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidUpstreamModelPattern reports whether value is a valid upstream model
+// template for a wildcard route target (either "*" or a pattern with a single
+// "*" placeholder and safe literal segments).
+func ValidUpstreamModelPattern(value string) bool {
+	if value == "" || len(value) > 256 {
+		return false
+	}
+	if value == "*" {
+		return true
+	}
+	if strings.Count(value, "*") != 1 {
+		return false
+	}
+	if strings.Contains(value, "..") || strings.Contains(value, "//") {
+		return false
+	}
+	// Substitute a safe placeholder to verify all surrounding characters and segments.
+	probe := strings.Replace(value, "*", "m", 1)
+	return ValidModelSuffix(probe)
+}
+
+// RouteSlugMatches reports whether an allowlist pattern matches a route slug.
+// Exact slugs match literally; wildcard patterns ("prefix/*") match both the
+// wildcard slug itself and any concrete slug under "prefix/" with a valid suffix.
+func RouteSlugMatches(pattern, slug string) bool {
+	if pattern == slug {
+		return true
+	}
+	prefix, ok := WildcardRoutePrefix(pattern)
+	if !ok {
+		return false
+	}
+	suffix, matched := strings.CutPrefix(slug, prefix)
+	return matched && ValidModelSuffix(suffix)
+}
 
 func ValidSelectorID(value string) bool { return selectorID.MatchString(value) }
 

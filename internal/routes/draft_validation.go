@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -73,7 +74,7 @@ func (in DraftInput) attemptBudget() int {
 
 func PrepareDraft(ctx context.Context, q database.Queryer, in DraftInput, projectID *string, existing []routing.PublishedTarget, exposure *bool) (DraftContent, error) {
 	if !ids.ValidRouteSlug(in.Slug) {
-		return DraftContent{}, problem.Invalid("slug", "Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.")
+		return DraftContent{}, problem.Invalid("slug", "Use 1–256 letters, digits, slashes, dots, underscores, colons, @, or hyphens, starting with a letter or digit, with an optional trailing /* wildcard.")
 	}
 	for _, op := range in.Operations {
 		if !SupportsOperation(op) {
@@ -96,7 +97,7 @@ func PrepareDraft(ctx context.Context, q database.Queryer, in DraftInput, projec
 	if err != nil {
 		return DraftContent{}, err
 	}
-	targets, err := validateDraftTargets(ctx, q, in.Targets, timeout, projectID, existing)
+	targets, err := validateDraftTargets(ctx, q, in.Slug, in.Targets, timeout, projectID, existing)
 	if err != nil {
 		return DraftContent{}, err
 	}
@@ -113,13 +114,21 @@ func PrepareDraft(ctx context.Context, q database.Queryer, in DraftInput, projec
 	return content, nil
 }
 
-func validateDraftTargets(ctx context.Context, q database.Queryer, inputs []TargetInput, timeout int, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
+func targetIdentityKey(providerModelID, providerID, providerModel string) string {
+	if providerModelID != "" {
+		return providerModelID
+	}
+	return "provider:" + providerID + "\x00" + providerModel
+}
+
+func validateDraftTargets(ctx context.Context, q database.Queryer, slug string, inputs []TargetInput, timeout int, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
 	if len(inputs) == 0 || len(inputs) > maxTargets {
 		return nil, problem.Invalid("targets", "Use 1–64 targets.")
 	}
+	wildcardRoute := ids.IsWildcardRouteSlug(slug)
 	previous := map[string]string{}
 	for _, t := range existing {
-		previous[t.ProviderModelID] = t.ID
+		previous[targetIdentityKey(t.ProviderModelID, t.ProviderID, t.ProviderModel)] = t.ID
 	}
 	targets := make([]routing.PublishedTarget, 0, len(inputs))
 	seen := map[string]bool{}
@@ -143,15 +152,16 @@ func validateDraftTargets(ctx context.Context, q database.Queryer, inputs []Targ
 				return nil, err
 			}
 		}
-		model, err := lookupDraftTarget(ctx, q, t, projectID, i)
+		model, err := lookupDraftTarget(ctx, q, t, projectID, i, wildcardRoute)
 		if err != nil {
 			return nil, err
 		}
-		if seen[model.id] {
+		key := targetIdentityKey(model.id, model.providerID, model.upstream)
+		if seen[key] {
 			return nil, problem.Invalid("targets", "Each provider model may appear once per route.")
 		}
-		seen[model.id] = true
-		id, known := previous[model.id]
+		seen[key] = true
+		id, known := previous[key]
 		if !known {
 			id = ids.New()
 		}
@@ -173,10 +183,36 @@ type draftModel struct {
 	projectID                              *string
 }
 
-func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, projectID *string, i int) (draftModel, error) {
+func isWildcardTargetInput(t TargetInput, wildcardRoute bool) bool {
+	if !wildcardRoute || t.ProviderModelID != nil || t.ProviderID == nil {
+		return false
+	}
+	return t.ProviderModel == nil || *t.ProviderModel == "" || strings.Contains(*t.ProviderModel, "*")
+}
+
+func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, projectID *string, i int, wildcardRoute bool) (draftModel, error) {
 	var model draftModel
 	var err error
 	switch {
+	case isWildcardTargetInput(t, wildcardRoute):
+		if model.providerID, err = ids.Parse(*t.ProviderID); err != nil {
+			return draftModel{}, problem.Invalid("targets.provider_id", "Use a provider identifier.")
+		}
+		pattern := "*"
+		if t.ProviderModel != nil && *t.ProviderModel != "" {
+			pattern = *t.ProviderModel
+		}
+		if !ids.ValidUpstreamModelPattern(pattern) {
+			return draftModel{}, problem.Invalid("targets."+strconv.Itoa(i)+".provider_model", "Use * or a valid upstream model pattern containing a single * placeholder.")
+		}
+		model.upstream = pattern
+		err = q.QueryRow(ctx, "SELECT p.id::text,p.name,p.project_id::text FROM olp.providers p WHERE p.id=$1 FOR KEY SHARE OF p", model.providerID).Scan(&model.providerID, &model.providerName, &model.projectID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return draftModel{}, problem.Invalid("targets."+strconv.Itoa(i)+".provider_id", "Target "+strconv.Itoa(i)+" names a provider this installation does not know.")
+		}
+		if err != nil {
+			return draftModel{}, err
+		}
 	case t.ProviderModelID != nil:
 		if model.id, err = ids.Parse(*t.ProviderModelID); err != nil {
 			return draftModel{}, problem.Invalid("targets.provider_model_id", "Use a provider model identifier.")
@@ -186,8 +222,14 @@ func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, p
 		if model.providerID, err = ids.Parse(*t.ProviderID); err != nil {
 			return draftModel{}, problem.Invalid("targets.provider_id", "Use a provider identifier.")
 		}
+		if strings.Contains(*t.ProviderModel, "*") {
+			return draftModel{}, problem.Invalid("targets."+strconv.Itoa(i)+".provider_model", "Wildcard target patterns require a wildcard route slug.")
+		}
 		err = q.QueryRow(ctx, "SELECT m.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE p.id=$1 AND m.upstream_model=$2 FOR KEY SHARE OF p, m", model.providerID, *t.ProviderModel).Scan(&model.id, &model.providerName, &model.upstream, &model.projectID)
 	default:
+		if wildcardRoute {
+			return draftModel{}, problem.Invalid("targets", "Name each target by provider_id (with optional wildcard provider_model pattern), by provider_model_id, or by provider_id and provider_model.")
+		}
 		return draftModel{}, problem.Invalid("targets", "Name each target by provider_model_id or by provider_id and provider_model.")
 	}
 	if errors.Is(err, pgx.ErrNoRows) {

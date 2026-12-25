@@ -59,3 +59,118 @@ func TestRouteSlugWithNamespace(t *testing.T) {
 		t.Fatal("invalid route slug boundaries")
 	}
 }
+
+func TestWildcardRouteSlugValidation(t *testing.T) {
+	t.Parallel()
+	valid := []string{
+		"a/*",
+		"anthropic/*",
+		"org/anthropic/*",
+		"team.prod/v1:models/*",
+		strings.Repeat("a", 254) + "/*",
+	}
+	for _, slug := range valid {
+		if !ids.ValidRouteSlug(slug) {
+			t.Errorf("ValidRouteSlug(%q) = false, want true", slug)
+		}
+		if !ids.IsWildcardRouteSlug(slug) {
+			t.Errorf("IsWildcardRouteSlug(%q) = false, want true", slug)
+		}
+		prefix, ok := ids.WildcardRoutePrefix(slug)
+		if !ok || prefix != strings.TrimSuffix(slug, "*") {
+			t.Errorf("WildcardRoutePrefix(%q) = (%q, %v)", slug, prefix, ok)
+		}
+	}
+
+	invalid := []string{
+		"",
+		"*",
+		"/*",
+		"anthropic*",
+		"anthropic/**",
+		"anthropic/*/*",
+		"anthropic/*/sonnet",
+		"*/sonnet",
+		"/anthropic/*",
+		strings.Repeat("a", 255) + "/*",
+		"anthropic/ *",
+	}
+	for _, slug := range invalid {
+		if ids.ValidRouteSlug(slug) {
+			t.Errorf("ValidRouteSlug(%q) = true, want false", slug)
+		}
+		if ids.IsWildcardRouteSlug(slug) {
+			t.Errorf("IsWildcardRouteSlug(%q) = true, want false", slug)
+		}
+	}
+	if ids.IsWildcardRouteSlug("anthropic/claude-sonnet-4-6") {
+		t.Error("exact slug should not be classified as wildcard")
+	}
+}
+
+func TestValidModelSuffix(t *testing.T) {
+	t.Parallel()
+	for _, okSuffix := range []string{
+		"claude-sonnet-4-6",
+		"gpt-4o",
+		"meta-llama/Llama-3.3-70B-Instruct",
+		"anthropic.claude-3-5-sonnet-20241022-v2:0",
+		"ft:gpt-4o:org:custom:id",
+	} {
+		if !ids.ValidModelSuffix(okSuffix) {
+			t.Errorf("ValidModelSuffix(%q) = false, want true", okSuffix)
+		}
+	}
+	for _, badSuffix := range []string{
+		"",
+		"*",
+		"claude/*",
+		"../secret",
+		"a/../b",
+		"a/./b",
+		"/leading",
+		"trailing/",
+		"a//b",
+		"a..b",
+		"model with space",
+		"model?query=1",
+		"model\\win",
+	} {
+		if ids.ValidModelSuffix(badSuffix) {
+			t.Errorf("ValidModelSuffix(%q) = true, want false", badSuffix)
+		}
+	}
+}
+
+func TestValidUpstreamModelPattern(t *testing.T) {
+	t.Parallel()
+	for _, okPattern := range []string{"*", "anthropic/*", "us.anthropic.*", "models/*", "prefix/*/suffix"} {
+		if !ids.ValidUpstreamModelPattern(okPattern) {
+			t.Errorf("ValidUpstreamModelPattern(%q) = false, want true", okPattern)
+		}
+	}
+	for _, badPattern := range []string{"", "**", "a*b*", "../model/*", "a//b/*", "no-wildcard"} {
+		if ids.ValidUpstreamModelPattern(badPattern) {
+			t.Errorf("ValidUpstreamModelPattern(%q) = true, want false", badPattern)
+		}
+	}
+}
+
+func TestRouteSlugMatches(t *testing.T) {
+	t.Parallel()
+	if !ids.RouteSlugMatches("anthropic/*", "anthropic/*") {
+		t.Error("wildcard pattern should match itself")
+	}
+	if !ids.RouteSlugMatches("anthropic/*", "anthropic/claude-sonnet-4-6") {
+		t.Error("wildcard pattern should match concrete slug under prefix")
+	}
+	if ids.RouteSlugMatches("anthropic/*", "anthropic-other/claude") {
+		t.Error("wildcard pattern must not match sibling prefix")
+	}
+	if ids.RouteSlugMatches("anthropic/*", "anthropic/../secret") {
+		t.Error("wildcard pattern must not match path traversal suffix")
+	}
+	if ids.RouteSlugMatches("anthropic/*", "openai/gpt-4o") {
+		t.Error("wildcard pattern must not match unrelated route")
+	}
+}
