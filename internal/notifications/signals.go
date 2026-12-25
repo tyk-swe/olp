@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -130,68 +131,124 @@ func signals(source signalSource, cooldownSeconds int) evaluator {
 		if err != nil {
 			return 0, err
 		}
-		previous, err := previousSignalSubjects(ctx, tx, rule, source, env)
-		if err != nil {
-			return 0, err
-		}
 		seen := make(map[string]bool, len(readings))
-		claimed := 0
+		readSet := make(map[string]struct{}, len(readings))
+		readSubjects := make([]string, 0, len(readings))
 		for _, signal := range readings {
 			seen[signal.subject] = true
-			count, err := claimSignal(ctx, tx, rule, source, cooldown, signal, env)
-			if err != nil {
-				return 0, err
+			if signal.reading.kind == readingUnknown {
+				continue
 			}
-			claimed += count
+			if _, ok := readSet[signal.subject]; !ok {
+				readSet[signal.subject] = struct{}{}
+				readSubjects = append(readSubjects, signal.subject)
+			}
 		}
-		recovered, err := recoverMissingSignals(ctx, tx, rule, source, cooldown, previous, seen, env)
-		return claimed + recovered, err
-	}
-}
-
-func previousSignalSubjects(ctx context.Context, tx pgx.Tx, rule signalRule, source signalSource, env signalEnv) ([]string, error) {
-	if !source.recoversMissing {
-		return nil, nil
-	}
-	subjects, err := activeSignalSubjects(ctx, tx, rule.id)
-	if errors.Is(err, errSignalLimit) {
-		env.log.Warn("notification rule exceeds recovery scope", "rule", rule.id, "event", rule.event)
-		return nil, nil
-	}
-	return subjects, err
-}
-
-func recoverMissingSignals(ctx context.Context, tx pgx.Tx, rule signalRule, source signalSource, cooldown time.Duration, subjects []string, seen map[string]bool, env signalEnv) (int, error) {
-	claimed := 0
-	for _, subject := range subjects {
-		if seen[subject] {
-			continue
+		if len(readSubjects) == 0 && !source.recoversMissing {
+			return 0, nil
 		}
-		count, err := claimSignal(ctx, tx, rule, source, cooldown, notificationSignal{
-			subject: subject, reading: observedReading(false),
-			evidence: recoveryEvidence{RecoveryReason: "subject_no_longer_in_scope"},
-		}, env)
+		slices.Sort(readSubjects)
+		states, activeSubjects, err := lockSignalStates(ctx, tx, rule, source.recoversMissing, readSubjects, env)
 		if err != nil {
 			return 0, err
 		}
-		claimed += count
+		dirty := make(map[string]struct{})
+		var deliveries []signalDelivery
+		apply := func(signal notificationSignal) error {
+			if signal.reading.kind == readingUnknown {
+				return nil
+			}
+			current := states[signal.subject]
+			next, err := rule.transition(current, signal.reading, source.announce, env, cooldown)
+			if err != nil {
+				return err
+			}
+			states[signal.subject] = next.state
+			if !signalStateEqual(next.state, current) || next.change != quiet {
+				dirty[signal.subject] = struct{}{}
+			}
+			if !source.announce.announces(next.change) {
+				return nil
+			}
+			delivery, err := buildSignalDelivery(rule, source.announce, signal, next, env)
+			if err != nil {
+				return err
+			}
+			deliveries = append(deliveries, delivery)
+			return nil
+		}
+		for _, signal := range readings {
+			if err := apply(signal); err != nil {
+				return 0, err
+			}
+		}
+		for _, subject := range activeSubjects {
+			if seen[subject] {
+				continue
+			}
+			if err := apply(notificationSignal{
+				subject: subject, reading: observedReading(false),
+				evidence: recoveryEvidence{RecoveryReason: "subject_no_longer_in_scope"},
+			}); err != nil {
+				return 0, err
+			}
+		}
+		if err := upsertSignalStates(ctx, tx, rule.id, states, dirty); err != nil {
+			return 0, err
+		}
+		return insertSignalDeliveries(ctx, tx, rule.id, deliveries)
 	}
-	return claimed, nil
 }
 
-func activeSignalSubjects(ctx context.Context, tx pgx.Tx, ruleID string) ([]string, error) {
-	rows, err := tx.Query(ctx, activeSignalStatesSQL, ruleID, signalScopeLimit+1)
+func lockSignalStates(ctx context.Context, tx pgx.Tx, rule signalRule, recoversMissing bool, subjects []string, env signalEnv) (map[string]signalState, []string, error) {
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if recoversMissing {
+		rows, err = tx.Query(ctx, lockSignalStatesWithActiveSQL, rule.id, subjects, signalScopeLimit+1)
+	} else {
+		rows, err = tx.Query(ctx, lockSignalStatesSQL, rule.id, subjects)
+	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	subjects, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, err
+	defer rows.Close()
+	states := make(map[string]signalState, len(subjects))
+	var activeSubjects []string
+	for rows.Next() {
+		var subject string
+		var state signalState
+		if err := rows.Scan(&subject, &state.active, &state.incident, &state.lastTriggerAt, &state.triggerPending); err != nil {
+			return nil, nil, err
+		}
+		states[subject] = state
+		if recoversMissing && state.active {
+			activeSubjects = append(activeSubjects, subject)
+		}
 	}
-	if len(subjects) > signalScopeLimit {
-		return nil, errSignalLimit
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
 	}
-	return subjects, nil
+	if recoversMissing && len(activeSubjects) > signalScopeLimit {
+		env.log.Warn("notification rule exceeds recovery scope", "rule", rule.id, "event", rule.event)
+		activeSubjects = nil
+	}
+	return states, activeSubjects, nil
+}
+
+func signalStateEqual(a, b signalState) bool {
+	return a.active == b.active &&
+		a.incident == b.incident &&
+		a.triggerPending == b.triggerPending &&
+		timePtrEqual(a.lastTriggerAt, b.lastTriggerAt)
+}
+
+func timePtrEqual(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 type signalState struct {
@@ -318,31 +375,19 @@ func measuredReading(value decimal.Decimal, b band) reading {
 	return reading{kind: readingMeasured, value: value, band: b}
 }
 
-func claimSignal(ctx context.Context, tx pgx.Tx, rule signalRule, source signalSource, cooldown time.Duration, signal notificationSignal, env signalEnv) (int, error) {
-	if signal.reading.kind == readingUnknown {
-		return 0, nil
-	}
-	if _, err := tx.Exec(ctx, createSignalStateSQL, rule.id, signal.subject); err != nil {
-		return 0, err
-	}
-	var current signalState
-	if err := tx.QueryRow(ctx, lockSignalStateSQL, rule.id, signal.subject).Scan(&current.active, &current.incident, &current.lastTriggerAt, &current.triggerPending); err != nil {
-		return 0, err
-	}
-	next, err := rule.transition(current, signal.reading, source.announce, env, cooldown)
-	if err != nil {
-		return 0, err
-	}
-	if _, err := tx.Exec(ctx, updateSignalStateSQL, rule.id, signal.subject, next.state.active, next.state.incident, next.state.lastTriggerAt, next.state.triggerPending); err != nil {
-		return 0, err
-	}
-	if !source.announce.announces(next.change) {
-		return 0, nil
-	}
+type signalDelivery struct {
+	id       string
+	event    string
+	dedupKey string
+	resolved bool
+	payload  []byte
+}
+
+func buildSignalDelivery(rule signalRule, policy announcePolicy, signal notificationSignal, next signalTransition, env signalEnv) (signalDelivery, error) {
 	digest := sha256.Sum256([]byte(rule.id + ":" + signal.subject))
 	incidentKey := "olp:" + hex.EncodeToString(digest[:]) + ":" + strconv.FormatInt(next.state.incident, 10)
 	dedupKey := next.change.dedupKey(incidentKey, env.now)
-	event := source.announce.event(rule.event, next.change)
+	event := policy.event(rule.event, next.change)
 	resolved := next.change == recovered
 	id := env.newID()
 	payload, err := json.Marshal(signalPayload{
@@ -354,9 +399,54 @@ func claimSignal(ctx context.Context, tx pgx.Tx, rule signalRule, source signalS
 		OccurredAt: env.now.UTC().Format(time.RFC3339Nano), Evidence: signal.evidence,
 	})
 	if err != nil {
-		return 0, err
+		return signalDelivery{}, err
 	}
-	tag, err := tx.Exec(ctx, insertSignalDeliverySQL, id, rule.id, event, dedupKey, resolved, payload)
+	return signalDelivery{
+		id: id, event: string(event), dedupKey: dedupKey, resolved: resolved, payload: payload,
+	}, nil
+}
+
+func upsertSignalStates(ctx context.Context, tx pgx.Tx, ruleID string, states map[string]signalState, dirty map[string]struct{}) error {
+	if len(dirty) == 0 {
+		return nil
+	}
+	subjects := make([]string, 0, len(dirty))
+	for subject := range dirty {
+		subjects = append(subjects, subject)
+	}
+	slices.Sort(subjects)
+	actives := make([]bool, len(subjects))
+	incidents := make([]int64, len(subjects))
+	lastTriggers := make([]*time.Time, len(subjects))
+	triggerPendings := make([]bool, len(subjects))
+	for i, subject := range subjects {
+		state := states[subject]
+		actives[i] = state.active
+		incidents[i] = state.incident
+		lastTriggers[i] = state.lastTriggerAt
+		triggerPendings[i] = state.triggerPending
+	}
+	_, err := tx.Exec(ctx, upsertSignalStatesSQL, ruleID, subjects, actives, incidents, lastTriggers, triggerPendings)
+	return err
+}
+
+func insertSignalDeliveries(ctx context.Context, tx pgx.Tx, ruleID string, deliveries []signalDelivery) (int, error) {
+	if len(deliveries) == 0 {
+		return 0, nil
+	}
+	ids := make([]string, len(deliveries))
+	events := make([]string, len(deliveries))
+	dedupKeys := make([]string, len(deliveries))
+	resolveds := make([]bool, len(deliveries))
+	payloads := make([][]byte, len(deliveries))
+	for i, d := range deliveries {
+		ids[i] = d.id
+		events[i] = d.event
+		dedupKeys[i] = d.dedupKey
+		resolveds[i] = d.resolved
+		payloads[i] = d.payload
+	}
+	tag, err := tx.Exec(ctx, insertSignalDeliveriesSQL, ruleID, ids, events, dedupKeys, resolveds, payloads)
 	return int(tag.RowsAffected()), err
 }
 
@@ -384,13 +474,39 @@ const signalRulesSQL = `SELECT r.id::text,r.event,r.name,r.project_id::text,r.co
 
 const signalClockSQL = `SELECT now()`
 
-const createSignalStateSQL = `INSERT INTO olp.notification_signal_states(rule_id,subject) VALUES($1,$2) ON CONFLICT DO NOTHING`
+const lockSignalStatesSQL = `SELECT subject,active,incident,last_trigger_at,trigger_pending
+ FROM olp.notification_signal_states
+ WHERE rule_id=$1 AND subject=ANY($2::text[])
+ ORDER BY subject FOR UPDATE`
 
-const lockSignalStateSQL = `SELECT active,incident,last_trigger_at,trigger_pending FROM olp.notification_signal_states WHERE rule_id=$1 AND subject=$2 FOR UPDATE`
+const lockSignalStatesWithActiveSQL = `WITH active_rows AS (
+ SELECT subject FROM olp.notification_signal_states
+ WHERE rule_id=$1 AND active ORDER BY subject LIMIT $3
+),
+target_subjects AS (
+ SELECT subject FROM unnest($2::text[]) AS u(subject)
+ UNION
+ SELECT subject FROM active_rows
+)
+SELECT s.subject,s.active,s.incident,s.last_trigger_at,s.trigger_pending
+ FROM olp.notification_signal_states s
+ JOIN target_subjects t ON t.subject=s.subject
+ WHERE s.rule_id=$1
+ ORDER BY s.subject FOR UPDATE OF s`
 
-const updateSignalStateSQL = `UPDATE olp.notification_signal_states SET active=$3,incident=$4,last_trigger_at=$5,trigger_pending=$6,checked_at=now() WHERE rule_id=$1 AND subject=$2`
+const upsertSignalStatesSQL = `INSERT INTO olp.notification_signal_states(rule_id,subject,active,incident,last_trigger_at,trigger_pending,checked_at)
+ SELECT $1,u.subject,u.active,u.incident,u.last_trigger_at,u.trigger_pending,now()
+ FROM unnest($2::text[],$3::boolean[],$4::bigint[],$5::timestamptz[],$6::boolean[])
+  AS u(subject,active,incident,last_trigger_at,trigger_pending)
+ ON CONFLICT(rule_id,subject) DO UPDATE
+ SET active=EXCLUDED.active,incident=EXCLUDED.incident,last_trigger_at=EXCLUDED.last_trigger_at,
+  trigger_pending=EXCLUDED.trigger_pending,checked_at=now()`
+
+const insertSignalDeliveriesSQL = `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
+ SELECT u.id,$1,u.event,u.dedup_key,u.resolved,u.payload,'pending'
+ FROM unnest($2::uuid[],$3::text[],$4::text[],$5::boolean[],$6::jsonb[])
+  AS u(id,event,dedup_key,resolved,payload)
+ ON CONFLICT DO NOTHING`
 
 const insertSignalDeliverySQL = `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
  VALUES($1,$2,$3,$4,$5,$6,'pending') ON CONFLICT DO NOTHING`
-
-const activeSignalStatesSQL = `SELECT subject FROM olp.notification_signal_states WHERE rule_id=$1 AND active ORDER BY subject LIMIT $2 FOR UPDATE`
