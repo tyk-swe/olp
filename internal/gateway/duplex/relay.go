@@ -292,8 +292,7 @@ func converge(cfg Config, first Result, remaining int, done <-chan Result, cance
 	code = NormalizeCloseCode(code)
 	reason := ""
 	if first.FromProvider {
-		var ce websocket.CloseError
-		if errors.As(origErr, &ce) {
+		if ce, ok := errors.AsType[websocket.CloseError](origErr); ok {
 			reason = SanitizeCloseReason(ce.Reason, cfg.Sensitive)
 		}
 	}
