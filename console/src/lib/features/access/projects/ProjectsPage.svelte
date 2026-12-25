@@ -7,7 +7,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -81,7 +81,7 @@
 </QueryTable>
 
 {#if creating}
-  <Dialog title="New project" {dirty} busy={creation.busy} dismissOnBackdrop={false} onClose={() => (creating = false)}>
+  <FormDialog title="New project" {dirty} busy={creation.busy} onClose={() => (creating = false)}>
     {#snippet children(close)}
       <form class="dialog-form stack" onsubmit={submit}>
         <InputField label="Name" data-autofocus bind:value={name} maxlength={100} required disabled={creation.busy} />
@@ -94,7 +94,7 @@
         </div>
       </form>
     {/snippet}
-  </Dialog>
+  </FormDialog>
 {/if}
 
 <style>

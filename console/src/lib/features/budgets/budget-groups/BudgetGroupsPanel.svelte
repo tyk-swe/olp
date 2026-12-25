@@ -1,222 +1,240 @@
 <script lang="ts">
   import QueryTable from '#lib/components/QueryTable.svelte';
-  import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
-  import FieldError from '#lib/components/FieldError.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { currentBudgetLimit } from '../budgetLimit.js';
-  import { costBasisLabels, enforcementModeLabels, limitFields } from '../limitForm.js';
+  import { limitFields } from '../limitForm.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { holds } from '#lib/session/authorization.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
-  import { retireBudgetGroup, createBudgetGroup, updateBudgetGroup } from '#lib/features/budgets/budget-groups/api.js';
+  import {
+    retireBudgetGroup,
+    createBudgetGroup,
+    updateBudgetGroup,
+    type CreateBudgetGroupInput,
+    type UpdateBudgetGroupInput
+  } from '#lib/features/budgets/budget-groups/api.js';
   import { type BudgetGroup, budgetGroupKeys, budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
   import { createRule, deleteRule, notificationQueries, updateRule } from '#lib/features/notifications/api.js';
-  import { canChangeNotification } from '#lib/features/notifications/presentation.js';
+  import { errorMessage } from '#lib/management/http.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
-  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
-  import { focusFormError } from '#lib/editing/focusError.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import BudgetGroupCreateDialog from './BudgetGroupCreateDialog.svelte';
-  import InlineThresholdAlerts from '../InlineThresholdAlerts.svelte';
-  import {
-    availableDestinations,
-    inlineAlertRows,
-    inlineAlertsChanged,
-    matchingThresholdRules,
-    syncInlineAlerts,
-    validateInlineAlerts,
-    type InlineAlertRow,
-    type InlineAlertRowError
-  } from '../inlineAlerts';
-  import {
-    budgetGroupDraft,
-    budgetGroupRowServerFields,
-    budgetGroupServerFields,
-    validateBudgetGroupChange,
-    type BudgetGroupField
-  } from './budgetGroupDraft';
+  import { saveInlineAlerts, type InlineAlertsPlan } from '../inlineAlerts.js';
+  import { budgetGroupServerFields, type BudgetGroupField } from './budgetGroupDraft';
 
-  const create = useMutation<BudgetGroupField>();
-  const edit = useAction<BudgetGroupField>();
-  const id = $props.id();
+  type DrawerSubmitPayload =
+    | { readonly kind: 'create'; readonly input: CreateBudgetGroupInput; readonly alerts: InlineAlertsPlan | null }
+    | {
+        readonly kind: 'update';
+        readonly group: BudgetGroup;
+        readonly input: UpdateBudgetGroupInput;
+        readonly alerts: InlineAlertsPlan | null;
+      };
+
+  const drawerAction = useMutation<BudgetGroupField>();
 
   const services = useServiceCapabilities();
   const queryClient = useQueryClient();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/budget-groups'));
-  const canReadNotifications = $derived(
-    access.allows('GET /api/v1/notifications/rules') && access.allows('GET /api/v1/notifications/destinations')
-  );
-  const canManageNotifications = $derived(access.allows('POST /api/v1/notifications/rules'));
-  const installationWide = $derived(holds(access.user, 'settings'));
 
   const groups = createQuery(budgetGroupQueries.all);
   const items = $derived(groups.data ?? []);
 
-  let creating = $state(false);
+  let drawerOpen = $state(false);
+  let editingGroup = $state.raw<BudgetGroup | null>(null);
 
   const rateFields = limitFields.filter((field) => field.kind === 'numeric');
 
-  let editingId = $state('');
-  let editingGroup = $state.raw<BudgetGroup | null>(null);
-  let editDraft = $state(budgetGroupDraft());
-  let editAlertRows = $state<InlineAlertRow[]>([]);
-  let editAlertErrors = $state<Record<string, InlineAlertRowError>>({});
-  let editAlertError = $state('');
-  let editAlertsSignature = $state('');
-  let table = $state<HTMLTableElement>();
-
-  const rulesQuery = createQuery(() => ({
-    ...notificationQueries.rules(),
-    enabled: canReadNotifications && !!editingId,
-    notifyOnChangeProps: 'all'
-  }));
-  const destinationsQuery = createQuery(() => ({
-    ...notificationQueries.destinations(),
-    enabled: canReadNotifications && !!editingId,
-    notifyOnChangeProps: 'all'
-  }));
-
-  const editingMatchedRules = $derived(
-    editingId ? matchingThresholdRules(rulesQuery.data ?? [], 'budget_group', editingId) : []
-  );
-  const editingDestinations = $derived(
-    availableDestinations(destinationsQuery.data ?? [], editingGroup?.project_id ?? null)
-  );
-  const canEditGroupAlerts = $derived(
-    canManage &&
-      canChangeNotification(editingGroup?.project_id ?? null, {
-        project: canManageNotifications,
-        installation: installationWide
-      })
-  );
-
-  $effect(() => {
-    if (!editingId || !rulesQuery.isSuccess) return;
-    const signature = `${editingId}:${editingMatchedRules.map((rule) => `${rule.id}:${rule.etag}`).join('|')}`;
-    if (signature === editAlertsSignature) return;
-    if (!editAlertsSignature.startsWith(`${editingId}:`) || !inlineAlertsChanged(editingMatchedRules, editAlertRows)) {
-      editAlertRows = inlineAlertRows(editingMatchedRules);
-      editAlertErrors = {};
-      editAlertError = '';
-      editAlertsSignature = signature;
-    }
-  });
-
-  function startEdit(group: BudgetGroup) {
-    if (edit.busy) return;
-    editingGroup = group;
-    editingId = group.id;
-    editDraft = budgetGroupDraft(group);
-    editAlertRows = inlineAlertRows(matchingThresholdRules(rulesQuery.data ?? [], 'budget_group', group.id));
-    editAlertErrors = {};
-    editAlertError = '';
-    editAlertsSignature = '';
-    edit.reset();
-  }
-
-  function cancelEdit() {
-    editingId = '';
+  function openCreate() {
+    if (drawerAction.busy) return;
+    drawerAction.reset();
     editingGroup = null;
-    editAlertRows = [];
-    editAlertErrors = {};
-    editAlertError = '';
-    editAlertsSignature = '';
+    drawerOpen = true;
   }
 
-  function submitCreate(input: Parameters<typeof createBudgetGroup>[0]) {
+  function openEdit(group: BudgetGroup) {
+    if (drawerAction.busy) return;
+    drawerAction.reset();
+    editingGroup = group;
+    drawerOpen = true;
+  }
+
+  function closeDrawer() {
+    drawerOpen = false;
+    editingGroup = null;
+    drawerAction.reset();
+  }
+
+  function createdGroupSnapshot(id: string, etag: string, input: CreateBudgetGroupInput): BudgetGroup {
+    const now = new Date().toISOString();
+    return {
+      id,
+      etag,
+      name: input.name,
+      project_id: input.project_id ?? null,
+      project_name: null,
+      created_at: now,
+      created_by: access.user?.id ?? '',
+      created_by_email: access.user?.email ?? '',
+      updated_at: now,
+      limit_template: input.limit_template ?? null,
+      requests_per_minute: input.requests_per_minute ?? null,
+      tokens_per_minute: input.tokens_per_minute ?? null,
+      max_concurrency: input.max_concurrency ?? null,
+      daily_cost_limit: input.daily_cost_limit ?? null,
+      weekly_cost_limit: input.weekly_cost_limit ?? null,
+      monthly_cost_limit: input.monthly_cost_limit ?? null,
+      cost_basis: input.cost_basis ?? 'cost',
+      enforcement_mode: input.enforcement_mode ?? 'hard',
+      budget: {
+        cost_basis: input.cost_basis ?? 'cost',
+        enforcement_active: services.limitsEnforced,
+        unpriced_attempts: 0,
+        daily: { accrued: '0', limit: input.daily_cost_limit ?? null, remaining: null, reset_at: now },
+        monthly: { accrued: '0', limit: input.monthly_cost_limit ?? null, remaining: null, reset_at: now }
+      }
+    };
+  }
+
+  function submitDrawer(payload: DrawerSubmitPayload) {
     if (!canManage) return Promise.resolve(false);
-    return create.submit(
-      input,
-      (value, requestId) => createBudgetGroup(value, requestId),
-      async () => {
-        notify('Budget group created');
-        await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
-      },
-      {
-        acceptPrefix: 'Budget group created, but refreshing failed.',
-        fallback: 'The budget group could not be created.',
-        serverFields: budgetGroupServerFields
-      }
-    );
-  }
-
-  async function submitEdit(group: BudgetGroup) {
-    if (!canManage || edit.busy || !editDraft.name.trim()) return;
-    const current = editingGroup;
-    if (!current || current.id !== group.id) return;
-    editAlertErrors = {};
-    editAlertError = '';
-    const checked = validateBudgetGroupChange($state.snapshot(editDraft));
-    if (!edit.check(checked)) return focusFormError(table);
-
-    const shouldSyncAlerts =
-      canEditGroupAlerts && canReadNotifications && inlineAlertsChanged(editingMatchedRules, editAlertRows);
-    if (shouldSyncAlerts) {
-      const alertCheck = validateInlineAlerts(editAlertRows);
-      if (!alertCheck.ok) {
-        editAlertErrors = alertCheck.rowErrors;
-        editAlertError = alertCheck.summary;
-        return focusFormError(table);
-      }
+    if (payload.kind === 'create') {
+      let alertSyncFailed = false;
+      return drawerAction.submit(
+        payload.input,
+        async (value, requestId) => {
+          const created = await createBudgetGroup(value, requestId);
+          if (payload.alerts) {
+            try {
+              await saveInlineAlerts(payload.alerts, {
+                subjectKind: 'budget_group',
+                subjectId: created.id,
+                projectId: value.project_id ?? null,
+                subjectLabel: value.name,
+                create: createRule,
+                update: updateRule,
+                remove: deleteRule
+              });
+            } catch (cause) {
+              alertSyncFailed = true;
+              editingGroup = createdGroupSnapshot(created.id, created.etag, value);
+              await Promise.allSettled([
+                queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }),
+                queryClient.invalidateQueries({ queryKey: notificationQueries.root })
+              ]);
+              throw cause;
+            }
+          }
+          return created;
+        },
+        async () => {
+          notify('Budget group created');
+          await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
+          if (payload.alerts) {
+            await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
+          }
+        },
+        {
+          acceptPrefix: 'Budget group created, but refreshing failed.',
+          fallback: 'The budget group could not be created.',
+          serverFields: budgetGroupServerFields,
+          failure: (cause, stage) =>
+            alertSyncFailed
+              ? `Budget group created, but threshold alerts could not be saved. ${errorMessage(cause)}`
+              : stage === 'accept'
+                ? `Budget group created, but refreshing failed. ${errorMessage(cause)}`
+                : errorMessage(cause, 'The budget group could not be created.')
+        }
+      );
     }
 
-    const snapshotRows = $state.snapshot(editAlertRows);
-    const snapshotRules = editingMatchedRules;
-
-    const saved = await edit.run(
+    let alertSyncFailed = false;
+    return drawerAction.run(
       async () => {
-        await updateBudgetGroup(current, checked.value);
-        if (shouldSyncAlerts) {
-          await syncInlineAlerts({
-            initialRules: snapshotRules,
-            rows: snapshotRows,
-            subjectKind: 'budget_group',
-            subjectId: current.id,
-            projectId: current.project_id ?? null,
-            subjectLabel: checked.value.name || current.name,
-            create: createRule,
-            update: updateRule,
-            remove: deleteRule
-          });
+        const updated = await updateBudgetGroup(payload.group, payload.input);
+        if (editingGroup?.id === payload.group.id) {
+          editingGroup = {
+            ...editingGroup,
+            etag: updated.etag,
+            name: payload.input.name ?? editingGroup.name,
+            limit_template:
+              payload.input.limit_template !== undefined ? payload.input.limit_template : editingGroup.limit_template,
+            requests_per_minute:
+              payload.input.requests_per_minute !== undefined
+                ? payload.input.requests_per_minute
+                : editingGroup.requests_per_minute,
+            tokens_per_minute:
+              payload.input.tokens_per_minute !== undefined
+                ? payload.input.tokens_per_minute
+                : editingGroup.tokens_per_minute,
+            max_concurrency:
+              payload.input.max_concurrency !== undefined
+                ? payload.input.max_concurrency
+                : editingGroup.max_concurrency,
+            daily_cost_limit:
+              payload.input.daily_cost_limit !== undefined
+                ? payload.input.daily_cost_limit
+                : editingGroup.daily_cost_limit,
+            weekly_cost_limit:
+              payload.input.weekly_cost_limit !== undefined
+                ? payload.input.weekly_cost_limit
+                : editingGroup.weekly_cost_limit,
+            monthly_cost_limit:
+              payload.input.monthly_cost_limit !== undefined
+                ? payload.input.monthly_cost_limit
+                : editingGroup.monthly_cost_limit,
+            cost_basis: payload.input.cost_basis ?? editingGroup.cost_basis,
+            enforcement_mode: payload.input.enforcement_mode ?? editingGroup.enforcement_mode
+          };
         }
+        if (payload.alerts) {
+          try {
+            await saveInlineAlerts(payload.alerts, {
+              subjectKind: 'budget_group',
+              subjectId: payload.group.id,
+              projectId: payload.group.project_id ?? null,
+              subjectLabel: payload.input.name || payload.group.name,
+              create: createRule,
+              update: updateRule,
+              remove: deleteRule
+            });
+          } catch (cause) {
+            alertSyncFailed = true;
+            await Promise.allSettled([
+              queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }),
+              queryClient.invalidateQueries({ queryKey: notificationQueries.root })
+            ]);
+            throw cause;
+          }
+        }
+        return updated;
       },
       async () => {
-        cancelEdit();
         notify('Budget group updated.');
         await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
-        if (shouldSyncAlerts) {
+        if (payload.alerts) {
           await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
         }
       },
       {
         acceptPrefix: 'Budget group updated, but refreshing failed.',
         fallback: 'The budget group could not be updated.',
-        serverFields: budgetGroupRowServerFields
+        serverFields: budgetGroupServerFields,
+        failure: (cause, stage) =>
+          alertSyncFailed
+            ? `Budget group updated, but threshold alerts could not be updated. ${errorMessage(cause)}`
+            : stage === 'accept'
+              ? `Budget group updated, but refreshing failed. ${errorMessage(cause)}`
+              : errorMessage(cause, 'The budget group could not be updated.')
       }
     );
-    if (!saved) await focusFormError(table);
   }
 </script>
-
-{#snippet rowField(field: 'name' | 'daily_cost_limit' | 'weekly_cost_limit' | 'monthly_cost_limit', label: string)}
-  {@const error = edit.fieldErrors[field]}
-  {@const errorId = `${id}-${field}-error`}
-  <input
-    aria-label={label}
-    inputmode={field === 'name' ? undefined : 'decimal'}
-    required={field === 'name'}
-    bind:value={editDraft[field]}
-    disabled={edit.busy}
-    aria-invalid={error ? 'true' : undefined}
-    aria-describedby={error ? errorId : undefined}
-  />
-  <FieldError id={errorId} message={error} />
-{/snippet}
 
 <section aria-labelledby="budget-groups-heading">
   <div class="toolbar">
@@ -225,22 +243,19 @@
       <p class="section-help">Limits are saved but not enforced on this installation.</p>
     {/if}
     {#if canManage}<div class="page-actions">
-        <Button
-          variant="primary"
-          onclick={() => {
-            create.dismiss();
-            creating = true;
-          }}
-        >
-          New group
-        </Button>
+        <Button variant="primary" onclick={openCreate}>New group</Button>
       </div>{/if}
   </div>
 
-  {#if !creating}<FormErrorSummary message={create.error || edit.error || editAlertError} />{/if}
+  {#if !drawerOpen}<FormErrorSummary message={drawerAction.error} />{/if}
 
-  {#if creating}
-    <BudgetGroupCreateDialog action={create} onClose={() => (creating = false)} onSubmit={submitCreate} />
+  {#if drawerOpen}
+    <BudgetGroupCreateDialog
+      editing={editingGroup}
+      action={drawerAction}
+      onClose={closeDrawer}
+      onSubmit={submitDrawer}
+    />
   {/if}
 
   <QueryTable
@@ -253,7 +268,6 @@
     failure="Budget groups are unavailable."
     emptyWhen={!items.length}
     emptyTitle="No budget groups yet"
-    bind:table
     columns={[
       'Name',
       'Project',
@@ -268,129 +282,68 @@
   >
     {#snippet emptyAction()}
       {#if canManage}
-        <Button
-          variant="primary"
-          onclick={() => {
-            create.dismiss();
-            creating = true;
-          }}
-        >
-          New group
-        </Button>
+        <Button variant="primary" onclick={openCreate}>New group</Button>
       {/if}
     {/snippet}
     {#snippet row(group)}
-      {#if editingId === group.id}
-        <td>{@render rowField('name', 'Group name')}</td><td>
-          {group.project_name ?? 'Installation-wide'}
-        </td><td>
-          {@render rowField('daily_cost_limit', 'Daily cost limit')}
-        </td><td>
-          {@render rowField('weekly_cost_limit', 'Weekly cost limit')}
-        </td><td>
-          {@render rowField('monthly_cost_limit', 'Monthly cost limit')}
-        </td><td>
-          <SelectField
-            inline
-            label="Budget basis"
-            bind:value={editDraft.cost_basis}
-            disabled={edit.busy}
-            options={costBasisLabels}
-          />
-        </td><td>
-          <SelectField
-            inline
-            label="Enforcement mode"
-            bind:value={editDraft.enforcement_mode}
-            disabled={edit.busy}
-            options={enforcementModeLabels}
-          />
-        </td><td>
-          {formatInteger(group.budget.unpriced_attempts)}
-        </td><td>
+      <td>
+        <strong>{group.name}</strong>{#if group.limit_template}<br /><small>
+            Template: {group.limit_template}
+          </small>{/if}{#each rateFields as { key, label } (key)}{#if group.effective_limits?.[key] != null}<br
+            /><small>
+              {label}: {group.effective_limits?.[key]}
+            </small>{/if}{/each}
+      </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
+        {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(group.budget.daily) === null
+          ? 'No limit'
+          : formatBudget(currentBudgetLimit(group.budget.daily))}<br /><small>
+          resets {formatDate(group.budget.daily.reset_at)}
+        </small>
+      </td><td>
+        {#if group.budget.weekly}{formatBudget(group.budget.weekly.accrued)} / {currentBudgetLimit(
+            group.budget.weekly
+          ) === null
+            ? 'No limit'
+            : formatBudget(currentBudgetLimit(group.budget.weekly))}<br /><small>
+            resets {formatDate(group.budget.weekly.reset_at)}
+          </small>{:else}—{/if}
+      </td><td>
+        {formatBudget(group.budget.monthly.accrued)} / {currentBudgetLimit(group.budget.monthly) === null
+          ? 'No limit'
+          : formatBudget(currentBudgetLimit(group.budget.monthly))}<br /><small>
+          resets {formatDate(group.budget.monthly.reset_at)}
+        </small>
+      </td><td>
+        {group.budget.cost_basis === 'charge' ? 'Charge' : 'Cost'}
+      </td><td>
+        {#if group.enforcement_mode === 'soft'}
+          <StatusBadge label="Soft cap" tone="warning" />
+        {:else}
+          Hard cap
+        {/if}
+      </td><td>
+        {formatInteger(group.budget.unpriced_attempts)}
+      </td>{#if canManage}<td>
           <div class="page-actions">
-            <Button busy={edit.busy} small variant="secondary" disabled={edit.busy} onclick={() => submitEdit(group)}>
-              {edit.busy ? 'Saving…' : 'Save'}
+            <Button busy={false} small variant="secondary" disabled={drawerAction.busy} onclick={() => openEdit(group)}>
+              Edit
             </Button>
-            <Button small variant="quiet" disabled={edit.busy} onclick={cancelEdit}>Cancel</Button>
+            {#if access.allows('DELETE /api/v1/budget-groups/{budget_group_id}')}<ConfirmAction
+                small
+                danger
+                label="Retire budget group"
+                description={`Retire ${group.name}. Existing dependencies and history are checked before retirement`}
+                identity={`${group.id}:${group.etag}`}
+                run={(requestId) => retireBudgetGroup(group, requestId)}
+                done={async () => {
+                  if (editingGroup?.id === group.id) closeDrawer();
+                  await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root });
+                }}
+              />{/if}
           </div>
-        </td>
-      {:else}
-        <td>
-          <strong>{group.name}</strong>{#if group.limit_template}<br /><small>
-              Template: {group.limit_template}
-            </small>{/if}{#each rateFields as { key, label } (key)}{#if group.effective_limits?.[key] != null}<br
-              /><small>
-                {label}: {group.effective_limits?.[key]}
-              </small>{/if}{/each}
-        </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
-          {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(group.budget.daily) === null
-            ? 'No limit'
-            : formatBudget(currentBudgetLimit(group.budget.daily))}<br /><small>
-            resets {formatDate(group.budget.daily.reset_at)}
-          </small>
-        </td><td>
-          {#if group.budget.weekly}{formatBudget(group.budget.weekly.accrued)} / {currentBudgetLimit(
-              group.budget.weekly
-            ) === null
-              ? 'No limit'
-              : formatBudget(currentBudgetLimit(group.budget.weekly))}<br /><small>
-              resets {formatDate(group.budget.weekly.reset_at)}
-            </small>{:else}—{/if}
-        </td><td>
-          {formatBudget(group.budget.monthly.accrued)} / {currentBudgetLimit(group.budget.monthly) === null
-            ? 'No limit'
-            : formatBudget(currentBudgetLimit(group.budget.monthly))}<br /><small>
-            resets {formatDate(group.budget.monthly.reset_at)}
-          </small>
-        </td><td>
-          {group.budget.cost_basis === 'charge' ? 'Charge' : 'Cost'}
-        </td><td>
-          {#if group.enforcement_mode === 'soft'}
-            <StatusBadge label="Soft cap" tone="warning" />
-          {:else}
-            Hard cap
-          {/if}
-        </td><td>
-          {formatInteger(group.budget.unpriced_attempts)}
-        </td>{#if canManage}<td>
-            <div class="page-actions">
-              <Button busy={false} small variant="secondary" disabled={edit.busy} onclick={() => startEdit(group)}>
-                Edit
-              </Button>
-              {#if access.allows('DELETE /api/v1/budget-groups/{budget_group_id}')}<ConfirmAction
-                  small
-                  danger
-                  label="Retire budget group"
-                  description={`Retire ${group.name}. Existing dependencies and history are checked before retirement`}
-                  identity={`${group.id}:${group.etag}`}
-                  run={(requestId) => retireBudgetGroup(group, requestId)}
-                  done={async () => {
-                    if (editingId === group.id) cancelEdit();
-                    await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root });
-                  }}
-                />{/if}
-            </div>
-          </td>{/if}
-      {/if}
+        </td>{/if}
     {/snippet}
     {#snippet after()}
-      {#if editingGroup && canReadNotifications}
-        <div class="group-alerts-panel">
-          <p class="section-help group-alerts-context">
-            Threshold alerts for <strong>{editingGroup.name}</strong> (saved with this budget group):
-          </p>
-          <InlineThresholdAlerts
-            bind:rows={editAlertRows}
-            destinations={editingDestinations}
-            editable={canEditGroupAlerts}
-            busy={edit.busy}
-            loading={rulesQuery.isPending || destinationsQuery.isPending}
-            unavailable={rulesQuery.isError || destinationsQuery.isError}
-            rowErrors={editAlertErrors}
-          />
-        </div>
-      {/if}
       {#if items.some((group) => !group.budget.enforcement_active)}
         <p class="section-help enforcement-note">
           Limits are saved but not enforced on this installation, so accrued amounts are not live.
@@ -403,14 +356,5 @@
 <style>
   .enforcement-note {
     margin-top: 0.75rem;
-  }
-  .group-alerts-panel {
-    margin-top: 1rem;
-    padding: 0.75rem 1rem 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-field);
-  }
-  .group-alerts-context {
-    margin: 0 0 0.5rem;
   }
 </style>

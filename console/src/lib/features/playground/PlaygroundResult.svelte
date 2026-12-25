@@ -8,7 +8,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { formatCost, formatInteger, stateLabel, stateTitle } from '#lib/format.js';
-  import { errorMessage } from '#lib/management/http.js';
+  import { abortError, errorMessage } from '#lib/management/http.js';
   import OperationResult from './OperationResult.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
@@ -121,8 +121,8 @@
           <span>Raw frames</span>
         </label>
       {/if}
-      {#if (metrics?.latencyMs ?? latencyMs) !== null}
-        <StatusBadge tone="success" label={`${formatInteger(metrics?.latencyMs ?? latencyMs)} ms`} />
+      {#if !metrics && latencyMs !== null}
+        <StatusBadge tone="success" label={`${formatInteger(latencyMs)} ms`} />
       {/if}
     </div>
   </div>
@@ -165,17 +165,13 @@
         { term: 'Route', value: done.model ?? 'Not reported' },
         { term: 'Provider model', value: done.provider_model ?? 'Not reported' },
         { term: 'Finish reason', value: done.finish_reason ? stateTitle(done.finish_reason) : 'Not reported' },
-        { term: 'TTFT', value: formatMs(done.ttft_ms) },
-        { term: 'Latency', value: formatMs(done.latency_ms) },
-        { term: 'Estimated cost', value: formatCost(done.estimated_cost, done.currency ?? 'USD') },
         usageFacts('Input tokens', done.usage?.input_tokens),
-        usageFacts('Output tokens', done.usage?.output_tokens),
-        usageFacts('Total tokens', done.usage?.total_tokens)
+        usageFacts('Output tokens', done.usage?.output_tokens)
       ])}
     {/if}
   {:else if playground.mutation.isPending}
     <Skeleton label="Waiting for the route…" />
-  {:else if playground.mutation.isError}
+  {:else if playground.mutation.isError && !abortError(playground.mutation.error)}
     <Callout tone="danger">
       {errorMessage(playground.mutation.error, 'The playground request failed.')}
     </Callout>
@@ -212,13 +208,10 @@
       { term: 'Route', value: response.model },
       { term: 'Provider model', value: response.provider_model ?? 'Not reported' },
       { term: 'Finish reason', value: response.finish_reason ? stateTitle(response.finish_reason) : 'Not reported' },
-      { term: 'TTFT', value: formatMs(response.ttft_ms) },
-      { term: 'Estimated cost', value: formatCost(response.estimated_cost, response.currency ?? 'USD') },
       usageFacts('Input tokens', response.usage?.input_tokens),
       usageFacts('Cached input tokens', response.usage?.cached_input_tokens),
       usageFacts('Output tokens', response.usage?.output_tokens),
-      usageFacts('Reasoning tokens', response.usage?.reasoning_tokens),
-      usageFacts('Total tokens', response.usage?.total_tokens)
+      usageFacts('Reasoning tokens', response.usage?.reasoning_tokens)
     ])}
   {:else if playground.publicMode === 'native'}
     {#if playground.publicBusy === 'native'}

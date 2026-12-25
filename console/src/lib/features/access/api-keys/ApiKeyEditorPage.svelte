@@ -34,6 +34,8 @@
   import type { ConnectionPolicy } from './connectionExample';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
+  import { createRule, deleteRule, notificationQueries, updateRule } from '#lib/features/notifications/api.js';
+  import { saveInlineAlerts, type InlineAlertsPlan } from '#lib/features/budgets/inlineAlerts.js';
   import type { Component } from 'svelte';
 
   const write = useMutation<PolicyField>();
@@ -61,7 +63,7 @@
   const queryClient = useQueryClient();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/api-keys'));
-  const canResetSpend = $derived(access.allows('POST /api/v1/api-keys/{api_key_id}/reset-spend') || canManage);
+  const canResetSpend = $derived(access.allows('POST /api/v1/api-keys/{api_key_id}/reset-spend'));
   let editing = $state<ApiKey | null>(null);
   let policyDirty = $state(false);
   let policyBusy = $state(false);
@@ -99,46 +101,115 @@
     void goto(resolve('keys'));
   }
 
-  async function refreshSaved(current: () => boolean) {
+  async function refreshSaved(current: () => boolean, includeNotifications = false) {
     const refreshed = await readResult(() =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: apiKeyKeys.root }, { throwOnError: true }),
-        queryClient.invalidateQueries({ queryKey: overviewKeys.root }, { throwOnError: true })
+        queryClient.invalidateQueries({ queryKey: overviewKeys.root }, { throwOnError: true }),
+        ...(includeNotifications
+          ? [queryClient.invalidateQueries({ queryKey: notificationQueries.root }, { throwOnError: true })]
+          : [])
       ])
     );
     if (!refreshed.ok && current())
       write.check(formProblem(`API key saved, but refreshing failed. ${errorMessage(refreshed.error)}`));
   }
 
-  function submit(result: ApiKeyPolicyResult) {
+  function submit(result: ApiKeyPolicyResult, alertsPlan: InlineAlertsPlan | null = null) {
     if (!canManage || write.busy || policyDirty || policyBusy) return Promise.resolve(false);
     if (!write.check(result)) return Promise.resolve(false);
     const command = result.value;
     if (command.kind === 'update') {
       const keyName = command.key.name;
+      let alertSyncFailed = false;
       return write.run(
-        () => updateApiKey(command.key, command.input),
-        async (result, current) => {
-          if (editing?.id === command.key.id)
+        async () => {
+          const updated = await updateApiKey(command.key, command.input);
+          if (editing?.id === command.key.id) {
             editing = {
               ...editing,
-              etag: result.etag,
+              etag: updated.etag,
+              enforcement_mode: command.input.enforcement_mode ?? editing.enforcement_mode,
               ...(command.input.expires_at !== undefined ? { expires_at: command.input.expires_at } : {})
             };
-          notify(`Saved ${keyName}. Gateways pick up the change within a few seconds.`);
-          await refreshSaved(current);
+          }
+          if (alertsPlan) {
+            try {
+              await saveInlineAlerts(alertsPlan, {
+                subjectKind: 'api_key',
+                subjectId: command.key.id,
+                projectId: command.key.project_id ?? null,
+                subjectLabel: command.input.name || keyName,
+                create: createRule,
+                update: updateRule,
+                remove: deleteRule
+              });
+            } catch (cause) {
+              alertSyncFailed = true;
+              await Promise.allSettled([
+                queryClient.invalidateQueries({ queryKey: apiKeyKeys.root }),
+                queryClient.invalidateQueries({ queryKey: overviewKeys.root }),
+                queryClient.invalidateQueries({ queryKey: notificationQueries.root })
+              ]);
+              throw cause;
+            }
+          }
+          return updated;
         },
-        { key: 'update', serverFields }
+        async (_updated, current) => {
+          notify(`Saved ${keyName}. Gateways pick up the change within a few seconds.`);
+          await refreshSaved(current, Boolean(alertsPlan));
+        },
+        {
+          key: 'update',
+          serverFields,
+          failure: (cause) =>
+            alertSyncFailed
+              ? `API key saved, but threshold alerts could not be updated. ${errorMessage(cause)}`
+              : errorMessage(cause)
+        }
       );
     }
+    let alertSyncFailed = false;
     return write.submit(
       command.input,
-      (input, requestId) => createApiKey(input, requestId),
-      async (result, current) => {
-        issued = { secret: result, policy: command.input };
-        await refreshSaved(current);
+      async (input, requestId) => {
+        const created = await createApiKey(input, requestId);
+        issued = { secret: created, policy: command.input };
+        if (alertsPlan) {
+          try {
+            await saveInlineAlerts(alertsPlan, {
+              subjectKind: 'api_key',
+              subjectId: created.id,
+              projectId: command.input.project_id ?? null,
+              subjectLabel: command.input.name,
+              create: createRule,
+              update: updateRule,
+              remove: deleteRule
+            });
+          } catch (cause) {
+            alertSyncFailed = true;
+            await Promise.allSettled([
+              queryClient.invalidateQueries({ queryKey: apiKeyKeys.root }),
+              queryClient.invalidateQueries({ queryKey: overviewKeys.root }),
+              queryClient.invalidateQueries({ queryKey: notificationQueries.root })
+            ]);
+            throw cause;
+          }
+        }
+        return created;
       },
-      { key: 'create', serverFields }
+      async (_created, current) => {
+        await refreshSaved(current, Boolean(alertsPlan));
+      },
+      {
+        key: 'create',
+        serverFields,
+        failure: (cause) =>
+          alertSyncFailed
+            ? `API key created, but threshold alerts could not be saved. ${errorMessage(cause)}`
+            : errorMessage(cause)
+      }
     );
   }
 

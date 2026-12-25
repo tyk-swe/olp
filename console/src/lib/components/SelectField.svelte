@@ -4,6 +4,7 @@
   import FormField from './FormField.svelte';
 
   type Option = { value: Value; label: string; disabled?: boolean };
+  type OptionGroup = { label: string; disabled?: boolean; options: readonly Option[] };
   type Props = Omit<HTMLSelectAttributes, 'value' | 'bind:value'> & {
     label: string;
     error?: string;
@@ -15,6 +16,7 @@
     value: Value;
     placeholder?: string;
     options?: readonly Option[] | Readonly<Record<Extract<Value, string>, string>>;
+    groups?: readonly OptionGroup[];
     children?: Snippet;
   };
 
@@ -29,6 +31,7 @@
     value = $bindable(),
     placeholder,
     options = [],
+    groups = [],
     children,
     ...input
   }: Props = $props();
@@ -50,6 +53,13 @@
     {#if placeholder !== undefined}<option value="">{placeholder}</option>{/if}
     {#each choices as choice (choice.value)}
       <option value={choice.value} disabled={choice.disabled}>{choice.label}</option>
+    {/each}
+    {#each groups as group (group.label)}
+      <optgroup label={group.label} disabled={group.disabled}>
+        {#each group.options as choice (choice.value)}
+          <option value={choice.value} disabled={choice.disabled}>{choice.label}</option>
+        {/each}
+      </optgroup>
     {/each}
     {@render children?.()}
   </select>

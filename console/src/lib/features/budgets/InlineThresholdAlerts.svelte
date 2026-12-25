@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { Destination } from '#lib/features/notifications/api.js';
@@ -13,6 +15,9 @@
     busy = false,
     loading = false,
     unavailable = false,
+    error,
+    retrying = false,
+    onRetry,
     rowErrors = {}
   }: {
     rows: InlineAlertRow[];
@@ -21,6 +26,9 @@
     busy?: boolean;
     loading?: boolean;
     unavailable?: boolean;
+    error?: unknown;
+    retrying?: boolean;
+    onRetry?: () => Promise<unknown> | unknown;
     rowErrors?: Readonly<Record<string, InlineAlertRowError>>;
   } = $props();
 
@@ -50,24 +58,33 @@
   <div class="inline-alerts-header">
     <div>
       <h3 id={`${id}-heading`}>Threshold alerts</h3>
-      <p class="section-help">Notify a configured destination when accrued spend reaches a percentage of the cap.</p>
+      <p class="section-help">
+        Notify a configured destination when accrued spend reaches a percentage of the cap.
+        {#if editable && !loading && !unavailable && destinations.length > 0}
+          <a class="notifications-link" href={resolve('notifications')}>Manage destinations in Notifications</a>
+        {/if}
+      </p>
     </div>
     {#if editable && !loading && !unavailable}
       <Button small busy={false} disabled={busy || destinations.length === 0} onclick={addAlert}>+ Add alert</Button>
     {/if}
   </div>
 
-  {#if loading}
+  {#if unavailable}
+    <QueryError
+      query={{ isError: true, error, isFetching: retrying, refetch: async () => onRetry?.() }}
+      title="Threshold alerts couldn’t load"
+      retryLabel="Retry alerts"
+    />
+  {:else if loading}
     <Skeleton label="Loading threshold alerts…" rows={2} />
-  {:else if unavailable}
-    <p class="section-help">Threshold alerts are currently unavailable.</p>
   {:else}
     {#if !editable}
       <p class="section-help">Read-only: you do not have permission to modify notification rules for this scope.</p>
     {:else if destinations.length === 0}
       <p class="section-help">
-        No notification destinations are configured for this scope. Create one under Notifications to add threshold
-        alerts.
+        No notification destinations are configured for this scope.
+        <a class="notifications-link" href={resolve('notifications')}>Create one in Notifications</a> to add threshold alerts.
       </p>
     {/if}
 
@@ -104,8 +121,8 @@
                     inputmode="numeric"
                     placeholder="80"
                     disabled={busy}
-                    aria-invalid={err?.threshold_percent || err?.duplicate ? 'true' : undefined}
-                    aria-describedby={err?.threshold_percent || err?.duplicate ? errorId : undefined}
+                    aria-invalid={err?.threshold_percent || err?.duplicate || err?.save ? 'true' : undefined}
+                    aria-describedby={err?.threshold_percent || err?.duplicate || err?.save ? errorId : undefined}
                     bind:value={row.threshold_percent}
                   />
                   <span class="percent-suffix" aria-hidden="true">%</span>
@@ -153,7 +170,7 @@
             <FieldError
               id={errorId}
               class="alert-row-error"
-              message={err?.threshold_percent ?? err?.destination_id ?? err?.duplicate}
+              message={err?.threshold_percent ?? err?.destination_id ?? err?.duplicate ?? err?.save}
             />
           </div>
         {/each}
@@ -186,6 +203,12 @@
     font-weight: 600;
   }
 
+  .notifications-link {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
   .alert-rows {
     display: flex;
     flex-direction: column;
@@ -194,7 +217,7 @@
 
   .alert-row {
     display: grid;
-    grid-template-columns: minmax(7rem, 1fr) minmax(6.5rem, 0.85fr) minmax(11rem, 2fr) auto;
+    grid-template-columns: minmax(6rem, 1fr) minmax(5.5rem, 0.85fr) minmax(9rem, 1.5fr) auto;
     gap: 0.75rem;
     align-items: end;
     padding: 0.65rem 0.75rem;

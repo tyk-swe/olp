@@ -10,6 +10,7 @@
     label,
     mono = false,
     strong = false,
+    truncate = false,
     copy = false,
     copyValue,
     copyLabel = 'Copy ID',
@@ -22,6 +23,7 @@
     label?: string | null;
     mono?: boolean;
     strong?: boolean;
+    truncate?: boolean;
     copy?: boolean;
     copyValue?: string | null;
     copyLabel?: string;
@@ -36,15 +38,19 @@
   const valueToCopy = $derived((copyValue ?? id)?.trim() || '');
 </script>
 
-<span class={['entity-ref', className]}>
+<span class={['entity-ref', truncate && 'truncate', className]}>
   {#if resolved}
-    <a class={['entity-link', mono && 'mono', strong && 'strong']} href={resolved.href}>
+    <a
+      class={['entity-link', 'entity-label', mono && 'mono', strong && 'strong']}
+      href={resolved.href}
+      title={truncate ? text : undefined}
+    >
       {text}
     </a>
   {:else if strong}
-    <strong class:mono>{text}</strong>
+    <strong class={['entity-label', mono && 'mono']} title={truncate ? text : undefined}>{text}</strong>
   {:else}
-    <span class:mono>{text}</span>
+    <span class={['entity-label', mono && 'mono']} title={truncate ? text : undefined}>{text}</span>
   {/if}
   {#if copy && valueToCopy}
     <CopyButton
@@ -64,6 +70,20 @@
     align-items: center;
     gap: 0.35rem;
     min-width: 0;
+  }
+
+  .entity-ref.truncate {
+    flex-wrap: nowrap;
+    max-width: 100%;
+  }
+
+  .entity-ref.truncate .entity-label {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow-wrap: normal;
   }
 
   .entity-link {

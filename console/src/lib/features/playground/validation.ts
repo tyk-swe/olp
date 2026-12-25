@@ -9,8 +9,13 @@ import { parseRoutingPreferences } from './routingPreferences';
 
 export { parseRoutingPreferences } from './routingPreferences';
 
-type PlaygroundTool = NonNullable<PlaygroundRequest['tools']>[number];
-type PlaygroundResponseSchema = { type: 'json_schema'; name: string; strict: true; schema: Record<string, unknown> };
+export type PlaygroundTool = NonNullable<PlaygroundRequest['tools']>[number];
+export type PlaygroundResponseSchema = {
+  type: 'json_schema';
+  name: string;
+  strict: true;
+  schema: Record<string, unknown>;
+};
 
 type SubmitRequestInput = {
   advanced: boolean;

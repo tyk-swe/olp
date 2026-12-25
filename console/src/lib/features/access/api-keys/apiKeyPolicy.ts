@@ -41,6 +41,7 @@ export type ApiKeyFormState = {
   totalCostLimit: string;
   budgetDuration: string;
   costBasis: string;
+  enforcementMode: 'hard' | 'soft';
   expiresAt: string;
   allowProviderState: boolean;
   responseMetadata: boolean;
@@ -83,6 +84,7 @@ export function createApiKeyFormState(editing: ApiKey | null = null): ApiKeyForm
     totalCostLimit: editing?.total_cost_limit ?? editing?.budget.total?.limit ?? '',
     budgetDuration: editing?.budget_duration ?? '',
     costBasis: editing?.cost_basis ?? '',
+    enforcementMode: editing?.enforcement_mode ?? 'hard',
     expiresAt: editing?.expires_at ? dateTimeLocalValue(editing.expires_at) : '',
     allowProviderState: editing?.allow_provider_state ?? false,
     responseMetadata: editing?.response_metadata ?? false,
@@ -149,6 +151,7 @@ export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey |
     ...(state.costBasis && state.costBasis !== editing?.cost_basis
       ? { cost_basis: state.costBasis as CreateApiKeyInput['cost_basis'] }
       : {}),
+    enforcement_mode: state.enforcementMode,
     expires_at: state.expiresAt ? new Date(state.expiresAt).toISOString() : null,
     allow_provider_state: state.allowProviderState,
     response_metadata: state.responseMetadata,
@@ -184,6 +187,7 @@ export const serverFields = {
   weekly_cost_limit: 'weeklyCostLimit',
   total_cost_limit: 'totalCostLimit',
   budget_duration: 'budgetDuration',
+  enforcement_mode: 'enforcementMode',
   priority: 'priority',
   max_priority: 'maxPriority',
   rotation_interval_days: 'rotationIntervalDays',

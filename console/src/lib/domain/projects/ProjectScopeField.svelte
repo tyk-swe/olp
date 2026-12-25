@@ -1,5 +1,8 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { projectQueries } from './api.js';
@@ -18,6 +21,14 @@
   const writable = $derived(
     (memberships.data ?? []).filter((membership) => globalScope || membership.role === 'manager')
   );
+  const projectOptions = $derived(writable.map((membership) => ({ value: membership.id, label: membership.name })));
+  const emptyWritableHint = $derived(
+    !offerUnassigned && !writable.length
+      ? globalScope
+        ? 'No project exists yet, and installation-wide resources of this kind need an operator or owner.'
+        : 'Your project memberships are read-only. A project manager membership is required to create resources.'
+      : undefined
+  );
 
   $effect(() => {
     if (!offerUnassigned && writable.length && !writable.some((membership) => membership.id === value)) {
@@ -26,22 +37,37 @@
   });
 </script>
 
-<div class="form-field project-scope">
-  <label for={id}>Project</label>
-  {#if memberships.isPending}<Skeleton inline label="Loading projects…" />{:else if memberships.isLoadingError}<span
-      class="field-error"
-      role="alert"
-    >
-      Projects are unavailable.
-      <button class="text-button" type="button" onclick={() => memberships.refetch()}> Retry </button>
-    </span>{:else}<select {id} bind:value {disabled} required={!offerUnassigned} aria-label="Project">
-      {#if offerUnassigned}<option value="">
-          Installation-wide
-        </option>{/if}{#each writable as membership (membership.id)}<option value={membership.id}>
-          {membership.name}
-        </option>{/each}
-    </select>{#if !offerUnassigned && !writable.length}<small>
-        {#if globalScope}No project exists yet, and installation-wide resources of this kind need an operator or owner.{:else}Your
-          project memberships are read-only. A project manager membership is required to create resources.{/if}
-      </small>{/if}{/if}
-</div>
+{#if memberships.isPending || memberships.isLoadingError}
+  <div class="form-field project-scope">
+    <label for={id}>Project</label>
+    {#if memberships.isPending}
+      <Skeleton inline label="Loading projects…" />
+    {:else}
+      <div class="project-scope-error">
+        <FieldError id={`${id}-error`} message="Projects are unavailable." />
+        <Button variant="quiet" small onclick={() => memberships.refetch()}>Retry</Button>
+      </div>
+    {/if}
+  </div>
+{:else}
+  <SelectField
+    {id}
+    label="Project"
+    aria-label="Project"
+    bind:value
+    {disabled}
+    required={!offerUnassigned}
+    placeholder={offerUnassigned ? 'Installation-wide' : undefined}
+    options={projectOptions}
+    hint={emptyWritableHint}
+  />
+{/if}
+
+<style>
+  .project-scope-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+</style>

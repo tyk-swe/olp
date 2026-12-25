@@ -9,8 +9,9 @@ for (const streamed of [false, true]) {
 
     await expect(result.getByRole('heading', { name: 'Text', exact: true })).toBeVisible();
     await expect(result).toContainText(vendor.answer);
-    const total = result.getByText('Total tokens', { exact: true }).locator('..').getByRole('definition');
-    await expect(total).toHaveText(String(vendor.inputTokens + vendor.outputTokens));
+    await expect(result.getByTestId('result-metrics-bar')).toContainText(
+      `Tokens ${vendor.inputTokens + vendor.outputTokens}`
+    );
 
     if (streamed) {
       await result.getByRole('checkbox', { name: 'Raw frames' }).check();

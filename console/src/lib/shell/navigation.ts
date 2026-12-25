@@ -147,10 +147,6 @@ export function owningItem(path: string): NavigationItem | undefined {
   )?.item;
 }
 
-export function sectionForPath(path: string): NavigationSection | undefined {
-  return sectionForItem(owningItem(path));
-}
-
 export type Crumb = { readonly label: string; readonly href?: string };
 
 export function breadcrumbs(path: string, grant: Grant): readonly Crumb[] {
@@ -174,13 +170,13 @@ export function breadcrumbs(path: string, grant: Grant): readonly Crumb[] {
   ];
 }
 
-export function paletteEntries(grant: Grant): readonly PaletteEntry[] {
+export function paletteEntries(grant: Grant, visibility: NavigationVisibility = {}): readonly PaletteEntry[] {
   const pinned = [OVERVIEW, PLAYGROUND, SETTINGS, PROFILE]
     .map((item) => visibleItem(item, grant))
     .filter((item): item is VisibleItem => item !== null);
   const pages = [
     ...pinned.map((visible) => ({ section: 'Go to', visible })),
-    ...visibleSections(grant, { includeOptional: true }).flatMap((section) =>
+    ...visibleSections(grant, visibility).flatMap((section) =>
       section.items.map((visible) => ({ section: section.label, visible }))
     )
   ].flatMap(({ section, visible }) => [

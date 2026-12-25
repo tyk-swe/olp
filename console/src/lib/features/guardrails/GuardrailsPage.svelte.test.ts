@@ -416,3 +416,60 @@ it('moves focus across regex rule remove buttons and to Add rule when empty', as
   await tick();
   expect(document.activeElement).toBe(findButton(target, 'Add rule'));
 });
+
+it('renders plain-language check types in the table and grouped optgroup options in the dialog', async () => {
+  const writes = vi.fn();
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/guardrails': () => ({
+        items: [
+          original,
+          { ...other, id: 'pii-check', name: 'PII redactor', type: 'builtin.pii' },
+          { ...other, id: 'ext-check', name: 'Lakera check', type: 'lakera' }
+        ]
+      }),
+      'POST /api/v1/guardrails': async (request) => {
+        writes(await request.json());
+        return { ...original, id: 'created', type: 'builtin.pii' };
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'checks' });
+
+  await eventually(() => {
+    const rows = [...target.querySelectorAll('tbody tr')];
+    expect(rows).toHaveLength(3);
+  });
+
+  const typeCells = [...target.querySelectorAll('tbody tr td:nth-child(2)')];
+  expect(typeCells.map((cell) => cell.textContent?.trim())).toEqual(['Keyword match', 'PII detection', 'Lakera Guard']);
+  expect(typeCells.every((cell) => cell.querySelector('code') === null)).toBe(true);
+  expect(typeCells[0].querySelector('span')?.getAttribute('title')).toBe('builtin.keywords');
+
+  clickButton(target, 'New check');
+  const typeSelect = [...target.querySelectorAll<HTMLSelectElement>('select')].find((select) =>
+    select.querySelector('optgroup')
+  );
+  expect(typeSelect).toBeDefined();
+
+  const optgroups = [...typeSelect!.querySelectorAll('optgroup')];
+  expect(optgroups.map((group) => group.label)).toEqual([
+    'Built-in checks',
+    'Gateway and model checks',
+    'External providers'
+  ]);
+  const piiOption = typeSelect!.querySelector<HTMLOptionElement>('option[value="builtin.pii"]');
+  expect(piiOption?.textContent?.trim()).toBe('PII detection');
+
+  const nameInput = target.querySelector<HTMLInputElement>('form input')!;
+  setFieldValue(nameInput, 'PII guard');
+  setFieldValue(typeSelect!, 'builtin.pii');
+  submitForm(target);
+
+  await eventually(() =>
+    expect(writes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'PII guard', type: 'builtin.pii' }))
+  );
+});

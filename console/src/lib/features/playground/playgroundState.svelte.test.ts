@@ -11,10 +11,13 @@ import {
   isFirstRequestVerified,
   resetFirstRequestVerification
 } from '#lib/features/overview/setupVerification.svelte.js';
+import PlaygroundCompareView from './PlaygroundCompareView.svelte';
 import PlaygroundComposer from './PlaygroundComposer.svelte';
+import PlaygroundExportDialog from './PlaygroundExportDialog.svelte';
 import PlaygroundPage from './PlaygroundPage.svelte';
+import PlaygroundResult from './PlaygroundResult.svelte';
 import RealtimeTrace from './RealtimeTrace.svelte';
-import { PlaygroundState } from './playgroundState.svelte';
+import { orderCompareRouteSlugs, PlaygroundState } from './playgroundState.svelte';
 import { playgroundResponse } from './test/fixtures';
 
 vi.mock(import('#lib/domain/routes/api.js'), async (importOriginal) => {
@@ -206,6 +209,36 @@ describe('playground composer', () => {
     serve(() => json({}));
     const state = mountState(() => new PlaygroundState('support-chat')).value;
     expect(state.model).toBe('support-chat');
+    expect(state.composer).toBe('basic');
+    expect(state.surface).toBe('openai');
+    expect(state.operation).toBe('generation');
+  });
+
+  it('hydrates route, surface, and operation parameters, switching to advanced composer for non-generation operations', () => {
+    serve(() => json({}));
+    const anthropicGeneration = mountState(
+      () => new PlaygroundState({ route: 'support-chat', surface: 'anthropic', operation: 'generation' })
+    ).value;
+    expect(anthropicGeneration.model).toBe('support-chat');
+    expect(anthropicGeneration.composer).toBe('basic');
+    expect(anthropicGeneration.surface).toBe('anthropic');
+    expect(anthropicGeneration.operation).toBe('generation');
+
+    const embeddingsNative = mountState(
+      () => new PlaygroundState({ route: 'embed-prod', surface: 'native', operation: 'embeddings' })
+    ).value;
+    expect(embeddingsNative.model).toBe('embed-prod');
+    expect(embeddingsNative.composer).toBe('advanced');
+    expect(embeddingsNative.operation).toBe('embeddings');
+    expect(embeddingsNative.surface).toBe('openai');
+    expect(embeddingsNative.templateKey).toBe('embeddings');
+
+    const tokenCountGemini = mountState(
+      () => new PlaygroundState({ route: 'count-route', surface: 'gemini', operation: 'token_count' })
+    ).value;
+    expect(tokenCountGemini.composer).toBe('advanced');
+    expect(tokenCountGemini.operation).toBe('token_count');
+    expect(tokenCountGemini.surface).toBe('gemini');
   });
 
   it('runs a strict route in Basic mode and renders continuation results in the unified result pane', async () => {
@@ -435,7 +468,297 @@ describe('playground composer', () => {
     expect(state.compare.bestTtft).toBe(115);
 
     expect(state.compare.lanes[2]!.error).toBeTruthy();
-    expect(state.compare.lanes[2]!.messages).toEqual([{ role: 'user', content: 'Diagnose HTTP 429' }]);
+    expect(state.compare.lanes[2]!.messages).toEqual([]);
+    expect(state.compare.lanes[2]!.failedPrompt).toBe('Diagnose HTTP 429');
+  });
+
+  it('aborts an in-flight unary request on cancel, rolls back the turn, restores input, and shows no error banner', async () => {
+    let requestSignal: AbortSignal | undefined;
+    serve((request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      requestSignal = request.signal;
+      return new Promise<Response>((_, reject) => {
+        request.signal.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    });
+
+    let state!: PlaygroundState;
+    const mounted = mountState(({ target }) => {
+      state = new PlaygroundState('support-chat');
+      const context = getAllContexts();
+      return mount(PlaygroundResult, { target, context, props: { playground: state } });
+    });
+    onTestFinished(() => unmount(mounted.value));
+
+    state.messages = [
+      { role: 'user', content: 'Earlier question' },
+      { role: 'assistant', content: 'Earlier reply' }
+    ];
+    state.input = 'Slow follow-up';
+
+    const pending = state.submit(submitEvent());
+    await eventually(() => expect(state.running).toBe(true));
+    expect(state.canCancel).toBe(true);
+    expect(state.input).toBe('');
+    expect(state.messages).toHaveLength(3);
+
+    state.cancel();
+    await pending;
+    flushSync();
+
+    expect(requestSignal?.aborted).toBe(true);
+    await eventually(() => expect(state.running).toBe(false));
+    flushSync();
+    expect(state.mutation.isError).toBe(false);
+    expect(mounted.target.querySelector('.callout.danger')).toBeNull();
+    expect(state.messages).toEqual([
+      { role: 'user', content: 'Earlier question' },
+      { role: 'assistant', content: 'Earlier reply' }
+    ]);
+    expect(state.input).toBe('Slow follow-up');
+  });
+
+  it('rolls back single-pane user turns on failure and restores input only when empty', async () => {
+    let resolvePending!: (response: Response) => void;
+    serve((request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      return new Promise<Response>((resolve) => {
+        resolvePending = resolve;
+      });
+    });
+
+    const state = playground();
+    state.model = 'support-chat';
+    state.input = 'First attempt';
+
+    const first = state.submit(submitEvent());
+    await eventually(() => expect(state.running).toBe(true));
+    resolvePending(json({ title: 'Upstream failure', status: 502 }, 502));
+    await first;
+
+    expect(state.messages).toEqual([]);
+    expect(state.input).toBe('First attempt');
+    await eventually(() => expect(state.mutation.isError).toBe(true));
+
+    const second = state.submit(submitEvent());
+    await eventually(() => expect(state.running).toBe(true));
+    state.input = 'Draft typed while running';
+    resolvePending(json({ title: 'Upstream failure', status: 502 }, 502));
+    await second;
+
+    expect(state.messages).toEqual([]);
+    expect(state.input).toBe('Draft typed while running');
+  });
+
+  it('discards stale unary responses that resolve after clearResult and compare.clearAll', async () => {
+    const resolvers: Array<(response: Response) => void> = [];
+    serve((request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      return new Promise<Response>((resolve) => {
+        resolvers.push(resolve);
+      });
+    });
+
+    const state = playground();
+    state.model = 'support-chat';
+    state.input = 'Stale single-pane prompt';
+
+    const singlePending = state.submit(submitEvent());
+    await eventually(() => expect(resolvers).toHaveLength(1));
+    state.clearResult();
+    resolvers[0]!(json(playgroundResponse('Late single reply')));
+    await singlePending;
+
+    expect(state.mutation.data).toBeUndefined();
+    expect(state.messages).toEqual([]);
+    expect(state.input).toBe('');
+
+    state.setViewMode('compare');
+    state.compare.streamEnabled = false;
+    state.compare.lanes[0]!.model = 'route-a';
+    state.compare.lanes[1]!.model = 'route-b';
+    state.compare.followUpInput = 'Stale compare prompt';
+
+    const comparePending = state.compare.submit(submitEvent());
+    await eventually(() => expect(resolvers).toHaveLength(3));
+    state.compare.clearAll();
+    resolvers[1]!(json(playgroundResponse('Late lane A reply')));
+    resolvers[2]!(json(playgroundResponse('Late lane B reply')));
+    await comparePending;
+
+    for (const lane of state.compare.lanes) {
+      expect(lane.execution.lastResponse).toBeNull();
+      expect(lane.execution.mutation.data).toBeUndefined();
+      expect(lane.messages).toEqual([]);
+      expect(lane.error).toBeNull();
+    }
+    expect(state.compare.followUpInput).toBe('');
+  });
+
+  it('disables compare Clear while running and aborts unary compare lanes on Cancel all without errors', async () => {
+    const signals: AbortSignal[] = [];
+    serve((request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      signals.push(request.signal);
+      return new Promise<Response>((_, reject) => {
+        request.signal.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    });
+
+    const target = mountInHarness([PlaygroundPage], { attachToBody: true });
+    findControl(target, 'Compare').click();
+    flushSync();
+
+    const streamToggle = findControl(target, 'Stream the response', HTMLInputElement);
+    streamToggle.click();
+    flushSync();
+
+    setFieldValue(target.querySelector<HTMLInputElement>('input[aria-label="Lane 1 route slug"]')!, 'route-a');
+    setFieldValue(target.querySelector<HTMLInputElement>('input[aria-label="Lane 2 route slug"]')!, 'route-b');
+    const followUp = target.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comparison prompt"]')!;
+    setFieldValue(followUp, 'Compare unary abort');
+
+    clickButton(target, 'Run test');
+    await eventually(() => expect(signals).toHaveLength(2));
+    flushSync();
+
+    const clearButton = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Clear');
+    expect(clearButton?.disabled).toBe(true);
+
+    const laneCancelButtons = Array.from(target.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === 'Cancel'
+    );
+    expect(laneCancelButtons).toHaveLength(2);
+
+    clickButton(target, 'Cancel all');
+    await eventually(() => expect(clearButton?.disabled).toBe(false));
+    flushSync();
+
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(target.querySelectorAll('.callout.danger')).toHaveLength(0);
+    expect(followUp.value).toBe('Compare unary abort');
+    expect(target.querySelectorAll('.user-bubble')).toHaveLength(0);
+  });
+
+  it('retries only the failed compare lane inline and restores followUpInput on total failure', async () => {
+    let brokenAttempts = 0;
+    const requestedModels: string[] = [];
+    serve(async (request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      const body = (await request.json()) as { model: string };
+      requestedModels.push(body.model);
+      if (body.model === 'broken-route') {
+        brokenAttempts += 1;
+        if (brokenAttempts === 1) {
+          return json({ title: 'Temporary upstream error', status: 502 }, 502);
+        }
+      }
+      if (body.model === 'always-fails') {
+        return json({ title: 'Permanent upstream error', status: 502 }, 502);
+      }
+      return json(playgroundResponse(`Reply from ${body.model}`));
+    });
+
+    let state!: PlaygroundState;
+    const mounted = mountState(({ target }) => {
+      state = new PlaygroundState();
+      state.setViewMode('compare');
+      state.compare.streamEnabled = false;
+      state.compare.lanes[0]!.model = 'healthy-route';
+      state.compare.lanes[1]!.model = 'broken-route';
+      const context = getAllContexts();
+      return mount(PlaygroundCompareView, { target, context, props: { playground: state } });
+    });
+    onTestFinished(() => unmount(mounted.value));
+
+    state.compare.followUpInput = 'Explain rate limits';
+    await state.compare.submit(submitEvent());
+    flushSync();
+
+    expect(state.compare.lanes[0]!.messages).toEqual([
+      { role: 'user', content: 'Explain rate limits' },
+      { role: 'assistant', content: 'Reply from healthy-route' }
+    ]);
+    expect(state.compare.lanes[1]!.messages).toEqual([]);
+    expect(state.compare.lanes[1]!.failedPrompt).toBe('Explain rate limits');
+    expect(state.compare.followUpInput).toBe('');
+
+    const lane2 = mounted.target.querySelector<HTMLElement>('[data-testid="compare-lane-1"]')!;
+    const retryButton = Array.from(lane2.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Retry');
+    expect(retryButton).toBeTruthy();
+
+    requestedModels.length = 0;
+    retryButton!.click();
+    await eventually(() => expect(state.compare.lanes[1]!.messages).toHaveLength(2));
+    flushSync();
+
+    expect(requestedModels).toEqual(['broken-route']);
+    expect(state.compare.lanes[1]!.messages).toEqual([
+      { role: 'user', content: 'Explain rate limits' },
+      { role: 'assistant', content: 'Reply from broken-route' }
+    ]);
+    expect(state.compare.lanes[1]!.failedPrompt).toBeNull();
+    expect(state.compare.lanes[1]!.error).toBeNull();
+
+    state.compare.lanes[0]!.model = 'always-fails';
+    state.compare.lanes[1]!.model = 'always-fails';
+    state.compare.followUpInput = 'All lanes fail';
+    await state.compare.submit(submitEvent());
+    expect(state.compare.followUpInput).toBe('All lanes fail');
+  });
+
+  it('shows route loading, error with Retry routes, empty state, and manual slug entry in PlaygroundCompareView', async () => {
+    let resolveRoutes!: (routes: Awaited<ReturnType<typeof listRoutes>>) => void;
+    let rejectRoutes!: (error: Error) => void;
+    vi.mocked(listRoutes).mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          resolveRoutes = resolve;
+          rejectRoutes = reject;
+        })
+    );
+    serve(() => json({}));
+
+    let state!: PlaygroundState;
+    const mounted = mountState(({ target }) => {
+      state = new PlaygroundState();
+      state.setViewMode('compare');
+      const context = getAllContexts();
+      return mount(PlaygroundCompareView, { target, context, props: { playground: state } });
+    });
+    onTestFinished(() => unmount(mounted.value));
+    flushSync();
+
+    expect(mounted.target.textContent).toContain('Loading active routes…');
+
+    rejectRoutes(new Error('Control API unreachable'));
+    await eventually(() => expect(mounted.target.textContent).toContain('Control API unreachable'));
+    flushSync();
+
+    expect(mounted.target.textContent).toContain('You can still enter a route slug.');
+    const lane1Input = mounted.target.querySelector<HTMLInputElement>('input[aria-label="Lane 1 route slug"]')!;
+    expect(lane1Input.disabled).toBe(false);
+    setFieldValue(lane1Input, 'manual-route');
+    expect(state.compare.lanes[0]!.model).toBe('manual-route');
+
+    vi.mocked(listRoutes).mockResolvedValueOnce([]);
+    clickButton(mounted.target, 'Retry routes');
+    await eventually(() =>
+      expect(mounted.target.textContent).toContain('No active routes are available. Activate a route to get started.')
+    );
+
+    vi.mocked(listRoutes).mockResolvedValueOnce([strictRouteFixture('active-route')]);
+    await state.routes.refetch();
+    flushSync();
+    const options = Array.from(mounted.target.querySelectorAll('#compare-routes-list option')).map((opt) =>
+      opt.getAttribute('value')
+    );
+    expect(options).toEqual(['active-route']);
+    void resolveRoutes;
   });
 
   it('prefills the route slug from initialRoute for both known and unknown routes', () => {
@@ -534,5 +857,142 @@ describe('playground composer', () => {
     expect(alert?.getAttribute('role')).toBe('alert');
     expect(alert?.textContent?.trim()).toBeTruthy();
     expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  });
+
+  it('orders the active route first without duplicates when switching to Compare mode', async () => {
+    expect(orderCompareRouteSlugs(['route-a', 'route-b', 'route-c', 'route-d'], 'route-c')).toEqual([
+      'route-c',
+      'route-a',
+      'route-b',
+      'route-d'
+    ]);
+
+    const activeRoutes = ['route-a', 'route-b', 'route-c', 'route-d'].map((slug, index) => ({
+      id: `route-${index + 1}`,
+      slug,
+      state: 'active'
+    })) as unknown as Awaited<ReturnType<typeof listRoutes>>;
+
+    vi.mocked(listRoutes).mockResolvedValue(activeRoutes);
+    serve(() => json({}));
+
+    // Case 1: routes already loaded when switching from Single to Compare
+    const preloaded = playground();
+    await eventually(() => expect(preloaded.routes.data).toHaveLength(4));
+    preloaded.model = 'route-d';
+    preloaded.setViewMode('compare');
+    expect(preloaded.compare.lanes.map((lane) => lane.model)).toEqual(['route-d', 'route-a', 'route-b']);
+
+    // Idempotent once lanes are populated / edited by the user
+    preloaded.compare.lanes[0]!.model = 'custom-route';
+    preloaded.setViewMode('single');
+    preloaded.setViewMode('compare');
+    expect(preloaded.compare.lanes[0]!.model).toBe('custom-route');
+
+    // Case 2: routes load asynchronously after Compare mode is active
+    let resolveRoutes!: (routes: Awaited<ReturnType<typeof listRoutes>>) => void;
+    vi.mocked(listRoutes).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRoutes = resolve;
+        })
+    );
+    const asyncState = playground();
+    asyncState.model = 'route-c';
+    asyncState.viewMode = 'compare';
+    flushSync();
+    expect(asyncState.compare.lanes.every((lane) => lane.model === '')).toBe(true);
+
+    resolveRoutes(activeRoutes);
+    await eventually(() =>
+      expect(asyncState.compare.lanes.map((lane) => lane.model)).toEqual(['route-c', 'route-a', 'route-b'])
+    );
+  });
+
+  it('renders a multiline textarea in Compare mode with turn-aware copy and Cmd/Ctrl+Enter submission', async () => {
+    const requests: Array<{ model: string; messages: Array<{ role: string; content: string }> }> = [];
+    serve(async (request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      const body = (await request.json()) as { model: string; messages: Array<{ role: string; content: string }> };
+      requests.push(body);
+      return json(playgroundResponse(`Reply from ${body.model}`));
+    });
+
+    let state!: PlaygroundState;
+    const mounted = mountState(
+      ({ target }) => {
+        state = new PlaygroundState();
+        state.viewMode = 'compare';
+        state.compare.streamEnabled = false;
+        state.compare.lanes[0]!.model = 'route-a';
+        state.compare.lanes[1]!.model = 'route-b';
+        const context = getAllContexts();
+        return mount(PlaygroundCompareView, { target, context, props: { playground: state } });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(mounted.value));
+    flushSync();
+
+    const textarea = mounted.target.querySelector<HTMLTextAreaElement>('textarea.followup-input');
+    expect(textarea).not.toBeNull();
+    expect(textarea?.getAttribute('aria-label')).toBe('Comparison prompt');
+    expect(textarea?.getAttribute('placeholder')).toBe('Send a prompt to all 2 routes…');
+
+    setFieldValue(textarea!, 'Line one\nLine two');
+    // Plain Enter does not submit
+    textarea!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(requests).toHaveLength(0);
+
+    // Ctrl+Enter submits
+    textarea!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })
+    );
+    await eventually(() => expect(requests).toHaveLength(2));
+    expect(requests[0]?.messages[0]?.content).toBe('Line one\nLine two');
+
+    flushSync();
+    expect(textarea?.getAttribute('aria-label')).toBe('Follow-up message');
+    expect(textarea?.getAttribute('placeholder')).toBe('Send a follow-up message to all 2 routes…');
+  });
+
+  it('passes tools, routing, and advanced payloads into PlaygroundExportDialog and warns on invalid JSON', () => {
+    serve(() => json({}));
+    let state!: PlaygroundState;
+    const mounted = mountState(
+      ({ target }) => {
+        state = new PlaygroundState('support-chat');
+        state.mode = 'tools';
+        state.input = 'Weather in Paris?';
+        state.routing = '{"strategy":"price","allow_fallbacks":false}';
+        state.publicApiKey = 'olp_secret_must_never_export';
+        const context = getAllContexts();
+        return mount(PlaygroundExportDialog, { target, context, props: { playground: state, onClose: vi.fn() } });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(mounted.value));
+    flushSync();
+
+    const snippetEl = () => mounted.target.querySelector('[data-testid="export-code-snippet"]')?.textContent ?? '';
+    expect(snippetEl()).toContain('"get_weather"');
+    expect(snippetEl()).toContain('X-OLP-Routing:');
+    expect(snippetEl()).toContain('"strategy":"price"');
+    expect(snippetEl()).not.toContain('olp_secret_must_never_export');
+    expect(mounted.target.querySelector('[data-testid="export-validation-warnings"]')).toBeNull();
+
+    // Invalid tools JSON surfaces inline warning
+    state.toolsJson = '{not json';
+    flushSync();
+    const warningText = mounted.target.querySelector('[data-testid="export-validation-warnings"]')?.textContent ?? '';
+    expect(warningText).toContain('Tools JSON');
+
+    // Advanced OCR operation targets /v1/ocr
+    state.composer = 'advanced';
+    state.applyTemplate('mistral-ocr');
+    flushSync();
+    expect(snippetEl()).toContain('/v1/ocr');
+    expect(snippetEl()).toContain('"model": "support-chat"');
+    expect(mounted.target.querySelector('[data-testid="export-validation-warnings"]')).toBeNull();
   });
 });

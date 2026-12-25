@@ -71,6 +71,28 @@ describe('CRUD primitive ESLint guardrails', () => {
     );
   });
 
+  it('rejects raw tables, badges, text-buttons, textareas, selects, switches, and field errors in domain components', async () => {
+    const filePath = 'src/lib/domain/example/Sample.svelte';
+
+    expect(await ruleIds('<table class="data-table"><tbody><tr><td>x</td></tr></tbody></table>', filePath)).toContain(
+      'primitives/no-raw-table'
+    );
+    expect(await ruleIds('<span class="badge ok">Active</span>', filePath)).toContain('primitives/no-raw-badge');
+    expect(await ruleIds('<button type="button" class="text-button">Edit</button>', filePath)).toContain(
+      'primitives/no-raw-text-button'
+    );
+    expect(await ruleIds('<textarea rows="3"></textarea>', filePath)).toContain('primitives/no-raw-textarea');
+    expect(await ruleIds('<select><option value="a">A</option></select>', filePath)).toContain(
+      'primitives/no-raw-select'
+    );
+    expect(await ruleIds('<button type="button" role="switch" aria-checked="false"></button>', filePath)).toContain(
+      'primitives/no-raw-switch'
+    );
+    expect(await ruleIds('<span class="field-error">Required</span>', filePath)).toContain(
+      'primitives/no-raw-field-error'
+    );
+  });
+
   it('allows raw HTML primitives inside shared components', async () => {
     const filePath = 'src/lib/components/Sample.svelte';
     const source = `

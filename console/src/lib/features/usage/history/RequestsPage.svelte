@@ -8,6 +8,7 @@
   import SavedFilters from '../SavedFilters.svelte';
   import { requestQueries, requestKeys, type RequestPollInterval } from '#lib/domain/requests/api.js';
 
+  import RequestDetailActions from '#lib/features/usage/history/RequestDetailActions.svelte';
   import RequestTimeline from '#lib/features/usage/history/RequestTimeline.svelte';
   import RequestResults from '#lib/features/usage/history/RequestResults.svelte';
   import { goto } from '$app/navigation';
@@ -98,6 +99,8 @@
           applyListSearch(listState, requestUrl, search.replace(/^\?/, ''));
         }}
       />
+    {:else if detail.data}
+      <RequestDetailActions data={detail.data} />
     {/if}
   {/snippet}
 </PageHeader>

@@ -22,6 +22,7 @@
     validate,
     fields: Fields,
     prefix,
+    projectId,
     editable,
     extra
   }: {
@@ -33,8 +34,9 @@
     toForm: (doc?: Doc) => Form;
     toInput: (form: Form) => Input;
     validate: (form: Form) => string;
-    fields: Component<{ form: Form; prefix: string; disabled?: boolean }, object, 'form'>;
+    fields: Component<{ form: Form; prefix: string; disabled?: boolean; projectId?: string }, object, 'form'>;
     prefix?: string;
+    projectId?: string;
     editable: boolean;
     extra?: Snippet<[Doc]>;
   } = $props();
@@ -104,7 +106,7 @@
   >
     {#if etag}
       <form onsubmit={submit}>
-        <Fields bind:form prefix={prefix ?? ''} disabled={action.busy || !editable} />
+        <Fields bind:form prefix={prefix ?? ''} disabled={action.busy || !editable} {projectId} />
         {#if policy.data && extra}{@render extra(policy.data)}{/if}
         <FormErrorSummary message={action.error} />
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Destination, Rule } from '#lib/features/notifications/api.js';
 import {
   availableDestinations,
+  formatAlertSyncFailure,
   inlineAlertRows,
   inlineAlertsChanged,
   matchingThresholdRules,
@@ -114,7 +115,7 @@ describe('inlineAlerts helpers', () => {
       calls.push(`delete:${rule.id}`);
     });
 
-    await syncInlineAlerts({
+    const result = await syncInlineAlerts({
       initialRules,
       rows: nextRows,
       subjectKind: 'project',
@@ -128,5 +129,75 @@ describe('inlineAlerts helpers', () => {
     });
 
     expect(calls).toEqual(['delete:r-del', 'update:r-edit:75:dest-2', 'create:month:100:dest-2']);
+    expect(result.ok).toBe(true);
+    expect(result.deletedIds).toEqual(['r-del']);
+    expect(result.updated.map((item) => item.rule.id)).toEqual(['r-edit']);
+    expect(result.created.map((item) => item.rule.id)).toEqual(['r-new']);
+    expect(result.failures).toEqual([]);
+    expect(result.rowErrors).toEqual({});
+    expect(result.reconciledRows[2]).toMatchObject({ key: 'r-new', ruleId: 'r-new' });
+  });
+
+  it('reconciles committed mutations and reports per-row errors on partial failure', async () => {
+    const edited = makeRule({ id: 'r-edit', window_kind: 'day', threshold_percent: 50, destination_id: 'dest-1' });
+    const removed = makeRule({ id: 'r-del', window_kind: 'week', threshold_percent: 90, destination_id: 'dest-1' });
+    const initialRules = [edited, removed];
+
+    const nextRows = [
+      { ...inlineAlertRows([edited])[0], threshold_percent: '60' },
+      { key: 'new-ok', window_kind: 'month' as const, threshold_percent: '80', destination_id: 'dest-1' },
+      { key: 'new-fail', window_kind: 'month' as const, threshold_percent: '95', destination_id: 'dest-2' }
+    ];
+
+    const calls: string[] = [];
+    const remove = vi.fn(async (rule) => {
+      calls.push(`delete:${rule.id}`);
+    });
+    const update = vi.fn(async (rule, input) => {
+      calls.push(`update:${rule.id}:${input.threshold_percent}`);
+      return makeRule({ ...rule, threshold_percent: input.threshold_percent, etag: 'etag-2' });
+    });
+    const create = vi.fn(async (input) => {
+      calls.push(`create:${input.threshold_percent}`);
+      if (input.threshold_percent === 95) {
+        throw new Error('Destination dest-2 is disabled.');
+      }
+      return makeRule({ id: 'r-created', name: input.name, threshold_percent: input.threshold_percent });
+    });
+
+    const result = await syncInlineAlerts({
+      initialRules,
+      rows: nextRows,
+      subjectKind: 'project',
+      subjectId: 'proj-1',
+      projectId: 'proj-1',
+      subjectLabel: 'Project budget',
+      create,
+      update,
+      remove,
+      newRequestId: () => 'req-id'
+    });
+
+    expect(calls).toEqual(['delete:r-del', 'update:r-edit:60', 'create:80', 'create:95']);
+    expect(result.ok).toBe(false);
+    expect(result.deletedIds).toEqual(['r-del']);
+    expect(result.updated).toHaveLength(1);
+    expect(result.created).toHaveLength(1);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]).toMatchObject({
+      action: 'create',
+      key: 'new-fail',
+      message: 'Destination dest-2 is disabled.'
+    });
+    expect(result.rowErrors).toEqual({ 'new-fail': { save: 'Destination dest-2 is disabled.' } });
+    expect(result.reconciledRows).toEqual([
+      expect.objectContaining({ key: 'r-edit', ruleId: 'r-edit', threshold_percent: '60' }),
+      expect.objectContaining({ key: 'r-created', ruleId: 'r-created', threshold_percent: '80' }),
+      expect.objectContaining({ key: 'new-fail', threshold_percent: '95' })
+    ]);
+    expect(result.reconciledRows[2].ruleId).toBeUndefined();
+    expect(formatAlertSyncFailure(result, { budgetSaved: true, subjectLabel: 'Project budget' })).toBe(
+      'Project budget saved and 3 alert changes saved, but 1 alert failed to save: Destination dest-2 is disabled.'
+    );
   });
 });

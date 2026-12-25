@@ -36,6 +36,35 @@ describe('EntityLink', () => {
     const { target } = mountWithState(EntityLink, { kind: null, id: null, label: 'gpt-4o', strong: true });
     expect(target.querySelector('a')).toBeNull();
     expect(target.querySelector('strong')?.textContent?.trim()).toBe('gpt-4o');
+    expect(target.querySelector('strong')?.getAttribute('title')).toBeNull();
     expect(target.querySelector('button')).toBeNull();
+  });
+
+  it('applies truncation class and exposes full label via title when truncate is enabled', () => {
+    const longSlug = 'prod-customer-support-claude-3-7-sonnet-20250219';
+    serve(() => json({}), ['read']);
+    const { target: linked } = mountWithState(EntityLink, {
+      kind: 'route',
+      id: 'route-1',
+      label: longSlug,
+      strong: true,
+      truncate: true,
+      copy: true,
+      copyAriaLabel: 'Copy route ID route-1'
+    });
+    expect(linked.querySelector('.entity-ref.truncate')).not.toBeNull();
+    const anchor = linked.querySelector('a.entity-label');
+    expect(anchor?.getAttribute('title')).toBe(longSlug);
+    expect(linked.querySelector('button[aria-label="Copy route ID route-1"]')).not.toBeNull();
+
+    const { target: plain } = mountWithState(EntityLink, {
+      kind: null,
+      id: null,
+      label: longSlug,
+      strong: true,
+      truncate: true
+    });
+    expect(plain.querySelector('.entity-ref.truncate')).not.toBeNull();
+    expect(plain.querySelector('strong.entity-label')?.getAttribute('title')).toBe(longSlug);
   });
 });

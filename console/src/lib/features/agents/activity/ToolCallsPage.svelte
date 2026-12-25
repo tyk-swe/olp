@@ -55,7 +55,7 @@
       <EntityPicker {...attributes} source={projectOptions} emptyLabel="All authorized projects" bind:value={project} />
     {/snippet}
   </FormField>
-  <FormField label="API key UUID (optional)">
+  <FormField label="API key (optional)">
     {#snippet control(attributes)}
       <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All API keys" bind:value={key} />
     {/snippet}

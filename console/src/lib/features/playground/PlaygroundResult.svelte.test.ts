@@ -190,3 +190,93 @@ it('exposes Ready continuation branches as a labeled group', () => {
   buttons[1].click();
   expect(selectStrictTurn).toHaveBeenCalledExactlyOnceWith(1);
 });
+
+describe('PlaygroundResult telemetry deduplication', () => {
+  it('shows latency, TTFT, total tokens, and cost once in metrics bar for non-streaming results', () => {
+    const playground = makePlayground({
+      mutation: {
+        isPending: false,
+        isError: false,
+        error: null,
+        data: {
+          id: 'resp-1',
+          model: 'support-chat',
+          provider_model: 'gpt-4o-mini',
+          finish_reason: 'stop',
+          output_text: 'Hello',
+          ttft_ms: 120,
+          latency_ms: 480,
+          estimated_cost: '0.0012',
+          currency: 'USD',
+          usage: { input_tokens: 50, cached_input_tokens: 10, output_tokens: 30, reasoning_tokens: 5, total_tokens: 80 }
+        }
+      }
+    });
+    const { target } = mountWithState(PlaygroundResult, { playground: playground as unknown as PlaygroundState });
+
+    const metricsBar = target.querySelector('[data-testid="result-metrics-bar"]');
+    expect(metricsBar?.textContent).toContain('TTFT 120 ms');
+    expect(metricsBar?.textContent).toContain('Latency 480 ms');
+    expect(metricsBar?.textContent).toContain('Tokens 80');
+    expect(metricsBar?.textContent).toContain('$0.0012');
+
+    // No duplicate latency StatusBadge in header when metrics bar is visible
+    expect(target.querySelector('.result-heading-controls .badge')).toBeNull();
+
+    // Facts list keeps non-duplicated metadata and granular token breakdowns only
+    const terms = [...target.querySelectorAll('dl dt')].map((dt) => dt.textContent?.trim());
+    expect(terms).toEqual([
+      'Response ID',
+      'Route',
+      'Provider model',
+      'Finish reason',
+      'Input tokens',
+      'Cached input tokens',
+      'Output tokens',
+      'Reasoning tokens'
+    ]);
+  });
+
+  it('shows latency, TTFT, total tokens, and cost once in metrics bar for streaming results', () => {
+    const playground = makePlayground({
+      hasStream: true,
+      streaming: false,
+      streamAssistantText: 'Streamed reply',
+      streamDone: {
+        id: 'resp-stream-1',
+        model: 'support-chat',
+        provider_model: 'gpt-4o-mini',
+        finish_reason: 'stop',
+        ttft_ms: 95,
+        latency_ms: 410,
+        estimated_cost: '0.0008',
+        currency: 'USD',
+        usage: { input_tokens: 20, output_tokens: 15, total_tokens: 35 }
+      }
+    });
+    const { target } = mountWithState(PlaygroundResult, { playground: playground as unknown as PlaygroundState });
+
+    const metricsBar = target.querySelector('[data-testid="result-metrics-bar"]');
+    expect(metricsBar?.textContent).toContain('TTFT 95 ms');
+    expect(metricsBar?.textContent).toContain('Latency 410 ms');
+    expect(metricsBar?.textContent).toContain('Tokens 35');
+    expect(metricsBar?.textContent).toContain('$0.0008');
+
+    expect(target.querySelector('.result-heading-controls .badge')).toBeNull();
+
+    const terms = [...target.querySelectorAll('dl dt')].map((dt) => dt.textContent?.trim());
+    expect(terms).toEqual(['Response ID', 'Route', 'Provider model', 'Finish reason', 'Input tokens', 'Output tokens']);
+  });
+
+  it('retains the header latency badge when metrics bar is absent in native or audio modes', () => {
+    const playground = makePlayground({
+      publicMode: 'audio',
+      publicLatencyMs: 325,
+      audioResult: { route: 'whisper-route', format: 'json', text: '{"text":"Hello"}' }
+    });
+    const { target } = mountWithState(PlaygroundResult, { playground: playground as unknown as PlaygroundState });
+
+    expect(target.querySelector('[data-testid="result-metrics-bar"]')).toBeNull();
+    expect(target.querySelector('.result-heading-controls')?.textContent).toContain('325 ms');
+  });
+});

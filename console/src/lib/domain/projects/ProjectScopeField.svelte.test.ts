@@ -17,7 +17,10 @@ it('keeps the chosen project selectable when a later refresh fails', async () =>
     ['read']
   );
   const { target, client } = mountWithState(ProjectScopeField, { value: '', unassigned: false });
-  await eventually(() => assert.isDefined(findButton(target, 'Retry')));
+  await eventually(() => {
+    assert.isDefined(findButton(target, 'Retry'));
+    expect(target.querySelector('[role="alert"]')?.textContent?.trim()).toBe('Projects are unavailable.');
+  });
   reachable = true;
   clickButton(target, 'Retry');
   const select = await eventually(() => {
@@ -33,4 +36,45 @@ it('keeps the chosen project selectable when a later refresh fails', async () =>
 
   expect(target.querySelector('select')?.value).toBe('Beacon');
   expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('offers Installation-wide and binds the selected project value', async () => {
+  serve(
+    (request) => {
+      route(request, 'GET', '/api/v1/project-memberships');
+      return json({ items: ['Atlas', 'Beacon'].map((name) => ({ id: name, name, role: 'manager' })) });
+    },
+    ['read']
+  );
+  let boundValue = '';
+  const { target } = mountWithState(ProjectScopeField, {
+    get value() {
+      return boundValue;
+    },
+    set value(next: string) {
+      boundValue = next;
+    },
+    unassigned: true
+  });
+  const select = await eventually(() => {
+    const found = target.querySelector('select');
+    expect(found?.options).toHaveLength(3);
+    return found!;
+  });
+
+  expect(Array.from(select.options, (option) => ({ value: option.value, label: option.textContent?.trim() }))).toEqual([
+    { value: '', label: 'Installation-wide' },
+    { value: 'Atlas', label: 'Atlas' },
+    { value: 'Beacon', label: 'Beacon' }
+  ]);
+  expect(select.value).toBe('');
+  expect(boundValue).toBe('');
+
+  setFieldValue(select, 'Atlas');
+  expect(select.value).toBe('Atlas');
+  expect(boundValue).toBe('Atlas');
+
+  setFieldValue(select, '');
+  expect(select.value).toBe('');
+  expect(boundValue).toBe('');
 });
