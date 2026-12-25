@@ -2,13 +2,17 @@ import { isPositiveAmount } from '#lib/editing/formats.js';
 import { normalizeDecimal, wholeNumber, type FieldErrors } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 type AdmissionLimits = components['schemas']['EndUserLimits'];
+type KeyScopedLimits = components['schemas']['KeyScopedLimits'];
 export const limitFields = [
   { key: 'requests_per_minute', label: 'Requests per minute', kind: 'numeric', placeholder: 'Unlimited' },
   { key: 'tokens_per_minute', label: 'Tokens per minute', kind: 'numeric', placeholder: 'Unlimited' },
   { key: 'max_concurrency', label: 'Concurrent requests', kind: 'numeric', placeholder: 'Unlimited' },
   { key: 'daily_cost_limit', label: 'Daily budget (USD)', kind: 'decimal', placeholder: 'Unlimited' },
   { key: 'weekly_cost_limit', label: 'Weekly budget (USD)', kind: 'decimal', placeholder: 'Unlimited' },
-  { key: 'monthly_cost_limit', label: 'Monthly budget (USD)', kind: 'decimal', placeholder: 'Unlimited' },
+  { key: 'monthly_cost_limit', label: 'Monthly budget (USD)', kind: 'decimal', placeholder: 'Unlimited' }
+] as const;
+export const keyScopedLimitFields = [
+  ...limitFields,
   { key: 'total_cost_limit', label: 'Total / lifetime budget (USD)', kind: 'decimal', placeholder: 'Unlimited' },
   { key: 'budget_duration', label: 'Budget duration', kind: 'duration', placeholder: 'Lifetime (e.g. 1h, 10d, 30d)' }
 ] as const;
@@ -27,7 +31,7 @@ export function isValidBudgetDuration(raw: string): boolean {
   return seconds >= 60 && seconds <= MAX_BUDGET_DURATION_SECONDS;
 }
 
-export type LimitKey = (typeof limitFields)[number]['key'];
+export type LimitKey = (typeof keyScopedLimitFields)[number]['key'];
 export type LimitForm = Record<LimitKey | 'cost_basis' | 'enforcement_mode', string>;
 export const costBasisLabels: Record<NonNullable<AdmissionLimits['cost_basis']>, string> = {
   cost: 'Provider cost',
@@ -37,9 +41,9 @@ export const enforcementModeLabels: Record<NonNullable<AdmissionLimits['enforcem
   hard: 'Hard cap (HTTP 429)',
   soft: 'Soft cap (alert only)'
 };
-export function limitForm(limits?: AdmissionLimits, defaultBasis: 'cost' | '' = 'cost'): LimitForm {
+export function limitForm(limits?: KeyScopedLimits, defaultBasis: 'cost' | '' = 'cost'): LimitForm {
   return {
-    ...Object.fromEntries(limitFields.map(({ key }) => [key, limits?.[key]?.toString() ?? ''])),
+    ...Object.fromEntries(keyScopedLimitFields.map(({ key }) => [key, limits?.[key]?.toString() ?? ''])),
     cost_basis: limits?.cost_basis ?? defaultBasis,
     enforcement_mode: limits?.enforcement_mode ?? 'hard'
   } as LimitForm;
@@ -53,12 +57,7 @@ export function limitsInput(form: LimitForm): AdmissionLimits {
           const value = form[key].trim();
           return [key, value ? Number(value) : null];
         }
-        if (kind === 'decimal') {
-          const value = normalizeDecimal(form[key]);
-          return [key, value || null];
-        }
-        const value = form[key].trim();
-        return [key, value || null];
+        return [key, normalizeDecimal(form[key]) || null];
       })
     ),
     ...(form.cost_basis === 'cost' || form.cost_basis === 'charge' ? { cost_basis: form.cost_basis } : {}),
@@ -68,7 +67,15 @@ export function limitsInput(form: LimitForm): AdmissionLimits {
   };
 }
 
-function limitError(field: (typeof limitFields)[number], value: string, all: LimitForm) {
+export function keyScopedLimitsInput(form: LimitForm): KeyScopedLimits {
+  return {
+    ...limitsInput(form),
+    total_cost_limit: normalizeDecimal(form.total_cost_limit) || null,
+    budget_duration: form.budget_duration.trim() || null
+  };
+}
+
+function limitError(field: (typeof keyScopedLimitFields)[number], value: string, all: LimitForm) {
   if (!value) return undefined;
   if (field.kind === 'duration') {
     if (!isValidBudgetDuration(value)) {
@@ -93,12 +100,15 @@ function limitError(field: (typeof limitFields)[number], value: string, all: Lim
   );
 }
 
-export function limitErrors(limits: LimitForm): FieldErrors<LimitKey> {
+export function limitErrors(limits: LimitForm, keyScoped = false): FieldErrors<LimitKey> {
   return Object.fromEntries(
-    limitFields.map((field) => [field.key, limitError(field, limits[field.key].trim(), limits)])
+    (keyScoped ? keyScopedLimitFields : limitFields).map((field) => [
+      field.key,
+      limitError(field, limits[field.key].trim(), limits)
+    ])
   );
 }
 
-export function limitsError(limits: LimitForm): string {
-  return Object.values(limitErrors(limits)).find(Boolean) ?? '';
+export function limitsError(limits: LimitForm, keyScoped = false): string {
+  return Object.values(limitErrors(limits, keyScoped)).find(Boolean) ?? '';
 }

@@ -1,8 +1,8 @@
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type { components } from '#lib/management/schema.js';
-import { limitForm, limitsInput, limitsError, type LimitForm } from './limitForm';
+import { keyScopedLimitsInput, limitForm, limitsInput, limitsError, type LimitForm } from './limitForm';
 
-type AdmissionLimits = components['schemas']['EndUserLimits'];
+type AdmissionLimits = components['schemas']['KeyScopedLimits'];
 type NamedLimits = Record<string, AdmissionLimits>;
 export type NamedLimitRow = { id: string; name: string; limits: LimitForm };
 
@@ -28,7 +28,11 @@ export function namedLimitForm(value?: NamedLimits | null): NamedLimitRow[] {
   return Object.entries(value ?? {}).map(([name, limits]) => namedLimitRow(name, limits));
 }
 
-export function namedLimitsInput(form: NamedLimitRow[]): NamedLimits {
+export function keyScopedNamedLimitsInput(form: NamedLimitRow[]): NamedLimits {
+  return Object.fromEntries(form.map((row) => [row.name.trim(), keyScopedLimitsInput(row.limits)]));
+}
+
+export function namedLimitsInput(form: NamedLimitRow[]): Record<string, components['schemas']['EndUserLimits']> {
   return Object.fromEntries(form.map((row) => [row.name.trim(), limitsInput(row.limits)]));
 }
 
@@ -40,7 +44,7 @@ export function namedLimitsError(form: NamedLimitRow[], kind: NamedLimitKind): s
   if (names.some((name) => !validName(name)) || new Set(names).size !== names.length)
     return `Enter a unique ${label.toLowerCase()} for every entry.`;
   for (const row of form) {
-    const error = limitsError(row.limits);
+    const error = limitsError(row.limits, kind === 'route' || kind === 'model');
     if (error) return error;
   }
   return '';

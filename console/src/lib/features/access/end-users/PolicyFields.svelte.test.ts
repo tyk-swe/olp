@@ -23,6 +23,8 @@ describe('PolicyFields end-user hash copy', () => {
     expect(target.textContent).toContain(FIELDS.endUserHash.label);
     expect(target.textContent).toContain(FIELDS.endUserHash.hint);
     expect(target.textContent).toContain('Blocked end-user hashes');
+    expect(target.textContent).not.toContain('Total / lifetime budget');
+    expect(target.textContent).not.toContain('Budget duration');
     expect(target.textContent?.toLowerCase()).not.toContain('digest');
   });
 });
