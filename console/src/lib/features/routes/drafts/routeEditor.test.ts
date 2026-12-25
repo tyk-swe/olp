@@ -28,6 +28,17 @@ describe('route validation and serialization', () => {
     { slug: '', valid: false },
     { slug: '.leading-dot', valid: false },
     { slug: 'team/route', valid: true },
+    { slug: 'anthropic/*', valid: true },
+    { slug: 'team/anthropic/*', valid: true },
+    { slug: '*', valid: false },
+    { slug: '/*', valid: false },
+    { slug: 'anthropic*', valid: false },
+    { slug: 'anthropic/**', valid: false },
+    { slug: 'anthropic/*/*', valid: false },
+    { slug: 'anthropic/*/claude', valid: false },
+    { slug: 'anthropic//*', valid: false },
+    { slug: `${'a'.repeat(254)}/*`, valid: true },
+    { slug: `${'a'.repeat(255)}/*`, valid: false },
     { slug: 'a'.repeat(257), valid: false }
   ])('validates route and policy names consistently', ({ slug, valid }) => {
     expect(validateRouteEditor({ ...route, slug }) === null).toBe(valid);

@@ -29,6 +29,7 @@ type RouteLeg struct {
 	prepared        *requestPreparation
 	affinity        []byte
 	Route           *routing.Route
+	modelSuffix     string
 	attempts        []routing.Attempt
 	budget          int
 	decisions       []routing.Decision
@@ -73,6 +74,7 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 		CheckSlots: true, CredentialEligibility: s.Runtime.Eligibility,
 		Context:          ctx,
 		CallerCostExempt: x.CallerCostExempt(),
+		ModelSuffix:      x.Plan.Leg.modelSuffix,
 	}
 	x.Pricing.commitmentsAt = options.Now
 	if s.Admission.Ready() {

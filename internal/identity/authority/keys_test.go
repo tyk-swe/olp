@@ -3,6 +3,7 @@ package authority
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
@@ -34,5 +35,48 @@ func TestEnforcementModeNormalizationAndDefaults(t *testing.T) {
 	got, ok := errors.AsType[*problem.Problem](err)
 	if !ok || got.Status != 422 || got.Field != "enforcement_mode" {
 		t.Fatalf("invalid enforcement_mode err = %#v, want 422 for enforcement_mode", err)
+	}
+}
+
+func TestAuthorityAllowsWildcardRouteSlugAndGroups(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	projectID := "00000000-0000-0000-0000-000000000001"
+	direct := Authority{
+		Policy: KeyPolicy{
+			Scopes:        []string{"inference"},
+			AllowedRoutes: []string{"anthropic/*"},
+		},
+	}
+	if !direct.Allows("inference", "anthropic/*", nil, now) {
+		t.Fatal("direct allowed_routes did not allow resolved wildcard route anthropic/*")
+	}
+	if direct.Allows("inference", "anthropic/claude-sonnet-4-6", nil, now) {
+		t.Fatal("direct allowed_routes unexpectedly matched an exact route slug not in the allowlist")
+	}
+	if direct.Allows("inference", "openai/*", nil, now) {
+		t.Fatal("direct allowed_routes unexpectedly matched openai/*")
+	}
+
+	grouped := Authority{
+		ProjectID: &projectID,
+		Policy: KeyPolicy{
+			Scopes:             []string{"inference"},
+			AllowedRouteGroups: []string{"anthropic-team"},
+		},
+	}
+	groups := RouteGroups{"anthropic-team": []string{"anthropic/*"}}
+	if err := grouped.BindRouteGroups(groups); err != nil {
+		t.Fatalf("BindRouteGroups error = %v", err)
+	}
+	if !grouped.Allows("inference", "anthropic/*", &projectID, now) {
+		t.Fatal("route group did not allow wildcard route anthropic/*")
+	}
+	if grouped.Allows("inference", "openai/*", &projectID, now) {
+		t.Fatal("route group unexpectedly allowed openai/*")
+	}
+	if err := (RouteGroups{"bad": []string{"*"}}).Validate(); err == nil {
+		t.Fatal("route groups accepted bare * wildcard")
 	}
 }

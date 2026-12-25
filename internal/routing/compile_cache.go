@@ -3,6 +3,7 @@ package routing
 import (
 	"encoding/json"
 	"math/big"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
@@ -46,6 +47,53 @@ func (p *Provider) Supports(model, operation, surface, mode string) bool {
 		}
 	}
 	return false
+}
+
+// HasModel reports whether model appears in the provider's published model
+// capabilities (i.e. is cataloged in provider_models).
+func (p *Provider) HasModel(model string) bool {
+	if p.modelOps != nil {
+		_, ok := p.modelOps[model]
+		return ok
+	}
+	for _, c := range p.Capabilities {
+		if c.Model == model {
+			return true
+		}
+	}
+	return false
+}
+
+// ModelsForOperations returns the sorted distinct upstream model names that
+// advertise at least one of ops.
+func (p *Provider) ModelsForOperations(ops []string) []string {
+	if len(ops) == 0 {
+		return nil
+	}
+	var models []string
+	if p.modelOps != nil {
+		for model, supported := range p.modelOps {
+			for _, op := range ops {
+				if _, ok := supported[op]; ok {
+					models = append(models, model)
+					break
+				}
+			}
+		}
+		slices.Sort(models)
+		return models
+	}
+	seen := map[string]struct{}{}
+	for _, c := range p.Capabilities {
+		if slices.Contains(ops, c.Operation) {
+			if _, ok := seen[c.Model]; !ok {
+				seen[c.Model] = struct{}{}
+				models = append(models, c.Model)
+			}
+		}
+	}
+	slices.Sort(models)
+	return models
 }
 
 type parsedRat struct {

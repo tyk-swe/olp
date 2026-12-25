@@ -117,6 +117,14 @@ func (b Behavior) Validate(slug string, tagged func(string) bool) error {
 			return err
 		}
 	}
+	if b.UncatalogedModels != "" {
+		if b.UncatalogedModels != UncatalogedModelsCatalogOnly && b.UncatalogedModels != UncatalogedModelsAllow {
+			return invalidValue("uncataloged_models", "Use catalog_only or allow_uncataloged.")
+		}
+		if !ids.IsWildcardRouteSlug(slug) {
+			return invalidValue("uncataloged_models", "Uncataloged model policy applies only to wildcard prefix routes.")
+		}
+	}
 	return nil
 }
 

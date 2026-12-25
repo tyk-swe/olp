@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -108,6 +109,13 @@ func (x *requestPreparation) buildStrict(provider *routing.Provider, targetID, m
 		return preparedProvider{}, &oif.Incompatibility{Code: "state_carrier", Requirement: "native_history", Message: "Remove translated reasoning state before using a strict route."}
 	}
 	template, _ := x.snapshot.InteractionTemplate(x.route.Slug, targetID)
+	if template == nil && x.route != nil && ids.IsWildcardRouteSlug(x.route.Slug) && provider != nil {
+		compiled, err := interaction.Compile(interaction.Config{Provider: provider.Connector(), ProviderID: provider.ID, RevisionID: provider.RevisionID, Model: model})
+		if err != nil {
+			return preparedProvider{}, err
+		}
+		template = compiled
+	}
 	if template == nil {
 		return preparedProvider{}, &oif.Incompatibility{Code: "target_capability", Requirement: "compiled_interaction", Message: "The selected target has no compiled strict interaction contract."}
 	}

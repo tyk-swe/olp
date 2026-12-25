@@ -59,3 +59,89 @@ func TestRouteSlugWithNamespace(t *testing.T) {
 		t.Fatal("invalid route slug boundaries")
 	}
 }
+
+func TestWildcardRouteSlugs(t *testing.T) {
+	t.Parallel()
+	valid := []struct {
+		slug, prefix string
+	}{
+		{"anthropic/*", "anthropic/"},
+		{"team/anthropic/*", "team/anthropic/"},
+		{"a/*", "a/"},
+		{"us.east:1@v2/*", "us.east:1@v2/"},
+		{strings.Repeat("a", 254) + "/*", strings.Repeat("a", 254) + "/"},
+	}
+	for _, tc := range valid {
+		if !ids.ValidRouteSlug(tc.slug) {
+			t.Errorf("ValidRouteSlug(%q) = false, want true", tc.slug)
+		}
+		if !ids.IsWildcardRouteSlug(tc.slug) {
+			t.Errorf("IsWildcardRouteSlug(%q) = false, want true", tc.slug)
+		}
+		if got, ok := ids.WildcardRoutePrefix(tc.slug); !ok || got != tc.prefix {
+			t.Errorf("WildcardRoutePrefix(%q) = (%q, %v), want (%q, true)", tc.slug, got, ok, tc.prefix)
+		}
+	}
+
+	invalid := []string{
+		"*",
+		"/*",
+		"anthropic*",
+		"anthropic/**",
+		"anthropic/*/*",
+		"anthropic/*/claude",
+		"*/claude",
+		"anthropic//*",
+		".anthropic/*",
+		strings.Repeat("a", 255) + "/*",
+	}
+	for _, slug := range invalid {
+		if ids.ValidRouteSlug(slug) {
+			t.Errorf("ValidRouteSlug(%q) = true, want false", slug)
+		}
+		if ids.IsWildcardRouteSlug(slug) {
+			t.Errorf("IsWildcardRouteSlug(%q) = true, want false", slug)
+		}
+	}
+
+	if ids.IsWildcardRouteSlug("anthropic/claude-sonnet-4-6") {
+		t.Error("exact slug reported as wildcard")
+	}
+}
+
+func TestValidWildcardModelSuffix(t *testing.T) {
+	t.Parallel()
+	for _, good := range []string{
+		"claude-sonnet-4-6",
+		"gpt-4o-2024-11-20",
+		"us.anthropic.claude-3-5-sonnet-20241022-v2:0",
+		"accounts/fireworks/models/llama-v3p1-8b-instruct",
+		"model@2026_01",
+	} {
+		if !ids.ValidWildcardModelSuffix(good) {
+			t.Errorf("ValidWildcardModelSuffix(%q) = false, want true", good)
+		}
+	}
+	for _, bad := range []string{
+		"",
+		"*",
+		"claude/*",
+		"../secret",
+		"a/../b",
+		"a/..",
+		"..",
+		"./model",
+		"a/./b",
+		"/leading",
+		"trailing/",
+		"double//slash",
+		"has space",
+		"model?query=1",
+		"model#frag",
+		strings.Repeat("a", 257),
+	} {
+		if ids.ValidWildcardModelSuffix(bad) {
+			t.Errorf("ValidWildcardModelSuffix(%q) = true, want false", bad)
+		}
+	}
+}

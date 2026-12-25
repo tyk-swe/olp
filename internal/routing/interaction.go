@@ -67,6 +67,9 @@ func compileTargetTemplates[T any](s *Snapshot, route Route, op string, build fu
 	}
 	templates := make(map[string]T, len(route.Targets))
 	for _, target := range route.Targets {
+		if IsWildcardTargetPattern(target.ProviderModel) {
+			continue
+		}
 		provider, ok := s.Providers[target.ProviderID]
 		if !ok {
 			return nil, fmt.Errorf("route target references an unavailable provider")
@@ -211,6 +214,9 @@ func (s *Snapshot) compileOperations(route Route) (map[string]*unary.Template, e
 			continue
 		}
 		for _, target := range route.Targets {
+			if IsWildcardTargetPattern(target.ProviderModel) {
+				continue
+			}
 			provider, ok := s.Providers[target.ProviderID]
 			if !ok {
 				return nil, fmt.Errorf("route target references an unavailable provider")
@@ -275,6 +281,9 @@ func (s *Snapshot) compileMedia(route Route) (map[string]*media.Template, error)
 			continue
 		}
 		for _, target := range route.Targets {
+			if IsWildcardTargetPattern(target.ProviderModel) {
+				continue
+			}
 			provider, ok := s.Providers[target.ProviderID]
 			if !ok {
 				return nil, fmt.Errorf("route target references an unavailable provider")

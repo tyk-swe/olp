@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
@@ -88,6 +89,9 @@ type Options struct {
 	WorkLimits       WorkLimits
 	Live             bool
 	LazyPrepare      bool
+	// ModelSuffix is the dynamic model identifier captured by a wildcard prefix
+	// route (e.g. "claude-sonnet-4-6" for route "anthropic/*").
+	ModelSuffix string
 }
 
 type Decision struct {
@@ -229,8 +233,14 @@ type rankedCandidate struct {
 // credential authority and transient availability before dispatch.
 func Select(s selectionSource, slug, operation, surface, mode string, affinity []byte, options Options) (Plan, error) {
 	plan := Plan{Attempts: []Attempt{}, Decisions: []Decision{}}
-	route, ok := s.lookupRoute(slug)
+	route, suffix, ok := s.resolveRoute(slug)
 	if !ok {
+		return plan, &SelectionError{Code: RouteNotFound}
+	}
+	if options.ModelSuffix == "" {
+		options.ModelSuffix = suffix
+	}
+	if ids.IsWildcardRouteSlug(route.Slug) && !ids.ValidWildcardModelSuffix(options.ModelSuffix) {
 		return plan, &SelectionError{Code: RouteNotFound}
 	}
 	if !slices.Contains(route.Operations, operation) {

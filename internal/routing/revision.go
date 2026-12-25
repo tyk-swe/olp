@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -158,6 +159,7 @@ type RouteRevision struct {
 	ProjectID                             *string
 	Operations, Targets, Policy, Fidelity []byte
 	Behavior                              []byte
+	ExposeUpstreamModels                  bool
 }
 
 // DecodeRouteRevision reconstructs a route without checking ownership,
@@ -168,6 +170,7 @@ func DecodeRouteRevision(revision RouteRevision) (Route, error) {
 		Revision: revision.Revision, OverallTimeout: revision.OverallTimeout,
 		MaxAttempts: revision.MaxAttempts, PublishedAt: revision.PublishedAt.UTC(),
 		ProjectID: revision.ProjectID, RoutingID: revision.ID,
+		ExposeUpstreamModels: revision.ExposeUpstreamModels,
 	}
 	var targets []PublishedTarget
 	err := json.Unmarshal(revision.Operations, &route.Operations)
@@ -200,7 +203,7 @@ func TargetsFromPublished(targets []PublishedTarget) []Target {
 	result := make([]Target, len(targets))
 	for i, target := range targets {
 		result[i] = Target{
-			ID: target.ID, RoutingID: target.ProviderModelID,
+			ID: target.ID, RoutingID: cmp.Or(target.ProviderModelID, target.ID),
 			ProviderID: target.ProviderID, ProviderModel: target.ProviderModel,
 			Priority: target.Priority, Weight: target.Weight, Timeout: target.TimeoutMS,
 			Tags: target.Tags, Shadow: target.Shadow,

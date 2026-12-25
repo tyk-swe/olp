@@ -41,8 +41,10 @@ type simulationOptions struct {
 
 type simulationInput struct {
 	simulationOptions
-	Operation string          `json:"operation"`
-	Request   json.RawMessage `json:"request"`
+	Operation     string          `json:"operation"`
+	Request       json.RawMessage `json:"request"`
+	modelSuffix   string
+	requestedSlug string
 }
 
 func (input simulationInput) validate() error {
@@ -136,10 +138,12 @@ func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Re
 	if err != nil {
 		return httpkit.Reply{}, database.NotFoundOr(err)
 	}
-	route, ok := snapshot.Routes[slug]
-	if !ok {
+	route, suffix, ok := snapshot.ResolveRoute(slug)
+	if !ok || (ids.IsWildcardRouteSlug(route.Slug) && suffix == "") {
 		return httpkit.Reply{}, problem.NotFound
 	}
+	input.modelSuffix = suffix
+	input.requestedSlug = slug
 	if err := p.Project(route.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
