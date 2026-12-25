@@ -71,9 +71,67 @@ describe('CRUD primitive ESLint guardrails', () => {
     );
   });
 
+  it('rejects raw Dialog with form or guard props or <form> descendants in feature components', async () => {
+    const filePath = 'src/lib/features/example/Sample.svelte';
+
+    expect(
+      await ruleIds(
+        '<script>import Dialog from "#lib/components/Dialog.svelte"; let dirty = false;</script><Dialog title="Edit" {dirty}><p>Body</p></Dialog>',
+        filePath
+      )
+    ).toContain('primitives/no-raw-form-dialog');
+    expect(
+      await ruleIds(
+        '<script>import Dialog from "#lib/components/Dialog.svelte";</script><Dialog title="Edit" dirty={true}><p>Body</p></Dialog>',
+        filePath
+      )
+    ).toContain('primitives/no-raw-form-dialog');
+    expect(
+      await ruleIds(
+        '<script>import Dialog from "#lib/components/Dialog.svelte"; let busy = false;</script><Dialog title="Edit" {busy}><p>Body</p></Dialog>',
+        filePath
+      )
+    ).toContain('primitives/no-raw-form-dialog');
+    expect(
+      await ruleIds(
+        '<script>import Dialog from "#lib/components/Dialog.svelte";</script><Dialog title="Edit" dismissOnBackdrop={false}><p>Body</p></Dialog>',
+        filePath
+      )
+    ).toContain('primitives/no-raw-form-dialog');
+    expect(
+      await ruleIds(
+        '<script>import Dialog from "#lib/components/Dialog.svelte";</script><Dialog title="Edit"><form><input /></form></Dialog>',
+        filePath
+      )
+    ).toContain('primitives/no-raw-form-dialog');
+    expect(
+      await ruleIds(
+        '<script>import Dialog from "#lib/components/Dialog.svelte";</script><Dialog title="Edit">{#snippet children(close)}<form><button type="button" onclick={close}>Cancel</button></form>{/snippet}</Dialog>',
+        filePath
+      )
+    ).toContain('primitives/no-raw-form-dialog');
+  });
+
+  it('allows read-only raw Dialog and FormDialog in feature components', async () => {
+    const filePath = 'src/lib/features/example/Sample.svelte';
+
+    const readOnlyIds = await ruleIds(
+      '<script>import Dialog from "#lib/components/Dialog.svelte";</script><Dialog title="Details" placement="side"><p>Read only</p></Dialog>',
+      filePath
+    );
+    expect(readOnlyIds.filter((id) => id === 'primitives/no-raw-form-dialog')).toEqual([]);
+
+    const formDialogIds = await ruleIds(
+      '<script>import FormDialog from "#lib/components/FormDialog.svelte";</script><FormDialog title="Edit" dirty={false} busy={false}><form><input /></form></FormDialog>',
+      filePath
+    );
+    expect(formDialogIds.filter((id) => id === 'primitives/no-raw-form-dialog')).toEqual([]);
+  });
+
   it('allows raw HTML primitives inside shared components', async () => {
     const filePath = 'src/lib/components/Sample.svelte';
     const source = `
+      <script>import Dialog from '#lib/components/Dialog.svelte';</script>
       <table class="data-table"><tbody><tr><td>x</td></tr></tbody></table>
       <span class="badge">Active</span>
       <button type="button" class="text-button">Edit</button>
@@ -82,6 +140,7 @@ describe('CRUD primitive ESLint guardrails', () => {
       <button type="button" role="switch" aria-checked="false"></button>
       <p class="field-error">Required</p>
       <small class="field-error">Required</small>
+      <Dialog title="Shared" dirty={true} busy={false}><form></form></Dialog>
     `;
     const ids = await ruleIds(source, filePath);
     expect(ids.filter((id) => id.startsWith('primitives/'))).toEqual([]);

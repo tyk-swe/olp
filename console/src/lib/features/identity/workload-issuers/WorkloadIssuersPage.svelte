@@ -13,7 +13,7 @@
   import IssuerFields from './IssuerFields.svelte';
   import { workloadIssuerKeys } from './api';
   import Callout from '#lib/components/Callout.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -157,13 +157,12 @@
   {/snippet}
 </QueryTable>
 {#if opened}
-  <Dialog
+  <FormDialog
     title={editing ? `Edit ${editing.name}` : 'New workload issuer'}
     placement="side"
     size="wide"
     {dirty}
     {busy}
-    dismissOnBackdrop={false}
     onClose={() => {
       opened = false;
       pending = undefined;
@@ -191,7 +190,7 @@
         </FormActions>
       </form>
     {/snippet}
-  </Dialog>
+  </FormDialog>
 {/if}
 
 <style>

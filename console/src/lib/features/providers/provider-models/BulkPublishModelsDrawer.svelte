@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { getProvider, type ProviderModelInventory } from '#lib/domain/providers/api.js';
@@ -128,13 +128,14 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title={`Publish ${entries.length} ${entries.length === 1 ? 'route' : 'routes'}`}
   description="Review route slugs and conflict handling before publishing in one atomic runtime generation."
   placement="side"
   size="wide"
   {busy}
-  canClose={() => !busy}
+  dirty={false}
+  dismissOnBackdrop={true}
   {onClose}
 >
   <div class="stack">
@@ -172,4 +173,4 @@
       </Button>
     </div>
   </div>
-</Dialog>
+</FormDialog>

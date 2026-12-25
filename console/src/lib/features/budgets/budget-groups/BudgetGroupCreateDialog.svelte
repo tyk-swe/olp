@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
@@ -45,7 +45,7 @@
   }
 </script>
 
-<Dialog title="New budget group" placement="side" {dirty} busy={action.busy} dismissOnBackdrop={false} {onClose}>
+<FormDialog title="New budget group" placement="side" {dirty} busy={action.busy} {onClose}>
   {#snippet children(close)}
     <form onsubmit={submit}>
       <fieldset class="stack" disabled={action.busy}>
@@ -94,4 +94,4 @@
       </fieldset>
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>

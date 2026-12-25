@@ -50,7 +50,7 @@
   }
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -132,12 +132,11 @@
   </div>
   {#if !creating}<FormErrorSummary message={decide.error} />{/if}
   {#if canRequest && creating}
-    <Dialog
+    <FormDialog
       title="Request a budget increase"
       placement="side"
       {dirty}
       busy={create.busy}
-      dismissOnBackdrop={false}
       onClose={() => (creating = false)}
     >
       {#snippet children(close)}
@@ -184,7 +183,7 @@
           </div>
         </form>
       {/snippet}
-    </Dialog>
+    </FormDialog>
   {/if}
   {#snippet emptyAction()}
     {#if canRequest}

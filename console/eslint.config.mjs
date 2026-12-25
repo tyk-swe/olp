@@ -76,6 +76,20 @@ function hasAttributeValue(node, attrName, target) {
   return false;
 }
 
+const FORM_DIALOG_PROPS = new Set(['dirty', 'busy', 'dismissOnBackdrop']);
+
+function hasFormDialogProp(node) {
+  for (const attr of node.startTag?.attributes ?? []) {
+    if (
+      (attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
+      FORM_DIALOG_PROPS.has(attr.key?.name)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const consolePrimitivesPlugin = {
   rules: {
     'no-raw-table': {
@@ -183,6 +197,37 @@ const consolePrimitivesPlugin = {
           }
         };
       }
+    },
+    'no-raw-form-dialog': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        const dialogStack = [];
+        return {
+          SvelteElement(node) {
+            if (node.kind === 'component' && node.name?.name === 'Dialog') {
+              dialogStack.push({ node, hasFormProp: hasFormDialogProp(node), hasFormDescendant: false });
+              return;
+            }
+            if (node.kind === 'html' && node.name?.name === 'form' && dialogStack.length > 0) {
+              for (const entry of dialogStack) {
+                entry.hasFormDescendant = true;
+              }
+            }
+          },
+          'SvelteElement:exit'(node) {
+            if (dialogStack.length > 0 && dialogStack[dialogStack.length - 1].node === node) {
+              const entry = dialogStack.pop();
+              if (entry.hasFormProp || entry.hasFormDescendant) {
+                context.report({
+                  node,
+                  message:
+                    'Use FormDialog (#lib/components/FormDialog.svelte) instead of raw Dialog for form or guarded dialogs.'
+                });
+              }
+            }
+          }
+        };
+      }
     }
   }
 };
@@ -240,7 +285,8 @@ export default [
       'primitives/no-raw-textarea': 'error',
       'primitives/no-raw-select': 'error',
       'primitives/no-raw-switch': 'error',
-      'primitives/no-raw-field-error': 'error'
+      'primitives/no-raw-field-error': 'error',
+      'primitives/no-raw-form-dialog': 'error'
     }
   }
 ];

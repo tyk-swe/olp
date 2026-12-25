@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import { onDestroy } from 'svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import InputField from '#lib/components/InputField.svelte';
 
   let {
@@ -60,7 +60,7 @@
   }
 </script>
 
-<Dialog {title} {description} {busy} dismissOnBackdrop={false} canClose={() => !busy} onClose={cancel}>
+<FormDialog {title} {description} {busy} dirty={false} onClose={cancel}>
   {#snippet children(close)}
     <form onsubmit={submit} novalidate>
       <InputField
@@ -92,7 +92,7 @@
       </div>
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>
 
 <style>
   .form-actions {
