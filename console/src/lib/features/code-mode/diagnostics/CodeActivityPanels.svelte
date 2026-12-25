@@ -50,7 +50,7 @@
             <CopyButton
               value={refusal.end_user_digest}
               label="Copy"
-              ariaLabel="Copy end-user hash"
+              context="end-user hash"
               class="button button-quiet button-sm"
             />
             {#if onFilterEndUser}

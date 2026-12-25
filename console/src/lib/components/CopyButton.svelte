@@ -3,27 +3,36 @@
   import type { ClassValue } from 'svelte/elements';
   import NavIcon from '#lib/components/NavIcon.svelte';
 
+  type CopyButtonBaseProps = {
+    value: string;
+    label?: string;
+    copiedLabel?: string;
+    context?: string;
+    autofocus?: boolean;
+    class?: ClassValue;
+  };
+
+  type CopyButtonProps =
+    | (CopyButtonBaseProps & { iconOnly?: false; ariaLabel?: never })
+    | (CopyButtonBaseProps & { iconOnly: true; ariaLabel?: string });
+
   let {
     value,
     label = 'Copy',
     copiedLabel = 'Copied',
+    context,
     ariaLabel,
     autofocus = false,
     iconOnly = false,
     class: className = 'button button-secondary button-sm'
-  }: {
-    value: string;
-    label?: string;
-    copiedLabel?: string;
-    ariaLabel?: string;
-    autofocus?: boolean;
-    iconOnly?: boolean;
-    class?: ClassValue;
-  } = $props();
+  }: CopyButtonProps = $props();
 
   let outcome = $state<{ value: string; copied: boolean }>();
   let reset: ReturnType<typeof setTimeout> | undefined;
   const current = $derived(outcome?.value === value ? outcome : undefined);
+  const trimmedContext = $derived(context?.trim() || undefined);
+  const composedLabel = $derived(trimmedContext ? `${label} for ${trimmedContext}` : label);
+  const iconAriaLabel = $derived(ariaLabel ?? composedLabel);
 
   async function copy() {
     const copying = value;
@@ -45,13 +54,15 @@
 <button
   class={className}
   type="button"
-  aria-label={ariaLabel ?? (iconOnly ? label : undefined)}
-  title={iconOnly ? (current?.copied ? copiedLabel : (ariaLabel ?? label)) : undefined}
+  aria-label={iconOnly ? iconAriaLabel : undefined}
+  title={iconOnly ? (current?.copied ? copiedLabel : iconAriaLabel) : undefined}
   data-autofocus={autofocus || undefined}
   onclick={copy}
 >
   <NavIcon name={current?.copied ? 'check' : 'copy'} size={iconOnly ? 14 : 16} />
-  {#if !iconOnly}{current?.copied ? copiedLabel : label}{/if}
+  {#if !iconOnly}{current?.copied ? copiedLabel : label}{#if trimmedContext}<span class="sr-only">
+        {` for ${trimmedContext}`}
+      </span>{/if}{/if}
 </button>
 <span class={current?.copied === false ? 'inline-status' : 'sr-only'} role="status">
   {#if current}{current.copied ? copiedLabel : 'Copy failed. Select the text and copy it.'}{/if}

@@ -113,7 +113,7 @@
           <a href={resolve(`routes/${resolvedRoute.id}`)}>{resolvedRoute.slug}</a>
           <small class="id-meta">
             <span class="mono">{resolvedRoute.id}</span>
-            <CopyButton value={resolvedRoute.id} label="Copy ID" ariaLabel={`Copy route ID ${resolvedRoute.id}`} />
+            <CopyButton value={resolvedRoute.id} label="Copy ID" context={`route ${resolvedRoute.id}`} />
           </small>
         {:else}
           {data.route}
@@ -139,12 +139,12 @@
           <a href={resolve(`keys/${resolvedKey.id}`)}>{resolvedKey.name}</a>
           <small class="id-meta">
             <span class="mono">{resolvedKey.id}</span>
-            <CopyButton value={resolvedKey.id} label="Copy ID" ariaLabel={`Copy API key ID ${resolvedKey.id}`} />
+            <CopyButton value={resolvedKey.id} label="Copy ID" context={`API key ${resolvedKey.id}`} />
           </small>
         {:else if data.api_key_id}
           <span class="id-meta">
             <span class="mono">{data.api_key_id}</span>
-            <CopyButton value={data.api_key_id} label="Copy ID" ariaLabel={`Copy API key ID ${data.api_key_id}`} />
+            <CopyButton value={data.api_key_id} label="Copy ID" context={`API key ${data.api_key_id}`} />
           </span>
         {:else}
           —

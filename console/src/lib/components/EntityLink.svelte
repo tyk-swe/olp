@@ -53,13 +53,22 @@
     <span class={['entity-label', mono && 'mono']} title={truncate ? text : undefined}>{text}</span>
   {/if}
   {#if copy && valueToCopy}
-    <CopyButton
-      value={valueToCopy}
-      label={copyLabel}
-      ariaLabel={copyAriaLabel ?? `Copy ${valueToCopy}`}
-      iconOnly={iconOnlyCopy}
-      class={iconOnlyCopy ? 'entity-copy-btn' : 'button button-secondary button-sm'}
-    />
+    {#if iconOnlyCopy}
+      <CopyButton
+        value={valueToCopy}
+        label={copyLabel}
+        ariaLabel={copyAriaLabel ?? `Copy ${valueToCopy}`}
+        iconOnly
+        class="entity-copy-btn"
+      />
+    {:else}
+      <CopyButton
+        value={valueToCopy}
+        label={copyLabel}
+        context={valueToCopy}
+        class="button button-secondary button-sm"
+      />
+    {/if}
   {/if}
 </span>
 

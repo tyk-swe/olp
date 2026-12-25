@@ -99,7 +99,9 @@ it('opens attempts filtered by full binding ID from a binding card', async () =>
   );
   const { target } = mountWithState(CodeDiagnostics, { projectId: 'project', kind: 'bindings', allowed: false });
   await eventually(() => expect(findButton(target, 'View attempts')).toBeDefined());
-  expect(target.querySelector('button[aria-label="Copy binding ID"]')).not.toBeNull();
+  const copyBindingId = findButton(target, 'Copy for binding ID');
+  expect(copyBindingId).toBeDefined();
+  expect(copyBindingId!.getAttribute('aria-label')).toBeNull();
   findButton(target, 'View attempts')?.click();
   await eventually(() => expect(requestedBindings).toEqual([fullId]));
 });

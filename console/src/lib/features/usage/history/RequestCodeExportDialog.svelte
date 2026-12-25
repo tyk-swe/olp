@@ -86,7 +86,7 @@
             <span class="surface-pill mono">{normalizedSurface}</span>
             <span class="template-note">Template only · uses $OLP_API_KEY</span>
           </div>
-          <CopyButton value={snippet} ariaLabel="Copy code snippet" class="button button-sm" />
+          <CopyButton value={snippet} context="code snippet" class="button button-sm" />
         </div>
         <pre class="code-block" data-testid="export-code-snippet">{snippet}</pre>
       </div>

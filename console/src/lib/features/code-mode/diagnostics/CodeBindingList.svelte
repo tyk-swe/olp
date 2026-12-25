@@ -87,12 +87,12 @@
       <dt>Binding ID</dt>
       <dd class="id-cell">
         <code title={item.id}>{shortId(item.id)}</code>
-        <CopyButton value={item.id} label="Copy" ariaLabel="Copy binding ID" class="button button-quiet button-sm" />
+        <CopyButton value={item.id} label="Copy" context="binding ID" class="button button-quiet button-sm" />
       </dd>
       <dt>Root ID</dt>
       <dd class="id-cell">
         <code title={item.root_id}>{shortId(item.root_id)}</code>
-        <CopyButton value={item.root_id} label="Copy" ariaLabel="Copy root ID" class="button button-quiet button-sm" />
+        <CopyButton value={item.root_id} label="Copy" context="root ID" class="button button-quiet button-sm" />
       </dd>
     </dl>
   </ResourceCard>
