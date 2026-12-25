@@ -253,6 +253,9 @@ func TestExecuteTransportFailureIsNeverRetried(t *testing.T) {
 	if _, ok := first.Outcome.(Uncertain); !ok {
 		t.Fatalf("transport failure was not uncertain: %+v", first)
 	}
+	if len(fixture.ledger.unknown) != 1 {
+		t.Fatalf("transport failure did not call MarkUnknown: %d", len(fixture.ledger.unknown))
+	}
 	repeated := fixture.executor.Execute(t.Context(), fixture.request)
 	unavailable, ok := repeated.Outcome.(ReplayUnavailable)
 	if !ok || unavailable.Call.Status != accounting.StatusOutcomeUnknown || len(fixture.peer.calls) != 1 || len(fixture.ledger.settled) != 0 || len(fixture.ledger.released) != 0 {
@@ -260,8 +263,126 @@ func TestExecuteTransportFailureIsNeverRetried(t *testing.T) {
 	}
 }
 
+func TestExecuteUpstreamRPCErrorSettlesAsUpstreamError(t *testing.T) {
+	rpcErr := &upstream.RPCError{Code: -32602, Message: "invalid query", Data: json.RawMessage(`{"field":"q"}`)}
+	encoded, err := json.Marshal(rpcErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDigest := digestBytes(encoded)
+	for _, settlementFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("settlement_failed=%t", settlementFails), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fixture := newExecutionFixture(t, executionScenario{
+				callErr:         rpcErr,
+				settlementFails: settlementFails,
+				cancel:          cancel,
+			})
+			execution := fixture.executor.Execute(ctx, fixture.request)
+			if len(fixture.peer.calls) != 1 || len(fixture.ledger.dispatched) != 1 || len(fixture.ledger.settled) != 1 {
+				t.Fatalf("expected single dispatch and settlement: %+v", execution)
+			}
+			evidence := <-fixture.ledger.settled
+			if evidence.Status != accounting.StatusUpstreamError || !evidence.IsError || evidence.ResultDigest != wantDigest {
+				t.Fatalf("unexpected settlement evidence: %+v", evidence)
+			}
+			if !execution.ListChanged || execution.Certification != sessions.Certified {
+				t.Fatalf("lost certification metadata: %+v", execution)
+			}
+			if settlementFails {
+				if _, ok := execution.Outcome.(Uncertain); !ok || len(fixture.ledger.unknown) != 1 {
+					t.Fatalf("failed RPC error settlement did not fall back to Uncertain: %+v", execution)
+				}
+				unknown := <-fixture.ledger.unknown
+				if unknown.Status != accounting.StatusOutcomeUnknown || !unknown.IsError || unknown.ResultDigest != wantDigest {
+					t.Fatalf("unexpected MarkUnknown evidence: %+v", unknown)
+				}
+				return
+			}
+			if len(fixture.ledger.unknown) != 0 {
+				t.Fatalf("settled RPC error unexpectedly called MarkUnknown")
+			}
+			failed, ok := execution.Outcome.(UpstreamFailed)
+			if !ok || failed.Receipt.AttemptID != "attempt" || failed.Receipt.DispatchID != "dispatch" || !reflect.DeepEqual(failed.Error, rpcErr) {
+				t.Fatalf("unexpected UpstreamFailed outcome: %+v", execution)
+			}
+			repeated := fixture.executor.Execute(t.Context(), fixture.request)
+			unavailable, ok := repeated.Outcome.(ReplayUnavailable)
+			if !ok || unavailable.Call.Status != accounting.StatusUpstreamError || len(fixture.peer.calls) != 1 {
+				t.Fatalf("RPC error repeat should not re-dispatch or replay cached result: %+v", repeated)
+			}
+		})
+	}
+}
+
+func TestCloneToolResultDeepClonesResourceBlocks(t *testing.T) {
+	text := "original"
+	size := int64(42)
+	original := upstream.ToolResult{
+		Content: []upstream.ToolContent{
+			{
+				Type: "resource",
+				Resource: &upstream.ResourceContents{
+					URI:      "file:///a.txt",
+					MimeType: "text/plain",
+					Text:     &text,
+					Meta:     json.RawMessage(`{"k":"v"}`),
+				},
+				Annotations: json.RawMessage(`{"audience":["user"]}`),
+				Meta:        json.RawMessage(`{"trace":"1"}`),
+			},
+			{
+				Type:  "resource_link",
+				URI:   "https://example.com/a",
+				Name:  "a",
+				Size:  &size,
+				Icons: []upstream.ResourceIcon{{Src: "https://example.com/i.png", Sizes: []string{"48x48"}}},
+			},
+		},
+		StructuredContent: json.RawMessage(`{"ok":true}`),
+	}
+	cloned := cloneToolResult(original)
+	*cloned.Content[0].Resource.Text = "mutated"
+	cloned.Content[0].Resource.Meta[0] = '['
+	cloned.Content[0].Annotations[0] = '['
+	cloned.Content[0].Meta[0] = '['
+	*cloned.Content[1].Size = 99
+	cloned.Content[1].Icons[0].Sizes[0] = "96x96"
+	cloned.StructuredContent[0] = '['
+
+	if *original.Content[0].Resource.Text != "original" || string(original.Content[0].Resource.Meta) != `{"k":"v"}` || string(original.Content[0].Annotations) != `{"audience":["user"]}` || string(original.Content[0].Meta) != `{"trace":"1"}` {
+		t.Fatalf("mutating cloned resource aliased original: %+v", original.Content[0])
+	}
+	if *original.Content[1].Size != 42 || original.Content[1].Icons[0].Sizes[0] != "48x48" || string(original.StructuredContent) != `{"ok":true}` {
+		t.Fatalf("mutating cloned resource_link aliased original: %+v", original.Content[1])
+	}
+}
+
+func TestProjectToolResultTreatsResourcesAsOpaque(t *testing.T) {
+	text := "hello"
+	for _, tc := range []struct {
+		name  string
+		block upstream.ToolContent
+	}{
+		{name: "resource", block: upstream.ToolContent{Type: "resource", Resource: &upstream.ResourceContents{URI: "file:///a", Text: &text}}},
+		{name: "resource_link", block: upstream.ToolContent{Type: "resource_link", URI: "file:///a", Name: "a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			surface, err := projectToolResult(CallRequest{Tool: routing.MCPToolsetTool{Alias: "lookup"}}, upstream.ToolResult{Content: []upstream.ToolContent{tc.block}})
+			if err != nil {
+				t.Fatalf("projectToolResult: %v", err)
+			}
+			if !surface.opaque || len(surface.segments) != 0 {
+				t.Fatalf("expected opaque surface with no text segments, got %+v", surface)
+			}
+		})
+	}
+}
+
 type executionScenario struct {
 	isError, settlementFails, drift, denySecondCheck, revokedGrant, dispatchFails, callFails bool
+	callErr                                                                                  error
 	cancel                                                                                   context.CancelFunc
 	guard                                                                                    func(context.Context, GuardrailEvaluation) (guardrails.Result, error)
 }
@@ -397,8 +518,11 @@ func (p *executionPeer) CallTool(_ context.Context, name string, arguments json.
 	if p.scenario.cancel != nil {
 		p.scenario.cancel()
 	}
+	if p.scenario.callErr != nil {
+		return upstream.ToolResult{}, p.scenario.callErr
+	}
 	if p.scenario.callFails {
-		return upstream.ToolResult{}, errors.New("response lost")
+		return upstream.ToolResult{}, upstream.ErrTransport
 	}
 	return upstream.ToolResult{Content: []upstream.ToolContent{{Type: "text", Text: "original"}}, StructuredContent: json.RawMessage(`{"value":42}`), IsError: p.scenario.isError}, nil
 }

@@ -85,9 +85,31 @@ func TestDecodeToolResultRejections(t *testing.T) {
 		`{"content":null}`,
 		`{"content":[{"type":"text"}]}`,
 		`{"content":[{"type":"text","text":"x","data":"eA=="}]}`,
+		`{"content":[{"type":"text","text":"x","uri":"file:///a"}]}`,
+		`{"content":[{"type":"text","text":"x","icons":[]}]}`,
 		`{"content":[{"type":"image","data":"not-base64!","mimeType":"image/png"}]}`,
 		`{"content":[{"type":"image","data":"eA=="}]}`,
 		`{"content":[{"type":"resource","text":"x"}]}`,
+		`{"content":[{"type":"resource"}]}`,
+		`{"content":[{"type":"resource","resource":null}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"","text":"x"}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a"}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","blob":"eA=="}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","blob":"not-base64!"}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","_meta":[]}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","unknown":true}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x"},"uri":"file:///extra"}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a"}]}`,
+		`{"content":[{"type":"resource_link","name":"doc"}]}`,
+		`{"content":[{"type":"resource_link","uri":"","name":"doc"}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":""}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"doc","size":-1}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"doc","size":1.5}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"doc","icons":[{"src":""}]}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"doc","icons":[{"src":"https://example.com/i.png","theme":"sepia"}]}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"doc","icons":[null]}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"doc","text":"foreign"}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"doc","unknown":true}]}`,
 		`{"content":[],"structuredContent":[1,2]}`,
 		`{"content":[],"unknown":true}`,
 		`{"content":[],"_meta":[]}`,
@@ -107,6 +129,87 @@ func TestDecodeToolResultRejections(t *testing.T) {
 	}
 }
 
+func TestDecodeToolResultAcceptsResourceAndResourceLink(t *testing.T) {
+	blob := base64.StdEncoding.EncodeToString([]byte("binary-payload"))
+	raw := `{
+		"content": [
+			{
+				"type": "resource",
+				"resource": {
+					"uri": "file:///notes.md",
+					"mimeType": "text/markdown",
+					"text": "# Notes",
+					"_meta": {"rev": 1}
+				},
+				"annotations": {"audience": ["assistant"], "priority": 0.8},
+				"_meta": {"origin": "repo"}
+			},
+			{
+				"type": "resource",
+				"resource": {
+					"uri": "file:///empty.txt",
+					"text": ""
+				}
+			},
+			{
+				"type": "resource",
+				"resource": {
+					"uri": "file:///blob.bin",
+					"mimeType": "application/octet-stream",
+					"blob": "` + blob + `"
+				}
+			},
+			{
+				"type": "resource_link",
+				"uri": "https://example.com/spec.pdf",
+				"name": "spec.pdf",
+				"title": "API Spec",
+				"description": "Reference specification",
+				"mimeType": "application/pdf",
+				"size": 0,
+				"icons": [{"src": "https://example.com/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"], "theme": "light"}],
+				"annotations": {"audience": ["user"]},
+				"_meta": {"etag": "v1"}
+			}
+		]
+	}`
+	result, err := decodeToolResult(json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("decodeToolResult: %v", err)
+	}
+	if len(result.Content) != 4 {
+		t.Fatalf("len(content) = %d, want 4", len(result.Content))
+	}
+	resText := result.Content[0]
+	if resText.Type != "resource" || resText.Resource == nil || resText.Resource.URI != "file:///notes.md" || resText.Resource.MimeType != "text/markdown" || resText.Resource.Text == nil || *resText.Resource.Text != "# Notes" || resText.Resource.Blob != nil || string(resText.Resource.Meta) != `{"rev": 1}` || string(resText.Annotations) != `{"audience": ["assistant"], "priority": 0.8}` || string(resText.Meta) != `{"origin": "repo"}` {
+		t.Fatalf("unexpected text resource: %+v", resText)
+	}
+	resEmpty := result.Content[1]
+	if resEmpty.Resource == nil || resEmpty.Resource.Text == nil || *resEmpty.Resource.Text != "" {
+		t.Fatalf("empty text resource lost text field: %+v", resEmpty)
+	}
+	resBlob := result.Content[2]
+	if resBlob.Resource == nil || resBlob.Resource.Blob == nil || *resBlob.Resource.Blob != blob || resBlob.Resource.Text != nil {
+		t.Fatalf("unexpected blob resource: %+v", resBlob)
+	}
+	link := result.Content[3]
+	if link.Type != "resource_link" || link.URI != "https://example.com/spec.pdf" || link.Name != "spec.pdf" || link.Title != "API Spec" || link.Description != "Reference specification" || link.MimeType != "application/pdf" || link.Size == nil || *link.Size != 0 || len(link.Icons) != 1 || link.Icons[0].Src != "https://example.com/icon.svg" || !slices.Equal(link.Icons[0].Sizes, []string{"any"}) || link.Icons[0].Theme != "light" || string(link.Annotations) != `{"audience": ["user"]}` || string(link.Meta) != `{"etag": "v1"}` {
+		t.Fatalf("unexpected resource_link: %+v", link)
+	}
+
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	roundTrip, err := decodeToolResult(encoded)
+	if err != nil {
+		t.Fatalf("round-trip decodeToolResult(%s): %v", encoded, err)
+	}
+	if len(roundTrip.Content) != 4 || roundTrip.Content[1].Resource.Text == nil || *roundTrip.Content[1].Resource.Text != "" || roundTrip.Content[3].Size == nil || *roundTrip.Content[3].Size != 0 {
+		t.Fatalf("round-trip lost fields: %+v", roundTrip)
+	}
+}
+
 func TestDecodeResultRequiresMatchingReply(t *testing.T) {
 	var out struct {
 		Value string `json:"value"`
@@ -116,14 +219,88 @@ func TestDecodeResultRequiresMatchingReply(t *testing.T) {
 	}
 	for _, raw := range []string{
 		`{"jsonrpc":"2.0","id":8,"result":{"value":"ok"}}`,
-		`{"jsonrpc":"2.0","id":7,"error":{"code":-1,"message":"no"}}`,
+		`{"jsonrpc":"2.0","id":8,"error":{"code":-32602,"message":"bad params"}}`,
 		`{"jsonrpc":"2.0","id":7,"result":null}`,
 		`{"jsonrpc":"1.0","id":7,"result":{"value":"ok"}}`,
 		`{"id":7,"result":{"value":"ok"}}`,
+		`{"jsonrpc":"2.0","id":7,"error":null}`,
+		`{"jsonrpc":"2.0","id":7,"error":"bad"}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"message":"missing code"}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":1.5,"message":"float code"}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":"-32602","message":"string code"}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":123}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"extra","unknown":true}}`,
 	} {
 		if err := decodeResult([]byte(raw), 7, &out); !errors.Is(err, ErrTransport) {
 			t.Errorf("decodeResult(%s) err = %v, want ErrTransport", raw, err)
 		}
+	}
+}
+
+func TestDecodeResultReturnsTypedRPCError(t *testing.T) {
+	var out struct {
+		Value string `json:"value"`
+	}
+	for _, tc := range []struct {
+		name     string
+		raw      string
+		wantCode int
+		wantMsg  string
+		wantData string
+	}{
+		{
+			name:     "without data",
+			raw:      `{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"invalid params"}}`,
+			wantCode: -32602,
+			wantMsg:  "invalid params",
+		},
+		{
+			name:     "with object data",
+			raw:      `{"jsonrpc":"2.0","id":7,"error":{"code":-32001,"message":"quota exceeded","data":{"field":"query","limit":10}}}`,
+			wantCode: -32001,
+			wantMsg:  "quota exceeded",
+			wantData: `{"field":"query","limit":10}`,
+		},
+		{
+			name:     "with primitive data",
+			raw:      `{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"","data":"detail"}}`,
+			wantCode: -32603,
+			wantMsg:  "",
+			wantData: `"detail"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := decodeResult([]byte(tc.raw), 7, &out)
+			rpcErr, ok := errors.AsType[*RPCError](err)
+			if !ok {
+				t.Fatalf("decodeResult(%s) err = %v, want *RPCError", tc.raw, err)
+			}
+			if errors.Is(err, ErrTransport) {
+				t.Fatalf("RPCError unexpectedly matched ErrTransport: %v", err)
+			}
+			if rpcErr.Code != tc.wantCode || rpcErr.Message != tc.wantMsg || string(rpcErr.Data) != tc.wantData {
+				t.Fatalf("rpcErr = %+v, want code=%d msg=%q data=%q", rpcErr, tc.wantCode, tc.wantMsg, tc.wantData)
+			}
+		})
+	}
+}
+
+func TestInitializeRPCErrorStillReturnsErrTransport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request messages.Request
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("invalid request: %v", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32600,"message":"unsupported"}}`, request.ID)
+	}))
+	defer server.Close()
+	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+	_, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
+	if !errors.Is(err, ErrTransport) {
+		t.Fatalf("initialize RPC error = %v, want ErrTransport", err)
 	}
 }
 
@@ -163,6 +340,36 @@ func TestToolContentMarshalOmitsForeignFields(t *testing.T) {
 	}
 	if string(media) != `{"type":"audio","data":"eA==","mimeType":"audio/wav"}` {
 		t.Fatalf("media content = %s", media)
+	}
+	body := "hello"
+	resource, err := json.Marshal(ToolContent{
+		Type:     "resource",
+		Text:     "ignored",
+		Data:     "eA==",
+		URI:      "ignored",
+		Resource: &ResourceContents{URI: "file:///doc.txt", MimeType: "text/plain", Text: &body},
+	})
+	if err != nil {
+		t.Fatalf("Marshal resource: %v", err)
+	}
+	if string(resource) != `{"type":"resource","resource":{"uri":"file:///doc.txt","mimeType":"text/plain","text":"hello"}}` {
+		t.Fatalf("resource content = %s", resource)
+	}
+	size := int64(12)
+	link, err := json.Marshal(ToolContent{
+		Type:     "resource_link",
+		Text:     "ignored",
+		Data:     "eA==",
+		Resource: &ResourceContents{URI: "ignored"},
+		URI:      "file:///doc.txt",
+		Name:     "doc.txt",
+		Size:     &size,
+	})
+	if err != nil {
+		t.Fatalf("Marshal resource_link: %v", err)
+	}
+	if string(link) != `{"type":"resource_link","uri":"file:///doc.txt","name":"doc.txt","size":12}` {
+		t.Fatalf("resource_link content = %s", link)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 )
 
@@ -14,8 +15,43 @@ type resultCache struct {
 	entries map[string]retainedResult
 }
 
+func cloneToolContent(item upstream.ToolContent) upstream.ToolContent {
+	cloned := item
+	if item.Resource != nil {
+		cloned.Resource = &upstream.ResourceContents{
+			URI:      item.Resource.URI,
+			MimeType: item.Resource.MimeType,
+			Text:     ptr.Clone(item.Resource.Text),
+			Blob:     ptr.Clone(item.Resource.Blob),
+			Meta:     bytes.Clone(item.Resource.Meta),
+		}
+	}
+	cloned.Size = ptr.Clone(item.Size)
+	if item.Icons != nil {
+		cloned.Icons = make([]upstream.ResourceIcon, len(item.Icons))
+		for i, icon := range item.Icons {
+			cloned.Icons[i] = upstream.ResourceIcon{
+				Src:      icon.Src,
+				MimeType: icon.MimeType,
+				Sizes:    slices.Clone(icon.Sizes),
+				Theme:    icon.Theme,
+			}
+		}
+	}
+	cloned.Annotations = bytes.Clone(item.Annotations)
+	cloned.Meta = bytes.Clone(item.Meta)
+	return cloned
+}
+
 func cloneToolResult(result upstream.ToolResult) upstream.ToolResult {
-	return upstream.ToolResult{Content: slices.Clone(result.Content), StructuredContent: bytes.Clone(result.StructuredContent), IsError: result.IsError}
+	var content []upstream.ToolContent
+	if result.Content != nil {
+		content = make([]upstream.ToolContent, len(result.Content))
+		for i, item := range result.Content {
+			content[i] = cloneToolContent(item)
+		}
+	}
+	return upstream.ToolResult{Content: content, StructuredContent: bytes.Clone(result.StructuredContent), IsError: result.IsError}
 }
 
 type retainedResult struct {

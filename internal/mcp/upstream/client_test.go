@@ -53,6 +53,7 @@ func TestCertifyCatalogRejections(t *testing.T) {
 		credential []byte
 	}{
 		{"list error", fakeUpstream{err: errors.New("down")}, nil},
+		{"list rpc error", fakeUpstream{err: &RPCError{Code: -32601, Message: "tools/list failed"}}, nil},
 		{"missing tool list", fakeUpstream{pages: map[string]ToolList{"": {}}}, nil},
 		{"duplicate names", singlePageUpstream(listedTool("alpha"), listedTool("alpha")), nil},
 		{"invalid tool name", singlePageUpstream(listedTool("bad name!")), nil},
