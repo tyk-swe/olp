@@ -121,6 +121,122 @@ func TestGetReturnsPublishedModel(t *testing.T) {
 	}
 }
 
+func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
+	t.Parallel()
+	providerID := uuid.NewString()
+	cred := uuid.NewString()
+	ver := 1
+	provider := routing.Provider{
+		ID: providerID, Name: "anthropic", Enabled: true,
+		Identity:         config.Identity[string]{Kind: "anthropic", ProfileID: "anthropic-messages", ProfileRevision: "1", Endpoint: "https://api.anthropic.com", AuthMode: "api_key"},
+		ActiveCredential: &cred, RevisionID: uuid.NewString(),
+		Capabilities: []routing.Capability{
+			{Model: "claude-sonnet-4-6", Operation: "generation", Surface: "openai", Mode: "unary"},
+			{Model: "claude-opus-4", Operation: "generation", Surface: "openai", Mode: "unary"},
+		},
+		Slots: []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &cred, CredentialVersion: &ver}},
+	}
+	wildcardID := uuid.NewString()
+	wildcardTargetID := uuid.NewString()
+	exactID := uuid.NewString()
+	exactTargetID := uuid.NewString()
+	now := time.Now()
+
+	buildHandler := func(expose bool, allowedRoutes []string) *Handler {
+		snapshot := &routing.Snapshot{
+			Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: now},
+			Providers:  map[string]routing.Provider{providerID: provider},
+			Routes: map[string]routing.Route{
+				"anthropic/*": {
+					ID: wildcardID, Slug: "anthropic/*", Operations: []string{"generation"}, OverallTimeout: 5000,
+					MaxAttempts: 1, RoutingID: wildcardID, RevisionID: uuid.NewString(), Revision: 1,
+					PublishedAt: now, Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
+					ExposeUpstreamModels: expose,
+					Targets:              []routing.Target{{ID: wildcardTargetID, ProviderID: providerID, ProviderModel: "*", Weight: 1, Timeout: 2000, RoutingID: wildcardTargetID}},
+				},
+				"anthropic/claude-opus-4": {
+					ID: exactID, Slug: "anthropic/claude-opus-4", Operations: []string{"generation"}, OverallTimeout: 5000,
+					MaxAttempts: 1, RoutingID: exactID, RevisionID: uuid.NewString(), Revision: 1,
+					PublishedAt: now, Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
+					Targets: []routing.Target{{ID: exactTargetID, ProviderID: providerID, ProviderModel: "claude-opus-4", Weight: 1, Timeout: 2000, RoutingID: exactTargetID}},
+				},
+			},
+		}
+		rel, err := release.NewRelease(uuid.NewString(), 1, snapshot, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys := plainKeys{bySecret: map[string]keyauthority.Authority{
+			readSecret: {ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{Scopes: []string{"models_read"}, AllowedRoutes: allowedRoutes}},
+		}}
+		gate := ingress.NewGate(keys, concurrency.NewPool(1), nil, 0, time.Now)
+		return New(Dependencies{
+			Gate:  gate,
+			Begin: func(http.ResponseWriter, *http.Request) *release.Release { return rel },
+			Now:   time.Now,
+			Workflow: func(context.Context, *release.Release, keyauthority.Authority, routing.Route, string) *routing.WorkflowCapability {
+				return nil
+			},
+		})
+	}
+
+	// Without ExposeUpstreamModels: returns only the wildcard entry and exact route.
+	rec := httptest.NewRecorder()
+	buildHandler(false, nil).List(rec, readRequest("/v1/models"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Data) != 2 || list.Data[0].ID != "anthropic/*" || list.Data[1].ID != "anthropic/claude-opus-4" {
+		t.Fatalf("without expose got %+v", list.Data)
+	}
+
+	// With ExposeUpstreamModels: expands claude-sonnet-4-6 without duplicating exact route claude-opus-4.
+	rec = httptest.NewRecorder()
+	buildHandler(true, nil).List(rec, readRequest("/v1/models"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	list.Data = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Data) != 3 || list.Data[0].ID != "anthropic/*" || list.Data[1].ID != "anthropic/claude-sonnet-4-6" || list.Data[2].ID != "anthropic/claude-opus-4" {
+		t.Fatalf("with expose got %+v", list.Data)
+	}
+
+	// Key restricted to allowed_routes: ["anthropic/*"] can get anthropic/claude-sonnet-4-6 and is denied anthropic/claude-opus-4 (exact override).
+	h := buildHandler(true, []string{"anthropic/*"})
+	rec = httptest.NewRecorder()
+	req := readRequest("/v1/models/anthropic/claude-sonnet-4-6")
+	req.SetPathValue("model", "anthropic/claude-sonnet-4-6")
+	h.Get(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("restricted key get wildcard model status = %d, body %s", rec.Code, rec.Body)
+	}
+	var single struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &single); err != nil || single.ID != "anthropic/claude-sonnet-4-6" {
+		t.Fatalf("single model = %+v, err = %v", single, err)
+	}
+
+	rec = httptest.NewRecorder()
+	req = readRequest("/v1/models/anthropic/claude-opus-4")
+	req.SetPathValue("model", "anthropic/claude-opus-4")
+	h.Get(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unauthorized exact route override, got %d", rec.Code)
+	}
+}
+
 func TestNativeListUsesAnthropicEnvelope(t *testing.T) {
 	t.Parallel()
 	recorder := httptest.NewRecorder()

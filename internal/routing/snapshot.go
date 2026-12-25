@@ -176,20 +176,21 @@ type Target struct {
 
 // Route is the latest published revision of one slug.
 type Route struct {
-	routingUUID    parsedUUID
-	ID             string        `json:"id"`
-	Slug           string        `json:"slug"`
-	Operations     []string      `json:"operations"`
-	OverallTimeout int64         `json:"overall_timeout"`
-	MaxAttempts    int           `json:"max_attempts"`
-	Targets        []Target      `json:"targets"`
-	RoutingID      string        `json:"routing_id"`
-	RevisionID     string        `json:"revision_id,omitempty"`
-	Revision       int           `json:"revision,omitempty"`
-	PublishedAt    time.Time     `json:"published_at"`
-	Policy         *Policy       `json:"policy,omitempty"`
-	ProjectID      *string       `json:"project_id,omitempty"`
-	Fidelity       RouteFidelity `json:"fidelity"`
+	routingUUID          parsedUUID
+	ID                   string        `json:"id"`
+	Slug                 string        `json:"slug"`
+	Operations           []string      `json:"operations"`
+	OverallTimeout       int64         `json:"overall_timeout"`
+	MaxAttempts          int           `json:"max_attempts"`
+	Targets              []Target      `json:"targets"`
+	RoutingID            string        `json:"routing_id"`
+	RevisionID           string        `json:"revision_id,omitempty"`
+	Revision             int           `json:"revision,omitempty"`
+	PublishedAt          time.Time     `json:"published_at"`
+	Policy               *Policy       `json:"policy,omitempty"`
+	ProjectID            *string       `json:"project_id,omitempty"`
+	Fidelity             RouteFidelity `json:"fidelity"`
+	ExposeUpstreamModels bool          `json:"expose_upstream_models,omitempty"`
 	Behavior
 }
 
@@ -222,6 +223,7 @@ type compiledArtifacts struct {
 	hasBodyLimits        bool
 	codeRevisions        map[string]codeRevision
 	routeSlugs           []string
+	wildcardRoutes       []wildcardRoute
 	routeCapabilities    map[string]RouteCapabilities
 }
 
@@ -329,9 +331,15 @@ func (s *Snapshot) validate() (map[string]*connectors.CompiledProfile, error) {
 			return nil, fmt.Errorf("route %q: %w", slug, err)
 		}
 		seen := map[string]bool{}
+		wildcardRoute := ids.IsWildcardRouteSlug(slug)
 		for _, t := range r.Targets {
 			if !validUUID(t.ID) || !validUUID(t.RoutingID) || seen[t.ID] || t.Weight < 1 || t.Timeout < 1 || t.ProviderModel == "" {
 				return nil, fmt.Errorf("route %q target is malformed", slug)
+			}
+			if IsWildcardTargetPattern(t.ProviderModel) {
+				if !wildcardRoute || !ValidWildcardTargetPattern(t.ProviderModel) {
+					return fmt.Errorf("route %q target model pattern is malformed", slug)
+				}
 			}
 			seen[t.ID] = true
 			if _, ok := s.Providers[t.ProviderID]; !ok {

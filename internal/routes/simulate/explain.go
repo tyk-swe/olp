@@ -74,7 +74,7 @@ func (s *Server) newSimulation(state *simulationState, snapshot *routing.Snapsho
 	}
 	workflow := input.Operation == "generation" && named.ToolExecution == "gateway"
 	decode := func(strict bool) (*sample, error) {
-		parsed, unary, mediaRequest, err := s.inspectorAnyRequest(input.Request, input.Operation, input.Surface, input.Mode, input.Dialect, named.Slug, strict)
+		parsed, unary, mediaRequest, err := s.inspectorAnyRequest(input.Request, input.Operation, input.Surface, input.Mode, input.Dialect, cmp.Or(input.requestedSlug, named.Slug), strict)
 		if err != nil {
 			return nil, err
 		}

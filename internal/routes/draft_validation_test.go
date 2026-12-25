@@ -27,6 +27,9 @@ func (q draftLookup) Scan(dest ...any) error {
 	switch len(dest) {
 	case 1:
 		*dest[0].(*bool) = false
+	case 2:
+		*dest[0].(*string) = "provider"
+		*dest[1].(**string) = q.project
 	case 4:
 		*dest[0].(*string) = ids.New()
 		*dest[1].(*string) = "provider"
@@ -173,5 +176,104 @@ func TestPublicationRequiresLiveCapabilities(t *testing.T) {
 		if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != 422 || p.Code != want {
 			t.Errorf("want %q got %v", want, err)
 		}
+	}
+}
+
+func TestWildcardDraftValidation(t *testing.T) {
+	t.Parallel()
+
+	providerA, providerB := ids.New(), ids.New()
+	in := DraftInput{
+		Slug:       "anthropic/*",
+		Operations: []string{"generation"},
+		Targets: []TargetInput{
+			{ProviderID: &providerA},
+			{ProviderID: &providerB, ProviderModel: new("us.anthropic.*")},
+		},
+		Behavior: routing.Behavior{UncatalogedModels: routing.UncatalogedModelsAllow},
+	}
+	got, err := PrepareDraft(t.Context(), draftLookup{}, in, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("PrepareDraft wildcard error = %v", err)
+	}
+	if len(got.Targets) != 2 {
+		t.Fatalf("got %d targets, want 2", len(got.Targets))
+	}
+	if got.Targets[0].ProviderID != providerA || got.Targets[0].ProviderModel != "*" || got.Targets[0].ProviderModelID != "" {
+		t.Fatalf("target[0] = %+v, want provider=%s model=*", got.Targets[0], providerA)
+	}
+	if got.Targets[1].ProviderID != providerB || got.Targets[1].ProviderModel != "us.anthropic.*" {
+		t.Fatalf("target[1] = %+v, want provider=%s model=us.anthropic.*", got.Targets[1], providerB)
+	}
+
+	// Re-submitting preserves existing target IDs by (provider_id, provider_model).
+	got2, err := PrepareDraft(t.Context(), draftLookup{}, in, nil, got.Targets, nil)
+	if err != nil {
+		t.Fatalf("PrepareDraft wildcard edit error = %v", err)
+	}
+	if got2.Targets[0].ID != got.Targets[0].ID || got2.Targets[1].ID != got.Targets[1].ID {
+		t.Fatalf("target IDs changed across edit: %+v vs %+v", got.Targets, got2.Targets)
+	}
+
+	// Invalid wildcard draft inputs are rejected.
+	for name, bad := range map[string]DraftInput{
+		"duplicate provider pattern": {
+			Slug:    "anthropic/*",
+			Targets: []TargetInput{{ProviderID: &providerA}, {ProviderID: &providerA, ProviderModel: new("*")}},
+		},
+		"invalid model pattern": {
+			Slug:    "anthropic/*",
+			Targets: []TargetInput{{ProviderID: &providerA, ProviderModel: new("us.*.foo")}},
+		},
+		"both provider_id and provider_model_id": {
+			Slug:    "anthropic/*",
+			Targets: []TargetInput{{ProviderID: &providerA, ProviderModelID: new(ids.New())}},
+		},
+		"uncataloged_models on exact route": {
+			Slug:     "anthropic/claude",
+			Targets:  []TargetInput{{ProviderModelID: new(ids.New())}},
+			Behavior: routing.Behavior{UncatalogedModels: routing.UncatalogedModelsAllow},
+		},
+		"invalid uncataloged_models value": {
+			Slug:     "anthropic/*",
+			Targets:  []TargetInput{{ProviderID: &providerA}},
+			Behavior: routing.Behavior{UncatalogedModels: "always"},
+		},
+	} {
+		if _, err := PrepareDraft(t.Context(), draftLookup{}, bad, nil, nil, nil); err == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
+}
+
+func TestWildcardPublicationTargets(t *testing.T) {
+	t.Parallel()
+
+	providerID := ids.New()
+	target := routing.PublishedTarget{ID: ids.New(), ProviderID: providerID, ProviderModel: "us.anthropic.*", Weight: 100}
+	key := targetKey(target)
+
+	// catalog_only requires provider to have published operations.
+	d := DraftContent{
+		Slug:       "anthropic/*",
+		Operations: []string{"generation"},
+		Targets:    []routing.PublishedTarget{target},
+	}
+	if _, err := publicationTargets(d.routingRoute("", "", nil, routing.RouteFidelity{}), d.Targets, map[string]*resolved{
+		key: {ProviderID: providerID, ProviderState: "active", Published: false, Operations: map[string]bool{}},
+	}); err == nil {
+		t.Fatal("catalog_only wildcard route published with no cataloged operations")
+	}
+
+	// allow_uncataloged succeeds when provider is active even without cataloged models.
+	d.Behavior.UncatalogedModels = routing.UncatalogedModelsAllow
+	targets, err := publicationTargets(d.routingRoute("", "", nil, routing.RouteFidelity{}), d.Targets, map[string]*resolved{
+		key: {ProviderID: providerID, ProviderName: "bedrock", ProviderState: "active", Published: true, Operations: map[string]bool{}},
+	})
+	if err != nil {
+		t.Fatalf("allow_uncataloged publication error = %v", err)
+	}
+	if len(targets) != 1 || targets[0].ProviderModel != "us.anthropic.*" {
+		t.Fatalf("published wildcard targets = %+v", targets)
 	}
 }

@@ -101,3 +101,29 @@ func TestRouteGrantChangesRequireExplicitAll(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestKeyValidationAcceptsAndRejectsWildcardRoutes(t *testing.T) {
+	t.Parallel()
+
+	valid := keyInput{Name: "wildcard-key", KeyPolicy: authority.KeyPolicy{
+		Scopes:        []string{"inference"},
+		AllowedRoutes: []string{"anthropic/*", "team/bedrock/*"},
+	}}
+	got, err := validateAndNormalizeKey(valid, false)
+	if err != nil {
+		t.Fatalf("valid wildcard allowed_routes rejected: %v", err)
+	}
+	if len(got.AllowedRoutes) != 2 || got.AllowedRoutes[0] != "anthropic/*" || got.AllowedRoutes[1] != "team/bedrock/*" {
+		t.Fatalf("normalized AllowedRoutes = %v", got.AllowedRoutes)
+	}
+
+	for _, bad := range []string{"*", "/*", "anthropic/*/*", "anthropic/*/chat", "anthropic/claude*", "../anthropic/*"} {
+		in := keyInput{Name: "bad-wildcard", KeyPolicy: authority.KeyPolicy{
+			Scopes:        []string{"inference"},
+			AllowedRoutes: []string{bad},
+		}}
+		if _, err := validateAndNormalizeKey(in, false); err == nil {
+			t.Errorf("invalid wildcard route %q was accepted in allowed_routes", bad)
+		}
+	}
+}

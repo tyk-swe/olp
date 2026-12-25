@@ -73,7 +73,7 @@ func (in DraftInput) attemptBudget() int {
 
 func PrepareDraft(ctx context.Context, q database.Queryer, in DraftInput, projectID *string, existing []routing.PublishedTarget, exposure *bool) (DraftContent, error) {
 	if !ids.ValidRouteSlug(in.Slug) {
-		return DraftContent{}, problem.Invalid("slug", "Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.")
+		return DraftContent{}, problem.Invalid("slug", "Use 1–256 letters, digits, slashes, dots, underscores, colons, @, or hyphens, starting with a letter or digit, optionally ending with /*.")
 	}
 	for _, op := range in.Operations {
 		if !SupportsOperation(op) {
@@ -96,7 +96,7 @@ func PrepareDraft(ctx context.Context, q database.Queryer, in DraftInput, projec
 	if err != nil {
 		return DraftContent{}, err
 	}
-	targets, err := validateDraftTargets(ctx, q, in.Targets, timeout, projectID, existing)
+	targets, err := validateDraftTargets(ctx, q, in.Slug, in.Targets, timeout, projectID, existing)
 	if err != nil {
 		return DraftContent{}, err
 	}
@@ -113,13 +113,20 @@ func PrepareDraft(ctx context.Context, q database.Queryer, in DraftInput, projec
 	return content, nil
 }
 
-func validateDraftTargets(ctx context.Context, q database.Queryer, inputs []TargetInput, timeout int, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
+func targetDedupKey(providerModelID, providerID, providerModel string) string {
+	if providerModelID != "" {
+		return providerModelID
+	}
+	return providerID + "\x00" + providerModel
+}
+
+func validateDraftTargets(ctx context.Context, q database.Queryer, slug string, inputs []TargetInput, timeout int, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
 	if len(inputs) == 0 || len(inputs) > maxTargets {
 		return nil, problem.Invalid("targets", "Use 1–64 targets.")
 	}
 	previous := map[string]string{}
 	for _, t := range existing {
-		previous[t.ProviderModelID] = t.ID
+		previous[targetDedupKey(t.ProviderModelID, t.ProviderID, t.ProviderModel)] = t.ID
 	}
 	targets := make([]routing.PublishedTarget, 0, len(inputs))
 	seen := map[string]bool{}
@@ -143,15 +150,16 @@ func validateDraftTargets(ctx context.Context, q database.Queryer, inputs []Targ
 				return nil, err
 			}
 		}
-		model, err := lookupDraftTarget(ctx, q, t, projectID, i)
+		model, err := lookupDraftTarget(ctx, q, slug, t, projectID, i)
 		if err != nil {
 			return nil, err
 		}
-		if seen[model.id] {
+		key := targetDedupKey(model.id, model.providerID, model.upstream)
+		if seen[key] {
 			return nil, problem.Invalid("targets", "Each provider model may appear once per route.")
 		}
-		seen[model.id] = true
-		id, known := previous[model.id]
+		seen[key] = true
+		id, known := previous[key]
 		if !known {
 			id = ids.New()
 		}
@@ -173,9 +181,37 @@ type draftModel struct {
 	projectID                              *string
 }
 
-func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, projectID *string, i int) (draftModel, error) {
+func lookupDraftTarget(ctx context.Context, q database.Queryer, slug string, t TargetInput, projectID *string, i int) (draftModel, error) {
 	var model draftModel
 	var err error
+	wildcardRoute := ids.IsWildcardRouteSlug(slug)
+	if t.ProviderModelID != nil && (t.ProviderID != nil || t.ProviderModel != nil) {
+		return draftModel{}, problem.Invalid("targets."+strconv.Itoa(i), "Specify either provider_model_id or provider_id with provider_model, not both.")
+	}
+	if t.ProviderModelID == nil && t.ProviderID != nil && wildcardRoute && (t.ProviderModel == nil || *t.ProviderModel == "" || routing.IsWildcardTargetPattern(*t.ProviderModel)) {
+		pattern := "*"
+		if t.ProviderModel != nil && *t.ProviderModel != "" {
+			pattern = *t.ProviderModel
+		}
+		if !routing.ValidWildcardTargetPattern(pattern) {
+			return draftModel{}, problem.Invalid("targets."+strconv.Itoa(i)+".provider_model", "Use * or a valid upstream model prefix ending in *.")
+		}
+		if model.providerID, err = ids.Parse(*t.ProviderID); err != nil {
+			return draftModel{}, problem.Invalid("targets.provider_id", "Use a provider identifier.")
+		}
+		err = q.QueryRow(ctx, "SELECT name,project_id::text FROM olp.providers WHERE id=$1 FOR KEY SHARE", model.providerID).Scan(&model.providerName, &model.projectID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return draftModel{}, problem.Invalid("targets."+strconv.Itoa(i)+".provider_id", "Target "+strconv.Itoa(i)+" names a provider this installation does not know.")
+		}
+		if err != nil {
+			return draftModel{}, err
+		}
+		if model.projectID != nil && !SameProject(model.projectID, projectID) {
+			return draftModel{}, problem.Fail(422, "target_project_mismatch", "Target "+strconv.Itoa(i)+" belongs to a different project than the draft.")
+		}
+		model.upstream = pattern
+		return model, nil
+	}
 	switch {
 	case t.ProviderModelID != nil:
 		if model.id, err = ids.Parse(*t.ProviderModelID); err != nil {
@@ -183,6 +219,9 @@ func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, p
 		}
 		err = q.QueryRow(ctx, "SELECT p.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE m.id=$1 FOR KEY SHARE OF p, m", model.id).Scan(&model.providerID, &model.providerName, &model.upstream, &model.projectID)
 	case t.ProviderID != nil && t.ProviderModel != nil:
+		if routing.IsWildcardTargetPattern(*t.ProviderModel) {
+			return draftModel{}, problem.Invalid("targets."+strconv.Itoa(i)+".provider_model", "Wildcard target patterns require a wildcard prefix route.")
+		}
 		if model.providerID, err = ids.Parse(*t.ProviderID); err != nil {
 			return draftModel{}, problem.Invalid("targets.provider_id", "Use a provider identifier.")
 		}

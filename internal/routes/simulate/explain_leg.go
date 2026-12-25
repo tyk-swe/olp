@@ -96,6 +96,7 @@ func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routin
 		Prepare: prepare, Supply: p.supply, Unhealthy: p.unhealthy, Now: now,
 		EstimateCost:     true,
 		CallerCostExempt: p.named.CallerCostExempt,
+		ModelSuffix:      p.input.modelSuffix,
 	}
 	if !registry.PolicyFor(p.input.Operation).BoundedWork {
 		applicable := p.key.LimitsFor(p.named.Slug)

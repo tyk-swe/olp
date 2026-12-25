@@ -80,7 +80,7 @@ func (d *TokenDemand) exposure(operation string) PricingInput {
 }
 
 func (e candidateEvaluator) price(row *rankedCandidate, eligible bool) string {
-	needsBound := e.options.WorkLimits.Costs || e.policy.MaxCost != nil || e.policy.Strategy == strategyBoundedCost && e.operation == "generation"
+	needsBound := e.options.WorkLimits.Costs || e.options.WorkLimits.NamedBudget != nil || e.policy.MaxCost != nil || e.policy.Strategy == strategyBoundedCost && e.operation == "generation"
 	if !e.options.EstimateCost && !(eligible && needsBound) {
 		return ""
 	}
@@ -97,10 +97,13 @@ func (e candidateEvaluator) price(row *rankedCandidate, eligible bool) string {
 	if known && !e.options.CallerCostExempt {
 		a.CostBound, a.Committed = &cost, committed
 	}
-	if !eligible || e.policy.MaxCost == nil || committed {
+	if !eligible || committed {
 		return ""
 	}
-	if a.CostBound == nil || !e.policy.withinCeiling(cost.String()) {
+	if e.policy.MaxCost != nil && (a.CostBound == nil || !e.policy.withinCeiling(cost.String())) {
+		return "cost_limit_exceeded"
+	}
+	if e.allowsUncataloged(row) && a.CostBound == nil && ((e.options.WorkLimits.Costs && !e.options.CallerCostExempt) || e.options.WorkLimits.NamedBudget != nil) {
 		return "cost_limit_exceeded"
 	}
 	return ""
