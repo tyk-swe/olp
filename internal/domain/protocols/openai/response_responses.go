@@ -51,11 +51,7 @@ func decodeResponse(body []byte, route string, background bool) (*wire.Completio
 	if pending {
 		c.Native, _ = oif.NewResult(source.Descriptor(), doc, oif.Pending)
 	}
-	if published, err := oif.ApplySorted(doc, []oif.Change{{Pointer: "/model", Value: wire.QuoteJSON(route), Origin: oif.IdentityBinding, Reason: "published response model"}}); err == nil {
-		c.SetDocument(published)
-	} else {
-		c.SetBody(wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, ""))
-	}
+	c.SetPublishedModel(doc, "model", route, true)
 	return c, nil
 }
 
