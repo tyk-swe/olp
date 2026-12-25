@@ -8,6 +8,7 @@ type Schemas = components['schemas'];
 
 export type ExportSink = Schemas['ExportSink'];
 export type ExportSinkGap = Schemas['ExportSinkGap'];
+export type ExportSinkTestResult = Schemas['ExportSinkTestResult'];
 export type CreateExportSinkInput = Schemas['CreateExportSinkRequest'];
 export type UpdateExportSinkInput = Schemas['UpdateExportSinkRequest'];
 export type CaptureSinkOption = Schemas['CaptureSinkOption'];
@@ -41,6 +42,13 @@ export const deleteExportSink = async (sink: ExportSink): Promise<void> => {
     })
   );
 };
+
+export const testExportSink = async (sinkId: string): Promise<ExportSinkTestResult> =>
+  unwrap(
+    await apiClient.POST('/api/v1/observability/sinks/{export_sink_id}/test', {
+      params: { path: { export_sink_id: sinkId } }
+    })
+  );
 
 export const listExportSinkGaps = (sinkId: string, signal?: AbortSignal): Promise<ExportSinkGap[]> =>
   collectAll((query) =>

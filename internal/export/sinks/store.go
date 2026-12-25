@@ -49,6 +49,16 @@ func load(ctx context.Context, q database.Queryer, id string, lock bool) (*Defin
 	return scan(q.QueryRow(ctx, query, id))
 }
 
+func loadForTest(ctx context.Context, q database.Queryer, id string) (*Definition, *string, error) {
+	var d Definition
+	var credentialID *string
+	err := q.QueryRow(ctx, "SELECT "+columns+",credential_id::text FROM olp.managed_export_sinks WHERE id=$1", id).Scan(
+		&d.ID, &d.ProjectID, &d.Name, &d.Type, &d.Destination, &d.Streams, &d.Enabled, &d.HasCredential, &d.ETag, &d.RetiredAt,
+		&d.Delivery.Delivered, &d.Delivery.Failed, &d.Delivery.Expired, &d.Delivery.LastDeliveredAt, &credentialID,
+	)
+	return &d, credentialID, database.NotFoundOr(err)
+}
+
 func listActive(ctx context.Context, q database.Queryer, page database.Pagination, allProjects bool, projects []string) ([]*Definition, error) {
 	rows, err := q.Query(ctx, "SELECT "+columns+" FROM olp.managed_export_sinks WHERE retired_at IS NULL AND id<$1 AND ($2 OR project_id=ANY($3::uuid[])) ORDER BY id DESC LIMIT $4", page.Before, allProjects, projects, page.Limit+1)
 	if err != nil {

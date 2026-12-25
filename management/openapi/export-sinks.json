@@ -383,6 +383,74 @@
           }
         }
       }
+    },
+    "/api/v1/sinks/{sink_id}/test": {
+      "post": {
+        "operationId": "test_sink",
+        "tags": [
+          "export-sinks"
+        ],
+        "summary": "test sink",
+        "description": "Send a synchronous synthetic test event to the stored signed usage sink without affecting live delivery counters.",
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/SinkIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Synchronous test delivery outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SinkTestResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Caller lacks authority"
+          },
+          "404": {
+            "description": "Resource not visible"
+          },
+          "409": {
+            "description": "Sink is retired"
+          },
+          "429": {
+            "$ref": "./shared.json#/components/responses/TooManyRequests"
+          }
+        }
+      }
     }
   },
   "webhooks": {
@@ -930,6 +998,38 @@
           "occurred_at",
           "data"
         ]
+      },
+      "SinkTestResult": {
+        "type": "object",
+        "description": "Result of a synchronous synthetic test delivery to a signed usage sink.",
+        "required": [
+          "status",
+          "duration_ms"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "delivered",
+              "failed"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_code": {
+            "type": "string",
+            "enum": [
+              "endpoint",
+              "credential",
+              "timeout",
+              "network",
+              "status"
+            ]
+          }
+        }
       }
     }
   }

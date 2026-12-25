@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -26,10 +28,26 @@ type API struct {
 	server  *access.Server
 	egress  *egress.Policy
 	secrets secrets.SecretStore
+	sender  *destination.Sender
+	limiter *testLimiter
 }
 
 func NewAPI(server *access.Server, policy *egress.Policy, store secrets.SecretStore) *API {
-	return &API{server: server, egress: policy, secrets: store}
+	var sender *destination.Sender
+	if policy != nil {
+		sender = destination.NewSender(policy, os.Getenv, store.Installation)
+	}
+	return NewAPIWithSender(server, policy, store, sender)
+}
+
+func NewAPIWithSender(server *access.Server, policy *egress.Policy, store secrets.SecretStore, sender *destination.Sender) *API {
+	return &API{
+		server:  server,
+		egress:  policy,
+		secrets: store,
+		sender:  sender,
+		limiter: newTestLimiter(testRateLimit, testRateWindow),
+	}
 }
 
 func (a *API) Register(mux *http.ServeMux) {
@@ -38,6 +56,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/observability/sinks/{export_sink_id}", a.detail)
 	a.server.Route(mux, "PATCH /api/v1/observability/sinks/{export_sink_id}", a.update)
 	a.server.Route(mux, "DELETE /api/v1/observability/sinks/{export_sink_id}", a.delete)
+	a.server.Route(mux, "POST /api/v1/observability/sinks/{export_sink_id}/test", a.test, access.Deadline(destination.DeliveryTimeout+5*time.Second))
 	a.server.Route(mux, "GET /api/v1/observability/sinks/{export_sink_id}/gaps", a.gaps)
 	a.server.Route(mux, "GET /api/v1/observability/sinks/{export_sink_id}/metering-deliveries/{attempt_id}", a.meteringDelivery)
 }

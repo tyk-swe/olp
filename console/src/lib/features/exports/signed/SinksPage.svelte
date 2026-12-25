@@ -13,8 +13,9 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
   import { formatDate, formatInteger } from '#lib/format.js';
+  import SinkTestAction from '../SinkTestAction.svelte';
   import SinkEditor from './SinkEditor.svelte';
-  import { listSinks, retireSink, type Sink } from './api';
+  import { listSinks, retireSink, testSink, type Sink } from './api';
   import type { SinkField } from './sinkDraft';
   import { sinkKeys } from './api';
 
@@ -106,6 +107,9 @@
     <td>{value.delivery.last_delivered_at ? formatDate(value.delivery.last_delivered_at) : 'None'}</td>
     <td>
       <div class="page-actions">
+        {#if !value.retired_at && access.allows('POST /api/v1/sinks/{sink_id}/test')}
+          <SinkTestAction sinkName={value.name} disabled={saveAction.busy} runTest={() => testSink(value.id)} />
+        {/if}
         {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
           <Button small disabled={saveAction.busy} busy={false} onclick={() => select(value.id)}>Edit</Button>
         {/if}

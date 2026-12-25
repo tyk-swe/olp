@@ -672,6 +672,67 @@
         ]
       }
     },
+    "/api/v1/observability/sinks/{export_sink_id}/test": {
+      "post": {
+        "operationId": "test_export_sink",
+        "description": "Send a synchronous synthetic test event to the stored export sink without affecting live delivery counters or gaps.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ExportSinkIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSinkTestResult"
+                }
+              }
+            },
+            "description": "Synchronous test delivery outcome"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "./shared.json#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "observability"
+        ]
+      }
+    },
     "/api/v1/observability/sinks/{export_sink_id}/gaps": {
       "get": {
         "operationId": "list_export_sink_gaps",
@@ -2166,6 +2227,42 @@
           "occurred_at",
           "data"
         ]
+      },
+      "ExportSinkTestResult": {
+        "type": "object",
+        "description": "Result of a synchronous synthetic test delivery to an export sink.",
+        "required": [
+          "status",
+          "duration_ms"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "delivered",
+              "failed"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_code": {
+            "type": "string",
+            "enum": [
+              "endpoint",
+              "credential",
+              "timeout",
+              "network",
+              "status",
+              "otlp_response",
+              "otlp_rejected",
+              "authentication",
+              "unmapped"
+            ]
+          }
+        }
       }
     }
   }

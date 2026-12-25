@@ -1,7 +1,14 @@
 import { expect, it, vi } from 'vitest';
-import { routes, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton as button, mountWithState } from '#test/mount.js';
+import {
+  clickButton,
+  findButton as button,
+  findControl,
+  mountWithState,
+  setFieldValue,
+  submitForm
+} from '#test/mount.js';
 import ExportSinksPanel from './ExportSinksPanel.svelte';
 import { exportSink } from './test/fixtures';
 
@@ -50,4 +57,81 @@ it('deletes a sink only after the deletion is confirmed', async () => {
   expect(button(target, 'Delete')?.disabled).toBe(true);
   deletion.resolve(new Response(null, { status: 204 }));
   await eventually(() => expect(button(target, 'Disable')?.disabled).toBe(false));
+});
+
+it('creates a sink using a vendor preset with structured credentials instead of raw JSON', async () => {
+  const created = vi.fn<(body: unknown) => void>();
+  serve(
+    routes({
+      'GET /api/v1/observability/sinks': { items: [] },
+      'GET /api/v1/projects': { items: [] },
+      'GET /api/v1/routes': { items: [] },
+      'POST /api/v1/observability/sinks': async (request) => {
+        const body: unknown = await request.json();
+        created(body);
+        return json(exportSink({ name: 'Langfuse US', type: 'otlp_logs', format: 'otlp' }), 201);
+      }
+    }),
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+
+  await eventually(() => expect(button(target, 'New sink')).toBeDefined());
+  clickButton(target, 'New sink');
+  await eventually(() => expect(findControl(target, 'Vendor preset', HTMLSelectElement)).toBeDefined());
+
+  setFieldValue(findControl(target, 'Name'), 'Langfuse US');
+  setFieldValue(findControl(target, 'Vendor preset', HTMLSelectElement), 'langfuse');
+  await eventually(() => expect(findControl(target, 'Region', HTMLSelectElement)).toBeDefined());
+  setFieldValue(findControl(target, 'Region', HTMLSelectElement), 'us');
+
+  expect(findControl(target, 'Destination').value).toBe('https://us.cloud.langfuse.com/api/public/otel/v1/logs');
+  expect(target.textContent).not.toContain('Credential JSON');
+
+  setFieldValue(findControl(target, 'Public key'), 'pk-lf-test');
+  setFieldValue(findControl(target, 'Secret key'), 'sk-lf-test');
+  submitForm(target);
+
+  await eventually(() => expect(created).toHaveBeenCalledOnce());
+  expect(created.mock.calls[0][0]).toMatchObject({
+    name: 'Langfuse US',
+    type: 'otlp_logs',
+    format: 'otlp',
+    destination: 'https://us.cloud.langfuse.com/api/public/otel/v1/logs',
+    streams: ['requests', 'attempts', 'trace_spans'],
+    credential: { headers: { Authorization: `Basic ${btoa('pk-lf-test:sk-lf-test')}` } }
+  });
+});
+
+it('sends a synchronous test from the sink row and edit dialog and renders outcome details', async () => {
+  const tested = vi
+    .fn<() => Response>()
+    .mockReturnValueOnce(json({ status: 'delivered', duration_ms: 42 }))
+    .mockReturnValueOnce(json({ status: 'failed', duration_ms: 118, error_code: 'otlp_rejected' }));
+  serve(
+    routes({
+      'GET /api/v1/observability/sinks': { items: [sink] },
+      'GET /api/v1/projects': { items: [] },
+      'GET /api/v1/routes': { items: [] },
+      'POST /api/v1/observability/sinks/*/test': () => tested()
+    }),
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+
+  await eventually(() => expect(button(target, 'Send test')).toBeDefined());
+  clickButton(target, 'Send test');
+  await eventually(() => expect(target.textContent).toContain('Delivered'));
+  expect(target.textContent).toContain('42 ms');
+
+  clickButton(target, 'Close');
+  await eventually(() => expect(button(target, 'Edit')).toBeDefined());
+  clickButton(target, 'Edit');
+  await eventually(() => expect(button(target, 'Test saved sink')).toBeDefined());
+  clickButton(target, 'Test saved sink');
+
+  await eventually(() => expect(target.textContent).toContain('otlp_rejected'));
+  expect(target.textContent).toContain('118 ms');
+  expect(target.textContent).toContain('OTLP collector rejected');
+  expect(tested).toHaveBeenCalledTimes(2);
 });
