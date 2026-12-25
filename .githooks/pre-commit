@@ -58,9 +58,22 @@ is_shell_script() {
   esac
 }
 
+is_node_script() {
+  local file="$1"
+  case "$file" in
+    scripts/*.mjs)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 go_files=()
 console_prettier_files=()
 console_eslint_files=()
+script_mjs_files=()
 shell_files=()
 check_contracts=0
 
@@ -77,6 +90,10 @@ while IFS= read -r -d '' file; do
         console_eslint_files+=("$rel_console")
         ;;
     esac
+  fi
+
+  if is_node_script "$file"; then
+    script_mjs_files+=("$file")
   fi
 
   if is_shell_script "$file"; then
@@ -111,6 +128,22 @@ if (( ${#console_eslint_files[@]} > 0 )); then
   if ! pnpm --dir console exec eslint --no-warn-ignored --max-warnings=0 -- "${console_eslint_files[@]}"; then
     printf 'Console ESLint check failed. Fix the reported issues or run make check-console.\n' >&2
     status=1
+  fi
+fi
+
+if (( ${#script_mjs_files[@]} > 0 )); then
+  if [[ ! -x ./console/node_modules/.bin/prettier || ! -x ./console/node_modules/.bin/eslint ]]; then
+    printf 'Workspace lint/format binaries are missing. Run make setup (or pnpm install --frozen-lockfile) and retry.\n' >&2
+    status=1
+  else
+    if ! ./console/node_modules/.bin/prettier --config console/prettier.config.js --check -- "${script_mjs_files[@]}"; then
+      printf 'Root script files need formatting. Run make fmt to fix.\n' >&2
+      status=1
+    fi
+    if ! ./console/node_modules/.bin/eslint --config console/eslint.config.mjs --no-warn-ignored --max-warnings=0 -- "${script_mjs_files[@]}"; then
+      printf 'Root script ESLint check failed. Fix the reported issues or run make check-scripts.\n' >&2
+      status=1
+    fi
   fi
 fi
 

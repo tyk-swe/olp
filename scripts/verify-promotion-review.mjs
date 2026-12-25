@@ -21,9 +21,7 @@ if (import.meta.main) {
     const reviewed = JSON.parse(await readFile(process.argv[3], 'utf8'));
     verifyPromotionReview(saved, reviewed);
   } catch {
-    console.error(
-      'The current plan must match a valid committed review before applying.'
-    );
+    console.error('The current plan must match a valid committed review before applying.');
     process.exitCode = 1;
   }
 }
