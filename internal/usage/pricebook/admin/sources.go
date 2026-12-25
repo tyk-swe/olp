@@ -60,7 +60,7 @@ type SourceSnapshot struct {
 	Currency   string           `json:"currency"`
 	PriceCount int              `json:"price_count"`
 	FetchedAt  time.Time        `json:"fetched_at"`
-	Document   json.RawMessage  `json:"document"`
+	Document   json.RawMessage  `json:"document,omitempty"`
 	Catalog    *SnapshotCatalog `json:"catalog"`
 }
 
@@ -97,7 +97,12 @@ const sourceReturning = `id::text, name, format, url, enabled, etag::text, creat
 
 const sourceColumns = `SELECT ` + sourceReturning + ` FROM olp.pricing_sources`
 
-const snapshotReturning = `id::text, source_id::text, sha256, document, fetched_at,
+const snapshotMetaReturning = `id::text, source_id::text, sha256, currency, price_count, fetched_at,
+        catalog_sha256, catalog_published_at, catalog_key_id`
+
+const snapshotMetaColumns = `SELECT ` + snapshotMetaReturning + ` FROM olp.pricing_source_snapshots`
+
+const snapshotReturning = `id::text, source_id::text, sha256, currency, price_count, document, fetched_at,
         catalog_sha256, catalog_published_at, catalog_key_id`
 
 const snapshotColumns = `SELECT ` + snapshotReturning + ` FROM olp.pricing_source_snapshots`
@@ -121,27 +126,40 @@ func scanSource(row pgx.Row) (Source, error) {
 	return source, err
 }
 
+func populateSnapshotMetadata(snapshot *SourceSnapshot, catalogSHA256, catalogKeyID *string, catalogPublishedAt *time.Time) {
+	if catalogSHA256 != nil && catalogPublishedAt != nil && catalogKeyID != nil {
+		snapshot.Catalog = &SnapshotCatalog{SHA256: *catalogSHA256, PublishedAt: catalogPublishedAt.UTC().Format(time.RFC3339), KeyID: *catalogKeyID}
+	}
+	snapshot.FetchedAt = snapshot.FetchedAt.UTC()
+}
+
+func scanSnapshotMeta(row pgx.Row) (SourceSnapshot, error) {
+	var snapshot SourceSnapshot
+	var catalogSHA256, catalogKeyID *string
+	var catalogPublishedAt *time.Time
+	err := row.Scan(&snapshot.ID, &snapshot.SourceID, &snapshot.SHA256,
+		&snapshot.Currency, &snapshot.PriceCount, &snapshot.FetchedAt,
+		&catalogSHA256, &catalogPublishedAt, &catalogKeyID)
+	if err != nil {
+		return snapshot, err
+	}
+	populateSnapshotMetadata(&snapshot, catalogSHA256, catalogKeyID, catalogPublishedAt)
+	return snapshot, nil
+}
+
 func scanSnapshot(row pgx.Row) (SourceSnapshot, error) {
 	var snapshot SourceSnapshot
 	var document []byte
 	var catalogSHA256, catalogKeyID *string
 	var catalogPublishedAt *time.Time
 	err := row.Scan(&snapshot.ID, &snapshot.SourceID, &snapshot.SHA256,
-		&document, &snapshot.FetchedAt, &catalogSHA256, &catalogPublishedAt, &catalogKeyID)
+		&snapshot.Currency, &snapshot.PriceCount, &document, &snapshot.FetchedAt,
+		&catalogSHA256, &catalogPublishedAt, &catalogKeyID)
 	if err != nil {
 		return snapshot, err
 	}
-	if catalogSHA256 != nil && catalogPublishedAt != nil && catalogKeyID != nil {
-		snapshot.Catalog = &SnapshotCatalog{SHA256: *catalogSHA256, PublishedAt: catalogPublishedAt.UTC().Format(time.RFC3339), KeyID: *catalogKeyID}
-	}
-	snapshot.FetchedAt = snapshot.FetchedAt.UTC()
+	populateSnapshotMetadata(&snapshot, catalogSHA256, catalogKeyID, catalogPublishedAt)
 	snapshot.Document = json.RawMessage(document)
-	var doc sourceDocument
-	if err = json.Unmarshal(document, &doc); err != nil {
-		return snapshot, errors.New("stored pricing source snapshot is invalid")
-	}
-	snapshot.Currency = doc.Currency
-	snapshot.PriceCount = len(doc.Prices)
 	return snapshot, nil
 }
 

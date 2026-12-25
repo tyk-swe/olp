@@ -22,7 +22,7 @@
     type PricingSource,
     type PricingSourceFormat,
     type PricingSourceRefresh,
-    type PricingSourceSnapshot
+    type PricingSourceSnapshotSummary
   } from './pricingSources.js';
   import { listPricing, pricingKeys } from './pricing.js';
   import {
@@ -291,14 +291,14 @@
     );
   }
 
-  function startPublish(snapshot: PricingSourceSnapshot) {
+  function startPublish(snapshot: PricingSourceSnapshotSummary) {
     publishId = snapshot.id;
     publishEffectiveAt = '';
     publishOverrides = '';
     clearErrors();
   }
 
-  async function submitPublish(snapshot: PricingSourceSnapshot) {
+  async function submitPublish(snapshot: PricingSourceSnapshotSummary) {
     if (!canEdit || busy || !panel) return;
     const checked = validatePublication(publishEffectiveAt, publishOverrides, holdsIncompleteDateTime(panel));
     if (!publish.check(checked)) return focusFormError(panel);

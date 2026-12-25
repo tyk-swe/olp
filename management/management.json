@@ -15368,6 +15368,16 @@
           },
           {
             "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Include the full snapshot document payload in each item. Defaults to false.",
+            "in": "query",
+            "name": "include_document",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -53524,7 +53534,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/PricingSourceSnapshot"
+              "$ref": "#/components/schemas/PricingSourceSnapshotSummary"
             },
             "type": "array"
           },
@@ -53537,6 +53547,56 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "PricingSourceSnapshotSummary": {
+        "properties": {
+          "catalog": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PricingSourceSnapshotCatalog"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "document": {
+            "$ref": "#/components/schemas/PricingSourceDocument"
+          },
+          "fetched_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "price_count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "SHA-256 digest of the canonical document.",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source_id",
+          "sha256",
+          "currency",
+          "price_count",
+          "fetched_at",
+          "catalog"
         ],
         "type": "object"
       },

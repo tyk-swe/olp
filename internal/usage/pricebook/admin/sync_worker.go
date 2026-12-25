@@ -171,7 +171,7 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 		return err
 	}
 	if !snapshotExisted {
-		snapshotID, err = upsertSourceSnapshotID(ctx, tx, current.ID, sum, fetched.Encoded, fetched.Catalog)
+		snapshotID, err = upsertSourceSnapshotID(ctx, tx, current.ID, sum, fetched.Document, fetched.Encoded, fetched.Catalog)
 		if err != nil {
 			return fmt.Errorf("store synced snapshot: %w", err)
 		}
