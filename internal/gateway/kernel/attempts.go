@@ -198,7 +198,7 @@ func (r routeRun[Result]) target(attempt routing.Attempt, provider *routing.Prov
 
 func (r routeRun[Result]) slot(attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, retry int) routeStep[Result] {
 	var demand quota.TokenDemand
-	if provider.Limits.TokenLimited() || slot.TokenLimited() || len(provider.SharedTokenQuotas) > 0 {
+	if r.call.Caller.authority.Policy.ModelLimits[attempt.UpstreamModel].TokensPerMinute != nil || provider.Limits.TokenLimited() || slot.TokenLimited() || len(provider.SharedTokenQuotas) > 0 {
 		demand = r.adapter.Demand(attempt, provider)
 	} else {
 		demand = quota.TokenDemand{Total: 1}

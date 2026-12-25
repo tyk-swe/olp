@@ -186,8 +186,10 @@ func (x *Run) admittedTokens() *int64 {
 
 func (s *Settlement) reconcile(ctx context.Context, x *Run, actual *int64) {
 	x.Accounting.admissionOnce.Do(func() {
+		evidence := x.evidence()
+		x.Accounting.modelCosts.settle(ctx, evidence, s.Log)
 		x.Accounting.holds.Settle(ctx, quota.Settlement{
-			Key: x.Accounting.lease, Dispatched: x.Accounting.dispatched, Tokens: actual, Evidence: x.evidence(), Cache: x.Accounting.cache.Settlement(),
+			Key: x.Accounting.lease, Dispatched: x.Accounting.dispatched, Tokens: actual, Evidence: evidence, Cache: x.Accounting.cache.Settlement(),
 		}, s.Log)
 	})
 }

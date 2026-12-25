@@ -62,12 +62,12 @@ func (target SingleTarget) Admit(ctx context.Context, demand quota.TokenDemand, 
 			used++
 			x.Accounting.facts = append(x.Accounting.facts, s.core.settle.rejectedFact(x, target.Attempt, slot, used, gate.rejection))
 			last = gate.rejection
-			if gate.rejection.quota == quota.Connection || gate.rejection.quota == quota.Route {
+			if afterQuota(gate.rejection.quota) != tryNextSlot {
 				return nil, singleAdmissionError(ctx, x, last, unmeterable)
 			}
 		case gateUnmeterable:
 			unmeterable = true
-			if gate.quota == quota.Connection || gate.quota == quota.Route {
+			if afterQuota(gate.quota) != tryNextSlot {
 				return nil, singleAdmissionError(ctx, x, last, unmeterable)
 			}
 		case gateAdmitted:
