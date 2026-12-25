@@ -24,6 +24,7 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
 | `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/` |
+| `make check-dockerfiles` | Lint `deploy/Dockerfile` and `deploy/Dockerfile.runner` with `hadolint` and `docker buildx build --check` (requires Docker) |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
 | `make test-unit` | Go, console, and script unit tests, which need no services, in [tests/README.md](tests/README.md#unit-tier) |
 | `make test-integration` | Tests against PostgreSQL and Valkey in disposable Docker containers, in [tests/README.md](tests/README.md#integration-tier) |
@@ -61,13 +62,13 @@ It leaves downloaded modules and fuzz data alone.
 
 CI runs `check-go`, `check-console`, `check-scripts`, `test-unit-go`,
 `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`,
-`contracts`, `helm`, `workflows`, `dependencies`, and `build`,
+`contracts`, `helm`, `dockerfiles`, `workflows`, `dependencies`, and `build`,
 each gated on the paths a pull request touches. Pushes to `main` also run
 `test-fuzz`. The `ci-gate` job fails when any of
 them fails or is cancelled and accepts the ones that were skipped, so it is the
 single check to require on `main`. For a Markdown-only PR outside `.github/`,
 the path filter skips the code jobs. Check links, examples and the documented
-workflow directly. Helm, dependency, workflow, and release checks
+workflow directly. Helm, Dockerfile, dependency, workflow, and release checks
 run in CI rather than in the daily `make check`. Contract generation is reproducible.
 The fragments in `management/openapi/` are the source of the management
 contract. Update them alongside handlers and regenerate with `make api`, as
