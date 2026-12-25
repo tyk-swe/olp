@@ -23,6 +23,7 @@
     listProviderModelInventoryPage,
     type ProviderModelInventory
   } from '#lib/domain/providers/api.js';
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -31,6 +32,9 @@
   let editing = $state.raw<ProviderModelInventory>();
   let bulkOpen = $state(false);
   let selectedById = $state.raw<Record<string, ProviderModelInventory>>({});
+  let bulkBarEl = $state<HTMLDivElement>();
+  let searchInputEl = $state<HTMLInputElement>();
+  let tableFieldsetEl = $state<HTMLFieldSetElement>();
   const capture = usePrincipalLifetime(() => {
     editing = undefined;
     bulkOpen = false;
@@ -129,7 +133,12 @@
   }
 
   function clearSelection() {
+    const origin = bulkBarEl;
     selectedById = {};
+    void restoreFocusAfterUnmount(
+      [() => tableFieldsetEl?.querySelector<HTMLInputElement>('input[data-select-all]'), () => searchInputEl],
+      { origin, preventScroll: true }
+    );
   }
 
   async function toggle(entry: ProviderModelInventory, enabled: boolean) {
@@ -171,6 +180,7 @@
 <div class="filter-bar" role="search">
   <label class="form-field search">
     <span class="sr-only">Search models</span><input
+      bind:this={searchInputEl}
       type="search"
       bind:value={search}
       oninput={() => {
@@ -192,7 +202,7 @@
 </div>
 
 {#if canPublish && selectedEntries.length > 0}
-  <div class="bulk-action-bar" role="region" aria-label="Bulk route actions">
+  <div class="bulk-action-bar" role="region" aria-label="Bulk route actions" bind:this={bulkBarEl}>
     <span class="bulk-count">
       {`${selectedEntries.length} ${selectedEntries.length === 1 ? 'model' : 'models'} selected`}
     </span>
@@ -227,7 +237,7 @@
       </EmptyState>
     {/if}
   {/snippet}
-  <fieldset disabled={toggleAction.busy}>
+  <fieldset disabled={toggleAction.busy} bind:this={tableFieldsetEl}>
     <ModelInventoryTable
       {inventory}
       {canManage}

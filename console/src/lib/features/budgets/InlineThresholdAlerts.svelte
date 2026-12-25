@@ -3,6 +3,7 @@
   import FieldError from '#lib/components/FieldError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import type { Destination } from '#lib/features/notifications/api.js';
   import { alertPeriodLabels, type InlineAlertRow, type InlineAlertRowError } from './inlineAlerts';
 
@@ -26,6 +27,7 @@
 
   const id = $props.id();
   let nextKey = 0;
+  let containerEl = $state<HTMLDivElement>();
 
   const destinationName = (destinationId: string) =>
     destinations.find((destination) => destination.id === destinationId)?.name ?? 'Unknown destination';
@@ -40,20 +42,28 @@
     ];
   }
 
-  function removeAlert(key: string) {
+  function removeAlert(key: string, index: number, origin?: Element | null) {
     if (!editable || busy) return;
     rows = rows.filter((row) => row.key !== key);
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => containerEl?.querySelectorAll<HTMLButtonElement>('.remove-button'),
+      fallback: () => containerEl?.querySelector<HTMLButtonElement>('[data-add-alert]')
+    });
   }
 </script>
 
-<div class="inline-alerts" aria-labelledby={`${id}-heading`}>
+<div class="inline-alerts" aria-labelledby={`${id}-heading`} bind:this={containerEl}>
   <div class="inline-alerts-header">
     <div>
       <h3 id={`${id}-heading`}>Threshold alerts</h3>
       <p class="section-help">Notify a configured destination when accrued spend reaches a percentage of the cap.</p>
     </div>
     {#if editable && !loading && !unavailable}
-      <Button small busy={false} disabled={busy || destinations.length === 0} onclick={addAlert}>+ Add alert</Button>
+      <Button small busy={false} data-add-alert disabled={busy || destinations.length === 0} onclick={addAlert}>
+        + Add alert
+      </Button>
     {/if}
   </div>
 
@@ -143,7 +153,7 @@
                   class="remove-button"
                   aria-label={`Remove alert ${index + 1}`}
                   disabled={busy}
-                  onclick={() => removeAlert(row.key)}
+                  onclick={(event) => removeAlert(row.key, index, event.currentTarget)}
                 >
                   ×
                 </button>

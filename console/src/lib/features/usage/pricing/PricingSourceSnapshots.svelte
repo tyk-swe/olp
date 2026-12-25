@@ -8,6 +8,7 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
@@ -56,11 +57,12 @@
     errors: FieldErrors<PublicationField>;
     onToggle: () => void;
     onStartPublish: (snapshot: PricingSourceSnapshot) => void;
-    onSubmitPublish: (snapshot: PricingSourceSnapshot) => void;
+    onSubmitPublish: (snapshot: PricingSourceSnapshot) => void | Promise<void>;
     onCancelPublish: () => void;
   } = $props();
 
   const panelId = $props.id();
+  let sectionEl = $state<HTMLDivElement>();
   const snapshotsQuery = createQuery(() => ({
     queryKey: pricingKeys.sourceSnapshots(source.id),
     enabled: open,
@@ -90,9 +92,49 @@
     updateOverrides(overrideRows.map((row, idx) => (idx === index ? { ...row, ...patch } : row)));
   }
 
-  function removeOverride(index: number) {
+  function snapshotRow(snapshotId: string): HTMLElement | null {
+    return (
+      Array.from(sectionEl?.querySelectorAll<HTMLElement>('.snapshot-row') ?? []).find(
+        (el) => el.dataset.snapshotId === snapshotId
+      ) ?? null
+    );
+  }
+
+  function removeOverride(index: number, origin?: Element | null) {
     if (!overrideRows) return;
     updateOverrides(overrideRows.filter((_, idx) => idx !== index));
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => sectionEl?.querySelectorAll<HTMLButtonElement>('[data-remove-override]'),
+      fallback: () => sectionEl?.querySelector<HTMLButtonElement>('[data-add-override]')
+    });
+  }
+
+  function handleStartPublish(snapshot: PricingSourceSnapshot, origin?: Element | null) {
+    onStartPublish(snapshot);
+    void restoreFocusAfterUnmount(
+      () => snapshotRow(snapshot.id)?.querySelector<HTMLInputElement>('input[data-effective-at]'),
+      { origin, preventScroll: true }
+    );
+  }
+
+  function handleCancelPublish(snapshotId: string, origin?: Element | null) {
+    onCancelPublish();
+    void restoreFocusAfterUnmount(
+      () => snapshotRow(snapshotId)?.querySelector<HTMLButtonElement>('[data-publish-trigger]'),
+      { origin, preventScroll: true }
+    );
+  }
+
+  async function handleSubmitPublish(snapshot: PricingSourceSnapshot, origin?: Element | null) {
+    await onSubmitPublish(snapshot);
+    if (publishId !== snapshot.id) {
+      void restoreFocusAfterUnmount(
+        () => snapshotRow(snapshot.id)?.querySelector<HTMLButtonElement>('[data-publish-trigger]'),
+        { origin, preventScroll: true }
+      );
+    }
   }
 
   function diffKeys(entries: Record<string, string>[]) {
@@ -100,7 +142,7 @@
   }
 </script>
 
-<div class="snapshots-section">
+<div class="snapshots-section" bind:this={sectionEl}>
   <button
     type="button"
     class="snapshots-toggle"
@@ -176,7 +218,7 @@
         {/snippet}
         <div class="snapshot-list">
           {#each snapshots as snapshot (snapshot.id)}
-            <div class="snapshot-row">
+            <div class="snapshot-row" data-snapshot-id={snapshot.id}>
               <div class="snapshot-meta">
                 <span class="mono">{snapshot.sha256.slice(0, 16)}…</span>
                 <small>
@@ -192,12 +234,17 @@
               {#if canEdit}
                 {#if publishId === snapshot.id}
                   <fieldset class="publish-form" disabled={busy === snapshot.id}>
-                    <DateTimeField label="Effective at" error={errors.effective_at} bind:value={publishEffectiveAt} />
+                    <DateTimeField
+                      label="Effective at"
+                      data-effective-at
+                      error={errors.effective_at}
+                      bind:value={publishEffectiveAt}
+                    />
                     <div class="overrides-section">
                       <div class="overrides-header">
                         <strong>Price overrides</strong>
                         {#if !overridesInvalid}
-                          <Button small onclick={addOverride}>Add override</Button>
+                          <Button small data-add-override onclick={addOverride}>Add override</Button>
                         {/if}
                       </div>
                       {#if overridesInvalid}
@@ -257,8 +304,9 @@
                               <Button
                                 small
                                 variant="quiet"
+                                data-remove-override
                                 aria-label={`Remove override ${index + 1}`}
-                                onclick={() => removeOverride(index)}
+                                onclick={(event) => removeOverride(index, event.currentTarget)}
                               >
                                 Remove
                               </Button>
@@ -285,15 +333,28 @@
                         variant="primary"
                         small
                         busy={busy === snapshot.id}
-                        onclick={() => onSubmitPublish(snapshot)}
+                        onclick={(event) => handleSubmitPublish(snapshot, event.currentTarget)}
                       >
                         {busy === snapshot.id ? 'Publishing…' : 'Publish'}
                       </Button>
-                      <Button variant="quiet" small disabled={Boolean(busy)} onclick={onCancelPublish}>Cancel</Button>
+                      <Button
+                        variant="quiet"
+                        small
+                        disabled={Boolean(busy)}
+                        onclick={(event) => handleCancelPublish(snapshot.id, event.currentTarget)}
+                      >
+                        Cancel
+                      </Button>
                     </div>
                   </fieldset>
                 {:else}
-                  <Button small busy={false} disabled={Boolean(busy)} onclick={() => onStartPublish(snapshot)}>
+                  <Button
+                    small
+                    busy={false}
+                    data-publish-trigger
+                    disabled={Boolean(busy)}
+                    onclick={(event) => handleStartPublish(snapshot, event.currentTarget)}
+                  >
                     Publish…
                   </Button>
                 {/if}

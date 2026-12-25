@@ -7,6 +7,7 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formatCost, formatInteger } from '#lib/format.js';
   import type { CompareLane } from './compareState.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
@@ -17,6 +18,28 @@
   const compare = $derived(playground.compare);
   const routes = $derived(playground.routes.data ?? []);
   const laneCount = $derived(compare.lanes.length);
+  let workbenchEl = $state<HTMLDivElement>();
+  let lanesGridEl = $state<HTMLDivElement>();
+  let followUpInputEl = $state<HTMLInputElement>();
+
+  function setSettingsCollapsed(collapsed: boolean, origin?: Element | null) {
+    compare.settingsCollapsed = collapsed;
+    const selector = collapsed ? '[data-settings-toggle="expand"]' : '[data-settings-toggle="collapse"]';
+    void restoreFocusAfterUnmount(() => workbenchEl?.querySelector<HTMLButtonElement>(selector), {
+      origin,
+      preventScroll: true
+    });
+  }
+
+  function removeLane(laneId: string, index: number, origin?: Element | null) {
+    compare.removeLane(laneId);
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => lanesGridEl?.querySelectorAll<HTMLButtonElement>('[data-remove-lane]'),
+      fallback: [() => lanesGridEl?.querySelector<HTMLInputElement>('.lane-route-input'), () => followUpInputEl]
+    });
+  }
 
   function isBestTtft(lane: CompareLane): boolean {
     return compare.bestTtft !== null && lane.ttftMs !== null && lane.ttftMs === compare.bestTtft;
@@ -46,16 +69,17 @@
   {/each}
 </datalist>
 
-<div class="compare-workbench" class:rail-collapsed={compare.settingsCollapsed}>
+<div class="compare-workbench" class:rail-collapsed={compare.settingsCollapsed} bind:this={workbenchEl}>
   {#if compare.settingsCollapsed}
     <aside class="card settings-rail collapsed" aria-label="Shared settings">
       <Button
         variant="quiet"
         icon
         small
+        data-settings-toggle="expand"
         aria-label="Expand shared settings"
         title="Expand shared settings"
-        onclick={() => (compare.settingsCollapsed = false)}
+        onclick={(event) => setSettingsCollapsed(false, event.currentTarget)}
       >
         <NavIcon name="sidebar" size={16} />
       </Button>
@@ -68,9 +92,10 @@
           variant="quiet"
           icon
           small
+          data-settings-toggle="collapse"
           aria-label="Collapse shared settings"
           title="Collapse shared settings"
-          onclick={() => (compare.settingsCollapsed = true)}
+          onclick={(event) => setSettingsCollapsed(true, event.currentTarget)}
         >
           <NavIcon name="back" size={15} />
         </Button>
@@ -122,7 +147,7 @@
   {/if}
 
   <section class="compare-main" aria-label="Route comparison lanes">
-    <div class="lanes-grid" style:--lane-count={laneCount}>
+    <div class="lanes-grid" style:--lane-count={laneCount} bind:this={lanesGridEl}>
       {#each compare.lanes as lane, index (lane.id)}
         <article class="card lane-card" data-testid={`compare-lane-${index}`}>
           <header class="lane-header">
@@ -141,8 +166,9 @@
                   variant="quiet"
                   icon
                   small
+                  data-remove-lane
                   aria-label={`Remove lane ${index + 1}`}
-                  onclick={() => compare.removeLane(lane.id)}
+                  onclick={(event) => removeLane(lane.id, index, event.currentTarget)}
                 >
                   <NavIcon name="close" size={14} />
                 </Button>
@@ -234,6 +260,7 @@
       onsubmit={compare.submit}
     >
       <input
+        bind:this={followUpInputEl}
         class="followup-input"
         type="text"
         aria-label="Follow-up message"

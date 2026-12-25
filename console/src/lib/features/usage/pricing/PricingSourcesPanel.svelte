@@ -33,6 +33,7 @@
     syncScheduleOptions
   } from './pricingSourcePresentation.js';
 
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -113,10 +114,24 @@
     scheduleDrafts = { ...scheduleDrafts, [source.id]: { ...current, autoPublish: !current.autoPublish } };
   }
 
-  function resetSchedule(source: PricingSource) {
+  function sourceCard(sourceId: string): HTMLElement | null {
+    return (
+      Array.from(panel?.querySelectorAll<HTMLElement>('.source-row') ?? []).find(
+        (el) => el.dataset.sourceId === sourceId
+      ) ?? null
+    );
+  }
+
+  function syncScheduleSelect(sourceId: string): HTMLSelectElement | null {
+    const el = document.getElementById(`sync-schedule-${sourceId}`);
+    return el instanceof HTMLSelectElement && panel?.contains(el) ? el : null;
+  }
+
+  function resetSchedule(source: PricingSource, origin?: Element | null) {
     const next = { ...scheduleDrafts };
     delete next[source.id];
     scheduleDrafts = next;
+    void restoreFocusAfterUnmount(() => syncScheduleSelect(source.id), { origin, preventScroll: true });
   }
 
   // A price list needs a URL; a catalog source without one reads the
@@ -187,13 +202,25 @@
     expandedSnapshots = { ...expandedSnapshots, [sourceId]: !expandedSnapshots[sourceId] };
   }
 
-  async function startEdit(source: PricingSource) {
+  async function startEdit(source: PricingSource, origin?: Element | null) {
     if (editing && editing.id !== source.id && !(await confirmDiscardChanges(editDirty))) return;
     editing = source;
     editName = source.name;
     editUrl = source.url ?? '';
     editEnabled = source.enabled;
     clearErrors();
+    void restoreFocusAfterUnmount(
+      () => sourceCard(source.id)?.querySelector<HTMLInputElement>('input[data-edit-name]'),
+      { origin, preventScroll: true }
+    );
+  }
+
+  function cancelEdit(sourceId: string, origin?: Element | null) {
+    editing = null;
+    void restoreFocusAfterUnmount(() => sourceCard(sourceId)?.querySelector<HTMLButtonElement>('[data-edit-source]'), {
+      origin,
+      preventScroll: true
+    });
   }
 
   async function submitCreate(event: SubmitEvent) {
@@ -225,38 +252,55 @@
   async function saveEdit() {
     const source = editing;
     if (!source || !canEdit || busy || !editName.trim() || (source.format === 'prices' && !editUrl.trim())) return;
+    const origin = sourceCard(source.id);
+    let closed = false;
     await editAction.run(
       () => updatePricingSource(source, { name: editName.trim(), url: editUrl.trim() || null, enabled: editEnabled }),
       () => {
         editing = null;
+        closed = true;
         notify('Pricing source updated.');
       },
       {
         key: source.id,
         failure: (cause) => {
-          if (isEtagMismatch(cause)) editing = null;
+          if (isEtagMismatch(cause)) {
+            editing = null;
+            closed = true;
+          }
           return updateError(cause);
         }
       }
     );
+    if (closed) {
+      void restoreFocusAfterUnmount(
+        () => sourceCard(source.id)?.querySelector<HTMLButtonElement>('[data-edit-source]'),
+        { origin, preventScroll: true }
+      );
+    }
     // A conflicted edit must be reopened from the refreshed values.
     await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() });
   }
 
-  async function saveSchedule(source: PricingSource) {
+  async function saveSchedule(source: PricingSource, origin?: Element | null) {
     if (!canEdit || busy) return;
     const draft = scheduleFor(source);
     const intervalSeconds = draft.interval === '' ? null : Number(draft.interval);
+    let saved = false;
     await scheduleAction.run(
       () => updatePricingSource(source, { sync_interval_seconds: intervalSeconds, auto_publish: draft.autoPublish }),
       () => {
         const next = { ...scheduleDrafts };
         delete next[source.id];
         scheduleDrafts = next;
+        saved = true;
         notify('Sync schedule saved.');
       },
       { key: source.id, failure: (cause) => updateError(cause) }
     );
+    if (saved) {
+      void restoreFocusAfterUnmount(() => syncScheduleSelect(source.id), { origin, preventScroll: true });
+    }
     await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() });
   }
 
@@ -352,7 +396,7 @@
         {@const scheduleDirty = isScheduleDirty(source, draft)}
         {@const activeBanner = activeRevisionBanner(source, latestRevision, referenceCatalog.data)}
         {@const scheduleChoices = syncScheduleOptions(source.sync_interval_seconds)}
-        <article class="card source-row">
+        <article class="card source-row" data-source-id={source.id}>
           {#if editing?.id === source.id}
             <PricingSourceEditForm
               {source}
@@ -361,7 +405,7 @@
               bind:enabled={editEnabled}
               {busy}
               onSave={saveEdit}
-              onCancel={() => (editing = null)}
+              onCancel={() => cancelEdit(source.id, sourceCard(source.id))}
             />
           {:else}
             <div class="source-head">
@@ -385,7 +429,14 @@
                   >
                     {refreshAction.key === source.id ? 'Fetching…' : 'Refresh'}
                   </Button>
-                  <Button variant="quiet" small busy={false} disabled={Boolean(busy)} onclick={() => startEdit(source)}>
+                  <Button
+                    variant="quiet"
+                    small
+                    busy={false}
+                    data-edit-source
+                    disabled={Boolean(busy)}
+                    onclick={(event) => startEdit(source, event.currentTarget)}
+                  >
                     Edit
                   </Button>
                   <Button
@@ -463,7 +514,7 @@
                       small
                       busy={false}
                       disabled={Boolean(busy)}
-                      onclick={() => resetSchedule(source)}
+                      onclick={(event) => resetSchedule(source, event.currentTarget)}
                     >
                       Reset
                     </Button>
@@ -472,7 +523,7 @@
                       small
                       busy={scheduleAction.key === source.id}
                       disabled={Boolean(busy) && scheduleAction.key !== source.id}
-                      onclick={() => saveSchedule(source)}
+                      onclick={(event) => saveSchedule(source, event.currentTarget)}
                     >
                       {scheduleAction.key === source.id ? 'Saving…' : 'Save schedule'}
                     </Button>

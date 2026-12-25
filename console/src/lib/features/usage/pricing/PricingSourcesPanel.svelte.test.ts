@@ -466,3 +466,110 @@ it('guards navigation when schedule drafts or create inputs have unsaved changes
   setFieldValue(scheduleSelect, '');
   expect(attemptNavigation('/providers')).not.toHaveBeenCalled();
 });
+
+it('restores focus across edit form, sync schedule, and snapshot publish transitions', async () => {
+  let currentSource: Omit<typeof source, 'sync_interval_seconds'> & { sync_interval_seconds: number | null } = {
+    ...source
+  };
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/pricing/revisions') return json({ items: [], next_cursor: null });
+      if (path === '/api/v1/reference-catalog')
+        return json({ model_count: 184, vendor_count: 11, published_at: '2026-01-01T00:00:00Z' });
+      if (request.url.includes('/snapshots?')) return json({ items: [snapshot], next_cursor: null });
+      if (request.url.endsWith('/refresh'))
+        return json({
+          source: currentSource,
+          snapshot,
+          diff: { added_count: 0, changed_count: 0, removed_count: 0 },
+          skipped: []
+        });
+      if (request.url.endsWith('/publish')) {
+        return json({ revision: 2, source_snapshot_id: snapshot.id }, 201);
+      }
+      if (request.method === 'PATCH') {
+        const patch = (await request.json()) as Record<string, unknown>;
+        currentSource = {
+          ...currentSource,
+          ...(typeof patch.name === 'string' ? { name: patch.name } : {}),
+          ...('sync_interval_seconds' in patch
+            ? { sync_interval_seconds: patch.sync_interval_seconds as number | null }
+            : {}),
+          etag: `${currentSource.etag}-next`
+        };
+        return json(currentSource);
+      }
+      return json({ items: [currentSource], next_cursor: null });
+    },
+    ['usage', 'settings']
+  );
+
+  const { target } = mountWithState(PricingSourcesPanel, {}, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('Example price list'));
+
+  const editButton = () => target.querySelector<HTMLButtonElement>('[data-edit-source]')!;
+  const scheduleSelect = () => target.querySelector<HTMLSelectElement>(`#sync-schedule-${source.id}`)!;
+
+  // 1. Opening edit form focuses Name input; cancelling restores Edit button
+  editButton().focus();
+  editButton().click();
+  await eventually(() => expect(document.activeElement).toBe(findControl(target, 'Name')));
+
+  const cancelEditBtn = findButton(target, 'Cancel')!;
+  cancelEditBtn.focus();
+  cancelEditBtn.click();
+  await eventually(() => expect(document.activeElement).toBe(editButton()));
+
+  // 2. Saving edit form restores Edit button
+  editButton().focus();
+  editButton().click();
+  await eventually(() => expect(document.activeElement).toBe(findControl(target, 'Name')));
+  setFieldValue(findControl(target, 'Name'), 'Renamed price list');
+  const saveEditBtn = findButton(target, 'Save')!;
+  saveEditBtn.focus();
+  saveEditBtn.click();
+  await eventually(() => expect(document.activeElement).toBe(editButton()));
+
+  // 3. Resetting sync schedule restores #sync-schedule-${source.id}
+  setFieldValue(scheduleSelect(), '43200');
+  const resetBtn = await eventually(() => {
+    const btn = findButton(target, 'Reset');
+    expect(btn).toBeDefined();
+    return btn!;
+  });
+  resetBtn.focus();
+  resetBtn.click();
+  await eventually(() => expect(document.activeElement).toBe(scheduleSelect()));
+
+  // 4. Saving sync schedule restores #sync-schedule-${source.id}
+  setFieldValue(scheduleSelect(), '86400');
+  const saveScheduleBtn = await eventually(() => {
+    const btn = findButton(target, 'Save schedule');
+    expect(btn).toBeDefined();
+    return btn!;
+  });
+  saveScheduleBtn.focus();
+  saveScheduleBtn.click();
+  await eventually(() => expect(document.activeElement).toBe(scheduleSelect()));
+
+  // 5. Completing snapshot publication restores Publish… button
+  findButton(target, 'Refresh')!.click();
+  const publishTrigger = await eventually(() => {
+    const btn = findButton(target, 'Publish…');
+    expect(btn).toBeDefined();
+    return btn!;
+  });
+  publishTrigger.focus();
+  publishTrigger.click();
+  await eventually(() => expect(document.activeElement).toBe(findControl(target, 'Effective at')));
+
+  const submitPublishBtn = findButton(target, 'Publish')!;
+  submitPublishBtn.focus();
+  submitPublishBtn.click();
+  await eventually(() => {
+    const restoredTrigger = findButton(target, 'Publish…');
+    expect(restoredTrigger).toBeDefined();
+    expect(document.activeElement).toBe(restoredTrigger);
+  });
+});
