@@ -40,6 +40,20 @@ export type PlaygroundValidationField =
 
 export type PlaygroundViewMode = 'single' | 'compare';
 
+export function orderCompareRouteSlugs(routes: readonly string[], activeModel: string): string[] {
+  const ordered: string[] = [];
+  const active = activeModel.trim();
+  if (active) {
+    ordered.push(active);
+  }
+  for (const slug of routes) {
+    const trimmed = slug.trim();
+    if (!trimmed || ordered.includes(trimmed)) continue;
+    ordered.push(trimmed);
+  }
+  return ordered;
+}
+
 const defaultToolsJson =
   '[\n  {\n    "name": "get_weather",\n    "description": "Get weather for a city",\n    "input_schema": {\n      "type": "object",\n      "properties": { "city": { "type": "string" } },\n      "required": ["city"]\n    }\n  }\n]';
 
@@ -281,10 +295,10 @@ export class PlaygroundState {
   setViewMode = (mode: PlaygroundViewMode) => {
     this.viewMode = mode;
     if (mode === 'compare') {
-      const slugs = (this.routes.data ?? []).map((route) => route.slug);
-      if (this.model.trim() && !slugs.includes(this.model.trim())) {
-        slugs.unshift(this.model.trim());
-      }
+      const slugs = orderCompareRouteSlugs(
+        (this.routes.data ?? []).map((route) => route.slug),
+        this.model
+      );
       this.compare.seedRoutes(slugs);
     }
   };
@@ -509,7 +523,12 @@ export class PlaygroundState {
 
     $effect(() => {
       if (this.viewMode === 'compare' && this.routes.data?.length) {
-        this.compare.seedRoutes(this.routes.data.map((route) => route.slug));
+        this.compare.seedRoutes(
+          orderCompareRouteSlugs(
+            this.routes.data.map((route) => route.slug),
+            this.model
+          )
+        );
       }
     });
 

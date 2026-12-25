@@ -17,6 +17,19 @@
   const compare = $derived(playground.compare);
   const routes = $derived(playground.routes.data ?? []);
   const laneCount = $derived(compare.lanes.length);
+  const hasMessages = $derived(compare.lanes.some((lane) => lane.messages.length > 0));
+  const routeNoun = $derived(`${laneCount} ${laneCount === 1 ? 'route' : 'routes'}`);
+  const promptAriaLabel = $derived(hasMessages ? 'Follow-up message' : 'Comparison prompt');
+  const promptPlaceholder = $derived(
+    hasMessages ? `Send a follow-up message to all ${routeNoun}…` : `Send a prompt to all ${routeNoun}…`
+  );
+
+  function submitShortcut(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    if (compare.running) return;
+    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
 
   function isBestTtft(lane: CompareLane): boolean {
     return compare.bestTtft !== null && lane.ttftMs !== null && lane.ttftMs === compare.bestTtft;
@@ -233,12 +246,14 @@
       aria-describedby={compare.validationError ? `${id}-error` : undefined}
       onsubmit={compare.submit}
     >
-      <input
+      <TextareaField
+        inline
         class="followup-input"
-        type="text"
-        aria-label="Follow-up message"
+        rows={2}
+        label={promptAriaLabel}
         bind:value={compare.followUpInput}
-        placeholder={`Send a follow-up message to all ${laneCount} ${laneCount === 1 ? 'route' : 'routes'}…`}
+        placeholder={promptPlaceholder}
+        onkeydown={submitShortcut}
       />
       {#if compare.running}
         <Button onclick={compare.cancelAll}>Cancel all</Button>
@@ -469,22 +484,27 @@
 
   .followup-bar {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     gap: 0.5rem;
     padding: 0.5rem 0.625rem;
   }
 
-  .followup-input {
+  .followup-bar :global(.followup-input) {
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 2.75rem;
+    max-height: 12rem;
     border: 0;
     background: transparent;
     padding: 0.375rem 0.5rem;
     color: var(--foreground);
+    font-family: inherit;
     font-size: var(--text-body-sm);
+    line-height: 1.45;
+    resize: vertical;
   }
 
-  .followup-input:focus {
+  .followup-bar :global(.followup-input:focus) {
     outline: none;
   }
 

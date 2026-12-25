@@ -11,10 +11,12 @@ import {
   isFirstRequestVerified,
   resetFirstRequestVerification
 } from '#lib/features/overview/setupVerification.svelte.js';
+import PlaygroundCompareView from './PlaygroundCompareView.svelte';
 import PlaygroundComposer from './PlaygroundComposer.svelte';
+import PlaygroundExportDialog from './PlaygroundExportDialog.svelte';
 import PlaygroundPage from './PlaygroundPage.svelte';
 import RealtimeTrace from './RealtimeTrace.svelte';
-import { PlaygroundState } from './playgroundState.svelte';
+import { orderCompareRouteSlugs, PlaygroundState } from './playgroundState.svelte';
 import { playgroundResponse } from './test/fixtures';
 
 vi.mock(import('#lib/domain/routes/api.js'), async (importOriginal) => {
@@ -534,5 +536,142 @@ describe('playground composer', () => {
     expect(alert?.getAttribute('role')).toBe('alert');
     expect(alert?.textContent?.trim()).toBeTruthy();
     expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  });
+
+  it('orders the active route first without duplicates when switching to Compare mode', async () => {
+    expect(orderCompareRouteSlugs(['route-a', 'route-b', 'route-c', 'route-d'], 'route-c')).toEqual([
+      'route-c',
+      'route-a',
+      'route-b',
+      'route-d'
+    ]);
+
+    const activeRoutes = ['route-a', 'route-b', 'route-c', 'route-d'].map((slug, index) => ({
+      id: `route-${index + 1}`,
+      slug,
+      state: 'active'
+    })) as unknown as Awaited<ReturnType<typeof listRoutes>>;
+
+    vi.mocked(listRoutes).mockResolvedValue(activeRoutes);
+    serve(() => json({}));
+
+    // Case 1: routes already loaded when switching from Single to Compare
+    const preloaded = playground();
+    await eventually(() => expect(preloaded.routes.data).toHaveLength(4));
+    preloaded.model = 'route-d';
+    preloaded.setViewMode('compare');
+    expect(preloaded.compare.lanes.map((lane) => lane.model)).toEqual(['route-d', 'route-a', 'route-b']);
+
+    // Idempotent once lanes are populated / edited by the user
+    preloaded.compare.lanes[0]!.model = 'custom-route';
+    preloaded.setViewMode('single');
+    preloaded.setViewMode('compare');
+    expect(preloaded.compare.lanes[0]!.model).toBe('custom-route');
+
+    // Case 2: routes load asynchronously after Compare mode is active
+    let resolveRoutes!: (routes: Awaited<ReturnType<typeof listRoutes>>) => void;
+    vi.mocked(listRoutes).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRoutes = resolve;
+        })
+    );
+    const asyncState = playground();
+    asyncState.model = 'route-c';
+    asyncState.viewMode = 'compare';
+    flushSync();
+    expect(asyncState.compare.lanes.every((lane) => lane.model === '')).toBe(true);
+
+    resolveRoutes(activeRoutes);
+    await eventually(() =>
+      expect(asyncState.compare.lanes.map((lane) => lane.model)).toEqual(['route-c', 'route-a', 'route-b'])
+    );
+  });
+
+  it('renders a multiline textarea in Compare mode with turn-aware copy and Cmd/Ctrl+Enter submission', async () => {
+    const requests: Array<{ model: string; messages: Array<{ role: string; content: string }> }> = [];
+    serve(async (request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      const body = (await request.json()) as { model: string; messages: Array<{ role: string; content: string }> };
+      requests.push(body);
+      return json(playgroundResponse(`Reply from ${body.model}`));
+    });
+
+    let state!: PlaygroundState;
+    const mounted = mountState(
+      ({ target }) => {
+        state = new PlaygroundState();
+        state.viewMode = 'compare';
+        state.compare.streamEnabled = false;
+        state.compare.lanes[0]!.model = 'route-a';
+        state.compare.lanes[1]!.model = 'route-b';
+        const context = getAllContexts();
+        return mount(PlaygroundCompareView, { target, context, props: { playground: state } });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(mounted.value));
+    flushSync();
+
+    const textarea = mounted.target.querySelector<HTMLTextAreaElement>('textarea.followup-input');
+    expect(textarea).not.toBeNull();
+    expect(textarea?.getAttribute('aria-label')).toBe('Comparison prompt');
+    expect(textarea?.getAttribute('placeholder')).toBe('Send a prompt to all 2 routes…');
+
+    setFieldValue(textarea!, 'Line one\nLine two');
+    // Plain Enter does not submit
+    textarea!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(requests).toHaveLength(0);
+
+    // Ctrl+Enter submits
+    textarea!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })
+    );
+    await eventually(() => expect(requests).toHaveLength(2));
+    expect(requests[0]?.messages[0]?.content).toBe('Line one\nLine two');
+
+    flushSync();
+    expect(textarea?.getAttribute('aria-label')).toBe('Follow-up message');
+    expect(textarea?.getAttribute('placeholder')).toBe('Send a follow-up message to all 2 routes…');
+  });
+
+  it('passes tools, routing, and advanced payloads into PlaygroundExportDialog and warns on invalid JSON', () => {
+    serve(() => json({}));
+    let state!: PlaygroundState;
+    const mounted = mountState(
+      ({ target }) => {
+        state = new PlaygroundState('support-chat');
+        state.mode = 'tools';
+        state.input = 'Weather in Paris?';
+        state.routing = '{"strategy":"price","allow_fallbacks":false}';
+        state.publicApiKey = 'olp_secret_must_never_export';
+        const context = getAllContexts();
+        return mount(PlaygroundExportDialog, { target, context, props: { playground: state, onClose: vi.fn() } });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(mounted.value));
+    flushSync();
+
+    const snippetEl = () => mounted.target.querySelector('[data-testid="export-code-snippet"]')?.textContent ?? '';
+    expect(snippetEl()).toContain('"get_weather"');
+    expect(snippetEl()).toContain('X-OLP-Routing:');
+    expect(snippetEl()).toContain('"strategy":"price"');
+    expect(snippetEl()).not.toContain('olp_secret_must_never_export');
+    expect(mounted.target.querySelector('[data-testid="export-validation-warnings"]')).toBeNull();
+
+    // Invalid tools JSON surfaces inline warning
+    state.toolsJson = '{not json';
+    flushSync();
+    const warningText = mounted.target.querySelector('[data-testid="export-validation-warnings"]')?.textContent ?? '';
+    expect(warningText).toContain('Tools JSON');
+
+    // Advanced OCR operation targets /v1/ocr
+    state.composer = 'advanced';
+    state.applyTemplate('mistral-ocr');
+    flushSync();
+    expect(snippetEl()).toContain('/v1/ocr');
+    expect(snippetEl()).toContain('"model": "support-chat"');
+    expect(mounted.target.querySelector('[data-testid="export-validation-warnings"]')).toBeNull();
   });
 });
