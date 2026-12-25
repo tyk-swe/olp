@@ -23,8 +23,14 @@
     { key: 'realtime', label: 'Realtime trace' }
   ] as const;
 
-  let { initialRoute = '' }: { initialRoute?: string } = $props();
-  const playground = untrack(() => new PlaygroundState(initialRoute));
+  let {
+    initialRoute = '',
+    initialSurface = '',
+    initialOperation = ''
+  }: { initialRoute?: string; initialSurface?: string; initialOperation?: string } = $props();
+  const playground = untrack(
+    () => new PlaygroundState({ route: initialRoute, surface: initialSurface, operation: initialOperation })
+  );
   const viewModes = [
     { value: 'single', label: 'Single' },
     { value: 'compare', label: 'Compare' }

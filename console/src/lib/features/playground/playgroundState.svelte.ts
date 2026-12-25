@@ -11,6 +11,7 @@ import { CompareState } from './compareState.svelte';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
 import { PlaygroundInspection } from './playgroundInspection.svelte';
 import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
+import { resolvePlaygroundInitialParams, type PlaygroundInitialParams } from './playgroundParams';
 import { StreamCapabilityCheck } from './streamCapability.svelte';
 import {
   buildPlaygroundRequest,
@@ -521,11 +522,24 @@ export class PlaygroundState {
     }
   };
 
-  constructor(initialRoute?: string) {
-    const requestedRoute = (initialRoute ?? page.url?.searchParams?.get('route') ?? '').trim();
-    if (requestedRoute) {
-      this.model = requestedRoute;
+  constructor(initial?: string | PlaygroundInitialParams) {
+    const searchParams = page.url?.searchParams;
+    const explicit = typeof initial === 'string' ? { route: initial } : initial;
+    const hydrated = resolvePlaygroundInitialParams({
+      route: explicit?.route || searchParams?.get('route') || searchParams?.get('model') || '',
+      surface: explicit?.surface || searchParams?.get('surface') || '',
+      operation: explicit?.operation || searchParams?.get('operation') || ''
+    });
+
+    if (hydrated.route) {
+      this.model = hydrated.route;
     }
+    this.composer = hydrated.composer;
+    if (hydrated.templateKey) {
+      this.applyTemplate(hydrated.templateKey);
+    }
+    this.operation = hydrated.operation;
+    this.surface = hydrated.surface;
 
     $effect(() => {
       void this.model;

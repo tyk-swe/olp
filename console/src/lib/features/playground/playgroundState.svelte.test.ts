@@ -209,6 +209,36 @@ describe('playground composer', () => {
     serve(() => json({}));
     const state = mountState(() => new PlaygroundState('support-chat')).value;
     expect(state.model).toBe('support-chat');
+    expect(state.composer).toBe('basic');
+    expect(state.surface).toBe('openai');
+    expect(state.operation).toBe('generation');
+  });
+
+  it('hydrates route, surface, and operation parameters, switching to advanced composer for non-generation operations', () => {
+    serve(() => json({}));
+    const anthropicGeneration = mountState(
+      () => new PlaygroundState({ route: 'support-chat', surface: 'anthropic', operation: 'generation' })
+    ).value;
+    expect(anthropicGeneration.model).toBe('support-chat');
+    expect(anthropicGeneration.composer).toBe('basic');
+    expect(anthropicGeneration.surface).toBe('anthropic');
+    expect(anthropicGeneration.operation).toBe('generation');
+
+    const embeddingsNative = mountState(
+      () => new PlaygroundState({ route: 'embed-prod', surface: 'native', operation: 'embeddings' })
+    ).value;
+    expect(embeddingsNative.model).toBe('embed-prod');
+    expect(embeddingsNative.composer).toBe('advanced');
+    expect(embeddingsNative.operation).toBe('embeddings');
+    expect(embeddingsNative.surface).toBe('openai');
+    expect(embeddingsNative.templateKey).toBe('embeddings');
+
+    const tokenCountGemini = mountState(
+      () => new PlaygroundState({ route: 'count-route', surface: 'gemini', operation: 'token_count' })
+    ).value;
+    expect(tokenCountGemini.composer).toBe('advanced');
+    expect(tokenCountGemini.operation).toBe('token_count');
+    expect(tokenCountGemini.surface).toBe('gemini');
   });
 
   it('runs a strict route in Basic mode and renders continuation results in the unified result pane', async () => {
