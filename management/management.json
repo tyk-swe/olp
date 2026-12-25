@@ -20594,6 +20594,64 @@
         "tags": [
           "providers"
         ]
+      },
+      "patch": {
+        "operationId": "set_provider_models",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProviderIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetModelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
       }
     },
     "/api/v1/providers/{provider_id}/models/{model_id}": {
@@ -49812,6 +49870,42 @@
         },
         "type": "object"
       },
+      "ModelReferencePrice": {
+        "properties": {
+          "cached_input_per_million": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "input_per_million": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation": {
+            "type": "string"
+          },
+          "output_per_million": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "currency",
+          "operation",
+          "input_per_million",
+          "output_per_million",
+          "cached_input_per_million"
+        ],
+        "type": "object"
+      },
       "NetworkCredentialListResponse": {
         "properties": {
           "items": {
@@ -55022,6 +55116,17 @@
           },
           "provider_name": {
             "type": "string"
+          },
+          "reference_price": {
+            "description": "Reference per-million token prices from the embedded catalog, or null when the model is not listed with token rates.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelReferencePrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -55031,7 +55136,8 @@
           "provider_name",
           "provider_kind",
           "model",
-          "lifecycle"
+          "lifecycle",
+          "reference_price"
         ],
         "type": "object"
       },
@@ -61969,6 +62075,28 @@
           }
         },
         "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "SetModelsRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "model_ids": {
+            "description": "Bounded list of 1 to 64 provider model UUIDs to update atomically.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_ids",
           "enabled"
         ],
         "type": "object"

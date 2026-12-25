@@ -99,3 +99,16 @@ export async function setProviderModel(
     [['configuration']]
   );
 }
+
+export async function setProviderModels(provider: Provider, modelIds: string[], enabled: boolean): Promise<Provider> {
+  return requestNative(
+    apiClient,
+    'patch',
+    '/api/v1/providers/{provider_id}/models',
+    {
+      params: { path: { provider_id: provider.id }, header: ifMatch(provider.etag) },
+      body: { model_ids: modelIds, enabled }
+    },
+    [['configuration']]
+  );
+}

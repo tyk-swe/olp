@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -46,9 +47,39 @@ func (s *modelService) models(r *http.Request, p authz.Principal) (httpkit.Reply
 	}{httpkit.ListPage(items, page, modelID), d}, d.ETag), nil
 }
 
+const maxBatchModelUpdates = 64
+
 type setModelRequest struct {
 	Enabled      bool                     `json:"enabled"`
 	Capabilities *[]connection.Capability `json:"capabilities"`
+}
+
+type setModelsRequest struct {
+	ModelIDs []string `json:"model_ids"`
+	Enabled  bool     `json:"enabled"`
+}
+
+func parseBatchModelIDs(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, problem.Invalid("model_ids", "Choose at least one model.")
+	}
+	if len(raw) > maxBatchModelUpdates {
+		return nil, problem.Invalid("model_ids", fmt.Sprintf("Choose up to %d models.", maxBatchModelUpdates))
+	}
+	seen := make(map[string]struct{}, len(raw))
+	unique := make([]string, 0, len(raw))
+	for _, id := range raw {
+		if !ids.Valid(id) {
+			return nil, problem.Invalid("model_ids", "Use valid model UUIDs.")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	slices.Sort(unique)
+	return unique, nil
 }
 
 func lockModel(ctx context.Context, tx pgx.Tx, providerID, modelID string) (storedModel, error) {
@@ -77,6 +108,31 @@ func (s *modelService) setModel(r *http.Request, _ authz.Principal) (httpkit.Rep
 		}
 		reply, err := s.drafts.detailReply(r.Context(), tx, id)
 		return reply, access.Event{Action: "provider.model.update", Resource: "provider_model", ID: modelID}, err
+	})
+}
+
+func (s *modelService) setModels(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "provider_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	var input setModelsRequest
+	if err = httpkit.DecodeUnique(r, &input); err != nil {
+		return httpkit.Reply{}, err
+	}
+	modelIDs, err := parseBatchModelIDs(input.ModelIDs)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return access.Transact(s.access, r, access.ProjectRow("providers", id), changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, current.ETag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if err := s.setDraftModels(r.Context(), tx, current, modelIDs, input.Enabled); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		reply, err := s.drafts.detailReply(r.Context(), tx, id)
+		return reply, access.Event{Action: "provider.models.update", Resource: "provider", ID: id}, err
 	})
 }
 
@@ -109,7 +165,7 @@ func (input setModelRequest) capabilitiesFor(transport connectors.Config, curren
 	return capabilities, nil
 }
 
-func (s *modelService) setDraftModel(ctx context.Context, tx pgx.Tx, current *record, modelID string, input setModelRequest) error {
+func (s *modelService) updateDraftModel(ctx context.Context, tx pgx.Tx, current *record, modelID string, input setModelRequest) error {
 	m, err := lockModel(ctx, tx, current.ID, modelID)
 	if err != nil {
 		return err
@@ -122,13 +178,27 @@ func (s *modelService) setDraftModel(ctx context.Context, tx pgx.Tx, current *re
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE olp.provider_models SET enabled=$3,capabilities=$4 WHERE provider_id=$1 AND id=$2", current.ID, modelID, input.Enabled, encoded); err != nil {
+	_, err = tx.Exec(ctx, "UPDATE olp.provider_models SET enabled=$3,capabilities=$4 WHERE provider_id=$1 AND id=$2", current.ID, modelID, input.Enabled, encoded)
+	return err
+}
+
+func (s *modelService) setDraftModel(ctx context.Context, tx pgx.Tx, current *record, modelID string, input setModelRequest) error {
+	if err := s.updateDraftModel(ctx, tx, current, modelID, input); err != nil {
 		return err
 	}
-	if _, err = touch(ctx, tx, current.ID); err != nil {
-		return err
+	_, err := touch(ctx, tx, current.ID)
+	return err
+}
+
+func (s *modelService) setDraftModels(ctx context.Context, tx pgx.Tx, current *record, modelIDs []string, enabled bool) error {
+	input := setModelRequest{Enabled: enabled}
+	for _, modelID := range modelIDs {
+		if err := s.updateDraftModel(ctx, tx, current, modelID, input); err != nil {
+			return err
+		}
 	}
-	return nil
+	_, err := touch(ctx, tx, current.ID)
+	return err
 }
 
 func (s *modelService) storeDiscoveredModels(ctx context.Context, tx pgx.Tx, current *record, models []probe.DiscoveredModel, upstream bool, at time.Time) error {

@@ -1,8 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { routes, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { listProviderKinds, listProviderModelInventoryPage } from '#lib/domain/providers/api.js';
-import { declareProviderModels, discoverProviderModels, listProviderModelPage, setProviderModel } from './models.js';
+import {
+  declareProviderModels,
+  discoverProviderModels,
+  listProviderModelPage,
+  setProviderModel,
+  setProviderModels
+} from './models.js';
+import { MutationIntent } from '#lib/editing/mutationIntent.js';
+import { applyBatchModelChange } from './providerModelActions.js';
 import { provider as providerFixture, providerModel } from '#lib/features/providers/test/fixtures.js';
 
 const provider = providerFixture({
@@ -119,5 +127,79 @@ describe('provider model API', () => {
       })
     );
     expect(await setProviderModel(provider, model.id, true)).toEqual(provider);
+  });
+
+  it('updates multiple models in a single per-provider batch PATCH', async () => {
+    serve(
+      routes({
+        [`PATCH ${providerPath}/models`]: async (request) => {
+          expect(request.headers.get('If-Match')).toBe(`"${provider.etag}"`);
+          expect(await request.json()).toEqual({ model_ids: ['m1', 'm2'], enabled: true });
+          return provider;
+        }
+      })
+    );
+    expect(await setProviderModels(provider, ['m1', 'm2'], true)).toEqual(provider);
+  });
+
+  it('groups batch model updates by provider and respects pending_activation', async () => {
+    const activeProvider = providerFixture({
+      id: 'p-active',
+      name: 'OpenAI',
+      state: 'active',
+      pending_activation: false,
+      etag: 'etag-a1'
+    });
+    const pendingProvider = providerFixture({
+      id: 'p-pending',
+      name: 'Anthropic',
+      state: 'active',
+      pending_activation: true,
+      etag: 'etag-p1'
+    });
+    const activateActive = vi.fn(() => json({ runtime_generation: { sequence: 5 } }));
+    const activatePending = vi.fn(() => json({ runtime_generation: { sequence: 6 } }));
+
+    serve(
+      routes({
+        'GET /api/v1/providers/p-active': activeProvider,
+        'GET /api/v1/providers/p-pending': pendingProvider,
+        'PATCH /api/v1/providers/p-active/models': async (request) => {
+          expect(await request.json()).toEqual({ model_ids: ['m1', 'm2'], enabled: true });
+          return { ...activeProvider, etag: 'etag-a2' };
+        },
+        'PATCH /api/v1/providers/p-pending/models': async (request) => {
+          expect(await request.json()).toEqual({ model_ids: ['m3'], enabled: true });
+          return { ...pendingProvider, etag: 'etag-p2' };
+        },
+        'POST /api/v1/providers/p-active/activate': activateActive,
+        'POST /api/v1/providers/p-pending/activate': activatePending
+      })
+    );
+
+    const intent = new MutationIntent();
+
+    const result = await applyBatchModelChange(
+      [
+        { provider_id: 'p-active', provider_name: 'OpenAI', model: providerModel({ id: 'm1' }) },
+        { provider_id: 'p-active', provider_name: 'OpenAI', model: providerModel({ id: 'm2' }) },
+        { provider_id: 'p-pending', provider_name: 'Anthropic', model: providerModel({ id: 'm3' }) }
+      ],
+      true,
+      intent,
+      () => true
+    );
+
+    expect(activateActive).toHaveBeenCalledTimes(1);
+    expect(activatePending).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      updatedModelIds: ['m1', 'm2', 'm3'],
+      appliedCount: 2,
+      pendingActivationCount: 1,
+      savedCount: 0,
+      failures: [],
+      error: null
+    });
+    expect(result?.notice).toContain('Use Save & apply in Settings to publish pending changes.');
   });
 });

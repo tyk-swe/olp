@@ -27,6 +27,13 @@ const inventory: ProviderModelInventory[] = [
     available: true,
     lifecycle: null,
     metadata: emptyMetadata,
+    reference_price: {
+      currency: 'USD',
+      operation: 'generation',
+      input_per_million: '2.5',
+      output_per_million: '10',
+      cached_input_per_million: '1.25'
+    },
     model: { id: 'model-1', upstream_model: 'gpt-4o', display_name: 'GPT-4o', enabled: true, capabilities: [] }
   },
   {
@@ -36,6 +43,7 @@ const inventory: ProviderModelInventory[] = [
     available: true,
     lifecycle: null,
     metadata: emptyMetadata,
+    reference_price: null,
     model: {
       id: 'model-2',
       upstream_model: 'claude-sonnet-4',
@@ -65,4 +73,59 @@ it('exposes unique checkbox accessible names with visible state text first', () 
 
   const srTexts = labels.map((label) => label.querySelector('.sr-only')?.textContent?.trim());
   expect(srTexts).toEqual(['for GPT-4o', 'for Claude Sonnet 4']);
+});
+
+it('renders inline reference prices and Unlisted fallback', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: false,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  expect(target.textContent).toContain('Price (in / out / 1M)');
+  const priceCells = [...target.querySelectorAll<HTMLTableCellElement>('td.price-cell')];
+  expect(priceCells).toHaveLength(2);
+  expect(priceCells[0].textContent).toContain('$2.50 / $10.00');
+  expect(priceCells[0].textContent).toContain('Cached $1.25');
+  expect(priceCells[1].textContent?.trim()).toBe('Unlisted');
+});
+
+it('enables row selection checkboxes for disabled models when canManage is true', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: true,
+    canPublish: false,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  const disabledRowCheckbox = target.querySelector<HTMLInputElement>('input[aria-label="Select claude-sonnet-4"]');
+  expect(disabledRowCheckbox).not.toBeNull();
+  expect(disabledRowCheckbox?.disabled).toBe(false);
+});
+
+it('gates row selection to eligible models when only canPublish is true', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: false,
+    canPublish: true,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  const disabledRowCheckbox = target.querySelector<HTMLInputElement>(
+    'input[aria-label="Select claude-sonnet-4 for bulk route publishing"]'
+  );
+  expect(disabledRowCheckbox).not.toBeNull();
+  expect(disabledRowCheckbox?.disabled).toBe(true);
 });
