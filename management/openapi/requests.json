@@ -104,6 +104,21 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -299,6 +314,21 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {

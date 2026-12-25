@@ -3,7 +3,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, type CreateQueryResult } from '@tanstack/svelte-query';
   import EntityLink from '#lib/components/EntityLink.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -11,13 +11,14 @@
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { providerQueries } from '#lib/domain/providers/api.js';
   import { routeQueries } from '#lib/domain/routes/api.js';
+  import ResponseCacheSummary from './ResponseCacheSummary.svelte';
   import UsageChart from './UsageChart.svelte';
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
   import { isUsageDimensionSentinel, usageRowRequestsHref } from './usageLinks.js';
   import { formatCompact, formatCost } from '#lib/format.js';
   import type { UsagePoint, UsageSummary } from '#lib/domain/usage/api.js';
-  import type { usageBreakdown } from '#lib/features/usage/usage.js';
+  import type { CacheStatistics, usageBreakdown } from '#lib/features/usage/usage.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { dimensionLabels, type UsageState } from './usageState.js';
 
@@ -27,7 +28,15 @@
     breakdown: Awaited<ReturnType<typeof usageBreakdown>>['items'];
   };
 
-  let { report, applied }: { report: Pick<Report, 'summary' | 'points' | 'breakdown'>; applied: UsageState } = $props();
+  let {
+    report,
+    applied,
+    cacheStats
+  }: {
+    report: Pick<Report, 'summary' | 'points' | 'breakdown'>;
+    applied: UsageState;
+    cacheStats?: CreateQueryResult<CacheStatistics>;
+  } = $props();
 
   const role = useRole();
   const canViewRequests = $derived(role.allows('GET /api/v1/requests'));
@@ -240,6 +249,10 @@
     </section>
   </Advanced>
 </div>
+
+{#if cacheStats}
+  <ResponseCacheSummary query={cacheStats} {applied} />
+{/if}
 
 <UsageChart
   points={report.points}

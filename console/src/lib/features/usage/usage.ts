@@ -66,9 +66,29 @@ export const selectorSavings = async (filters: RoutingReportFilters, signal?: Ab
 export const shadowExperiments = async (filters: RoutingReportFilters, signal?: AbortSignal) =>
   unwrap(await apiClient.GET('/api/v1/usage/shadow-experiments', { params: { query: compactQuery(filters) }, signal }));
 
+export type CacheStatistics = components['schemas']['CacheStatistics'];
+export type CacheStatisticsFilters = NonNullable<paths['/api/v1/cache/statistics']['get']['parameters']['query']>;
+
+export function cacheStatisticsFilters(filters: UsageFilters): CacheStatisticsFilters {
+  return compactQuery({
+    start: filters.start,
+    end: filters.end,
+    project_id: filters.project_id,
+    route: filters.route,
+    api_key_id: filters.api_key_id,
+    model: filters.model,
+    operation: filters.operation
+  });
+}
+
+export async function cacheStatistics(filters: CacheStatisticsFilters, signal?: AbortSignal): Promise<CacheStatistics> {
+  return unwrap(await apiClient.GET('/api/v1/cache/statistics', { params: { query: compactQuery(filters) }, signal }));
+}
+
 export const usageKeys = {
   routing: (kind: 'savings' | 'shadows', filters: RoutingReportFilters) => ['usage', 'routing', kind, filters] as const,
   report: (applied: string) => ['usage', applied] as const,
+  cacheStatistics: (filters: CacheStatisticsFilters) => ['usage', 'cache-statistics', filters] as const,
   comparison: (filters: UsageFilters | null) => ['usage', 'comparison', filters] as const,
   unpriced: (filters: UsageFilters) => ['usage', 'unpriced', filters] as const,
   reconciliation: (start: string, end: string) => ['usage', 'reconciliation', start, end] as const

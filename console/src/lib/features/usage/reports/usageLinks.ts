@@ -1,5 +1,5 @@
 import { resolve } from '$app/paths';
-import { requestUrl } from '#lib/features/usage/history/requestListState.js';
+import { requestUrl, type CacheResultFilter } from '#lib/features/usage/history/requestListState.js';
 import type { UsageDimension } from '#lib/features/usage/usage.js';
 import type { UsageState } from './usageState.js';
 
@@ -72,6 +72,27 @@ export function usageRowRequestsHref(dimension: UsageDimension, value: string, a
         break;
     }
   }
+
+  const search = requestUrl.search(params);
+  return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
+}
+
+/**
+ * Builds a `/requests` URL pre-filtered to the active usage time window,
+ * cache-statistics scope filters, and the selected response-cache outcome.
+ */
+export function usageCacheRequestsHref(cacheResult: CacheResultFilter, applied: UsageState): string {
+  const params = new URLSearchParams();
+  const { filters } = applied;
+
+  if (filters.start) params.set('started_after', filters.start);
+  if (filters.end) params.set('started_before', filters.end);
+  if (filters.route) params.set('route', filters.route);
+  if (filters.model) params.set('model', filters.model);
+  if (filters.api_key_id) params.set('api_key_id', filters.api_key_id);
+  if (filters.project_id) params.set('project_id', filters.project_id);
+  if (filters.operation) params.set('operation', filters.operation);
+  params.set('cache_result', cacheResult);
 
   const search = requestUrl.search(params);
   return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
