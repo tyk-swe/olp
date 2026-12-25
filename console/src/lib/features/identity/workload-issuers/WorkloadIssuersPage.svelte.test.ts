@@ -179,3 +179,77 @@ it('authors workload claim mappings with structured cards while preserving extra
     expect(saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mappings: syncedAfterReorder }))
   );
 });
+
+it('loads project limit templates for workload mapping rules when a project ID is present', async () => {
+  const projectId = '11111111-1111-1111-1111-111111111111';
+  const fetchedTemplates = vi.fn();
+  const existingIssuer = {
+    id: 'issuer-2',
+    name: 'CI Issuer',
+    issuer: 'https://token.actions.githubusercontent.com',
+    jwks_url: 'https://token.actions.githubusercontent.com/.well-known/jwks',
+    enabled: true,
+    audiences: ['https://olp.example.test'],
+    algorithms: ['RS256'],
+    max_lifetime_seconds: 3600,
+    disabled_key_ids: [],
+    etag: 'etag-1',
+    mappings: [
+      {
+        name: 'ci-runner',
+        match: { '/repository': 'acme/app' },
+        project_id: projectId,
+        limit_template: 'worker',
+        route_groups: ['generation'],
+        scopes: ['inference'],
+        allow_provider_state: false
+      }
+    ]
+  };
+  serve(
+    routes({
+      'GET /api/v1/workload-issuers': { items: [existingIssuer], next_cursor: null },
+      [`GET /api/v1/projects/${projectId}/limit-templates`]: () => {
+        fetchedTemplates();
+        return { templates: { worker: {}, 'ci-burst': {} }, etag: 'tmpl-1' };
+      }
+    }),
+    ['read', 'access']
+  );
+
+  const { target } = mountWithState(WorkloadIssuersPage, {}, { attach: true });
+  const editButton = await eventually(() => {
+    const button = target.querySelector<HTMLButtonElement>('button[aria-label="Edit CI Issuer"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  editButton.click();
+
+  const templateInput = await eventually(() => {
+    const input = findControl(document.body, 'Limit template', HTMLInputElement);
+    expect(input.getAttribute('role')).toBe('combobox');
+    return input;
+  });
+  templateInput.focus();
+
+  const burstOption = await eventually(() => {
+    const option = [...document.body.querySelectorAll<HTMLLIElement>('[role="option"]')].find(
+      (el) => el.textContent?.trim() === 'ci-burst'
+    );
+    expect(option).toBeDefined();
+    return option!;
+  });
+  expect(fetchedTemplates).toHaveBeenCalled();
+  burstOption.click();
+
+  const jsonTextarea = document.body.querySelector<HTMLTextAreaElement>('textarea[rows="17"]')!;
+  await eventually(() => expect(JSON.parse(jsonTextarea.value)[0].limit_template).toBe('ci-burst'));
+
+  // Clearing project_id falls back to a plain manual text input.
+  const projectInput = findControl(document.body, 'Project ID', HTMLInputElement);
+  setFieldValue(projectInput, '');
+  await eventually(() => {
+    const fallback = findControl(document.body, 'Limit template', HTMLInputElement);
+    expect(fallback.getAttribute('role')).toBeNull();
+  });
+});

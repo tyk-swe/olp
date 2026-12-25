@@ -117,7 +117,7 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
     const editor = renderEditor({ onPatch: () => validationProblem({ allowed_agents: 'Unknown agent' }) });
     await eventually(() => expect(editor.saveButton()).toBeDefined());
     editor.submit();
-    const agents = findControl(editor.target, 'Allowed published agent UUIDs');
+    const agents = findControl(editor.target, 'Allowed published agents');
     await eventually(() => expect(agents.closest('details')?.open).toBe(true));
     expect(agents.getAttribute('aria-invalid')).toBe('true');
     expect(editor.target.textContent).toContain('Unknown agent');

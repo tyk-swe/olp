@@ -162,12 +162,12 @@
     </div>
     <div class="stack">
       <h3>Revisions</h3>
-      <FormField label="Revision UUID">
+      <FormField label="Revision">
         {#snippet control(attributes)}
           <EntityPicker
             {...attributes}
             source={revisionSource}
-            emptyLabel="Choose or paste a revision UUID"
+            emptyLabel="Choose a revision"
             disabled={busy}
             bind:value={draft.revisionID}
           />

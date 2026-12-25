@@ -1,28 +1,53 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
+  import { limitTemplateOptions } from '#lib/domain/options.js';
   import LimitFields from '#lib/features/budgets/LimitFields.svelte';
   import { limitForm } from '#lib/features/budgets/limitForm.js';
   import { type PolicyForm } from './policy';
   let {
     form = $bindable(),
     prefix,
+    projectId = '',
     disabled = false
-  }: { form: PolicyForm; prefix: string; disabled?: boolean } = $props();
+  }: { form: PolicyForm; prefix: string; projectId?: string; disabled?: boolean } = $props();
+
+  const trimmedProjectId = $derived(projectId.trim());
 </script>
 
 <fieldset class="policy" {disabled}>
   <legend>Per-end-user limits</legend>
   <CheckField bind:checked={form.enabled} label="Enable end-user policy" />
-  {#if form.enabled}<InputField
-      label="End-user limit template"
-      bind:value={form.limitTemplate}
-      {disabled}
-      hint="Blank detaches template."
-    />
+  {#if form.enabled}{#if trimmedProjectId}
+      <FormField label="End-user limit template" hint="Blank detaches template.">
+        {#snippet control(attributes)}
+          {#key trimmedProjectId}
+            <EntityPicker
+              {...attributes}
+              source={limitTemplateOptions(trimmedProjectId)}
+              emptyLabel="Choose a limit template"
+              allowCustom
+              {disabled}
+              manualLabel="Enter template name"
+              manualPlaceholder="Template name"
+              bind:value={form.limitTemplate}
+            />
+          {/key}
+        {/snippet}
+      </FormField>
+    {:else}
+      <InputField
+        label="End-user limit template"
+        bind:value={form.limitTemplate}
+        {disabled}
+        hint="Blank detaches template."
+      />
+    {/if}
     <p class="section-help">Blank = unlimited.</p>
     <LimitFields allowInheritedBasis bind:form={form.defaults} {prefix} />
     <Advanced label="Digest overrides and blocking">

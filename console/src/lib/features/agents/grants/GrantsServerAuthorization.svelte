@@ -144,7 +144,7 @@
         void startEnrollment();
       }}
     >
-      <FormField label="API key UUID">
+      <FormField label="API key">
         {#snippet control(attributes)}
           <EntityPicker
             {...attributes}

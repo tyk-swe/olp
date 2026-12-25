@@ -114,7 +114,7 @@ export const FIELDS = {
   },
   allowedRemoteAgents: {
     label: 'Allowed remote agents',
-    placeholder: 'Agent UUIDs separated by commas',
+    placeholder: 'Choose remote agents',
     hint: 'Agent-to-agent (A2A) agents this key can invoke.'
   },
   pairBudgetId: { label: 'Pair budget ID', hint: '64-character SHA-256 identifier used to scope shared pair budgets.' },
@@ -122,10 +122,7 @@ export const FIELDS = {
     label: 'Agent-card SHA-256 hash',
     hint: 'SHA-256 hash of the reviewed agent card JSON used to verify integrity.'
   },
-  pricingRevisionId: {
-    label: 'Pricing revision ID',
-    hint: 'UUID of the published pricing revision from Pricing → Price changes.'
-  },
+  pricingRevisionId: { label: 'Pricing revision', hint: 'Published pricing revision from Pricing → Price changes.' },
   jwksUrl: { label: 'JWKS URL', hint: 'JSON Web Key Set URL fetched through the gateway outbound network policy.' },
   claimMappings: {
     label: 'Claim mappings (JSON)',

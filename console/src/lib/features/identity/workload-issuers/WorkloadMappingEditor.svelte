@@ -2,9 +2,12 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
+  import { limitTemplateOptions } from '#lib/domain/options.js';
   import { isJsonObject, parseJson } from '#lib/editing/json.js';
   import type { components } from '#lib/management/schema.js';
   import { defaultIssuerMappings } from './api';
@@ -48,9 +51,10 @@
 
   let {
     value = $bindable('[]'),
+    projectId = '',
     disabled = false,
     error
-  }: { value?: string; disabled?: boolean; error?: string } = $props();
+  }: { value?: string; projectId?: string; disabled?: boolean; error?: string } = $props();
 
   const uid = $props.id();
   let nextCardId = 1;
@@ -228,6 +232,7 @@
       {#if cards.length > 0}
         <div class="card-list">
           {#each cards as card, index (card.id)}
+            {@const cardProjectId = (card.projectId || projectId).trim()}
             <article class="rule-card" aria-label="Mapping rule {index + 1}">
               <div class="rule-card-header">
                 <strong>Rule {index + 1}{card.name ? `: ${card.name}` : ''}</strong>
@@ -278,13 +283,35 @@
                   placeholder="00000000-0000-0000-0000-000000000000"
                   oninput={(event) => updateCard(card.id, (c) => ({ ...c, projectId: event.currentTarget.value }))}
                 />
-                <InputField
-                  label="Limit template"
-                  value={card.limitTemplate}
-                  {disabled}
-                  placeholder="worker"
-                  oninput={(event) => updateCard(card.id, (c) => ({ ...c, limitTemplate: event.currentTarget.value }))}
-                />
+                {#if cardProjectId}
+                  <FormField label="Limit template">
+                    {#snippet control(attributes)}
+                      {#key cardProjectId}
+                        <EntityPicker
+                          {...attributes}
+                          source={limitTemplateOptions(cardProjectId)}
+                          emptyLabel="Choose a limit template"
+                          placeholder="worker"
+                          allowCustom
+                          {disabled}
+                          manualLabel="Enter template name"
+                          manualPlaceholder="Template name"
+                          value={card.limitTemplate}
+                          onchange={(next) => updateCard(card.id, (c) => ({ ...c, limitTemplate: next }))}
+                        />
+                      {/key}
+                    {/snippet}
+                  </FormField>
+                {:else}
+                  <InputField
+                    label="Limit template"
+                    value={card.limitTemplate}
+                    {disabled}
+                    placeholder="worker"
+                    oninput={(event) =>
+                      updateCard(card.id, (c) => ({ ...c, limitTemplate: event.currentTarget.value }))}
+                  />
+                {/if}
                 <InputField
                   label="Route groups"
                   value={card.routeGroupsText}

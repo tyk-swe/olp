@@ -238,7 +238,7 @@
               </ul>
             {/if}
           </fieldset>
-          <FormField label="Key IDs">
+          <FormField label="API keys">
             {#snippet control(attributes)}
               <EntityPicker
                 {...attributes}

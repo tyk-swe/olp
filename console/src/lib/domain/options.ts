@@ -1,9 +1,9 @@
-import type { EntitySourceParams } from '#lib/components/entityOptions.js';
+import type { EntitySource, EntitySourceParams } from '#lib/components/entityOptions.js';
 import { apiKeyKeys, listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/api.js';
 import { budgetGroupOptions } from '#lib/domain/budget-groups/api.js';
 import { entityOptions, namedOptions, paginatedEntityOptions } from '#lib/domain/entityQuery.js';
 import { organizationOptions } from '#lib/domain/organizations/api.js';
-import { projectOptions } from '#lib/domain/projects/api.js';
+import { getProjectLimitTemplates, projectKeys, projectOptions } from '#lib/domain/projects/api.js';
 import { providerOptions } from '#lib/domain/providers/api.js';
 import {
   listPublicationPage,
@@ -159,3 +159,24 @@ export const pricingRevisionOptions = (params?: EntitySourceParams) =>
     },
     params
   );
+
+export function limitTemplateOptions(projectId: string | (() => string)): EntitySource {
+  return (params?: EntitySourceParams) => {
+    const readProjectId = () => (typeof projectId === 'function' ? projectId() : projectId).trim();
+    return entityOptions(
+      () => {
+        const id = readProjectId();
+        return {
+          queryKey: [...projectKeys.limitTemplates(id), 'picker'] as const,
+          queryFn: async ({ signal }) => {
+            const doc = await getProjectLimitTemplates(id, signal);
+            return Object.keys(doc.templates).sort((a, b) => a.localeCompare(b));
+          }
+        };
+      },
+      'GET /api/v1/projects/{project_id}/limit-templates',
+      (name) => ({ value: name, label: name }),
+      { ...params, enabled: () => Boolean(readProjectId()) && (params?.enabled ? params.enabled() : true) }
+    );
+  };
+}

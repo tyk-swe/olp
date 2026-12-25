@@ -19,7 +19,7 @@
 
 <div class="form-grid">
   <InputField label="Name" error={errors.name} bind:value={draft.name} required maxlength={100} />
-  <FormField label="Owning project ID" error={errors.project}>
+  <FormField label="Owning project" error={errors.project}>
     {#snippet control(attributes)}
       <EntityPicker
         {...attributes}
@@ -56,7 +56,7 @@
   rows={5}
 />
 <p class="section-help">Map filter keys under metadata. Azure requires text and id.</p>
-<FormField label="API-key grants (UUIDs, one per line)" error={errors.grants} full>
+<FormField label="API-key grants" error={errors.grants} full>
   {#snippet control(attributes)}
     <EntityPicker
       {...attributes}

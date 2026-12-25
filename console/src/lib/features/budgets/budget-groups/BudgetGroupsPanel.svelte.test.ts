@@ -178,3 +178,73 @@ it.each(['create', 'edit'] as const)('saves the selected enforcement mode on %s'
   await eventually(() => expect(saved).toHaveBeenCalledOnce());
   expect(await saved.mock.calls[0][0].json()).toHaveProperty('enforcement_mode', 'soft');
 });
+
+it('loads project limit templates in an EntityPicker when a project is selected and falls back when none is chosen', async () => {
+  const projectId = '00000000-0000-4000-8000-000000000042';
+  const saved = vi.fn<(request: Request) => void>();
+  const fetchedTemplates = vi.fn();
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (request.method === 'POST') {
+        saved(request);
+        return json({ id: 'group', etag: 'saved' });
+      }
+      if (pathname === '/api/v1/budget-groups') return json({ items: [] });
+      if (pathname === '/api/v1/project-memberships') return json({ items: [{ id: projectId, name: 'Core' }] });
+      if (pathname === `/api/v1/projects/${projectId}/limit-templates`) {
+        fetchedTemplates();
+        return json({ templates: { standard: { requests_per_minute: 60 }, burst: {} }, etag: 'tmpl-1' });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys', 'configure']
+  );
+
+  mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  const newGroupButton = await eventually(() => {
+    const btn = findButton(document, 'New group');
+    expect(btn).toBeDefined();
+    return btn!;
+  });
+  newGroupButton.click();
+  flushSync();
+
+  // Without a project selected, Limit template is a plain manual text input (not a combobox).
+  const initialLimitInput = findControl(document, 'Limit template', HTMLInputElement);
+  expect(initialLimitInput.getAttribute('role')).toBeNull();
+
+  // Select a project via ProjectScopeField.
+  const projectSelect = await eventually(() => {
+    const el = document.querySelector<HTMLSelectElement>('#group-project');
+    expect(el).not.toBeNull();
+    expect(el!.querySelector(`option[value="${projectId}"]`)).not.toBeNull();
+    return el!;
+  });
+  setFieldValue(projectSelect, projectId, 'change');
+
+  // With a project selected, Limit template switches to an EntityPicker combobox.
+  const pickerInput = await eventually(() => {
+    const input = findControl(document, 'Limit template', HTMLInputElement);
+    expect(input.getAttribute('role')).toBe('combobox');
+    return input;
+  });
+  pickerInput.focus();
+
+  const standardOption = await eventually(() => {
+    const option = [...document.querySelectorAll<HTMLLIElement>('[role="option"]')].find(
+      (el) => el.textContent?.trim() === 'standard'
+    );
+    expect(option).toBeDefined();
+    return option!;
+  });
+  expect(fetchedTemplates).toHaveBeenCalled();
+  standardOption.click();
+
+  setFieldValue(findControl(document, 'Group name'), 'Templated group');
+  findButton(document, 'Create group')!.click();
+  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  expect(await saved.mock.calls[0][0].json()).toEqual(
+    expect.objectContaining({ project_id: projectId, limit_template: 'standard' })
+  );
+});
