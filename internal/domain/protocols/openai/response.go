@@ -276,11 +276,7 @@ func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion
 	if c.Usage, err = chatUsageValue(usageVal); err != nil {
 		return nil, err
 	}
-	if published, err := oif.ApplySorted(doc, []oif.Change{{Pointer: "/model", Value: wire.QuoteJSON(route), Origin: oif.IdentityBinding, Reason: "published response model"}}); err == nil {
-		c.SetDocument(published)
-	} else {
-		c.SetBody(wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, ""))
-	}
+	c.SetPublishedModel(doc, "model", route, true)
 	return c, nil
 }
 

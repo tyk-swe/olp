@@ -55,16 +55,7 @@ func (s surface) videoList(w http.ResponseWriter, r *http.Request, family wire.F
 		s.kernel.Entry.Refuse(x, w, jobError(err))
 		return
 	}
-	refreshed := make([]jobs.Record, 0, len(page.Items))
-	var refreshError *fault.Error
-	for _, record := range page.Items {
-		updated, e := s.refreshListRecord(r.Context(), x, record)
-		refreshed = append(refreshed, updated)
-		if e != nil {
-			refreshError = e
-			break
-		}
-	}
+	refreshed, refreshError := s.refreshListRecords(r.Context(), x, page.Items, videoListWorkers)
 	x.Accounting.SummarizeAttemptVendors()
 	if refreshError != nil {
 		s.kernel.Entry.Refuse(x, w, refreshError)

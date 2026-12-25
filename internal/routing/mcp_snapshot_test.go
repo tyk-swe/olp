@@ -91,3 +91,264 @@ func TestSnapshotEnforcesMCPServerLimit(t *testing.T) {
 		t.Fatalf("snapshot accepted more than %d MCP servers", MaxMCPServers)
 	}
 }
+
+func TestSnapshotMCPToolsetLookupAndSummary(t *testing.T) {
+	var nilSnapshot *Snapshot
+	if _, ok := nilSnapshot.MCPToolsetSummary(mcpRevision); ok {
+		t.Fatal("nil snapshot returned summary")
+	}
+	if _, status, ok := nilSnapshot.MCPToolsetLookup(mcpRevision, "live"); ok || status != MCPToolsetLookupNotFound {
+		t.Fatalf("nil snapshot lookup = (%v, %v), want (NotFound, false)", status, ok)
+	}
+	var nilView *View
+	if _, ok := nilView.MCPToolsetSummary(mcpRevision); ok {
+		t.Fatal("nil view returned summary")
+	}
+	if _, status, ok := nilView.MCPToolsetLookup(mcpRevision, "live"); ok || status != MCPToolsetLookupNotFound {
+		t.Fatalf("nil view lookup = (%v, %v), want (NotFound, false)", status, ok)
+	}
+
+	digest := strings.Repeat("a", 64)
+	otherDigest := strings.Repeat("b", 64)
+	stdioServerID := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50620"
+	stdioServerRv := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50621"
+	driftedServerID := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50622"
+	driftedServerRv := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50623"
+	missingServerID := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50624"
+	missingServerRv := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50625"
+
+	cred := mcpCredID
+	price := "1.25"
+	snapshot := fidelitySnapshot(t)
+	snapshot.MCPServers = []MCPServer{
+		{
+			ID: mcpServerID, ProjectID: mcpProject, RevisionID: mcpServerRv,
+			Endpoint: "https://tools.example.test/mcp", Protocol: "2025-11-25",
+			Digest: digest, CredentialID: &cred, UnitPrice: &price,
+			OAuth: &MCPOAuth{
+				ClientID:              "client",
+				Audience:              "audience",
+				AuthorizationEndpoint: "https://auth.example.test/authorize",
+				TokenEndpoint:         "https://auth.example.test/token",
+				Scopes:                []string{"tools.read"},
+			},
+			Delegation: &MCPDelegation{Issuer: "https://issuer.example.test", Audience: "delegated-audience"},
+			Tools: []MCPTool{
+				{Name: "lookup", Description: "Look up", InputSchema: mcpSchema},
+				{Name: "second", Description: "Second", InputSchema: mcpSchema},
+				{Name: "bad_schema", Description: "Bad schema", InputSchema: json.RawMessage(`{"type":"string"}`)},
+			},
+		},
+		{
+			ID: stdioServerID, ProjectID: mcpProject, RevisionID: stdioServerRv,
+			Transport: MCPStdio, Protocol: "2025-11-25", Digest: digest,
+			Stdio: &MCPStdioBinding{Executable: "fixture", Digest: strings.Repeat("c", 64)},
+			Tools: []MCPTool{{Name: "local", Description: "Local", InputSchema: mcpSchema}},
+		},
+		{
+			ID: driftedServerID, ProjectID: mcpProject, RevisionID: driftedServerRv,
+			Endpoint: "https://drifted.example.test/mcp", Protocol: "2025-11-25", Digest: otherDigest,
+			Tools: []MCPTool{{Name: "lookup", Description: "Drifted", InputSchema: mcpSchema}},
+		},
+	}
+
+	liveAlias := ids.ToolAlias(mcpServerID, "lookup")
+	stdioAlias := ids.ToolAlias(stdioServerID, "local")
+	driftedAlias := ids.ToolAlias(driftedServerID, "lookup")
+	invalidAlias := ids.ToolAlias(mcpServerID, "bad_schema")
+	missingAlias := ids.ToolAlias(missingServerID, "gone")
+
+	draft := agent.Draft{
+		ProjectID: mcpProject,
+		Name:      "tools",
+		Toolset: &agent.Toolset{
+			Tools: []agent.Tool{
+				{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "lookup", Alias: liveAlias},
+				{ServerID: stdioServerID, RevisionID: stdioServerRv, CatalogDigest: digest, Name: "local", Alias: stdioAlias},
+				{ServerID: driftedServerID, RevisionID: driftedServerRv, CatalogDigest: digest, Name: "lookup", Alias: driftedAlias},
+				{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "bad_schema", Alias: invalidAlias},
+				{ServerID: missingServerID, RevisionID: missingServerRv, CatalogDigest: digest, Name: "gone", Alias: missingAlias},
+			},
+		},
+	}
+	snapshot.AgentPublications = []agent.Revision{{
+		ID: mcpRevision, PublicationID: mcpToolset, ProjectID: mcpProject,
+		Kind: "toolset", Digest: agent.DraftDigest(draft), Definition: draft, Current: true,
+	}}
+	if err := snapshot.Compile(); err != nil {
+		t.Fatalf("compile snapshot: %v", err)
+	}
+	view := snapshot.ReadOnly()
+
+	if _, ok := view.MCPToolsetSummary("0192cf87-d4ab-7f2e-a8b1-c2d3e4f59999"); ok {
+		t.Fatal("missing revision returned summary")
+	}
+	if _, status, ok := view.MCPToolsetLookup("0192cf87-d4ab-7f2e-a8b1-c2d3e4f59999", liveAlias); ok || status != MCPToolsetLookupNotFound {
+		t.Fatalf("missing revision lookup = (%v, %v), want (NotFound, false)", status, ok)
+	}
+
+	full, ok := view.MCPToolset(mcpRevision)
+	if !ok {
+		t.Fatal("expected compiled toolset")
+	}
+	summary, ok := view.MCPToolsetSummary(mcpRevision)
+	if !ok {
+		t.Fatal("expected compiled toolset summary")
+	}
+	if summary.ToolCount != len(full.Tools) || summary.DriftedCount != len(full.Drifted) || summary.InvalidCount != len(full.Invalid) || summary.MissingCount != len(full.Missing) {
+		t.Fatalf("summary = %+v, want counts (%d, %d, %d, %d)", summary, len(full.Tools), len(full.Drifted), len(full.Invalid), len(full.Missing))
+	}
+
+	cases := []struct {
+		alias  string
+		status MCPToolsetLookupStatus
+		name   string
+	}{
+		{liveAlias, MCPToolsetLookupFound, "lookup"},
+		{stdioAlias, MCPToolsetLookupFound, "local"},
+		{driftedAlias, MCPToolsetLookupDrifted, ""},
+		{invalidAlias, MCPToolsetLookupInvalid, ""},
+		{missingAlias, MCPToolsetLookupMissing, ""},
+		{"unknown", MCPToolsetLookupNotFound, ""},
+	}
+	for _, tc := range cases {
+		tool, status, ok := view.MCPToolsetLookup(mcpRevision, tc.alias)
+		if !ok || status != tc.status || tool.Name != tc.name {
+			t.Errorf("MCPToolsetLookup(%q) = (%q, %v, %v), want (%q, %v, true)", tc.alias, tool.Name, status, ok, tc.name, tc.status)
+		}
+	}
+
+	// Verify precedence when the same alias appears across multiple buckets or twice in Tools.
+	precedenceSnap := snapshot.Clone()
+	precedenceSnap.AgentPublications[0].Definition.Toolset.Tools = []agent.Tool{
+		{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "lookup", Alias: "dup"},
+		{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "second", Alias: "dup"},
+		{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "lookup", Alias: "both"},
+		{ServerID: driftedServerID, RevisionID: driftedServerRv, CatalogDigest: digest, Name: "lookup", Alias: "both"},
+		{ServerID: driftedServerID, RevisionID: driftedServerRv, CatalogDigest: digest, Name: "lookup", Alias: "drifted_invalid"},
+		{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "bad_schema", Alias: "drifted_invalid"},
+		{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "bad_schema", Alias: "invalid_missing"},
+		{ServerID: missingServerID, RevisionID: missingServerRv, CatalogDigest: digest, Name: "gone", Alias: "invalid_missing"},
+	}
+	precedenceSnap.compileMCP()
+	for _, tc := range []struct {
+		alias  string
+		status MCPToolsetLookupStatus
+		name   string
+	}{
+		{"dup", MCPToolsetLookupFound, "lookup"},
+		{"both", MCPToolsetLookupFound, "lookup"},
+		{"drifted_invalid", MCPToolsetLookupDrifted, ""},
+		{"invalid_missing", MCPToolsetLookupInvalid, ""},
+	} {
+		tool, status, ok := precedenceSnap.MCPToolsetLookup(mcpRevision, tc.alias)
+		if !ok || status != tc.status || tool.Name != tc.name {
+			t.Errorf("precedence MCPToolsetLookup(%q) = (%q, %v, %v), want (%q, %v, true)", tc.alias, tool.Name, status, ok, tc.name, tc.status)
+		}
+	}
+
+	// Verify clone isolation on single-tool lookup.
+	tool, status, ok := view.MCPToolsetLookup(mcpRevision, liveAlias)
+	if !ok || status != MCPToolsetLookupFound {
+		t.Fatalf("lookup live = (%v, %v)", status, ok)
+	}
+	tool.InputSchema[0] = '['
+	*tool.UnitPrice = "99.99"
+	*tool.CredentialID = mcpRevision
+	tool.OAuth.ClientID = "mutated"
+	tool.OAuth.Scopes[0] = "mutated.scope"
+	tool.Delegation.Audience = "mutated-audience"
+
+	fresh, status, ok := view.MCPToolsetLookup(mcpRevision, liveAlias)
+	if !ok || status != MCPToolsetLookupFound {
+		t.Fatalf("re-lookup live = (%v, %v)", status, ok)
+	}
+	if fresh.InputSchema[0] != '{' || *fresh.UnitPrice != "1.25" || *fresh.CredentialID != mcpCredID || fresh.OAuth.ClientID != "client" || fresh.OAuth.Scopes[0] != "tools.read" || fresh.Delegation.Audience != "delegated-audience" {
+		t.Fatal("MCPToolsetLookup shares mutable HTTP tool fields with compiled snapshot")
+	}
+
+	stdioTool, status, ok := view.MCPToolsetLookup(mcpRevision, stdioAlias)
+	if !ok || status != MCPToolsetLookupFound {
+		t.Fatalf("lookup stdio_live = (%v, %v)", status, ok)
+	}
+	stdioTool.Stdio.Executable = "mutated"
+	freshStdio, status, ok := view.MCPToolsetLookup(mcpRevision, stdioAlias)
+	if !ok || status != MCPToolsetLookupFound || freshStdio.Stdio.Executable != "fixture" {
+		t.Fatal("MCPToolsetLookup shares mutable Stdio binding with compiled snapshot")
+	}
+}
+
+func BenchmarkMCPToolsetLookup(b *testing.B) {
+	const toolCount = 128
+	digest := strings.Repeat("a", 64)
+	padding := strings.Repeat("x", 16<<10)
+	schema := json.RawMessage(fmt.Sprintf(`{"type":"object","description":%q,"properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}`, padding))
+
+	serverTools := make([]MCPTool, toolCount)
+	pins := make([]agent.Tool, toolCount)
+	for i := range toolCount {
+		name := fmt.Sprintf("tool_%03d", i)
+		alias := ids.ToolAlias(mcpServerID, name)
+		serverTools[i] = MCPTool{Name: name, Description: "Benchmark tool", InputSchema: schema}
+		pins[i] = agent.Tool{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: name, Alias: alias}
+	}
+	cred := mcpCredID
+	price := "0.01"
+	draft := agent.Draft{ProjectID: mcpProject, Name: "bench-tools", Toolset: &agent.Toolset{Tools: pins}}
+	snapshot := Snapshot{
+		Generation: Generation{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50600", Ordinal: 1},
+		Providers:  map[string]Provider{},
+		Routes:     map[string]Route{},
+		MCPServers: []MCPServer{{
+			ID: mcpServerID, ProjectID: mcpProject, RevisionID: mcpServerRv,
+			Endpoint: "https://tools.example.test/mcp", Protocol: "2025-11-25",
+			Digest: digest, CredentialID: &cred, UnitPrice: &price,
+			Tools: serverTools,
+		}},
+		AgentPublications: []agent.Revision{{
+			ID: mcpRevision, PublicationID: mcpToolset, ProjectID: mcpProject,
+			Kind: "toolset", Digest: agent.DraftDigest(draft), Definition: draft, Current: true,
+		}},
+	}
+	view, err := snapshot.CompiledView()
+	if err != nil {
+		b.Fatal(err)
+	}
+	targetAlias := ids.ToolAlias(mcpServerID, fmt.Sprintf("tool_%03d", toolCount-1))
+
+	b.Run("IndexedLookup", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			summary, ok := view.MCPToolsetSummary(mcpRevision)
+			if !ok || summary.ToolCount != toolCount {
+				b.Fatalf("unexpected summary: %+v, %v", summary, ok)
+			}
+			tool, status, ok := view.MCPToolsetLookup(mcpRevision, targetAlias)
+			if !ok || status != MCPToolsetLookupFound || tool.Alias != targetAlias {
+				b.Fatalf("unexpected lookup: %q, %v, %v", tool.Alias, status, ok)
+			}
+		}
+	})
+
+	b.Run("FullCloneLinearScan", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			resolution, ok := view.MCPToolset(mcpRevision)
+			if !ok || len(resolution.Tools) != toolCount {
+				b.Fatalf("unexpected resolution: %d, %v", len(resolution.Tools), ok)
+			}
+			found := false
+			for _, tool := range resolution.Tools {
+				if tool.Alias == targetAlias {
+					found = true
+					break
+				}
+			}
+			if !found {
+				b.Fatalf("alias %q not found", targetAlias)
+			}
+		}
+	})
+}

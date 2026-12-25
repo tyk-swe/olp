@@ -29,12 +29,40 @@ func writeOutcomeUnknown(w http.ResponseWriter, attemptID, dispatchID, message s
 	})
 }
 
+func writeUpstreamError(w http.ResponseWriter, attemptID, dispatchID string, rpcErr *upstream.RPCError) {
+	message := "The upstream MCP server returned an error."
+	var upstreamCode *int
+	var upstreamData json.RawMessage
+	if rpcErr != nil {
+		if rpcErr.Message != "" {
+			message = rpcErr.Message
+		}
+		code := rpcErr.Code
+		upstreamCode = &code
+		if len(rpcErr.Data) > 0 {
+			upstreamData = rpcErr.Data
+		}
+	}
+	writeJSON(w, http.StatusBadGateway, toolCallRefusal{
+		AttemptID: attemptID, DispatchID: dispatchID, Status: accounting.StatusUpstreamError,
+		Error: toolCallError{
+			Message:      message,
+			Type:         "api_error",
+			Code:         "upstream_error",
+			UpstreamCode: upstreamCode,
+			UpstreamData: upstreamData,
+		},
+	})
+}
+
 var errGuardrailBlocked = fail(http.StatusBadRequest, "guardrail_blocked", "invalid_request_error", "The tool call could not satisfy the configured guardrails.")
 
 type toolCallError struct {
-	Message string `json:"message"`
-	Type    string `json:"type"`
-	Code    string `json:"code"`
+	Message      string          `json:"message"`
+	Type         string          `json:"type"`
+	Code         string          `json:"code"`
+	UpstreamCode *int            `json:"upstream_code,omitempty"`
+	UpstreamData json.RawMessage `json:"upstream_data,omitempty"`
 }
 
 type toolErrorResponse struct {
@@ -187,6 +215,8 @@ func writeExecution(w http.ResponseWriter, resolved resolvedToolset, tool routin
 		writeError(w, apiFailure(outcome.Failure))
 	case Blocked:
 		writeGuardrailRefusal(w, outcome.Receipt.AttemptID, outcome.Receipt.DispatchID, apiFailure(outcome.Failure))
+	case UpstreamFailed:
+		writeUpstreamError(w, outcome.Receipt.AttemptID, outcome.Receipt.DispatchID, outcome.Error)
 	case Uncertain:
 		writeOutcomeUnknown(w, outcome.Receipt.AttemptID, outcome.Receipt.DispatchID, outcome.Message)
 	}
@@ -208,6 +238,21 @@ func writeSessionExecution(w http.ResponseWriter, id json.RawMessage, resolved r
 		failure := apiFailure(outcome.Failure)
 		writeRPCFailure(w, id, rpcFailure{status: http.StatusOK, code: rpcServerError, message: failure.msg,
 			data: rpcErrorData{Code: failure.code, Status: string(accounting.StatusGuardrailBlocked), AttemptID: outcome.Receipt.AttemptID, DispatchID: outcome.Receipt.DispatchID}})
+	case UpstreamFailed:
+		code := rpcServerError
+		message := "The upstream MCP server returned an error."
+		var upstreamData json.RawMessage
+		if outcome.Error != nil {
+			code = outcome.Error.Code
+			if outcome.Error.Message != "" {
+				message = outcome.Error.Message
+			}
+			if len(outcome.Error.Data) > 0 {
+				upstreamData = outcome.Error.Data
+			}
+		}
+		writeRPCFailure(w, id, rpcFailure{status: http.StatusOK, code: code, message: message,
+			data: rpcErrorData{Code: "upstream_error", Status: string(accounting.StatusUpstreamError), AttemptID: outcome.Receipt.AttemptID, DispatchID: outcome.Receipt.DispatchID, UpstreamData: upstreamData}})
 	case Uncertain:
 		writeRPCFailure(w, id, rpcFailure{status: http.StatusOK, code: rpcServerError, message: outcome.Message,
 			data: rpcErrorData{Code: "outcome_unknown", Status: string(accounting.StatusOutcomeUnknown), AttemptID: outcome.Receipt.AttemptID, DispatchID: outcome.Receipt.DispatchID}})

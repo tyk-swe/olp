@@ -133,6 +133,132 @@ func TestDuplexCloseDuringAndAfterTurn(t *testing.T) {
 	if err != nil || !complete || usage == nil || usage.InputTokens != 3 || usage.OutputTokens != 5 || usage.TotalTokens != 8 {
 		t.Fatalf("final usage %+v complete %t err %v", usage, complete, err)
 	}
+	for _, reserved := range []websocket.StatusCode{
+		websocket.StatusNoStatusRcvd,
+		websocket.StatusAbnormalClosure,
+		websocket.StatusTLSHandshake,
+	} {
+		if got, _ := st.resolveClose(relay.Result{FirstErr: websocket.CloseError{Code: reserved}}); got != websocket.StatusInternalError {
+			t.Fatalf("resolveClose(%d) = %d, want %d", reserved, got, websocket.StatusInternalError)
+		}
+	}
+}
+
+type fakeNativeUpstreamPeer struct {
+	reads chan error
+}
+
+func (p *fakeNativeUpstreamPeer) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
+	select {
+	case err := <-p.reads:
+		return 0, nil, err
+	case <-ctx.Done():
+		return 0, nil, ctx.Err()
+	}
+}
+
+func (*fakeNativeUpstreamPeer) Write(context.Context, websocket.MessageType, []byte) error {
+	return nil
+}
+func (*fakeNativeUpstreamPeer) Ping(context.Context) error               { return nil }
+func (*fakeNativeUpstreamPeer) Close(websocket.StatusCode, string) error { return nil }
+func (*fakeNativeUpstreamPeer) CloseNow() error                          { return nil }
+
+func TestNativeDuplexForwardsUpstreamCloseCodeAndRedactedReason(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		upstreamErr error
+		wantCode    websocket.StatusCode
+		wantReason  string
+	}{
+		{
+			name:        "protocol error 1002",
+			upstreamErr: websocket.CloseError{Code: websocket.StatusProtocolError, Reason: "bad frame provider-secret"},
+			wantCode:    websocket.StatusProtocolError,
+			wantReason:  "bad frame [REDACTED]",
+		},
+		{
+			name:        "policy violation 1008",
+			upstreamErr: websocket.CloseError{Code: websocket.StatusPolicyViolation, Reason: "denied provider-secret"},
+			wantCode:    websocket.StatusPolicyViolation,
+			wantReason:  "denied [REDACTED]",
+		},
+		{
+			name:        "internal error 1011",
+			upstreamErr: websocket.CloseError{Code: websocket.StatusInternalError, Reason: "upstream crash"},
+			wantCode:    websocket.StatusInternalError,
+			wantReason:  "upstream crash",
+		},
+		{
+			name:        "private error 4000",
+			upstreamErr: websocket.CloseError{Code: 4000, Reason: "rate limited provider-secret"},
+			wantCode:    4000,
+			wantReason:  "rate limited [REDACTED]",
+		},
+		{
+			name:        "reserved 1005 normalized to 1011",
+			upstreamErr: websocket.CloseError{Code: websocket.StatusNoStatusRcvd},
+			wantCode:    websocket.StatusInternalError,
+			wantReason:  "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+
+			st := newRelay(t)
+			upstream := &fakeNativeUpstreamPeer{reads: make(chan error, 1)}
+			done := make(chan error, 1)
+			s := surface{kernel: Dependencies{Log: slog.New(slog.DiscardHandler)}}
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				client, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Errorf("accept client: %v", err)
+					return
+				}
+				defer func() { _ = client.CloseNow() }()
+				_, _, relayErr := s.relayNativeDuplex(ctx, st.x, nil, client, upstream, "tok", st.observer, st.transport, st.maxBytes)
+				done <- relayErr
+			}))
+			defer server.Close()
+
+			client, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = client.CloseNow() }()
+
+			upstream.reads <- tc.upstreamErr
+			_, _, err = client.Read(ctx)
+			var ce websocket.CloseError
+			if !errors.As(err, &ce) {
+				t.Fatalf("client read err = %v, want CloseError", err)
+			}
+			if ce.Code != tc.wantCode {
+				t.Fatalf("client close code = %d, want %d", ce.Code, tc.wantCode)
+			}
+			if ce.Reason != tc.wantReason {
+				t.Fatalf("client close reason = %q, want %q", ce.Reason, tc.wantReason)
+			}
+			if strings.Contains(ce.Reason, "provider-secret") {
+				t.Fatalf("client close reason leaked secret: %q", ce.Reason)
+			}
+
+			select {
+			case relayErr := <-done:
+				if relayErr == nil {
+					t.Fatalf("expected non-nil relay error")
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		})
+	}
 }
 
 func TestDuplexSetupBindsModelAndBodyLimit(t *testing.T) {

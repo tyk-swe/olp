@@ -14,20 +14,28 @@ import (
 )
 
 func (c Config) ValidateProfile() error {
+	if c.compiled != nil {
+		return c.compiled.headerErr
+	}
+	_, err := c.validateProfileUncached()
+	return err
+}
+
+func (c Config) validateProfileUncached() (Profile, error) {
 	if c.Plugin == nil && len(c.PluginOptions) > 0 {
-		return errors.New("only plugin profiles declare options")
+		return Profile{}, errors.New("only plugin profiles declare options")
 	}
 	p, err := c.profile()
 	if err != nil {
-		return err
+		return Profile{}, err
 	}
 	if c.Plugin != nil {
 		if err = c.Plugin.ValidateOptions(c.PluginOptions); err != nil {
-			return err
+			return Profile{}, err
 		}
 	}
 	if p.Kind != c.Kind || !slices.Contains(p.Authentication, c.AuthMode) {
-		return errors.New("profile, connector kind and authentication are not a supported composition")
+		return Profile{}, errors.New("profile, connector kind and authentication are not a supported composition")
 	}
 	for _, check := range []func(Profile) error{
 		c.validateProfileDefaultsAllowed,
@@ -38,10 +46,10 @@ func (c Config) ValidateProfile() error {
 		c.validateDefaultsAndBindings,
 	} {
 		if err := check(p); err != nil {
-			return err
+			return Profile{}, err
 		}
 	}
-	return nil
+	return p, nil
 }
 
 func (c Config) validateProfileDefaultsAllowed(p Profile) error {
@@ -101,6 +109,20 @@ func (c Config) validateSemanticHeaders(_ Profile) error {
 		if slices.ContainsFunc(c.CredentialHeaders, func(h string) bool { return strings.EqualFold(h, key) }) {
 			return errors.New("semantic headers cannot also be credential headers")
 		}
+	}
+	return nil
+}
+
+func validateSingleSemanticHeader(name, value string, total int, credentialHeaders map[string]struct{}) error {
+	if total > 16 {
+		return errors.New("use at most 16 semantic headers and query settings")
+	}
+	key := textproto.CanonicalMIMEHeaderKey(name)
+	if !ConfigurableHeader(name) || len(value) > 2048 || !httpguts.ValidHeaderFieldValue(value) {
+		return errors.New("semantic header is duplicated, malformed or reserved")
+	}
+	if _, conflict := credentialHeaders[key]; conflict {
+		return errors.New("semantic headers cannot also be credential headers")
 	}
 	return nil
 }

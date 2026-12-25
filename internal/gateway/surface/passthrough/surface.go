@@ -1,6 +1,8 @@
 package passthrough
 
 import (
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -94,6 +96,11 @@ func upstreamPath(r *http.Request, route *routing.Route) (string, url.Values, *f
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return "", nil, fault.InvalidRequest("passthrough_query_refused", "The pass-through query is malformed.", nil)
+	}
+	for _, key := range slices.Sorted(maps.Keys(query)) {
+		if !slices.Contains(route.Passthrough.Query, key) {
+			return "", nil, fault.InvalidRequest("passthrough_query_refused", fmt.Sprintf("The pass-through query parameter %q is not allowed.", key), &key)
+		}
 	}
 	normalized, _ := routing.NormalizePassthroughPath(escaped)
 	return normalized, query, nil

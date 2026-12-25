@@ -76,12 +76,67 @@ type Caller struct {
 	Sensitive *egress.Sensitive
 }
 
+type TargetResult struct {
+	Resolved Resolved
+	Err      error
+}
+
 func (s *Service) Target(ctx context.Context, record Record) (Resolved, error) {
 	runtimeUnavailable := &Unavailable{Code: "media_job_runtime_unavailable"}
 	pin, err := readPin(ctx, s.store.db, record.RuntimeGenerationID, routing.ReleasePinIdentity{ProviderID: record.ProviderID, ProviderRevisionID: record.ProviderRevisionID, RouteSlug: record.RouteSlug, Model: record.UpstreamModel, SlotID: record.SlotID, CredentialID: record.CredentialVersionID})
 	if err != nil {
 		return Resolved{}, runtimeUnavailable
 	}
+	return s.resolvePin(ctx, record, pin)
+}
+
+func (s *Service) Targets(ctx context.Context, records []Record) []TargetResult {
+	if len(records) == 0 {
+		return nil
+	}
+	runtimeUnavailable := &Unavailable{Code: "media_job_runtime_unavailable"}
+	keys := make([]pinKey, len(records))
+	for i, record := range records {
+		keys[i] = pinKey{
+			generationID: record.RuntimeGenerationID,
+			providerID:   record.ProviderID,
+			routeSlug:    record.RouteSlug,
+		}
+	}
+	results := make([]TargetResult, len(records))
+	rawPins, err := readPins(ctx, s.store.db, keys)
+	if err != nil {
+		for i := range results {
+			results[i] = TargetResult{Err: runtimeUnavailable}
+		}
+		return results
+	}
+	for i, record := range records {
+		raw, ok := rawPins[keys[i]]
+		if !ok {
+			results[i] = TargetResult{Err: runtimeUnavailable}
+			continue
+		}
+		pin, err := routing.DecodeReleasePin(raw, routing.ReleasePinIdentity{
+			ProviderID:         record.ProviderID,
+			ProviderRevisionID: record.ProviderRevisionID,
+			RouteSlug:          record.RouteSlug,
+			Model:              record.UpstreamModel,
+			SlotID:             record.SlotID,
+			CredentialID:       record.CredentialVersionID,
+		})
+		if err != nil {
+			results[i] = TargetResult{Err: runtimeUnavailable}
+			continue
+		}
+		resolved, err := s.resolvePin(ctx, record, pin)
+		results[i] = TargetResult{Resolved: resolved, Err: err}
+	}
+	return results
+}
+
+func (s *Service) resolvePin(ctx context.Context, record Record, pin routing.ReleasePin) (Resolved, error) {
+	runtimeUnavailable := &Unavailable{Code: "media_job_runtime_unavailable"}
 	provider, slot := pin.Provider, pin.Slot
 	target := invoke.Target{Provider: provider, Slot: slot, Model: record.UpstreamModel}
 	binding := (invoke.Resolver{Credentials: s.credentials}).Bind(nil, target, nil)
@@ -111,6 +166,7 @@ func (s *Service) Target(ctx context.Context, record Record) (Resolved, error) {
 		if s.credentials == nil {
 			return Resolved{}, &Unavailable{Code: "media_job_network_credential_unavailable"}
 		}
+		var err error
 		networkSecret, err = binding.NetworkSecret(ctx)
 		if err != nil {
 			return Resolved{}, &Unavailable{Code: "media_job_network_credential_unavailable"}

@@ -72,6 +72,20 @@ func TestRequestValidationAndBraveQueryEncoding(t *testing.T) {
 	if values.Get("q") != "go generics" || values.Get("count") != "4" || values.Get("offset") != "1" || values.Get("freshness") != "pm" || values.Get("result_filter") != "news" || values.Get("country") != "US" || values.Get("text_decorations") != "false" {
 		t.Fatalf("Brave Query values = %v", values)
 	}
+	nullValues, err := transport.Query(searchRequest(t, Brave, `{"q":"go generics","count":null,"offset":null,"freshness":null,"result_filter":null,"text_decorations":null}`))
+	if err != nil {
+		t.Fatalf("Brave Query with null fields returned error: %v", err)
+	}
+	if nullValues.Get("q") != "go generics" || nullValues.Has("count") || nullValues.Has("offset") || nullValues.Has("freshness") || nullValues.Get("result_filter") != "web" || nullValues.Get("text_decorations") != "false" {
+		t.Fatalf("Brave Query null values = %v", nullValues)
+	}
+	zeroOffsetValues, err := transport.Query(searchRequest(t, Brave, `{"q":"go generics","count":null,"offset":0,"freshness":null,"result_filter":null,"text_decorations":null}`))
+	if err != nil {
+		t.Fatalf("Brave Query with zero offset and null fields returned error: %v", err)
+	}
+	if zeroOffsetValues.Get("q") != "go generics" || zeroOffsetValues.Has("count") || zeroOffsetValues.Has("freshness") || zeroOffsetValues.Get("offset") != "0" || zeroOffsetValues.Get("result_filter") != "web" || zeroOffsetValues.Get("text_decorations") != "false" {
+		t.Fatalf("Brave Query zero offset values = %v", zeroOffsetValues)
+	}
 
 	invalidCases := []struct {
 		name    string

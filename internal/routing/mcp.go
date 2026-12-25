@@ -183,6 +183,31 @@ type MCPToolsetResolution struct {
 	Missing []MCPDriftedTool
 }
 
+type MCPToolsetLookupStatus int
+
+const (
+	MCPToolsetLookupNotFound MCPToolsetLookupStatus = iota
+	MCPToolsetLookupFound
+	MCPToolsetLookupDrifted
+	MCPToolsetLookupInvalid
+	MCPToolsetLookupMissing
+)
+
+type MCPToolsetSummary struct {
+	ToolCount    int
+	DriftedCount int
+	InvalidCount int
+	MissingCount int
+}
+
+type compiledMCPToolset struct {
+	resolution     MCPToolsetResolution
+	toolsByAlias   map[string]int
+	driftedAliases map[string]struct{}
+	invalidAliases map[string]struct{}
+	missingAliases map[string]struct{}
+}
+
 type mcpNoNetwork struct{}
 
 func (mcpNoNetwork) Load(string) (any, error) {
@@ -285,12 +310,18 @@ func (s *Snapshot) compileMCP() {
 		byID[server.ID] = server
 	}
 	compiled := map[string]*jsonschema.Schema{}
-	s.artifacts.mcpTools = map[string]MCPToolsetResolution{}
+	s.artifacts.mcpTools = map[string]compiledMCPToolset{}
 	for _, revision := range s.AgentPublications {
 		if revision.Kind != "toolset" || revision.Definition.Toolset == nil {
 			continue
 		}
 		resolution := MCPToolsetResolution{Tools: []MCPToolsetTool{}, Drifted: []MCPDriftedTool{}, Invalid: []MCPDriftedTool{}, Missing: []MCPDriftedTool{}}
+		var (
+			toolsByAlias   map[string]int
+			driftedAliases map[string]struct{}
+			invalidAliases map[string]struct{}
+			missingAliases map[string]struct{}
+		)
 		for _, pin := range revision.Definition.Toolset.Tools {
 			drifted := MCPDriftedTool{
 				Alias: pin.Alias, Name: pin.Name, ServerID: pin.ServerID,
@@ -299,15 +330,27 @@ func (s *Snapshot) compileMCP() {
 			server, ok := byID[pin.ServerID]
 			if !ok || server.ProjectID != revision.ProjectID {
 				resolution.Missing = append(resolution.Missing, drifted)
+				if missingAliases == nil {
+					missingAliases = map[string]struct{}{}
+				}
+				missingAliases[pin.Alias] = struct{}{}
 				continue
 			}
 			if server.RevisionID != pin.RevisionID || server.Digest != pin.CatalogDigest {
 				resolution.Drifted = append(resolution.Drifted, drifted)
+				if driftedAliases == nil {
+					driftedAliases = map[string]struct{}{}
+				}
+				driftedAliases[pin.Alias] = struct{}{}
 				continue
 			}
 			index := slices.IndexFunc(server.Tools, func(tool MCPTool) bool { return tool.Name == pin.Name })
 			if index < 0 {
 				resolution.Drifted = append(resolution.Drifted, drifted)
+				if driftedAliases == nil {
+					driftedAliases = map[string]struct{}{}
+				}
+				driftedAliases[pin.Alias] = struct{}{}
 				continue
 			}
 			catalog := server.Tools[index]
@@ -319,11 +362,19 @@ func (s *Snapshot) compileMCP() {
 				compiled[key] = schema
 				if err != nil {
 					resolution.Invalid = append(resolution.Invalid, drifted)
+					if invalidAliases == nil {
+						invalidAliases = map[string]struct{}{}
+					}
+					invalidAliases[pin.Alias] = struct{}{}
 					continue
 				}
 			}
 			if schema == nil {
 				resolution.Invalid = append(resolution.Invalid, drifted)
+				if invalidAliases == nil {
+					invalidAliases = map[string]struct{}{}
+				}
+				invalidAliases[pin.Alias] = struct{}{}
 				continue
 			}
 			effective := EffectiveToolLimits(server.CallsPerMinute, server.MaxConcurrency, server.PerKeyCallsPerMinute, server.PerKeyMaxConcurrency)
@@ -331,6 +382,7 @@ func (s *Snapshot) compileMCP() {
 			if toolPrice, ok := server.ToolPrices[pin.Name]; ok {
 				price = &toolPrice
 			}
+			toolIndex := len(resolution.Tools)
 			resolution.Tools = append(resolution.Tools, MCPToolsetTool{
 				Classification: pin.Classification,
 				Alias:          pin.Alias, Name: pin.Name, Description: catalog.Description,
@@ -343,8 +395,45 @@ func (s *Snapshot) compileMCP() {
 				PerKeyMaxConcurrency: effective.PerKeyMaxConcurrency,
 				schema:               schema,
 			})
+			if toolsByAlias == nil {
+				toolsByAlias = make(map[string]int, len(revision.Definition.Toolset.Tools))
+			}
+			if _, exists := toolsByAlias[pin.Alias]; !exists {
+				toolsByAlias[pin.Alias] = toolIndex
+			}
 		}
-		s.artifacts.mcpTools[revision.ID] = resolution
+		s.artifacts.mcpTools[revision.ID] = compiledMCPToolset{
+			resolution:     resolution,
+			toolsByAlias:   toolsByAlias,
+			driftedAliases: driftedAliases,
+			invalidAliases: invalidAliases,
+			missingAliases: missingAliases,
+		}
+	}
+}
+
+func cloneMCPToolsetTool(tool MCPToolsetTool) MCPToolsetTool {
+	return MCPToolsetTool{
+		Classification:       tool.Classification,
+		Alias:                tool.Alias,
+		Name:                 tool.Name,
+		Description:          tool.Description,
+		InputSchema:          slices.Clone(tool.InputSchema),
+		ServerID:             tool.ServerID,
+		ServerRevisionID:     tool.ServerRevisionID,
+		CatalogDigest:        tool.CatalogDigest,
+		Endpoint:             tool.Endpoint,
+		Transport:            tool.Transport,
+		UnitPrice:            ptr.Clone(tool.UnitPrice),
+		CredentialID:         ptr.Clone(tool.CredentialID),
+		OAuth:                tool.OAuth.Clone(),
+		Delegation:           tool.Delegation.Clone(),
+		Stdio:                tool.Stdio.Clone(),
+		CallsPerMinute:       tool.CallsPerMinute,
+		MaxConcurrency:       tool.MaxConcurrency,
+		PerKeyCallsPerMinute: tool.PerKeyCallsPerMinute,
+		PerKeyMaxConcurrency: tool.PerKeyMaxConcurrency,
+		schema:               tool.schema,
 	}
 }
 
@@ -352,31 +441,60 @@ func (s *Snapshot) MCPToolset(revisionID string) (MCPToolsetResolution, bool) {
 	if s == nil {
 		return MCPToolsetResolution{}, false
 	}
-	resolution, ok := s.artifacts.mcpTools[revisionID]
+	entry, ok := s.artifacts.mcpTools[revisionID]
 	if !ok {
 		return MCPToolsetResolution{}, false
 	}
-	tools := slices.Collect(func(yield func(MCPToolsetTool) bool) {
-		for _, tool := range resolution.Tools {
-			if !yield(MCPToolsetTool{
-				Classification: tool.Classification,
-				Alias:          tool.Alias, Name: tool.Name, Description: tool.Description,
-				InputSchema: slices.Clone(tool.InputSchema), ServerID: tool.ServerID, ServerRevisionID: tool.ServerRevisionID,
-				CatalogDigest: tool.CatalogDigest, Endpoint: tool.Endpoint, Transport: tool.Transport,
-				UnitPrice: ptr.Clone(tool.UnitPrice), CredentialID: ptr.Clone(tool.CredentialID),
-				OAuth: tool.OAuth.Clone(), Delegation: tool.Delegation.Clone(), Stdio: tool.Stdio.Clone(),
-				CallsPerMinute: tool.CallsPerMinute, MaxConcurrency: tool.MaxConcurrency,
-				PerKeyCallsPerMinute: tool.PerKeyCallsPerMinute, PerKeyMaxConcurrency: tool.PerKeyMaxConcurrency,
-				schema: tool.schema,
-			}) {
-				return
-			}
+	var tools []MCPToolsetTool
+	if len(entry.resolution.Tools) > 0 {
+		tools = make([]MCPToolsetTool, len(entry.resolution.Tools))
+		for i, tool := range entry.resolution.Tools {
+			tools[i] = cloneMCPToolsetTool(tool)
 		}
-	})
+	}
 	return MCPToolsetResolution{
 		Tools:   tools,
-		Drifted: slices.Clone(resolution.Drifted),
-		Invalid: slices.Clone(resolution.Invalid),
-		Missing: slices.Clone(resolution.Missing),
+		Drifted: slices.Clone(entry.resolution.Drifted),
+		Invalid: slices.Clone(entry.resolution.Invalid),
+		Missing: slices.Clone(entry.resolution.Missing),
 	}, true
+}
+
+func (s *Snapshot) MCPToolsetSummary(revisionID string) (MCPToolsetSummary, bool) {
+	if s == nil {
+		return MCPToolsetSummary{}, false
+	}
+	entry, ok := s.artifacts.mcpTools[revisionID]
+	if !ok {
+		return MCPToolsetSummary{}, false
+	}
+	return MCPToolsetSummary{
+		ToolCount:    len(entry.resolution.Tools),
+		DriftedCount: len(entry.resolution.Drifted),
+		InvalidCount: len(entry.resolution.Invalid),
+		MissingCount: len(entry.resolution.Missing),
+	}, true
+}
+
+func (s *Snapshot) MCPToolsetLookup(revisionID, alias string) (MCPToolsetTool, MCPToolsetLookupStatus, bool) {
+	if s == nil {
+		return MCPToolsetTool{}, MCPToolsetLookupNotFound, false
+	}
+	entry, ok := s.artifacts.mcpTools[revisionID]
+	if !ok {
+		return MCPToolsetTool{}, MCPToolsetLookupNotFound, false
+	}
+	if idx, found := entry.toolsByAlias[alias]; found {
+		return cloneMCPToolsetTool(entry.resolution.Tools[idx]), MCPToolsetLookupFound, true
+	}
+	if _, found := entry.driftedAliases[alias]; found {
+		return MCPToolsetTool{}, MCPToolsetLookupDrifted, true
+	}
+	if _, found := entry.invalidAliases[alias]; found {
+		return MCPToolsetTool{}, MCPToolsetLookupInvalid, true
+	}
+	if _, found := entry.missingAliases[alias]; found {
+		return MCPToolsetTool{}, MCPToolsetLookupMissing, true
+	}
+	return MCPToolsetTool{}, MCPToolsetLookupNotFound, true
 }

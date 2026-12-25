@@ -20,12 +20,15 @@ func ReadEvent(r io.Reader, limit int) (eventstream.Message, error) {
 // ReadEventWith reads and validates one framed AWS event using decoder,
 // returning both the decoded message and the original raw frame bytes.
 func ReadEventWith(decoder *eventstream.Decoder, r io.Reader, limit int) (eventstream.Message, []byte, error) {
+	if decoder == nil {
+		decoder = eventstream.NewDecoder()
+	}
 	var prelude [12]byte
 	if _, e := io.ReadFull(r, prelude[:]); e != nil {
 		return eventstream.Message{}, nil, e
 	}
 	size := binary.BigEndian.Uint32(prelude[:4])
-	if size > uint32(limit) {
+	if limit <= 0 || uint64(size) > uint64(limit) {
 		return eventstream.Message{}, nil, wire.ErrEventTooLarge
 	}
 	if size < 16 {

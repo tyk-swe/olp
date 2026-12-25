@@ -16,27 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func (s *Service) AuthorizeListedResource(ctx context.Context, authority keyauthority.Authority, res *resources.Resource) *fault.Error {
-	if s.resolver == nil {
-		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is unavailable.")
-	}
-	operation := "batch"
-	if res.Kind == resources.KindFile {
-		operation = RetainedFileOperation(res)
-	}
-	resolved, err := s.resolver.ResolveCurrent(ctx, res, operation)
-	if errors.Is(err, resources.ErrUnavailable) || errors.Is(err, resources.ErrNoRows) {
-		return PinUnavailable()
-	}
-	if err != nil {
-		return fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored target could not be rebuilt.")
-	}
-	if !authority.Allows("inference", resolved.Route.Slug, resolved.Route.ProjectID, s.now()) {
-		return fault.NotFoundError("not_found", "No "+res.Kind+" with this identifier exists for this key.")
-	}
-	return nil
-}
-
 func (s *Service) AuthorizeListedResources(ctx context.Context, authority keyauthority.Authority, rows []*resources.Resource) ([]*fault.Error, *fault.Error) {
 	if len(rows) == 0 {
 		return nil, nil

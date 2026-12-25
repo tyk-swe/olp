@@ -38,6 +38,9 @@ func (e *Executor) taskPeer(ctx context.Context, call Call, owned ownedTask) (Pe
 	}
 	peer, openErr := e.peers.Open(ctx, *owned.revision.Definition.Agent, credential, true)
 	if openErr != nil {
+		if errors.Is(openErr, ErrCredential) {
+			return nil, ErrCredential
+		}
 		return nil, ErrInternal
 	}
 	if !call.authorized(ctx, owned.revision) {
@@ -105,7 +108,7 @@ func performTask(ctx context.Context, store TaskStates, peer Peer, task tasks.Ta
 		if action == cancelTask {
 			_ = recordTaskState(ctx, store, task.ID, tasks.Unknown)
 		}
-		return nil, ErrInternal
+		return nil, upstreamError(err)
 	}
 	state := taskState(remote.Status.State)
 	if action == monitorCancelTask && state != tasks.Completed && state != tasks.Failed && state != tasks.Canceled {

@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"time"
 
@@ -43,8 +44,8 @@ func (e *Executor) send(parent context.Context, call Call, params protocol.SendM
 		}
 		peer, peerErr := e.peers.Open(ctx, *prepared.Revision.Definition.Agent, credential, true)
 		if peerErr != nil {
-			if streaming {
-				yield(nil, ErrStreaming)
+			if errors.Is(peerErr, ErrCredential) {
+				yield(nil, ErrCredential)
 			} else {
 				yield(nil, ErrInternal)
 			}

@@ -117,23 +117,24 @@ func (f guardrailFixture) validate(field string) error {
 	return nil
 }
 
-func fixtureReady(pinned guardrails.Pinned) error {
+func fixtureReady(pinned guardrails.Pinned) (*guardrails.Engine, error) {
 	for _, entry := range pinned.Policy.Entries {
 		if entry.Phase != guardrail.Input && entry.Phase != guardrail.Output {
-			return fixtureUnsupported()
+			return nil, fixtureUnsupported()
 		}
 		if entry.Action == guardrail.Mask {
-			return fixtureUnsupported()
+			return nil, fixtureUnsupported()
 		}
 		definition, ok := pinned.Definitions[entry.RevisionID]
 		if !ok || !slices.Contains(fixtureBuiltinTypes, definition.Type) {
-			return fixtureUnsupported()
+			return nil, fixtureUnsupported()
 		}
 	}
-	if _, _, err := pinned.Compile(); err != nil {
-		return fixtureUnsupported()
+	_, engine, err := pinned.Compile()
+	if err != nil {
+		return nil, fixtureUnsupported()
 	}
-	return nil
+	return engine, nil
 }
 
 func fixtureUnsupported() error {
@@ -191,15 +192,20 @@ func (a *API) pinnedRevision(r *http.Request, p authz.Principal, revisionID stri
 }
 
 func (a *API) runFixtureSuite(r *http.Request, p authz.Principal, baseline, candidate guardrails.Pinned, fixtures []guardrailFixture) (fixtureReport, error) {
-	if err := fixtureReady(baseline); err != nil {
+	baselineEngine, err := fixtureReady(baseline)
+	if err != nil {
 		return fixtureReport{}, err
 	}
-	if err := fixtureReady(candidate); err != nil {
-		return fixtureReport{}, err
+	candidateEngine := baselineEngine
+	if candidate.Policy.ID != baseline.Policy.ID {
+		candidateEngine, err = fixtureReady(candidate)
+		if err != nil {
+			return fixtureReport{}, err
+		}
 	}
 	batch := make([]guardrails.PinnedApplication, 0, 2*len(fixtures))
 	for _, fixture := range fixtures {
-		batch = append(batch, fixture.application(baseline), fixture.application(candidate))
+		batch = append(batch, fixture.application(baseline, baselineEngine), fixture.application(candidate, candidateEngine))
 	}
 	evaluated, err := a.evaluateBatch(r, p, batch)
 	if err != nil {
@@ -229,8 +235,8 @@ func (a *API) runFixtureSuite(r *http.Request, p authz.Principal, baseline, cand
 	}, nil
 }
 
-func (fixture guardrailFixture) application(pinned guardrails.Pinned) guardrails.PinnedApplication {
-	return guardrails.PinnedApplication{Pinned: pinned, Application: guardrails.Application{
+func (fixture guardrailFixture) application(pinned guardrails.Pinned, engine *guardrails.Engine) guardrails.PinnedApplication {
+	return guardrails.PinnedApplication{Pinned: pinned, Engine: engine, Application: guardrails.Application{
 		PolicyRevisionID: pinned.Policy.ID, Phase: fixture.Phase,
 		Segments: []guardrails.Segment{{ID: fixtureSegmentID, Role: fixtureRole(fixture.Phase), Text: *fixture.Text}},
 	}}

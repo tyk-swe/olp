@@ -205,6 +205,9 @@ func braveQuery(request oif.Request) (url.Values, error) {
 	root := request.Document().Root()
 	values := url.Values{"result_filter": {"web"}, "text_decorations": {"false"}}
 	for _, field := range root.Members() {
+		if operations.Optional(field.Value) {
+			continue
+		}
 		if field.Value.Kind() == oif.String {
 			values.Set(field.Name, text(field.Value))
 		} else {

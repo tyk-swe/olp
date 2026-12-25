@@ -1,16 +1,24 @@
 package release
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/workload"
 )
@@ -369,6 +377,99 @@ func TestRegisterWorkloadIsolatesAuthorityGenerations(t *testing.T) {
 		}
 		if p1.ID != "auth-1-"+digest || p2.ID != "auth-2-"+digest {
 			t.Fatalf("generations shared result: p1=%q p2=%q", p1.ID, p2.ID)
+		}
+	})
+}
+
+type workloadRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f workloadRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestAuthenticateContextCancelsSlowJWKSFetch(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			fetchLatency = 200 * time.Millisecond
+			shortTimeout = 20 * time.Millisecond
+			issuerURL    = "https://issuer.example"
+			jwksURL      = "https://issuer.example/jwks"
+		)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jwksBytes, err := json.Marshal(jose.JSONWebKeySet{
+			Keys: []jose.JSONWebKey{{Key: pub, KeyID: "kid-1", Algorithm: string(jose.EdDSA), Use: "sig"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fetches atomic.Int32
+		client := &http.Client{
+			Transport: workloadRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				fetches.Add(1)
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-time.After(fetchLatency):
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(bytes.NewReader(jwksBytes)),
+						Header:     http.Header{},
+						Request:    req,
+					}, nil
+				}
+			}),
+		}
+
+		m := NewManager(ManagerConfig{IdentityClient: client})
+		now := time.Now()
+		state := &authorityState{
+			id:     "auth-ctx",
+			loaded: true,
+			readAt: now,
+			workloadIssuers: map[string]workloadIssuer{
+				issuerURL: {
+					ID: "issuer-ctx",
+					Config: workload.Config{
+						Name:               "slow",
+						Issuer:             issuerURL,
+						JWKSURL:            jwksURL,
+						Enabled:            true,
+						Algorithms:         []string{"EdDSA"},
+						Audiences:          []string{"olp"},
+						MaxLifetimeSeconds: 600,
+					},
+				},
+			},
+		}
+		m.authority.Store(state)
+
+		encode := base64.RawURLEncoding.EncodeToString
+		claims := fmt.Sprintf(`{"iss":%q,"sub":"svc","aud":["olp"],"iat":%d,"exp":%d,"nbf":%d}`, issuerURL, now.Unix()-10, now.Unix()+300, now.Unix()-10)
+		signingInput := encode([]byte(`{"alg":"EdDSA","kid":"kid-1"}`)) + "." + encode([]byte(claims))
+		rawToken := signingInput + "." + encode(ed25519.Sign(priv, []byte(signingInput)))
+
+		ctx, cancel := context.WithTimeout(t.Context(), shortTimeout)
+		defer cancel()
+
+		start := time.Now()
+		_, err = m.AuthenticateContext(ctx, rawToken)
+		elapsed := time.Since(start)
+
+		if !errors.Is(err, ErrStaleAuthority) {
+			t.Fatalf("AuthenticateContext with expired caller context got err=%v, want %v", err, ErrStaleAuthority)
+		}
+		if elapsed >= fetchLatency {
+			t.Fatalf("AuthenticateContext waited %v, expected prompt return near %v", elapsed, shortTimeout)
+		}
+		// Advance fake time so the detached background singleflight fetch completes cleanly.
+		time.Sleep(fetchLatency)
+		synctest.Wait()
+		if got := fetches.Load(); got != 1 {
+			t.Fatalf("expected 1 JWKS fetch, got %d", got)
 		}
 	})
 }

@@ -2,6 +2,7 @@ package resources
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -505,4 +507,249 @@ func TestExpiryFailures(t *testing.T) {
 	if got := failures.Error(); got != "2 resource expiry owners refused accounting" {
 		t.Fatalf("Error() = %q", got)
 	}
+}
+
+type fakeBatchSender struct {
+	results *fakeBatchResults
+}
+
+func (f *fakeBatchSender) SendBatch(context.Context, *pgx.Batch) pgx.BatchResults {
+	return f.results
+}
+
+type fakeBatchResults struct {
+	pgx.BatchResults
+	rows       []pgx.Row
+	index      int
+	closeErr   error
+	closeCalls int
+}
+
+func (f *fakeBatchResults) QueryRow() pgx.Row {
+	row := f.rows[f.index]
+	f.index++
+	return row
+}
+
+func (f *fakeBatchResults) Close() error {
+	f.closeCalls++
+	return f.closeErr
+}
+
+type fakeResourceRow struct {
+	resource Resource
+	err      error
+	panicMsg string
+}
+
+func (f fakeResourceRow) Scan(dest ...any) error {
+	if f.panicMsg != "" {
+		panic(f.panicMsg)
+	}
+	if f.err != nil {
+		return f.err
+	}
+	*(dest[0].(*uuid.UUID)) = f.resource.UUID
+	*(dest[1].(*string)) = f.resource.Kind
+	*(dest[2].(*string)) = f.resource.APIKeyID
+	*(dest[3].(*string)) = f.resource.RouteSlug
+	*(dest[4].(*string)) = f.resource.ProviderID
+	*(dest[5].(*string)) = f.resource.ProviderRevisionID
+	*(dest[6].(*string)) = f.resource.RouteRevisionID
+	*(dest[7].(*string)) = f.resource.SlotID
+	*(dest[8].(**string)) = f.resource.CredentialID
+	*(dest[9].(*string)) = f.resource.UpstreamID
+	*(dest[10].(*string)) = f.resource.State
+	*(dest[11].(*[]byte)) = f.resource.Metadata
+	*(dest[12].(**time.Time)) = f.resource.ExpiresAt
+	*(dest[13].(*time.Time)) = f.resource.CreatedAt
+	*(dest[14].(*time.Time)) = f.resource.UpdatedAt
+	*(dest[15].(**string)) = f.resource.ContractVersion
+	*(dest[16].(**uuid.UUID)) = f.resource.ParentID
+	*(dest[17].(**string)) = f.resource.SubmissionID
+	if f.resource.TargetID != "" {
+		targetID := f.resource.TargetID
+		*(dest[18].(**string)) = &targetID
+	}
+	*(dest[19].(*int64)) = f.resource.MutationVersion
+	return nil
+}
+
+func TestUpstreamBatchEmptyAndContractValidation(t *testing.T) {
+	t.Parallel()
+
+	store := &Store{}
+	owner := &Resource{
+		UUID:      uuid.MustParse("0195b6e8-4f20-7c10-a91b-123456789abc"),
+		CreatedAt: time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
+	}
+
+	t.Run("GetByUpstreamsIncludingDeleted empty inputs", func(t *testing.T) {
+		t.Parallel()
+		for _, input := range [][]NativeIdentity{nil, {}} {
+			out, errs, err := store.GetByUpstreamsIncludingDeleted(t.Context(), input)
+			if out != nil || errs != nil || err != nil {
+				t.Fatalf("GetByUpstreamsIncludingDeleted(%v) = (%v, %v, %v), want (nil, nil, nil)", input, out, errs, err)
+			}
+		}
+	})
+
+	t.Run("GetReferencesOf empty inputs", func(t *testing.T) {
+		t.Parallel()
+		for _, input := range [][]ReferenceQuery{nil, {}} {
+			out, errs, err := store.GetReferencesOf(t.Context(), input)
+			if out != nil || errs != nil || err != nil {
+				t.Fatalf("GetReferencesOf(%v) = (%v, %v, %v), want (nil, nil, nil)", input, out, errs, err)
+			}
+		}
+	})
+
+	t.Run("GetByUpstreamsIncludingDeleted single item ErrContract", func(t *testing.T) {
+		t.Parallel()
+		out, errs, err := store.GetByUpstreamsIncludingDeleted(t.Context(), []NativeIdentity{{UpstreamID: "up-1"}})
+		if err != nil {
+			t.Fatalf("unexpected batch error: %v", err)
+		}
+		if len(out) != 1 || out[0] != nil || len(errs) != 1 || !errors.Is(errs[0], ErrContract) {
+			t.Fatalf("got (%v, %v), want ([nil], [ErrContract])", out, errs)
+		}
+	})
+
+	t.Run("GetByUpstreamsIncludingDeleted multi item ErrContract", func(t *testing.T) {
+		t.Parallel()
+		out, errs, err := store.GetByUpstreamsIncludingDeleted(t.Context(), []NativeIdentity{
+			{TargetID: "target-1", UpstreamID: "up-1"},
+			{TargetID: "", UpstreamID: "up-2"},
+		})
+		if out != nil || errs != nil || !errors.Is(err, ErrContract) {
+			t.Fatalf("got (%v, %v, %v), want (nil, nil, ErrContract)", out, errs, err)
+		}
+	})
+
+	t.Run("GetReferencesOf multi item ErrContract on empty TargetID", func(t *testing.T) {
+		t.Parallel()
+		out, errs, err := store.GetReferencesOf(t.Context(), []ReferenceQuery{
+			{Owner: owner, Identity: NativeIdentity{TargetID: "target-1", UpstreamID: "up-1"}},
+			{Owner: owner, Identity: NativeIdentity{TargetID: "", UpstreamID: "up-2"}},
+		})
+		if out != nil || errs != nil || !errors.Is(err, ErrContract) {
+			t.Fatalf("got (%v, %v, %v), want (nil, nil, ErrContract)", out, errs, err)
+		}
+	})
+
+	t.Run("GetReferencesOf multi item ErrContract on nil Owner", func(t *testing.T) {
+		t.Parallel()
+		out, errs, err := store.GetReferencesOf(t.Context(), []ReferenceQuery{
+			{Owner: owner, Identity: NativeIdentity{TargetID: "target-1", UpstreamID: "up-1"}},
+			{Owner: nil, Identity: NativeIdentity{TargetID: "target-2", UpstreamID: "up-2"}},
+		})
+		if out != nil || errs != nil || !errors.Is(err, ErrContract) {
+			t.Fatalf("got (%v, %v, %v), want (nil, nil, ErrContract)", out, errs, err)
+		}
+	})
+}
+
+func TestSendUpstreamBatch(t *testing.T) {
+	t.Parallel()
+
+	id0 := uuid.MustParse("0195b6e8-4f20-7c10-a91b-123456789ab0")
+	id3 := uuid.MustParse("0195b6e8-4f20-7c10-a91b-123456789ab3")
+	res0 := Resource{
+		UUID:       id0,
+		Kind:       KindFile,
+		UpstreamID: "up-0",
+		TargetID:   "target-0",
+		Metadata:   json.RawMessage(`{"k":"v0"}`),
+	}
+	res3 := Resource{
+		UUID:       id3,
+		Kind:       KindBatch,
+		UpstreamID: "up-3",
+		TargetID:   "target-3",
+		Metadata:   json.RawMessage(`{"k":"v3"}`),
+	}
+
+	t.Run("maps ErrNoRows wraps scan errors and isolates per-item failures", func(t *testing.T) {
+		t.Parallel()
+		scanErr := errors.New("scan failure")
+		results := &fakeBatchResults{
+			rows: []pgx.Row{
+				fakeResourceRow{resource: res0},
+				fakeResourceRow{err: pgx.ErrNoRows},
+				fakeResourceRow{err: scanErr},
+				fakeResourceRow{resource: res3},
+			},
+		}
+		var batch pgx.Batch
+		for range 4 {
+			batch.Queue("SELECT 1")
+		}
+
+		out, errs, err := sendUpstreamBatch(t.Context(), &fakeBatchSender{results: results}, &batch)
+		if err != nil {
+			t.Fatalf("unexpected batch error: %v", err)
+		}
+		if len(out) != 4 || len(errs) != 4 {
+			t.Fatalf("got len (%d, %d), want (4, 4)", len(out), len(errs))
+		}
+		if errs[0] != nil || out[0] == nil || out[0].ID != LocalID(KindFile, id0) || out[0].TargetID != "target-0" || out[0].UpstreamID != "up-0" {
+			t.Fatalf("item 0 = (%+v, %v), want resource %s", out[0], errs[0], LocalID(KindFile, id0))
+		}
+		if out[1] != nil || !errors.Is(errs[1], ErrNotFound) {
+			t.Fatalf("item 1 = (%+v, %v), want (nil, ErrNotFound)", out[1], errs[1])
+		}
+		if out[2] != nil || !errors.Is(errs[2], scanErr) || !strings.Contains(errs[2].Error(), "provider resource get by upstream:") {
+			t.Fatalf("item 2 = (%+v, %v), want wrapped scanErr", out[2], errs[2])
+		}
+		if errs[3] != nil || out[3] == nil || out[3].ID != LocalID(KindBatch, id3) || out[3].TargetID != "target-3" || out[3].UpstreamID != "up-3" {
+			t.Fatalf("item 3 = (%+v, %v), want resource %s", out[3], errs[3], LocalID(KindBatch, id3))
+		}
+		if results.closeCalls == 0 {
+			t.Fatalf("expected batch results Close to be called")
+		}
+	})
+
+	t.Run("propagates close error", func(t *testing.T) {
+		t.Parallel()
+		closeErr := errors.New("connection reset")
+		results := &fakeBatchResults{
+			rows: []pgx.Row{
+				fakeResourceRow{resource: res0},
+				fakeResourceRow{resource: res3},
+			},
+			closeErr: closeErr,
+		}
+		var batch pgx.Batch
+		batch.Queue("SELECT 1")
+		batch.Queue("SELECT 2")
+
+		out, errs, err := sendUpstreamBatch(t.Context(), &fakeBatchSender{results: results}, &batch)
+		if out != nil || errs != nil || !errors.Is(err, closeErr) {
+			t.Fatalf("got (%v, %v, %v), want (nil, nil, closeErr)", out, errs, err)
+		}
+		if results.closeCalls == 0 {
+			t.Fatalf("expected batch results Close to be called")
+		}
+	})
+
+	t.Run("deferred close runs on panic", func(t *testing.T) {
+		t.Parallel()
+		results := &fakeBatchResults{
+			rows: []pgx.Row{
+				fakeResourceRow{panicMsg: "unexpected scan panic"},
+			},
+		}
+		var batch pgx.Batch
+		batch.Queue("SELECT 1")
+
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatalf("expected panic, got nil")
+			}
+			if results.closeCalls != 1 {
+				t.Fatalf("closeCalls = %d, want 1", results.closeCalls)
+			}
+		}()
+		_, _, _ = sendUpstreamBatch(t.Context(), &fakeBatchSender{results: results}, &batch)
+	})
 }
