@@ -1,0 +1,222 @@
+import { flushSync } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { mountWithState, reportedError } from '#test/mount.js';
+import PlaygroundCompareView from './PlaygroundCompareView.svelte';
+import compareViewSource from './PlaygroundCompareView.svelte?raw';
+import type { PlaygroundState } from './playgroundState.svelte';
+
+function makeLane(id: string, model: string, overrides: Record<string, unknown> = {}) {
+  const execution = $state({
+    streaming: false,
+    streamText: '',
+    streamAssistantText: '',
+    streamDone: null as Record<string, unknown> | null,
+    streamProblem: null as string | null,
+    lastResponse: null as Record<string, unknown> | null,
+    lastError: null as string | null,
+    mutation: {
+      isPending: false,
+      isError: false,
+      error: null as unknown,
+      data: undefined as Record<string, unknown> | undefined
+    }
+  });
+
+  const lane = $state({
+    id,
+    model,
+    messages: [] as Array<{ role: 'user' | 'assistant'; content: string }>,
+    showRawFrames: false,
+    laneError: null as string | null,
+    execution,
+    providerModel: null as string | null,
+    ttftMs: null as number | null,
+    latencyMs: null as number | null,
+    usage: null as { total_tokens: number } | null,
+    estimatedCost: null as string | null,
+    currency: 'USD' as string | null,
+    cancel: vi.fn(),
+    get running(): boolean {
+      return this.execution.streaming || this.execution.mutation.isPending;
+    },
+    get error(): string | null {
+      return this.laneError ?? this.execution.streamProblem ?? this.execution.lastError;
+    },
+    get hasMetrics(): boolean {
+      return Boolean(this.execution.streamDone || this.execution.lastResponse || this.execution.mutation.data);
+    },
+    ...overrides
+  });
+
+  return lane;
+}
+
+function makePlayground(lanes = [makeLane('lane-1', 'route-a'), makeLane('lane-2', 'route-b')]) {
+  const compare = $state({
+    lanes,
+    followUpInput: '',
+    settingsCollapsed: false,
+    validationError: '',
+    streamEnabled: true,
+    bestTtft: null as number | null,
+    bestLatency: null as number | null,
+    bestCost: null as number | null,
+    get running(): boolean {
+      return this.lanes.some((lane) => lane.running);
+    },
+    get canAddLane(): boolean {
+      return this.lanes.length < 3;
+    },
+    addLane: vi.fn(),
+    removeLane: vi.fn(),
+    cancelAll: vi.fn(),
+    submit: vi.fn((event?: SubmitEvent) => event?.preventDefault())
+  });
+
+  const playground = $state({
+    compare,
+    routes: {
+      data: [
+        { id: '1', slug: 'route-a' },
+        { id: '2', slug: 'route-b' }
+      ]
+    },
+    systemPrompt: '',
+    temperature: '',
+    topP: '',
+    maxOutputTokens: ''
+  });
+
+  return playground;
+}
+
+describe('PlaygroundCompareView accessibility', () => {
+  it('makes each lane thread keyboard-focusable without aria-live and renders raw frames via CodeBlock', () => {
+    const lane1 = makeLane('lane-1', 'route-a');
+    lane1.showRawFrames = true;
+    lane1.execution.streamText = 'data: {"delta":"hi"}\n\n';
+    const lane2 = makeLane('lane-2', 'route-b');
+    const playground = makePlayground([lane1, lane2]);
+
+    const { target } = mountWithState(PlaygroundCompareView, { playground: playground as unknown as PlaygroundState });
+
+    const threads = [...target.querySelectorAll<HTMLElement>('.lane-thread')];
+    expect(threads).toHaveLength(2);
+
+    const labels = threads.map((thread) => thread.getAttribute('aria-label'));
+    expect(labels).toEqual(['Lane 1 conversation thread', 'Lane 2 conversation thread']);
+    for (const thread of threads) {
+      expect(thread.getAttribute('role')).toBe('region');
+      expect(thread.getAttribute('tabindex')).toBe('0');
+      expect(thread.getAttribute('aria-live')).toBeNull();
+    }
+
+    const rawFrames = target.querySelector<HTMLElement>('[data-testid="compare-lane-0-raw-frames"]');
+    expect(rawFrames).not.toBeNull();
+    expect(rawFrames?.tagName).toBe('PRE');
+    expect(rawFrames?.classList.contains('code-block')).toBe(true);
+    expect(rawFrames?.getAttribute('role')).toBe('region');
+    expect(rawFrames?.getAttribute('aria-label')).toBe('Lane 1 raw frames');
+    expect(rawFrames?.getAttribute('tabindex')).toBe('0');
+    expect(rawFrames?.style.maxHeight).toBe('14rem');
+    expect(rawFrames?.textContent).toBe('data: {"delta":"hi"}\n\n');
+  });
+
+  it('announces compare lifecycle transitions in a single status region without token flooding or skeleton duplication', () => {
+    const lane1 = makeLane('lane-1', 'route-a');
+    const lane2 = makeLane('lane-2', 'route-b');
+    const playground = makePlayground([lane1, lane2]);
+
+    const { target } = mountWithState(PlaygroundCompareView, { playground: playground as unknown as PlaygroundState });
+
+    const section = target.querySelector('section.compare-main')!;
+    expect(section).not.toBeNull();
+    const statusNode = section.querySelector(':scope > p.sr-only[role="status"]')!;
+    expect(statusNode).not.toBeNull();
+    expect(statusNode.getAttribute('aria-atomic')).toBe('true');
+    expect(statusNode.textContent).toBe('');
+
+    // Start streaming on both lanes: skeletons are hidden from AT and lifecycle announces start once.
+    lane1.execution.streaming = true;
+    lane2.execution.streaming = true;
+    flushSync();
+
+    expect(statusNode.textContent).toBe('Comparing routes…');
+    const visibleStatusNodes = [...section.querySelectorAll('[role="status"]')].filter(
+      (node) => !node.closest('[aria-hidden="true"]')
+    );
+    expect(visibleStatusNodes).toEqual([statusNode]);
+
+    // Streaming token updates do not mutate the live region and stay outside live regions.
+    lane1.execution.streamAssistantText = 'Hello';
+    lane2.execution.streamAssistantText = 'Hi';
+    flushSync();
+    expect(statusNode.textContent).toBe('Comparing routes…');
+    for (const node of section.querySelectorAll('.assistant-text.streaming')) {
+      expect(node.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
+    }
+
+    lane1.execution.streamAssistantText = 'Hello world';
+    flushSync();
+    expect(statusNode.textContent).toBe('Comparing routes…');
+
+    // First lane finishes: announces partial completion count.
+    lane1.execution.streaming = false;
+    lane1.execution.streamDone = { id: 'resp-1', latency_ms: 40 };
+    flushSync();
+    expect(statusNode.textContent).toBe('1 of 2 routes complete.');
+
+    // Second lane finishes: announces all lanes complete.
+    lane2.execution.streaming = false;
+    lane2.execution.streamDone = { id: 'resp-2', latency_ms: 55 };
+    flushSync();
+    expect(statusNode.textContent).toBe('Comparison complete. All 2 routes finished.');
+
+    // Lane errors render Callout with role="alert".
+    lane1.execution.streamDone = null;
+    lane2.execution.streamDone = null;
+    lane1.execution.streamProblem = 'Upstream timeout';
+    flushSync();
+    expect(statusNode.textContent).toBe('');
+    const alertCallout = section.querySelector('.callout.danger[role="alert"]');
+    expect(alertCallout?.textContent).toContain('Upstream timeout');
+  });
+
+  it('binds validation errors directly onto the follow-up input instead of the form', () => {
+    const playground = makePlayground();
+    const { target } = mountWithState(
+      PlaygroundCompareView,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const form = target.querySelector<HTMLFormElement>('form.followup-bar')!;
+    const input = target.querySelector<HTMLTextAreaElement>('textarea.followup-input')!;
+    expect(form.getAttribute('aria-describedby')).toBeNull();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+    expect(reportedError(input)).toBeUndefined();
+
+    playground.compare.validationError = 'Enter a message to send to the comparison routes.';
+    flushSync();
+
+    expect(form.getAttribute('aria-describedby')).toBeNull();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const errorEl = target.querySelector<HTMLElement>('.field-error[role="alert"]');
+    expect(errorEl).not.toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBe(errorEl?.id);
+    expect(reportedError(input)).toBe('Enter a message to send to the comparison routes.');
+
+    playground.compare.validationError = '';
+    flushSync();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('preserves a visible focus ring on followup-input without suppressing outline', () => {
+    expect(compareViewSource).not.toMatch(/\.followup-input:focus\)?\s*\{[^}]*outline\s*:\s*none/i);
+    expect(compareViewSource).toMatch(
+      /\.followup-input:focus-visible\)?\s*\{[^}]*outline\s*:\s*2px solid var\(--focus\)/
+    );
+  });
+});
