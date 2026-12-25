@@ -87,7 +87,7 @@ export function validateIncrease(
       route: draft.kind === 'key_route' && !validRouteSlug(draft.route) ? 'Enter a valid route slug.' : undefined,
       label: attribution && !validAttributionKey(draft.label.trim()) ? 'Enter a valid attribution label.' : undefined,
       value: attribution && !validAttributionValue(draft.value.trim()) ? 'Enter a valid attribution value.' : undefined,
-      digest: needsDigest && !isSha256Hex(digest) ? 'Enter a 64-character hex end-user digest.' : undefined,
+      digest: needsDigest && !isSha256Hex(digest) ? 'Enter a 64-character hex end-user hash.' : undefined,
       amount: amountError(amount),
       reason: reason ? undefined : 'Supply a reason.',
       expires: incompleteExpires

@@ -4,6 +4,7 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import LimitFields from '#lib/features/budgets/LimitFields.svelte';
   import { limitForm } from '#lib/features/budgets/limitForm.js';
   import { type PolicyForm } from './policy';
@@ -25,11 +26,17 @@
     />
     <p class="section-help">Blank = unlimited.</p>
     <LimitFields allowInheritedBasis bind:form={form.defaults} {prefix} />
-    <Advanced label="Digest overrides and blocking">
+    <Advanced label="End-user hash overrides and blocking">
       {#each form.overrides as override, index (override.id)}
         <fieldset class="override">
           <legend>Override {index + 1}</legend>
-          <InputField label="End-user digest" bind:value={override.digest} spellcheck="false" autocomplete="off" />
+          <InputField
+            label={FIELDS.endUserHash.label}
+            hint={FIELDS.endUserHash.hint}
+            bind:value={override.digest}
+            spellcheck="false"
+            autocomplete="off"
+          />
           <LimitFields allowInheritedBasis bind:form={override.limits} prefix={`${prefix}-${override.id}`} />
           <Button
             variant="quiet"
@@ -46,14 +53,14 @@
         disabled={form.overrides.length >= 256}
         onclick={() => form.overrides.push({ id: crypto.randomUUID(), digest: '', limits: limitForm(undefined, '') })}
       >
-        Add digest override
+        Add end-user hash override
       </Button>
       <TextareaField
-        label="Blocked digests"
+        label="Blocked end-user hashes"
         bind:value={form.blocked}
         rows={3}
         spellcheck={false}
-        hint="One lowercase SHA-256 digest per line (max 256)."
+        hint="One lowercase SHA-256 hash per line (max 256); look them up in Usage or Requests."
       />
     </Advanced>
   {/if}
