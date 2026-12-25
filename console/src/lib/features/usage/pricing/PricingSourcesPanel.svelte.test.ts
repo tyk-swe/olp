@@ -49,14 +49,16 @@ const source = {
   last_sync_error: null,
   next_sync_at: null
 };
-const snapshot = {
+const listedSnapshot = {
   id: 'snapshot-1',
+  source_id: 'source-1',
   sha256: 'a'.repeat(64),
   price_count: 1,
   currency: 'USD',
   fetched_at: '2026-01-01T00:00:00Z',
-  document: {}
+  catalog: null
 };
+const snapshot = { ...listedSnapshot, document: {} };
 
 it('reports a refused publication at the input that holds it', async () => {
   const reply = Promise.withResolvers<void>();
@@ -67,7 +69,7 @@ it('reports a refused publication at the input that holds it', async () => {
       if (path === '/api/v1/pricing/revisions') return json({ items: [], next_cursor: null });
       if (path === '/api/v1/reference-catalog')
         return json({ model_count: 184, vendor_count: 11, published_at: '2026-01-01T00:00:00Z' });
-      if (request.url.includes('/snapshots?')) return json({ items: [snapshot], next_cursor: null });
+      if (request.url.includes('/snapshots?')) return json({ items: [listedSnapshot], next_cursor: null });
       if (request.url.endsWith('/refresh'))
         return json({ source, snapshot, diff: { added_count: 0, changed_count: 0, removed_count: 0 }, skipped: [] });
       if (request.url.endsWith('/publish')) {
@@ -263,7 +265,7 @@ it('loads background-synced snapshots on disclosure expand without calling refre
         if (snapshotMode === 'empty') {
           return json({ items: [], next_cursor: null });
         }
-        return json({ items: [snapshot], next_cursor: null });
+        return json({ items: [listedSnapshot], next_cursor: null });
       }
       return json({ items: [source], next_cursor: null });
     },

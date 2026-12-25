@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -268,7 +269,7 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		}
-		snapshot, err := upsertSourceSnapshot(r.Context(), tx, source.ID, sum, fetched.Encoded, fetched.Catalog)
+		snapshot, err := upsertSourceSnapshot(r.Context(), tx, source.ID, sum, fetched.Document, fetched.Encoded, fetched.Catalog)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -337,6 +338,18 @@ func diffLatestPrices(ctx context.Context, q database.Queryer, candidate []rates
 	return diff, nil
 }
 
+func parseIncludeDocument(r *http.Request) (bool, error) {
+	raw := r.URL.Query().Get("include_document")
+	if raw == "" {
+		return false, nil
+	}
+	parsed, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, problem.Fail(http.StatusBadRequest, "invalid_query", "include_document must be true or false.")
+	}
+	return parsed, nil
+}
+
 func (s *API) listPricingSourceSnapshots(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var err error
 	id, err := httpkit.IDParam(r, "pricing_source_id")
@@ -350,13 +363,21 @@ func (s *API) listPricingSourceSnapshots(r *http.Request, p authz.Principal) (ht
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := s.Access.Pool.Query(r.Context(),
-		snapshotColumns+" WHERE source_id=$1 AND id<$2::uuid ORDER BY id DESC LIMIT $3",
-		id, page.Before, page.Limit+1)
+	includeDocument, err := parseIncludeDocument(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SourceSnapshot, error) { return scanSnapshot(row) })
+	query := snapshotMetaColumns + " WHERE source_id=$1 AND id<$2::uuid ORDER BY id DESC LIMIT $3"
+	scan := scanSnapshotMeta
+	if includeDocument {
+		query = snapshotColumns + " WHERE source_id=$1 AND id<$2::uuid ORDER BY id DESC LIMIT $3"
+		scan = scanSnapshot
+	}
+	rows, err := s.Access.Pool.Query(r.Context(), query, id, page.Before, page.Limit+1)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SourceSnapshot, error) { return scan(row) })
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

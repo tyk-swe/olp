@@ -116,7 +116,7 @@ func bootstrapCatalogTx(ctx context.Context, tx pgx.Tx, signed *catalog.Signed, 
 		}
 	}
 
-	snapshotID, err := upsertSourceSnapshotID(ctx, tx, sourceID, sum, encoded, signed)
+	snapshotID, err := upsertSourceSnapshotID(ctx, tx, sourceID, sum, doc, encoded, signed)
 	if err != nil {
 		return false, pricebook.Revision{}, fmt.Errorf("store bundled catalog snapshot: %w", err)
 	}

@@ -25,7 +25,7 @@
     listPricingSourceSnapshots,
     type PricingSource,
     type PricingSourceRefresh,
-    type PricingSourceSnapshot
+    type PricingSourceSnapshotSummary
   } from './pricingSources.js';
 
   let {
@@ -55,8 +55,8 @@
     publishOverrides: string;
     errors: FieldErrors<PublicationField>;
     onToggle: () => void;
-    onStartPublish: (snapshot: PricingSourceSnapshot) => void;
-    onSubmitPublish: (snapshot: PricingSourceSnapshot) => void;
+    onStartPublish: (snapshot: PricingSourceSnapshotSummary) => void;
+    onSubmitPublish: (snapshot: PricingSourceSnapshotSummary) => void;
     onCancelPublish: () => void;
   } = $props();
 

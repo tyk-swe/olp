@@ -7,6 +7,7 @@ type Schemas = components['schemas'];
 
 export type PricingSource = Schemas['PricingSource'];
 export type PricingSourceSnapshot = Schemas['PricingSourceSnapshot'];
+export type PricingSourceSnapshotSummary = Schemas['PricingSourceSnapshotSummary'];
 export type PricingSourceRefresh = Schemas['PricingSourceRefreshResponse'];
 export type PublishPricingSourceInput = Schemas['PublishPricingSourceRequest'];
 export type PricingSourceFormat = Schemas['PricingSourceFormat'];
@@ -60,7 +61,7 @@ export async function refreshPricingSource(source: PricingSource): Promise<Prici
 export const listPricingSourceSnapshots = (
   source: PricingSource,
   signal?: AbortSignal
-): Promise<PricingSourceSnapshot[]> =>
+): Promise<PricingSourceSnapshotSummary[]> =>
   collectAll((query) =>
     apiClient.GET('/api/v1/pricing/sources/{pricing_source_id}/snapshots', {
       params: { path: { pricing_source_id: source.id }, query },
@@ -69,7 +70,7 @@ export const listPricingSourceSnapshots = (
   );
 
 export async function publishPricingSnapshot(
-  snapshot: Pick<PricingSourceSnapshot, 'id'>,
+  snapshot: Pick<PricingSourceSnapshotSummary, 'id'>,
   input: PublishPricingSourceInput,
   requestId: string
 ): Promise<Schemas['PricingRevisionResponse']> {
