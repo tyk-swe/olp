@@ -8,9 +8,15 @@ if ! cmp -s LICENSE deploy/helm/LICENSE; then
 fi
 
 kubeconform_image=ghcr.io/yannh/kubeconform@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
+kubeconform_cache_dir=${KUBECONFORM_CACHE_DIR:-$PWD/.local/cache/kubeconform}
+mkdir -p "$kubeconform_cache_dir"
+kubeconform_cache_dir=$(cd "$kubeconform_cache_dir" && pwd)
 kubeconform() {
-  docker run --rm -i "$kubeconform_image" \
-    -strict -summary -kubernetes-version "$1" -skip ServiceMonitor,PrometheusRule
+  docker run --rm -i \
+    --user "$(id -u):$(id -g)" \
+    -v "$kubeconform_cache_dir:/cache" \
+    "$kubeconform_image" \
+    -cache /cache -strict -summary -kubernetes-version "$1" -skip ServiceMonitor,PrometheusRule
 }
 
 boundary_edge_args=(
