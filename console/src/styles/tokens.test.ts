@@ -302,3 +302,49 @@ describe('shared active-option focus outline utility', () => {
     expect(commandPaletteSvelte).not.toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*\.option\.selected/);
   });
 });
+
+describe('sticky header and bulk bar scroll-padding tokens and rules', () => {
+  const tokens = parseRootTokens(tokensCss);
+  const bulkActionBarSvelte = readFileSync(new URL('../lib/components/BulkActionBar.svelte', import.meta.url), 'utf8');
+  const apiKeyInventorySvelte = readFileSync(
+    new URL('../lib/features/access/api-keys/ApiKeyInventory.svelte', import.meta.url),
+    'utf8'
+  );
+  const membersPanelSvelte = readFileSync(
+    new URL('../lib/features/identity/users/MembersPanel.svelte', import.meta.url),
+    'utf8'
+  );
+  const bulkRoutePublishPanelSvelte = readFileSync(
+    new URL('../lib/features/routes/BulkRoutePublishPanel.svelte', import.meta.url),
+    'utf8'
+  );
+
+  it('defines shared scroll-padding tokens for sticky actions, bulk bars, and table headers', () => {
+    expect(tokens.get('--scroll-padding-sticky-actions')).toBe('5.5rem');
+    expect(tokens.get('--scroll-padding-sticky-bulk-bar')).toBe('12rem');
+    expect(tokens.get('--scroll-padding-sticky-table-header')).toBe('3.5rem');
+  });
+
+  it('expands html scroll-padding-top whenever a sticky bulk bar is rendered', () => {
+    expect(baseCss).toMatch(
+      /html:has\(\.bulk-actions\)\s*\{[^}]*scroll-padding-top:\s*var\(--scroll-padding-sticky-bulk-bar\);/s
+    );
+  });
+
+  it('standardizes sticky bulk bars through BulkActionBar and shared controls.css rules', () => {
+    expect(controlsCss).toMatch(/\.bulk-bar\s*\{[^}]*position:\s*sticky;[^}]*top:\s*4rem;/s);
+    expect(controlsCss).toMatch(/\.bulk-bar\s*>\s*\.bulk-actions\s*\{/s);
+    expect(bulkActionBarSvelte).toContain('class="bulk-bar"');
+    expect(bulkActionBarSvelte).toContain('class="bulk-actions"');
+    expect(apiKeyInventorySvelte).toContain('<BulkActionBar');
+    expect(apiKeyInventorySvelte).not.toMatch(/\.bulk-bar-wrapper\s*\{/);
+    expect(membersPanelSvelte).toContain('<BulkActionBar');
+    expect(membersPanelSvelte).not.toMatch(/\.bulk-actions\s*\{/);
+  });
+
+  it('applies sticky table header scroll-padding-top to BulkRoutePublishPanel preview container', () => {
+    expect(bulkRoutePublishPanelSvelte).toMatch(
+      /\.preview-table-wrap\s*\{[^}]*scroll-padding-top:\s*var\(--scroll-padding-sticky-table-header\);/s
+    );
+  });
+});
