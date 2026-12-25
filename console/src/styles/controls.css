@@ -378,7 +378,12 @@ form .form-actions.is-sticky {
 }
 
 .card .form-actions.is-sticky {
+  margin-inline: calc(-1 * var(--pad-card));
+  margin-bottom: calc(-1 * var(--pad-card));
+  padding: 0.75rem var(--pad-card);
+  border-radius: 0 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px);
   background: var(--surface);
+  box-shadow: var(--shadow-sticky-bar);
 }
 
 dialog .form-actions.is-sticky {

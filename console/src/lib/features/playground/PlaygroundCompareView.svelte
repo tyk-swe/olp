@@ -130,6 +130,7 @@
               <input
                 class="lane-route-input mono"
                 aria-label={`Lane ${index + 1} route slug`}
+                title={lane.model || undefined}
                 bind:value={lane.model}
                 list="compare-routes-list"
                 autocomplete="off"
@@ -350,6 +351,9 @@
     color: var(--foreground);
     font-size: var(--text-body-sm);
     font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .lane-route-input:hover,

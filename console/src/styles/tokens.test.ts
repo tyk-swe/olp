@@ -226,3 +226,45 @@ describe('minimum target size token and hit-area utilities', () => {
     );
   });
 });
+
+describe('playground alignment, compare ellipsis, and elevated sticky card bars', () => {
+  const tokens = parseRootTokens(tokensCss);
+  const playgroundPageSvelte = readFileSync(
+    new URL('../lib/features/playground/PlaygroundPage.svelte', import.meta.url),
+    'utf8'
+  );
+  const playgroundComposerSvelte = readFileSync(
+    new URL('../lib/features/playground/PlaygroundComposer.svelte', import.meta.url),
+    'utf8'
+  );
+  const playgroundCompareViewSvelte = readFileSync(
+    new URL('../lib/features/playground/PlaygroundCompareView.svelte', import.meta.url),
+    'utf8'
+  );
+
+  it('defines a light-dark upward elevation shadow token for sticky card bars', () => {
+    const shadow = tokens.get('--shadow-sticky-bar');
+    expect(shadow).toBeDefined();
+    expect(shadow).toMatch(/^0 -\d+px \d+px -\d+px light-dark\(/);
+  });
+
+  it('bleeds .card .form-actions.is-sticky across card padding with elevation shadow without altering dialog sticky bars', () => {
+    expect(controlsCss).toMatch(
+      /\.card \.form-actions\.is-sticky\s*\{[^}]*margin-inline:\s*calc\(-1 \* var\(--pad-card\)\);[^}]*margin-bottom:\s*calc\(-1 \* var\(--pad-card\)\);[^}]*padding:\s*0\.75rem var\(--pad-card\);[^}]*border-radius:\s*0 0 calc\(var\(--radius-card\) - 1px\) calc\(var\(--radius-card\) - 1px\);[^}]*background:\s*var\(--surface\);[^}]*box-shadow:\s*var\(--shadow-sticky-bar\);/
+    );
+    expect(controlsCss).toMatch(
+      /dialog \.form-actions\.is-sticky\s*\{[^}]*bottom:\s*-1\.5rem;[^}]*background:\s*var\(--surface-raised\);/
+    );
+  });
+
+  it('hides Playground mode legend visually, bottom-aligns params-grid, and truncates compare route inputs with title', () => {
+    expect(playgroundPageSvelte).toMatch(/<SegmentedRadioGroup[\s\S]*label="Playground mode"[\s\S]*hideLabel/);
+    expect(playgroundComposerSvelte).toMatch(/\.params-grid\s*\{[^}]*align-items:\s*end;/);
+    expect(playgroundCompareViewSvelte).toMatch(
+      /<input[\s\S]*class="lane-route-input mono"[\s\S]*title=\{lane\.model \|\| undefined\}/
+    );
+    expect(playgroundCompareViewSvelte).toMatch(
+      /\.lane-route-input\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/
+    );
+  });
+});

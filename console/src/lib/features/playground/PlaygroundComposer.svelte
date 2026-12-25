@@ -430,7 +430,7 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
-    align-items: start;
+    align-items: end;
   }
   .thread-section {
     display: grid;

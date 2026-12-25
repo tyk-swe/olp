@@ -47,6 +47,7 @@
           name="playground-view-mode"
           value={playground.viewMode}
           items={viewModes}
+          hideLabel
           onChange={(value) => {
             if (value === 'single' || value === 'compare') playground.setViewMode(value);
           }}
