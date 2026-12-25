@@ -43,17 +43,8 @@ func TestStreamWriterResponsesFlatErrorAndUnaryEnvelope(t *testing.T) {
 		Param:   &param,
 	}
 
-	t.Run("committed wire.Responses emits flat ResponseErrorEvent", func(t *testing.T) {
-		t.Parallel()
-		rec := httptest.NewRecorder()
-		sw := &StreamWriter{W: rec, Family: wire.Responses}
-		if err := sw.Emit([]byte("event: response.created\ndata: {\"type\":\"response.created\"}\n\n")); err != nil {
-			t.Fatal(err)
-		}
-		if status := sw.Finish(failure, false); status != http.StatusOK {
-			t.Fatalf("status = %d, want 200", status)
-		}
-		body := rec.Body.String()
+	assertResponsesErrorEvent := func(t *testing.T, body string, wantSeq int) {
+		t.Helper()
 		if strings.Count(body, "event: error\n") != 1 {
 			t.Fatalf("expected 1 error event, got body: %q", body)
 		}
@@ -70,6 +61,77 @@ func TestStreamWriterResponsesFlatErrorAndUnaryEnvelope(t *testing.T) {
 		}
 		if got["type"] != "error" || got["code"] != "invalid_input" || got["message"] != "Input is invalid." || got["param"] != "input" {
 			t.Fatalf("unexpected ResponseErrorEvent payload: %v", got)
+		}
+		seq, ok := got["sequence_number"].(float64)
+		if !ok || seq != float64(wantSeq) {
+			t.Fatalf("sequence_number = %v (%T), want %d", got["sequence_number"], got["sequence_number"], wantSeq)
+		}
+	}
+
+	t.Run("committed wire.Responses emits flat ResponseErrorEvent", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.Responses}
+		if err := sw.Emit([]byte("event: response.created\ndata: {\"type\":\"response.created\"}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		assertResponsesErrorEvent(t, rec.Body.String(), 1)
+	})
+
+	t.Run("committed wire.Responses tracks explicit sequence_number", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.Responses}
+		if err := sw.Emit([]byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if err := sw.Emit([]byte("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":4}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		assertResponsesErrorEvent(t, rec.Body.String(), 5)
+	})
+
+	t.Run("committed wire.Responses scans multi-event frames", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.Responses}
+		multi := "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0}\n\n" +
+			"event: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":2}\n\n" +
+			"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\"}\n\n"
+		if err := sw.Emit([]byte(multi)); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		assertResponsesErrorEvent(t, rec.Body.String(), 4)
+	})
+
+	t.Run("pre-committed wire.Responses without prior Emit uses sequence_number 0", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.Responses, Committed: true}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		assertResponsesErrorEvent(t, rec.Body.String(), 0)
+	})
+
+	t.Run("direct StreamBody(wire.Responses) emits sequence_number 0", func(t *testing.T) {
+		t.Parallel()
+		var got map[string]any
+		if err := json.Unmarshal(failure.StreamBody(wire.Responses), &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		seq, ok := got["sequence_number"].(float64)
+		if !ok || seq != 0 {
+			t.Fatalf("sequence_number = %v (%T), want 0", got["sequence_number"], got["sequence_number"])
 		}
 	})
 
