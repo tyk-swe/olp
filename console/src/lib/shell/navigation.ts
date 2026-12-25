@@ -147,10 +147,6 @@ export function owningItem(path: string): NavigationItem | undefined {
   )?.item;
 }
 
-export function sectionForPath(path: string): NavigationSection | undefined {
-  return sectionForItem(owningItem(path));
-}
-
 export type Crumb = { readonly label: string; readonly href?: string };
 
 export function breadcrumbs(path: string, grant: Grant): readonly Crumb[] {
