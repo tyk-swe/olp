@@ -453,6 +453,13 @@ it('debounces server search queries and paginates with Load more button and scro
     expect(findButton(target, 'Load more')).toBeDefined();
   });
 
+  // Load more renders outside ul[role="listbox"], and listbox only owns role="option" children
+  const initialListbox = target.querySelector<HTMLUListElement>('ul[role="listbox"]')!;
+  const loadMoreButton = findButton(target, 'Load more')!;
+  expect(loadMoreButton.closest('[role="listbox"]')).toBeNull();
+  expect(loadMoreButton.closest('.picker-popover')).not.toBeNull();
+  expect([...initialListbox.children].every((child) => child.getAttribute('role') === 'option')).toBe(true);
+
   // Click Load more to fetch page 2
   clickButton(target, 'Load more');
   await eventually(() => {
@@ -484,4 +491,117 @@ it('debounces server search queries and paginates with Load more button and scro
   key(input, 'Enter');
   expect(picked).toHaveBeenCalledWith('k-billing');
   expect(input.value).toBe('billing-worker');
+});
+
+it('restricts listbox to option children, omits aria-controls when empty or loading, and announces status via persistent live region', async () => {
+  const source = staticOptions(() => [
+    { value: 'route-a', label: 'support-chat', detail: 'Support' },
+    { value: 'route-b', label: 'billing-ops', detail: 'Billing' }
+  ]);
+  const { target } = render([], { source, emptyLabel: 'Choose routes' });
+
+  const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
+  const status = target.querySelector<HTMLParagraphElement>('p.sr-only[role="status"]');
+  expect(status).not.toBeNull();
+  expect(status?.getAttribute('aria-live')).toBe('polite');
+  expect(status?.getAttribute('aria-atomic')).toBe('true');
+  expect(status?.closest('[role="listbox"]')).toBeNull();
+  expect(status?.textContent?.trim()).toBe('');
+  expect(input.getAttribute('aria-controls')).toBeNull();
+
+  // Open with 2 options
+  key(input, 'ArrowDown');
+  const listbox = target.querySelector<HTMLUListElement>('ul[role="listbox"]');
+  expect(listbox).not.toBeNull();
+  expect([...(listbox?.children ?? [])].every((child) => child.getAttribute('role') === 'option')).toBe(true);
+  expect(input.getAttribute('aria-controls')).toBe('probe-listbox');
+  expect(target.querySelector('p.sr-only[role="status"]')).toBe(status);
+  expect(status?.textContent?.trim()).toBe('2 options');
+
+  // Filter down to 1 option
+  setFieldValue(input, 'billing');
+  expect(input.getAttribute('aria-controls')).toBe('probe-listbox');
+  expect(status?.textContent?.trim()).toBe('1 option');
+
+  // Filter down to 0 options: listbox unmounts, aria-controls is omitted, live region announces empty state
+  setFieldValue(input, 'no-such-route');
+  expect(target.querySelector('[role="listbox"]')).toBeNull();
+  expect(input.getAttribute('aria-controls')).toBeNull();
+  expect(input.getAttribute('aria-activedescendant')).toBeNull();
+  expect(target.querySelector('.picker-empty')?.textContent?.trim()).toBe('No matching options');
+  expect(target.querySelector('p.sr-only[role="status"]')).toBe(status);
+  expect(status?.textContent?.trim()).toBe('No matching options');
+
+  // Closing clears the live region
+  key(input, 'Escape');
+  expect(input.getAttribute('aria-expanded')).toBe('false');
+  expect(input.getAttribute('aria-controls')).toBeNull();
+  expect(status?.textContent?.trim()).toBe('');
+});
+
+it('announces loading state via live region, hides skeleton from accessibility tree, and defers count during server search', async () => {
+  let resolveInitial!: (response: Response) => void;
+  let resolveSearch!: (response: Response) => void;
+  const { target } = render(['read'], { source: apiKeyOptions, emptyLabel: 'All API keys' }, (request) => {
+    const url = new URL(request.url);
+    if (url.searchParams.get('q') === 'first') {
+      return new Promise<Response>((resolve) => {
+        resolveSearch = resolve;
+      });
+    }
+    return new Promise<Response>((resolve) => {
+      resolveInitial = resolve;
+    });
+  });
+
+  const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
+  const status = target.querySelector<HTMLParagraphElement>('p.sr-only[role="status"]');
+  expect(status).not.toBeNull();
+  expect(status?.textContent?.trim()).toBe('');
+
+  // Focus opens popover in loading state without rendering a listbox
+  input.dispatchEvent(new FocusEvent('focus', { bubbles: true }));
+  flushSync();
+
+  expect(target.querySelector('[role="listbox"]')).toBeNull();
+  expect(input.getAttribute('aria-controls')).toBeNull();
+  expect(status?.textContent?.trim()).toBe('Loading options…');
+  const skeletonWrapper = target.querySelector('.picker-empty');
+  expect(skeletonWrapper?.getAttribute('aria-hidden')).toBe('true');
+  expect(skeletonWrapper?.querySelector('.skeleton')).not.toBeNull();
+
+  // Resolve initial page with 2 options
+  await eventually(() => {
+    expect(resolveInitial).toBeTypeOf('function');
+  });
+  resolveInitial(
+    json({
+      items: [
+        { id: 'k-1', name: 'first-key', project_name: 'Core' },
+        { id: 'k-2', name: 'second-key', project_name: 'Core' }
+      ]
+    })
+  );
+
+  await eventually(() => {
+    expect(target.querySelector('ul[role="listbox"]')).not.toBeNull();
+    expect(input.getAttribute('aria-controls')).toBe('probe-listbox');
+    expect(status?.textContent?.trim()).toBe('2 options');
+  });
+
+  // Type a query that still matches an already-loaded option while debounced server search is in flight
+  setFieldValue(input, 'first');
+  expect(target.querySelector('ul[role="listbox"]')).not.toBeNull();
+  expect(input.getAttribute('aria-controls')).toBe('probe-listbox');
+  expect(status?.textContent?.trim()).toBe('');
+
+  await eventually(() => {
+    expect(resolveSearch).toBeTypeOf('function');
+  });
+
+  resolveSearch(json({ items: [{ id: 'k-1', name: 'first-key', project_name: 'Core' }] }));
+
+  await eventually(() => {
+    expect(status?.textContent?.trim()).toBe('1 option');
+  });
 });

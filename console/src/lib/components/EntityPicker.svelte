@@ -139,6 +139,16 @@
     );
   });
 
+  const showLoadingState = $derived(isLoading || (isSearching && filteredOptions.length === 0));
+  const showListbox = $derived(open && !showLoadingState && filteredOptions.length > 0);
+  const statusMessage = $derived.by(() => {
+    if (!open) return '';
+    if (showLoadingState) return 'Loading options…';
+    if (isSearching) return '';
+    if (filteredOptions.length === 0) return 'No matching options';
+    return `${filteredOptions.length} ${filteredOptions.length === 1 ? 'option' : 'options'}`;
+  });
+
   $effect(() => {
     if (!open) return;
     if (filteredOptions.length === 0) {
@@ -491,8 +501,8 @@
           spellcheck="false"
           aria-autocomplete="list"
           aria-expanded={open}
-          aria-controls={open ? listboxId : undefined}
-          aria-activedescendant={open && activeIndex >= 0 && activeIndex < filteredOptions.length
+          aria-controls={showListbox ? listboxId : undefined}
+          aria-activedescendant={showListbox && activeIndex >= 0 && activeIndex < filteredOptions.length
             ? optionId(activeIndex)
             : undefined}
           aria-busy={isLoading || isSearching || undefined}
@@ -547,22 +557,24 @@
       </div>
     </div>
 
+    <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
+
     {#if open}
       <div class="picker-popover">
-        <ul
-          id={listboxId}
-          class="picker-listbox"
-          role="listbox"
-          aria-multiselectable={multiple || undefined}
-          tabindex="-1"
-          aria-label={emptyLabel || 'Options'}
-          onscroll={handleListboxScroll}
-        >
-          {#if isLoading || (isSearching && filteredOptions.length === 0)}
-            <li class="picker-empty" role="presentation"><Skeleton inline label="Loading options…" /></li>
-          {:else if filteredOptions.length === 0}
-            <li class="picker-empty" role="presentation">No matching options</li>
-          {:else}
+        {#if showLoadingState}
+          <div class="picker-empty" aria-hidden="true"><Skeleton inline label="Loading options…" /></div>
+        {:else if filteredOptions.length === 0}
+          <div class="picker-empty">No matching options</div>
+        {:else}
+          <ul
+            id={listboxId}
+            class="picker-listbox"
+            role="listbox"
+            aria-multiselectable={multiple || undefined}
+            tabindex="-1"
+            aria-label={emptyLabel || 'Options'}
+            onscroll={handleListboxScroll}
+          >
             {#each filteredOptions as option, index (option.value)}
               {@const selected = selectedValues.includes(option.value)}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -597,21 +609,21 @@
                 {/if}
               </li>
             {/each}
-            {#if options.hasNextPage && options.fetchNextPage}
-              <li class="picker-load-more" role="presentation">
-                <button
-                  type="button"
-                  class="picker-link"
-                  disabled={options.isFetchingNextPage}
-                  onmousedown={(event) => event.preventDefault()}
-                  onclick={() => options.fetchNextPage?.()}
-                >
-                  {options.isFetchingNextPage ? 'Loading more…' : 'Load more'}
-                </button>
-              </li>
-            {/if}
+          </ul>
+          {#if options.hasNextPage && options.fetchNextPage}
+            <div class="picker-load-more">
+              <button
+                type="button"
+                class="picker-link"
+                disabled={options.isFetchingNextPage}
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => options.fetchNextPage?.()}
+              >
+                {options.isFetchingNextPage ? 'Loading more…' : 'Load more'}
+              </button>
+            </div>
           {/if}
-        </ul>
+        {/if}
         <div class="picker-footer">
           <button
             type="button"
