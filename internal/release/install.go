@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	goruntime "runtime"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/credential"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -155,26 +157,37 @@ func (m *Manager) readReleaseMaterial(ctx context.Context, snapshot *routing.Sna
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := m.loadReleaseCredentials(ctx, tx, snapshot, release); err != nil {
-		return err
-	}
-	for _, ref := range refs {
-		secret, err := credential.Load(ctx, tx, m.keys, m.installation, ref.ProjectID, ref.ID)
-		if err != nil {
-			return err
-		}
-		release.credentials[ref.ID] = secret
-	}
-	candidate.grants, err = m.readGrants(ctx, tx, grantProviders(release.Snapshot()), knownGrants)
-	if err != nil {
+	if err := m.readReleaseMaterialTx(ctx, tx, snapshot, candidate, knownGrants, refs); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func (m *Manager) loadReleaseCredentials(ctx context.Context, tx pgx.Tx, snapshot *routing.Snapshot, release *Release) error {
+func (m *Manager) readReleaseMaterialTx(ctx context.Context, q database.Queryer, snapshot *routing.Snapshot, candidate *releaseCandidate, knownGrants map[string]servedGrant, refs []guardrails.CredentialRef) error {
+	release := candidate.release
+	if err := m.loadReleaseCredentials(ctx, q, snapshot, release); err != nil {
+		return err
+	}
+	guardrailSecrets, err := credential.LoadBatch(ctx, q, m.keys, m.installation, refs)
+	if err != nil {
+		return err
+	}
+	maps.Copy(release.credentials, guardrailSecrets)
+	candidate.grants, err = m.readGrants(ctx, q, grantProviders(release.Snapshot()), knownGrants)
+	return err
+}
+
+func (m *Manager) loadReleaseCredentials(ctx context.Context, q database.Queryer, snapshot *routing.Snapshot, release *Release) error {
+	type credentialRef struct {
+		providerID   string
+		credentialID string
+	}
 	var credentialIDs []string
+	var networkRefs []credentialRef
 	for _, provider := range snapshot.Providers {
+		if provider.Network != nil && provider.Network.CredentialID != "" {
+			networkRefs = append(networkRefs, credentialRef{providerID: provider.ID, credentialID: provider.Network.CredentialID})
+		}
 		for _, slot := range provider.Slots {
 			if slot.CredentialID != nil {
 				credentialIDs = append(credentialIDs, *slot.CredentialID)
@@ -182,23 +195,12 @@ func (m *Manager) loadReleaseCredentials(ctx context.Context, tx pgx.Tx, snapsho
 		}
 	}
 	var err error
-	release.references, err = readExternalReferences(ctx, tx, credentialIDs)
+	release.references, err = readExternalReferences(ctx, q, credentialIDs)
 	if err != nil {
 		return err
 	}
+	var slotRefs []credentialRef
 	for _, provider := range snapshot.Providers {
-		if provider.Network != nil && provider.Network.CredentialID != "" {
-			id := provider.Network.CredentialID
-			var owner string
-			if err := tx.QueryRow(ctx, "SELECT provider_id::text FROM olp.provider_network_credentials WHERE id=$1", id).Scan(&owner); err != nil || owner != provider.ID {
-				return fmt.Errorf("provider %s network credential unavailable", provider.ID)
-			}
-			secret, err := m.keys.Read(ctx, tx, m.installation, id, secrets.ProviderCredential)
-			if err != nil {
-				return fmt.Errorf("provider %s network credential unavailable", provider.ID)
-			}
-			release.credentials[id] = secret
-		}
 		// Grant tokens rotate beneath the pinned credential version. Only
 		// static credentials belong in the release's cache; Secret reads
 		// grants from the poll or authority even after a newer publication.
@@ -212,15 +214,68 @@ func (m *Manager) loadReleaseCredentials(ctx context.Context, tx pgx.Tx, snapsho
 			if _, external := release.references[*slot.CredentialID]; external {
 				continue
 			}
-			if _, done := release.credentials[*slot.CredentialID]; done {
-				continue
-			}
-			secret, err := m.keys.Read(ctx, tx, m.installation, *slot.CredentialID, secrets.ProviderCredential)
-			if err != nil {
-				return fmt.Errorf("credential %s for provider %s: %w", *slot.CredentialID, provider.ID, err)
-			}
-			release.credentials[*slot.CredentialID] = secret
+			slotRefs = append(slotRefs, credentialRef{providerID: provider.ID, credentialID: *slot.CredentialID})
 		}
+	}
+	if len(networkRefs) > 0 {
+		networkIDs := make([]string, 0, len(networkRefs))
+		seenNetwork := make(map[string]struct{}, len(networkRefs))
+		for _, ref := range networkRefs {
+			if _, ok := seenNetwork[ref.credentialID]; !ok {
+				seenNetwork[ref.credentialID] = struct{}{}
+				networkIDs = append(networkIDs, ref.credentialID)
+			}
+		}
+		rows, err := q.Query(ctx, "SELECT id::text, provider_id::text FROM olp.provider_network_credentials WHERE id=ANY($1::uuid[])", networkIDs)
+		if err != nil {
+			return err
+		}
+		owners := make(map[string]string, len(networkIDs))
+		for rows.Next() {
+			var id, owner string
+			if err := rows.Scan(&id, &owner); err != nil {
+				rows.Close()
+				return err
+			}
+			owners[id] = owner
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, ref := range networkRefs {
+			if owner, ok := owners[ref.credentialID]; !ok || owner != ref.providerID {
+				return fmt.Errorf("provider %s network credential unavailable", ref.providerID)
+			}
+		}
+	}
+	secretIDs := make([]string, 0, len(networkRefs)+len(slotRefs))
+	for _, ref := range networkRefs {
+		secretIDs = append(secretIDs, ref.credentialID)
+	}
+	for _, ref := range slotRefs {
+		secretIDs = append(secretIDs, ref.credentialID)
+	}
+	loaded, err := m.keys.ReadBatch(ctx, q, m.installation, secretIDs, secrets.ProviderCredential)
+	if err != nil {
+		return err
+	}
+	for _, ref := range networkRefs {
+		secret, ok := loaded[ref.credentialID]
+		if !ok {
+			return fmt.Errorf("provider %s network credential unavailable", ref.providerID)
+		}
+		release.credentials[ref.credentialID] = secret
+	}
+	for _, ref := range slotRefs {
+		if _, done := release.credentials[ref.credentialID]; done {
+			continue
+		}
+		secret, ok := loaded[ref.credentialID]
+		if !ok {
+			return fmt.Errorf("credential %s for provider %s: %w", ref.credentialID, ref.providerID, pgx.ErrNoRows)
+		}
+		release.credentials[ref.credentialID] = secret
 	}
 	return nil
 }

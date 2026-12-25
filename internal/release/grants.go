@@ -114,17 +114,28 @@ func (m *Manager) readGrants(ctx context.Context, q database.Queryer, providers 
 		return nil, fmt.Errorf("grants: %w", err)
 	}
 	served := make(map[string]servedGrant, len(generations))
+	var toRead []string
 	for credentialID, generation := range generations {
 		previous, ok := known[credentialID]
 		if ok && previous.generation >= generation {
 			served[credentialID] = previous
 			continue
 		}
-		secret, err := m.keys.Read(ctx, q, m.installation, credentialID, secrets.ProviderCredential)
-		if err != nil {
-			return nil, fmt.Errorf("grant of credential %s: %w", credentialID, err)
+		toRead = append(toRead, credentialID)
+	}
+	if len(toRead) == 0 {
+		return served, nil
+	}
+	loaded, err := m.keys.ReadBatch(ctx, q, m.installation, toRead, secrets.ProviderCredential)
+	if err != nil {
+		return nil, fmt.Errorf("grants: %w", err)
+	}
+	for _, credentialID := range toRead {
+		secret, ok := loaded[credentialID]
+		if !ok {
+			return nil, fmt.Errorf("grant of credential %s: %w", credentialID, pgx.ErrNoRows)
 		}
-		served[credentialID] = servedGrant{generation: generation, secret: secret}
+		served[credentialID] = servedGrant{generation: generations[credentialID], secret: secret}
 	}
 	return served, nil
 }
