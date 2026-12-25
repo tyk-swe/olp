@@ -230,8 +230,11 @@ func TestSinkTestLimiter(t *testing.T) {
 	limiter := newTestLimiter(2, time.Minute)
 	limiter.now = func() time.Time { return now }
 
-	if !limiter.allow("sink-a") || !limiter.allow("sink-a") {
-		t.Fatal("expected first two requests to be allowed")
+	if !limiter.allow("sink-a") {
+		t.Fatal("expected first request to be allowed")
+	}
+	if !limiter.allow("sink-a") {
+		t.Fatal("expected second request to be allowed")
 	}
 	if limiter.allow("sink-a") {
 		t.Fatal("expected third request within window to be rate limited")

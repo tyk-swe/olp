@@ -114,7 +114,7 @@
 <style>
   .test-note {
     margin-bottom: 0.75rem;
-    color: var(--text-muted);
+    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 
@@ -130,7 +130,7 @@
   }
 
   .remediation {
-    color: var(--text-muted);
+    color: var(--foreground-muted);
   }
 
   .form-actions {

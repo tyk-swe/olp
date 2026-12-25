@@ -120,8 +120,11 @@ func TestSignedSinkTestLimiter(t *testing.T) {
 	limiter := newTestLimiter(2, time.Minute)
 	limiter.now = func() time.Time { return now }
 
-	if !limiter.allow("s1") || !limiter.allow("s1") {
-		t.Fatal("expected first two requests to be allowed")
+	if !limiter.allow("s1") {
+		t.Fatal("expected first request to be allowed")
+	}
+	if !limiter.allow("s1") {
+		t.Fatal("expected second request to be allowed")
 	}
 	if limiter.allow("s1") {
 		t.Fatal("expected third request to be rate limited")
