@@ -260,8 +260,132 @@ func TestExecuteTransportFailureIsNeverRetried(t *testing.T) {
 	}
 }
 
+func TestExecuteUpstreamRPCErrorSettlesAsUpstreamError(t *testing.T) {
+	rpcErr := &upstream.RPCError{Code: -32602, Message: "invalid query", Data: json.RawMessage(`{"field":"query"}`)}
+	encoded, err := json.Marshal(rpcErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDigest := digestBytes(encoded)
+
+	for _, settlementFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("settlement_failed=%t", settlementFails), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fixture := newExecutionFixture(t, executionScenario{
+				rpcErr:          rpcErr,
+				settlementFails: settlementFails,
+				cancel:          cancel,
+			})
+			execution := fixture.executor.Execute(ctx, fixture.request)
+			if len(fixture.ledger.settled) != 1 || len(fixture.peer.calls) != 1 || len(fixture.ledger.dispatched) != 1 {
+				t.Fatalf("RPC error call was not dispatched and settled once: %+v", execution)
+			}
+			evidence := <-fixture.ledger.settled
+			if evidence.Status != accounting.StatusUpstreamError || !evidence.IsError || evidence.ResultDigest != wantDigest {
+				t.Fatalf("unexpected settlement evidence: %+v", evidence)
+			}
+			if !execution.ListChanged || execution.Certification != sessions.Certified {
+				t.Fatalf("lost certification metadata: %+v", execution)
+			}
+			if settlementFails {
+				uncertain, ok := execution.Outcome.(Uncertain)
+				if !ok || uncertain.Message == "" || len(fixture.ledger.unknown) != 1 {
+					t.Fatalf("failed settlement did not fall back to Uncertain: %+v", execution)
+				}
+				unknown := <-fixture.ledger.unknown
+				if unknown.Status != accounting.StatusOutcomeUnknown || !unknown.IsError || unknown.ResultDigest != wantDigest {
+					t.Fatalf("unexpected fallback unknown evidence: %+v", unknown)
+				}
+			} else {
+				failed, ok := execution.Outcome.(UpstreamFailed)
+				if !ok || failed.Receipt.AttemptID != "attempt" || failed.Receipt.DispatchID != "dispatch" || !reflect.DeepEqual(failed.Error, rpcErr) {
+					t.Fatalf("unexpected UpstreamFailed outcome: %+v", execution)
+				}
+				if len(fixture.ledger.unknown) != 0 {
+					t.Fatalf("settled RPC error should not call MarkUnknown")
+				}
+			}
+			repeated := fixture.executor.Execute(t.Context(), fixture.request)
+			if len(fixture.peer.calls) != 1 {
+				t.Fatal("replay re-dispatched RPC error call")
+			}
+			unavailable, ok := repeated.Outcome.(ReplayUnavailable)
+			if !ok {
+				t.Fatalf("expected ReplayUnavailable on repeat, got %+v", repeated)
+			}
+			if !settlementFails && unavailable.Call.Status != accounting.StatusUpstreamError {
+				t.Fatalf("repeat status = %q, want %q", unavailable.Call.Status, accounting.StatusUpstreamError)
+			}
+		})
+	}
+}
+
+func TestCloneToolResultDeepClonesResourceBlocks(t *testing.T) {
+	text := "original"
+	size := int64(42)
+	original := upstream.ToolResult{
+		Content: []upstream.ToolContent{
+			{
+				Type: "resource",
+				Resource: &upstream.ResourceContents{
+					URI:      "file:///a.txt",
+					MimeType: "text/plain",
+					Text:     &text,
+					Meta:     json.RawMessage(`{"k":"v"}`),
+				},
+				Annotations: json.RawMessage(`{"priority":1}`),
+				Meta:        json.RawMessage(`{"m":1}`),
+			},
+			{
+				Type:  "resource_link",
+				URI:   "https://example.com/a",
+				Name:  "a",
+				Size:  &size,
+				Icons: []upstream.ResourceIcon{{Src: "https://example.com/i.png", Sizes: []string{"48x48"}}},
+			},
+		},
+		StructuredContent: json.RawMessage(`{"ok":true}`),
+	}
+	cloned := cloneToolResult(original)
+	*cloned.Content[0].Resource.Text = "mutated"
+	cloned.Content[0].Resource.Meta[0] = '['
+	cloned.Content[0].Annotations[0] = '['
+	cloned.Content[0].Meta[0] = '['
+	*cloned.Content[1].Size = 99
+	cloned.Content[1].Icons[0].Sizes[0] = "96x96"
+	cloned.StructuredContent[0] = '['
+
+	if *original.Content[0].Resource.Text != "original" ||
+		string(original.Content[0].Resource.Meta) != `{"k":"v"}` ||
+		string(original.Content[0].Annotations) != `{"priority":1}` ||
+		string(original.Content[0].Meta) != `{"m":1}` ||
+		*original.Content[1].Size != 42 ||
+		original.Content[1].Icons[0].Sizes[0] != "48x48" ||
+		string(original.StructuredContent) != `{"ok":true}` {
+		t.Fatalf("mutating clone aliased original: %+v", original)
+	}
+}
+
+func TestProjectToolResultTreatsResourceBlocksAsOpaque(t *testing.T) {
+	text := "hello"
+	for _, block := range []upstream.ToolContent{
+		{Type: "resource", Resource: &upstream.ResourceContents{URI: "file:///a.txt", Text: &text}},
+		{Type: "resource_link", URI: "https://example.com/a", Name: "a"},
+	} {
+		surface, err := projectToolResult(CallRequest{Tool: routing.MCPToolsetTool{Alias: "lookup"}}, upstream.ToolResult{Content: []upstream.ToolContent{block}})
+		if err != nil {
+			t.Fatalf("projectToolResult(%s): %v", block.Type, err)
+		}
+		if !surface.opaque || len(surface.segments) != 0 {
+			t.Fatalf("projectToolResult(%s) = opaque:%t segments:%d, want opaque:true segments:0", block.Type, surface.opaque, len(surface.segments))
+		}
+	}
+}
+
 type executionScenario struct {
 	isError, settlementFails, drift, denySecondCheck, revokedGrant, dispatchFails, callFails bool
+	rpcErr                                                                                   *upstream.RPCError
 	cancel                                                                                   context.CancelFunc
 	guard                                                                                    func(context.Context, GuardrailEvaluation) (guardrails.Result, error)
 }
@@ -396,6 +520,9 @@ func (p *executionPeer) CallTool(_ context.Context, name string, arguments json.
 	p.calls <- arguments
 	if p.scenario.cancel != nil {
 		p.scenario.cancel()
+	}
+	if p.scenario.rpcErr != nil {
+		return upstream.ToolResult{}, p.scenario.rpcErr
 	}
 	if p.scenario.callFails {
 		return upstream.ToolResult{}, errors.New("response lost")

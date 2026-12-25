@@ -21,6 +21,22 @@ import (
 
 var ErrTransport = errors.New("upstream MCP transport failed")
 
+type RPCError struct {
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+func (e *RPCError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Message != "" {
+		return "upstream MCP RPC error " + strconv.Itoa(e.Code) + ": " + e.Message
+	}
+	return "upstream MCP RPC error " + strconv.Itoa(e.Code)
+}
+
 type ExecutableStarter interface {
 	Start(context.Context, *routing.MCPStdioBinding, time.Duration) (*stdio.Process, error)
 }
@@ -52,11 +68,35 @@ type ToolList struct {
 	NextCursor string       `json:"nextCursor"`
 }
 
+type ResourceContents struct {
+	URI      string          `json:"uri"`
+	MimeType string          `json:"mimeType,omitempty"`
+	Text     *string         `json:"text,omitempty"`
+	Blob     *string         `json:"blob,omitempty"`
+	Meta     json.RawMessage `json:"_meta,omitempty"`
+}
+
+type ResourceIcon struct {
+	Src      string   `json:"src"`
+	MimeType string   `json:"mimeType,omitempty"`
+	Sizes    []string `json:"sizes,omitempty"`
+	Theme    string   `json:"theme,omitempty"`
+}
+
 type ToolContent struct {
-	Type     string `json:"type"`
-	Text     string `json:"text,omitempty"`
-	Data     string `json:"data,omitempty"`
-	MimeType string `json:"mimeType,omitempty"`
+	Type        string            `json:"type"`
+	Text        string            `json:"text,omitempty"`
+	Data        string            `json:"data,omitempty"`
+	MimeType    string            `json:"mimeType,omitempty"`
+	Resource    *ResourceContents `json:"resource,omitempty"`
+	URI         string            `json:"uri,omitempty"`
+	Name        string            `json:"name,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Size        *int64            `json:"size,omitempty"`
+	Icons       []ResourceIcon    `json:"icons,omitempty"`
+	Annotations json.RawMessage   `json:"annotations,omitempty"`
+	Meta        json.RawMessage   `json:"_meta,omitempty"`
 }
 
 type ToolResult struct {
@@ -196,9 +236,39 @@ func matchingReply(raw []byte, id int) (messages.Message, bool) {
 	return reply, true
 }
 
+func decodeRPCError(raw json.RawMessage) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return ErrTransport
+	}
+	var payload struct {
+		Code    *int            `json:"code"`
+		Message *string         `json:"message"`
+		Data    json.RawMessage `json:"data,omitempty"`
+	}
+	if oif.DecodeStrict(trimmed, &payload) != nil || payload.Code == nil || payload.Message == nil {
+		return ErrTransport
+	}
+	var data json.RawMessage
+	if len(payload.Data) > 0 {
+		trimmedData := bytes.TrimSpace(payload.Data)
+		if !json.Valid(trimmedData) {
+			return ErrTransport
+		}
+		data = bytes.Clone(trimmedData)
+	}
+	return &RPCError{Code: *payload.Code, Message: *payload.Message, Data: data}
+}
+
 func matchingResult(raw []byte, id int) (json.RawMessage, error) {
 	reply, ok := matchingReply(raw, id)
-	if !ok || len(reply.Error) != 0 || len(reply.Result) == 0 || bytes.Equal(reply.Result, []byte("null")) {
+	if !ok {
+		return nil, ErrTransport
+	}
+	if len(reply.Error) != 0 {
+		return nil, decodeRPCError(reply.Error)
+	}
+	if len(reply.Result) == 0 || bytes.Equal(reply.Result, []byte("null")) {
 		return nil, ErrTransport
 	}
 	return reply.Result, nil
@@ -206,26 +276,105 @@ func matchingResult(raw []byte, id int) (json.RawMessage, error) {
 
 func decodeResult[T any](raw []byte, id int, out *T) error {
 	result, err := matchingResult(raw, id)
-	if err != nil || json.Unmarshal(result, out) != nil {
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(result, out) != nil {
 		return ErrTransport
 	}
 	return nil
 }
 
-func isOptionalJSONObject(raw json.RawMessage) bool {
+func optionalJSONObject(raw json.RawMessage) (json.RawMessage, bool) {
 	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || trimmed[0] == '{'
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, true
+	}
+	if trimmed[0] != '{' {
+		return nil, false
+	}
+	return bytes.Clone(trimmed), true
+}
+
+type rawResourceContents struct {
+	URI      *string         `json:"uri"`
+	MimeType *string         `json:"mimeType,omitempty"`
+	Text     *string         `json:"text,omitempty"`
+	Blob     *string         `json:"blob,omitempty"`
+	Meta     json.RawMessage `json:"_meta,omitempty"`
+}
+
+type rawResourceIcon struct {
+	Src      *string  `json:"src"`
+	MimeType *string  `json:"mimeType,omitempty"`
+	Sizes    []string `json:"sizes,omitempty"`
+	Theme    *string  `json:"theme,omitempty"`
+}
+
+func decodeResourceContents(raw *rawResourceContents) (*ResourceContents, bool) {
+	if raw == nil || raw.URI == nil || *raw.URI == "" {
+		return nil, false
+	}
+	if (raw.Text == nil) == (raw.Blob == nil) {
+		return nil, false
+	}
+	if raw.Blob != nil {
+		if _, err := base64.StdEncoding.DecodeString(*raw.Blob); err != nil {
+			return nil, false
+		}
+	}
+	meta, ok := optionalJSONObject(raw.Meta)
+	if !ok {
+		return nil, false
+	}
+	return &ResourceContents{
+		URI:      *raw.URI,
+		MimeType: ptr.Value(raw.MimeType),
+		Text:     ptr.Clone(raw.Text),
+		Blob:     ptr.Clone(raw.Blob),
+		Meta:     meta,
+	}, true
+}
+
+func decodeResourceIcons(raw *[]*rawResourceIcon) ([]ResourceIcon, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	icons := make([]ResourceIcon, 0, len(*raw))
+	for _, item := range *raw {
+		if item == nil || item.Src == nil || *item.Src == "" {
+			return nil, false
+		}
+		theme := ptr.Value(item.Theme)
+		if theme != "" && theme != "light" && theme != "dark" {
+			return nil, false
+		}
+		icons = append(icons, ResourceIcon{
+			Src:      *item.Src,
+			MimeType: ptr.Value(item.MimeType),
+			Sizes:    slices.Clone(item.Sizes),
+			Theme:    theme,
+		})
+	}
+	return icons, true
 }
 
 func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 	var result struct {
 		Content []struct {
-			Type        string          `json:"type"`
-			Text        *string         `json:"text,omitempty"`
-			Data        *string         `json:"data,omitempty"`
-			MimeType    *string         `json:"mimeType,omitempty"`
-			Annotations json.RawMessage `json:"annotations,omitempty"`
-			Meta        json.RawMessage `json:"_meta,omitempty"`
+			Type        string               `json:"type"`
+			Text        *string              `json:"text,omitempty"`
+			Data        *string              `json:"data,omitempty"`
+			MimeType    *string              `json:"mimeType,omitempty"`
+			Resource    *rawResourceContents `json:"resource,omitempty"`
+			URI         *string              `json:"uri,omitempty"`
+			Name        *string              `json:"name,omitempty"`
+			Title       *string              `json:"title,omitempty"`
+			Description *string              `json:"description,omitempty"`
+			Size        *int64               `json:"size,omitempty"`
+			Icons       *[]*rawResourceIcon  `json:"icons,omitempty"`
+			Annotations json.RawMessage      `json:"annotations,omitempty"`
+			Meta        json.RawMessage      `json:"_meta,omitempty"`
 		} `json:"content"`
 		StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
 		IsError           bool            `json:"isError,omitempty"`
@@ -234,51 +383,119 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 	if oif.DecodeStrict(raw, &result) != nil || result.Content == nil {
 		return ToolResult{}, ErrTransport
 	}
-	if !isOptionalJSONObject(result.StructuredContent) || !isOptionalJSONObject(result.Meta) {
+	if _, ok := optionalJSONObject(result.StructuredContent); !ok {
 		return ToolResult{}, ErrTransport
 	}
+	if _, ok := optionalJSONObject(result.Meta); !ok {
+		return ToolResult{}, ErrTransport
+	}
+	content := make([]ToolContent, 0, len(result.Content))
 	for _, part := range result.Content {
-		if !isOptionalJSONObject(part.Annotations) || !isOptionalJSONObject(part.Meta) {
+		annotations, ok := optionalJSONObject(part.Annotations)
+		if !ok {
 			return ToolResult{}, ErrTransport
 		}
+		meta, ok := optionalJSONObject(part.Meta)
+		if !ok {
+			return ToolResult{}, ErrTransport
+		}
+		hasResourceLinkFields := part.URI != nil || part.Name != nil || part.Title != nil || part.Description != nil || part.Size != nil || part.Icons != nil
 		switch part.Type {
 		case "text":
-			if part.Text == nil || part.Data != nil || part.MimeType != nil {
+			if part.Text == nil || part.Data != nil || part.MimeType != nil || part.Resource != nil || hasResourceLinkFields {
 				return ToolResult{}, ErrTransport
 			}
+			content = append(content, ToolContent{Type: part.Type, Text: *part.Text})
 		case "image", "audio":
-			if part.Text != nil || part.Data == nil || part.MimeType == nil || *part.MimeType == "" {
+			if part.Text != nil || part.Data == nil || part.MimeType == nil || *part.MimeType == "" || part.Resource != nil || hasResourceLinkFields {
 				return ToolResult{}, ErrTransport
 			}
 			if _, err := base64.StdEncoding.DecodeString(*part.Data); err != nil {
 				return ToolResult{}, ErrTransport
 			}
+			content = append(content, ToolContent{Type: part.Type, Data: *part.Data, MimeType: *part.MimeType})
+		case "resource":
+			if part.Text != nil || part.Data != nil || part.MimeType != nil || hasResourceLinkFields {
+				return ToolResult{}, ErrTransport
+			}
+			resource, ok := decodeResourceContents(part.Resource)
+			if !ok {
+				return ToolResult{}, ErrTransport
+			}
+			content = append(content, ToolContent{Type: part.Type, Resource: resource, Annotations: annotations, Meta: meta})
+		case "resource_link":
+			if part.Text != nil || part.Data != nil || part.Resource != nil || part.URI == nil || *part.URI == "" || part.Name == nil || *part.Name == "" {
+				return ToolResult{}, ErrTransport
+			}
+			if part.Size != nil && *part.Size < 0 {
+				return ToolResult{}, ErrTransport
+			}
+			icons, ok := decodeResourceIcons(part.Icons)
+			if !ok {
+				return ToolResult{}, ErrTransport
+			}
+			content = append(content, ToolContent{
+				Type:        part.Type,
+				URI:         *part.URI,
+				Name:        *part.Name,
+				Title:       ptr.Value(part.Title),
+				Description: ptr.Value(part.Description),
+				MimeType:    ptr.Value(part.MimeType),
+				Size:        ptr.Clone(part.Size),
+				Icons:       icons,
+				Annotations: annotations,
+				Meta:        meta,
+			})
 		default:
 			return ToolResult{}, ErrTransport
 		}
 	}
-	content := slices.Collect(func(yield func(ToolContent) bool) {
-		for _, part := range result.Content {
-			if !yield(ToolContent{Type: part.Type, Text: ptr.Value(part.Text), Data: ptr.Value(part.Data), MimeType: ptr.Value(part.MimeType)}) {
-				return
-			}
-		}
-	})
-	if len(result.Content) == 0 {
-		return ToolResult{Content: []ToolContent{}, StructuredContent: result.StructuredContent, IsError: result.IsError}, nil
-	}
 	return ToolResult{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError}, nil
 }
+
 func (c ToolContent) MarshalJSON() ([]byte, error) {
-	if c.Type == "text" {
+	switch c.Type {
+	case "text":
 		return json.Marshal(struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		}{c.Type, c.Text})
+	case "resource":
+		return json.Marshal(struct {
+			Type        string            `json:"type"`
+			Resource    *ResourceContents `json:"resource"`
+			Annotations json.RawMessage   `json:"annotations,omitempty"`
+			Meta        json.RawMessage   `json:"_meta,omitempty"`
+		}{c.Type, c.Resource, c.Annotations, c.Meta})
+	case "resource_link":
+		return json.Marshal(struct {
+			Type        string          `json:"type"`
+			URI         string          `json:"uri"`
+			Name        string          `json:"name"`
+			Title       string          `json:"title,omitempty"`
+			Description string          `json:"description,omitempty"`
+			MimeType    string          `json:"mimeType,omitempty"`
+			Size        *int64          `json:"size,omitempty"`
+			Icons       []ResourceIcon  `json:"icons,omitempty"`
+			Annotations json.RawMessage `json:"annotations,omitempty"`
+			Meta        json.RawMessage `json:"_meta,omitempty"`
+		}{
+			Type:        c.Type,
+			URI:         c.URI,
+			Name:        c.Name,
+			Title:       c.Title,
+			Description: c.Description,
+			MimeType:    c.MimeType,
+			Size:        c.Size,
+			Icons:       c.Icons,
+			Annotations: c.Annotations,
+			Meta:        c.Meta,
+		})
+	default:
+		return json.Marshal(struct {
+			Type     string `json:"type"`
+			Data     string `json:"data"`
+			MimeType string `json:"mimeType"`
+		}{c.Type, c.Data, c.MimeType})
 	}
-	return json.Marshal(struct {
-		Type     string `json:"type"`
-		Data     string `json:"data"`
-		MimeType string `json:"mimeType"`
-	}{c.Type, c.Data, c.MimeType})
 }
