@@ -22,6 +22,9 @@ type Windows struct {
 	TotalEnd     time.Time
 	TotalID      int64
 	HasTotal     bool
+	// Only a full ledger rebuild can replace an overlapping total calendar.
+	// Incremental usage snapshots leave this timestamp unset.
+	TotalReconciledAt time.Time
 }
 
 func (w Windows) validate() error {

@@ -83,9 +83,9 @@ local function read_state(key, expected_fields, current_window)
 end
 
 
-local has_durable = (#KEYS == 6 and #ARGV == 17) or (#KEYS == 7 and #ARGV == 22)
-local has_total_args = (#KEYS == 6 and #ARGV == 19) or (#KEYS == 7 and #ARGV == 22)
-if not ((#KEYS == 5 and #ARGV == 14) or (#KEYS == 6 and #ARGV == 17) or (#KEYS == 6 and #ARGV == 19) or (#KEYS == 7 and #ARGV == 22)) then
+local has_durable = (#KEYS == 6 and #ARGV == 17) or (#KEYS == 7 and (#ARGV == 22 or #ARGV == 23))
+local has_total_args = (#KEYS == 6 and (#ARGV == 19 or #ARGV == 20)) or (#KEYS == 7 and (#ARGV == 22 or #ARGV == 23))
+if not ((#KEYS == 5 and #ARGV == 14) or has_durable or has_total_args) then
   return failure("invalid_arguments")
 end
 
@@ -150,22 +150,30 @@ end
 
 -- Calendar evidence supplies boundaries, not a caller-selected clock. Valkey
 -- TIME decides whether each interval is current. Existing current intervals
--- cannot be replaced by an overlapping calendar unless force_reset is set.
+-- can only be replaced by a reset or a newer full total-budget reconciliation.
 local bounds = {}
-local function interval(key, index, snapshot)
+local function interval(key, index, snapshot, revision)
   local first = parse_safe_unsigned_integer(ARGV[index])
   local last = parse_safe_unsigned_integer(ARGV[index+1])
   if first == nil or last == nil or first >= last then return nil end
   bounds[key] = {first, last}
   local active = first <= now_ms and now_ms < last
-  if not force_reset then
-    local existing = redis.pcall("HMGET", key, "starts_at", "ends_at", "window")
+  if not force_reset or revision then
+    local existing = redis.pcall("HMGET", key, "starts_at", "ends_at", "window", "reconciled_at")
+    -- A single event may arrive before a changed policy's historical spend
+    -- has been rebuilt. It cannot initialize a missing total window.
+    if key == total_key and not revision and request_id ~= "" and (existing.err or not existing[1]) then
+      active = false
+    end
     if existing.err == nil and existing[1] ~= false then
       local prior_first = parse_safe_unsigned_integer(existing[1])
       local prior_last = parse_safe_unsigned_integer(existing[2])
       local prior_id = parse_safe_unsigned_integer(existing[3])
+      local prior_revision = parse_safe_unsigned_integer(existing[4]) or 0
+      if revision and revision < prior_revision then active = false end
       if prior_first ~= nil and prior_last ~= nil and prior_first <= now_ms and now_ms < prior_last
-        and (prior_first ~= first or prior_last ~= last or prior_id ~= snapshot) then active = false end
+        and (prior_first ~= first or prior_last ~= last or prior_id ~= snapshot)
+        and (not revision or revision <= prior_revision) then active = false end
     end
   end
   return snapshot, last - now_ms, active
@@ -176,8 +184,10 @@ local week_window, week_ttl, week_active = interval(KEYS[5], 13, snapshot_week)
 if day_window == nil or month_window == nil or week_window == nil then return failure("invalid_arguments") end
 
 local total_window, total_ttl, total_active
+local revision = ARGV[total_arg_base + 5]
+if revision and not is_safe_unsigned_integer(revision) then return failure("invalid_arguments") end
 if has_total then
-  total_window, total_ttl, total_active = interval(total_key, total_arg_base + 2, snapshot_total)
+  total_window, total_ttl, total_active = interval(total_key, total_arg_base + 2, snapshot_total, tonumber(revision))
   if total_window == nil then return failure("invalid_arguments") end
 end
 
@@ -251,6 +261,7 @@ if has_total and total_active then
     redis.call("HSET", total_key, "accrued", total_accrued)
   end
   record_interval(total_key)
+  if revision then redis.call("HSET", total_key, "reconciled_at", revision) end
   if total_ttl <= 3650 * 86400 * 1000 then
     redis.call("PEXPIRE", total_key, total_ttl)
   else

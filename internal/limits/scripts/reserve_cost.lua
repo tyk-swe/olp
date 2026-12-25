@@ -5,7 +5,7 @@ local function failure(reason)
   return {RESPONSE_VERSION, -1, reason, 0, 0, 0}
 end
 
-local function read_state(key, expected_fields, now_ms)
+local function read_state(key, expected_fields, now_ms, calendar)
   local count = #expected_fields
   expected_fields[count+1] = "starts_at"
   expected_fields[count+2] = "ends_at"
@@ -36,6 +36,11 @@ local function read_state(key, expected_fields, now_ms)
   if count == 3 and parse_safe_unsigned_integer(values[3]) == nil then
     return nil, 0, 0, 0, 0
   end
+  -- A prior policy can still have a live calendar. Fail closed until a full
+  -- ledger rebuild installs the duration or lifetime end expected by this call.
+  if calendar and calendar ~= tostring(last - first) and calendar ~= "until:" .. tostring(last) then
+    return "stale", 0, 0, 0, stored_window
+  end
   if now_ms < first or now_ms >= last then
     return "stale", 0, 0, 0, stored_window
   end
@@ -45,11 +50,11 @@ end
 -- KEYS: day balance, month balance, pending reservations, reservation expiries, week balance,
 --       durable exposure, optional total balance (all carry the cost owner's Valkey Cluster hash tag).
 -- ARGV: daily_limit, monthly_limit, amount, lease_id, lease_ttl_ms, weekly_limit,
---       increases, optional total_limit. An empty limit disables that window; an amount
---       of 0 is a request nothing could price, which is judged on accrued spend
+--       increases, optional total_limit and calendar (duration ms or until:end_ms).
+--       An empty limit disables that window. An amount of 0 is a request nothing could price, which is judged on accrued spend
 --       alone and leaves nothing pending. "check" reads availability including
 --       pending spend without modifying any key.
-if not ((#KEYS == 6 and #ARGV == 7) or (#KEYS == 7 and #ARGV == 8)) then
+if not ((#KEYS == 6 and #ARGV == 7) or (#KEYS == 7 and #ARGV == 9)) then
   return failure("invalid_arguments")
 end
 
@@ -64,7 +69,7 @@ local function parse_limit(raw)
 end
 
 local weekly_limit = ARGV[6]
-local total_limit = #ARGV == 8 and ARGV[8] or ""
+local total_limit = #ARGV == 9 and ARGV[8] or ""
 local daily_hi, daily_lo, monthly_hi, monthly_lo, weekly_hi, weekly_lo, total_hi, total_lo
 if ARGV[1] ~= "" then
   daily_hi, daily_lo = parse_limit(ARGV[1])
@@ -128,7 +133,7 @@ end
 local total_state, total_spent_hi, total_spent_lo = "disabled", 0, 0
 if total_hi ~= nil then
   total_state, total_spent_hi, total_spent_lo, total_ttl, total_window = read_state(
-    KEYS[7], {"window", "accrued"}, now_ms
+    KEYS[7], {"window", "accrued"}, now_ms, ARGV[9]
   )
   if total_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_total_cost_state", 0, day_window, month_window}
