@@ -236,19 +236,17 @@
                     small
                     variant="quiet"
                     disabled={disabled || index === 0}
-                    aria-label="Move rule {index + 1} up"
                     onclick={() => moveMapping(index, -1)}
                   >
-                    Move up
+                    Move up<span class="sr-only">{` for rule ${index + 1}`}</span>
                   </Button>
                   <Button
                     small
                     variant="quiet"
                     disabled={disabled || index === cards.length - 1}
-                    aria-label="Move rule {index + 1} down"
                     onclick={() => moveMapping(index, 1)}
                   >
-                    Move down
+                    Move down<span class="sr-only">{` for rule ${index + 1}`}</span>
                   </Button>
                   <Button
                     small

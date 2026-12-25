@@ -145,13 +145,13 @@
       <dt>Account ID</dt>
       <dd class="id-row">
         <code>{account.id}</code>
-        <CopyButton value={account.id} ariaLabel="Copy account ID" />
+        <CopyButton value={account.id} context="account ID" />
       </dd>
       {#if account.credential_id !== null}
         <dt>Credential ID</dt>
         <dd class="id-row">
           <code>{account.credential_id}</code>
-          <CopyButton value={account.credential_id} ariaLabel="Copy credential ID" />
+          <CopyButton value={account.credential_id} context="credential ID" />
         </dd>
       {/if}
     </dl>

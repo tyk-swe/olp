@@ -81,7 +81,7 @@
     <div class="snippet-wrap">
       <div class="snippet-head">
         <span class="surface-pill mono">{playground.surface}</span>
-        <CopyButton value={snippet} ariaLabel="Copy code snippet" class="button button-sm" />
+        <CopyButton value={snippet} context="code snippet" class="button button-sm" />
       </div>
       <pre class="code-block" data-testid="export-code-snippet">{snippet}</pre>
     </div>

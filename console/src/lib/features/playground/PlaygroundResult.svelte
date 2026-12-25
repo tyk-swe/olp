@@ -93,7 +93,7 @@
   <div class="output">
     <div class="output-head">
       <h3>{title}</h3>
-      <CopyButton {value} ariaLabel={`Copy ${title.toLowerCase()}`} class="button button-quiet button-sm" />
+      <CopyButton {value} context={title.toLowerCase()} class="button button-quiet button-sm" />
     </div>
     <CodeBlock label={title} maxHeight="28rem" data-testid={testId}>{value}</CodeBlock>
   </div>

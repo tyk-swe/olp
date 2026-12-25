@@ -138,10 +138,16 @@ it('authors workload claim mappings with structured cards while preserving extra
   addMapping.click();
 
   const moveRule2Up = await eventually(() => {
-    const button = document.body.querySelector<HTMLButtonElement>('button[aria-label="Move rule 2 up"]');
-    expect(button).not.toBeNull();
+    const button = findButton(document.body, 'Move up for rule 2');
+    expect(button).toBeDefined();
     return button!;
   });
+  expect(moveRule2Up.getAttribute('aria-label')).toBeNull();
+  expect(moveRule2Up.textContent?.trim().startsWith('Move up')).toBe(true);
+  const moveRule1Down = findButton(document.body, 'Move down for rule 1');
+  expect(moveRule1Down).toBeDefined();
+  expect(moveRule1Down!.getAttribute('aria-label')).toBeNull();
+  expect(moveRule1Down!.textContent?.trim().startsWith('Move down')).toBe(true);
   moveRule2Up.click();
 
   const jsonTextarea = document.body.querySelector<HTMLTextAreaElement>('textarea[rows="17"]')!;
