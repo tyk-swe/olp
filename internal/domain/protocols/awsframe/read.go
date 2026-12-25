@@ -25,7 +25,7 @@ func ReadEventWith(decoder *eventstream.Decoder, r io.Reader, limit int) (events
 		return eventstream.Message{}, nil, e
 	}
 	size := binary.BigEndian.Uint32(prelude[:4])
-	if size > uint32(limit) {
+	if limit <= 0 || uint64(size) > uint64(limit) {
 		return eventstream.Message{}, nil, wire.ErrEventTooLarge
 	}
 	if size < 16 {
