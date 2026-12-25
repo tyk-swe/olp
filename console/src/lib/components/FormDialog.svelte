@@ -26,6 +26,7 @@
   let {
     title,
     description,
+    badge,
     placement = 'center',
     size = 'normal',
     dismissOnBackdrop = false,
@@ -36,6 +37,7 @@
     onClose = () => {}
   }: {
     title: string;
+    badge?: Snippet;
     description?: string;
     placement?: 'center' | 'side';
     size?: 'normal' | 'wide';
@@ -65,6 +67,7 @@
 <Dialog
   {title}
   {description}
+  {badge}
   {placement}
   {size}
   {dismissOnBackdrop}

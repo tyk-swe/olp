@@ -1,8 +1,11 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import { limitTemplateOptions } from '#lib/domain/options.js';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -189,7 +192,7 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title={isEdit ? 'Edit budget group' : 'New budget group'}
   placement="side"
   {dirty}
@@ -232,12 +235,32 @@
             {/each}
           </div>
 
-          <InputField
-            label="Limit template"
-            error={action.fieldErrors.limit_template}
-            bind:value={draft.limit_template}
-            maxlength={100}
-          />
+          {#if scopeProjectId}
+            <FormField label="Limit template" error={action.fieldErrors.limit_template}>
+              {#snippet control(attributes)}
+                {#key scopeProjectId}
+                  <EntityPicker
+                    {...attributes}
+                    source={limitTemplateOptions(scopeProjectId)}
+                    emptyLabel="Choose a limit template"
+                    allowCustom
+                    disabled={action.busy}
+                    manualLabel="Enter template name"
+                    manualPlaceholder="Template name"
+                    bind:value={draft.limit_template}
+                  />
+                {/key}
+              {/snippet}
+            </FormField>
+          {:else}
+            <InputField
+              label="Limit template"
+              error={action.fieldErrors.limit_template}
+              bind:value={draft.limit_template}
+              maxlength={100}
+            />
+          {/if}
+
 
           <div class="rate-grid">
             {#each rateFields as { key, label } (key)}
@@ -290,7 +313,7 @@
       </fieldset>
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>
 
 <style>
   .drawer-sections {

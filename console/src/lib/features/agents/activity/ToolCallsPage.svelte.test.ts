@@ -27,7 +27,7 @@ it.each([
   const { target } = mount();
   const key = crypto.randomUUID();
 
-  setFieldValue(findControl(target, 'API key UUID (optional)'), key);
+  setFieldValue(findControl(target, 'API key (optional)'), key);
   clickButton(target, 'Filter');
 
   await eventually(() => expect(requestedKey).toHaveBeenLastCalledWith(key));

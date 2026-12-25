@@ -368,7 +368,7 @@
     </section>
     <Advanced label="Advanced access & limits" defer={false}>
       <FormErrorSummary message={errors.advanced} />
-      <ApiKeyScopeFields bind:form {errors} {canManage} {toggle} {touch} />
+      <ApiKeyScopeFields bind:form {errors} {canManage} projectId={formProject ?? ''} {toggle} {touch} />
       <ApiKeyRateFields bind:form {errors} {canManage} {groups} {matchingGroups} />
     </Advanced>
   </fieldset>

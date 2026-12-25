@@ -12,10 +12,23 @@ export type Project = Schemas['ProjectDetailResponse'];
 export type ProjectMember = Schemas['ProjectMemberResponse'];
 export type ProjectMembership = Schemas['ProjectMembershipItem'];
 export type ProjectRouteGroups = Schemas['ProjectRouteGroups'];
+export type ProjectLimitTemplates = Schemas['ProjectLimitTemplates'];
 
 export async function getProjectRouteGroups(projectId: string, signal?: AbortSignal): Promise<ProjectRouteGroups> {
   return unwrap(
     await apiClient.GET('/api/v1/projects/{project_id}/route-groups', {
+      params: { path: { project_id: projectId } },
+      signal
+    })
+  );
+}
+
+export async function getProjectLimitTemplates(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<ProjectLimitTemplates> {
+  return unwrap(
+    await apiClient.GET('/api/v1/projects/{project_id}/limit-templates', {
       params: { path: { project_id: projectId } },
       signal
     })

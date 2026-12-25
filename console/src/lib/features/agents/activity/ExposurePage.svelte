@@ -33,7 +33,7 @@
     resetCursor(pagination);
   }}
 >
-  <FormField label="API key UUID (optional)">
+  <FormField label="API key (optional)">
     {#snippet control(attributes)}
       <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All API keys" bind:value={key} />
     {/snippet}

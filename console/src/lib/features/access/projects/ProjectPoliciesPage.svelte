@@ -266,6 +266,7 @@
             validate={policyError}
             fields={EndUserPolicyFields}
             prefix={`project-${selected.id}-end-user`}
+            projectId={selected.id}
             {editable}
           />
           <ProjectPolicyEditor

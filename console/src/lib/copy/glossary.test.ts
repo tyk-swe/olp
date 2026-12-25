@@ -288,4 +288,104 @@ describe('copy glossary', () => {
     );
     expect(matched).toEqual(expect.arrayContaining(['gateway epochs', 'upload artifact', 'configuration promotion']));
   });
+
+  it('keeps raw identifier prompts out of FormField labels and EntityPicker emptyLabel props', () => {
+    const files = listFeatureSourceFiles(FEATURES_DIR).filter((file) => file.endsWith('.svelte'));
+    expect(files.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const issue of findRawIdentifierPickerPrompts(source)) {
+        violations.push(`${relative(FEATURES_DIR, file)}: ${issue}`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it('rejects FormField blocks wrapping EntityPicker with raw identifier prompts', () => {
+    const badSample = `
+      <FormField label="Owning project UUID">
+        {#snippet control(attributes)}
+          <EntityPicker {...attributes} source={projectOptions} emptyLabel="Choose or paste a revision UUID" />
+        {/snippet}
+      </FormField>
+      <FormField label="API-key grants (one per line)">
+        {#snippet control(attributes)}
+          <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="IDs separated by commas" />
+        {/snippet}
+      </FormField>
+    `;
+    const issues = findRawIdentifierPickerPrompts(badSample);
+    expect(issues.length).toBeGreaterThanOrEqual(4);
+    expect(issues.some((issue) => issue.includes('Owning project UUID'))).toBe(true);
+    expect(issues.some((issue) => issue.includes('Choose or paste a revision UUID'))).toBe(true);
+    expect(issues.some((issue) => issue.includes('one per line'))).toBe(true);
+    expect(issues.some((issue) => issue.includes('separated by commas'))).toBe(true);
+
+    const cleanSample = `
+      <InputField label="Target ID" />
+      <FormField label="Owning project">
+        {#snippet control(attributes)}
+          <EntityPicker {...attributes} source={projectOptions} emptyLabel="Choose a project" />
+        {/snippet}
+      </FormField>
+    `;
+    expect(findRawIdentifierPickerPrompts(cleanSample)).toEqual([]);
+  });
 });
+
+const RAW_PICKER_PROMPT_PATTERN = /\b(?:UUIDs?|IDs?)\b|one per line|separated by commas/i;
+
+function resolveFieldLabelExpression(expr: string): string[] {
+  const fieldRef = expr.match(/\bFIELDS\.([A-Za-z0-9_]+)\.label\b/);
+  if (fieldRef) {
+    const entry = FIELDS[fieldRef[1] as keyof typeof FIELDS];
+    if (entry) return [entry.label];
+  }
+  return extractScriptStrings(expr);
+}
+
+function extractAttributeValues(tag: string, attrName: string): string[] {
+  const values: string[] = [];
+  const quoted = new RegExp(`\\b${attrName}="([^"]*)"`, 'g');
+  for (const match of tag.matchAll(quoted)) {
+    values.push(match[1]);
+  }
+  const braced = new RegExp(`\\b${attrName}=\\{([\\s\\S]*?)\\}`, 'g');
+  for (const match of tag.matchAll(braced)) {
+    values.push(...resolveFieldLabelExpression(match[1]));
+  }
+  return values;
+}
+
+export function findRawIdentifierPickerPrompts(source: string): string[] {
+  const markup = source
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
+
+  const issues: string[] = [];
+  const formFieldPattern = /<FormField\b([\s\S]*?)<\/FormField>/g;
+  for (const block of markup.matchAll(formFieldPattern)) {
+    if (!/<EntityPicker\b/.test(block[0])) continue;
+
+    const openTagMatch = block[0].match(/^<FormField\b[^>]*>/);
+    if (openTagMatch) {
+      for (const label of extractAttributeValues(openTagMatch[0], 'label')) {
+        const match = label.match(RAW_PICKER_PROMPT_PATTERN);
+        if (match) issues.push(`FormField label "${label}" contains raw identifier prompt "${match[0]}"`);
+      }
+    }
+
+    for (const pickerMatch of block[0].matchAll(/<EntityPicker\b[\s\S]*?\/>/g)) {
+      for (const emptyLabel of extractAttributeValues(pickerMatch[0], 'emptyLabel')) {
+        const match = emptyLabel.match(RAW_PICKER_PROMPT_PATTERN);
+        if (match) issues.push(`EntityPicker emptyLabel "${emptyLabel}" contains raw identifier prompt "${match[0]}"`);
+      }
+    }
+  }
+
+  return issues;
+}
