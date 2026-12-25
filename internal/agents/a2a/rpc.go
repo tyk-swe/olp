@@ -186,15 +186,25 @@ func replyTask(w http.ResponseWriter, id json.RawMessage, task *protocol.Task, e
 func rpcFailure(err error) *rpcError {
 	switch {
 	case errors.Is(err, agents.ErrInvalidParameters):
-		return &rpcError{-32602, err.Error()}
+		return &rpcError{-32602, agents.ErrInvalidParameters.Error()}
 	case errors.Is(err, agents.ErrTaskNotFound):
-		return &rpcError{-32001, err.Error()}
+		return &rpcError{-32001, agents.ErrTaskNotFound.Error()}
 	case errors.Is(err, agents.ErrTaskNotCancelable):
-		return &rpcError{-32002, err.Error()}
+		return &rpcError{-32002, agents.ErrTaskNotCancelable.Error()}
+	case errors.Is(err, agents.ErrPushNotificationNotSupported):
+		return &rpcError{-32003, agents.ErrPushNotificationNotSupported.Error()}
 	case errors.Is(err, agents.ErrStreaming):
-		return &rpcError{-32004, err.Error()}
+		return &rpcError{-32004, agents.ErrStreaming.Error()}
+	case errors.Is(err, agents.ErrUnsupportedOperation):
+		return &rpcError{-32004, agents.ErrUnsupportedOperation.Error()}
+	case errors.Is(err, agents.ErrUnsupportedContentType):
+		return &rpcError{-32005, agents.ErrUnsupportedContentType.Error()}
+	case errors.Is(err, agents.ErrExtensionSupportRequired):
+		return &rpcError{-32008, agents.ErrExtensionSupportRequired.Error()}
+	case errors.Is(err, agents.ErrVersionNotSupported):
+		return &rpcError{-32009, agents.ErrVersionNotSupported.Error()}
 	case errors.Is(err, agents.ErrUnboundedWork):
-		return &rpcError{-32000, err.Error()}
+		return &rpcError{-32000, agents.ErrUnboundedWork.Error()}
 	case errors.Is(err, tasks.ErrTaskLimit):
 		return &rpcError{-32000, "Agent task limit reached"}
 	case errors.Is(err, tasks.ErrRateLimit):
@@ -239,7 +249,7 @@ func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, events iter.S
 			return
 		}
 		if eventErr != nil {
-			writeStreamFailure(w, flusher, id, rpcFailure(eventErr).Message)
+			writeStreamFailure(w, flusher, id, rpcFailure(eventErr))
 			return
 		}
 		if !writeStreamEvent(w, flusher, id, event) {
@@ -251,12 +261,12 @@ func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, events iter.S
 func writeStreamEvent(w http.ResponseWriter, flusher http.Flusher, id json.RawMessage, event protocol.Event) bool {
 	result, err := marshalEvent(event)
 	if err != nil || event == nil {
-		writeStreamFailure(w, flusher, id, "Invalid upstream stream")
+		writeStreamFailure(w, flusher, id, rpcFailure(agents.ErrInvalidStream))
 		return false
 	}
 	response, err := json.Marshal(rpcResponse{JSONRPC: "2.0", ID: responseID(id), Result: result})
 	if err != nil || len(response)+8 > maxRPCBytes {
-		writeStreamFailure(w, flusher, id, "Stream event exceeds one MiB")
+		writeStreamFailure(w, flusher, id, rpcFailure(agents.ErrStreamSize))
 		return false
 	}
 	if _, err := fmt.Fprintf(w, "data: %s\n\n", response); err != nil {
@@ -266,8 +276,8 @@ func writeStreamEvent(w http.ResponseWriter, flusher http.Flusher, id json.RawMe
 	return true
 }
 
-func writeStreamFailure(w http.ResponseWriter, flusher http.Flusher, id json.RawMessage, message string) {
-	response, _ := json.Marshal(rpcResponse{JSONRPC: "2.0", ID: responseID(id), Error: &rpcError{Code: -32603, Message: message}})
+func writeStreamFailure(w http.ResponseWriter, flusher http.Flusher, id json.RawMessage, failure *rpcError) {
+	response, _ := json.Marshal(rpcResponse{JSONRPC: "2.0", ID: responseID(id), Error: failure})
 	if _, err := fmt.Fprintf(w, "data: %s\n\n", response); err == nil {
 		flusher.Flush()
 	}
