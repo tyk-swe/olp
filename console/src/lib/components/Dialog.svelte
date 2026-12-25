@@ -13,6 +13,7 @@
     dismissOnBackdrop = true,
     busy = false,
     dirty = false,
+    badge,
     children,
     canClose = () => true,
     onClose = () => {}
@@ -24,6 +25,7 @@
     dismissOnBackdrop?: boolean;
     busy?: boolean;
     dirty?: boolean;
+    badge?: Snippet;
     children: Snippet<[close: () => void]>;
     canClose?: () => boolean;
     onClose?: () => void;
@@ -103,7 +105,10 @@
   <div class="frame">
     <div class="header-group">
       <header>
-        <h2 id="{id}-title">{title}</h2>
+        <div class="title-row">
+          <h2 id="{id}-title">{title}</h2>
+          {#if badge}{@render badge()}{/if}
+        </div>
         <Button class="close" variant="quiet" icon small aria-label="Close" disabled={busy} onclick={close}>
           <NavIcon name="close" size={16} />
         </Button>
@@ -242,6 +247,14 @@
     align-items: start;
     justify-content: space-between;
     gap: 1rem;
+  }
+
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+    flex-wrap: wrap;
   }
 
   h2 {

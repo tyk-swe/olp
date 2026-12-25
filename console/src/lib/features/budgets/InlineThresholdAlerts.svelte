@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -50,7 +51,12 @@
   <div class="inline-alerts-header">
     <div>
       <h3 id={`${id}-heading`}>Threshold alerts</h3>
-      <p class="section-help">Notify a configured destination when accrued spend reaches a percentage of the cap.</p>
+      <p class="section-help">
+        Notify a configured destination when accrued spend reaches a percentage of the cap.
+        {#if editable && !loading && !unavailable && destinations.length > 0}
+          <a class="notifications-link" href={resolve('notifications')}>Manage destinations in Notifications</a>
+        {/if}
+      </p>
     </div>
     {#if editable && !loading && !unavailable}
       <Button small busy={false} disabled={busy || destinations.length === 0} onclick={addAlert}>+ Add alert</Button>
@@ -66,8 +72,8 @@
       <p class="section-help">Read-only: you do not have permission to modify notification rules for this scope.</p>
     {:else if destinations.length === 0}
       <p class="section-help">
-        No notification destinations are configured for this scope. Create one under Notifications to add threshold
-        alerts.
+        No notification destinations are configured for this scope.
+        <a class="notifications-link" href={resolve('notifications')}>Create one in Notifications</a> to add threshold alerts.
       </p>
     {/if}
 
@@ -186,6 +192,12 @@
     font-weight: 600;
   }
 
+  .notifications-link {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
   .alert-rows {
     display: flex;
     flex-direction: column;
@@ -194,7 +206,7 @@
 
   .alert-row {
     display: grid;
-    grid-template-columns: minmax(7rem, 1fr) minmax(6.5rem, 0.85fr) minmax(11rem, 2fr) auto;
+    grid-template-columns: minmax(6rem, 1fr) minmax(5.5rem, 0.85fr) minmax(9rem, 1.5fr) auto;
     gap: 0.75rem;
     align-items: end;
     padding: 0.65rem 0.75rem;

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { buildApiKeyPolicyInput, compileApiKeyPolicy, createApiKeyFormState } from './apiKeyPolicy';
+import { buildApiKeyPolicyInput, compileApiKeyPolicy, createApiKeyFormState, serverFields } from './apiKeyPolicy';
 import { validateApiKey } from './keyValidation';
+import { apiKey } from './test/fixtures';
 
 it.each([
   ['delegation_pair', [], 'delegation_pair'],
@@ -69,4 +70,16 @@ it('checks expiry syntax independently of the browser clock', () => {
   expect(buildApiKeyPolicyInput({ ...createApiKeyFormState(), allowedCIDRs: '192.0.2.1, 2001:db8::1' })).toMatchObject({
     allowed_cidrs: ['192.0.2.1/32', '2001:db8::1/128']
   });
+});
+
+it('defaults enforcement_mode to hard, preserves soft mode on edit, and maps serverFields', () => {
+  const created = createApiKeyFormState(null);
+  expect(created.enforcementMode).toBe('hard');
+  expect(buildApiKeyPolicyInput(created).enforcement_mode).toBe('hard');
+
+  const softKey = apiKey({ enforcement_mode: 'soft' });
+  const edited = createApiKeyFormState(softKey);
+  expect(edited.enforcementMode).toBe('soft');
+  expect(buildApiKeyPolicyInput(edited, softKey).enforcement_mode).toBe('soft');
+  expect(serverFields.enforcement_mode).toBe('enforcementMode');
 });

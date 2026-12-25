@@ -52,7 +52,7 @@ function templateError({ limit_template, project_id }: BudgetGroupDraft) {
 
 export function validateBudgetGroupChange(draft: BudgetGroupDraft) {
   if (setsNoLimit(draft)) return formProblem(NO_LIMIT);
-  return validated(limitErrors(draft), () => changes(draft));
+  return validated({ ...limitErrors(draft), limit_template: templateError(draft) }, () => changes(draft));
 }
 
 export function validateNewBudgetGroup(draft: BudgetGroupDraft) {

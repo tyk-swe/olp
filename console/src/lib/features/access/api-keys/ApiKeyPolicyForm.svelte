@@ -8,13 +8,30 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import Button from '#lib/components/Button.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import { holds } from '#lib/session/authorization.js';
   const services = useServiceCapabilities();
   import { focusFormError, focusErrorSummary } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { routeQueries } from '#lib/domain/routes/api.js';
+  import { notificationQueries, type Rule } from '#lib/features/notifications/api.js';
+  import { canChangeNotification } from '#lib/features/notifications/presentation.js';
+  import { enforcementModeLabels } from '#lib/features/budgets/limitForm.js';
+  import InlineThresholdAlerts from '#lib/features/budgets/InlineThresholdAlerts.svelte';
+  import {
+    availableDestinations,
+    inlineAlertRows,
+    inlineAlertsChanged,
+    matchingThresholdRules,
+    validateInlineAlerts,
+    type InlineAlertRow,
+    type InlineAlertRowError
+  } from '#lib/features/budgets/inlineAlerts.js';
 
   import { createQuery } from '@tanstack/svelte-query';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
@@ -53,23 +70,67 @@
     submitError: string;
     canManage: boolean;
     publicationBlocked?: boolean;
-    onSubmit: (result: ApiKeyPolicyResult) => boolean | Promise<boolean>;
+    onSubmit: (
+      result: ApiKeyPolicyResult,
+      alerts: { readonly initialRules: readonly Rule[]; readonly rows: readonly InlineAlertRow[] } | null
+    ) => boolean | Promise<boolean>;
     onSaved: () => void;
     onCancel: () => void;
     errors: FieldErrors<PolicyField>;
   } = $props();
 
+  const access = useRole();
   const canManage = $derived(permissionToManage && !editing?.workload_issuer_id);
+  const canReadNotifications = $derived(
+    access.allows('GET /api/v1/notifications/rules') && access.allows('GET /api/v1/notifications/destinations')
+  );
+  const canManageNotifications = $derived(access.allows('POST /api/v1/notifications/rules'));
+  const installationWide = $derived(holds(access.user, 'settings'));
 
   let form = $state(createApiKeyFormState());
   let dirty = $state(false);
   let editRevision = 0;
   let initialized = $state(false);
+  let alertRows = $state<InlineAlertRow[]>([]);
+  let alertRowErrors = $state<Record<string, InlineAlertRowError>>({});
+  let alertError = $state('');
+  let alertsSignature = $state('');
+  let savedAlertRowsKey = $state('');
   const routes = createQuery(routeQueries.all);
   const groups = createQuery(budgetGroupQueries.all);
 
   const formProject = $derived(editing ? (editing.project_id ?? null) : form.projectId || null);
   const matchingGroups = $derived((groups.data ?? []).filter((group) => group.project_id === formProject));
+  const canEditAlerts = $derived(
+    canManage && canChangeNotification(formProject, { project: canManageNotifications, installation: installationWide })
+  );
+
+  const rulesQuery = createQuery(() => ({
+    ...notificationQueries.rules(),
+    enabled: canReadNotifications && Boolean(editing?.id),
+    notifyOnChangeProps: 'all'
+  }));
+  const destinationsQuery = createQuery(() => ({
+    ...notificationQueries.destinations(),
+    enabled: canReadNotifications,
+    notifyOnChangeProps: 'all'
+  }));
+
+  const matchedRules = $derived(
+    editing?.id ? matchingThresholdRules(rulesQuery.data ?? [], 'api_key', editing.id) : []
+  );
+  const scopedDestinations = $derived(availableDestinations(destinationsQuery.data ?? [], formProject));
+  const currentAlertRowsKey = $derived(
+    alertRows
+      .map((row) => `${row.ruleId ?? ''}:${row.window_kind}:${row.threshold_percent.trim()}:${row.destination_id}`)
+      .join('|')
+  );
+  const alertsDirty = $derived(
+    canEditAlerts &&
+      canReadNotifications &&
+      currentAlertRowsKey !== savedAlertRowsKey &&
+      inlineAlertsChanged(matchedRules, alertRows)
+  );
 
   $effect(() => {
     if (!formProject) form.allowedRouteGroups = '';
@@ -84,7 +145,31 @@
     form = createApiKeyFormState(editing);
   });
 
-  guardUnsavedChanges(() => dirty);
+  $effect(() => {
+    if (!editing?.id || !rulesQuery.isSuccess) return;
+    const signature = `${editing.id}:${matchedRules.map((rule) => `${rule.id}:${rule.etag}`).join('|')}`;
+    if (signature === alertsSignature) return;
+    if (!alertsSignature.startsWith(`${editing.id}:`) || !inlineAlertsChanged(matchedRules, alertRows)) {
+      alertRows = inlineAlertRows(matchedRules);
+      alertRowErrors = {};
+      alertError = '';
+      alertsSignature = signature;
+    }
+  });
+
+  $effect(() => {
+    if (editing || !destinationsQuery.data || !alertRows.length) return;
+    const validIds = scopedDestinations.map((destination) => destination.id);
+    if (alertRows.some((row) => row.destination_id && !validIds.includes(row.destination_id))) {
+      alertRows = alertRows.map((row) =>
+        row.destination_id && !validIds.includes(row.destination_id)
+          ? { ...row, destination_id: validIds[0] ?? '' }
+          : row
+      );
+    }
+  });
+
+  guardUnsavedChanges(() => dirty || alertsDirty);
 
   function touch() {
     editRevision++;
@@ -103,15 +188,35 @@
 
     if (!canManage || busy || publicationBlocked) return;
 
+    alertRowErrors = {};
+    alertError = '';
+
     const result = compileApiKeyPolicy(
       form,
       editing ? { kind: 'update', key: editing } : { kind: 'create' },
       holdsIncompleteDateTime(formElement)
     );
+    const shouldSyncAlerts = canEditAlerts && canReadNotifications && inlineAlertsChanged(matchedRules, alertRows);
+    if (shouldSyncAlerts) {
+      const alertCheck = validateInlineAlerts(alertRows);
+      if (!alertCheck.ok) {
+        alertRowErrors = alertCheck.rowErrors;
+        alertError = alertCheck.summary;
+        if (!result.ok) await onSubmit(result, null);
+        await tick();
+        const advancedError = formElement.querySelector('details [aria-invalid="true"], details [data-error-summary]');
+        advancedError?.closest('details')?.toggleAttribute('open', true);
+        await focusFormError(root);
+        return;
+      }
+    }
+    const alertsPlan = shouldSyncAlerts ? { initialRules: matchedRules, rows: $state.snapshot(alertRows) } : null;
     const submittedRevision = editRevision;
-    const saved = await onSubmit(result);
+    const saved = await onSubmit(result, alertsPlan);
     if (saved && editRevision === submittedRevision) {
       dirty = false;
+      alertsSignature = '';
+      savedAlertRowsKey = currentAlertRowsKey;
       onSaved();
     } else if (!saved) {
       await tick();
@@ -126,8 +231,14 @@
   title={editing ? (canManage ? 'Edit key' : 'Key details') : 'New API key'}
   description={!services.limitsEnforced ? 'Limits are saved but not enforced on this installation.' : undefined}
 />
-{#if submitError}<div class="inline-problem" role="alert" tabindex="-1" data-error-summary use:focusErrorSummary>
-    {submitError}
+{#if submitError || alertError}<div
+    class="inline-problem"
+    role="alert"
+    tabindex="-1"
+    data-error-summary
+    use:focusErrorSummary
+  >
+    {submitError || alertError}
   </div>{/if}
 
 <p class="sr-only" role="status">{busy ? 'Saving key policy…' : ''}</p>
@@ -193,7 +304,12 @@
     </section>
 
     <section aria-labelledby="limits-heading">
-      <h2 id="limits-heading">Limits (optional)</h2>
+      <div class="section-heading">
+        <h2 id="limits-heading">Limits (optional)</h2>
+        {#if form.enforcementMode === 'soft'}
+          <StatusBadge label="Soft cap" tone="warning" />
+        {/if}
+      </div>
       <div class="form-grid">
         <InputField
           label="Requests per minute"
@@ -223,10 +339,31 @@
           bind:value={form.monthlyCostLimit}
           disabled={!canManage}
         />
+        <SelectField
+          label="Enforcement mode"
+          error={errors.enforcementMode}
+          hint={form.enforcementMode === 'soft'
+            ? 'Requests proceed past the limit; spend still accrues and alerts fire.'
+            : 'Requests are rejected with HTTP 429 once the limit is reached.'}
+          options={enforcementModeLabels}
+          bind:value={form.enforcementMode}
+          disabled={!canManage}
+        />
       </div>
       <p class="section-help">Leave blank for no limit. Budgets use the installation currency and time zone.</p>
       {#if budget && services.limitsEnforced}
         <ApiKeySpendingFields {budget} />
+      {/if}
+      {#if canReadNotifications}
+        <InlineThresholdAlerts
+          bind:rows={alertRows}
+          destinations={scopedDestinations}
+          editable={canEditAlerts}
+          busy={Boolean(busy)}
+          loading={editing ? rulesQuery.isPending || destinationsQuery.isPending : destinationsQuery.isPending}
+          unavailable={editing ? rulesQuery.isError || destinationsQuery.isError : destinationsQuery.isError}
+          rowErrors={alertRowErrors}
+        />
       {/if}
     </section>
     <Advanced label="Advanced access & limits" defer={false}>
@@ -285,6 +422,17 @@
   .fields > section {
     display: grid;
     gap: var(--space);
+  }
+
+  .section-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .section-heading h2 {
+    margin: 0;
   }
 
   .fields > section + section {
