@@ -86,6 +86,10 @@ html:has(.form-actions.is-sticky) {
   scroll-padding-bottom: var(--scroll-padding-sticky-actions);
 }
 
+html:has(.bulk-bar) {
+  scroll-padding-top: var(--scroll-padding-sticky-bulk-bar);
+}
+
 body {
   min-width: 20rem;
   min-height: 100dvh;

@@ -2,12 +2,14 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formatCost, formatInteger } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
@@ -33,6 +35,31 @@
     (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
   }
 
+  let workbenchEl = $state<HTMLDivElement>();
+  let lanesGridEl = $state<HTMLDivElement>();
+
+  function setSettingsCollapsed(collapsed: boolean, origin?: Element | null) {
+    compare.settingsCollapsed = collapsed;
+    const selector = collapsed ? '[data-settings-toggle="expand"]' : '[data-settings-toggle="collapse"]';
+    void restoreFocusAfterUnmount(() => workbenchEl?.querySelector<HTMLButtonElement>(selector), {
+      origin,
+      preventScroll: true
+    });
+  }
+
+  function removeLane(laneId: string, index: number, origin?: Element | null) {
+    compare.removeLane(laneId);
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => lanesGridEl?.querySelectorAll<HTMLButtonElement>('[data-remove-lane]'),
+      fallback: [
+        () => lanesGridEl?.querySelector<HTMLInputElement>('.lane-route-input'),
+        () => workbenchEl?.querySelector<HTMLTextAreaElement>('.followup-input')
+      ]
+    });
+  }
+
   function isBestTtft(lane: CompareLane): boolean {
     return compare.bestTtft !== null && lane.ttftMs !== null && lane.ttftMs === compare.bestTtft;
   }
@@ -53,6 +80,25 @@
   function formatMs(value: number | null): string {
     return value === null ? '—' : `${formatInteger(value)} ms`;
   }
+
+  const lifecycleStatus = $derived.by(() => {
+    const runningCount = compare.lanes.filter((lane) => lane.running).length;
+    const completedCount = compare.lanes.filter((lane) => !lane.running && !lane.error && lane.hasMetrics).length;
+    const failedCount = compare.lanes.filter((lane) => !lane.running && Boolean(lane.error)).length;
+    const total = runningCount + completedCount + failedCount;
+
+    if (runningCount > 0) {
+      if (completedCount === 0) return 'Comparing routes…';
+      return `${completedCount} of ${total} routes complete.`;
+    }
+    if (completedCount > 0) {
+      if (failedCount > 0) return `${completedCount} of ${total} routes complete.`;
+      return completedCount === 1
+        ? 'Comparison complete. 1 route finished.'
+        : `Comparison complete. All ${completedCount} routes finished.`;
+    }
+    return '';
+  });
 </script>
 
 <datalist id="compare-routes-list">
@@ -61,16 +107,17 @@
   {/each}
 </datalist>
 
-<div class="compare-workbench" class:rail-collapsed={compare.settingsCollapsed}>
+<div class="compare-workbench" class:rail-collapsed={compare.settingsCollapsed} bind:this={workbenchEl}>
   {#if compare.settingsCollapsed}
     <aside class="card settings-rail collapsed" aria-label="Shared settings">
       <Button
         variant="quiet"
         icon
         small
+        data-settings-toggle="expand"
         aria-label="Expand shared settings"
         title="Expand shared settings"
-        onclick={() => (compare.settingsCollapsed = false)}
+        onclick={(event) => setSettingsCollapsed(false, event.currentTarget)}
       >
         <NavIcon name="sidebar" size={16} />
       </Button>
@@ -83,9 +130,10 @@
           variant="quiet"
           icon
           small
+          data-settings-toggle="collapse"
           aria-label="Collapse shared settings"
           title="Collapse shared settings"
-          onclick={() => (compare.settingsCollapsed = true)}
+          onclick={(event) => setSettingsCollapsed(true, event.currentTarget)}
         >
           <NavIcon name="back" size={15} />
         </Button>
@@ -149,7 +197,8 @@
       {/if}
     </QueryView>
 
-    <div class="lanes-grid" style:--lane-count={laneCount}>
+    <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
+    <div class="lanes-grid" style:--lane-count={laneCount} bind:this={lanesGridEl}>
       {#each compare.lanes as lane, index (lane.id)}
         <article class="card lane-card" data-testid={`compare-lane-${index}`}>
           <header class="lane-header">
@@ -169,8 +218,9 @@
                   variant="quiet"
                   icon
                   small
+                  data-remove-lane
                   aria-label={`Remove lane ${index + 1}`}
-                  onclick={() => compare.removeLane(lane.id)}
+                  onclick={(event) => removeLane(lane.id, index, event.currentTarget)}
                 >
                   <NavIcon name="close" size={14} />
                 </Button>
@@ -193,7 +243,8 @@
             </div>
           </header>
 
-          <div class="lane-thread" aria-live="polite">
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling overflowed conversation threads.) -->
+          <div class="lane-thread" role="region" aria-label={`Lane ${index + 1} conversation thread`} tabindex="0">
             {#if lane.messages.length === 0 && !lane.running && !lane.error}
               <p class="empty-thread">Send a prompt below to compare this route.</p>
             {:else}
@@ -212,7 +263,14 @@
             {#if lane.showRawFrames && lane.execution.streamText}
               <div class="turn">
                 <span class="turn-role">Raw frames</span>
-                <pre class="code-block raw-frames">{lane.execution.streamText}</pre>
+                <CodeBlock
+                  label={`Lane ${index + 1} raw frames`}
+                  maxHeight="14rem"
+                  class="raw-frames"
+                  data-testid={`compare-lane-${index}-raw-frames`}
+                >
+                  {lane.execution.streamText}
+                </CodeBlock>
               </div>
             {:else if lane.execution.streaming}
               <div class="turn">
@@ -220,11 +278,15 @@
                 {#if lane.execution.streamAssistantText}
                   <div class="assistant-text streaming">{lane.execution.streamAssistantText}</div>
                 {:else}
-                  <Skeleton label="Streaming response…" />
+                  <div aria-hidden="true">
+                    <Skeleton label="Streaming response…" />
+                  </div>
                 {/if}
               </div>
             {:else if lane.execution.mutation.isPending}
-              <Skeleton label="Waiting for the route…" />
+              <div aria-hidden="true">
+                <Skeleton label="Waiting for the route…" />
+              </div>
             {/if}
 
             {#if lane.error}
@@ -243,10 +305,12 @@
 
           <footer class="lane-footer mono">
             <span class="metric" class:metric-best={isBestTtft(lane)}>
-              TTFT {formatMs(lane.ttftMs)}
+              TTFT {formatMs(lane.ttftMs)}{#if isBestTtft(lane)}
+                <span class="metric-best-cue">Fastest</span>{/if}
             </span>
             <span class="metric" class:metric-best={isBestLatency(lane)}>
-              Latency {formatMs(lane.latencyMs)}
+              Latency {formatMs(lane.latencyMs)}{#if isBestLatency(lane)}
+                <span class="metric-best-cue">Fastest</span>{/if}
             </span>
             <span class="metric">
               Tokens {lane.usage ? formatInteger(lane.usage.total_tokens) : '—'}
@@ -256,7 +320,8 @@
                 {formatCost(lane.estimatedCost, lane.currency ?? 'USD')}
               {:else}
                 —
-              {/if}
+              {/if}{#if isBestCost(lane)}
+                <span class="metric-best-cue">Cheapest</span>{/if}
             </span>
           </footer>
         </article>
@@ -265,16 +330,14 @@
 
     <FieldError id={`${id}-error`} message={compare.validationError} />
 
-    <form
-      class="card followup-bar"
-      aria-describedby={compare.validationError ? `${id}-error` : undefined}
-      onsubmit={compare.submit}
-    >
+    <form class="card followup-bar" onsubmit={compare.submit}>
       <TextareaField
         inline
         class="followup-input"
         rows={2}
         label={promptAriaLabel}
+        aria-invalid={compare.validationError ? 'true' : undefined}
+        aria-describedby={compare.validationError ? `${id}-error` : undefined}
         bind:value={compare.followUpInput}
         placeholder={promptPlaceholder}
         onkeydown={submitShortcut}
@@ -437,6 +500,11 @@
     min-height: 0;
   }
 
+  .lane-thread:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
   .empty-thread {
     color: var(--foreground-muted);
     font-size: var(--text-body-sm);
@@ -477,8 +545,7 @@
     overflow-wrap: anywhere;
   }
 
-  .raw-frames {
-    max-height: 14rem;
+  .turn :global(.raw-frames) {
     margin: 0;
     font-size: var(--text-caption);
   }
@@ -502,11 +569,22 @@
   }
 
   .metric-best {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     padding: 0.1rem 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--success) 45%, transparent);
     border-radius: var(--radius-pill);
     background: var(--success-soft);
     color: var(--success);
     font-weight: 600;
+  }
+
+  .metric-best-cue {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
   }
 
   .followup-bar {
@@ -531,8 +609,10 @@
     resize: vertical;
   }
 
-  .followup-bar :global(.followup-input:focus) {
-    outline: none;
+  .followup-bar :global(.followup-input:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
+    border-radius: var(--radius-field);
   }
 
   @media (max-width: 72rem) {

@@ -381,6 +381,34 @@ dialog .form-actions.is-sticky {
   background: var(--surface-raised);
 }
 
+.bulk-bar {
+  position: sticky;
+  z-index: 5;
+  top: 4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 1rem;
+}
+
+.bulk-bar > .bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-tight);
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+
+.bulk-bar > .bulk-note {
+  margin: 0;
+  padding-inline: 0.25rem;
+  font-size: var(--text-caption);
+}
+
 @media (max-width: 40rem) {
   .form-grid {
     grid-template-columns: 1fr;

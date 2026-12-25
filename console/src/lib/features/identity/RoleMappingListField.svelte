@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { stateTitle } from '#lib/format.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import type { FixedRole } from '#lib/session/authorization.js';
@@ -40,6 +41,7 @@
   let nextId = 1;
   let rows = $state<RoleMappingRow[]>([]);
   let lastSyncedJson = '';
+  let sectionEl = $state<HTMLDivElement>();
 
   const parsedRows = $derived(readRoleMappingRows(value));
   const invalidJson = $derived(parsedRows === null);
@@ -77,12 +79,18 @@
     commitRows(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   }
 
-  function removeRow(id: number) {
+  function removeRow(id: number, index: number, origin?: Element | null) {
     commitRows(rows.filter((row) => row.id !== id));
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => sectionEl?.querySelectorAll<HTMLButtonElement>('[data-remove-mapping]'),
+      fallback: () => sectionEl?.querySelector<HTMLButtonElement>('[data-add-mapping]')
+    });
   }
 </script>
 
-<div class="role-mapping-section" role="group" aria-labelledby="{uid}-heading">
+<div class="role-mapping-section" role="group" aria-labelledby="{uid}-heading" bind:this={sectionEl}>
   <h3 class="section-heading" id="{uid}-heading">{label}</h3>
 
   {#if invalidJson}
@@ -117,9 +125,10 @@
               <Button
                 small
                 variant="quiet"
+                data-remove-mapping
                 {disabled}
                 aria-label="Remove {row.claimValue || `${label.toLowerCase()} ${index + 1}`}"
-                onclick={() => removeRow(row.id)}
+                onclick={(event) => removeRow(row.id, index, event.currentTarget)}
               >
                 Remove
               </Button>
@@ -129,7 +138,7 @@
       </div>
     {/if}
     <div class="mapping-actions">
-      <Button small {disabled} onclick={addMapping}>+ Add mapping</Button>
+      <Button small data-add-mapping {disabled} onclick={addMapping}>+ Add mapping</Button>
     </div>
   {/if}
 

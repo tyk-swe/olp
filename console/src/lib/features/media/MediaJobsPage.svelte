@@ -6,7 +6,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import Button from '#lib/components/Button.svelte';
+  import LiveRefreshControl from '#lib/components/LiveRefreshControl.svelte';
   import { mediaJobKeys } from '#lib/features/media/api.js';
 
   import { resolve } from '$app/paths';
@@ -26,6 +26,7 @@
   import { downloadBlob } from '#lib/download.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
+    MEDIA_JOB_POLL_INTERVAL,
     mediaJobFilters,
     mediaJobPending,
     mediaJobPollInterval,
@@ -55,24 +56,46 @@
   const actionBusy = $derived(jobAction.key || null);
   const actionError = $derived(jobAction.error || null);
   let downloadVariant = $state<MediaContentVariant>('video');
+  let paused = $state(false);
+  let previousJobId: string | undefined;
+
+  $effect(() => {
+    const currentJobId = jobId;
+    if (previousJobId !== undefined && previousJobId !== currentJobId) {
+      paused = false;
+    }
+    previousJobId = currentJobId;
+  });
 
   const jobs = createQuery(() => {
     const applied = urlFilters;
     const cursor = mediaJobSearch(applied) === mediaJobSearch(listState.applied) ? listState.cursor : undefined;
+    const isPaused = paused;
     return {
       queryKey: mediaJobKeys.page(applied, cursor),
       queryFn: ({ signal }) => listMediaJobs({ ...applied, cursor }, signal),
       placeholderData: keepPreviousData,
       enabled: !jobId && !urlProblem,
-      refetchInterval: (query) => mediaJobPollInterval(query.state.data?.items.some(mediaJobPending) ?? false)
+      refetchInterval: isPaused
+        ? false
+        : (query) => mediaJobPollInterval(query.state.data?.items.some(mediaJobPending) ?? false, isPaused),
+      refetchIntervalInBackground: false
     };
   });
-  const detail = createQuery(() => ({
-    queryKey: mediaJobKeys.detail(jobId),
-    queryFn: ({ signal }) => getMediaJob(jobId, signal),
-    enabled: Boolean(jobId),
-    refetchInterval: (query) => mediaJobPollInterval(query.state.data != null && mediaJobPending(query.state.data))
-  }));
+  const detail = createQuery(() => {
+    const isPaused = paused;
+    return {
+      queryKey: mediaJobKeys.detail(jobId),
+      queryFn: ({ signal }) => getMediaJob(jobId, signal),
+      enabled: Boolean(jobId),
+      refetchInterval: isPaused
+        ? false
+        : (query) => mediaJobPollInterval(query.state.data != null && mediaJobPending(query.state.data), isPaused),
+      refetchIntervalInBackground: false
+    };
+  });
+  const jobsPollingActive = $derived(!urlProblem && (jobs.data?.items.some(mediaJobPending) ?? false));
+  const detailPollingActive = $derived(detail.data != null && mediaJobPending(detail.data));
 
   async function refreshNow() {
     if (actionBusy) return;
@@ -147,7 +170,16 @@
 {#if jobId}
   <PageHeader title="Media job" back={{ href: resolve(`media-jobs${page.url.search}`), label: 'All media jobs' }}>
     {#snippet actions()}
-      <Button onclick={() => detail.refetch()} busy={detail.isFetching}>Refresh</Button>
+      {#key jobId}
+        <LiveRefreshControl
+          bind:paused
+          active={detailPollingActive}
+          intervalMs={MEDIA_JOB_POLL_INTERVAL}
+          refreshing={detail.isFetching}
+          lastUpdatedAt={detail.dataUpdatedAt}
+          onRefresh={() => detail.refetch({ throwOnError: true })}
+        />
+      {/key}
     {/snippet}
   </PageHeader>
   <QueryView
@@ -171,7 +203,15 @@
 {:else}
   <PageHeader title="Media jobs">
     {#snippet actions()}
-      <Button onclick={() => jobs.refetch()} busy={jobs.isFetching} disabled={Boolean(urlProblem)}>Refresh</Button>
+      <LiveRefreshControl
+        bind:paused
+        active={jobsPollingActive}
+        intervalMs={MEDIA_JOB_POLL_INTERVAL}
+        refreshing={jobs.isFetching}
+        refreshDisabled={Boolean(urlProblem)}
+        lastUpdatedAt={jobs.dataUpdatedAt}
+        onRefresh={() => jobs.refetch({ throwOnError: true })}
+      />
     {/snippet}
   </PageHeader>
   <MediaJobList

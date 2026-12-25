@@ -1,5 +1,6 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import BulkActionBar from '#lib/components/BulkActionBar.svelte';
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -208,7 +209,7 @@
 >
   {#snippet before()}
     {#if canManage && selected.length}
-      <div class="bulk-actions" role="region" aria-label="Selected people" bind:this={bulkBarEl}>
+      <BulkActionBar label="Selected people" bind:el={bulkBarEl}>
         <strong>{selected.length} selected</strong>
         <SelectField
           inline
@@ -228,7 +229,7 @@
           {write.key === 'bulk' ? 'Applying…' : 'Apply'}
         </Button>
         <Button variant="quiet" disabled={write.busy} onclick={clearSelection}>Clear</Button>
-      </div>
+      </BulkActionBar>
     {/if}
   {/snippet}
   {#snippet row(user)}
@@ -297,21 +298,6 @@
 {/if}
 
 <style>
-  .bulk-actions {
-    position: sticky;
-    z-index: 5;
-    top: 4rem;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-tight);
-    margin-top: 1.5rem;
-    padding: 0.5rem 1rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-card);
-    background: var(--surface-raised);
-  }
-
   :global(.check) {
     width: 2.5rem;
   }
