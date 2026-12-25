@@ -127,6 +127,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// discovery, can consume a full probe budget; reserve another management
 	// budget for preparation, queueing, and persistence.
 	probeTimeout := time.Duration(len(connection.Vocabulary())+1) * probe.Timeout
+	s.access.Route(mux, "POST /api/v1/providers/probe", s.models.probeDraft, access.MaxBody(1<<20), access.Deadline(probeTimeout))
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/probe", s.models.probe, access.Deadline(probeTimeout))
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/discovery", s.models.discover, access.MaxBody(1<<20), access.Deadline(probeTimeout))
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/restore-as-draft", s.drafts.restoreActiveAsDraft)

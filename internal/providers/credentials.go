@@ -261,6 +261,19 @@ func (s *credentialService) storePlainCredential(ctx context.Context, tx pgx.Tx,
 	return id, version, s.secrets.Keys.Store(ctx, tx, s.secrets.Installation, id, secrets.ProviderCredential, []byte(secret), nil)
 }
 
+func (s *credentialService) resolveCredential(ctx context.Context, source secrets.Credential) ([]byte, error) {
+	switch src := source.(type) {
+	case nil:
+		return nil, nil
+	case secrets.Sealed:
+		return []byte(src.Secret), nil
+	case secrets.External:
+		return s.resolveReference(ctx, src.Reference)
+	default:
+		return nil, fmt.Errorf("unsupported credential source %T", source)
+	}
+}
+
 func (s *credentialService) resolveReference(ctx context.Context, reference store.Reference) ([]byte, error) {
 	value, err := s.external.Resolve(ctx, reference)
 	if err != nil {

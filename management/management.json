@@ -18700,6 +18700,64 @@
         ]
       }
     },
+    "/api/v1/providers/probe": {
+      "post": {
+        "operationId": "probe_provider_draft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeProviderDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftProbeResponse"
+                }
+              }
+            },
+            "description": "Stateless pre-save connection probe result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/api/v1/providers/{provider_id}": {
       "get": {
         "operationId": "get_provider",
@@ -43735,6 +43793,37 @@
         ],
         "type": "object"
       },
+      "DraftProbeResponse": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "discovered_models": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "probe_type": {
+            "type": "string"
+          },
+          "succeeded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "succeeded",
+          "checked_at",
+          "probe_type",
+          "detail"
+        ],
+        "type": "object"
+      },
       "EndUserLimits": {
         "type": "object",
         "description": "A complete limit set. Null or omitted dimensions are unlimited.",
@@ -53060,6 +53149,40 @@
           "high",
           "normal",
           "low"
+        ],
+        "type": "object"
+      },
+      "ProbeProviderDraftRequest": {
+        "properties": {
+          "configuration": {
+            "$ref": "#/components/schemas/ProviderConfiguration"
+          },
+          "credential": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "credential_reference": {
+            "$ref": "#/components/schemas/ExternalCredentialReference",
+            "description": "Resolving an external reference requires installation-wide settings authority in addition to configure authority."
+          },
+          "model": {
+            "description": "Optional seed or manual probe model for connectors without model discovery.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "description": "Owning project; omit or null for an installation-wide provider. Required for assigned principals.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "configuration"
         ],
         "type": "object"
       },
