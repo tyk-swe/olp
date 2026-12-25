@@ -35,11 +35,11 @@ export function policyError(form: PolicyForm): string {
     .split(/\s+/)
     .map((entry) => entry.toLowerCase())
     .filter(Boolean);
-  if (digests.length > 256 || blocked.length > 256) return 'Use at most 256 overrides and 256 blocked digests.';
+  if (digests.length > 256 || blocked.length > 256) return 'Use at most 256 overrides and 256 blocked end-user hashes.';
   if ([...digests, ...blocked].some((digest) => !isSha256Hex(digest)))
-    return 'Enter SHA-256 digests from the end-user lookup.';
+    return 'Enter SHA-256 end-user hashes; look them up in Usage or Requests.';
   if (new Set(digests).size !== digests.length || new Set(blocked).size !== blocked.length)
-    return 'Each digest can appear only once in each list.';
+    return 'Each end-user hash can appear only once in each list.';
   for (const limits of [form.defaults, ...form.overrides.map(({ limits }) => limits)]) {
     const error = limitsError(limits);
     if (error) return error;

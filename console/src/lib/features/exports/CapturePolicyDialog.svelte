@@ -12,12 +12,14 @@
   import { FIELDS } from '#lib/copy/glossary.js';
   import { apiKeyOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { untrack } from 'svelte';
-  import { useQueryClient } from '@tanstack/svelte-query';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { CAPTURE_PARTS, CAPTURE_REDACTOR_TYPES } from '#lib/management/enums.js';
   import type { components } from '#lib/management/schema.js';
+  import { guardrailTypeLabel } from '#lib/domain/guardrails/labels.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import { stateTitle } from '#lib/format.js';
   import CaptureExpiryField from './CaptureExpiryField.svelte';
@@ -50,6 +52,7 @@
   const id = $props.id();
   const includeErrorId = `${id}-include-error`;
   const client = useQueryClient();
+  const memberships = createQuery(projectQueries.memberships);
   const initial = capturePolicyDraft(untrack(() => editingPolicy));
   const draft = $state(capturePolicyDraft(untrack(() => editingPolicy)));
   const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
@@ -65,6 +68,12 @@
   const sinkChoices = $derived(
     sinkOptions.map((option) => ({ value: option.export_sink_id, label: `${option.name} (${option.type})` }))
   );
+
+  function redactorSuggestionLabel(detector: RedactorOption): string {
+    const typeLabel = guardrailTypeLabel(detector.type);
+    const projectName = memberships.data?.find((item) => item.id === detector.project_id)?.name;
+    return projectName ? `${typeLabel} · ${projectName}` : typeLabel;
+  }
 
   function addRedactor() {
     const name = draft.redactorName.trim();
@@ -190,7 +199,7 @@
             />
             <datalist id="capture-redactor-options">
               {#each eligibleRedactors as detector (detector.id)}
-                <option value={detector.name}>{detector.type} · {detector.project_id}</option>
+                <option value={detector.name}>{redactorSuggestionLabel(detector)}</option>
               {/each}
             </datalist>
             <div class="self-start">

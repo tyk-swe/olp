@@ -171,5 +171,8 @@ export const BANNED_COPY_TERMS = [
   'upload artifact',
   'credential slots',
   'enroll a grant',
-  'selector savings'
+  'selector savings',
+  'end-user digest',
+  'blocked digests',
+  'digest override'
 ] as const;

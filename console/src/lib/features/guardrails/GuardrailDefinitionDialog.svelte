@@ -16,7 +16,7 @@
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { GUARDRAIL_TYPES } from '#lib/management/enums.js';
+  import { GUARDRAIL_TYPE_OPTION_GROUPS } from '#lib/domain/guardrails/labels.js';
   import type { Definition } from '#lib/domain/guardrails/api.js';
   import CredentialsPanel from './CredentialsPanel.svelte';
   import { activateDefinition, saveDefinition as saveDefinitionAPI, type Credential } from './api';
@@ -70,7 +70,6 @@
   const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const error = $derived(saveMutation.error || activateMutation.error);
   const external = $derived(externalDefinition(draft.type));
-  const typeOptions = GUARDRAIL_TYPES.map((value) => ({ value, label: value }));
   const credentialOptions = $derived(
     credentials
       .filter((item) => item.project_id === draft.project)
@@ -263,7 +262,7 @@
     />
     <SelectField
       label="Type"
-      options={typeOptions}
+      groups={GUARDRAIL_TYPE_OPTION_GROUPS}
       disabled={!!selected}
       value={draft.type}
       onchange={(event) => handleTypeChange(event.currentTarget.value as Definition['type'])}

@@ -138,6 +138,23 @@ export const KNOWN_AUDIT_RESOURCE_TYPES: readonly TaxonomyEntry[] = [
   { value: 'installation', label: 'Installation' }
 ];
 
+const AUDIT_ACTION_LABELS = new Map(KNOWN_AUDIT_ACTIONS.map((entry) => [entry.value, entry.label]));
+const AUDIT_RESOURCE_TYPE_LABELS = new Map(KNOWN_AUDIT_RESOURCE_TYPES.map((entry) => [entry.value, entry.label]));
+
+function taxonomyLabel(labels: ReadonlyMap<string, string>, raw: string | null | undefined): string {
+  const value = raw?.trim();
+  if (!value) return 'Unknown';
+  return labels.get(value) ?? stateTitle(value.replaceAll('.', ' '));
+}
+
+export function auditActionLabel(action: string | null | undefined): string {
+  return taxonomyLabel(AUDIT_ACTION_LABELS, action);
+}
+
+export function auditResourceTypeLabel(resourceType: string | null | undefined): string {
+  return taxonomyLabel(AUDIT_RESOURCE_TYPE_LABELS, resourceType);
+}
+
 function mergeTaxonomy(known: readonly TaxonomyEntry[], extras: Iterable<string | null | undefined>): EntityOption[] {
   const seen = new Set<string>();
   const options: EntityOption[] = [];

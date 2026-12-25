@@ -29,11 +29,22 @@ const auditEvents = [
     outcome: 'success',
     source_ip: null,
     user_agent_family: null
+  },
+  {
+    id: 'evt-3',
+    occurred_at: '2026-12-24T00:15:00Z',
+    actor_type: 'system',
+    action: 'custom_domain.sync',
+    resource_type: 'custom_widget',
+    resource_id: 'wid-9',
+    outcome: 'success',
+    source_ip: null,
+    user_agent_family: null
   }
 ];
 
 describe('AuditPage structured pickers and resource links', () => {
-  it('exposes structured Action and Resource type pickers and renders linked resources with copy buttons', async () => {
+  it('exposes structured Action and Resource type pickers and renders plain labels with copy buttons', async () => {
     serve(routes({ 'GET /api/v1/audit': { items: auditEvents }, 'GET /api/v1/users': { items: [] } }), [
       'read',
       'access_read'
@@ -48,9 +59,20 @@ describe('AuditPage structured pickers and resource links', () => {
       expect(providerLink?.getAttribute('href')).toBe('/providers/prov-123');
     });
 
+    // Table rows display plain-language action and resource labels (with fallback for unlisted values)
+    const rows = [...target.querySelectorAll('tbody tr')];
+    expect(rows).toHaveLength(3);
+    expect(rows[0].querySelector('td:nth-child(3)')?.textContent?.trim()).toBe('Provider updated');
+    expect(rows[0].querySelector('td:nth-child(4) strong')?.textContent?.trim()).toBe('Provider');
+    expect(rows[1].querySelector('td:nth-child(3)')?.textContent?.trim()).toBe('Setting updated');
+    expect(rows[1].querySelector('td:nth-child(4) strong')?.textContent?.trim()).toBe('Setting');
+    expect(rows[2].querySelector('td:nth-child(3)')?.textContent?.trim()).toBe('Custom domain sync');
+    expect(rows[2].querySelector('td:nth-child(4) strong')?.textContent?.trim()).toBe('Custom widget');
+
     // Supported resource gets link + copy button; non-routable setting gets plain text + copy button
-    expect(target.querySelector('button[aria-label="Copy provider ID prov-123"]')).not.toBeNull();
-    expect(target.querySelector('button[aria-label="Copy setting ID retention_days"]')).not.toBeNull();
+    expect(target.querySelector('button[aria-label="Copy Provider ID prov-123"]')).not.toBeNull();
+    expect(target.querySelector('button[aria-label="Copy Setting ID retention_days"]')).not.toBeNull();
+    expect(target.querySelector('button[aria-label="Copy Custom widget ID wid-9"]')).not.toBeNull();
     const settingLink = [...target.querySelectorAll('a')].find(
       (anchor) => anchor.textContent?.trim() === 'retention_days'
     );
@@ -79,6 +101,6 @@ describe('AuditPage structured pickers and resource links', () => {
 
     const providerLink = [...target.querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === 'prov-123');
     expect(providerLink).toBeUndefined();
-    expect(target.querySelector('button[aria-label="Copy provider ID prov-123"]')).not.toBeNull();
+    expect(target.querySelector('button[aria-label="Copy Provider ID prov-123"]')).not.toBeNull();
   });
 });
