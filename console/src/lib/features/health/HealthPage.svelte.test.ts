@@ -116,7 +116,9 @@ it('pauses and resumes all five health queries and keeps background polls silent
 
   // Pausing stops all five polling timers and announces once.
   clickButton(target, 'Pause updates');
-  expect(findButton(target, 'Resume updates')?.getAttribute('aria-pressed')).toBe('true');
+  const resumeButton = findButton(target, 'Resume updates');
+  expect(resumeButton).toBeDefined();
+  expect(resumeButton?.hasAttribute('aria-pressed')).toBe(false);
   expect(liveRegion.textContent).toBe('Live updates paused.');
 
   await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL * 2);
@@ -139,7 +141,9 @@ it('pauses and resumes all five health queries and keeps background polls silent
 
   // Resuming restarts 15-second polling and announces once.
   clickButton(target, 'Resume updates');
-  expect(findButton(target, 'Pause updates')?.getAttribute('aria-pressed')).toBe('false');
+  const pauseButton = findButton(target, 'Pause updates');
+  expect(pauseButton).toBeDefined();
+  expect(pauseButton?.hasAttribute('aria-pressed')).toBe(false);
   expect(liveRegion.textContent).toBe('Live updates resumed.');
 
   await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL);

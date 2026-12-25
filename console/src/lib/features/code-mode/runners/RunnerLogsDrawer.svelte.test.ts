@@ -44,7 +44,9 @@ it('pauses and resumes 3-second log polling and resets paused state when switchi
 
   // Pause stops 3-second polling and announces pause.
   clickButton(target, 'Pause updates');
-  expect(findButton(target, 'Resume updates')?.getAttribute('aria-pressed')).toBe('true');
+  const resumeButton = findButton(target, 'Resume updates');
+  expect(resumeButton).toBeDefined();
+  expect(resumeButton?.hasAttribute('aria-pressed')).toBe(false);
   expect(liveRegion().textContent).toBe('Live updates paused.');
 
   await vi.advanceTimersByTimeAsync(6_000);
@@ -63,7 +65,9 @@ it('pauses and resumes 3-second log polling and resets paused state when switchi
   flushSync();
 
   await eventually(() => expect(target.textContent).toContain('runner-2 line 1'));
-  expect(findButton(target, 'Pause updates')?.getAttribute('aria-pressed')).toBe('false');
+  const pauseButton = findButton(target, 'Pause updates');
+  expect(pauseButton).toBeDefined();
+  expect(pauseButton?.hasAttribute('aria-pressed')).toBe(false);
   expect(liveRegion().textContent).toBe('');
 
   await vi.advanceTimersByTimeAsync(3_000);
@@ -88,11 +92,15 @@ it('resets paused state when closed', async () => {
 
   await eventually(() => expect(target.textContent).toContain('hello'));
   clickButton(target, 'Pause updates');
-  expect(findButton(target, 'Resume updates')?.getAttribute('aria-pressed')).toBe('true');
+  const resumeButton = findButton(target, 'Resume updates');
+  expect(resumeButton).toBeDefined();
+  expect(resumeButton?.hasAttribute('aria-pressed')).toBe(false);
 
   target.querySelector('dialog')?.close();
   flushSync();
 
   expect(onClose).toHaveBeenCalledOnce();
-  expect(findButton(target, 'Pause updates')?.getAttribute('aria-pressed')).toBe('false');
+  const pauseButton = findButton(target, 'Pause updates');
+  expect(pauseButton).toBeDefined();
+  expect(pauseButton?.hasAttribute('aria-pressed')).toBe(false);
 });
