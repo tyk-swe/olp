@@ -11,7 +11,7 @@ Run all commands from the repository root. See [`CONTRIBUTING.md`](CONTRIBUTING.
 | Command | Purpose |
 | --- | --- |
 | `make check` | Baseline static and unit gate (`check-contracts`, `check-go`, `check-console`, `check-scripts`, `test-unit`) without rewriting tracked files |
-| `make check-go` | Check indexed plugin digests, Go formatting, `go vet`, and `golangci-lint` (including `modernize` per `.golangci.yml`, with `embedlit` and `newexpr` disabled and `omitzero` excluded on `plugin/abi/abi.go`) |
+| `make check-go` | Check indexed plugin digests, `go mod tidy -diff`, Go formatting, `go vet`, and `golangci-lint` (including `modernize` per `.golangci.yml`, with `embedlit` and `newexpr` disabled and `omitzero` excluded on `plugin/abi/abi.go`) |
 | `make check-console` | Generate ignored console types, then check Prettier formatting, TypeScript/Svelte types, and ESLint (fails on warnings) |
 | `make check-contracts` | Verify all tracked generated contracts match fresh outputs |
 | `make check-scripts` | Run `shellcheck -x` across all `.sh` files under `scripts/` and all hooks under `.githooks/` (requires `shellcheck` on `PATH`; path-gated in CI by `scripts`: `scripts/**`, `.githooks/**`, `Makefile`, `.github/workflows/ci.yml`) |
