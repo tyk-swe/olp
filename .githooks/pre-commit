@@ -82,16 +82,38 @@ while IFS= read -r -d '' file; do
   if is_shell_script "$file"; then
     shell_files+=("$file")
   fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
 
+while IFS= read -r -d '' file; do
   if is_contract_file "$file"; then
     check_contracts=1
   fi
-done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+done < <(git diff --cached --name-only --diff-filter=ACMRD -z)
+
+if (( ${#go_files[@]} == 0 && ${#console_prettier_files[@]} == 0 && ${#console_eslint_files[@]} == 0 && ${#shell_files[@]} == 0 && check_contracts == 0 )); then
+  exit 0
+fi
+
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf -- "$tmp_dir"' EXIT
+
+git checkout-index -a -f --prefix="$tmp_dir/"
+
+if [[ -d "$repo_root/node_modules" ]]; then
+  ln -s "$repo_root/node_modules" "$tmp_dir/node_modules"
+fi
+if [[ -d "$repo_root/console/node_modules" && -d "$tmp_dir/console" ]]; then
+  ln -s "$repo_root/console/node_modules" "$tmp_dir/console/node_modules"
+fi
+
+# Prevent pnpm from auto-installing or rewriting symlinked workspace node_modules.
+export PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false
+export npm_config_verify_deps_before_run=false
 
 status=0
 
 if (( ${#go_files[@]} > 0 )); then
-  if ! unformatted="$(gofmt -l -- "${go_files[@]}")"; then
+  if ! unformatted="$(cd "$tmp_dir" && gofmt -l -- "${go_files[@]}")"; then
     printf 'gofmt failed on staged Go files. Fix syntax errors and run make fmt.\n' >&2
     status=1
   elif [[ -n "$unformatted" ]]; then
@@ -100,17 +122,24 @@ if (( ${#go_files[@]} > 0 )); then
   fi
 fi
 
-if (( ${#console_prettier_files[@]} > 0 )); then
-  if ! pnpm --dir console exec prettier --check --ignore-unknown -- "${console_prettier_files[@]}"; then
-    printf 'Console files need formatting. Run make fmt to fix.\n' >&2
+if (( ${#console_prettier_files[@]} > 0 || ${#console_eslint_files[@]} > 0 )); then
+  if [[ ! -d "$repo_root/node_modules" || ! -d "$repo_root/console/node_modules" ]]; then
+    printf 'Workspace node_modules are required to check staged console files. Run make setup or pnpm install --frozen-lockfile and retry.\n' >&2
     status=1
-  fi
-fi
+  else
+    if (( ${#console_prettier_files[@]} > 0 )); then
+      if ! pnpm --dir "$tmp_dir/console" exec prettier --check --ignore-unknown -- "${console_prettier_files[@]}"; then
+        printf 'Console files need formatting. Run make fmt to fix.\n' >&2
+        status=1
+      fi
+    fi
 
-if (( ${#console_eslint_files[@]} > 0 )); then
-  if ! pnpm --dir console exec eslint --no-warn-ignored --max-warnings=0 -- "${console_eslint_files[@]}"; then
-    printf 'Console ESLint check failed. Fix the reported issues or run make check-console.\n' >&2
-    status=1
+    if (( ${#console_eslint_files[@]} > 0 )); then
+      if ! pnpm --dir "$tmp_dir/console" exec eslint --no-warn-ignored --max-warnings=0 -- "${console_eslint_files[@]}"; then
+        printf 'Console ESLint check failed. Fix the reported issues or run make check-console.\n' >&2
+        status=1
+      fi
+    fi
   fi
 fi
 
@@ -118,14 +147,17 @@ if (( ${#shell_files[@]} > 0 )); then
   if ! command -v shellcheck >/dev/null 2>&1; then
     printf 'shellcheck is required to check staged shell scripts. Install shellcheck and retry.\n' >&2
     status=1
-  elif ! shellcheck -x -- "${shell_files[@]}"; then
+  elif ! (cd "$tmp_dir" && shellcheck -x -- "${shell_files[@]}"); then
     printf 'Shell script check failed. Fix the reported issues or run make check-scripts.\n' >&2
     status=1
   fi
 fi
 
 if (( check_contracts == 1 )); then
-  if ! ./scripts/check-contracts.sh; then
+  if [[ ! -d "$repo_root/node_modules" || ! -d "$repo_root/console/node_modules" ]]; then
+    printf 'Workspace node_modules are required to check staged contracts. Run make setup or pnpm install --frozen-lockfile and retry.\n' >&2
+    status=1
+  elif ! (cd "$tmp_dir" && ./scripts/check-contracts.sh); then
     status=1
   fi
 fi
