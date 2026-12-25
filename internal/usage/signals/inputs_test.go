@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -104,5 +105,154 @@ func TestRoutingMeasurementsDetachNestedValues(t *testing.T) {
 	}
 	if next, _ := data.RateCardRevision(nil, now); next.ID != "card" || *next.Explicit("kind", "", "fixture", "generation").InputPerMillion != "1" {
 		t.Fatal("a caller edited the cached rate card")
+	}
+}
+
+func TestRoutingDiscountSelectsApplicableScope(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1700000000, 0)
+	discount := func(id, kind string, provider, vendor *string, multiplier string, effectiveAt, createdAt time.Time) rates.RoutingDiscount {
+		d, err := rates.NewRoutingDiscount(rates.RoutingDiscount{
+			ID:           id,
+			ProviderKind: kind,
+			ProviderID:   provider,
+			VendorID:     vendor,
+			Multiplier:   multiplier,
+			EffectiveAt:  effectiveAt,
+			CreatedAt:    createdAt,
+		})
+		if err != nil {
+			t.Fatalf("NewRoutingDiscount(%s): %v", id, err)
+		}
+		return *d
+	}
+
+	discounts := []rates.RoutingDiscount{
+		// Kind-only tier
+		discount("kind-only", "openai", nil, nil, "0.95", now.Add(-2*time.Hour), now.Add(-2*time.Hour)),
+		// Vendor-only tier
+		discount("vendor-only", "openai", nil, new("vendor-a"), "0.90", now.Add(-2*time.Hour), now.Add(-2*time.Hour)),
+		// Provider-only tier with tie-breaking candidates (EffectiveAt, CreatedAt, ID)
+		discount("provider-old-eff", "openai", new("prov-a"), nil, "0.88", now.Add(-3*time.Hour), now.Add(-time.Hour)),
+		discount("provider-old-created", "openai", new("prov-a"), nil, "0.87", now.Add(-time.Hour), now.Add(-2*time.Hour)),
+		discount("provider-id-a", "openai", new("prov-a"), nil, "0.86", now.Add(-time.Hour), now.Add(-time.Hour)),
+		discount("provider-id-z", "openai", new("prov-a"), nil, "0.85", now.Add(-time.Hour), now.Add(-time.Hour)),
+		discount("provider-future", "openai", new("prov-a"), nil, "0.80", now.Add(time.Second), now.Add(-time.Minute)),
+		// Provider+vendor tier (active)
+		discount("both-active", "openai", new("prov-a"), new("vendor-specific"), "0.75", now.Add(-3*time.Hour), now.Add(-3*time.Hour)),
+		// Provider+vendor tier with only a future-scheduled entry (must fall through to provider-only)
+		discount("both-future-only", "openai", new("prov-a"), new("vendor-future"), "0.70", now.Add(time.Second), now.Add(-time.Hour)),
+		// Provider-only tier with only a future-scheduled entry (must fall through to vendor-only)
+		discount("prov-future-only", "openai", new("prov-future"), nil, "0.82", now.Add(time.Second), now.Add(-time.Hour)),
+		// Empty-string pointer vs nil pointer distinction
+		discount("empty-vendor-ptr", "openai", nil, new(""), "0.91", now.Add(-time.Hour), now.Add(-time.Hour)),
+		discount("empty-provider-ptr", "openai", new(""), nil, "0.84", now.Add(-time.Hour), now.Add(-time.Hour)),
+		// Other kind isolation
+		discount("other-kind", "anthropic", nil, nil, "0.92", now.Add(-time.Hour), now.Add(-time.Hour)),
+	}
+
+	inputs := New(Data{Discounts: discounts, RefreshedAt: now})
+
+	for _, tc := range []struct {
+		name, kind, provider, vendor, wantID, wantMultiplier string
+		at                                                   time.Time
+	}{
+		{"provider plus vendor beats all", "openai", "prov-a", "vendor-specific", "both-active", "0.75", now},
+		{"provider beats vendor and breaks ties by effective, created, id", "openai", "prov-a", "vendor-a", "provider-id-z", "0.85", now},
+		{"vendor beats kind", "openai", "other-prov", "vendor-a", "vendor-only", "0.90", now},
+		{"kind fallback when vendor non-empty", "openai", "other-prov", "other-vendor", "kind-only", "0.95", now},
+		{"future provider+vendor falls through to active provider", "openai", "prov-a", "vendor-future", "provider-id-z", "0.85", now},
+		{"future provider+vendor activates at exact boundary", "openai", "prov-a", "vendor-future", "both-future-only", "0.70", now.Add(time.Second)},
+		{"future provider-only falls through to active vendor", "openai", "prov-future", "vendor-a", "vendor-only", "0.90", now},
+		{"future provider-only activates at exact boundary", "openai", "prov-future", "vendor-a", "prov-future-only", "0.82", now.Add(time.Second)},
+		{"empty vendor pointer matches empty vendor over nil kind", "openai", "other-prov", "", "empty-vendor-ptr", "0.91", now},
+		{"empty provider pointer matches empty provider over empty vendor", "openai", "", "", "empty-provider-ptr", "0.84", now},
+		{"empty provider pointer does not match non-empty provider", "openai", "other-prov", "other-vendor", "kind-only", "0.95", now},
+		{"kind isolation", "anthropic", "prov-a", "vendor-specific", "other-kind", "0.92", now},
+		{"missing kind", "gemini", "prov-a", "vendor-a", "", "", now},
+		{"freshness boundary", "openai", "other-prov", "vendor-a", "vendor-only", "0.90", now.Add(PerformanceMaxAge)},
+		{"stale inputs return nil", "openai", "prov-a", "vendor-specific", "", "", now.Add(PerformanceMaxAge + time.Nanosecond)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := inputs.Discount(tc.kind, tc.provider, tc.vendor, tc.at)
+			if tc.wantID == "" {
+				if got != nil {
+					t.Fatalf("got discount %+v, want nil", got)
+				}
+				return
+			}
+			if got == nil || got.ID != tc.wantID || got.Multiplier != tc.wantMultiplier {
+				t.Fatalf("got discount %+v, want ID=%q multiplier=%q", got, tc.wantID, tc.wantMultiplier)
+			}
+			original := got.Clone()
+			if got.ProviderID != nil {
+				*got.ProviderID = "mutated-provider"
+			}
+			if got.VendorID != nil {
+				*got.VendorID = "mutated-vendor"
+			}
+			got.ID = "mutated-id"
+			got.Multiplier = "0.01"
+			if again := inputs.Discount(tc.kind, tc.provider, tc.vendor, tc.at); !reflect.DeepEqual(again, &original) {
+				t.Fatalf("mutating returned discount affected subsequent lookup: got %+v, want %+v", again, &original)
+			}
+		})
+	}
+
+	t.Run("nil receiver returns nil", func(t *testing.T) {
+		var nilInputs *Inputs
+		if got := nilInputs.Discount("openai", "prov-a", "vendor-a", now); got != nil {
+			t.Fatalf("got %+v, want nil", got)
+		}
+	})
+
+	t.Run("empty discount index returns nil", func(t *testing.T) {
+		empty := New(Data{RefreshedAt: now})
+		if got := empty.Discount("openai", "prov-a", "vendor-a", now); got != nil {
+			t.Fatalf("got %+v, want nil", got)
+		}
+	})
+
+	t.Run("WithPerformance shares discount index", func(t *testing.T) {
+		later := now.Add(2 * PerformanceMaxAge)
+		refreshed := inputs.WithPerformance(later, nil)
+		got := refreshed.Discount("openai", "prov-a", "vendor-specific", later)
+		if got == nil || got.ID != "both-active" {
+			t.Fatalf("got %+v, want both-active", got)
+		}
+	})
+}
+
+func BenchmarkInputsDiscount(b *testing.B) {
+	now := time.Unix(1700000000, 0)
+	for _, count := range []int{10, 100, 1000, 10000} {
+		b.Run(fmt.Sprintf("discounts=%d", count), func(b *testing.B) {
+			discounts := make([]rates.RoutingDiscount, 0, count)
+			discounts = append(discounts, rates.RoutingDiscount{
+				ID:           "kind-default",
+				ProviderKind: "openai",
+				Multiplier:   "0.95",
+				EffectiveAt:  now.Add(-time.Hour),
+				CreatedAt:    now.Add(-time.Hour),
+			})
+			for n := 1; n < count; n++ {
+				discounts = append(discounts, rates.RoutingDiscount{
+					ID:           fmt.Sprintf("disc-%05d", n),
+					ProviderKind: "openai",
+					ProviderID:   new(fmt.Sprintf("provider-%05d", n)),
+					Multiplier:   "0.90",
+					EffectiveAt:  now.Add(-time.Hour),
+					CreatedAt:    now.Add(-time.Hour),
+				})
+			}
+			inputs := New(Data{Discounts: discounts, RefreshedAt: now})
+			targetProvider := fmt.Sprintf("provider-%05d", count-1)
+			b.ResetTimer()
+			for b.Loop() {
+				if got := inputs.Discount("openai", targetProvider, "vendor-none", now); got == nil {
+					b.Fatal("expected discount")
+				}
+			}
+		})
 	}
 }
