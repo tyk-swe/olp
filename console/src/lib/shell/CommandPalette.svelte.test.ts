@@ -113,11 +113,16 @@ describe('CommandPalette', () => {
     const input = findControl(target, 'Search pages and actions');
     const options = [...target.querySelectorAll('[role="option"]')];
 
+    expect(options[0]?.classList.contains('active-option')).toBe(true);
+    expect(options[1]?.classList.contains('active-option')).toBe(false);
+
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     flushSync();
 
     expect(input.getAttribute('aria-activedescendant')).toBe(options[1]?.id);
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(options[0]?.classList.contains('active-option')).toBe(false);
+    expect(options[1]?.classList.contains('active-option')).toBe(true);
 
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     flushSync();

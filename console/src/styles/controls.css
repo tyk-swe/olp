@@ -31,6 +31,12 @@
   cursor: not-allowed;
 }
 
+.active-option {
+  background: var(--surface-hover);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .button {
   display: inline-flex;
   min-height: var(--control-height);

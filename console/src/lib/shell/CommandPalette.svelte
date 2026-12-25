@@ -97,6 +97,7 @@
               id="{id}-{index}"
               class="option"
               class:selected={entry === selected}
+              class:active-option={entry === selected}
               role="option"
               tabindex="-1"
               aria-selected={entry === selected}
@@ -227,7 +228,6 @@
     cursor: pointer;
   }
   .option.selected {
-    background: color-mix(in srgb, var(--foreground) 8%, transparent);
     color: var(--foreground);
   }
   .none {
@@ -241,8 +241,7 @@
     }
   }
   @media (forced-colors: active) {
-    .field:focus-within,
-    .option.selected {
+    .field:focus-within {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
