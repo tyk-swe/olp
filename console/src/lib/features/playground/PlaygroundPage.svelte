@@ -72,7 +72,7 @@
           Export code
         </Button>
         {#if playground.viewMode === 'compare'}
-          <Button small onclick={playground.compare.clearAll}>Clear</Button>
+          <Button small disabled={playground.compare.running} onclick={playground.compare.clearAll}>Clear</Button>
         {/if}
       </div>
     {/if}
