@@ -24,12 +24,12 @@ Set `OLP_DEV_API_ORIGIN` to override its default `http://127.0.0.1:8082` target.
 
 Run these commands from the repository root after setup.
 
-| Command                    | Purpose                                                       |
-| -------------------------- | ------------------------------------------------------------- |
-| `make check-console`       | Generate types and check formatting, Svelte types, and ESLint |
-| `make test-unit-console`   | Run Vitest `unit` and `svelte` projects                       |
-| `make test-e2e-browser`    | Run Playwright browser journeys against a built console       |
-| `pnpm --dir console build` | Static assets                                                 |
+| Command                    | Purpose                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `make check-console`       | Generate types and check formatting, Svelte types, and ESLint (fails on warnings) |
+| `make test-unit-console`   | Run Vitest `unit` and `svelte` projects                                           |
+| `make test-e2e-browser`    | Run Playwright browser journeys against a built console                           |
+| `pnpm --dir console build` | Static assets                                                                     |
 
 Management requests use the generated `openapi-fetch` client and route
 authorization metadata. Update the fragments in `management/openapi/` alongside

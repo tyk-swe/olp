@@ -21,7 +21,7 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make dev` | Start this checkout's services, automatically reloaded Go and Vite |
 | `make check` | Check contract freshness, Go, console, scripts, and the unit tier without rewriting tracked files |
 | `make check-go` | Check indexed plugin digests, Go formatting, vet, and static analysis |
-| `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
+| `make check-console` | Generate ignored console types, then check formatting, Svelte/TypeScript types, and ESLint (fails on warnings) |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
 | `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/` |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
@@ -62,13 +62,20 @@ It leaves downloaded modules and fuzz data alone.
 CI runs `check-go`, `check-console`, `check-scripts`, `test-unit-go`,
 `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`,
 `contracts`, `helm`, `workflows`, `dependencies`, and `build`,
-each gated on the paths a pull request touches. Pushes to `main` also run
+each gated on the paths a pull request touches. `merge_group`
+(`checks_requested`) runs all non-fuzz jobs, and pushes to `main` also run
 `test-fuzz`. The `ci-gate` job fails when any of
 them fails or is cancelled and accepts the ones that were skipped, so it is the
-single check to require on `main`. For a Markdown-only PR outside `.github/`,
-the path filter skips the code jobs. Check links, examples and the documented
-workflow directly. Helm, dependency, workflow, and release checks
-run in CI rather than in the daily `make check`. Contract generation is reproducible.
+single check to require on `main`. For Markdown-only PRs outside `.github/`,
+four doc-path filters still trigger targeted jobs: `contracts_docs`
+(`docs/operate/deployment.md` runs `contracts`, including
+`make test-unit-scripts`), `console_docs` (`console/**/*.md` runs
+`check-console`), `metrics_docs` (`docs/operate/observability.md` and
+`deploy/helm/templates/monitoring.yaml` run `test-unit-go`), and
+`guardrails_docs` (`docs/use/guardrails.md` runs `test-unit-go`). Other
+Markdown-only PRs outside `.github/` skip the code jobs; check links, examples
+and the documented workflow directly. Helm, dependency, workflow, and release
+checks run in CI rather than in the daily `make check`. Contract generation is reproducible.
 The fragments in `management/openapi/` are the source of the management
 contract. Update them alongside handlers and regenerate with `make api`, as
 [Contract fragments](docs/develop/management.md#contract-fragments) describes.
@@ -136,8 +143,8 @@ spaces, single quotes, no trailing commas, `camelCase` helpers and
 
 Once configured by `make setup` (or `make hooks`), `.githooks/pre-commit` runs
 fast checks on staged files before each commit: `gofmt -l` on staged Go files in
-`GOFMT_PATHS`, Prettier and ESLint on staged `console/` files, `shellcheck -x`
-on staged `scripts/**/*.sh` and `.githooks/**` files, and
+`GOFMT_PATHS`, Prettier and ESLint (failing on warnings) on staged `console/`
+files, `shellcheck -x` on staged `scripts/**/*.sh` and `.githooks/**` files, and
 `./scripts/check-contracts.sh` when staged files touch contract sources or
 tracked generated outputs. Fix reported issues with `make fmt`, `make api`, or
 `make check-scripts`, and run `make check` before pushing for full Go, console,
@@ -207,8 +214,8 @@ vulnerabilities, Go dependency licenses, and production JavaScript packages. The
 Go license check ignores the root module itself and rejects third-party
 strong-copyleft dependencies (such as AGPL, GPL, or LGPL) so the repository
 stays eligible for future relicensing and commercial licensing.
-`scripts/check-helm.sh` runs in CI to verify `deploy/helm/LICENSE`, `helm lint`,
-and Kubernetes schema compliance via `kubeconform`. Image qualification
+`scripts/check-helm.sh` runs in CI to verify `deploy/helm/LICENSE`,
+`helm lint --strict`, and Kubernetes schema compliance via `kubeconform`. Image qualification
 also scans runtime and build SBOMs and retains native linking and license
 evidence.
 
