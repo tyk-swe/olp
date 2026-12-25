@@ -149,7 +149,15 @@ func (e *Error) SurfaceBody(surface string) []byte {
 		case 504:
 			status = "DEADLINE_EXCEEDED"
 		}
-		b, _ := json.Marshal(map[string]any{"error": map[string]any{"code": e.Status, "message": e.Message, "status": status, "details": []any{map[string]any{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": e.Code, "domain": "openllmproxy", "metadata": map[string]any{"field": e.Param}}}}})
+		detail := map[string]any{
+			"@type":  "type.googleapis.com/google.rpc.ErrorInfo",
+			"reason": e.Code,
+			"domain": "openllmproxy",
+		}
+		if e.Param != nil && *e.Param != "" {
+			detail["metadata"] = map[string]string{"field": *e.Param}
+		}
+		b, _ := json.Marshal(map[string]any{"error": map[string]any{"code": e.Status, "message": e.Message, "status": status, "details": []any{detail}}})
 		return b
 	}
 	if surface == "bedrock" {
