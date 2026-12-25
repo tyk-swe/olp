@@ -6,9 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"iter"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -321,4 +330,127 @@ func TestRPCErrorCodes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRPCErrorCodesDocumented(t *testing.T) {
+	t.Parallel()
+
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve test file path via runtime.Caller")
+	}
+	pkgDir := filepath.Dir(thisFile)
+	repoRoot := filepath.Join(pkgDir, "..", "..", "..")
+
+	codes := parseRPCFailureCodes(t, filepath.Join(pkgDir, "rpc.go"))
+	if len(codes) == 0 {
+		t.Fatal("no JSON-RPC error codes found in rpcFailure")
+	}
+
+	docsPath := filepath.Join(repoRoot, "docs", "use", "agents.md")
+	raw, err := os.ReadFile(docsPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", docsPath, err)
+	}
+	section, found := extractA2ADocSection(string(raw), "## Agent-to-agent (A2A) proxying and tasks")
+	if !found {
+		t.Fatalf("section %q not found in %s", "## Agent-to-agent (A2A) proxying and tasks", docsPath)
+	}
+
+	for _, code := range codes {
+		rowPrefix := fmt.Sprintf("| `%d` |", code)
+		if !strings.Contains(section, rowPrefix) {
+			t.Errorf("docs/use/agents.md A2A section is missing error code %d (expected table row starting with %q)", code, rowPrefix)
+		}
+	}
+}
+
+func parseRPCFailureCodes(t *testing.T, rpcPath string) []int {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rpcPath, nil, 0)
+	if err != nil {
+		t.Fatalf("parse %s: %v", rpcPath, err)
+	}
+
+	var fn *ast.FuncDecl
+	for _, decl := range file.Decls {
+		if f, ok := decl.(*ast.FuncDecl); ok && f.Name.Name == "rpcFailure" {
+			fn = f
+			break
+		}
+	}
+	if fn == nil || fn.Body == nil {
+		t.Fatalf("func rpcFailure not found in %s", rpcPath)
+	}
+
+	seen := make(map[int]struct{})
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		ident, ok := lit.Type.(*ast.Ident)
+		if !ok || ident.Name != "rpcError" || len(lit.Elts) == 0 {
+			return true
+		}
+		codeExpr := lit.Elts[0]
+		for _, elt := range lit.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Code" {
+					codeExpr = kv.Value
+					break
+				}
+			}
+		}
+		if code, ok := parseIntExpr(codeExpr); ok {
+			seen[code] = struct{}{}
+		}
+		return true
+	})
+
+	return slices.Sorted(maps.Keys(seen))
+}
+
+func parseIntExpr(expr ast.Expr) (int, bool) {
+	switch e := expr.(type) {
+	case *ast.UnaryExpr:
+		if e.Op != token.SUB {
+			return 0, false
+		}
+		v, ok := parseIntExpr(e.X)
+		return -v, ok
+	case *ast.BasicLit:
+		if e.Kind != token.INT {
+			return 0, false
+		}
+		v, err := strconv.Atoi(e.Value)
+		return v, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func extractA2ADocSection(markdown, heading string) (string, bool) {
+	var b strings.Builder
+	inSection := false
+	for line := range strings.SplitSeq(markdown, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !inSection {
+			if trimmed == heading {
+				inSection = true
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "## ") {
+			break
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	if !inSection {
+		return "", false
+	}
+	return b.String(), true
 }
