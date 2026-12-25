@@ -39,7 +39,60 @@ type FrameSink interface {
 	Write(context.Context, websocket.MessageType, []byte) error
 }
 
-const FrameWriteTimeout = 5 * time.Second
+const (
+	FrameWriteTimeout   = 5 * time.Second
+	defaultCloseTimeout = time.Second
+	maxCloseReasonBytes = 123
+)
+
+// NormalizeCloseCode maps RFC 6455 non-wire and reserved close status codes
+// (< 1000, 1004, 1005, 1006, 1015, 1016-2999, >= 5000) to StatusInternalError
+// (1011), while preserving valid wire codes (1000-1003, 1007-1014, 3000-4999).
+func NormalizeCloseCode(code websocket.StatusCode) websocket.StatusCode {
+	if (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999) {
+		return code
+	}
+	return websocket.StatusInternalError
+}
+
+// SanitizeCloseReason redacts sensitive credentials from a close reason,
+// replaces invalid UTF-8 sequences, and truncates to at most 123 bytes at a
+// valid UTF-8 rune boundary per RFC 6455 Section 5.5.
+func SanitizeCloseReason(reason string, sensitive egress.Sensitive) string {
+	if reason == "" {
+		return ""
+	}
+	valid := strings.ToValidUTF8(sensitive.Redact(reason), "\uFFFD")
+	if len(valid) <= maxCloseReasonBytes {
+		return valid
+	}
+	end := 0
+	for i := range valid {
+		if i > maxCloseReasonBytes {
+			break
+		}
+		end = i
+	}
+	return valid[:end]
+}
+
+func closePeerBounded(peer Peer, code websocket.StatusCode, reason string, timeout time.Duration) {
+	if timeout <= 0 {
+		timeout = defaultCloseTimeout
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = peer.Close(code, reason)
+		close(done)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		_ = peer.CloseNow()
+	}
+}
 
 func WriteFrame(ctx context.Context, sink FrameSink, kind websocket.MessageType, payload []byte) error {
 	frameCtx, cancel := context.WithTimeout(ctx, FrameWriteTimeout)
@@ -112,19 +165,20 @@ type Result struct {
 }
 
 type Config struct {
-	Name                    string
-	Log                     *slog.Logger
-	Client                  Peer
-	Upstream                Peer
-	PingInterval            time.Duration
-	ReauthInterval          time.Duration
-	WriteTimeout            time.Duration
-	SendResolvedClientClose bool
-	OnClientFrame           func(kind websocket.MessageType, data []byte) ([]byte, error)
-	OnProviderFrame         func(kind websocket.MessageType, data []byte) (FrameAction, error)
-	OnProviderDelivered     func()
-	Reauthorize             func(ctx context.Context) (closeReason string, err error)
-	ResolveClose            func(first Result) (websocket.StatusCode, error)
+	Name                string
+	Log                 *slog.Logger
+	Client              Peer
+	Upstream            Peer
+	Sensitive           egress.Sensitive
+	PingInterval        time.Duration
+	ReauthInterval      time.Duration
+	WriteTimeout        time.Duration
+	CloseTimeout        time.Duration
+	OnClientFrame       func(kind websocket.MessageType, data []byte) ([]byte, error)
+	OnProviderFrame     func(kind websocket.MessageType, data []byte) (FrameAction, error)
+	OnProviderDelivered func()
+	Reauthorize         func(ctx context.Context) (closeReason string, err error)
+	ResolveClose        func(first Result) (websocket.StatusCode, error)
 }
 
 func Run(ctx context.Context, cfg Config) Result {
@@ -206,7 +260,7 @@ func watch(ctx context.Context, cfg Config, done <-chan Result) (Result, int) {
 			}
 			if reason, err := cfg.Reauthorize(ctx); err != nil {
 				_ = cfg.Upstream.CloseNow()
-				_ = cfg.Client.Close(websocket.StatusPolicyViolation, reason)
+				closePeerBounded(cfg.Client, websocket.StatusPolicyViolation, SanitizeCloseReason(reason, cfg.Sensitive), cfg.CloseTimeout)
 				return Result{FirstErr: err, CloseCode: websocket.StatusPolicyViolation}, remaining
 			}
 		case <-heartbeatC:
@@ -228,32 +282,34 @@ func watch(ctx context.Context, cfg Config, done <-chan Result) (Result, int) {
 }
 
 func converge(cfg Config, first Result, remaining int, done <-chan Result, cancel context.CancelFunc) Result {
+	origErr := first.FirstErr
 	code := first.CloseCode
 	if cfg.ResolveClose != nil {
 		code, first.FirstErr = cfg.ResolveClose(first)
 	} else if code == 0 {
 		code = websocket.CloseStatus(first.FirstErr)
-		if code < 0 {
-			code = websocket.StatusInternalError
+	}
+	code = NormalizeCloseCode(code)
+	reason := ""
+	if first.FromProvider {
+		var ce websocket.CloseError
+		if errors.As(origErr, &ce) {
+			reason = SanitizeCloseReason(ce.Reason, cfg.Sensitive)
 		}
 	}
-	sendClientClose := first.CloseCode == 0 && cfg.SendResolvedClientClose && !first.ClientFailed
+	sendClientClose := first.CloseCode == 0 && !first.ClientFailed
 	if sendClientClose {
-		_ = cfg.Client.Close(code, "")
+		closePeerBounded(cfg.Client, code, reason, cfg.CloseTimeout)
 	}
 	cancel()
 	graceful := first.CloseCode == 0 && (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway)
 	if graceful {
-		_ = cfg.Upstream.Close(code, "")
+		closePeerBounded(cfg.Upstream, code, "", cfg.CloseTimeout)
 	} else {
 		_ = cfg.Upstream.CloseNow()
 	}
 	if !sendClientClose {
-		if graceful {
-			_ = cfg.Client.Close(code, "")
-		} else {
-			_ = cfg.Client.CloseNow()
-		}
+		_ = cfg.Client.CloseNow()
 	}
 	deliveryFailed := first.DeliveryFailed
 	for ; remaining > 0; remaining-- {

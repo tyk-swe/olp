@@ -36,6 +36,7 @@ func (s liveSurface) relayLive(ctx context.Context, x *kernel.Run, p *kernel.Pin
 		Log:                 s.kernel.Log,
 		Client:              client,
 		Upstream:            upstream,
+		Sensitive:           x.Accounting.Sensitive(),
 		PingInterval:        livePing,
 		WriteTimeout:        duplex.FrameWriteTimeout,
 		OnClientFrame:       st.onClientFrame,
@@ -160,15 +161,16 @@ func (st *liveRelay) resolveClose(first duplex.Result) (websocket.StatusCode, er
 	pending := st.inFlight
 	st.mu.Unlock()
 	err := first.FirstErr
-	code := websocket.CloseStatus(err)
+	code := first.CloseCode
+	if code == 0 {
+		code = websocket.CloseStatus(err)
+	}
+	code = duplex.NormalizeCloseCode(code)
 	if st.x.Plan.Strict() && first.FromProvider && pending && (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) {
 		err = fmt.Errorf("%w: %v", duplex.ErrIncomplete, err)
 		code = websocket.StatusInternalError
 	}
 	if st.x.Plan.Strict() && errors.Is(err, duplex.ErrProviderError) {
-		code = websocket.StatusInternalError
-	}
-	if code < 0 {
 		code = websocket.StatusInternalError
 	}
 	return code, err
