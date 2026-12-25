@@ -276,6 +276,12 @@ func (c Config) Classification() []upstream.Rule {
 	for _, rule := range vendors.ErrorClassesFor(c.VendorID) {
 		rules = append(rules, upstream.Rule{Status: rule.Status, Type: rule.Type, Class: upstream.Class(rule.Class)})
 	}
+	if c.Kind == KindBedrock {
+		rules = append(rules,
+			upstream.Rule{Code: "ThrottlingException", Class: upstream.RateLimit},
+			upstream.Rule{Code: "AccessDeniedException", Class: upstream.Credential},
+		)
+	}
 	if c.ProfileID == "gemini-decisions" {
 		return append(rules,
 			upstream.Rule{Status: http.StatusBadRequest, Code: "safety", Class: upstream.ContentFilter},

@@ -38,7 +38,7 @@ type testRuntime struct {
 func (rt testRuntime) Release() *release.Release { return rt.installed }
 
 func (testRuntime) Secret(context.Context, *release.Release, string) ([]byte, int64, error) {
-	return []byte("provider-secret"), 1, nil
+	return []byte(`{"access_key_id":"TESTBEDROCKKEY123456","secret_access_key":"TESTBEDROCKSECRET123456","session_token":"provider-secret"}`), 1, nil
 }
 
 func (testRuntime) GrantGeneration(string) int64           { return 0 }
@@ -56,8 +56,8 @@ func localProvider(t *testing.T, handler http.HandlerFunc) (kernel.Assembly, *ke
 		Name: "local", ID: uuid.NewString(), Enabled: true, RevisionID: uuid.NewString(),
 		ActiveCredential: &credential, Slots: []routing.Slot{slot},
 		Identity: config.Identity[string]{
-			Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision,
-			Endpoint: server.URL + "/v1", AuthMode: "api_key",
+			Kind: "bedrock", ProfileID: "bedrock-invoke", ProfileRevision: connectors.ProfileRevision,
+			Endpoint: server.URL + "/v1", CloudRegion: "us-east-1", AuthMode: "static",
 		},
 	}
 	installed, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{

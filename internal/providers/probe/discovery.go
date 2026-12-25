@@ -107,13 +107,14 @@ func (p *Prober) ListModelFacts(ctx context.Context, t Target) ([]DiscoveredMode
 	seen, cursors := map[string]bool{}, map[string]bool{}
 	path := listing.path
 	for {
-		status, body, err := p.call(ctx, t, http.MethodGet, path, nil)
+		resp, err := p.call(ctx, t, http.MethodGet, path, nil)
 		if err != nil {
 			return nil, err
 		}
-		if status != http.StatusOK {
-			return nil, statusError(t, status, body)
+		if resp.status != http.StatusOK {
+			return nil, statusError(t, resp.status, resp.header, resp.body)
 		}
+		body := resp.body
 		var page map[string]json.RawMessage
 		if json.Unmarshal(body, &page) != nil {
 			return nil, &Failure{Reason: ProviderProtocolError, Detail: "Invalid model discovery response."}
