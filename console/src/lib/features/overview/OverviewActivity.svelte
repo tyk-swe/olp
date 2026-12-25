@@ -57,6 +57,7 @@
           <a
             class="table-link"
             href={resolve(`requests/${request.id}`)}
+            title={request.route}
             aria-label={`View timeline for ${request.route}, ${formatDate(request.started_at)}`}
           >
             <code>{request.route}</code><NavIcon name="arrow" size={14} />
@@ -91,20 +92,29 @@
     margin-top: 0;
   }
   .route a {
+    max-width: 16rem;
     text-decoration: none;
+  }
+  .route code {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow-wrap: normal;
   }
   .route :global(svg) {
     flex: none;
     transform: rotate(-45deg);
     color: var(--foreground-subtle);
   }
+  .operation,
+  .status,
+  .latency,
   .started {
-    color: var(--foreground-muted);
     white-space: nowrap;
   }
-  .status :global(.badge) {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .started {
+    color: var(--foreground-muted);
   }
   @media (hover: hover) {
     .route a:hover code {
@@ -115,6 +125,14 @@
   @media (max-width: 48rem) {
     .recent-table {
       margin-top: 1.25rem;
+    }
+  }
+  @media (max-width: 40rem) {
+    .recent-table :global(.data-table :is(th, td):first-child:not(:only-child)) {
+      min-width: min(11rem, 45vw);
+    }
+    .route a {
+      max-width: calc(45vw - 1.75rem);
     }
   }
 </style>
