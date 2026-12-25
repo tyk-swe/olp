@@ -338,7 +338,7 @@ func (s *Snapshot) validate() (map[string]*connectors.CompiledProfile, error) {
 			}
 			if IsWildcardTargetPattern(t.ProviderModel) {
 				if !wildcardRoute || !ValidWildcardTargetPattern(t.ProviderModel) {
-					return fmt.Errorf("route %q target model pattern is malformed", slug)
+					return nil, fmt.Errorf("route %q target model pattern is malformed", slug)
 				}
 			}
 			seen[t.ID] = true
