@@ -72,14 +72,14 @@
           >
             Open verification page
           </a>
-          <CopyButton value={device.verification_url} ariaLabel="Copy verification URL" />
+          <CopyButton value={device.verification_url} context="verification URL" />
         </div>
       </li>
       <li>
         <p>Enter this code and approve the device.</p>
         <div class="authorization">
           <code class="user-code">{device.user_code}</code>
-          <CopyButton value={device.user_code} ariaLabel="Copy user code" />
+          <CopyButton value={device.user_code} context="user code" />
         </div>
       </li>
     </ol>
@@ -109,7 +109,7 @@
           >
             {secret && !oauthSecret ? 'Open API key page' : 'Open authorization page'}
           </a>
-          <CopyButton value={enrollment.authorization_url ?? ''} ariaLabel="Copy authorization URL" />
+          <CopyButton value={enrollment.authorization_url ?? ''} context="authorization URL" />
         </div>
       </li>
       <li>

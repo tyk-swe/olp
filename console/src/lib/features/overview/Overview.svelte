@@ -144,7 +144,7 @@
     <h2 id="endpoint-title">Client endpoint</h2>
     <div class="address">
       <code>{endpoint}</code>
-      <CopyButton value={endpoint} ariaLabel="Copy OpenAI-compatible base URL" class="button button-sm button-quiet" />
+      <CopyButton value={endpoint} context="OpenAI-compatible base URL" class="button button-sm button-quiet" />
     </div>
     {#if access.allows('POST /api/v1/playground')}
       <a class="button button-secondary button-sm" href={resolve('playground')}>

@@ -230,7 +230,7 @@
     <div class="snippet-wrap">
       <div class="snippet-head">
         <span class="surface-pill mono">{targetBadge}</span>
-        <CopyButton value={snippet} ariaLabel="Copy code snippet" class="button button-sm" />
+        <CopyButton value={snippet} context="code snippet" class="button button-sm" />
       </div>
       <CodeBlock label="Exported code snippet" maxHeight="26rem" data-testid="export-code-snippet">{snippet}</CodeBlock>
     </div>

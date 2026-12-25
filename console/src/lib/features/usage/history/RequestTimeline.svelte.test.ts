@@ -136,3 +136,44 @@ it('links guardrail and pricing identifiers with copy buttons when authorized', 
   expect(target.querySelector('button[aria-label="Copy rate card revision ID rcr-202"]')).not.toBeNull();
   expect(target.querySelector('button[aria-label="Copy discount ID disc-303"]')).not.toBeNull();
 });
+
+it('exposes visible-label-first accessible names on request fact copy buttons', async () => {
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/routes') {
+        return json({ items: [{ id: 'route-uuid-1', slug: 'chat-prod' }] });
+      }
+      if (path === '/api/v1/api-keys/key-uuid-1') {
+        return json({ id: 'key-uuid-1', name: 'prod-worker' });
+      }
+      return json({
+        id: 'req-001',
+        route: 'chat-prod',
+        api_key_id: 'key-uuid-1',
+        operation: 'chat.completions',
+        surface: 'openai',
+        runtime_generation_id: 'gen-1',
+        started_at: '2026-12-24T00:00:00Z',
+        attempts: []
+      });
+    },
+    ['read', 'usage']
+  );
+
+  const { target, value: component } = mountState(({ target }) => {
+    const detail = createQuery(() => ({ queryKey: ['request', 'copy-names'], queryFn: () => getRequest('req-001') }));
+    return mount(RequestTimeline, { target, props: { detail }, context: getAllContexts() });
+  });
+  onTestFinished(() => unmount(component));
+
+  await eventually(() => {
+    const buttons = [...target.querySelectorAll<HTMLButtonElement>('button')];
+    const routeCopy = buttons.find((button) => button.textContent?.trim() === 'Copy ID for route route-uuid-1');
+    const keyCopy = buttons.find((button) => button.textContent?.trim() === 'Copy ID for API key key-uuid-1');
+    expect(routeCopy).toBeDefined();
+    expect(routeCopy!.getAttribute('aria-label')).toBeNull();
+    expect(keyCopy).toBeDefined();
+    expect(keyCopy!.getAttribute('aria-label')).toBeNull();
+  });
+});

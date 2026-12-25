@@ -2,7 +2,7 @@ import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findControl, mountWithState, setFieldValue } from '#test/mount.js';
+import { findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import GuardrailAttachments from './GuardrailAttachments.svelte';
 import type { Policy } from './api.js';
 import type { components } from '#lib/management/schema.js';
@@ -63,6 +63,13 @@ it('swaps scope EntityPicker when scope changes and resolves attachment names wi
     expect(projectLink?.getAttribute('href')).toContain(`projects/${projectId}`);
     expect(target.textContent).toContain('PII Redaction · Revision 3');
   });
+
+  const copyScope = findButton(target, `Copy ID for scope ${projectId}`);
+  const copyRevision = findButton(target, 'Copy ID for policy revision pol-rev-3');
+  expect(copyScope).toBeDefined();
+  expect(copyScope!.getAttribute('aria-label')).toBeNull();
+  expect(copyRevision).toBeDefined();
+  expect(copyRevision!.getAttribute('aria-label')).toBeNull();
 
   // Switch scope from project to route -> picker swaps to Route
   const scopeSelect = findControl(target, 'Scope', HTMLSelectElement);
