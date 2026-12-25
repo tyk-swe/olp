@@ -2,12 +2,20 @@ package guardeval
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -110,5 +118,238 @@ func TestAttemptEvidenceIsolation(t *testing.T) {
 	all := s.Evidence()
 	if len(first) != 2 || len(second) != 1 || len(all) != 2 || first[1].LatencyMS != 3 || second[0].Phase != guardrail.Output || all[1].LatencyMS != 6 {
 		t.Fatal(first, second, all)
+	}
+}
+
+func TestEvaluateGuardrailsBatchPrecompiledAndFallback(t *testing.T) {
+	t.Parallel()
+
+	blockRev := guardrails.Revision{
+		ID: "rev-block", GuardrailID: "g-block", ProjectID: "p", Type: "builtin.regex",
+		Configuration: json.RawMessage(`{"rules":[{"id":"r1","pattern":"blocked-word"}]}`),
+		TimeoutMS:     1000, OnError: guardrail.FailClosed,
+	}
+	precompiledPinned := guardrails.Pinned{
+		Policy: guardrails.PolicyRevision{
+			ID: "pol-precompiled", ProjectID: "p",
+			Entries: []guardrails.Entry{{GuardrailID: "g-block", RevisionID: "rev-block", Phase: guardrail.Input, Action: guardrail.Block}},
+		},
+		Definitions: map[string]guardrails.Revision{"rev-block": blockRev},
+	}
+	_, precompiledEngine, err := precompiledPinned.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	redactRev := guardrails.Revision{
+		ID: "rev-redact", GuardrailID: "g-redact", ProjectID: "p", Type: "builtin.regex",
+		Configuration: json.RawMessage(`{"rules":[{"id":"r2","pattern":"secret-[0-9]+","replacement":"[hidden]"}]}`),
+		TimeoutMS:     1000, OnError: guardrail.FailClosed,
+	}
+	fallbackPinned := guardrails.Pinned{
+		Policy: guardrails.PolicyRevision{
+			ID: "pol-fallback", ProjectID: "p",
+			Entries: []guardrails.Entry{{GuardrailID: "g-redact", RevisionID: "rev-redact", Phase: guardrail.Input, Action: guardrail.Redact}},
+		},
+		Definitions: map[string]guardrails.Revision{"rev-redact": redactRev},
+	}
+	emptyPinned := guardrails.Pinned{
+		Policy: guardrails.PolicyRevision{ID: "pol-empty", ProjectID: "p"},
+	}
+
+	// Uncompilable Pinned with precompiled Engine proves item.Engine is used instead of item.Pinned.Compile().
+	uncompilablePinned := guardrails.Pinned{
+		Policy: guardrails.PolicyRevision{
+			ID: "pol-precompiled", ProjectID: "p",
+			Entries: []guardrails.Entry{{GuardrailID: "missing", RevisionID: "missing", Phase: guardrail.Input, Action: guardrail.Block}},
+		},
+	}
+
+	var boundEngines []*guardrails.Engine
+	eval := Evaluator{
+		Gate:  ingress.NewGate(nil, concurrency.NewPool(1), nil, 0, time.Now),
+		Ready: func() bool { return true },
+		OpenPinned: func(context.Context, Member) (Session, func(*fault.Error)) {
+			return Session{
+				Available: true,
+				RequestID: func() string { return "req-1" },
+				Bind: func(e *guardrails.Engine) *guardrails.Engine {
+					boundEngines = append(boundEngines, e)
+					return e
+				},
+				Dispatched: func() {},
+				Record:     func([]guardrail.Evidence) {},
+			}, func(*fault.Error) {}
+		},
+	}
+
+	batch := []guardrails.PinnedApplication{
+		{
+			Pinned: uncompilablePinned,
+			Engine: precompiledEngine,
+			Application: guardrails.Application{
+				PolicyRevisionID: "pol-precompiled",
+				Phase:            guardrail.Input,
+				Segments:         []guardrails.Segment{{ID: "text", Role: guardrails.User, Text: "contains blocked-word"}},
+			},
+		},
+		{
+			Pinned: fallbackPinned,
+			Application: guardrails.Application{
+				PolicyRevisionID: "pol-fallback",
+				Phase:            guardrail.Input,
+				Segments:         []guardrails.Segment{{ID: "text", Role: guardrails.User, Text: "code secret-42"}},
+			},
+		},
+		{
+			Pinned: emptyPinned,
+			Application: guardrails.Application{
+				PolicyRevisionID: "pol-empty",
+				Phase:            guardrail.Input,
+				Segments:         []guardrails.Segment{{ID: "text", Role: guardrails.User, Text: "plain text"}},
+			},
+		},
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/guardrails/run-fixtures", nil)
+	results, err := eval.EvaluateGuardrailsBatch(req, Member{}, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 3 || len(boundEngines) != 3 {
+		t.Fatalf("got %d results and %d bound engines, want 3", len(results), len(boundEngines))
+	}
+	if boundEngines[0] != precompiledEngine {
+		t.Fatalf("item 0 bound engine = %p, want precompiled %p", boundEngines[0], precompiledEngine)
+	}
+	if boundEngines[1] == nil || boundEngines[1] == precompiledEngine {
+		t.Fatalf("item 1 bound engine = %p, want freshly compiled non-nil engine", boundEngines[1])
+	}
+	if boundEngines[2] != nil {
+		t.Fatalf("item 2 bound engine = %p, want nil for empty policy", boundEngines[2])
+	}
+	if !slices.ContainsFunc(results[0].Decisions, func(e guardrail.Evidence) bool { return e.Outcome == guardrail.Blocked }) {
+		t.Fatalf("item 0 expected blocked decision, got %+v", results[0].Decisions)
+	}
+	if !results[1].Changed || len(results[1].Segments) != 1 || results[1].Segments[0].Text != "code [hidden]" {
+		t.Fatalf("item 1 expected redacted text, got %+v", results[1])
+	}
+	if results[2].Changed || len(results[2].Segments) != 1 || results[2].Segments[0].Text != "plain text" {
+		t.Fatalf("item 2 expected unchanged text, got %+v", results[2])
+	}
+}
+
+func benchmarkPinnedPolicy(revisionID string, wordOffset int) guardrails.Pinned {
+	words := make([]string, 64)
+	for i := range words {
+		words[i] = fmt.Sprintf("forbidden-term-%d", wordOffset+i)
+	}
+	kwConfig, _ := json.Marshal(struct {
+		Words       []string `json:"words"`
+		Replacement string   `json:"replacement"`
+	}{Words: words, Replacement: "[KW]"})
+	kwRev := guardrails.Revision{
+		ID: revisionID + "-kw", GuardrailID: "g-kw", ProjectID: "p", Type: "builtin.keywords",
+		Configuration: kwConfig, TimeoutMS: 1000, OnError: guardrail.FailClosed,
+	}
+	rxRev := guardrails.Revision{
+		ID: revisionID + "-rx", GuardrailID: "g-rx", ProjectID: "p", Type: "builtin.regex",
+		Configuration: json.RawMessage(`{"rules":[{"id":"r1","pattern":"secret-[0-9]{4,}","replacement":"[RX]"},{"id":"r2","pattern":"token_[a-zA-Z0-9]{8,}","replacement":"[TOK]"}]}`),
+		TimeoutMS:     1000, OnError: guardrail.FailClosed,
+	}
+	return guardrails.Pinned{
+		Policy: guardrails.PolicyRevision{
+			ID: revisionID, PolicyID: "pol-1", ProjectID: "p",
+			Entries: []guardrails.Entry{
+				{GuardrailID: "g-kw", RevisionID: kwRev.ID, Phase: guardrail.Input, Action: guardrail.Block},
+				{GuardrailID: "g-rx", RevisionID: rxRev.ID, Phase: guardrail.Input, Action: guardrail.Redact},
+				{GuardrailID: "g-kw", RevisionID: kwRev.ID, Phase: guardrail.Output, Action: guardrail.Block},
+				{GuardrailID: "g-rx", RevisionID: rxRev.ID, Phase: guardrail.Output, Action: guardrail.Redact},
+			},
+		},
+		Definitions: map[string]guardrails.Revision{kwRev.ID: kwRev, rxRev.ID: rxRev},
+	}
+}
+
+func BenchmarkEvaluateGuardrailsBatch(b *testing.B) {
+	baseline := benchmarkPinnedPolicy("rev-base", 0)
+	candidate := benchmarkPinnedPolicy("rev-cand", 10)
+	_, baseEngine, err := baseline.Compile()
+	if err != nil {
+		b.Fatal(err)
+	}
+	_, candEngine, err := candidate.Compile()
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	makeBatch := func(precompiled bool) []guardrails.PinnedApplication {
+		batch := make([]guardrails.PinnedApplication, 0, 64)
+		for i := range 32 {
+			phase := guardrail.Input
+			role := guardrails.User
+			if i%2 == 1 {
+				phase = guardrail.Output
+				role = guardrails.Assistant
+			}
+			text := fmt.Sprintf("fixture %d with secret-12345 and benign content", i)
+			var bEng, cEng *guardrails.Engine
+			if precompiled {
+				bEng = baseEngine
+				cEng = candEngine
+			}
+			batch = append(batch,
+				guardrails.PinnedApplication{
+					Pinned: baseline,
+					Engine: bEng,
+					Application: guardrails.Application{
+						PolicyRevisionID: baseline.Policy.ID, Phase: phase,
+						Segments: []guardrails.Segment{{ID: "text", Role: role, Text: text}},
+					},
+				},
+				guardrails.PinnedApplication{
+					Pinned: candidate,
+					Engine: cEng,
+					Application: guardrails.Application{
+						PolicyRevisionID: candidate.Policy.ID, Phase: phase,
+						Segments: []guardrails.Segment{{ID: "text", Role: role, Text: text}},
+					},
+				},
+			)
+		}
+		return batch
+	}
+
+	eval := Evaluator{
+		Gate:  ingress.NewGate(nil, concurrency.NewPool(1), nil, 0, time.Now),
+		Ready: func() bool { return true },
+		OpenPinned: func(context.Context, Member) (Session, func(*fault.Error)) {
+			return Session{
+				Available:  true,
+				RequestID:  func() string { return "bench-req" },
+				Bind:       func(e *guardrails.Engine) *guardrails.Engine { return e },
+				Dispatched: func() {},
+				Record:     func([]guardrail.Evidence) {},
+			}, func(*fault.Error) {}
+		},
+	}
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodPost, "/api/v1/guardrails/run-fixtures", nil)
+
+	for _, tc := range []struct {
+		name        string
+		precompiled bool
+	}{
+		{name: "uncached", precompiled: false},
+		{name: "precompiled", precompiled: true},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			batch := makeBatch(tc.precompiled)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := eval.EvaluateGuardrailsBatch(req, Member{}, batch); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

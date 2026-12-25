@@ -44,6 +44,10 @@ type Blocked struct {
 	Receipt Receipt
 	Failure *Failure
 }
+type UpstreamFailed struct {
+	Receipt Receipt
+	Error   *upstream.RPCError
+}
 type Uncertain struct {
 	Receipt Receipt
 	Message string
@@ -60,6 +64,7 @@ type ReplayUnavailable struct {
 func (Completed) outcome()         {}
 func (Refused) outcome()           {}
 func (Blocked) outcome()           {}
+func (UpstreamFailed) outcome()    {}
 func (Uncertain) outcome()         {}
 func (Replayed) outcome()          {}
 func (ReplayUnavailable) outcome() {}

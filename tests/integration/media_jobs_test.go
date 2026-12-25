@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -485,6 +486,14 @@ func TestVideoJobKeyIsolationPaginationAndRetention(t *testing.T) {
 	provider.creates("3")
 	third := ask("a third creation", "owner", http.MethodPost, "/v1/videos", prompt, 201, "", "success committed=true uncertain=false")
 
+	// Immediate list within PollGate skips upstream polling and returns stored queued state.
+	gated := unasked("a list within the poll gate", "owner", http.MethodGet, "/v1/videos", nil, 200, "")
+	if want := []string{third.ID, second.ID, first.ID}; !slices.Equal(gated.listed(), want) || gated.HasMore || gated.Data[0].Status != "queued" {
+		t.Fatalf("gated list = %s, want %v still queued without polling upstream", gated.raw, want)
+	}
+
+	mustExec(t, pool, `UPDATE olp.media_jobs SET last_polled_at = now() - ($1::int + 1) * interval '1 second'`, int(jobs.PollGate/time.Second))
+
 	refreshed := "success committed=true uncertain=false"
 	listed := ask("a list of unfinished videos", "owner", http.MethodGet, "/v1/videos", nil, 200, "", refreshed, refreshed, refreshed)
 	if want := []string{third.ID, second.ID, first.ID}; !slices.Equal(listed.listed(), want) || listed.HasMore || listed.Data[0].Status != "completed" {
@@ -692,5 +701,82 @@ func TestPublishedVideoJobTarget(t *testing.T) {
 	record.SlotID = uuid.NewString()
 	if _, err = service.Target(ctx, record); err == nil {
 		t.Fatal("accepted a different slot for the same release")
+	}
+}
+
+func TestVideoListConcurrentRefreshAndPollGate(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	const slug, model = "studio", "video-model"
+	const jobCount = 8
+
+	var inFlight, maxInFlight, pollCalls atomic.Int64
+	provider := &storeProvider{issues: "1", objects: videoObjects, scripted: map[string]string{}, statuses: map[string]int{}}
+	upstream := &retainedUpstream{
+		replies: func(request string, nth int) map[string]string {
+			if strings.HasPrefix(request, "GET /videos/") {
+				cur := inFlight.Add(1)
+				for {
+					prev := maxInFlight.Load()
+					if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+						break
+					}
+				}
+				pollCalls.Add(1)
+				time.Sleep(40 * time.Millisecond)
+				inFlight.Add(-1)
+			}
+			return provider.replies(request, nth)
+		},
+		status: provider.status,
+	}
+	sink := &terminals{}
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: slug, model: model, kind: "openai_compatible", sink: sink,
+		operations: []string{"video_create", "video_get", "video_content", "video_delete", "video_list"},
+		upstream:   upstream,
+	})
+	g.key(t, "owner")
+	headers := map[string]string{"Authorization": "Bearer owner"}
+
+	createdIDs := make([]string, jobCount)
+	for i := range jobCount {
+		provider.creates(fmt.Sprintf("%d", i+1))
+		contentType, form := videoForm("model", slug, "prompt", fmt.Sprintf("clip %d", i+1), "seconds", "4")
+		createdIDs[i] = g.post(t, "owner", "/v1/videos", contentType, form, 201).ID
+	}
+	wantOrder := slices.Clone(createdIDs)
+	slices.Reverse(wantOrder)
+
+	// Immediate list within PollGate must skip all upstream polls.
+	_, rawGated := g.send(t, http.MethodGet, "/v1/videos", headers, "", 200)
+	var gated videoReply
+	if err := json.Unmarshal(rawGated, &gated); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(gated.listed(), wantOrder) || pollCalls.Load() != 0 {
+		t.Fatalf("gated list = %s (pollCalls=%d), want %v with 0 upstream polls", rawGated, pollCalls.Load(), wantOrder)
+	}
+
+	// Age last_polled_at past PollGate and verify concurrent refresh + order preservation.
+	mustExec(t, pool, `UPDATE olp.media_jobs SET last_polled_at = now() - ($1::int + 1) * interval '1 second'`, int(jobs.PollGate/time.Second))
+	_, rawRefreshed := g.send(t, http.MethodGet, "/v1/videos", headers, "", 200)
+	var refreshed videoReply
+	if err := json.Unmarshal(rawRefreshed, &refreshed); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(refreshed.listed(), wantOrder) {
+		t.Fatalf("refreshed order = %v, want %v", refreshed.listed(), wantOrder)
+	}
+	for i, item := range refreshed.Data {
+		if item.Status != "completed" {
+			t.Fatalf("refreshed.Data[%d].Status = %q, want completed", i, item.Status)
+		}
+	}
+	if pollCalls.Load() != jobCount {
+		t.Fatalf("pollCalls = %d, want %d", pollCalls.Load(), jobCount)
+	}
+	if maxInFlight.Load() < 2 {
+		t.Fatalf("maxInFlight = %d, want concurrent upstream polling (>= 2)", maxInFlight.Load())
 	}
 }

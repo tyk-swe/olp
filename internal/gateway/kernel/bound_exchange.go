@@ -2,16 +2,19 @@ package kernel
 
 import (
 	"context"
-	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/transport"
-	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/providers/invoke"
-	"github.com/tyk-swe/olp/internal/release"
-	"github.com/tyk-swe/olp/internal/routing"
 	"io"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"time"
+
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
+	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type boundExchange struct {
@@ -86,6 +89,24 @@ func (e *boundExchange) do(client *http.Client, request *http.Request) (*http.Re
 		e.state.dispatched.Store(true)
 	}
 	return response, err
+}
+
+func parseUpstreamRejection(resp *http.Response, cfg connectors.Config, x *Run, state *attemptState, now func() time.Time) (string, *AttemptFailure) {
+	var raw []byte
+	if resp.Body != nil {
+		raw, _ = io.ReadAll(io.LimitReader(resp.Body, ErrorBodyLimit))
+		_ = resp.Body.Close()
+	}
+	status, stated := cfg.Rejection(resp.StatusCode, resp.Header, raw)
+	x.mu.Lock()
+	redacted := x.Accounting.redacted(stated)
+	x.mu.Unlock()
+	failure := &AttemptFailure{Status: status, upstream: redacted}
+	class := state.rejected(status, failure.upstream)
+	if class == classRateLimit || (class == ClassUpstreamServer && status == http.StatusServiceUnavailable) {
+		failure.retryAfter = upstream.RetryAfter(resp.Header.Get("Retry-After"), now())
+	}
+	return class, failure
 }
 
 func (s *Services) targetResolver() invoke.Resolver {

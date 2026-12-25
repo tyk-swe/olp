@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"github.com/aws/smithy-go/eventstream"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"math"
 )
@@ -259,8 +260,8 @@ type BedrockObservation struct {
 }
 
 func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObservation, error) {
-	observation := BedrockObservation{Kind: bedrockHeader(*message, ":event-type")}
-	if bedrockHeader(*message, ":message-type") != "event" {
+	observation := BedrockObservation{Kind: awsframe.Header(*message, ":event-type")}
+	if awsframe.Header(*message, ":message-type") != "event" {
 		observation.Failed = true
 		if len(message.Payload) == 0 {
 			return observation, nil

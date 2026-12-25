@@ -44,7 +44,7 @@ func (e Evaluator) EvaluateGuardrails(r *http.Request, member Member, pinned gua
 		return guardrails.Result{}, err
 	}
 	defer e.Gate.Release(r.Context())
-	return e.evaluatePinned(r.Context(), member, pinned, in)
+	return e.evaluatePinned(r.Context(), member, pinned, in, nil)
 }
 
 func (e Evaluator) EvaluateGuardrailsBatch(r *http.Request, member Member, batch []guardrails.PinnedApplication) ([]guardrails.Result, error) {
@@ -54,7 +54,7 @@ func (e Evaluator) EvaluateGuardrailsBatch(r *http.Request, member Member, batch
 	defer e.Gate.Release(r.Context())
 	results := make([]guardrails.Result, len(batch))
 	for i, item := range batch {
-		result, err := e.evaluatePinned(r.Context(), member, item.Pinned, item.Application)
+		result, err := e.evaluatePinned(r.Context(), member, item.Pinned, item.Application, item.Engine)
 		if err != nil && !errors.Is(err, guardrails.ErrBlocked) {
 			return nil, err
 		}
@@ -81,9 +81,15 @@ func (e Evaluator) admit(ctx context.Context) error {
 	return nil
 }
 
-func (e Evaluator) evaluatePinned(ctx context.Context, member Member, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
+func (e Evaluator) evaluatePinned(ctx context.Context, member Member, pinned guardrails.Pinned, in guardrails.Application, compiled *guardrails.Engine) (guardrails.Result, error) {
 	session, finish := e.OpenPinned(ctx, member)
-	result, err := Apply(ctx, session, in, pinned.Compile)
+	compile := pinned.Compile
+	if compiled != nil {
+		compile = func() (guardrails.PolicyRevision, *guardrails.Engine, error) {
+			return pinned.Policy, compiled, nil
+		}
+	}
+	result, err := Apply(ctx, session, in, compile)
 	if err == nil || errors.Is(err, guardrails.ErrBlocked) {
 		finish(nil)
 		return result, err

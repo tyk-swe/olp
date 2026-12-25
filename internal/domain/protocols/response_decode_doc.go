@@ -53,11 +53,7 @@ func decodeAnthropicDoc(doc oif.Document, route string, target wire.Format) (*wi
 		return nil, err
 	}
 	if target == wire.Anthropic || target.Operation() != "generation" {
-		if published, err := oif.ApplySorted(doc, []oif.Change{{Pointer: "/model", Value: wire.QuoteJSON(route), Origin: oif.IdentityBinding, Reason: "published response model"}}); err == nil {
-			c.SetDocument(published)
-		} else {
-			c.SetBody(wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, ""))
-		}
+		c.SetPublishedModel(doc, "model", route, true)
 	}
 	return c, nil
 }
@@ -127,20 +123,7 @@ func decodeGeminiDoc(doc oif.Document, route string, target wire.Format, partial
 		c.Usage.ToolCalls = gemini.SearchToolCalls(queries)
 	}
 	if target == wire.Gemini || target == wire.GeminiStream || target.Operation() != "generation" {
-		_, hasModel := root.Lookup("modelVersion")
-		if hasModel {
-			if published, err := oif.ApplySorted(doc, []oif.Change{{Pointer: "/modelVersion", Value: wire.QuoteJSON(route), Origin: oif.IdentityBinding, Reason: "published response model"}}); err == nil {
-				c.SetDocument(published)
-			} else {
-				c.SetBody(wire.SortedJSON(doc.Raw(), root, "modelVersion", wire.QuoteJSON(route), false, ""))
-			}
-		} else {
-			if published, err := oif.ApplySorted(doc, nil); err == nil {
-				c.SetDocument(published)
-			} else {
-				c.SetBody(wire.SortedJSON(doc.Raw(), root, "", "", false, ""))
-			}
-		}
+		c.SetPublishedModel(doc, "modelVersion", route, false)
 	}
 	return c, nil
 }

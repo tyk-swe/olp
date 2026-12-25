@@ -133,6 +133,7 @@ func cloneProvider(provider Provider) Provider {
 	p.metadata = nil
 	p.capabilitySet = nil
 	p.modelOps = nil
+	p.compiledProfile = nil
 	return p
 }
 

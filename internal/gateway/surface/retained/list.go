@@ -65,6 +65,51 @@ func boundedPool(ctx context.Context, total, workers int, fn func(context.Contex
 	wg.Wait()
 }
 
+func retainedWorkerLimit(workers int) int {
+	if workers > 0 {
+		return workers
+	}
+	return retainedListWorkers
+}
+
+func fanoutRetained[T any](ctx context.Context, total, workers int, fn func(context.Context, int) (T, bool, *fault.Error)) ([]T, *fault.Error) {
+	results := make([]T, total)
+	if total <= 0 {
+		return results, nil
+	}
+	errs := make([]*fault.Error, total)
+	cancelled := make([]bool, total)
+	poolCtx, cancelPool := context.WithCancel(ctx)
+	defer cancelPool()
+	boundedPool(poolCtx, total, retainedWorkerLimit(workers), func(wctx context.Context, i int) {
+		res, wasCancelled, err := fn(wctx, i)
+		results[i] = res
+		errs[i] = err
+		cancelled[i] = wasCancelled
+		if err != nil {
+			cancelPool()
+		}
+	})
+
+	var firstErr, firstCancel *fault.Error
+	for i, err := range errs {
+		if err == nil {
+			continue
+		}
+		if cancelled[i] {
+			if firstCancel == nil {
+				firstCancel = err
+			}
+		} else if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if firstErr != nil {
+		return results, firstErr
+	}
+	return results, firstCancel
+}
+
 type retainedListQuery struct {
 	upstream  url.Values
 	limit     int
@@ -80,13 +125,6 @@ type retainedListing struct {
 	endpoint  retained.Endpoint
 	query     retainedListQuery
 	workers   int
-}
-
-func (l retainedListing) workerLimit() int {
-	if l.workers > 0 {
-		return l.workers
-	}
-	return retainedListWorkers
 }
 
 type retainedScan struct {
@@ -117,7 +155,7 @@ func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *
 		fail(refusal)
 		return refusal.Status
 	}
-	ctx, cancel := retainedPageDeadline(r.Context(), scan)
+	ctx, cancel := retainedPageDeadline(r.Context(), len(scan.ready), scan.overall)
 	ledger, gateErr := s.kernel.Retained.ReserveRetainedPage(ctx, x, a, scan.ready, query.limit, scan.overall)
 	defer cancel()
 	defer ledger.Settle(ctx)
@@ -183,11 +221,33 @@ func retainedPageSize(raw string) (int, *fault.Error) {
 	return parsed, nil
 }
 
-func retainedPageDeadline(ctx context.Context, scan retainedScan) (context.Context, context.CancelFunc) {
-	if len(scan.ready) == 0 {
+// One deadline covers the page and every lease held for its reads.
+func retainedPageDeadline(ctx context.Context, reads int, overall time.Duration) (context.Context, context.CancelFunc) {
+	if reads <= 0 {
 		return ctx, func() {}
 	}
-	return context.WithTimeout(ctx, scan.overall)
+	return context.WithTimeout(ctx, overall)
+}
+
+func (s surface) resolveRetainedRows(ctx context.Context, x *kernel.Run, a authority.Authority, rows []*resources.Resource, operation string) ([]*kernel.ResolvedResource, *fault.Error) {
+	eligibleIdx := make([]int, 0, len(rows))
+	eligible := make([]*resources.Resource, 0, len(rows))
+	for i, resource := range rows {
+		if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
+			continue
+		}
+		eligibleIdx = append(eligibleIdx, i)
+		eligible = append(eligible, resource)
+	}
+	resolved, batchErr := s.kernel.Retained.ResolveResources(ctx, x, a, eligible, operation, pinned.RetainedRetrieval)
+	if batchErr != nil {
+		return nil, batchErr
+	}
+	resolvedByPos := make([]*kernel.ResolvedResource, len(rows))
+	for i, pos := range eligibleIdx {
+		resolvedByPos[pos] = &resolved[i]
+	}
+	return resolvedByPos, nil
 }
 
 // fill reads the owner's rows until the scan holds more than target readable
@@ -234,22 +294,9 @@ func (l retainedListing) advance(ctx context.Context, from retainedScan, target 
 			return scan, nil
 		}
 	}
-	eligibleIdx := make([]int, 0, len(scan.pending))
-	eligible := make([]*resources.Resource, 0, len(scan.pending))
-	for i, resource := range scan.pending {
-		if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
-			continue
-		}
-		eligibleIdx = append(eligibleIdx, i)
-		eligible = append(eligible, resource)
-	}
-	resolved, resolveBatchErr := l.server.kernel.Retained.ResolveResources(ctx, l.x, l.authority, eligible, l.endpoint.Operation, pinned.RetainedRetrieval)
+	resolvedByPos, resolveBatchErr := l.server.resolveRetainedRows(ctx, l.x, l.authority, scan.pending, l.endpoint.Operation)
 	if resolveBatchErr != nil {
 		return scan, resolveBatchErr
-	}
-	resolvedByPos := make([]*kernel.ResolvedResource, len(scan.pending))
-	for i, pos := range eligibleIdx {
-		resolvedByPos[pos] = &resolved[i]
 	}
 	consumed := 0
 	for pos, resource := range scan.pending {
@@ -322,33 +369,10 @@ func (l retainedListing) collect(ctx context.Context, ledger *kernel.RetainedPag
 		batch := scan.ready[next : next+batchLen]
 		next += batchLen
 
-		results := make([]retainedFetchResult, len(batch))
-		waveCtx, cancelWave := context.WithCancel(ctx)
-		boundedPool(waveCtx, len(batch), l.workerLimit(), func(wctx context.Context, i int) {
+		results, fetchErr := fanoutRetained(ctx, len(batch), l.workers, func(wctx context.Context, i int) (retainedFetchResult, bool, *fault.Error) {
 			res := l.fetchItem(wctx, ctx, ledger, batch[i], scan.overall)
-			results[i] = res
-			if res.err != nil {
-				cancelWave()
-			}
+			return res, res.cancelled, res.err
 		})
-		cancelWave()
-
-		firstErrIdx, firstCancelIdx := -1, -1
-		for i := range results {
-			if results[i].err != nil {
-				if results[i].cancelled {
-					if firstCancelIdx == -1 {
-						firstCancelIdx = i
-					}
-				} else if firstErrIdx == -1 {
-					firstErrIdx = i
-				}
-			}
-		}
-		errIdx := firstErrIdx
-		if errIdx == -1 {
-			errIdx = firstCancelIdx
-		}
 		// A failed page delivers no items, but successful sibling requests
 		// still count toward route spend and every attempt needs a record.
 		live := make([]retainedFetchResult, 0, len(batch))
@@ -361,13 +385,13 @@ func (l retainedListing) collect(ctx context.Context, ledger *kernel.RetainedPag
 			ledger.Spent(res.entry.Route.Slug, res.cost)
 			live = append(live, res)
 		}
-		if errIdx >= 0 {
+		if fetchErr != nil {
 			// Persist verified usage from completed reads even when another
 			// provider failed and the page cannot be delivered.
 			if refusal := l.commitBatch(ctx, live); refusal != nil {
 				return page, refusal
 			}
-			return page, results[errIdx].err
+			return page, fetchErr
 		}
 		for _, res := range results {
 			if res.gone {

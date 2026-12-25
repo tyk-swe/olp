@@ -96,41 +96,6 @@ func (p *bedrockStreamParser) applyDelta(root oif.Value) error {
 	return nil
 }
 
-func bedrockHeader(message eventstream.Message, name string) string {
-	if v := message.Headers.Get(name); v != nil {
-		return v.String()
-	}
-	return ""
-}
-
-func bedrockStreamError(message eventstream.Message, limit int) *wire.UpstreamError {
-	var code string
-	switch bedrockHeader(message, ":message-type") {
-	case "error":
-		code = bedrockHeader(message, ":error-code")
-	case "exception":
-		code = bedrockHeader(message, ":exception-type")
-	default:
-		code = bedrockHeader(message, ":exception-type")
-		if code == "" {
-			code = bedrockHeader(message, ":error-code")
-		}
-	}
-	msg := bedrockHeader(message, ":error-message")
-	if msg == "" && len(message.Payload) > 0 {
-		if doc, err := oif.ParseJSON(message.Payload, oif.Limits{MaxBytes: limit, AllowDuplicateKeys: true}); err == nil && doc.Root().Kind() == oif.Object {
-			msg = wire.StringValue(wire.Field(doc.Root(), "message"))
-			if msg == "" {
-				msg = wire.StringValue(wire.Field(doc.Root(), "Message"))
-			}
-		}
-	}
-	if msg == "" {
-		msg = "Bedrock stream failed"
-	}
-	return &wire.UpstreamError{Code: code, Message: msg}
-}
-
 func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, emitDoc docEmitter, observe func(oif.Event) error, native bool) (*wire.Completion, error) {
 	p := &bedrockStreamParser{c: &wire.Completion{ProviderModel: route}, limit: limit, blocks: map[int64]*contentBlock{}}
 	decoder := eventstream.NewDecoder()
@@ -154,10 +119,10 @@ func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, e
 			}
 			return p.c, protocolError("invalid bounded AWS event stream")
 		}
-		if bedrockHeader(message, ":message-type") != "event" {
-			return p.c, bedrockStreamError(message, limit)
+		if awsframe.Header(message, ":message-type") != "event" {
+			return p.c, awsframe.StreamError(message, limit)
 		}
-		kind := bedrockHeader(message, ":event-type")
+		kind := awsframe.Header(message, ":event-type")
 		var doc oif.Document
 		var event oif.Event
 		if needEvent {

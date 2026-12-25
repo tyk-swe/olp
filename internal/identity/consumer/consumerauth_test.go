@@ -1,6 +1,7 @@
 package consumer
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,6 +15,26 @@ type authenticatorFunc func(string) (*authority.Authority, error)
 
 func (f authenticatorFunc) Authenticate(secret string) (*authority.Authority, error) {
 	return f(secret)
+}
+
+type contextAuthenticatorStub struct {
+	gotCtx      context.Context
+	gotSecret   string
+	usedContext bool
+	authority   *authority.Authority
+	err         error
+}
+
+func (s *contextAuthenticatorStub) Authenticate(secret string) (*authority.Authority, error) {
+	s.gotSecret = secret
+	return s.authority, s.err
+}
+
+func (s *contextAuthenticatorStub) AuthenticateContext(ctx context.Context, secret string) (*authority.Authority, error) {
+	s.usedContext = true
+	s.gotCtx = ctx
+	s.gotSecret = secret
+	return s.authority, s.err
 }
 
 func TestMissingKeyExplainsBearerAuthorization(t *testing.T) {
@@ -52,5 +73,36 @@ func TestPausedKeyRefusalYieldsToRevocation(t *testing.T) {
 				t.Fatalf("failure = %+v, want %d %s", failure, test.status, test.code)
 			}
 		})
+	}
+}
+
+func TestAuthenticateUsesContextAuthenticator(t *testing.T) {
+	t.Parallel()
+	type ctxKey struct{}
+	now := time.Now()
+	reqCtx := context.WithValue(t.Context(), ctxKey{}, "req-ctx")
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(reqCtx)
+	stub := &contextAuthenticatorStub{
+		authority: &authority.Authority{
+			ID:     "workload-key",
+			Policy: authority.KeyPolicy{Scopes: []string{"inference"}},
+		},
+	}
+
+	got, failure := Authenticate(stub, req, "eyJhbGciOiJFZERTQSJ9.payload.sig", "inference", nil, now)
+	if failure != nil {
+		t.Fatalf("unexpected failure: %+v", failure)
+	}
+	if !stub.usedContext {
+		t.Fatal("expected AuthenticateContext to be called")
+	}
+	if stub.gotCtx != reqCtx {
+		t.Fatalf("got ctx %v, want request context", stub.gotCtx)
+	}
+	if stub.gotSecret != "eyJhbGciOiJFZERTQSJ9.payload.sig" {
+		t.Fatalf("got secret %q, want workload token", stub.gotSecret)
+	}
+	if got.ID != "workload-key" {
+		t.Fatalf("got authority ID %q, want workload-key", got.ID)
 	}
 }

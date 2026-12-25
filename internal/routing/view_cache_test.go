@@ -88,8 +88,19 @@ func cacheTestSnapshot(t *testing.T) (Snapshot, string, string, string) {
 func TestViewAndPreparePreserveCompiledCaches(t *testing.T) {
 	t.Parallel()
 	snapshot, providerID, paidID, model := cacheTestSnapshot(t)
+	digestBefore, err := snapshot.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := snapshot.Compile(); err != nil {
 		t.Fatal(err)
+	}
+	digestAfter, err := snapshot.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digestBefore != digestAfter {
+		t.Fatalf("Snapshot.Digest changed after Compile: before=%s after=%s", digestBefore, digestAfter)
 	}
 	compiledView, err := snapshot.CompiledView()
 	if err != nil {
@@ -118,14 +129,17 @@ func TestViewAndPreparePreserveCompiledCaches(t *testing.T) {
 				if p.modelOps == nil {
 					t.Fatalf("%s cleared modelOps cache", label)
 				}
+				if p.compiledProfile == nil {
+					t.Fatalf("%s cleared compiledProfile cache", label)
+				}
 			}
 			found, ok := view.FindProvider(providerID)
-			if !ok || found.metadata == nil || found.capabilitySet == nil || found.modelOps == nil {
-				t.Fatalf("FindProvider did not preserve compiled caches: ok=%v metadata=%v capabilitySet=%v modelOps=%v", ok, found.metadata != nil, found.capabilitySet != nil, found.modelOps != nil)
+			if !ok || found.metadata == nil || found.capabilitySet == nil || found.modelOps == nil || found.compiledProfile == nil {
+				t.Fatalf("FindProvider did not preserve compiled caches: ok=%v metadata=%v capabilitySet=%v modelOps=%v compiledProfile=%v", ok, found.metadata != nil, found.capabilitySet != nil, found.modelOps != nil, found.compiledProfile != nil)
 			}
 			paid, ok := view.FindCodePaidConnection(paidID)
-			if !ok || paid.metadata == nil || paid.capabilitySet == nil || paid.modelOps == nil {
-				t.Fatalf("FindCodePaidConnection did not preserve compiled caches: ok=%v metadata=%v capabilitySet=%v modelOps=%v", ok, paid.metadata != nil, paid.capabilitySet != nil, paid.modelOps != nil)
+			if !ok || paid.metadata == nil || paid.capabilitySet == nil || paid.modelOps == nil || paid.compiledProfile == nil {
+				t.Fatalf("FindCodePaidConnection did not preserve compiled caches: ok=%v metadata=%v capabilitySet=%v modelOps=%v compiledProfile=%v", ok, paid.metadata != nil, paid.capabilitySet != nil, paid.modelOps != nil, paid.compiledProfile != nil)
 			}
 			if view.snapshot.artifacts.routeSlugs == nil || view.snapshot.artifacts.routeCapabilities == nil {
 				t.Fatalf("view did not preserve compiled route artifacts: slugs=%v caps=%v", view.snapshot.artifacts.routeSlugs != nil, view.snapshot.artifacts.routeCapabilities != nil)
@@ -143,8 +157,8 @@ func TestViewAndPreparePreserveCompiledCaches(t *testing.T) {
 			if err != nil || len(plan.Attempts) != 1 || !preparedCalled {
 				t.Fatalf("Select with Prepare failed: plan=%+v err=%v called=%v", plan, err, preparedCalled)
 			}
-			if preparedProvider.metadata == nil || preparedProvider.capabilitySet == nil {
-				t.Fatalf("candidateEvaluator.applyPrepared cleared caches: metadata=%v capabilitySet=%v", preparedProvider.metadata != nil, preparedProvider.capabilitySet != nil)
+			if preparedProvider.metadata == nil || preparedProvider.capabilitySet == nil || preparedProvider.compiledProfile == nil {
+				t.Fatalf("candidateEvaluator.applyPrepared cleared caches: metadata=%v capabilitySet=%v compiledProfile=%v", preparedProvider.metadata != nil, preparedProvider.capabilitySet != nil, preparedProvider.compiledProfile != nil)
 			}
 			if !preparedProvider.Supports(model, "generation", "openai", "unary") || !preparedProvider.SupportsToolCalls(model, "openai", "unary") {
 				t.Fatal("prepared provider missing expected capabilities")
@@ -164,22 +178,26 @@ func TestSnapshotCloneClearsCompiledCaches(t *testing.T) {
 		t.Fatalf("Snapshot.Clone retained compiled route artifacts: slugs=%v caps=%v", cloned.artifacts.routeSlugs != nil, cloned.artifacts.routeCapabilities != nil)
 	}
 	p := cloned.Providers[providerID]
-	if p.metadata != nil || p.capabilitySet != nil || p.modelOps != nil {
-		t.Fatalf("Snapshot.Clone retained compiled caches on Providers: metadata=%v capabilitySet=%v modelOps=%v", p.metadata != nil, p.capabilitySet != nil, p.modelOps != nil)
+	if p.metadata != nil || p.capabilitySet != nil || p.modelOps != nil || p.compiledProfile != nil {
+		t.Fatalf("Snapshot.Clone retained compiled caches on Providers: metadata=%v capabilitySet=%v modelOps=%v compiledProfile=%v", p.metadata != nil, p.capabilitySet != nil, p.modelOps != nil, p.compiledProfile != nil)
 	}
 	paid := cloned.CodePaidConnections[paidID]
-	if paid.metadata != nil || paid.capabilitySet != nil || paid.modelOps != nil {
-		t.Fatalf("Snapshot.Clone retained compiled caches on CodePaidConnections: metadata=%v capabilitySet=%v modelOps=%v", paid.metadata != nil, paid.capabilitySet != nil, paid.modelOps != nil)
+	if paid.metadata != nil || paid.capabilitySet != nil || paid.modelOps != nil || paid.compiledProfile != nil {
+		t.Fatalf("Snapshot.Clone retained compiled caches on CodePaidConnections: metadata=%v capabilitySet=%v modelOps=%v compiledProfile=%v", paid.metadata != nil, paid.capabilitySet != nil, paid.modelOps != nil, paid.compiledProfile != nil)
 	}
 
-	// Mutating Capabilities (including ToolCalls) and Models on the cloned snapshot must take effect immediately.
+	// Mutating Capabilities (including ToolCalls), Models, and SemanticHeaders on the cloned snapshot must take effect immediately.
 	p.Capabilities = []Capability{
 		{Model: model, Operation: "generation", Surface: "openai", Mode: "streaming", ToolCalls: true},
 	}
 	p.Models[model] = json.RawMessage(`{"context_length":512,"max_output_tokens":128}`)
+	p.SemanticHeaders["Host"] = "evil.example"
 	cloned.Providers[providerID] = p
 
 	cp := cloned.Providers[providerID]
+	if err := cp.Connector().ValidateProfile(); err == nil {
+		t.Fatal("mutated cloned snapshot bypassed ValidateProfile for reserved semantic header")
+	}
 	if cp.Supports(model, "generation", "openai", "unary") {
 		t.Fatal("mutated cloned snapshot returned stale Supports=true for removed unary capability")
 	}

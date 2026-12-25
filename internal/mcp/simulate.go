@@ -88,19 +88,22 @@ func normalizedArguments(arguments json.RawMessage) json.RawMessage {
 }
 
 func (s *Server) prepareCall(authority keyauthority.Authority, snapshot *routing.View, request callRequest) (preparedCall, *apiError) {
-	resolved, failure := s.resolveToolset(authority, snapshot, request.ToolsetID)
+	resolved, failure := s.resolveToolsetSummary(authority, snapshot, request.ToolsetID)
 	if failure != nil {
 		return preparedCall{}, failure
 	}
-	tool, found := resolved.lookup(request.Name)
-	if failure := toolLookupFailure(found); failure != nil {
+	tool, status, ok := snapshot.MCPToolsetLookup(resolved.revisionID, request.Name)
+	if !ok {
+		return preparedCall{}, errToolsetNotFound
+	}
+	if failure := toolLookupFailure(lookupStatus(status)); failure != nil {
 		return preparedCall{}, failure
 	}
 	arguments := normalizedArguments(request.Arguments)
 	if err := tool.ValidateArguments(arguments); err != nil {
 		return preparedCall{}, fail(http.StatusUnprocessableEntity, "invalid_tool_arguments", "invalid_request_error", "The arguments do not match the pinned tool schema.")
 	}
-	return preparedCall{resolved: resolved, tool: tool, arguments: arguments}, nil
+	return preparedCall{resolved: resolvedToolset{id: resolved.id, revisionID: resolved.revisionID}, tool: tool, arguments: arguments}, nil
 }
 
 type simulatedToolCall struct {

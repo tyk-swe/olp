@@ -116,15 +116,247 @@ func TestDecodeResultRequiresMatchingReply(t *testing.T) {
 	}
 	for _, raw := range []string{
 		`{"jsonrpc":"2.0","id":8,"result":{"value":"ok"}}`,
-		`{"jsonrpc":"2.0","id":7,"error":{"code":-1,"message":"no"}}`,
 		`{"jsonrpc":"2.0","id":7,"result":null}`,
 		`{"jsonrpc":"1.0","id":7,"result":{"value":"ok"}}`,
 		`{"id":7,"result":{"value":"ok"}}`,
+		`{"jsonrpc":"2.0","id":7,"error":null}`,
+		`{"jsonrpc":"2.0","id":7,"error":"bad"}`,
+		`{"jsonrpc":"2.0","id":7,"error":[]}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"message":"missing code"}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":1.5,"message":"float code"}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":"-32602","message":"string code"}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":123}}`,
+		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"bad","extra":true}}`,
 	} {
 		if err := decodeResult([]byte(raw), 7, &out); !errors.Is(err, ErrTransport) {
 			t.Errorf("decodeResult(%s) err = %v, want ErrTransport", raw, err)
 		}
 	}
+}
+
+func TestDecodeResultReturnsTypedRPCError(t *testing.T) {
+	cases := []struct {
+		name     string
+		raw      string
+		wantCode int
+		wantMsg  string
+		wantData string
+	}{
+		{
+			name:     "without_data",
+			raw:      `{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"invalid params"}}`,
+			wantCode: -32602,
+			wantMsg:  "invalid params",
+		},
+		{
+			name:     "with_object_data",
+			raw:      `{"jsonrpc":"2.0","id":7,"error":{"code":-32001,"message":"quota exceeded","data":{"retry_after":5}}}`,
+			wantCode: -32001,
+			wantMsg:  "quota exceeded",
+			wantData: `{"retry_after":5}`,
+		},
+		{
+			name:     "with_scalar_data",
+			raw:      `{"jsonrpc":"2.0","id":7,"error":{"code":-1,"message":"no","data":"detail"}}`,
+			wantCode: -1,
+			wantMsg:  "no",
+			wantData: `"detail"`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out struct {
+				Value string `json:"value"`
+			}
+			err := decodeResult([]byte(tc.raw), 7, &out)
+			rpcErr, ok := errors.AsType[*RPCError](err)
+			if !ok {
+				t.Fatalf("decodeResult err = %v, want *RPCError", err)
+			}
+			if errors.Is(err, ErrTransport) {
+				t.Fatalf("typed *RPCError should not match ErrTransport")
+			}
+			if rpcErr.Code != tc.wantCode || rpcErr.Message != tc.wantMsg || string(rpcErr.Data) != tc.wantData {
+				t.Fatalf("rpcErr = %+v, want code=%d message=%q data=%q", rpcErr, tc.wantCode, tc.wantMsg, tc.wantData)
+			}
+		})
+	}
+}
+
+func TestDecodeToolResultAcceptsResourceAndResourceLink(t *testing.T) {
+	blob := base64.StdEncoding.EncodeToString([]byte("binary-payload"))
+	raw := `{
+		"content": [
+			{
+				"type": "resource",
+				"resource": {
+					"uri": "file:///docs/readme.md",
+					"mimeType": "text/markdown",
+					"text": "# Hello",
+					"_meta": { "source": "repo" }
+				},
+				"annotations": { "audience": ["assistant"], "priority": 0.8 },
+				"_meta": { "trace": "r1" }
+			},
+			{
+				"type": "resource",
+				"resource": {
+					"uri": "file:///assets/logo.bin",
+					"mimeType": "application/octet-stream",
+					"blob": "` + blob + `"
+				}
+			},
+			{
+				"type": "resource",
+				"resource": {
+					"uri": "file:///empty.txt",
+					"text": ""
+				}
+			},
+			{
+				"type": "resource_link",
+				"uri": "https://example.com/spec.pdf",
+				"name": "spec.pdf",
+				"title": "MCP Specification",
+				"description": "Protocol specification",
+				"mimeType": "application/pdf",
+				"size": 0,
+				"icons": [
+					{
+						"src": "https://example.com/icon.svg",
+						"mimeType": "image/svg+xml",
+						"sizes": ["any"],
+						"theme": "light"
+					}
+				],
+				"annotations": { "audience": ["user"] },
+				"_meta": { "source": "catalog" }
+			}
+		]
+	}`
+	result, err := decodeToolResult(json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("decodeToolResult: %v", err)
+	}
+	if len(result.Content) != 4 {
+		t.Fatalf("len(result.Content) = %d, want 4", len(result.Content))
+	}
+	textRes := result.Content[0]
+	if textRes.Type != "resource" || textRes.Resource == nil || textRes.Resource.URI != "file:///docs/readme.md" ||
+		textRes.Resource.MimeType != "text/markdown" || textRes.Resource.Text == nil || *textRes.Resource.Text != "# Hello" ||
+		textRes.Resource.Blob != nil || string(textRes.Resource.Meta) != `{ "source": "repo" }` ||
+		string(textRes.Annotations) != `{ "audience": ["assistant"], "priority": 0.8 }` || string(textRes.Meta) != `{ "trace": "r1" }` {
+		t.Fatalf("unexpected text resource: %+v", textRes)
+	}
+	blobRes := result.Content[1]
+	if blobRes.Type != "resource" || blobRes.Resource == nil || blobRes.Resource.Blob == nil || *blobRes.Resource.Blob != blob || blobRes.Resource.Text != nil {
+		t.Fatalf("unexpected blob resource: %+v", blobRes)
+	}
+	emptyRes := result.Content[2]
+	if emptyRes.Type != "resource" || emptyRes.Resource == nil || emptyRes.Resource.Text == nil || *emptyRes.Resource.Text != "" {
+		t.Fatalf("unexpected empty text resource: %+v", emptyRes)
+	}
+	link := result.Content[3]
+	if link.Type != "resource_link" || link.URI != "https://example.com/spec.pdf" || link.Name != "spec.pdf" ||
+		link.Title != "MCP Specification" || link.Description != "Protocol specification" || link.MimeType != "application/pdf" ||
+		link.Size == nil || *link.Size != 0 || len(link.Icons) != 1 || link.Icons[0].Src != "https://example.com/icon.svg" ||
+		link.Icons[0].Theme != "light" || !slices.Equal(link.Icons[0].Sizes, []string{"any"}) {
+		t.Fatalf("unexpected resource_link: %+v", link)
+	}
+
+	marshaled, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("json.Marshal(result): %v", err)
+	}
+	roundTripped, err := decodeToolResult(marshaled)
+	if err != nil {
+		t.Fatalf("decodeToolResult(roundTripped): %v (raw=%s)", err, marshaled)
+	}
+	if len(roundTripped.Content) != 4 || roundTripped.Content[2].Resource.Text == nil || *roundTripped.Content[2].Resource.Text != "" ||
+		roundTripped.Content[3].Size == nil || *roundTripped.Content[3].Size != 0 {
+		t.Fatalf("round-trip lost fields: %+v", roundTripped)
+	}
+}
+
+func TestDecodeToolResultRejectsMalformedResources(t *testing.T) {
+	cases := []string{
+		`{"content":[{"type":"resource"}]}`,
+		`{"content":[{"type":"resource","resource":null}]}`,
+		`{"content":[{"type":"resource","text":"x"}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"","text":"x"}}]}`,
+		`{"content":[{"type":"resource","resource":{"text":"x"}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a"}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","blob":"eA=="}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","blob":"not-base64!"}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","_meta":[]}}]}`,
+		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","unknown":1}}]}`,
+		`{"content":[{"type":"resource","uri":"file:///a","resource":{"uri":"file:///a","text":"x"}}]}`,
+		`{"content":[{"type":"resource_link"}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a"}]}`,
+		`{"content":[{"type":"resource_link","name":"a"}]}`,
+		`{"content":[{"type":"resource_link","uri":"","name":"a"}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":""}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","text":"bad"}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","size":-1}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","icons":[null]}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","icons":[{"src":""}]}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","icons":[{"src":"https://example.com/i.png","theme":"invalid"}]}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","icons":[{"src":"https://example.com/i.png","unknown":true}]}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","annotations":[]}]}`,
+		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","_meta":"bad"}]}`,
+		`{"content":[{"type":"text","text":"hi","uri":"file:///a"}]}`,
+	}
+	for _, raw := range cases {
+		if _, err := decodeToolResult(json.RawMessage(raw)); !errors.Is(err, ErrTransport) {
+			t.Errorf("decodeToolResult(%s) err = %v, want ErrTransport", raw, err)
+		}
+	}
+}
+
+func TestStreamableRPCErrorPropagationAndInitializeFallback(t *testing.T) {
+	protocol := messages.SupportedProtocols()[0]
+	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+
+	t.Run("initialize rpc error returns ErrTransport", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request messages.Request
+			_ = json.NewDecoder(r.Body).Decode(&request)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"bad init"}}`, request.ID)
+		}))
+		defer server.Close()
+		if _, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second}); !errors.Is(err, ErrTransport) {
+			t.Fatalf("NewDialer err = %v, want ErrTransport", err)
+		}
+	})
+
+	t.Run("tools/call rpc error returns *RPCError", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request messages.Request
+			_ = json.NewDecoder(r.Body).Decode(&request)
+			w.Header().Set("Content-Type", "application/json")
+			switch request.Method {
+			case "initialize":
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+			case "notifications/initialized":
+				w.WriteHeader(http.StatusAccepted)
+			case "tools/call":
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"missing field","data":{"field":"query"}}}`, request.ID)
+			}
+		}))
+		defer server.Close()
+		peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer peer.Close(t.Context())
+		_, err = peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
+		rpcErr, ok := errors.AsType[*RPCError](err)
+		if !ok || rpcErr.Code != -32602 || rpcErr.Message != "missing field" || string(rpcErr.Data) != `{"field":"query"}` {
+			t.Fatalf("CallTool err = %v, want *RPCError(-32602)", err)
+		}
+	})
 }
 
 func TestStdioToolCallReadsPastNotifications(t *testing.T) {

@@ -53,6 +53,7 @@ type Config struct {
 	CredentialHeaders        []string
 	Models                   map[string]json.RawMessage
 	ObservedPrincipal        string
+	compiled                 *CompiledProfile
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
@@ -80,6 +81,19 @@ func ModelValid(kind Kind, model string) bool {
 }
 
 func (c Config) Model(model string) string {
+	if c.compiled != nil {
+		if resolved, ok := c.compiled.models[model]; ok {
+			return resolved
+		}
+		if c.Kind == KindGemini || c.Kind == KindVertexAI || c.Kind == KindAzureOpenAI {
+			return strings.TrimPrefix(model, "models/")
+		}
+		return model
+	}
+	return c.modelUncached(model)
+}
+
+func (c Config) modelUncached(model string) string {
 	bound := boundModel(c, model)
 	if c.Kind == KindGemini || c.Kind == KindVertexAI || c.Kind == KindAzureOpenAI {
 		return strings.TrimPrefix(bound, "models/")

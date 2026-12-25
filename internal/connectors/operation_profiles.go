@@ -272,6 +272,19 @@ func (c Config) WithSemanticHeader(name, value string) Config {
 	}
 	published[textproto.CanonicalMIMEHeaderKey(name)] = value
 	c.SemanticHeaders = published
+	if c.compiled != nil {
+		if c.compiled.headerErr == nil {
+			if err := validateSingleSemanticHeader(name, value, len(published), c.compiled.credentialHeaders); err != nil {
+				updated := *c.compiled
+				updated.headerErr = err
+				c.compiled = &updated
+			}
+		} else {
+			updated := *c.compiled
+			updated.headerErr = c.validateSemanticHeaders(c.compiled.profile)
+			c.compiled = &updated
+		}
+	}
 	return c
 }
 
@@ -286,14 +299,16 @@ func (c Config) ApplySemantic(req *http.Request) error {
 	for name, value := range c.SemanticHeaders {
 		req.Header.Set(name, value)
 	}
-	query := req.URL.Query()
-	for name, value := range c.QuerySettings {
-		if existing, found := query[name]; found && (len(existing) != 1 || existing[0] != value) {
-			return fmt.Errorf("query setting %s collides with operation addressing", name)
+	if len(c.QuerySettings) > 0 {
+		query := req.URL.Query()
+		for name, value := range c.QuerySettings {
+			if existing, found := query[name]; found && (len(existing) != 1 || existing[0] != value) {
+				return fmt.Errorf("query setting %s collides with operation addressing", name)
+			}
+			query.Set(name, value)
 		}
-		query.Set(name, value)
+		req.URL.RawQuery = query.Encode()
 	}
-	req.URL.RawQuery = query.Encode()
 	return nil
 }
 

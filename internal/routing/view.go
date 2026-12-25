@@ -92,7 +92,7 @@ func (p ProviderView) Metadata(model string) (ModelMetadata, bool) {
 	return p.provider.Metadata(model)
 }
 func (p ProviderView) Connector() connectors.Config {
-	return p.provider.Connector().Clone()
+	return p.provider.Connector().Clone().WithCompiledProfile(p.provider.compiledProfile)
 }
 
 func (v *View) LookupRoute(slug string) (RouteView, bool) {
@@ -206,6 +206,18 @@ func (v *View) ToolGuardrailEngine(toolsetID, key string) *guardrails.Engine {
 }
 func (v *View) MCPToolset(revisionID string) (MCPToolsetResolution, bool) {
 	return v.snapshot.MCPToolset(revisionID)
+}
+func (v *View) MCPToolsetSummary(revisionID string) (MCPToolsetSummary, bool) {
+	if v == nil {
+		return MCPToolsetSummary{}, false
+	}
+	return v.snapshot.MCPToolsetSummary(revisionID)
+}
+func (v *View) MCPToolsetLookup(revisionID, alias string) (MCPToolsetTool, MCPToolsetLookupStatus, bool) {
+	if v == nil {
+		return MCPToolsetTool{}, MCPToolsetLookupNotFound, false
+	}
+	return v.snapshot.MCPToolsetLookup(revisionID, alias)
 }
 func (v *View) HasCodeAdapters(route code.Route) bool { return v.snapshot.HasCodeAdapters(route) }
 func (v *View) CodeProviders(route code.Route, path string, transport adapter.Transport) []string {

@@ -111,8 +111,12 @@ func (s *Retained) reserveRetainedCostForEntry(ctx context.Context, x *Run, p *P
 		return bounds, nil
 	}
 	hold := x.Accounting.holds.Including(bounds).Reservation(x.Identity.accountingID())
-	err := s.Admission.GrowCost(ctx, lease, hold, time.Duration(route.OverallTimeout)*time.Millisecond)
 	x.mu.Unlock()
+
+	ttl := time.Duration(route.OverallTimeout) * time.Millisecond
+	x.Accounting.costGrowMu.Lock()
+	err := s.Admission.GrowCost(ctx, lease, hold, ttl)
+	x.Accounting.costGrowMu.Unlock()
 	return bounds, err
 }
 

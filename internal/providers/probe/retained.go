@@ -65,7 +65,7 @@ func (p *Prober) certifyRetained(ctx context.Context, t Target, model string, tu
 	}
 	status, body := resp.status, resp.body
 	if status != http.StatusOK {
-		return statusError(t, status, body)
+		return statusError(t, status, resp.header, body)
 	}
 	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 1 << 20})
 	if err != nil || source.Root().Kind() != oif.Object {
@@ -96,14 +96,14 @@ func (p *Prober) certifyAgentResources(ctx context.Context, t Target, model stri
 	if err != nil {
 		return err
 	}
-	status, body, err := p.call(ctx, t, http.MethodGet, endpoint, nil)
+	resp, err := p.call(ctx, t, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK {
-		return statusError(t, status, body)
+	if resp.status != http.StatusOK {
+		return statusError(t, resp.status, resp.header, resp.body)
 	}
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 1 << 20})
+	source, err := oif.ParseJSON(resp.body, oif.Limits{MaxBytes: 1 << 20})
 	if err != nil {
 		return &Failure{Reason: ProviderProtocolError, Detail: "The provider returned an invalid agent collection."}
 	}

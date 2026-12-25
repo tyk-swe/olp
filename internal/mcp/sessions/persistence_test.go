@@ -51,8 +51,13 @@ func TestStoreValidationAndReplies(t *testing.T) {
 		if ok, err := store.Delete(ctx, "id", Binding{}); ok != tc.ok || !errors.Is(err, tc.err) {
 			t.Error(tc, ok, err)
 		}
-		if err := store.Initialize(ctx, "id", Binding{}); !errors.Is(err, tc.err) {
-			t.Error(tc, err)
+		if ok, err := store.Initialize(ctx, "id", Binding{}); ok != tc.ok || !errors.Is(err, tc.err) {
+			t.Error(tc, ok, err)
 		}
+	}
+	storeErr := errors.New("valkey unavailable")
+	failing := sessionStore(t, func(...string) (any, error) { return nil, storeErr })
+	if ok, err := failing.Initialize(ctx, "id", Binding{}); ok || !errors.Is(err, storeErr) {
+		t.Errorf("failing Initialize = (%v, %v), want (false, %v)", ok, err, storeErr)
 	}
 }
