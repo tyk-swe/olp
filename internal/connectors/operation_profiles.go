@@ -273,15 +273,15 @@ func (c Config) WithSemanticHeader(name, value string) Config {
 	published[textproto.CanonicalMIMEHeaderKey(name)] = value
 	c.SemanticHeaders = published
 	if c.compiled != nil {
-		var err error
 		if c.compiled.headerErr == nil {
-			err = validateSingleSemanticHeader(name, value, len(published), c.compiled.credentialHeaders)
+			if err := validateSingleSemanticHeader(name, value, len(published), c.compiled.credentialHeaders); err != nil {
+				updated := *c.compiled
+				updated.headerErr = err
+				c.compiled = &updated
+			}
 		} else {
-			err = c.validateSemanticHeaders(c.compiled.profile)
-		}
-		if err != c.compiled.headerErr {
 			updated := *c.compiled
-			updated.headerErr = err
+			updated.headerErr = c.validateSemanticHeaders(c.compiled.profile)
 			c.compiled = &updated
 		}
 	}
