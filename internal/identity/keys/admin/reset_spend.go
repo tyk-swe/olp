@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -25,18 +27,22 @@ func decodeResetSpend(r *http.Request) (string, error) {
 	if r.ContentLength == 0 {
 		return "", nil
 	}
-	var req resetSpendRequest
-	if err := httpkit.Decode(r, &req); err != nil {
+	var raw json.RawMessage
+	if err := httpkit.DecodeUnique(r, &raw); err != nil {
 		return "", err
 	}
-	if req.Model == nil {
+	// Do not interpret misspelled or duplicate model filters as a key-wide reset.
+	doc, err := oif.ParseJSON(raw, oif.Limits{MaxNodes: 2})
+	if err != nil || doc.Root().Kind() != oif.Object {
+		return "", problem.Invalid("model", "Send an object with at most one model filter.")
+	}
+	value, found := doc.Root().Lookup("model")
+	if doc.Root().Len() == 0 || (found && value.Kind() == oif.Null) {
 		return "", nil
 	}
-	model := strings.TrimSpace(*req.Model)
-	if model == "" {
-		return "", nil
-	}
-	if !authority.ValidModelIdentifier(model) {
+	text, ok := value.Text()
+	model := strings.TrimSpace(text)
+	if !ok || !authority.ValidModelIdentifier(model) {
 		return "", problem.Invalid("model", "Use a valid upstream model identifier or omit model to reset total key spend.")
 	}
 	return model, nil

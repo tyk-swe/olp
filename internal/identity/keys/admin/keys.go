@@ -178,7 +178,7 @@ func (a *API) keyBudgetSQL() string {
 	if a.server.LimitsEnforced() {
 		enforcement = "true"
 	}
-	totalField := `CASE WHEN k.effective_limits->>'total_cost_limit' IS NULL THEN NULL ELSE jsonb_set(` + ledger.KeyTotalBudgetSQL("k") + `,'{limit}',COALESCE(k.policy->'total_cost_limit','null'::jsonb)) END`
+	totalField := `CASE WHEN k.effective_limits->>'total_cost_limit' IS NULL THEN NULL ELSE jsonb_set(` + ledger.KeyTotalBudgetSQL("k") + `,'{limit}',COALESCE(k.effective_limits->'total_cost_limit','null'::jsonb)) END`
 	return `olp.budget_allowances(k.id,k.effective_limits,jsonb_set(jsonb_set(jsonb_set(` + ledger.KeyBudgetSQL("k") +
 		`||jsonb_build_object('enforcement_active',` + enforcement + `,'total',` + totalField +
 		`),'{daily,limit}',COALESCE(k.policy->'daily_cost_limit','null'::jsonb)),'{monthly,limit}',COALESCE(k.policy->'monthly_cost_limit','null'::jsonb)),'{weekly,limit}',COALESCE(k.policy->'weekly_cost_limit','null'::jsonb)))`

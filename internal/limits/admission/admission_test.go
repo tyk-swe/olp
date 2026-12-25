@@ -332,3 +332,27 @@ func TestJoinedLeasesPipelineSettleAndRefund(t *testing.T) {
 		}
 	})
 }
+
+func TestGrowCostHonorsSoftTotalBudget(t *testing.T) {
+	t.Parallel()
+	for _, soft := range []bool{false, true} {
+		s := &server{answers: map[string]answer{"reserve_cost": {value: costGranted}}}
+		req := costRequest(limits.BasisCost, false)
+		req.Cost.Daily, req.Cost.Total = nil, new("10")
+		req.Cost.Soft = soft
+		lease, err := limiterOn(t, s).Reserve(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.answers["reserve_cost"] = answer{value: []any{int64(1), int64(0), "total_cost_estimate", int64(1000), int64(0), int64(0)}}
+		err = lease.GrowCost(t.Context(), "11", "11", requestID, time.Second)
+		if soft && err != nil {
+			t.Fatalf("soft total blocked cost growth: %v", err)
+		}
+		if !soft {
+			if exceeded, ok := errors.AsType[*limits.ExceededError](err); !ok || exceeded.Dimension != limits.DimensionTotalCost {
+				t.Fatalf("hard total should reject cost growth, got %v", err)
+			}
+		}
+	}
+}

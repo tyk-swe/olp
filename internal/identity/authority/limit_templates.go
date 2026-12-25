@@ -20,7 +20,7 @@ func (t LimitTemplates) Normalized() (LimitTemplates, error) {
 		if !ids.ValidRouteSlug(name) {
 			return AdmissionLimits{}, invalid("templates", "Use valid route-style names for templates.")
 		}
-		return limits.Normalized()
+		return limits.normalizedShared()
 	})
 }
 
@@ -50,7 +50,7 @@ func (t LimitTemplates) Resolve(name *string, local AdmissionLimits) (AdmissionL
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
-	base, err = base.Normalized()
+	base, err = base.normalizedShared()
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
@@ -84,10 +84,6 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		}
 		return a
 	}
-	duration := a.BudgetDuration
-	if duration == nil {
-		duration = b.BudgetDuration
-	}
 	return AdmissionLimits{
 		RequestsPerMinute: minimum(a.RequestsPerMinute, b.RequestsPerMinute),
 		TokensPerMinute:   minimum(a.TokensPerMinute, b.TokensPerMinute),
@@ -95,8 +91,8 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		DailyCostLimit:    money(a.DailyCostLimit, b.DailyCostLimit),
 		MonthlyCostLimit:  money(a.MonthlyCostLimit, b.MonthlyCostLimit),
 		WeeklyCostLimit:   money(a.WeeklyCostLimit, b.WeeklyCostLimit),
-		TotalCostLimit:    money(a.TotalCostLimit, b.TotalCostLimit),
-		BudgetDuration:    duration,
+		TotalCostLimit:    a.TotalCostLimit,
+		BudgetDuration:    a.BudgetDuration,
 		CostBasis:         a.CostBasis,
 		EnforcementMode:   a.EnforcementMode,
 	}

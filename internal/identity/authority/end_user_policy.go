@@ -167,6 +167,14 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	}, nil
 }
 
+// Shared policies also apply to accounts whose ledgers have calendar windows only.
+func (policy AdmissionLimits) normalizedShared() (AdmissionLimits, error) {
+	if policy.TotalCostLimit != nil || policy.BudgetDuration != nil {
+		return AdmissionLimits{}, invalid("total_cost_limit", "Total budgets require an API key, route, or upstream model.")
+	}
+	return policy.Normalized()
+}
+
 func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 	if p == nil {
 		return nil, nil
@@ -177,7 +185,7 @@ func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 	if len(p.Overrides) > 256 || len(p.Blocked) > 256 {
 		return nil, invalid("end_user_policy", "At most 256 overrides and 256 blocked digests are supported.")
 	}
-	defaults, err := p.Defaults.Normalized()
+	defaults, err := p.Defaults.normalizedShared()
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +193,7 @@ func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 		if !attribution.ValidEndUserDigest(digest) {
 			return AdmissionLimits{}, invalid("end_user_policy.overrides", "Use project-scoped SHA-256 digests as override keys.")
 		}
-		return policy.Normalized()
+		return policy.normalizedShared()
 	})
 	if err != nil {
 		return nil, err

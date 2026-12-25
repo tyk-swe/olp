@@ -72,3 +72,19 @@ func TestLimitsForModelAndCostBoundaries(t *testing.T) {
 		t.Fatalf("expected uncapped model to have no limits, got %+v", p)
 	}
 }
+
+func TestTotalBudgetScope(t *testing.T) {
+	t.Parallel()
+	total := AdmissionLimits{TotalCostLimit: new("20"), BudgetDuration: new("7d")}
+	if _, err := (LimitTemplates{"project": total}).Normalized(); err == nil {
+		t.Fatal("accepted a total budget on a template shared by non-key accounts")
+	}
+	if _, err := (&EndUserPolicy{Defaults: total}).Normalized(); err == nil {
+		t.Fatal("accepted a total budget without an end-user ledger window")
+	}
+	templates := LimitTemplates{"project": {DailyCostLimit: new("5")}}
+	got, err := templates.Resolve(new("project"), total)
+	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "20" || got.BudgetDuration == nil || *got.BudgetDuration != "7d" || got.DailyCostLimit == nil || *got.DailyCostLimit != "5" {
+		t.Fatalf("binding a daily template changed the key's total budget: %+v, %v", got, err)
+	}
+}

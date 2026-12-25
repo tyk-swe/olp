@@ -109,3 +109,13 @@ func TestNormalizeModelLimitsAndCustomBudget(t *testing.T) {
 		}
 	})
 }
+
+func TestResetSpendRejectsAmbiguousScope(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{`{"model":" "}`, `{"models":"one"}`, `{"model":"one","model":null}`, `null`} {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		if _, err := decodeResetSpend(req); err == nil {
+			t.Errorf("accepted ambiguous reset %s", body)
+		}
+	}
+}
