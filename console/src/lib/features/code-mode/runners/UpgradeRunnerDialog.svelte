@@ -5,6 +5,8 @@
   import { pluginQueries } from '#lib/domain/plugins/api.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -18,12 +20,13 @@
   const choices = $derived(upgrades(builds.data ?? [], runner));
   const action = useMutation<'buildId' | 'options'>();
   const draft = $state({ buildId: '', options: '' });
+  let clearOptions = $state(false);
   let affectedRoutes = $state<UpgradeResult['affected_routes']>();
-  const dirty = $derived(!affectedRoutes && (draft.buildId !== '' || draft.options !== ''));
+  const dirty = $derived(!affectedRoutes && (draft.buildId !== '' || clearOptions || draft.options !== ''));
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
-    const checked = validateUpgrade(draft, choices);
+    const checked = validateUpgrade({ buildId: draft.buildId, options: clearOptions ? '{}' : draft.options }, choices);
     if (!action.check(checked)) return focusFormError(form);
     if (
       !(await action.submit(
@@ -32,6 +35,7 @@
         (result) => {
           draft.buildId = '';
           draft.options = '';
+          clearOptions = false;
           void refresh();
           if (result.republish_required) affectedRoutes = result.affected_routes;
           else onClose();
@@ -74,15 +78,19 @@
               bind:value={draft.buildId}
               error={action.fieldErrors.buildId}
             />
-            <JsonField
-              label="Options JSON"
-              rootType="object"
-              rows={4}
-              hint="Leave blank to keep current options. Enter an empty object to clear them."
-              template={'{\n  "timeout_ms": 30000\n}'}
-              bind:value={draft.options}
-              error={action.fieldErrors.options}
-            />
+            <Advanced label="Options" open={Boolean(action.fieldErrors.options)}>
+              <CheckField label="Clear existing options" bind:checked={clearOptions} />
+              <JsonField
+                label="Options JSON"
+                rootType="object"
+                rows={4}
+                hint="Leave blank to keep current options, or check Clear existing options above."
+                template={'{\n  "timeout_ms": 30000\n}'}
+                disabled={clearOptions}
+                bind:value={draft.options}
+                error={action.fieldErrors.options}
+              />
+            </Advanced>
           </fieldset>
           <FormErrorSummary message={action.error} />
           <FormActions submit="Upgrade & restart" busyLabel="Upgrading…" busy={action.busy} onCancel={close} />

@@ -5,9 +5,11 @@
   import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { formatCost, formatInteger } from '#lib/format.js';
+  import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
@@ -17,6 +19,19 @@
   const compare = $derived(playground.compare);
   const routes = $derived(playground.routes.data ?? []);
   const laneCount = $derived(compare.lanes.length);
+  const hasMessages = $derived(compare.lanes.some((lane) => lane.messages.length > 0));
+  const routeNoun = $derived(`${laneCount} ${laneCount === 1 ? 'route' : 'routes'}`);
+  const promptAriaLabel = $derived(hasMessages ? 'Follow-up message' : 'Comparison prompt');
+  const promptPlaceholder = $derived(
+    hasMessages ? `Send a follow-up message to all ${routeNoun}…` : `Send a prompt to all ${routeNoun}…`
+  );
+
+  function submitShortcut(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    if (compare.running) return;
+    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+  }
 
   function isBestTtft(lane: CompareLane): boolean {
     return compare.bestTtft !== null && lane.ttftMs !== null && lane.ttftMs === compare.bestTtft;
@@ -122,6 +137,18 @@
   {/if}
 
   <section class="compare-main" aria-label="Route comparison lanes">
+    <QueryView
+      query={playground.routes}
+      loading="Loading active routes…"
+      failure={`${errorMessage(playground.routes.error, 'Active routes could not be loaded.')} You can still enter a route slug.`}
+      retryLabel="Retry routes"
+      compact
+    >
+      {#if playground.routes.data?.length === 0}
+        <small>No active routes are available. Activate a route to get started.</small>
+      {/if}
+    </QueryView>
+
     <div class="lanes-grid" style:--lane-count={laneCount}>
       {#each compare.lanes as lane, index (lane.id)}
         <article class="card lane-card" data-testid={`compare-lane-${index}`}>
@@ -130,6 +157,7 @@
               <input
                 class="lane-route-input mono"
                 aria-label={`Lane ${index + 1} route slug`}
+                title={lane.model || undefined}
                 bind:value={lane.model}
                 list="compare-routes-list"
                 autocomplete="off"
@@ -154,7 +182,7 @@
                 {lane.providerModel ?? (lane.model.trim() ? 'Ready' : 'No route selected')}
               </span>
               <div class="lane-controls">
-                {#if lane.execution.streaming}
+                {#if lane.running}
                   <Button small onclick={lane.cancel}>Cancel</Button>
                 {/if}
                 <label class="raw-switch">
@@ -200,7 +228,16 @@
             {/if}
 
             {#if lane.error}
-              <Callout tone="danger">{lane.error}</Callout>
+              {#if lane.failedPrompt && !lane.running}
+                <Callout tone="danger">
+                  {lane.error}
+                  {#snippet actions()}
+                    <Button small onclick={() => compare.retryLane(lane.id)}>Retry</Button>
+                  {/snippet}
+                </Callout>
+              {:else}
+                <Callout tone="danger">{lane.error}</Callout>
+              {/if}
             {/if}
           </div>
 
@@ -233,12 +270,14 @@
       aria-describedby={compare.validationError ? `${id}-error` : undefined}
       onsubmit={compare.submit}
     >
-      <input
+      <TextareaField
+        inline
         class="followup-input"
-        type="text"
-        aria-label="Follow-up message"
+        rows={2}
+        label={promptAriaLabel}
         bind:value={compare.followUpInput}
-        placeholder={`Send a follow-up message to all ${laneCount} ${laneCount === 1 ? 'route' : 'routes'}…`}
+        placeholder={promptPlaceholder}
+        onkeydown={submitShortcut}
       />
       {#if compare.running}
         <Button onclick={compare.cancelAll}>Cancel all</Button>
@@ -350,6 +389,9 @@
     color: var(--foreground);
     font-size: var(--text-body-sm);
     font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .lane-route-input:hover,
@@ -469,22 +511,27 @@
 
   .followup-bar {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     gap: 0.5rem;
     padding: 0.5rem 0.625rem;
   }
 
-  .followup-input {
+  .followup-bar :global(.followup-input) {
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 2.75rem;
+    max-height: 12rem;
     border: 0;
     background: transparent;
     padding: 0.375rem 0.5rem;
     color: var(--foreground);
+    font-family: inherit;
     font-size: var(--text-body-sm);
+    line-height: 1.45;
+    resize: vertical;
   }
 
-  .followup-input:focus {
+  .followup-bar :global(.followup-input:focus) {
     outline: none;
   }
 

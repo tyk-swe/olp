@@ -29,6 +29,7 @@
   import InlineThresholdAlerts from './InlineThresholdAlerts.svelte';
   import {
     availableDestinations,
+    formatAlertSyncFailure,
     inlineAlertRows,
     inlineAlertsChanged,
     matchingThresholdRules,
@@ -36,7 +37,8 @@
     validateInlineAlerts,
     type BudgetSubjectKind,
     type InlineAlertRow,
-    type InlineAlertRowError
+    type InlineAlertRowError,
+    type SyncInlineAlertsResult
   } from './inlineAlerts';
 
   let {
@@ -81,6 +83,9 @@
 
   const matchedRules = $derived(matchingThresholdRules(rulesQuery.data ?? [], subjectKind, subjectId));
   const scopedDestinations = $derived(availableDestinations(destinationsQuery.data ?? [], scopeProjectId));
+  const alertsUnavailable = $derived(rulesQuery.isError || destinationsQuery.isError);
+  const alertsLoadError = $derived(rulesQuery.isError ? rulesQuery.error : destinationsQuery.error);
+  const alertsRetrying = $derived(rulesQuery.isFetching || destinationsQuery.isFetching);
 
   let draft = $state(aggregateBudgetDraft());
   let etag = $state('');
@@ -88,7 +93,7 @@
   let alertRows = $state<InlineAlertRow[]>([]);
   let alertRowErrors = $state<Record<string, InlineAlertRowError>>({});
   let alertError = $state('');
-  let alertsSignature = $state('');
+  let alertsSignature = $state<string | null>(null);
   const action = useAction<AggregateBudgetField>();
   const dirty = $derived(
     Boolean(etag) &&
@@ -112,13 +117,23 @@
     if (!rulesQuery.isSuccess) return;
     const signature = matchedRules.map((rule) => `${rule.id}:${rule.etag}`).join('|');
     if (signature === alertsSignature) return;
-    if (!alertsSignature || !inlineAlertsChanged(matchedRules, alertRows)) {
+    if (alertsSignature === null || !inlineAlertsChanged(matchedRules, alertRows)) {
       alertRows = inlineAlertRows(matchedRules);
       alertRowErrors = {};
       alertError = '';
       alertsSignature = signature;
     }
   });
+
+  async function retryAlerts() {
+    const refetches: Promise<unknown>[] = [];
+    if (rulesQuery.isError) refetches.push(rulesQuery.refetch());
+    if (destinationsQuery.isError) refetches.push(destinationsQuery.refetch());
+    if (refetches.length === 0) {
+      refetches.push(rulesQuery.refetch(), destinationsQuery.refetch());
+    }
+    await Promise.all(refetches);
+  }
 
   async function reload() {
     const result = await query.refetch();
@@ -156,14 +171,25 @@
       }
     }
 
+    const budgetChanged = hasChanges(saved, aggregateBudgetPolicy(draft));
+    const shouldSaveBudget = budgetChanged || !shouldSyncAlerts;
     const snapshotRows = $state.snapshot(alertRows);
     const snapshotRules = matchedRules;
+    let alertSyncFailed = false;
 
     const accepted = await action.run(
       async () => {
-        const value = await putBudget(projectId, etag, checked.value, organizationId);
+        let budgetSaved = false;
+        if (shouldSaveBudget) {
+          const value = await putBudget(projectId, etag, checked.value, organizationId);
+          budgetSaved = true;
+          client.setQueryData(budgetKey, value);
+          load(value);
+          if (projectId || organizationId) await client.invalidateQueries({ queryKey: projectKeys.root });
+        }
+        let alertResult: SyncInlineAlertsResult | null = null;
         if (shouldSyncAlerts) {
-          await syncInlineAlerts({
+          alertResult = await syncInlineAlerts({
             initialRules: snapshotRules,
             rows: snapshotRows,
             subjectKind,
@@ -175,21 +201,26 @@
             remove: deleteRule
           });
         }
-        return value;
+        return { budgetSaved, alertResult };
       },
-      async (value) => {
-        client.setQueryData(budgetKey, value);
-        load(value);
-        if (projectId || organizationId) await client.invalidateQueries({ queryKey: projectKeys.root });
-        if (shouldSyncAlerts) {
-          alertsSignature = '';
-          await client.invalidateQueries({ queryKey: notificationQueries.root });
+      async ({ budgetSaved, alertResult }) => {
+        if (!alertResult || alertResult.ok) {
+          if (shouldSyncAlerts) {
+            alertsSignature = null;
+            await client.invalidateQueries({ queryKey: notificationQueries.root });
+          }
+          notify(`${title} saved.`);
+          return;
         }
-        notify(`${title} saved.`);
+        alertSyncFailed = true;
+        alertRows = alertResult.reconciledRows;
+        alertRowErrors = alertResult.rowErrors;
+        alertError = formatAlertSyncFailure(alertResult, { budgetSaved, subjectLabel: title });
+        await client.invalidateQueries({ queryKey: notificationQueries.root });
       },
       { serverFields: aggregateBudgetServerFields }
     );
-    if (!accepted) await focusFormError(form);
+    if (!accepted || alertSyncFailed) await focusFormError(form);
   }
 </script>
 
@@ -271,7 +302,10 @@
           editable={canEditAlerts}
           busy={action.busy}
           loading={rulesQuery.isPending || destinationsQuery.isPending}
-          unavailable={rulesQuery.isError || destinationsQuery.isError}
+          unavailable={alertsUnavailable}
+          error={alertsLoadError}
+          retrying={alertsRetrying}
+          onRetry={retryAlerts}
           rowErrors={alertRowErrors}
         />
       {/if}

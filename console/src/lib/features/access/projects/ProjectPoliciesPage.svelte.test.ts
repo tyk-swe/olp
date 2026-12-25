@@ -226,7 +226,13 @@ it('prompts before switching tabs when PublicationPanel, ProjectPolicyEditor, or
     expect(input.disabled).toBe(false);
     return input;
   });
-  const routeGroupsField = await eventually(() => findControl(target, 'Member routes', HTMLTextAreaElement));
+  const routeGroupsField = await eventually(() => findControl(target, 'Member routes', HTMLInputElement));
+  const removeRouteChip = await eventually(() => {
+    const button = target.querySelector<HTMLButtonElement>('button[aria-label="Remove alpha"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  expect(routeGroupsField.getAttribute('role')).toBe('combobox');
 
   // Dirty PublicationPanel only
   publishCheckbox.click();
@@ -240,7 +246,8 @@ it('prompts before switching tabs when PublicationPanel, ProjectPolicyEditor, or
   expect(projectUrl.searchParams.get('tab')).toBe('models');
 
   // Dirty route groups ProjectPolicyEditor too; should still prompt only once
-  setFieldValue(routeGroupsField, 'beta');
+  removeRouteChip.click();
+  flushSync();
   expect(navigateTo(`/projects/${projectId}?tab=end-users`)).toBe(false);
   expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
   unsavedChangesPrompt.current!.finish(false);

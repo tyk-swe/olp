@@ -23,8 +23,14 @@
     { key: 'realtime', label: 'Realtime trace' }
   ] as const;
 
-  let { initialRoute = '' }: { initialRoute?: string } = $props();
-  const playground = untrack(() => new PlaygroundState(initialRoute));
+  let {
+    initialRoute = '',
+    initialSurface = '',
+    initialOperation = ''
+  }: { initialRoute?: string; initialSurface?: string; initialOperation?: string } = $props();
+  const playground = untrack(
+    () => new PlaygroundState({ route: initialRoute, surface: initialSurface, operation: initialOperation })
+  );
   const viewModes = [
     { value: 'single', label: 'Single' },
     { value: 'compare', label: 'Compare' }
@@ -47,6 +53,7 @@
           name="playground-view-mode"
           value={playground.viewMode}
           items={viewModes}
+          hideLabel
           onChange={(value) => {
             if (value === 'single' || value === 'compare') playground.setViewMode(value);
           }}
@@ -71,7 +78,7 @@
           Export code
         </Button>
         {#if playground.viewMode === 'compare'}
-          <Button small onclick={playground.compare.clearAll}>Clear</Button>
+          <Button small disabled={playground.compare.running} onclick={playground.compare.clearAll}>Clear</Button>
         {/if}
       </div>
     {/if}

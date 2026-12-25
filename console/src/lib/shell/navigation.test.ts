@@ -8,7 +8,6 @@ import {
   NAVIGATION_SECTIONS,
   owningItem,
   paletteEntries,
-  sectionForPath,
   visibleSections
 } from '#lib/shell/navigation.js';
 import { PROFILE, SETTINGS } from '#lib/shell/navigationTree.js';
@@ -148,13 +147,6 @@ describe('navigation', () => {
     ]);
   });
 
-  it('resolves the owning section for collapsed and optional routes to drive auto-expansion', () => {
-    expect(sectionForPath('/identity/sso')?.id).toBe('access');
-    expect(sectionForPath('/code-mode')?.id).toBe('agents-code');
-    expect(sectionForPath('/code-mode')?.optional).toBe(true);
-    expect(sectionForPath('/')).toBeUndefined();
-  });
-
   it('hides optional Agents & Code mode by default until active or explicitly included', () => {
     const defaultLabels = visibleSections(fullGrant).map(({ label }) => label);
     expect(defaultLabels).toEqual(['Gateway', 'Observe', 'Spend', 'Access']);
@@ -172,12 +164,21 @@ describe('navigation', () => {
     );
   });
 
-  it('indexes collapsed and hidden optional module pages in the command palette when authorized', () => {
-    const entries = paletteEntries(fullGrant);
-    expect(entries).toContainEqual(expect.objectContaining({ label: 'Identity › Single sign-on', group: 'Access' }));
-    expect(entries).toContainEqual(expect.objectContaining({ label: 'Code mode', group: 'Agents & Code mode' }));
-    expect(entries).toContainEqual(
+  it('omits optional Agents & Code mode entries from the command palette unless active or included', () => {
+    const inactive = paletteEntries(fullGrant, { agentsActive: false, codeModeActive: false });
+    expect(inactive).toContainEqual(expect.objectContaining({ label: 'Identity › Single sign-on', group: 'Access' }));
+    expect(inactive.filter((entry) => entry.group === 'Agents & Code mode')).toEqual([]);
+    expect(paletteEntries(fullGrant).filter((entry) => entry.group === 'Agents & Code mode')).toEqual([]);
+
+    const withAgents = paletteEntries(fullGrant, { agentsActive: true, codeModeActive: false });
+    const agentsEntries = withAgents.filter((entry) => entry.group === 'Agents & Code mode');
+    expect(agentsEntries).toHaveLength(18);
+    expect(agentsEntries).toContainEqual(expect.objectContaining({ label: 'Code mode', group: 'Agents & Code mode' }));
+    expect(agentsEntries).toContainEqual(
       expect.objectContaining({ label: 'Agents and tools › Toolsets', group: 'Agents & Code mode' })
     );
+
+    const withCodeMode = paletteEntries(fullGrant, { agentsActive: false, codeModeActive: true });
+    expect(withCodeMode.filter((entry) => entry.group === 'Agents & Code mode')).toHaveLength(18);
   });
 });

@@ -15,7 +15,12 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { auditKeys } from '#lib/features/access/audit/api.js';
-  import { auditActionOptions, auditResourceTypeOptions } from '#lib/features/access/audit/auditTaxonomy.js';
+  import {
+    auditActionLabel,
+    auditActionOptions,
+    auditResourceTypeLabel,
+    auditResourceTypeOptions
+  } from '#lib/features/access/audit/auditTaxonomy.js';
   import { normalizeAuditResourceKind } from '#lib/navigation/entityLinks.js';
 
   import { createQuery } from '@tanstack/svelte-query';
@@ -174,11 +179,13 @@
   >
     {#snippet row(event)}
       {@const resourceKind = normalizeAuditResourceKind(event.resource_type)}
+      {@const actionLabel = auditActionLabel(event.action)}
+      {@const resourceLabel = auditResourceTypeLabel(event.resource_type)}
       <td>{formatDate(event.occurred_at)}</td>
       <td>{auditActorLabel(event)}</td>
-      <td><code>{event.action}</code></td>
+      <td title={event.action}>{actionLabel}</td>
       <td>
-        <strong>{event.resource_type}</strong>
+        <strong title={event.resource_type}>{resourceLabel}</strong>
         {#if event.resource_id}
           <div class="resource-id">
             <EntityLink
@@ -186,7 +193,7 @@
               id={event.resource_id}
               mono
               copy
-              copyAriaLabel={`Copy ${event.resource_type} ID ${event.resource_id}`}
+              copyAriaLabel={`Copy ${resourceLabel} ID ${event.resource_id}`}
             />
           </div>
         {/if}
@@ -213,10 +220,6 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
     gap: var(--space);
-  }
-
-  code {
-    font-size: var(--text-caption);
   }
 
   td strong {

@@ -3,7 +3,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -16,7 +16,7 @@
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { GUARDRAIL_TYPES } from '#lib/management/enums.js';
+  import { GUARDRAIL_TYPE_OPTION_GROUPS } from '#lib/domain/guardrails/labels.js';
   import type { Definition } from '#lib/domain/guardrails/api.js';
   import CredentialsPanel from './CredentialsPanel.svelte';
   import { activateDefinition, saveDefinition as saveDefinitionAPI, type Credential } from './api';
@@ -70,7 +70,6 @@
   const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const error = $derived(saveMutation.error || activateMutation.error);
   const external = $derived(externalDefinition(draft.type));
-  const typeOptions = GUARDRAIL_TYPES.map((value) => ({ value, label: value }));
   const credentialOptions = $derived(
     credentials
       .filter((item) => item.project_id === draft.project)
@@ -233,14 +232,13 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title={selected ? selected.name : 'New check'}
   description={selected ? `Revision ${selected.revision}` : undefined}
   placement="side"
   size="wide"
   {dirty}
   {busy}
-  dismissOnBackdrop={false}
   {onClose}
 >
   <form class="form-grid" onsubmit={saveDefinition}>
@@ -263,7 +261,7 @@
     />
     <SelectField
       label="Type"
-      options={typeOptions}
+      groups={GUARDRAIL_TYPE_OPTION_GROUPS}
       disabled={!!selected}
       value={draft.type}
       onchange={(event) => handleTypeChange(event.currentTarget.value as Definition['type'])}
@@ -543,7 +541,7 @@
         draft.creatingCredential = false;
       }}
     />{/if}
-</Dialog>
+</FormDialog>
 
 <style>
   .replacement,

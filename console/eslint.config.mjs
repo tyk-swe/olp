@@ -7,7 +7,7 @@ import { consoleUxPlugin } from './scripts/eslint-ux-rules.mjs';
 const tsFiles = ['**/*.{ts,tsx}'];
 const scriptFiles = ['eslint.config.mjs', 'scripts/**/*.mjs', 'prettier.config.js'];
 const svelteFiles = ['src/**/*.svelte', 'tests/**/*.svelte'];
-const featureSvelteFiles = ['src/lib/features/**/*.svelte'];
+const primitiveGuardedSvelteFiles = ['src/lib/features/**/*.svelte', 'src/lib/domain/**/*.svelte'];
 const javaScriptRules = js.configs.recommended.rules;
 const typeScriptRecommendedRules = tseslint.configs.recommended.reduce(
   (rules, config) => ({ ...rules, ...config.rules }),
@@ -231,7 +231,7 @@ export default [
     }
   },
   {
-    files: featureSvelteFiles,
+    files: primitiveGuardedSvelteFiles,
     plugins: { primitives: consolePrimitivesPlugin },
     rules: {
       'primitives/no-raw-table': 'error',
@@ -240,7 +240,8 @@ export default [
       'primitives/no-raw-textarea': 'error',
       'primitives/no-raw-select': 'error',
       'primitives/no-raw-switch': 'error',
-      'primitives/no-raw-field-error': 'error'
+      'primitives/no-raw-field-error': 'error',
+      'console-ux/require-form-dialog': 'error'
     }
   }
 ];

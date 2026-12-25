@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
@@ -153,12 +153,11 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title={editingSink ? SECTION_COPY.telemetryExports.editDialogTitle : SECTION_COPY.telemetryExports.createDialogTitle}
   placement="side"
   {dirty}
   busy={action.busy}
-  dismissOnBackdrop={false}
   onClose={handleClose}
 >
   {#snippet children(close)}
@@ -364,4 +363,4 @@
       </FormActions>
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>

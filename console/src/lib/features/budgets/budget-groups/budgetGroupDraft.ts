@@ -40,7 +40,20 @@ function setsNoLimit(draft: BudgetGroupDraft) {
 }
 
 function changes(draft: BudgetGroupDraft) {
-  return { ...limitsInput(draft), name: draft.name.trim(), limit_template: draft.limit_template.trim() || null };
+  // Group mutations accept calendar windows only, unlike per-key and model limits.
+  const limits = limitsInput(draft);
+  return {
+    name: draft.name.trim(),
+    limit_template: draft.limit_template.trim() || null,
+    requests_per_minute: limits.requests_per_minute,
+    tokens_per_minute: limits.tokens_per_minute,
+    max_concurrency: limits.max_concurrency,
+    daily_cost_limit: limits.daily_cost_limit,
+    weekly_cost_limit: limits.weekly_cost_limit,
+    monthly_cost_limit: limits.monthly_cost_limit,
+    cost_basis: limits.cost_basis,
+    enforcement_mode: limits.enforcement_mode
+  };
 }
 
 function templateError({ limit_template, project_id }: BudgetGroupDraft) {
@@ -52,7 +65,7 @@ function templateError({ limit_template, project_id }: BudgetGroupDraft) {
 
 export function validateBudgetGroupChange(draft: BudgetGroupDraft) {
   if (setsNoLimit(draft)) return formProblem(NO_LIMIT);
-  return validated(limitErrors(draft), () => changes(draft));
+  return validated({ ...limitErrors(draft), limit_template: templateError(draft) }, () => changes(draft));
 }
 
 export function validateNewBudgetGroup(draft: BudgetGroupDraft) {

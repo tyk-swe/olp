@@ -25,6 +25,7 @@ import { extractStreamText } from './streamText';
 
 export type PlaygroundRunResult = {
   ok: boolean;
+  canceled?: boolean;
   assistantText: string;
   response?: PlaygroundResponse;
   streamDone?: PlaygroundStreamDone | null;
@@ -67,6 +68,8 @@ export class PlaygroundExecution {
   strictPending = $state<StrictPending | null>(null);
   strictRoute = $state('');
 
+  private runAbort: AbortController | null = null;
+  private runEpoch = 0;
   private streamAbort: AbortController | null = null;
   private publicAbort: AbortController | null = null;
   private publicEpoch = 0;
@@ -75,7 +78,13 @@ export class PlaygroundExecution {
     private readonly capturePrincipal: () => () => boolean,
     queryClient?: QueryClient
   ) {
-    this.mutation = createMutation(() => ({ mutationFn: runPlayground }), queryClient ? () => queryClient : undefined);
+    this.mutation = createMutation(
+      () => ({
+        mutationFn: ({ request, signal }: { request: PlaygroundRequest; signal: AbortSignal }) =>
+          runPlayground(request, signal)
+      }),
+      queryClient ? () => queryClient : undefined
+    );
   }
 
   get hasStream() {
@@ -89,7 +98,7 @@ export class PlaygroundExecution {
   }
 
   get canCancel() {
-    return this.streaming || this.publicBusy !== null;
+    return this.running;
   }
 
   get hasOutput() {
@@ -121,9 +130,23 @@ export class PlaygroundExecution {
   };
 
   cancel = () => {
+    if (this.runAbort) {
+      this.runAbort.abort();
+      this.runAbort = null;
+      this.mutation.reset();
+    }
     this.streamAbort?.abort();
     this.publicAbort?.abort();
   };
+
+  private abortActiveRun() {
+    this.runEpoch += 1;
+    this.runAbort?.abort();
+    this.runAbort = null;
+    this.streamAbort?.abort();
+    this.streamAbort = null;
+    this.streaming = false;
+  }
 
   private resetPublicOutput() {
     this.publicEpoch += 1;
@@ -143,6 +166,7 @@ export class PlaygroundExecution {
   }
 
   resetOutput = () => {
+    this.abortActiveRun();
     this.streamText = '';
     this.streamAssistantText = '';
     this.streamDone = null;
@@ -154,35 +178,45 @@ export class PlaygroundExecution {
   };
 
   clear = () => {
-    this.streamAbort?.abort();
     this.resetOutput();
     this.completedRequest = null;
   };
 
   resetForPrincipalChange = () => {
-    this.streamAbort?.abort();
-    this.streamAbort = null;
-    this.streaming = false;
     this.resetOutput();
     this.completedRequest = null;
   };
 
   async run(request: PlaygroundRequest, stream: boolean): Promise<PlaygroundRunResult> {
     this.resetOutput();
+    const owner = this.runEpoch;
     this.completedRequest = request;
     if (stream) {
-      return this.runStream(request);
+      return this.runStream(request, owner);
     }
     const isCurrent = this.capturePrincipal();
-    const res = await readResult(() => this.mutation.mutateAsync(request));
-    if (!isCurrent()) return { ok: false, assistantText: '' };
+    const abort = new AbortController();
+    this.runAbort = abort;
+    const res = await readResult(() => this.mutation.mutateAsync({ request, signal: abort.signal }));
+    if (this.runAbort === abort) this.runAbort = null;
+    if (owner !== this.runEpoch || !isCurrent()) {
+      return { ok: false, canceled: true, assistantText: '' };
+    }
     if (!res.ok) {
+      if (abortError(res.error) || abort.signal.aborted) {
+        this.mutation.reset();
+        return { ok: false, canceled: true, assistantText: '' };
+      }
       this.lastError = errorMessage(res.error, 'The playground request failed.');
-      return { ok: false, assistantText: '' };
+      return { ok: false, canceled: false, assistantText: '' };
+    }
+    if (abort.signal.aborted) {
+      this.mutation.reset();
+      return { ok: false, canceled: true, assistantText: '' };
     }
     this.lastResponse = res.value;
     markFirstRequestVerified();
-    return { ok: true, assistantText: res.value.output_text ?? '', response: res.value };
+    return { ok: true, canceled: false, assistantText: res.value.output_text ?? '', response: res.value };
   }
 
   async runNative(operation: NativeOperation, dialect: string, route: string, key: string, requestText: string) {
@@ -309,7 +343,7 @@ export class PlaygroundExecution {
     accept(result.value);
   }
 
-  private async runStream(request: PlaygroundRequest): Promise<PlaygroundRunResult> {
+  private async runStream(request: PlaygroundRequest, owner: number): Promise<PlaygroundRunResult> {
     const isCurrent = this.capturePrincipal();
     const abort = new AbortController();
     this.streamAbort = abort;
@@ -321,19 +355,19 @@ export class PlaygroundExecution {
         request,
         {
           frame: (frame) => {
-            if (!isCurrent()) return;
+            if (owner !== this.runEpoch || !isCurrent()) return;
             this.streamText += frame;
             const delta = extractStreamText(frame);
             if (delta) this.streamAssistantText += delta;
           },
           done: (meta) => {
-            if (!isCurrent()) return;
+            if (owner !== this.runEpoch || !isCurrent()) return;
             terminal = true;
             this.streamDone = meta;
             markFirstRequestVerified();
           },
           error: (problem) => {
-            if (!isCurrent()) return;
+            if (owner !== this.runEpoch || !isCurrent()) return;
             terminal = true;
             failed = true;
             this.streamProblem = problem.message ?? 'The playground stream failed.';
@@ -343,21 +377,20 @@ export class PlaygroundExecution {
       )
     );
     if (this.streamAbort === abort) this.streamAbort = null;
-    if (!isCurrent()) return { ok: false, assistantText: '' };
+    if (owner !== this.runEpoch || !isCurrent()) {
+      return { ok: false, canceled: true, assistantText: '' };
+    }
+    const canceled = abort.signal.aborted || (!result.ok && abortError(result.error));
     if (!result.ok) {
       failed = true;
-      if (!abortError(result.error)) {
+      if (!canceled) {
         this.streamProblem = errorMessage(result.error, 'The playground stream failed.');
       }
-    } else if (!terminal && !abort.signal.aborted) {
+    } else if (!terminal && !canceled) {
       failed = true;
       this.streamProblem = 'The stream ended before completion.';
     }
     this.streaming = false;
-    return {
-      ok: !failed && !abort.signal.aborted,
-      assistantText: this.streamAssistantText,
-      streamDone: this.streamDone
-    };
+    return { ok: !failed && !canceled, canceled, assistantText: this.streamAssistantText, streamDone: this.streamDone };
   }
 }

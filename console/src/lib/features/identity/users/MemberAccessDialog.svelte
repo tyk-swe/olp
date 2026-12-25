@@ -2,7 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { untrack } from 'svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import type { User } from '#lib/domain/users/api.js';
@@ -27,12 +27,11 @@
   const dirty = $derived(role !== user.role || scope !== user.access_scope);
 </script>
 
-<Dialog
+<FormDialog
   title="Change access for {user.display_name}"
   description="Signs them out everywhere. API keys keep working."
   {dirty}
   busy={saveAction.busy}
-  dismissOnBackdrop={false}
   {onClose}
 >
   {#snippet children(close)}
@@ -82,7 +81,7 @@
       </div>
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>
 
 <style>
   .access-form {

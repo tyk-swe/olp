@@ -56,4 +56,220 @@ describe('generateCodeSnippet', () => {
     expect(generateCodeSnippet('python', geminiInput)).toContain('httpx.post');
     expect(generateCodeSnippet('typescript', geminiInput)).toContain('x-goog-api-key');
   });
+
+  it('serializes parsed tool definitions for OpenAI, Anthropic, and Gemini across curl, Python, and TypeScript', () => {
+    const tools = [
+      {
+        name: 'get_weather',
+        description: 'Get weather for a city',
+        input_schema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+      }
+    ];
+
+    const openaiInput: CodeExportInput = { ...sampleInput, surface: 'openai', stream: false, tools };
+    expect(generateCodeSnippet('curl', openaiInput)).toContain('"type": "function"');
+    expect(generateCodeSnippet('curl', openaiInput)).toContain('"name": "get_weather"');
+    expect(generateCodeSnippet('python', openaiInput)).toContain('tools=[');
+    expect(generateCodeSnippet('python', openaiInput)).toContain('"parameters":');
+    expect(generateCodeSnippet('typescript', openaiInput)).toContain('"type": "function"');
+
+    const anthropicInput: CodeExportInput = { ...sampleInput, surface: 'anthropic', stream: false, tools };
+    expect(generateCodeSnippet('curl', anthropicInput)).toContain('"input_schema"');
+    expect(generateCodeSnippet('python', anthropicInput)).toContain('tools=[');
+    expect(generateCodeSnippet('python', anthropicInput)).toContain('"input_schema":');
+    expect(generateCodeSnippet('typescript', anthropicInput)).toContain('"input_schema"');
+
+    const geminiInput: CodeExportInput = { ...sampleInput, surface: 'gemini', stream: false, tools };
+    expect(generateCodeSnippet('curl', geminiInput)).toContain('"functionDeclarations"');
+    expect(generateCodeSnippet('python', geminiInput)).toContain('"functionDeclarations":');
+    expect(generateCodeSnippet('typescript', geminiInput)).toContain('"functionDeclarations"');
+  });
+
+  it('serializes responseSchema for OpenAI, Anthropic, and Gemini with valid Python booleans', () => {
+    const responseSchema = {
+      type: 'json_schema' as const,
+      name: 'playground_response',
+      strict: true as const,
+      schema: {
+        type: 'object',
+        properties: { answer: { type: 'string' } },
+        required: ['answer'],
+        additionalProperties: false
+      }
+    };
+
+    const openaiInput: CodeExportInput = { ...sampleInput, surface: 'openai', stream: false, responseSchema };
+    expect(generateCodeSnippet('curl', openaiInput)).toContain('"response_format"');
+    expect(generateCodeSnippet('curl', openaiInput)).toContain('"name": "playground_response"');
+    const openaiPy = generateCodeSnippet('python', openaiInput);
+    expect(openaiPy).toContain('response_format={');
+    expect(openaiPy).toContain('"strict": True');
+    expect(openaiPy).toContain('"additionalProperties": False');
+    expect(generateCodeSnippet('typescript', openaiInput)).toContain('"response_format"');
+
+    const anthropicInput: CodeExportInput = { ...sampleInput, surface: 'anthropic', stream: false, responseSchema };
+    expect(generateCodeSnippet('curl', anthropicInput)).toContain('"output_config"');
+    expect(generateCodeSnippet('python', anthropicInput)).toContain('output_config={');
+    expect(generateCodeSnippet('typescript', anthropicInput)).toContain('"output_config"');
+
+    const geminiInput: CodeExportInput = { ...sampleInput, surface: 'gemini', stream: false, responseSchema };
+    expect(generateCodeSnippet('curl', geminiInput)).toContain('"responseMimeType": "application/json"');
+    expect(generateCodeSnippet('curl', geminiInput)).toContain('"responseJsonSchema"');
+    const geminiPy = generateCodeSnippet('python', geminiInput);
+    expect(geminiPy).toContain('"responseJsonSchema":');
+    expect(geminiPy).toContain('"additionalProperties": False');
+    expect(generateCodeSnippet('typescript', geminiInput)).toContain('"responseJsonSchema"');
+  });
+
+  it('emits X-OLP-Routing header only when routing overrides are non-empty', () => {
+    const defaultRouting = {
+      ignore: [],
+      only: null,
+      order: null,
+      quantizations: null,
+      regions: null,
+      allow_fallbacks: null,
+      deny_data_collection: false,
+      require_parameters: false,
+      require_zero_data_retention: false,
+      preferred_max_latency_ms: null,
+      preferred_min_throughput: null,
+      max_cost: null,
+      max_price: null,
+      strategy: null
+    };
+    expect(generateCodeSnippet('curl', { ...sampleInput, routing: defaultRouting })).not.toContain('X-OLP-Routing');
+    expect(generateCodeSnippet('python', { ...sampleInput, routing: defaultRouting })).not.toContain('X-OLP-Routing');
+    expect(generateCodeSnippet('typescript', { ...sampleInput, routing: defaultRouting })).not.toContain(
+      'X-OLP-Routing'
+    );
+
+    const activeRouting = { ...defaultRouting, strategy: 'price', allow_fallbacks: false, max_attempts: 2 };
+    for (const surface of ['openai', 'anthropic', 'gemini'] as const) {
+      const input: CodeExportInput = { ...sampleInput, surface, routing: activeRouting };
+      const curl = generateCodeSnippet('curl', input);
+      const py = generateCodeSnippet('python', input);
+      const ts = generateCodeSnippet('typescript', input);
+      expect(curl).toContain('X-OLP-Routing:');
+      expect(curl).toContain('"strategy":"price"');
+      expect(curl).toContain('"allow_fallbacks":false');
+      expect(py).toContain('X-OLP-Routing');
+      expect(ts).toContain('X-OLP-Routing');
+    }
+  });
+
+  it('exports advanced and native operations with matching paths, headers, and payloads', () => {
+    const embeddingsCurl = generateCodeSnippet('curl', {
+      model: 'embed-route',
+      surface: 'openai',
+      messages: [],
+      stream: false,
+      baseUrl: 'https://proxy.example.com',
+      composer: 'advanced',
+      operation: 'embeddings',
+      rawJson: JSON.stringify({ model: '', input: ['hello'] })
+    });
+    expect(embeddingsCurl).toContain('https://proxy.example.com/v1/embeddings');
+    expect(embeddingsCurl).toContain('"model": "embed-route"');
+    expect(embeddingsCurl).not.toContain('/v1/chat/completions');
+
+    const voyageCurl = generateCodeSnippet('curl', {
+      model: 'embed-route',
+      surface: 'openai',
+      messages: [],
+      stream: false,
+      baseUrl: 'https://proxy.example.com',
+      composer: 'advanced',
+      operation: 'embeddings',
+      nativeDialect: 'voyage-embeddings',
+      rawJson: JSON.stringify({ model: '', input: ['hello'], output_dtype: 'ubinary' })
+    });
+    expect(voyageCurl).toContain('https://proxy.example.com/native/voyage-embeddings/models/embed-route');
+    expect(voyageCurl).toContain('X-OLP-Client-Contract: raw-vector-storage/1');
+
+    const rerankTs = generateCodeSnippet('typescript', {
+      model: 'rerank-route',
+      surface: 'openai',
+      messages: [],
+      stream: false,
+      baseUrl: 'https://proxy.example.com',
+      composer: 'advanced',
+      operation: 'rerank',
+      rawJson: JSON.stringify({ model: '', query: 'gateway', documents: ['a', 'b'] })
+    });
+    expect(rerankTs).toContain('https://proxy.example.com/v1/rerank');
+    expect(rerankTs).toContain('"query": "gateway"');
+
+    const moderationPy = generateCodeSnippet('python', {
+      model: 'mod-route',
+      surface: 'openai',
+      messages: [],
+      stream: false,
+      baseUrl: 'https://proxy.example.com',
+      composer: 'advanced',
+      operation: 'moderation',
+      rawJson: JSON.stringify({ model: '', input: 'check this' })
+    });
+    expect(moderationPy).toContain('https://proxy.example.com/v1/moderations');
+    expect(moderationPy).toContain('httpx.post');
+
+    const ocrCurl = generateCodeSnippet('curl', {
+      model: 'ocr-route',
+      surface: 'openai',
+      messages: [],
+      stream: false,
+      baseUrl: 'https://proxy.example.com',
+      composer: 'advanced',
+      operation: 'ocr',
+      nativeDialect: 'mistral-ocr',
+      rawJson: JSON.stringify({ model: '', document: { type: 'image_url', image_url: 'data:image/png;base64,abc' } })
+    });
+    expect(ocrCurl).toContain('https://proxy.example.com/v1/ocr');
+    expect(ocrCurl).toContain('"model": "ocr-route"');
+
+    const searchCurl = generateCodeSnippet('curl', {
+      model: 'search-route',
+      surface: 'openai',
+      messages: [],
+      stream: false,
+      baseUrl: 'https://proxy.example.com',
+      composer: 'advanced',
+      operation: 'search',
+      nativeDialect: 'perplexity-search',
+      rawJson: JSON.stringify({ query: 'API gateway', max_results: 3 })
+    });
+    expect(searchCurl).toContain('https://proxy.example.com/v1/search');
+    expect(searchCurl).toContain('X-OLP-Route: search-route');
+    expect(searchCurl).not.toContain('"model"');
+
+    const audioInput: CodeExportInput = {
+      model: 'whisper-route',
+      surface: 'openai',
+      messages: [],
+      stream: false,
+      baseUrl: 'https://proxy.example.com',
+      composer: 'advanced',
+      operation: 'translation',
+      routing: { strategy: 'latency' },
+      audio: { fileName: 'clip.wav', prompt: 'Translate cleanly', temperature: '0.2', format: 'verbose_json' }
+    };
+    const audioCurl = generateCodeSnippet('curl', audioInput);
+    expect(audioCurl).toContain('https://proxy.example.com/v1/audio/translations');
+    expect(audioCurl).toContain('model=whisper-route');
+    expect(audioCurl).toContain('file=@clip.wav');
+    expect(audioCurl).toContain('prompt=Translate cleanly');
+    expect(audioCurl).toContain('temperature=0.2');
+    expect(audioCurl).toContain('response_format=verbose_json');
+    expect(audioCurl).toContain('X-OLP-Routing:');
+
+    const audioPy = generateCodeSnippet('python', audioInput);
+    expect(audioPy).toContain('/v1/audio/translations');
+    expect(audioPy).toContain('files={"file": ("clip.wav", audio_file)}');
+    expect(audioPy).toContain('"response_format": "verbose_json"');
+
+    const audioTs = generateCodeSnippet('typescript', audioInput);
+    expect(audioTs).toContain('/v1/audio/translations');
+    expect(audioTs).toContain('new FormData()');
+    expect(audioTs).toContain('form.set(\'response_format\', "verbose_json")');
+  });
 });

@@ -10,6 +10,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -28,7 +29,21 @@
 
   const initialProject = page.url.searchParams.get('project') ?? '';
   const initialRun = page.url.searchParams.get('run') ?? '';
-  let evidence = $state<InvestigationEvidence[]>(initialRun ? [{ kind: 'run', id: initialRun }] : []);
+  const initialEvidence: InvestigationEvidence[] = initialRun ? [{ kind: 'run', id: initialRun }] : [];
+  const initialDraft = {
+    projectId: initialProject,
+    from: '',
+    to: '',
+    runId: initialRun,
+    tool: '',
+    minDuration: '',
+    maxDuration: '',
+    errorFilter: '',
+    summary: '',
+    evidence: initialEvidence.map((item) => ({ ...item })),
+    evidenceId: ''
+  };
+  let evidence = $state<InvestigationEvidence[]>(initialEvidence.map((item) => ({ ...item })));
   let evidenceKind = $state<InvestigationEvidence['kind']>('run');
   const evidenceKindLabels: Record<InvestigationEvidence['kind'], string> = {
     run: 'Run',
@@ -43,8 +58,35 @@
   const saveAction = useMutation<InvestigationField>();
   const projects = createQuery(projectQueries.memberships);
   let projectID = $state(initialProject);
+  let from = $state('');
+  let to = $state('');
+  let runID = $state(initialRun);
+  let tool = $state('');
+  let minDuration = $state<string | number | null>('');
+  let maxDuration = $state<string | number | null>('');
+  let errorFilter = $state('');
+  let summary = $state('');
+  let saved = $state(false);
   const writableProjects = $derived((projects.data ?? []).filter((project) => project.role === 'manager'));
   const validProject = $derived(writableProjects.some((project) => project.id === projectID));
+  const dirty = $derived(
+    !saved &&
+      hasChanges(initialDraft, {
+        projectId: projectID,
+        from,
+        to,
+        runId: runID,
+        tool,
+        minDuration: String(minDuration ?? ''),
+        maxDuration: String(maxDuration ?? ''),
+        errorFilter,
+        summary,
+        evidence: $state.snapshot(evidence),
+        evidenceId: evidenceID
+      })
+  );
+
+  guardUnsavedChanges(() => dirty);
 
   function addEvidence() {
     if (!evidenceID.trim()) {
@@ -69,19 +111,17 @@
       await focusFormError(form);
       return;
     }
-    const data = new FormData(form);
-    const value = (name: string) => String(data.get(name) ?? '');
     const checked = validateInvestigationDraft({
       projectId: projectID,
       validProject,
-      from: value('from'),
-      to: value('to'),
-      runId: value('run_id'),
-      tool: value('tool'),
-      minDuration: value('min_duration_ms'),
-      maxDuration: value('max_duration_ms'),
-      errorFilter: value('error').trim(),
-      summary: value('summary'),
+      from,
+      to,
+      runId: runID,
+      tool,
+      minDuration: String(minDuration ?? ''),
+      maxDuration: String(maxDuration ?? ''),
+      errorFilter: errorFilter.trim(),
+      summary,
       evidence
     });
     if (!saveAction.check(checked)) {
@@ -91,8 +131,9 @@
     const accepted = await saveAction.submit(
       checked.value,
       (submission, id) => createInvestigation(submission, id),
-      async (saved) => {
-        await goto(resolve(`investigations/${saved.id}`));
+      async (created) => {
+        saved = true;
+        await goto(resolve(`investigations/${created.id}`));
       },
       { serverFields: investigationServerFields }
     );
@@ -116,15 +157,15 @@
   <fieldset>
     <legend>Filters</legend>
     <div class="form-grid">
-      <DateTimeField label="From" error={saveAction.fieldErrors.from} value={undefined} name="from" />
-      <DateTimeField label="To" error={saveAction.fieldErrors.to} value={undefined} name="to" />
-      <InputField label="Run ID" name="run_id" value={initialRun} />
-      <InputField label="Tool" name="tool" value={undefined} maxlength={256} />
+      <DateTimeField label="From" error={saveAction.fieldErrors.from} bind:value={from} name="from" />
+      <DateTimeField label="To" error={saveAction.fieldErrors.to} bind:value={to} name="to" />
+      <InputField label="Run ID" name="run_id" bind:value={runID} />
+      <InputField label="Tool" name="tool" bind:value={tool} maxlength={256} />
       <InputField
         label="Minimum duration (ms)"
         error={saveAction.fieldErrors.minDuration}
         type="number"
-        value={undefined}
+        bind:value={minDuration}
         name="min_duration_ms"
         min="0"
         step="1"
@@ -133,14 +174,14 @@
         label="Maximum duration (ms)"
         error={saveAction.fieldErrors.maxDuration}
         type="number"
-        value={undefined}
+        bind:value={maxDuration}
         name="max_duration_ms"
         min="0"
         step="1"
       />
       <SelectField
         label="Error"
-        value={undefined}
+        bind:value={errorFilter}
         name="error"
         placeholder="Any"
         options={[
@@ -181,7 +222,7 @@
   <TextareaField
     label="Summary"
     error={saveAction.fieldErrors.summary}
-    value={undefined}
+    bind:value={summary}
     name="summary"
     required
     maxlength={4096}

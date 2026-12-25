@@ -116,13 +116,28 @@ export function nativeOperationRequest(source: string, route: string, dialect: s
   return { ok: true, value: parsed.value };
 }
 
+export function resolveNativeOperationEndpoint(
+  operation: string,
+  dialect: string,
+  route: string
+): { path: string; headers: Record<string, string> } {
+  const path = publicPaths[dialect] ?? `/native/${dialect}/models/${encodeURIComponent(route)}`;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    ...(operation === 'embeddings' ? { 'X-OLP-Client-Contract': 'raw-vector-storage/1' } : {}),
+    ...(dialect === 'perplexity-search' ? { 'X-OLP-Route': route } : {})
+  };
+  return { path, headers };
+}
+
 function prepareNativeOperation(
   operation: NativeOperation,
   dialect: string,
   route: string,
   key: string,
   source: string
-): Outcome<{ route: string; request: NativeObject; body: string; headers: Headers }> {
+): Outcome<{ route: string; path: string; request: NativeObject; body: string; headers: Headers }> {
   if (!nativeDialects(operation).includes(dialect))
     return fail('Choose a registered native dialect for this operation.');
   const validRoute = validatePublicRoute(route);
@@ -136,13 +151,9 @@ function prepareNativeOperation(
   const body = stringifyNativeJSON(request.value);
   if (utf8ByteLength(body) > MAX_PUBLIC_REQUEST_BYTES)
     return fail('The native operation request exceeds the public body limit.');
-  const headers = publicGatewayHeaders(validKey.value, {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-    ...(operation === 'embeddings' ? { 'X-OLP-Client-Contract': 'raw-vector-storage/1' } : {}),
-    ...(dialect === 'perplexity-search' ? { 'X-OLP-Route': validRoute.value } : {})
-  });
-  return { ok: true, value: { route: validRoute.value, request: request.value, body, headers } };
+  const endpoint = resolveNativeOperationEndpoint(operation, dialect, validRoute.value);
+  const headers = publicGatewayHeaders(validKey.value, endpoint.headers);
+  return { ok: true, value: { route: validRoute.value, path: endpoint.path, request: request.value, body, headers } };
 }
 
 export async function runNativeOperation(
@@ -154,10 +165,12 @@ export async function runNativeOperation(
   signal?: AbortSignal
 ): Promise<NativeOperationResult> {
   const prepared = unwrapOutcome(prepareNativeOperation(operation, dialect, route, key, source));
-  const response = await gatewayFetch(
-    publicPaths[dialect] ?? `/native/${dialect}/models/${encodeURIComponent(prepared.route)}`,
-    { method: 'POST', headers: prepared.headers, body: prepared.body, signal }
-  );
+  const response = await gatewayFetch(prepared.path, {
+    method: 'POST',
+    headers: prepared.headers,
+    body: prepared.body,
+    signal
+  });
   if (!response.ok)
     throw new Error(
       `The public operation was not admitted (${response.status}). Check the route, key and native dialect.`

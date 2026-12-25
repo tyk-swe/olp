@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -47,7 +47,7 @@
   }
 </script>
 
-<Dialog title="New destination" placement="side" {dirty} {busy} dismissOnBackdrop={false} {onClose}>
+<FormDialog title="New destination" placement="side" {dirty} {busy} {onClose}>
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
       <fieldset disabled={busy}>
@@ -151,4 +151,4 @@
       />
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>

@@ -49,14 +49,12 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.button:active:not(:disabled, [aria-disabled='true']),
-.text-button:active:not(:disabled) {
+.button:active:not(:disabled, [aria-disabled='true']) {
   transform: scale(0.985);
 }
 
 .button:disabled,
-.button[aria-disabled='true'],
-.text-button:disabled {
+.button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -120,19 +118,6 @@
   }
 }
 
-.text-button {
-  display: inline-flex;
-  min-height: var(--control-height-sm);
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  padding: 0.25rem 0.625rem;
-  border-radius: var(--radius-field);
-  color: var(--foreground);
-  font-weight: 500;
-  transition: transform var(--duration-press) var(--ease-out);
-}
-
 .action-link {
   display: inline-flex;
   min-height: 1.625rem;
@@ -160,8 +145,7 @@
     background: var(--primary-hover);
   }
 
-  .button-secondary:hover:not(:disabled, [aria-disabled='true']),
-  .text-button:hover:not(:disabled) {
+  .button-secondary:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--surface-hover);
   }
 
@@ -378,7 +362,12 @@ form .form-actions.is-sticky {
 }
 
 .card .form-actions.is-sticky {
+  margin-inline: calc(-1 * var(--pad-card));
+  margin-bottom: calc(-1 * var(--pad-card));
+  padding: 0.75rem var(--pad-card);
+  border-radius: 0 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px);
   background: var(--surface);
+  box-shadow: var(--shadow-sticky-bar);
 }
 
 dialog .form-actions.is-sticky {
@@ -407,8 +396,7 @@ dialog .form-actions.is-sticky {
     margin-block: -0.5rem;
   }
 
-  .table-link,
-  .text-button {
+  .table-link {
     min-height: var(--control-height-touch);
   }
 

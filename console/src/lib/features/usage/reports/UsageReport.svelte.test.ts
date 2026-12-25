@@ -150,7 +150,7 @@ describe('UsageReport', () => {
     expect(summary!.querySelector('.badge')?.textContent?.trim()).toBe('3 active');
   });
 
-  it('renders an eight-column breakdown table and expands inline secondary and diagnostic fields on toggle', () => {
+  it('renders a seven-column breakdown table with leading expand toggles and expands inline secondary and diagnostic fields on toggle', () => {
     serveEmptyUnpriced();
     const { target } = mountWithState(UsageReport, {
       report: {
@@ -172,15 +172,24 @@ describe('UsageReport', () => {
       'Estimated cost',
       'Charge',
       'Completeness',
-      'Actions',
-      'Details'
+      'Actions'
     ]);
 
-    const toggle = breakdownSection!.querySelector(
+    const firstRow = breakdownSection!.querySelector('tbody tr');
+    const firstCell = firstRow?.querySelector('td.dimension-cell');
+    expect(firstCell).not.toBeNull();
+    const toggle = firstCell!.querySelector(
       'button[aria-label="Show details for chat-primary"]'
     ) as HTMLButtonElement | null;
     expect(toggle).not.toBeNull();
     expect(toggle!.getAttribute('aria-expanded')).toBe('false');
+    expect(firstCell!.querySelector('.entity-ref.truncate')).not.toBeNull();
+    expect(firstCell!.querySelector('.entity-label')?.getAttribute('title')).toBe('chat-primary');
+    expect(
+      Boolean(
+        toggle!.compareDocumentPosition(firstCell!.querySelector('.entity-ref')!) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true);
     expect(breakdownSection!.querySelector('tr.detail-row')).toBeNull();
 
     toggle!.click();
@@ -191,7 +200,7 @@ describe('UsageReport', () => {
 
     const detailRow = breakdownSection!.querySelector('tr.detail-row');
     expect(detailRow).not.toBeNull();
-    expect(detailRow!.querySelector('td')?.getAttribute('colspan')).toBe('8');
+    expect(detailRow!.querySelector('td')?.getAttribute('colspan')).toBe('7');
 
     const labels = [...detailRow!.querySelectorAll('dt')].map((dt) => dt.textContent?.trim());
     expect(labels).toEqual([
@@ -217,6 +226,28 @@ describe('UsageReport', () => {
     flushSync();
     expect(toggle!.getAttribute('aria-expanded')).toBe('false');
     expect(breakdownSection!.querySelector('tr.detail-row')).toBeNull();
+  });
+
+  it('uses colspan 6 for the expanded detail row when the user cannot view requests', () => {
+    serve(routes({ 'GET /api/v1/usage/unpriced-breakdown': { items: [] } }), []);
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem()] },
+      applied: appliedState
+    });
+
+    const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
+    const headers = [...breakdownSection!.querySelectorAll('thead th')].map((th) => th.textContent?.trim());
+    expect(headers).toEqual(['Route', 'Requests', 'Input / output tokens', 'Estimated cost', 'Charge', 'Completeness']);
+
+    const toggle = breakdownSection!.querySelector(
+      'button[aria-label="Show details for chat-primary"]'
+    ) as HTMLButtonElement | null;
+    expect(toggle).not.toBeNull();
+    toggle!.click();
+    flushSync();
+
+    const detailRow = breakdownSection!.querySelector('tr.detail-row');
+    expect(detailRow?.querySelector('td')?.getAttribute('colspan')).toBe('6');
   });
 });
 

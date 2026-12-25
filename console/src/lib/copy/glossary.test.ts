@@ -3,12 +3,35 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BANNED_COPY_TERMS, FIELDS, SECRETS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+import { MANAGEMENT_RULES } from '#lib/management/requirements.js';
+import type { Grant } from '#lib/session/authorization.js';
+import { paletteEntries } from '#lib/shell/navigation.js';
 import { NAVIGATION_SECTIONS, SETTINGS } from '#lib/shell/navigationTree.js';
 
-const FEATURES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../features');
+const LIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const FEATURES_DIR = resolve(LIB_DIR, 'features');
 
+const ESLINT_CONFIG_URL = new URL('../../../eslint.config.mjs', import.meta.url).href;
 const CONSOLE_README_PATH = fileURLToPath(new URL('../../../README.md', import.meta.url));
 const CONSOLE_DOCS_PATH = fileURLToPath(new URL('../../../../docs/use/console.md', import.meta.url));
+
+type FlatConfigEntry = { readonly rules?: Readonly<Record<string, unknown>> };
+
+function isRuleEnabled(setting: unknown): boolean {
+  const severity = Array.isArray(setting) ? setting[0] : setting;
+  return severity !== undefined && severity !== 'off' && severity !== 0;
+}
+
+const FULL_GRANT: Grant = {
+  operations: [
+    ...new Set(
+      Object.values(MANAGEMENT_RULES).flatMap((rule) =>
+        rule.alternatives.flatMap((alternative) => alternative.operations)
+      )
+    )
+  ],
+  access_scope: 'global'
+};
 
 function collectStrings(value: unknown, prefix = ''): Array<{ path: string; text: string }> {
   if (typeof value === 'string') return [{ path: prefix, text: value }];
@@ -162,11 +185,58 @@ describe('copy glossary', () => {
     }
   });
 
-  it('keeps docs/use/console.md synced with every sidebar section label', () => {
+  it('keeps console/README.md synced with enabled primitives/* and console-ux/* ESLint rules', async () => {
+    const mod = (await import(ESLINT_CONFIG_URL)) as { default: readonly FlatConfigEntry[] };
+    const ruleStates = new Map<string, boolean>();
+    for (const entry of mod.default) {
+      for (const [ruleId, setting] of Object.entries(entry.rules ?? {})) {
+        if (ruleId.startsWith('primitives/') || ruleId.startsWith('console-ux/')) {
+          ruleStates.set(ruleId, isRuleEnabled(setting));
+        }
+      }
+    }
+
+    const enabledRules = [...ruleStates.entries()].filter(([, enabled]) => enabled).map(([ruleId]) => ruleId);
+    expect(enabledRules.length).toBeGreaterThan(0);
+
+    const readme = readFileSync(CONSOLE_README_PATH, 'utf8');
+    for (const ruleId of enabledRules) {
+      expect(readme, `console/README.md should document ESLint rule "${ruleId}"`).toContain(ruleId);
+    }
+  });
+
+  it('keeps console/README.md synced with every shared console/src/lib/ directory', () => {
+    const sharedDirs = readdirSync(LIB_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'features')
+      .map((entry) => entry.name)
+      .sort();
+
+    expect(sharedDirs.length).toBeGreaterThan(0);
+
+    const readme = readFileSync(CONSOLE_README_PATH, 'utf8');
+    for (const dir of sharedDirs) {
+      expect(readme, `console/README.md should document shared layer "${dir}/"`).toContain(`${dir}/`);
+    }
+  });
+
+  it('keeps docs/use/console.md synced with every sidebar section label and key Playground terms', () => {
     const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
     for (const section of NAVIGATION_SECTIONS) {
       expect(consoleDocs, `docs/use/console.md should document section "${section.label}"`).toContain(section.label);
     }
+    for (const term of ['Compare', 'Export code', 'Raw frames', 'Conversation thread', 'TTFT', 'estimated_cost']) {
+      expect(consoleDocs, `docs/use/console.md should document Playground term "${term}"`).toContain(term);
+    }
+  });
+
+  it('keeps docs/use/console.md synced with the LiteLLM import route shortcut', () => {
+    const litellmShortcut = paletteEntries(FULL_GRANT).find((entry) => entry.href.includes('format=litellm'));
+    expect(litellmShortcut, 'navigation.ts should register a LiteLLM import shortcut').toBeDefined();
+
+    const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
+    expect(consoleDocs, `docs/use/console.md should document LiteLLM shortcut "${litellmShortcut!.href}"`).toContain(
+      litellmShortcut!.href
+    );
   });
 
   it('keeps banned internal terms out of user-visible copy across console feature views', () => {
@@ -218,4 +288,104 @@ describe('copy glossary', () => {
     );
     expect(matched).toEqual(expect.arrayContaining(['gateway epochs', 'upload artifact', 'configuration promotion']));
   });
+
+  it('keeps raw identifier prompts out of FormField labels and EntityPicker emptyLabel props', () => {
+    const files = listFeatureSourceFiles(FEATURES_DIR).filter((file) => file.endsWith('.svelte'));
+    expect(files.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const issue of findRawIdentifierPickerPrompts(source)) {
+        violations.push(`${relative(FEATURES_DIR, file)}: ${issue}`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it('rejects FormField blocks wrapping EntityPicker with raw identifier prompts', () => {
+    const badSample = `
+      <FormField label="Owning project UUID">
+        {#snippet control(attributes)}
+          <EntityPicker {...attributes} source={projectOptions} emptyLabel="Choose or paste a revision UUID" />
+        {/snippet}
+      </FormField>
+      <FormField label="API-key grants (one per line)">
+        {#snippet control(attributes)}
+          <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="IDs separated by commas" />
+        {/snippet}
+      </FormField>
+    `;
+    const issues = findRawIdentifierPickerPrompts(badSample);
+    expect(issues.length).toBeGreaterThanOrEqual(4);
+    expect(issues.some((issue) => issue.includes('Owning project UUID'))).toBe(true);
+    expect(issues.some((issue) => issue.includes('Choose or paste a revision UUID'))).toBe(true);
+    expect(issues.some((issue) => issue.includes('one per line'))).toBe(true);
+    expect(issues.some((issue) => issue.includes('separated by commas'))).toBe(true);
+
+    const cleanSample = `
+      <InputField label="Target ID" />
+      <FormField label="Owning project">
+        {#snippet control(attributes)}
+          <EntityPicker {...attributes} source={projectOptions} emptyLabel="Choose a project" />
+        {/snippet}
+      </FormField>
+    `;
+    expect(findRawIdentifierPickerPrompts(cleanSample)).toEqual([]);
+  });
 });
+
+const RAW_PICKER_PROMPT_PATTERN = /\b(?:UUIDs?|IDs?)\b|one per line|separated by commas/i;
+
+function resolveFieldLabelExpression(expr: string): string[] {
+  const fieldRef = expr.match(/\bFIELDS\.([A-Za-z0-9_]+)\.label\b/);
+  if (fieldRef) {
+    const entry = FIELDS[fieldRef[1] as keyof typeof FIELDS];
+    if (entry) return [entry.label];
+  }
+  return extractScriptStrings(expr);
+}
+
+function extractAttributeValues(tag: string, attrName: string): string[] {
+  const values: string[] = [];
+  const quoted = new RegExp(`\\b${attrName}="([^"]*)"`, 'g');
+  for (const match of tag.matchAll(quoted)) {
+    values.push(match[1]);
+  }
+  const braced = new RegExp(`\\b${attrName}=\\{([\\s\\S]*?)\\}`, 'g');
+  for (const match of tag.matchAll(braced)) {
+    values.push(...resolveFieldLabelExpression(match[1]));
+  }
+  return values;
+}
+
+export function findRawIdentifierPickerPrompts(source: string): string[] {
+  const markup = source
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
+
+  const issues: string[] = [];
+  const formFieldPattern = /<FormField\b([\s\S]*?)<\/FormField>/g;
+  for (const block of markup.matchAll(formFieldPattern)) {
+    if (!/<EntityPicker\b/.test(block[0])) continue;
+
+    const openTagMatch = block[0].match(/^<FormField\b[^>]*>/);
+    if (openTagMatch) {
+      for (const label of extractAttributeValues(openTagMatch[0], 'label')) {
+        const match = label.match(RAW_PICKER_PROMPT_PATTERN);
+        if (match) issues.push(`FormField label "${label}" contains raw identifier prompt "${match[0]}"`);
+      }
+    }
+
+    for (const pickerMatch of block[0].matchAll(/<EntityPicker\b[\s\S]*?\/>/g)) {
+      for (const emptyLabel of extractAttributeValues(pickerMatch[0], 'emptyLabel')) {
+        const match = emptyLabel.match(RAW_PICKER_PROMPT_PATTERN);
+        if (match) issues.push(`EntityPicker emptyLabel "${emptyLabel}" contains raw identifier prompt "${match[0]}"`);
+      }
+    }
+  }
+
+  return issues;
+}
