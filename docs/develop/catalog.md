@@ -115,17 +115,32 @@ with `make catalog-sign`, and only builds without the `release` build tag trust
 it. Release keys live in `releaseKeys()` inside
 [`internal/platform/signing/keys.go`](../../internal/platform/signing/keys.go), which already
 commits `release-2026a`. Release builds (`-tags release`) trust only those keys.
-The [release workflow](../../.github/workflows/release.yml) signs both documents
-with the release key from `OLP_SIGNING_KEY` and verifies them with the
-`release` build tag before building the image. The release includes
-`catalog.json`, `catalog.json.sig`, `catalog.schema.json`, `plugin-index.json`,
-`plugin-index.json.sig` and the modules rebuilt from the index.
+The [release workflow](../../.github/workflows/release.yml) runs only on `v0.*`
+tag pushes, signs both documents with the release key from `OLP_SIGNING_KEY`,
+and verifies them with the `release` build tag before building the image. The
+release includes `catalog.json`, `catalog.json.sig`, `catalog.schema.json`,
+`plugin-index.json`, `plugin-index.json.sig` and the modules rebuilt from the
+index. Manual pre-release rehearsals on branches run through the
+[release rehearsal workflow](../../.github/workflows/release-rehearsal.yml),
+which verifies the committed `dev-2026a` signatures, builds images without
+`-tags release`, and never accesses `OLP_SIGNING_KEY`.
 
-To generate a new release key, a maintainer runs
-`go run ./cmd/olpsign keygen` offline, commits the public key to `releaseKeys()`
-in `internal/platform/signing/keys.go`, and stores the seed in the `OLP_SIGNING_KEY`
-secret and the key identifier in the `OLP_SIGNING_KEY_ID` Actions variable of
-the repository.
+The release workflow targets the `release` GitHub Actions environment in both
+`candidate-build` and `promote`. Maintainers must provision this environment in
+repository settings with:
+
+- **Deployment branches and tags**: Selected branches and tags restricted to
+  tags matching `v0.*` only.
+- **Environment secrets**: `OLP_SIGNING_KEY` (the Ed25519 signing seed).
+- **Environment variables**: `OLP_SIGNING_KEY_ID` (the signing key identifier,
+  for example `release-2026a`).
+
+Keep `OLP_SIGNING_KEY` and `OLP_SIGNING_KEY_ID` scoped only to the `release`
+environment and delete any repository-level copies after migration. To generate
+a new release key, a maintainer runs `go run ./cmd/olpsign keygen` offline,
+commits the public key to `releaseKeys()` in `internal/platform/signing/keys.go`,
+and updates `OLP_SIGNING_KEY` and `OLP_SIGNING_KEY_ID` in the `release`
+environment.
 
 To rotate a release key, follow these steps.
 
