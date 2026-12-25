@@ -69,7 +69,7 @@
 <div class="live-refresh">
   <p class="inline-status live-refresh-status">{statusSummary}</p>
   <div class="live-refresh-actions">
-    <Button {small} aria-pressed={paused} onclick={togglePaused}>
+    <Button {small} onclick={togglePaused}>
       {paused ? resumeLabel : pauseLabel}
     </Button>
     <Button {small} busy={refreshing} onclick={handleRefresh}>
