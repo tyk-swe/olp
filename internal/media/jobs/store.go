@@ -45,7 +45,73 @@ func readPin(ctx context.Context, q Querier, generationID string, identity routi
 	return routing.DecodeReleasePin(raw, identity)
 }
 
-const pollGateSeconds = 5
+type pinKey struct {
+	generationID string
+	providerID   string
+	routeSlug    string
+}
+
+// readPins loads deduplicated historical release pins in a single query using
+// the same runtime_media_entries join and snapshot JSON fallback as readPin.
+func readPins(ctx context.Context, q Querier, keys []pinKey) (map[pinKey][]byte, error) {
+	if len(keys) == 0 {
+		return map[pinKey][]byte{}, nil
+	}
+	seen := make(map[pinKey]struct{}, len(keys))
+	generationIDs := make([]string, 0, len(keys))
+	providerIDs := make([]string, 0, len(keys))
+	routeSlugs := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if key.providerID == "" || key.routeSlug == "" {
+			continue
+		}
+		if _, err := uuid.Parse(key.generationID); err != nil {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		generationIDs = append(generationIDs, key.generationID)
+		providerIDs = append(providerIDs, key.providerID)
+		routeSlugs = append(routeSlugs, key.routeSlug)
+	}
+	if len(generationIDs) == 0 {
+		return map[pinKey][]byte{}, nil
+	}
+	rows, err := q.Query(ctx, `SELECT q.generation_id::text, q.provider_id, q.route_slug,
+ json_build_object(
+  'providers', json_build_object(q.provider_id, COALESCE(p.document, r.snapshot->'providers'->q.provider_id)),
+  'routes', json_build_object(q.route_slug, COALESCE(t.document, r.snapshot->'routes'->q.route_slug)))
+ FROM unnest($1::uuid[], $2::text[], $3::text[]) AS q(generation_id, provider_id, route_slug)
+ JOIN olp.runtime_releases r ON r.id = q.generation_id
+ LEFT JOIN olp.runtime_media_entries p ON p.release_id = r.id AND p.kind = 'provider' AND p.entry_id = q.provider_id
+ LEFT JOIN olp.runtime_media_entries t ON t.release_id = r.id AND t.kind = 'route' AND t.entry_id = q.route_slug`,
+		generationIDs, providerIDs, routeSlugs)
+	if err != nil {
+		return nil, storeError(err)
+	}
+	defer rows.Close()
+
+	pins := make(map[pinKey][]byte, len(generationIDs))
+	for rows.Next() {
+		var key pinKey
+		var raw []byte
+		if err := rows.Scan(&key.generationID, &key.providerID, &key.routeSlug, &raw); err != nil {
+			return nil, storeError(err)
+		}
+		pins[key] = raw
+	}
+	if err := rows.Err(); err != nil {
+		return nil, storeError(err)
+	}
+	return pins, nil
+}
+
+const (
+	pollGateSeconds = 5
+	PollGate        = pollGateSeconds * time.Second
+)
 
 func callerCredential(job string) string {
 	return `EXISTS (SELECT 1 FROM olp.provider_revisions revision
@@ -429,6 +495,11 @@ func (s *Store) Summary(ctx context.Context, now time.Time) (Summary, error) {
 	return summary, nil
 }
 
+type RouteInfo struct {
+	ProjectID *string
+	Fidelity  routing.RouteFidelity
+}
+
 func (s *Store) RouteAuthority(ctx context.Context, slug string) (*string, routing.RouteFidelity, error) {
 	var project *string
 	var fidelity []byte
@@ -441,4 +512,50 @@ func (s *Store) RouteAuthority(ctx context.Context, slug string) (*string, routi
 		return nil, routing.RouteFidelity{}, err
 	}
 	return project, current, nil
+}
+
+func (s *Store) RouteAuthorities(ctx context.Context, slugs []string) (map[string]RouteInfo, error) {
+	if len(slugs) == 0 {
+		return map[string]RouteInfo{}, nil
+	}
+	seen := make(map[string]struct{}, len(slugs))
+	unique := make([]string, 0, len(slugs))
+	for _, slug := range slugs {
+		if slug == "" {
+			continue
+		}
+		if _, ok := seen[slug]; ok {
+			continue
+		}
+		seen[slug] = struct{}{}
+		unique = append(unique, slug)
+	}
+	if len(unique) == 0 {
+		return map[string]RouteInfo{}, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT r.slug, r.project_id::text, v.fidelity FROM olp.routes r
+		JOIN olp.route_revisions v ON v.id = r.latest_revision_id WHERE r.slug = ANY($1::text[])`, unique)
+	if err != nil {
+		return nil, storeError(err)
+	}
+	defer rows.Close()
+
+	authorities := make(map[string]RouteInfo, len(unique))
+	for rows.Next() {
+		var slug string
+		var project *string
+		var fidelity []byte
+		if err := rows.Scan(&slug, &project, &fidelity); err != nil {
+			return nil, storeError(err)
+		}
+		current, err := routing.DecodeFidelity(fidelity)
+		if err != nil {
+			return nil, err
+		}
+		authorities[slug] = RouteInfo{ProjectID: project, Fidelity: current}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, storeError(err)
+	}
+	return authorities, nil
 }
