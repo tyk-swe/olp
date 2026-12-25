@@ -2,6 +2,15 @@
   import EntityName from '#lib/components/EntityName.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import WaterfallTimeline from '#lib/components/waterfall/WaterfallTimeline.svelte';
+  import {
+    buildWaterfallTree,
+    formatDurationMs,
+    runSpansToWaterfallItems,
+    type RunSpanView,
+    type WaterfallNode
+  } from '#lib/components/waterfall/waterfallTree.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { apiKeyLookup, projectLookup } from '#lib/domain/entityLookup.svelte.js';
@@ -27,6 +36,24 @@
     enabled: !!selectedSpanID && !!run.data && !run.error
   }));
   const spanStatus = ['Unset', 'OK', 'Error'];
+  const SPAN_VIEW_OPTIONS = [
+    { value: 'waterfall', label: 'Waterfall' },
+    { value: 'table', label: 'Table' }
+  ] as const;
+  let spanView = $state<'waterfall' | 'table'>('waterfall');
+  let activeSpanNodeId = $state<string | null>(null);
+
+  const spanTree = $derived(buildWaterfallTree(runSpansToWaterfallItems(spans.data?.items ?? [])));
+  const activeSpanNode = $derived<WaterfallNode | null>(
+    spanTree.flatNodes.find((n) => n.id === activeSpanNodeId) ?? null
+  );
+  const activeSpan = $derived<RunSpanView | null>((activeSpanNode?.meta?.span as RunSpanView | undefined) ?? null);
+  const spanTruncationNotice = $derived(
+    spans.data?.nextCursor
+      ? 'Showing the current page of linked spans in the waterfall. Switch to Table view to paginate older spans or open a trace waterfall for the full trace.'
+      : null
+  );
+
   function spanTime(nanos: string): string {
     return formatDate(new Date(Number(BigInt(nanos) / 1_000_000n)).toISOString());
   }
@@ -180,30 +207,88 @@
       </QueryTable>
     </section>
     <section class="section" aria-labelledby="spans">
-      <h2 id="spans">Linked spans</h2>
-      <QueryTable
-        query={spans}
-        rows={spans.data?.items}
-        key={(span) => span.id}
-        label="Linked spans"
-        loading="Loading spans…"
-        compact
-        emptyTitle="No linked spans recorded"
-        emptyText="Trace spans associated with this run will appear here once telemetry is ingested."
-        columns={['Trace / span', 'Attempt', 'Category / status', 'Started', 'Ended']}
-        pages={{ state: pagination, next: spans.data?.nextCursor, label: 'Span pages', refresh: true }}
-      >
-        {#snippet row(span)}
-          <td>
-            <code>{span.trace_id}</code><br /><code>{span.span_id}</code>{#if span.parent_span_id}<br />Parent
-              <code>{span.parent_span_id}</code>{/if}
-          </td>
-          <td><code>{span.attempt_id ?? 'Run only'}</code></td>
-          <td>{stateTitle(span.category)} / {spanStatus[span.status]}</td>
-          <td>{spanTime(span.started_nanos)}</td>
-          <td>{spanTime(span.ended_nanos)}</td>
-        {/snippet}
-      </QueryTable>
+      <div class="section-header">
+        <h2 id="spans">Linked spans</h2>
+        <SegmentedRadioGroup
+          label="Linked spans view"
+          name="run_spans_view"
+          hideLabel
+          value={spanView}
+          items={SPAN_VIEW_OPTIONS}
+          onChange={(value) => {
+            spanView = value === 'table' ? 'table' : 'waterfall';
+          }}
+        />
+      </div>
+      {#if spanView === 'waterfall'}
+        <QueryView query={spans} loading="Loading spans…" updating={spans.isFetching} compact>
+          <WaterfallTimeline
+            nodes={spanTree.flatNodes}
+            totalDurationMs={spanTree.totalDurationMs}
+            selectedId={activeSpanNode?.id ?? null}
+            truncationNotice={spanTruncationNotice}
+            emptyTitle="No linked spans recorded"
+            emptyText="Trace spans associated with this run will appear here once telemetry is ingested."
+            onSelect={(node) => {
+              activeSpanNodeId = node.id;
+            }}
+          />
+          {#if activeSpan}
+            <section class="card span-inspector" aria-label="Selected span details">
+              <div class="span-inspector-header">
+                <strong>{stateTitle(activeSpan.category)}</strong>
+                <a class="table-link" href={resolve(`traces/${encodeURIComponent(activeSpan.trace_id)}`)}>
+                  Open trace waterfall
+                </a>
+              </div>
+              <dl class="detail-list">
+                <dt>Trace ID</dt>
+                <dd><code>{activeSpan.trace_id}</code></dd>
+                <dt>Span ID</dt>
+                <dd><code>{activeSpan.span_id}</code></dd>
+                <dt>Parent span</dt>
+                <dd><code>{activeSpan.parent_span_id ?? 'Root'}</code></dd>
+                <dt>Attempt</dt>
+                <dd><code>{activeSpan.attempt_id ?? 'Run only'}</code></dd>
+                <dt>Status / duration</dt>
+                <dd>
+                  {spanStatus[activeSpan.status] ?? 'Unset'} · {formatDurationMs(activeSpanNode?.durationMs)}
+                </dd>
+                <dt>Started</dt>
+                <dd>{spanTime(activeSpan.started_nanos)}</dd>
+                <dt>Ended</dt>
+                <dd>{spanTime(activeSpan.ended_nanos)}</dd>
+              </dl>
+            </section>
+          {/if}
+        </QueryView>
+      {:else}
+        <QueryTable
+          query={spans}
+          rows={spans.data?.items}
+          key={(span) => span.id}
+          label="Linked spans"
+          loading="Loading spans…"
+          compact
+          emptyTitle="No linked spans recorded"
+          emptyText="Trace spans associated with this run will appear here once telemetry is ingested."
+          columns={['Trace / span', 'Attempt', 'Category / status', 'Started', 'Ended']}
+          pages={{ state: pagination, next: spans.data?.nextCursor, label: 'Span pages', refresh: true }}
+        >
+          {#snippet row(span)}
+            <td>
+              <a class="table-link mono" href={resolve(`traces/${encodeURIComponent(span.trace_id)}`)}>
+                {span.trace_id}
+              </a><br /><code>{span.span_id}</code>{#if span.parent_span_id}<br />Parent
+                <code>{span.parent_span_id}</code>{/if}
+            </td>
+            <td><code>{span.attempt_id ?? 'Run only'}</code></td>
+            <td>{stateTitle(span.category)} / {spanStatus[span.status]}</td>
+            <td>{spanTime(span.started_nanos)}</td>
+            <td>{spanTime(span.ended_nanos)}</td>
+          {/snippet}
+        </QueryTable>
+      {/if}
     </section>
   {/if}
 </QueryView>
@@ -211,5 +296,25 @@
 <style>
   :global(.selected-evidence) {
     background: var(--surface-hover);
+  }
+  .section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: var(--space-tight);
+  }
+  .span-inspector {
+    margin-top: var(--space);
+    padding: var(--pad-card);
+  }
+  .span-inspector-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: var(--space-tight);
   }
 </style>

@@ -61,7 +61,7 @@ it('shows why a timeline did not load and loads it on retry', async () => {
 it.each([
   ['https://traces.example.test/trace/abc', 'https://traces.example.test/trace/abc'],
   [undefined, undefined]
-])('renders the trace ID with the configured viewer %s', async (traceURL, href) => {
+])('renders the trace ID waterfall link and optional external viewer %s', async (traceURL, href) => {
   const traceID = '13579bdf02468ace13579bdf02468ace';
   serve(() => json({ id: 'request-id', trace_id: traceID, trace_url: traceURL, attempts: [] }), ['read', 'usage']);
   const { target, value: component } = mountState(({ target }) => {
@@ -71,8 +71,12 @@ it.each([
   onTestFinished(() => unmount(component));
   await eventually(() => expect(target.textContent).toContain(traceID));
   const link = [...target.querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === traceID);
-  expect(link?.getAttribute('href')).toBe(href);
-  if (link) expect(link.relList.contains('noreferrer')).toBe(true);
+  expect(link?.getAttribute('href')).toBe(`/traces/${traceID}`);
+  const externalLink = [...target.querySelectorAll('a')].find(
+    (anchor) => anchor.textContent?.trim() === 'External trace'
+  );
+  expect(externalLink?.getAttribute('href')).toBe(href);
+  if (externalLink) expect(externalLink.relList.contains('noreferrer')).toBe(true);
 });
 
 it('links guardrail and pricing identifiers with copy buttons when authorized', async () => {

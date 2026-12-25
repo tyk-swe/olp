@@ -24605,6 +24605,143 @@
         ]
       }
     },
+    "/api/v1/sessions/{session_id}/summary": {
+      "get": {
+        "operationId": "get_session_summary",
+        "summary": "Get full-session rollup summary",
+        "description": "Aggregate request count, latency, token counts, estimated cost, charge, and error count across all matching requests for one session within the caller's authorized projects.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/OperationQuery"
+          },
+          {
+            "in": "query",
+            "name": "status_code",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status_class",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "2xx",
+                "4xx",
+                "5xx"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_class",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_after",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSummaryResponse"
+                }
+              }
+            },
+            "description": "Full-session rollup summary"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "operationId": "list_settings",
@@ -25765,6 +25902,66 @@
             "description": "Observed ETag required"
           }
         }
+      }
+    },
+    "/api/v1/traces/{trace_id}": {
+      "get": {
+        "operationId": "get_trace",
+        "summary": "Get unified trace waterfall",
+        "description": "Return correlated gateway requests, ingested OTLP spans, and server-computed totals for one OpenTelemetry trace within the caller's authorized projects.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceResponse"
+                }
+              }
+            },
+            "description": "Unified trace waterfall"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
       }
     },
     "/api/v1/usage/breakdown": {
@@ -57476,6 +57673,14 @@
       },
       "RequestListItem": {
         "properties": {
+          "trace_id": {
+            "description": "The W3C trace ID when gateway tracing was enabled.",
+            "pattern": "^[0-9a-f]{32}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "api_key_id": {
             "description": "Null for installation traffic: shadow and probe requests.",
             "format": "uuid",
@@ -61955,6 +62160,121 @@
         ],
         "type": "object"
       },
+      "SessionSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "request_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_latency_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "avg_latency_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_latency_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "wall_duration_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "first_started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_completed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cache_write_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "estimated_cost": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "charge": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unpriced_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_count",
+          "error_count",
+          "total_latency_ms",
+          "input_tokens",
+          "output_tokens",
+          "cached_input_tokens",
+          "cache_write_input_tokens",
+          "unpriced_count"
+        ]
+      },
       "SetModelRequest": {
         "properties": {
           "capabilities": {
@@ -62785,6 +63105,242 @@
         },
         "required": [
           "tools"
+        ]
+      },
+      "TraceResponse": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "trace_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/RequestListItem"
+            },
+            "type": "array"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/TraceSpanItem"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/TraceTotals"
+          },
+          "requests_truncated": {
+            "type": "boolean"
+          },
+          "spans_truncated": {
+            "type": "boolean"
+          },
+          "request_limit": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "span_limit": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trace_id",
+          "requests",
+          "spans",
+          "totals",
+          "requests_truncated",
+          "spans_truncated",
+          "request_limit",
+          "span_limit"
+        ]
+      },
+      "TraceSpanItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "api_key_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "span_id": {
+            "pattern": "^[0-9a-f]{16}$",
+            "type": "string"
+          },
+          "parent_span_id": {
+            "pattern": "^[0-9a-f]{16}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attempt_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_nanos": {
+            "type": "string"
+          },
+          "ended_nanos": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "status": {
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2,
+            "type": "integer"
+          },
+          "input_tokens": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "output_tokens": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "http_status": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "attributes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "received_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "api_key_id",
+          "trace_id",
+          "span_id",
+          "started_nanos",
+          "ended_nanos",
+          "duration_ms",
+          "category",
+          "status",
+          "attributes",
+          "received_at"
+        ]
+      },
+      "TraceTotals": {
+        "type": "object",
+        "properties": {
+          "request_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "span_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_duration_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "estimated_cost": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "charge": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unpriced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "request_count",
+          "span_count",
+          "error_count",
+          "input_tokens",
+          "output_tokens",
+          "cached_input_tokens",
+          "unpriced"
         ]
       },
       "TransportMode": {

@@ -1,11 +1,15 @@
 import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { unwrapPage, type CursorPage } from '#lib/management/http.js';
+import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 export type RequestListItem = components['schemas']['RequestListItem'];
 export type RequestFilters = NonNullable<paths['/api/v1/requests']['get']['parameters']['query']>;
+export type SessionSummary = components['schemas']['SessionSummaryResponse'];
+export type SessionSummaryFilters = NonNullable<
+  paths['/api/v1/sessions/{session_id}/summary']['get']['parameters']['query']
+>;
 export type RequestPollInterval = false | 10_000 | 30_000;
 
 export async function listRequests(
@@ -15,11 +19,26 @@ export async function listRequests(
   return unwrapPage(await apiClient.GET('/api/v1/requests', { params: { query: compactQuery(filters) }, signal }));
 }
 
+export async function getSessionSummary(
+  sessionId: string,
+  filters: SessionSummaryFilters = {},
+  signal?: AbortSignal
+): Promise<SessionSummary> {
+  return unwrap(
+    await apiClient.GET('/api/v1/sessions/{session_id}/summary', {
+      params: { path: { session_id: sessionId }, query: compactQuery(filters) },
+      signal
+    })
+  );
+}
+
 export const requestKeys = {
   page: (applied: Omit<RequestFilters, 'cursor'>, cursor?: string) =>
     ['requests', 'page', applied, cursor ?? 'first'] as const,
   detail: (id: string) => ['requests', 'detail', id] as const,
-  overview: () => ['requests', 'overview'] as const
+  overview: () => ['requests', 'overview'] as const,
+  sessionSummary: (sessionId: string, filters: SessionSummaryFilters = {}) =>
+    ['sessions', 'summary', sessionId, filters] as const
 };
 
 export const requestQueries = {
@@ -31,5 +50,10 @@ export const requestQueries = {
       queryFn: ({ signal }) => listRequests({ ...applied, cursor }, signal),
       refetchInterval: cursor ? false : refetchInterval,
       refetchIntervalInBackground: false
+    }),
+  sessionSummary: (sessionId: string, filters: SessionSummaryFilters = {}) =>
+    queryOptions({
+      queryKey: requestKeys.sessionSummary(sessionId, filters),
+      queryFn: ({ signal }) => getSessionSummary(sessionId, filters, signal)
     })
 };
