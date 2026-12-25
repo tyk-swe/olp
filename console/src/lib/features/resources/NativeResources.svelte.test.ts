@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { webcrypto } from 'node:crypto';
+import { flushSync } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, setFieldValue as setValue, submitForm } from '#test/mount.js';
+import {
+  clickButton,
+  findButton,
+  findControl,
+  mountWithState,
+  setFieldValue as setValue,
+  submitForm
+} from '#test/mount.js';
 import NativeResources from './NativeResources.svelte';
 import { nativeEndpoint } from './test/fixtures';
 
@@ -111,5 +120,164 @@ describe('NativeResources', () => {
     button('Retry')?.click();
 
     await eventually(() => expect(target.querySelector('form')).not.toBeNull());
+  });
+
+  it('uses KeyValueField for query parameters while preserving non-string JSON values', async () => {
+    let requestedUrl: URL | undefined;
+    const { target, control } = mountNative((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-resource-contracts') {
+        return json({
+          endpoints: [
+            nativeEndpoint({ action: 'list', method: 'GET', pattern: '/v1/fine_tuning/jobs', metered: false })
+          ]
+        });
+      }
+      if (url.pathname === '/api/v1/routes') return json({ items: [trainingRoute] });
+      requestedUrl = url;
+      return json({ data: [] });
+    });
+
+    await eventually(() => expect(findButton(target, 'Add field')).toBeDefined());
+    setValue(control<HTMLInputElement>('Inference API key')!, 'test-key');
+
+    const queryJson = findControl(target, 'Query parameters (JSON)', HTMLTextAreaElement);
+    setValue(queryJson, JSON.stringify({ tags: ['alpha', 'beta'] }));
+
+    clickButton(target, 'Add field');
+    setValue(findControl(target, 'Field 1 key'), 'limit');
+    setValue(findControl(target, 'Field 1 value'), '25');
+
+    submitForm(target);
+    await eventually(() => expect(requestedUrl).toBeDefined());
+    expect(requestedUrl?.searchParams.get('limit')).toBe('25');
+    expect(requestedUrl?.searchParams.getAll('tags')).toEqual(['alpha', 'beta']);
+  });
+
+  it('uses KeyValueField for skill multipart text fields and hides multipart fields for container_file uploads', async () => {
+    vi.stubGlobal('crypto', {
+      randomUUID: () => webcrypto.randomUUID(),
+      subtle: {
+        digest: (algorithm: AlgorithmIdentifier, data: BufferSource) =>
+          webcrypto.subtle.digest(
+            algorithm,
+            ArrayBuffer.isView(data)
+              ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+              : new Uint8Array(data as ArrayBuffer)
+          )
+      }
+    });
+    let capturedFormData: FormData | undefined;
+    const skillRoute = {
+      id: 'route-skill',
+      slug: 'skills-route',
+      state: 'active',
+      latest_revision: { operations: ['skill'] }
+    };
+    const containerRoute = {
+      id: 'route-container',
+      slug: 'container-route',
+      state: 'active',
+      latest_revision: { operations: ['container_file'] }
+    };
+    const skillEndpoint = nativeEndpoint({
+      operation: 'skill',
+      surface: 'anthropic',
+      kind: 'skill',
+      action: 'create',
+      method: 'POST',
+      pattern: '/anthropic/v1/skills',
+      metered: false
+    });
+    const containerFileEndpoint = nativeEndpoint({
+      operation: 'container_file',
+      surface: 'openai',
+      kind: 'container_file',
+      action: 'create',
+      method: 'POST',
+      pattern: '/v1/containers/{parent0}/files',
+      ancestors: ['container'],
+      metered: false
+    });
+
+    const { target, control } = mountNative((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-resource-contracts') {
+        return json({ endpoints: [skillEndpoint, containerFileEndpoint] });
+      }
+      if (url.pathname === '/api/v1/routes') return json({ items: [skillRoute, containerRoute] });
+      return json({ id: `skill_${hex32('a')}` });
+    });
+    const baseFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.body instanceof FormData) {
+        capturedFormData = init.body;
+        return Promise.resolve(json({ id: `skill_${hex32('a')}` }));
+      }
+      return baseFetch(input, init);
+    }) as typeof fetch;
+
+    await eventually(() => {
+      expect(target.textContent).toContain('Multipart text fields');
+      expect(
+        findControl(target, 'Published route', HTMLSelectElement).querySelector('option[value="skills-route"]')
+      ).not.toBeNull();
+    });
+    setValue(control<HTMLInputElement>('Inference API key')!, 'test-key');
+    setValue(findControl(target, 'Published route', HTMLSelectElement), 'skills-route');
+
+    // Add a multipart text field row (the second KeyValueField is Multipart text fields)
+    const addButtons = [...target.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Add field');
+    expect(addButtons).toHaveLength(2);
+    addButtons[1].click();
+    flushSync();
+
+    const multipartCard = [...target.querySelectorAll('fieldset.kv-card')].find((el) =>
+      el.querySelector('legend')?.textContent?.includes('Multipart text fields')
+    );
+    expect(multipartCard).toBeDefined();
+    const kvInputs = [...multipartCard!.querySelectorAll<HTMLInputElement>('input')];
+    setValue(kvInputs[0], 'display_title');
+    setValue(kvInputs[1], 'Release helper');
+
+    const skillFileInput = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const skillFile = new File(['console.log("hi")'], 'skill.js', { type: 'text/javascript' });
+    Object.defineProperty(skillFileInput, 'files', { value: [skillFile], configurable: true });
+    skillFileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+
+    submitForm(target);
+    await eventually(() => {
+      expect(target.querySelector('[role="alert"]')?.textContent).toBeUndefined();
+      expect(capturedFormData).toBeDefined();
+    });
+    expect(capturedFormData?.get('display_title')).toBe('Release helper');
+    expect(capturedFormData?.getAll('files[]')).toHaveLength(1);
+
+    // Switch to container_file endpoint: Request body (native JSON) shown initially, hidden when upload is checked
+    setValue(findControl(target, 'Resource family', HTMLSelectElement), 'container_file');
+    await eventually(() => expect(control('Request body (native JSON)')).toBeDefined());
+    setValue(control<HTMLTextAreaElement>('Request body (native JSON)')!, '{"file_id":"file_123"}');
+
+    const uploadCheckbox = findControl(target, 'Upload a file instead of referencing an existing file');
+    uploadCheckbox.checked = true;
+    uploadCheckbox.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+
+    expect(control('Request body (native JSON)')).toBeUndefined();
+    expect(target.textContent).not.toContain('Multipart text fields');
+
+    // Uploading a container file succeeds without stale body error
+    capturedFormData = undefined;
+    setValue(control<HTMLInputElement>('container parent ID')!, `container_${hex32('2')}`);
+    const containerFileInput = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const containerFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    Object.defineProperty(containerFileInput, 'files', { value: [containerFile], configurable: true });
+    containerFileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+
+    submitForm(target);
+    await eventually(() => expect(capturedFormData).toBeDefined());
+    expect((capturedFormData as FormData | undefined)?.getAll('file')).toHaveLength(1);
   });
 });

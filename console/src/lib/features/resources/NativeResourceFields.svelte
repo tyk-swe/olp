@@ -5,6 +5,7 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
+  import KeyValueField from '#lib/components/KeyValueField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { stateTitle } from '#lib/format.js';
@@ -96,34 +97,52 @@
       />{/if}
   </div>
 {/if}
-<JsonField
-  label="Query parameters (JSON string values)"
-  rootType="object"
+<KeyValueField
+  label="Query parameters"
+  jsonLabel="Query parameters (JSON)"
   hint="Use native pagination and gateway cursors. Cache TTL updates accept updateMask."
+  keyPlaceholder="limit"
+  valuePlaceholder="20"
   template={'{\n  "limit": "20"\n}'}
+  jsonPlaceholder={'{"limit":"20","after":"gateway cursor"}'}
   bind:value={query}
-  rows={3}
-  placeholder={'{"limit":"20","after":"gateway cursor"}'}
 />
 {#if writesBody}
   {#if supportsMultipart && !requiresMultipart}<CheckField
       label="Upload a file instead of referencing an existing file"
       bind:checked={upload}
+      onchange={(event) => {
+        if (endpoint.kind === 'container_file' && event.currentTarget.checked) {
+          body = '{}';
+        }
+      }}
     />{/if}
-  <JsonField
-    label={multipart ? 'Multipart text fields (JSON string values)' : 'Request body (native JSON)'}
-    rootType="object"
-    hint="Use native provider fields and gateway resource IDs."
-    template={endpoint.kind === 'container_file' && !multipart ? '{\n  "file_id": ""\n}' : '{}'}
-    bind:value={body}
-    rows={7}
-    placeholder={endpoint.kind === 'container_file' && !multipart ? '{"file_id":"gateway file ID"}' : '{}'}
-  />
   {#if multipart}
-    {#key filePickerKey}<FormField
-        label={requiresMultipart ? 'Skill files' : 'Container file'}
-        hint="4 MiB total. Container uploads require an empty JSON object above."
-      >
+    {#if endpoint.kind !== 'container_file'}
+      <KeyValueField
+        label="Multipart text fields"
+        jsonLabel="Multipart text fields (JSON)"
+        hint="Use native provider fields and gateway resource IDs."
+        keyPlaceholder="display_title"
+        valuePlaceholder="Enter value"
+        template={'{\n  "display_title": ""\n}'}
+        jsonPlaceholder={'{}'}
+        bind:value={body}
+      />
+    {/if}
+  {:else}
+    <JsonField
+      label="Request body (native JSON)"
+      rootType="object"
+      hint="Use native provider fields and gateway resource IDs."
+      template={endpoint.kind === 'container_file' ? '{\n  "file_id": ""\n}' : '{}'}
+      bind:value={body}
+      rows={7}
+      placeholder={endpoint.kind === 'container_file' ? '{"file_id":"gateway file ID"}' : '{}'}
+    />
+  {/if}
+  {#if multipart}
+    {#key filePickerKey}<FormField label={requiresMultipart ? 'Skill files' : 'Container file'} hint="4 MiB total.">
         {#snippet control(attributes)}
           <input
             {...attributes}
