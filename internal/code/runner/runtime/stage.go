@@ -97,21 +97,29 @@ func (o *Orchestrator) StageUpload(ctx context.Context, id, secret string) ([]by
 	return o.bundles.Get(ctx, digest)
 }
 
+func (o *Orchestrator) invalidateStage(tokenHash string) {
+	if o.OnStageInvalidate != nil {
+		o.OnStageInvalidate(tokenHash)
+	}
+}
+
 func (o *Orchestrator) CompleteStageJob(ctx context.Context, id, secret string, p StagePayload) error {
 	if o.driver == nil {
 		return ErrDisabled
 	}
+	tokenHash := protocol.Digest([]byte(secret))
 	var ref ContainerRef
 	var pi bool
 	err := o.pool.QueryRow(ctx, `UPDATE olp.code_plugin_stage_jobs SET token_hash=$3,updated_at=now()
 		WHERE id=$1 AND token_hash=$2 AND status='staging' AND expires_at>now()
-		RETURNING coalesce(container_ref,''),include_pi`, id, protocol.Digest([]byte(secret)), protocol.Digest([]byte(Token()))).Scan(&ref, &pi)
+		RETURNING coalesce(container_ref,''),include_pi`, id, tokenHash, protocol.Digest([]byte(Token()))).Scan(&ref, &pi)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return problem.Forbidden()
 	}
 	if err != nil {
 		return err
 	}
+	o.invalidateStage(tokenHash)
 	if p.ErrorDetail != "" {
 		return o.failStage(ctx, id, ref, p.ErrorDetail, p.Logs)
 	}
@@ -135,10 +143,14 @@ func (o *Orchestrator) CompleteStageJob(ctx context.Context, id, secret string, 
 func (o *Orchestrator) failStage(parent context.Context, id string, ref ContainerRef, detail, logs string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 10*time.Second)
 	defer cancel()
-	tag, err := o.pool.Exec(ctx, `UPDATE olp.code_plugin_stage_jobs SET status='failed',bundle_digest=NULL,container_ref=NULL,
-		error_detail=$2,logs=$3,updated_at=now() WHERE id=$1 AND status IN ('queued','staging')`, id, redact(detail), redact(logs))
-	if err == nil && tag.RowsAffected() == 1 {
+	var tokenHash string
+	err := o.pool.QueryRow(ctx, `UPDATE olp.code_plugin_stage_jobs SET status='failed',bundle_digest=NULL,container_ref=NULL,
+		error_detail=$2,logs=$3,updated_at=now() WHERE id=$1 AND status IN ('queued','staging') RETURNING token_hash`, id, redact(detail), redact(logs)).Scan(&tokenHash)
+	if err == nil {
+		o.invalidateStage(tokenHash)
 		o.NotifyEvent(id, "failed")
+	} else if errors.Is(err, pgx.ErrNoRows) {
+		err = nil
 	}
 	return errors.Join(err, o.remove(ctx, ref))
 }
