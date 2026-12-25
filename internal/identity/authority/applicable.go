@@ -44,6 +44,8 @@ func (d Dimensions) apply(p AdmissionLimits) AdmissionLimits {
 		selected.DailyCostLimit = p.DailyCostLimit
 		selected.WeeklyCostLimit = p.WeeklyCostLimit
 		selected.MonthlyCostLimit = p.MonthlyCostLimit
+		selected.TotalCostLimit = p.TotalCostLimit
+		selected.BudgetDuration = p.BudgetDuration
 	}
 	return selected
 }
@@ -55,21 +57,22 @@ const (
 	Agent
 	Group
 	Route
+	Model
 	ProjectUser
 	KeyUser
 	scopeCount
 )
 
 type ApplicableLimits struct {
-	endUser             EndUserStatus
-	policies            [scopeCount]AdmissionLimits
-	key, lookup         string
-	agent, agentLookup  string
-	route, digest, pair string
-	group, project      *string
-	delegated           bool
-	increases           map[string]string
-	aggregates          []aggregateLimit
+	endUser                    EndUserStatus
+	policies                   [scopeCount]AdmissionLimits
+	key, lookup                string
+	agent, agentLookup         string
+	route, model, digest, pair string
+	group, project             *string
+	delegated                  bool
+	increases                  map[string]string
+	aggregates                 []aggregateLimit
 }
 
 func (a *Authority) LimitsFor(route string) ApplicableLimits {
@@ -97,9 +100,19 @@ func (a *Authority) LimitsFor(route string) ApplicableLimits {
 	return l
 }
 
+func (a *Authority) LimitsForModel(route, model string) ApplicableLimits {
+	l := a.LimitsFor(route)
+	if model != "" {
+		l.model = model
+		l.policies[Model] = a.excluded.apply(a.Policy.ModelLimits[model])
+	}
+	return l
+}
+
 func (l *ApplicableLimits) KeyID() string          { return l.key }
 func (l *ApplicableLimits) ProjectID() *string     { return l.project }
 func (l *ApplicableLimits) Route() string          { return l.route }
+func (l *ApplicableLimits) Model() string          { return l.model }
 func (l *ApplicableLimits) EndUser() EndUserStatus { return l.endUser }
 
 func (l *ApplicableLimits) Policy(s Scope) AdmissionLimits { return l.policies[s] }
@@ -151,6 +164,9 @@ func (l *ApplicableLimits) identity(s Scope) (limits.Owner, string) {
 	case Route:
 		owner.Kind, owner.ID = limits.OwnerAggregate, limits.KeyRouteBudgetID(l.key, l.route)
 		return owner, limits.AggregateBudgetLookup(owner.ID)
+	case Model:
+		owner.Kind, owner.ID = limits.OwnerAggregate, limits.KeyModelBudgetID(l.key, l.model)
+		return owner, limits.AggregateBudgetLookup(owner.ID)
 	case KeyUser:
 		owner.Kind, owner.ID = limits.OwnerEndUser, limits.EndUserKeyID(l.key, l.digest)
 	case ProjectUser:
@@ -174,7 +190,7 @@ func (l *ApplicableLimits) Rate(s Scope) (lookup string, requests, concurrency *
 func (l ApplicableLimits) Boundary(s Scope) CostBoundary {
 	p := l.policies[s]
 	owner, lookup := l.identity(s)
-	budget := limits.Budget(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, l.increases[owner.ID])
+	budget := limits.BudgetWithTotal(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, p.TotalCostLimit, p.BudgetDuration, l.increases[owner.ID])
 	if budget != nil {
 		budget.Soft = p.IsSoft()
 	}

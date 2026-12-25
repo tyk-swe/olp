@@ -223,7 +223,7 @@ func afterQuota(scope string) routeFlow {
 	switch scope {
 	case quota.Route:
 		return leaveRoute
-	case quota.Connection, quota.SharedGroup:
+	case quota.Connection, quota.SharedGroup, quota.Model:
 		return tryNextTarget
 	}
 	return tryNextSlot

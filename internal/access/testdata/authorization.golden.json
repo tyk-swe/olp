@@ -288,6 +288,7 @@
     "POST /api/v1/api-keys": "YYYYYY--YYY---",
     "POST /api/v1/api-keys/bulk": "YYYYYY--YYY---",
     "POST /api/v1/api-keys/{api_key_id}/pause": "YYYYYY--YYY---",
+    "POST /api/v1/api-keys/{api_key_id}/reset-spend": "YYYYYY--YYY---",
     "POST /api/v1/api-keys/{api_key_id}/resume": "YYYYYY--YYY---",
     "POST /api/v1/api-keys/{api_key_id}/revoke": "YYYYYY--YYY---",
     "POST /api/v1/api-keys/{api_key_id}/rotate": "YYYYYY--YYY---",

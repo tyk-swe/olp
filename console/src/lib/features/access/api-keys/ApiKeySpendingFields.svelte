@@ -1,12 +1,36 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
   import { budgetStateNote, budgetWindowState, type ApiKeyBudget, type BudgetState } from './budgetPresentation.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
 
-  let { budget }: { budget: ApiKeyBudget } = $props();
+  let {
+    budget,
+    budgetDuration = null,
+    spendResetAt = null,
+    modelLimitNames = [],
+    canReset = false,
+    resetting = false,
+    onResetSpend
+  }: {
+    budget: ApiKeyBudget;
+    budgetDuration?: string | null;
+    spendResetAt?: string | null;
+    modelLimitNames?: string[];
+    canReset?: boolean;
+    resetting?: boolean;
+    onResetSpend?: (model?: string) => void | Promise<void>;
+  } = $props();
+
+  let selectedModel = $state('');
+  let confirmingReset = $state(false);
+
+  const resetScopeLabel = $derived(selectedModel ? `model "${selectedModel}"` : 'all budget windows on this key');
 </script>
 
-{#snippet budgetWindow(label: string, window: ApiKeyBudget['daily'], state: BudgetState)}
+{#snippet budgetWindow(label: string, window: ApiKeyBudget['daily'], state: BudgetState, windowCaption?: string)}
   {@const note = budgetStateNote(state)}
   {@const limit = currentBudgetLimit(window)}
   <div>
@@ -15,7 +39,7 @@
       {formatBudget(window.accrued)} / {limit === null ? 'No limit' : formatBudget(limit)}
     </strong>
     <small>
-      Window ends (local time) {formatDate(window.window_ends_at)}
+      {windowCaption ?? `Window ends (local time) ${formatDate(window.window_ends_at)}`}
     </small>
     {#if note}<small class:danger-text={state === 'exhausted'}>
         {note}
@@ -29,12 +53,71 @@
     {@render budgetWindow('Weekly', budget.weekly, budgetWindowState(budget, 'weekly'))}
   {/if}
   {@render budgetWindow('Monthly', budget.monthly, budgetWindowState(budget, 'monthly'))}
+  {#if budget.total}
+    {@render budgetWindow(
+      budgetDuration ? `Total (${budgetDuration})` : 'Lifetime',
+      budget.total,
+      budgetWindowState(budget, 'total'),
+      budgetDuration
+        ? `Window ends (local time) ${formatDate(budget.total.window_ends_at)}`
+        : spendResetAt
+          ? `Non-resetting cap · last reset ${formatDate(spendResetAt)}`
+          : 'Non-resetting lifetime cap'
+    )}
+  {/if}
   <div>
     <span>Unpriced attempts this budget month</span>
     <strong>{formatInteger(budget.unpriced_attempts)}</strong>
     <small>Unpriced attempts accrue 0 toward cost budgets.</small>
   </div>
 </div>
+
+{#if canReset && onResetSpend}
+  <div class="spend-reset">
+    <div class="spend-reset-info">
+      <strong>Reset spend</strong>
+      <small>
+        Zeros accrued spend from now forward without deleting historical usage records.
+        {#if spendResetAt}Last reset {formatDate(spendResetAt)}.{/if}
+      </small>
+    </div>
+    <div class="spend-reset-controls">
+      {#if modelLimitNames.length > 0}
+        <SelectField
+          inline
+          label="Reset scope"
+          placeholder="Total key spend"
+          bind:value={selectedModel}
+          disabled={resetting}
+          options={modelLimitNames.map((model) => ({ value: model, label: `Model: ${model}` }))}
+        />
+      {/if}
+      <Button
+        variant="secondary"
+        type="button"
+        disabled={resetting}
+        aria-busy={resetting}
+        onclick={() => (confirmingReset = true)}
+      >
+        {resetting ? 'Resetting…' : 'Reset spend'}
+      </Button>
+    </div>
+  </div>
+{/if}
+
+{#if confirmingReset}
+  <ConfirmDialog
+    title="Reset API key spend?"
+    body={`This zeroes accrued spend for ${resetScopeLabel} from now forward. Historical usage facts are preserved for billing and auditing.`}
+    confirmLabel="Reset spend"
+    danger
+    disabled={resetting}
+    onSettle={(confirmed) => {
+      confirmingReset = false;
+      if (confirmed) void onResetSpend?.(selectedModel || undefined);
+    }}
+  />
+{/if}
 
 <style>
   .budget-detail {
@@ -53,7 +136,8 @@
   }
 
   .budget-detail span,
-  .budget-detail small {
+  .budget-detail small,
+  .spend-reset small {
     color: var(--foreground-muted);
     font-size: var(--text-control-sm);
   }
@@ -66,6 +150,29 @@
 
   .budget-detail .danger-text {
     color: var(--danger);
+  }
+
+  .spend-reset {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-tight);
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-item);
+  }
+
+  .spend-reset-info {
+    display: grid;
+    gap: 0.125rem;
+  }
+
+  .spend-reset-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
   }
 
   @media (max-width: 40rem) {

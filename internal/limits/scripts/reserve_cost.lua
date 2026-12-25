@@ -43,13 +43,13 @@ local function read_state(key, expected_fields, now_ms)
 end
 
 -- KEYS: day balance, month balance, pending reservations, reservation expiries, week balance,
---       durable exposure (all six carry the cost owner's Valkey Cluster hash tag).
+--       durable exposure, optional total balance (all carry the cost owner's Valkey Cluster hash tag).
 -- ARGV: daily_limit, monthly_limit, amount, lease_id, lease_ttl_ms, weekly_limit,
---       increases. An empty limit disables that window; an amount
+--       increases, optional total_limit. An empty limit disables that window; an amount
 --       of 0 is a request nothing could price, which is judged on accrued spend
 --       alone and leaves nothing pending. "check" reads availability including
 --       pending spend without modifying any key.
-if not (#KEYS == 6 and #ARGV == 7) then
+if not ((#KEYS == 6 and #ARGV == 7) or (#KEYS == 7 and #ARGV == 8)) then
   return failure("invalid_arguments")
 end
 
@@ -64,7 +64,8 @@ local function parse_limit(raw)
 end
 
 local weekly_limit = ARGV[6]
-local daily_hi, daily_lo, monthly_hi, monthly_lo, weekly_hi, weekly_lo
+local total_limit = #ARGV == 8 and ARGV[8] or ""
+local daily_hi, daily_lo, monthly_hi, monthly_lo, weekly_hi, weekly_lo, total_hi, total_lo
 if ARGV[1] ~= "" then
   daily_hi, daily_lo = parse_limit(ARGV[1])
 end
@@ -72,6 +73,7 @@ if ARGV[2] ~= "" then
   monthly_hi, monthly_lo = parse_limit(ARGV[2])
 end
 if weekly_limit ~= "" then weekly_hi, weekly_lo = parse_limit(weekly_limit) end
+if total_limit ~= "" then total_hi, total_lo = parse_limit(total_limit) end
 local verify = ARGV[3] == "verify"
 local read_only = ARGV[3] == "check" or verify
 local amount_hi, amount_lo = 0, 0
@@ -84,7 +86,8 @@ if amount_hi == nil or lease_ttl == nil
     or (priced and (lease_ttl < 1 or not valid_lease(ARGV[4])))
     or (ARGV[1] ~= "" and daily_hi == nil)
     or (ARGV[2] ~= "" and monthly_hi == nil)
-    or (weekly_limit ~= "" and weekly_hi == nil) then
+    or (weekly_limit ~= "" and weekly_hi == nil)
+    or (total_limit ~= "" and total_hi == nil) then
   return failure("invalid_arguments")
 end
 
@@ -92,8 +95,8 @@ local now_ms = current_time()
 if now_ms == nil then
   return failure("invalid_server_time")
 end
-local day_window, month_window, week_window = 0, 0, 0
-local day_ttl, month_ttl, week_ttl = 0, 0, 0
+local day_window, month_window, week_window, total_window = 0, 0, 0, 0
+local day_ttl, month_ttl, week_ttl, total_ttl = 0, 0, 0, 0
 
 local daily_state, daily_spent_hi, daily_spent_lo = "disabled", 0, 0
 if daily_hi ~= nil then
@@ -119,6 +122,16 @@ if weekly_hi ~= nil then
   )
   if weekly_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_weekly_cost_state", 0, day_window, month_window}
+  end
+end
+
+local total_state, total_spent_hi, total_spent_lo = "disabled", 0, 0
+if total_hi ~= nil then
+  total_state, total_spent_hi, total_spent_lo, total_ttl, total_window = read_state(
+    KEYS[7], {"window", "accrued"}, now_ms
+  )
+  if total_state == nil then
+    return {RESPONSE_VERSION, -1, "malformed_total_cost_state", 0, day_window, month_window}
   end
 end
 
@@ -158,6 +171,7 @@ if durable[3]=="1" then return {RESPONSE_VERSION,-1,"unsettled_durable_cost_stat
 daily_spent_hi,daily_spent_lo=add_amount(daily_spent_hi,daily_spent_lo,durable_hi,durable_lo)
 weekly_spent_hi,weekly_spent_lo=add_amount(weekly_spent_hi,weekly_spent_lo,durable_hi,durable_lo)
 monthly_spent_hi,monthly_spent_lo=add_amount(monthly_spent_hi,monthly_spent_lo,durable_hi,durable_lo)
+total_spent_hi,total_spent_lo=add_amount(total_spent_hi,total_spent_lo,durable_hi,durable_lo)
 
 if daily_state == "current" and compare_amount(daily_spent_hi, daily_spent_lo, daily_hi, daily_lo) > (verify and 0 or -1) then
   return {RESPONSE_VERSION, 0, "daily_cost", day_ttl, day_window, month_window}
@@ -167,6 +181,9 @@ if monthly_state == "current" and compare_amount(monthly_spent_hi, monthly_spent
 end
 if weekly_state == "current" and compare_amount(weekly_spent_hi, weekly_spent_lo, weekly_hi, weekly_lo) > (verify and 0 or -1) then
   return {RESPONSE_VERSION, 0, "weekly_cost", week_ttl, day_window, month_window}
+end
+if total_state == "current" and compare_amount(total_spent_hi, total_spent_lo, total_hi, total_lo) > (verify and 0 or -1) then
+  return {RESPONSE_VERSION, 0, "total_cost", total_ttl, day_window, month_window}
 end
 
 -- Only authoritative snapshots may initialize a window. Missing state can
@@ -179,6 +196,9 @@ if monthly_hi ~= nil and monthly_state ~= "current" then
 end
 if weekly_hi ~= nil and weekly_state ~= "current" then
   return {RESPONSE_VERSION, -1, "uninitialized_weekly_cost_state", 0, day_window, month_window}
+end
+if total_hi ~= nil and total_state ~= "current" then
+  return {RESPONSE_VERSION, -1, "uninitialized_total_cost_state", 0, day_window, month_window}
 end
 
 if read_only then
@@ -194,6 +214,10 @@ if read_only then
   local weekly_total_hi, weekly_total_lo = add_amount(weekly_spent_hi, weekly_spent_lo, held_hi, held_lo)
   if weekly_hi ~= nil and compare_amount(weekly_total_hi, weekly_total_lo, weekly_hi, weekly_lo) > (verify and 0 or -1) then
     return {RESPONSE_VERSION, 0, "weekly_cost", math.min(week_ttl, PENDING_RETRY_MS), day_window, month_window}
+  end
+  local total_total_hi, total_total_lo = add_amount(total_spent_hi, total_spent_lo, held_hi, held_lo)
+  if total_hi ~= nil and compare_amount(total_total_hi, total_total_lo, total_hi, total_lo) > (verify and 0 or -1) then
+    return {RESPONSE_VERSION, 0, "total_cost", math.min(total_ttl, PENDING_RETRY_MS), day_window, month_window}
   end
   return {RESPONSE_VERSION, 1, "ok", 0, day_window, month_window}
 end
@@ -260,6 +284,12 @@ if priced then
       refused, retry = "weekly_cost", wait
     end
   end
+  if total_hi ~= nil then
+    local wait = wait_for(total_hi, total_lo, total_spent_hi, total_spent_lo, total_ttl)
+    if wait ~= nil and (refused == nil or wait > retry) then
+      refused, retry = "total_cost", wait
+    end
+  end
   if refused ~= nil then
     -- The suffix says the budget is not spent but cannot hold this request beside
     -- what is, which is not the refusal an exhausted budget makes above.
@@ -275,6 +305,9 @@ if monthly_hi ~= nil and redis.call("PTTL", KEYS[2]) < 1 then
 end
 if weekly_hi ~= nil and redis.call("PTTL", KEYS[5]) < 1 then
   redis.call("PEXPIRE", KEYS[5], week_ttl)
+end
+if total_hi ~= nil and total_ttl <= 3650 * 86400 * 1000 and redis.call("PTTL", KEYS[7]) < 1 then
+  redis.call("PEXPIRE", KEYS[7], total_ttl)
 end
 if priced then
   local expires_ms = now_ms + lease_ttl

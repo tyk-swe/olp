@@ -5,7 +5,7 @@ import type { components } from '#lib/management/schema.js';
 type Schemas = components['schemas'];
 
 export type ApiKeyBudget = Schemas['ApiKeyBudgetResponse'];
-export type BudgetWindowName = 'daily' | 'weekly' | 'monthly';
+export type BudgetWindowName = 'daily' | 'weekly' | 'monthly' | 'total';
 
 export type BudgetState = 'policy' | 'unlimited' | 'within' | 'exhausted' | 'unknown';
 
@@ -47,7 +47,8 @@ export function budgetState(budget: ApiKeyBudget): BudgetState {
   const windows = [
     budgetWindowState(budget, 'daily'),
     budgetWindowState(budget, 'monthly'),
-    ...(budget.weekly ? [budgetWindowState(budget, 'weekly')] : [])
+    ...(budget.weekly ? [budgetWindowState(budget, 'weekly')] : []),
+    ...(budget.total ? [budgetWindowState(budget, 'total')] : [])
   ];
   return WORST_FIRST.find((state) => windows.includes(state)) ?? 'unlimited';
 }

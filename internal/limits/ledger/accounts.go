@@ -26,6 +26,11 @@ func EnsureKeyRouteBudget(ctx context.Context, tx pgx.Tx, key, route string) err
 	return err
 }
 
+func EnsureKeyModelBudget(ctx context.Context, tx pgx.Tx, key, model string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO olp.aggregate_budget_accounts (id,api_key_id,upstream_model) VALUES ($1,$2,$3) ON CONFLICT(id) DO NOTHING`, limits.KeyModelBudgetID(key, model), key, model)
+	return err
+}
+
 func EnsureAttributionBudget(ctx context.Context, tx pgx.Tx, project, key, value string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO olp.aggregate_budget_accounts(id,project_id,attribution_key,attribution_value) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING`, limits.AttributionBudgetID(project, key, value), project, key, value)
 	return err

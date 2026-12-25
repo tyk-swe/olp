@@ -44,6 +44,8 @@
     onSubmit,
     onSaved,
     onCancel,
+    onResetSpend,
+    canResetSpend = false,
     errors
   }: {
     editing: ApiKey | null;
@@ -56,6 +58,8 @@
     onSubmit: (result: ApiKeyPolicyResult) => boolean | Promise<boolean>;
     onSaved: () => void;
     onCancel: () => void;
+    onResetSpend?: (model?: string) => void | Promise<void>;
+    canResetSpend?: boolean;
     errors: FieldErrors<PolicyField>;
   } = $props();
 
@@ -226,7 +230,15 @@
       </div>
       <p class="section-help">Leave blank for no limit. Budgets use the installation currency and time zone.</p>
       {#if budget && services.limitsEnforced}
-        <ApiKeySpendingFields {budget} />
+        <ApiKeySpendingFields
+          {budget}
+          budgetDuration={editing?.budget_duration}
+          spendResetAt={editing?.spend_reset_at}
+          modelLimitNames={Object.keys(editing?.model_limits ?? {})}
+          canReset={Boolean(editing && canManage && canResetSpend && onResetSpend)}
+          resetting={busy === 'reset-spend'}
+          {onResetSpend}
+        />
       {/if}
     </section>
     <Advanced label="Advanced access & limits" defer={false}>

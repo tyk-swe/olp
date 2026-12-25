@@ -27,7 +27,7 @@
   const initial = budgetGroupDraft();
   const draft = $state(budgetGroupDraft());
   const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
-  const rateFields = limitFields.filter((field) => field.numeric);
+  const rateFields = limitFields.filter((field) => field.kind === 'numeric');
   const costFields = [
     { key: 'daily_cost_limit', label: 'Daily cost limit', example: '10.00' },
     { key: 'weekly_cost_limit', label: 'Weekly cost limit', example: '100.00' },

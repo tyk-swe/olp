@@ -14,6 +14,7 @@ type KeyPolicy struct {
 	ForbidResponseCache     bool                   `json:"forbid_response_cache"`
 	LimitTemplate           *string                `json:"limit_template"`
 	RouteLimits             RouteLimits            `json:"route_limits"`
+	ModelLimits             ModelLimits            `json:"model_limits,omitempty"`
 	RegionalLimits          RegionalLimits         `json:"regional_limits"`
 	RotationIntervalDays    *int                   `json:"rotation_interval_days"`
 	AllowedRouteGroups      []string               `json:"allowed_route_groups"`
@@ -29,6 +30,8 @@ type KeyPolicy struct {
 	DailyCostLimit          *string                `json:"daily_cost_limit"`
 	MonthlyCostLimit        *string                `json:"monthly_cost_limit"`
 	WeeklyCostLimit         *string                `json:"weekly_cost_limit"`
+	TotalCostLimit          *string                `json:"total_cost_limit,omitempty"`
+	BudgetDuration          *string                `json:"budget_duration,omitempty"`
 	ExpiresAt               *time.Time             `json:"expires_at"`
 	CostBasis               string                 `json:"cost_basis,omitempty"`
 	EnforcementMode         string                 `json:"enforcement_mode,omitempty"`

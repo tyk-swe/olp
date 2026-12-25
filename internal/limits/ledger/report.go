@@ -92,6 +92,18 @@ func KeyBudgetSQL(key string) string {
 	}, "COALESCE("+key+".effective_limits->>'cost_basis','cost')"))
 }
 
+// KeyTotalBudgetSQL returns a jsonb object describing the key's lifetime or
+// custom-duration total spend window when total_cost_limit is configured, or
+// NULL when the key has no total_cost_limit.
+func KeyTotalBudgetSQL(key string) string {
+	return `(SELECT CASE WHEN ` + key + `.effective_limits->>'total_cost_limit' IS NULL THEN NULL ELSE jsonb_build_object(
+ 'accrued',CASE WHEN COALESCE(` + key + `.effective_limits->>'cost_basis','cost')='charge' THEN COALESCE(cw.charged,0) ELSE COALESCE(cw.accrued,0) END::text,
+ 'window_ends_at',tw.end_at,
+ 'budget_duration',` + key + `.effective_limits->>'budget_duration') END
+ FROM olp.custom_budget_window(COALESCE(` + key + `.spend_reset_at,` + key + `.created_at),olp.parse_budget_duration_secs(` + key + `.effective_limits->>'budget_duration'),now()) tw
+ LEFT JOIN olp.api_key_cost_windows cw ON cw.api_key_id=` + key + `.id AND cw.window_kind='total' AND cw.window_id=tw.window_id)`
+}
+
 func GroupBudgetSQL(group string) string {
 	return `(SELECT jsonb_build_object(
  'daily',jsonb_build_object('accrued',CASE WHEN basis.charged THEN t.daily_charged ELSE t.daily_accrued END::text,'limit',(` + group + `.effective_limits->>'daily_cost_limit')::numeric::text,

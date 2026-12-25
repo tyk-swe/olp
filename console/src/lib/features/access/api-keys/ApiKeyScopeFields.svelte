@@ -137,6 +137,7 @@
   hint="Stricter of template or inline limit applies."
 />
 <NamedLimitFields kind="route" bind:form={form.routeLimits} disabled={!canManage} />
+<NamedLimitFields kind="model" bind:form={form.modelLimits} disabled={!canManage} />
 <AttributionFields bind:form={form.attributionPolicy} disabled={!canManage} />
 <fieldset class="checks">
   <legend>{FIELDS.allowedAttributionKeys.label}</legend>

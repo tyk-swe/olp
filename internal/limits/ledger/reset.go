@@ -1,0 +1,82 @@
+package ledger
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/limits"
+)
+
+// ResetKeySpend advances the spend-reset watermark for either an entire API key
+// (when model is empty) or a specific per-model aggregate budget account (when
+// model is non-empty), clears materialized cost-window rows without touching
+// olp.attempt_usage_facts, and returns fresh zeroed snapshots with ForceReset
+// set so the caller can immediately overwrite Valkey counters.
+func ResetKeySpend(ctx context.Context, tx pgx.Tx, keyID, model string, resetAt time.Time) ([]limits.Snapshot, error) {
+	if _, err := uuid.Parse(keyID); err != nil {
+		return nil, fmt.Errorf("api key ID is not a UUID")
+	}
+	resetAt = resetAt.UTC()
+	if model != "" {
+		if err := EnsureKeyModelBudget(ctx, tx, keyID, model); err != nil {
+			return nil, fmt.Errorf("ensure key model budget: %w", err)
+		}
+		accountID := limits.KeyModelBudgetID(keyID, model)
+		if _, err := tx.Exec(ctx, `UPDATE olp.aggregate_budget_accounts SET spend_reset_at=$2, initialized=true WHERE id=$1`, accountID, resetAt); err != nil {
+			return nil, fmt.Errorf("advance model spend reset watermark: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM olp.aggregate_cost_windows WHERE account_id=$1`, accountID); err != nil {
+			return nil, fmt.Errorf("clear model cost windows: %w", err)
+		}
+		snapshots, err := scanPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, resetAt, accountID))
+		if err != nil {
+			return nil, fmt.Errorf("reconcile reset model windows: %w", err)
+		}
+		return markForceReset(snapshots), nil
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE olp.api_keys SET spend_reset_at=$2 WHERE id=$1`, keyID, resetAt); err != nil {
+		return nil, fmt.Errorf("advance key spend reset watermark: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM olp.api_key_cost_windows WHERE api_key_id=$1`, keyID); err != nil {
+		return nil, fmt.Errorf("clear key cost windows: %w", err)
+	}
+	keySnaps, err := scanPairWithTotal(tx.QueryRow(ctx, reconciliationKeySnapshotSQL, resetAt, keyID))
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("reconcile reset key windows: %w", err)
+	}
+	snapshots := markForceReset(keySnaps)
+
+	rows, err := tx.Query(ctx, `UPDATE olp.aggregate_budget_accounts SET spend_reset_at=$2, initialized=true WHERE api_key_id=$1 RETURNING id::text`, keyID, resetAt)
+	if err != nil {
+		return nil, fmt.Errorf("advance key aggregate reset watermarks: %w", err)
+	}
+	accountIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("read key aggregate account IDs: %w", err)
+	}
+	if len(accountIDs) > 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM olp.aggregate_cost_windows WHERE account_id = ANY($1::uuid[])`, accountIDs); err != nil {
+			return nil, fmt.Errorf("clear key aggregate cost windows: %w", err)
+		}
+		for _, accountID := range accountIDs {
+			aggSnaps, err := scanPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, resetAt, accountID))
+			if err != nil {
+				return nil, fmt.Errorf("reconcile reset aggregate windows: %w", err)
+			}
+			snapshots = append(snapshots, markForceReset(aggSnaps)...)
+		}
+	}
+	return snapshots, nil
+}
+
+func markForceReset(snapshots []limits.Snapshot) []limits.Snapshot {
+	for i := range snapshots {
+		snapshots[i].ForceReset = true
+	}
+	return snapshots
+}

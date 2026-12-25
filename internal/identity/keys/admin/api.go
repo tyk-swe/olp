@@ -1,22 +1,36 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/identity/keys"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/management"
 )
 
+// SpendRefresher installs force-reset cost snapshots into Valkey so spend
+// resets take effect immediately across gateway replicas.
+type SpendRefresher interface {
+	InstallResetSnapshots(ctx context.Context, snapshots []limits.Snapshot) error
+}
+
 type API struct {
-	server   *access.Server
-	overlaps *keys.OverlapRecorder
-	auth     *secrets.AuthKey
+	server         *access.Server
+	overlaps       *keys.OverlapRecorder
+	auth           *secrets.AuthKey
+	spendRefresher SpendRefresher
 }
 
 func NewAPI(server *access.Server, overlaps *keys.OverlapRecorder, auth *secrets.AuthKey) *API {
 	return &API{server: server, overlaps: overlaps, auth: auth}
+}
+
+func (a *API) WithSpendRefresher(refresher SpendRefresher) *API {
+	a.spendRefresher = refresher
+	return a
 }
 
 func (a *API) Register(mux *http.ServeMux) {
@@ -30,6 +44,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/pause", a.pauseAPIKey)
 	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/resume", a.resumeAPIKey)
 	a.server.Route(mux, "GET /api/v1/api-keys/{api_key_id}/pause-rollout", a.pauseRollout)
+	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/reset-spend", a.resetAPIKeySpend)
 	a.server.Route(mux, "GET /api/v1/workload-issuers", a.workloadIssuers)
 	a.server.Route(mux, "POST /api/v1/workload-issuers", a.createWorkloadIssuer)
 	a.server.Route(mux, "GET /api/v1/workload-issuers/{issuer_id}", a.workloadIssuer)

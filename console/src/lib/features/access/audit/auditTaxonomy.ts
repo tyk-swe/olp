@@ -26,6 +26,7 @@ export const KNOWN_AUDIT_ACTIONS: readonly TaxonomyEntry[] = [
   { value: 'api_key.resume', label: 'API key resumed' },
   { value: 'api_key.rotate', label: 'API key rotated' },
   { value: 'api_key.revoke', label: 'API key revoked' },
+  { value: 'api_key.reset_spend', label: 'API key spend reset' },
   { value: 'project.create', label: 'Project created' },
   { value: 'project.update', label: 'Project updated' },
   { value: 'project.delete', label: 'Project deleted' },

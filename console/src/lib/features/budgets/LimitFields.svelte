@@ -13,8 +13,8 @@
     <InputField
       label={field.label}
       type="text"
-      inputmode={field.numeric ? 'numeric' : 'decimal'}
-      placeholder="Unlimited"
+      inputmode={field.kind === 'numeric' ? 'numeric' : field.kind === 'decimal' ? 'decimal' : undefined}
+      placeholder={field.placeholder}
       bind:value={form[field.key]}
     />
   {/each}
