@@ -3,6 +3,7 @@ package media
 import (
 	"encoding/base64"
 	"encoding/json"
+	"mime"
 	"net/http"
 	"strings"
 	"testing"
@@ -447,5 +448,167 @@ func TestMediaBestEffortDefaultsAndFlexibility(t *testing.T) {
 	}
 	if imgs, imgErr := bedrockCall.Response.(ImageReply).Images([]byte(`{"images":["AA=="]}`), stubStageImage); imgErr != nil || len(imgs.Images) != 1 {
 		t.Fatalf("expected safety-filtered 1-of-2 Bedrock images to succeed, got (%+v, %v)", imgs, imgErr)
+	}
+}
+
+func TestMediaContentType(t *testing.T) {
+	if err := mime.AddExtensionType(".olptestwav", "audio/wav"); err != nil {
+		t.Fatalf("AddExtensionType failed: %v", err)
+	}
+
+	tests := []struct {
+		name     string
+		file     staging.Part
+		prefix   string
+		fallback string
+		wantType string
+		wantOK   bool
+	}{
+		{
+			name:     "audio matching header",
+			file:     staging.Part{Filename: "clip.wav", ContentType: "audio/wav"},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "audio/wav",
+			wantOK:   true,
+		},
+		{
+			name:     "audio case normalization and parameter stripping",
+			file:     staging.Part{Filename: "clip.wav", ContentType: "  AUDIO/WAV ; codecs=pcm "},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "audio/wav",
+			wantOK:   true,
+		},
+		{
+			name:     "audio mismatched header rejected",
+			file:     staging.Part{Filename: "clip.wav", ContentType: "image/png"},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "",
+			wantOK:   false,
+		},
+		{
+			name:     "audio mismatched header with parameters rejected",
+			file:     staging.Part{Filename: "clip.wav", ContentType: "TEXT/PLAIN; charset=utf-8"},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "",
+			wantOK:   false,
+		},
+		{
+			name:     "audio empty header detects extension",
+			file:     staging.Part{Filename: "clip.olptestwav", ContentType: ""},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "audio/wav",
+			wantOK:   true,
+		},
+		{
+			name:     "audio octet-stream detects extension",
+			file:     staging.Part{Filename: "clip.olptestwav", ContentType: "Application/Octet-Stream; name=clip"},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "audio/wav",
+			wantOK:   true,
+		},
+		{
+			name:     "audio missing extension uses fallback",
+			file:     staging.Part{Filename: "clip", ContentType: ""},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "audio/mpeg",
+			wantOK:   true,
+		},
+		{
+			name:     "audio unknown extension uses fallback",
+			file:     staging.Part{Filename: "clip.unknownext", ContentType: "application/octet-stream"},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "audio/mpeg",
+			wantOK:   true,
+		},
+		{
+			name:     "audio extension with different prefix uses fallback",
+			file:     staging.Part{Filename: "frame.jpg", ContentType: "application/octet-stream"},
+			prefix:   "audio/",
+			fallback: "audio/mpeg",
+			wantType: "audio/mpeg",
+			wantOK:   true,
+		},
+		{
+			name:     "image matching header",
+			file:     staging.Part{Filename: "frame.webp", ContentType: "image/webp"},
+			prefix:   "image/",
+			fallback: "image/png",
+			wantType: "image/webp",
+			wantOK:   true,
+		},
+		{
+			name:     "image case normalization and parameter stripping",
+			file:     staging.Part{Filename: "frame.png", ContentType: " Image/JPEG; quality=90 "},
+			prefix:   "image/",
+			fallback: "image/png",
+			wantType: "image/jpeg",
+			wantOK:   true,
+		},
+		{
+			name:     "image mismatched header rejected",
+			file:     staging.Part{Filename: "frame.png", ContentType: "audio/mpeg"},
+			prefix:   "image/",
+			fallback: "image/png",
+			wantType: "",
+			wantOK:   false,
+		},
+		{
+			name:     "image empty header detects extension",
+			file:     staging.Part{Filename: "frame.jpg", ContentType: ""},
+			prefix:   "image/",
+			fallback: "image/png",
+			wantType: "image/jpeg",
+			wantOK:   true,
+		},
+		{
+			name:     "image octet-stream detects extension",
+			file:     staging.Part{Filename: "frame.webp", ContentType: "application/octet-stream"},
+			prefix:   "image/",
+			fallback: "image/png",
+			wantType: "image/webp",
+			wantOK:   true,
+		},
+		{
+			name:     "image missing extension uses fallback",
+			file:     staging.Part{Filename: "frame", ContentType: ""},
+			prefix:   "image/",
+			fallback: "image/png",
+			wantType: "image/png",
+			wantOK:   true,
+		},
+		{
+			name:     "image unknown extension uses fallback",
+			file:     staging.Part{Filename: "frame.unknownext", ContentType: "application/octet-stream"},
+			prefix:   "image/",
+			fallback: "image/png",
+			wantType: "image/png",
+			wantOK:   true,
+		},
+		{
+			name:     "image extension with different prefix uses fallback",
+			file:     staging.Part{Filename: "clip.olptestwav", ContentType: "application/octet-stream"},
+			prefix:   "image/",
+			fallback: "image/png",
+			wantType: "image/png",
+			wantOK:   true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotType, gotOK := mediaContentType(tc.file, tc.prefix, tc.fallback)
+			if gotType != tc.wantType || gotOK != tc.wantOK {
+				t.Fatalf("mediaContentType(%+v, %q, %q) = (%q, %v), want (%q, %v)",
+					tc.file, tc.prefix, tc.fallback, gotType, gotOK, tc.wantType, tc.wantOK)
+			}
+		})
 	}
 }

@@ -80,6 +80,34 @@ func (c *Completion) SetDocument(doc oif.Document) {
 	c.Body = doc.Bytes()
 }
 
+// SetPublishedModel rewrites field in doc to the published route model (or
+// sorts doc unchanged when field is empty or absent with setIfAbsent false),
+// falling back to SortedJSON if oif.ApplySorted fails.
+func (c *Completion) SetPublishedModel(doc oif.Document, field, route string, setIfAbsent bool) {
+	if c == nil {
+		return
+	}
+	root := doc.Root()
+	rewrite := field != ""
+	if rewrite && !setIfAbsent {
+		_, rewrite = root.Lookup(field)
+	}
+	if !rewrite {
+		if published, err := oif.ApplySorted(doc, nil); err == nil {
+			c.SetDocument(published)
+		} else {
+			c.SetBody(SortedJSON(doc.Raw(), root, "", "", false, ""))
+		}
+		return
+	}
+	quoted := QuoteJSON(route)
+	if published, err := oif.ApplySorted(doc, []oif.Change{{Pointer: "/" + field, Value: quoted, Origin: oif.IdentityBinding, Reason: "published response model"}}); err == nil {
+		c.SetDocument(published)
+	} else {
+		c.SetBody(SortedJSON(doc.Raw(), root, field, quoted, setIfAbsent, ""))
+	}
+}
+
 // SetBodyDocument updates the active unary response bytes together with a
 // matching parsed document (or clears the carried document when doc is invalid).
 func (c *Completion) SetBodyDocument(body []byte, doc oif.Document) {

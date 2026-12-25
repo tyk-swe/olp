@@ -230,6 +230,40 @@ const (
 	toolMissing
 )
 
+type resolvedToolsetSummary struct {
+	id         string
+	revisionID string
+	summary    routing.MCPToolsetSummary
+}
+
+func (r resolvedToolset) summary() resolvedToolsetSummary {
+	return resolvedToolsetSummary{
+		id:         r.id,
+		revisionID: r.revisionID,
+		summary: routing.MCPToolsetSummary{
+			ToolCount:    len(r.tools),
+			DriftedCount: len(r.drifted),
+			InvalidCount: len(r.invalid),
+			MissingCount: len(r.missing),
+		},
+	}
+}
+
+func lookupStatus(status routing.MCPToolsetLookupStatus) toolLookup {
+	switch status {
+	case routing.MCPToolsetLookupFound:
+		return toolFound
+	case routing.MCPToolsetLookupDrifted:
+		return toolDrifted
+	case routing.MCPToolsetLookupInvalid:
+		return toolInvalidSchema
+	case routing.MCPToolsetLookupMissing:
+		return toolServerMissing
+	default:
+		return toolMissing
+	}
+}
+
 func toolLookupFailure(found toolLookup) *apiError {
 	switch found {
 	case toolFound:
@@ -269,8 +303,8 @@ func (r resolvedToolset) listingFailure() *apiError {
 	return nil
 }
 
-func (s *Server) driftScoped(authority keyauthority.Authority, resolved resolvedToolset) bool {
-	return len(resolved.drifted) > 0 && len(resolved.missing) == 0 &&
+func (s *Server) driftScoped(authority keyauthority.Authority, resolved resolvedToolsetSummary) bool {
+	return resolved.summary.DriftedCount > 0 && resolved.summary.MissingCount == 0 &&
 		s.runtime.AuthorizeMCPTool(authority, resolved.id, resolved.revisionID, *authority.ProjectID, "", "") == nil
 }
 
@@ -289,36 +323,48 @@ func currentToolsetRevision(snapshot *routing.View, toolsetID, project string) (
 	return snapshot.CurrentAgentPublicationID(project, "toolset", toolsetID)
 }
 
-func (s *Server) resolveToolset(authority keyauthority.Authority, snapshot *routing.View, toolsetID string) (resolvedToolset, *apiError) {
+func (s *Server) resolveToolsetSummary(authority keyauthority.Authority, snapshot *routing.View, toolsetID string) (resolvedToolsetSummary, *apiError) {
 	if !ids.Valid(toolsetID) {
-		return resolvedToolset{}, errToolsetNotFound
+		return resolvedToolsetSummary{}, errToolsetNotFound
 	}
 	revisionID, ok := currentToolsetRevision(snapshot, toolsetID, *authority.ProjectID)
 	if !ok {
-		return resolvedToolset{}, errToolsetNotFound
+		return resolvedToolsetSummary{}, errToolsetNotFound
 	}
 	if err := s.runtime.AuthorizeAgentResource(authority, "tools", toolsetID, revisionID, *authority.ProjectID); err != nil {
 		if errors.Is(err, release.ErrStaleAuthority) {
-			return resolvedToolset{}, fail(http.StatusServiceUnavailable, "authority_unavailable", "api_error", "Key authority is unavailable; retry shortly.")
+			return resolvedToolsetSummary{}, fail(http.StatusServiceUnavailable, "authority_unavailable", "api_error", "Key authority is unavailable; retry shortly.")
 		}
-		resolution, ok := snapshot.MCPToolset(revisionID)
+		summary, ok := snapshot.MCPToolsetSummary(revisionID)
 		if !ok {
-			return resolvedToolset{}, errToolsetNotFound
+			return resolvedToolsetSummary{}, errToolsetNotFound
 		}
-		resolved := toolsetFromResolution(toolsetID, revisionID, resolution)
+		resolved := resolvedToolsetSummary{id: toolsetID, revisionID: revisionID, summary: summary}
 		if !s.driftScoped(authority, resolved) {
-			return resolvedToolset{}, errToolsetNotFound
+			return resolvedToolsetSummary{}, errToolsetNotFound
 		}
-		if len(resolved.tools) == 0 {
-			return resolvedToolset{}, errToolDefinitionChanged
+		if resolved.summary.ToolCount == 0 {
+			return resolvedToolsetSummary{}, errToolDefinitionChanged
 		}
 		return resolved, nil
 	}
-	resolution, ok := snapshot.MCPToolset(revisionID)
+	summary, ok := snapshot.MCPToolsetSummary(revisionID)
+	if !ok {
+		return resolvedToolsetSummary{}, errToolsetNotFound
+	}
+	return resolvedToolsetSummary{id: toolsetID, revisionID: revisionID, summary: summary}, nil
+}
+
+func (s *Server) resolveToolset(authority keyauthority.Authority, snapshot *routing.View, toolsetID string) (resolvedToolset, *apiError) {
+	resolved, failure := s.resolveToolsetSummary(authority, snapshot, toolsetID)
+	if failure != nil {
+		return resolvedToolset{}, failure
+	}
+	resolution, ok := snapshot.MCPToolset(resolved.revisionID)
 	if !ok {
 		return resolvedToolset{}, errToolsetNotFound
 	}
-	return toolsetFromResolution(toolsetID, revisionID, resolution), nil
+	return toolsetFromResolution(resolved.id, resolved.revisionID, resolution), nil
 }
 
 type listedTool struct {

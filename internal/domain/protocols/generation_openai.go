@@ -193,10 +193,12 @@ func decodeResponsesInputItem(v json.RawMessage, p string, c *Generation) error 
 		item.take("status")
 		tc := wire.ToolCall{ID: str(item.take("call_id")), Name: str(item.take("name")), Arguments: str(item.take("arguments"))}
 		if last := len(c.Messages) - 1; last >= 0 && c.Messages[last].Role == "assistant" {
-			c.Messages[last].Calls = append(c.Messages[last].Calls, tc)
+			c.Messages[last].appendCall(tc)
 			break
 		}
-		c.Messages = append(c.Messages, Message{Role: "assistant", Calls: []wire.ToolCall{tc}})
+		m := Message{Role: "assistant"}
+		m.appendCall(tc)
+		c.Messages = append(c.Messages, m)
 	case "function_call_output":
 		item.take("id")
 		item.ignoreDefault("status", `"completed"`)
@@ -392,7 +394,7 @@ func encodeResponsesInput(messages []Message) ([]any, error) {
 		}
 		start := 0
 		for j, call := range m.Calls {
-			offset := m.callOffset(j, 0)
+			offset := m.callOffset(j, len(parts))
 			if offset > start {
 				input = append(input, oaiRespMsg{Role: m.Role, Content: parts[start:offset]})
 			}
@@ -530,7 +532,7 @@ func decodeChatMessage(v json.RawMessage, path string, c *Generation) (Message, 
 			return m, false, e
 		}
 		f.take("parsed_arguments")
-		m.Calls = append(m.Calls, wire.ToolCall{ID: id, Name: str(f.take("name")), Arguments: str(f.take("arguments"))})
+		m.appendCall(wire.ToolCall{ID: id, Name: str(f.take("name")), Arguments: str(f.take("arguments"))})
 		f.finish()
 		t.finish()
 	}

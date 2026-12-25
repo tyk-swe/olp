@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -120,7 +119,7 @@ func (t turn) answer(ctx context.Context, pin *kernel.Pin, body []byte) {
 	if t.mode == "streaming" {
 		accept = "application/vnd.amazon.eventstream"
 	}
-	resp, failure := t.kernel.Retained.PinnedPost(ctx, t.x, pin, endpoint, body, "application/json", accept, connectors.ParseBedrockError)
+	resp, failure := t.kernel.Retained.PinnedPost(ctx, t.x, pin, endpoint, body, "application/json", accept)
 	if failure != nil {
 		t.refuse(kernel.UpstreamError(failure))
 		return

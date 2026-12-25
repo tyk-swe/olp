@@ -28,13 +28,6 @@ type agentListing struct {
 	workers   int
 }
 
-func (l agentListing) workerLimit() int {
-	if l.workers > 0 {
-		return l.workers
-	}
-	return retainedListWorkers
-}
-
 type agentListed struct {
 	resource *resources.Resource
 	pin      *kernel.Pin
@@ -62,7 +55,7 @@ func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x
 		fail(err)
 		return err.Status
 	}
-	ctx, cancel := agentPageDeadline(r.Context(), len(ready), overall)
+	ctx, cancel := retainedPageDeadline(r.Context(), len(ready), overall)
 	defer cancel()
 	if err := l.reserve(ctx, ready, overall); err != nil {
 		fail(err)
@@ -117,24 +110,11 @@ func (l agentListing) rows() ([]*resources.Resource, bool, *fault.Error) {
 }
 
 func (l agentListing) ready(rows []*resources.Resource) ([]agentListed, time.Duration, *fault.Error) {
-	eligibleIdx := make([]int, 0, len(rows))
-	eligible := make([]*resources.Resource, 0, len(rows))
-	for i, resource := range rows {
-		if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
-			continue
-		}
-		eligibleIdx = append(eligibleIdx, i)
-		eligible = append(eligible, resource)
-	}
-	resolved, batchErr := l.server.kernel.Retained.ResolveResources(l.r.Context(), l.x, l.authority, eligible, l.endpoint.Operation, pinned.RetainedRetrieval)
+	resolvedByPos, batchErr := l.server.resolveRetainedRows(l.r.Context(), l.x, l.authority, rows, l.endpoint.Operation)
 	if batchErr != nil {
 		return nil, 0, batchErr
 	}
-	resolvedByPos := make([]*kernel.ResolvedResource, len(rows))
-	for i, pos := range eligibleIdx {
-		resolvedByPos[pos] = &resolved[i]
-	}
-	ready := make([]agentListed, 0, len(eligible))
+	ready := make([]agentListed, 0, len(rows))
 	var overall time.Duration
 	for pos, resource := range rows {
 		res := resolvedByPos[pos]
@@ -161,14 +141,6 @@ func (l agentListing) ready(rows []*resources.Resource) ([]agentListed, time.Dur
 		}
 	}
 	return ready, overall, nil
-}
-
-// One deadline covers the page and every lease held for its reads.
-func agentPageDeadline(ctx context.Context, reads int, overall time.Duration) (context.Context, context.CancelFunc) {
-	if reads == 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeout(ctx, overall)
 }
 
 func (l agentListing) reserve(ctx context.Context, ready []agentListed, overall time.Duration) *fault.Error {
@@ -204,38 +176,15 @@ func (l agentListing) read(ctx context.Context, ready []agentListed) ([]json.Raw
 	if len(ready) == 0 {
 		return items, delivered, nil
 	}
-	results := make([]agentFetchResult, len(ready))
-	poolCtx, cancelPool := context.WithCancel(ctx)
-	boundedPool(poolCtx, len(ready), l.workerLimit(), func(wctx context.Context, i int) {
+	results, fetchErr := fanoutRetained(ctx, len(ready), l.workers, func(wctx context.Context, i int) (agentFetchResult, bool, *fault.Error) {
 		res := l.fetchItem(wctx, ctx, ready[i])
-		results[i] = res
-		if res.err != nil {
-			cancelPool()
-		}
+		return res, res.cancelled, res.err
 	})
-	cancelPool()
-
-	firstErrIdx, firstCancelIdx := -1, -1
-	for i := range results {
-		if results[i].err != nil {
-			if results[i].cancelled {
-				if firstCancelIdx == -1 {
-					firstCancelIdx = i
-				}
-			} else if firstErrIdx == -1 {
-				firstErrIdx = i
-			}
-		}
-	}
-	errIdx := firstErrIdx
-	if errIdx == -1 {
-		errIdx = firstCancelIdx
-	}
 	for i := range results {
 		results[i].exchange.Attach()
 	}
-	if errIdx >= 0 {
-		return nil, nil, results[errIdx].err
+	if fetchErr != nil {
+		return nil, nil, fetchErr
 	}
 
 	live := make([]agentFetchResult, 0, len(ready))

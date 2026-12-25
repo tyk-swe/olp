@@ -188,7 +188,7 @@ func delegatingAgentRefusal(agent *authority.Authority, now time.Time) error {
 }
 
 func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion string, consumed bool) (*authority.Authority, error) {
-	agent, err := m.Authenticate(assertion)
+	agent, err := m.AuthenticateContext(ctx, assertion)
 	if err != nil {
 		return nil, err
 	}

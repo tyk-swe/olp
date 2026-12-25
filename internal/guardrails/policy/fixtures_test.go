@@ -96,6 +96,66 @@ func TestRunFixtureSuitePassesAndRepeats(t *testing.T) {
 	}
 }
 
+func TestRunFixtureSuiteReusesPrecompiledEngines(t *testing.T) {
+	t.Run("distinct revisions", func(t *testing.T) {
+		var captured []guardrails.PinnedApplication
+		api := &API{evaluateBatch: func(r *http.Request, p authz.Principal, batch []guardrails.PinnedApplication) ([]guardrails.Result, error) {
+			captured = batch
+			return directBatchEvaluator(r, p, batch)
+		}}
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/guardrails/run-fixtures", nil)
+		baseline := fixturePinned("policy-rev-base", "blocked-word", "secret-[0-9]+")
+		candidate := fixturePinned("policy-rev-candidate", "blocked-word", "secret-[0-9]+")
+		if _, err := api.runFixtureSuite(request, authz.Principal{}, baseline, candidate, fixtureSuite()); err != nil {
+			t.Fatal(err)
+		}
+		if len(captured) != 8 {
+			t.Fatalf("batch len = %d, want 8", len(captured))
+		}
+		baseEngine := captured[0].Engine
+		candEngine := captured[1].Engine
+		if baseEngine == nil || candEngine == nil {
+			t.Fatalf("expected non-nil engines, got base=%v cand=%v", baseEngine, candEngine)
+		}
+		if baseEngine == candEngine {
+			t.Fatal("distinct revisions unexpectedly shared the same engine pointer")
+		}
+		for i := 0; i < len(captured); i += 2 {
+			if captured[i].Engine != baseEngine {
+				t.Fatalf("batch[%d].Engine = %p, want baseline engine %p", i, captured[i].Engine, baseEngine)
+			}
+			if captured[i+1].Engine != candEngine {
+				t.Fatalf("batch[%d].Engine = %p, want candidate engine %p", i+1, captured[i+1].Engine, candEngine)
+			}
+		}
+	})
+
+	t.Run("same revision", func(t *testing.T) {
+		var captured []guardrails.PinnedApplication
+		api := &API{evaluateBatch: func(r *http.Request, p authz.Principal, batch []guardrails.PinnedApplication) ([]guardrails.Result, error) {
+			captured = batch
+			return directBatchEvaluator(r, p, batch)
+		}}
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/guardrails/run-fixtures", nil)
+		same := fixturePinned("policy-rev-same", "blocked-word", "secret-[0-9]+")
+		if _, err := api.runFixtureSuite(request, authz.Principal{}, same, same, fixtureSuite()); err != nil {
+			t.Fatal(err)
+		}
+		if len(captured) != 8 {
+			t.Fatalf("batch len = %d, want 8", len(captured))
+		}
+		shared := captured[0].Engine
+		if shared == nil {
+			t.Fatal("expected non-nil shared engine")
+		}
+		for i, item := range captured {
+			if item.Engine != shared {
+				t.Fatalf("batch[%d].Engine = %p, want shared engine %p", i, item.Engine, shared)
+			}
+		}
+	})
+}
+
 func TestPolicyRequiresAnEntriesArray(t *testing.T) {
 	read := func(body string) (input, error) {
 		return decode(httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/", strings.NewReader(body)))

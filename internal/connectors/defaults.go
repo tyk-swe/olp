@@ -325,6 +325,17 @@ func (c Config) validateDefaultsAndBindings(p Profile) error {
 }
 
 func (c Config) DefaultsFor(operation, model string) (map[string]json.RawMessage, []DefaultProvenance, error) {
+	if c.compiled != nil {
+		if cd, ok := c.compiled.bindingDefaults[defaultsKey{operation: operation, model: model}]; ok {
+			out, provenance := cd.clone()
+			return out, provenance, nil
+		}
+		if cd, ok := c.compiled.operationDefaults[operation]; ok {
+			out, provenance := cd.clone()
+			return out, provenance, nil
+		}
+		return map[string]json.RawMessage{}, []DefaultProvenance{}, nil
+	}
 	p, err := c.profile()
 	if err != nil {
 		return nil, nil, err
@@ -332,14 +343,17 @@ func (c Config) DefaultsFor(operation, model string) (map[string]json.RawMessage
 	if err := c.validateDefaultsAndBindings(p); err != nil {
 		return nil, nil, err
 	}
+	return mergeDefaults(p, operation, c.OperationDefaults[operation], c.Bindings[model].Defaults[operation])
+}
+
+func mergeDefaults(p Profile, operation string, providerDefaults, binding DefaultSet) (map[string]json.RawMessage, []DefaultProvenance, error) {
 	out := map[string]json.RawMessage{}
 	origins := map[string]string{}
-	binding := c.Bindings[model].Defaults[operation]
 	bindingSetsChatLimit := binding.Dialect == "openai-chat" && (binding.Values["max_tokens"] != nil || binding.Values["max_completion_tokens"] != nil)
 	var scopes = []struct {
 		source string
 		value  DefaultSet
-	}{{"provider_default", c.OperationDefaults[operation]}, {"binding_default", binding}}
+	}{{"provider_default", providerDefaults}, {"binding_default", binding}}
 	for _, scope := range scopes {
 		for name, value := range scope.value.Values {
 			if bindingSetsChatLimit && scope.source == "provider_default" && (name == "max_tokens" || name == "max_completion_tokens") {

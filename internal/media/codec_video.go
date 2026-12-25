@@ -3,10 +3,8 @@ package media
 import (
 	"encoding/base64"
 	"encoding/json"
-	"mime"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +81,7 @@ func encodeRunwayCreate(_ *Request, p VideoCreate, _ connectors.Config, model st
 	ref := p.InputRef
 	if ref != nil {
 		path = "image_to_video"
-		mimeType, ok := imageContentType(*ref)
+		mimeType, ok := mediaContentType(*ref, "image/", "image/png")
 		if !ok {
 			return nil, invalidMedia("Runway animates an image reference only.")
 		}
@@ -99,25 +97,6 @@ func encodeRunwayCreate(_ *Request, p VideoCreate, _ connectors.Config, model st
 		Response:  VideoJobReply{Decode: decodeRunwayCreate(p.Prompt, duration, p.Size)},
 		Ambiguous: true,
 	}, nil
-}
-
-func imageContentType(file staging.Part) (string, bool) {
-	mediaType := strings.ToLower(strings.TrimSpace(file.ContentType))
-	if semi := strings.IndexByte(mediaType, ';'); semi >= 0 {
-		mediaType = strings.TrimSpace(mediaType[:semi])
-	}
-	if strings.HasPrefix(mediaType, "image/") {
-		return mediaType, true
-	}
-	if mediaType != "" && mediaType != "application/octet-stream" {
-		return "", false
-	}
-	if ext := filepath.Ext(file.Filename); ext != "" {
-		if detected, _, err := mime.ParseMediaType(mime.TypeByExtension(ext)); err == nil && strings.HasPrefix(strings.ToLower(detected), "image/") {
-			return strings.ToLower(detected), true
-		}
-	}
-	return "image/png", true
 }
 
 func runwayCreateBody(base runwayCreateRequest, reference *staging.Part) InlineBody {

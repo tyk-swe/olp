@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -32,13 +33,34 @@ func ValidateCredential(secret []byte) error {
 	return errors.New("supply a bounded guardrail credential object")
 }
 
+const (
+	// DefaultSegmentConcurrency is the default maximum number of concurrent
+	// vendor segment calls per evaluation.
+	DefaultSegmentConcurrency = 8
+	// MaxSegmentConcurrency caps per-evaluation vendor segment concurrency so
+	// one evaluation cannot exhaust transport connections.
+	MaxSegmentConcurrency = 32
+)
+
 // Runner shares transport pools, but breakers belong to one immutable
 // guardrail revision.
 type Runner struct {
-	Egress   egress.Policy
-	Clients  *egress.ConnectionClientCache
-	mu       sync.Mutex
-	breakers map[string]*circuit
+	Egress             egress.Policy
+	Clients            *egress.ConnectionClientCache
+	SegmentConcurrency int
+	mu                 sync.Mutex
+	breakers           map[string]*circuit
+}
+
+func normalizeSegmentConcurrency(limit int) int {
+	if limit <= 0 {
+		return DefaultSegmentConcurrency
+	}
+	return min(limit, MaxSegmentConcurrency)
+}
+
+func (r *Runner) segmentConcurrency() int {
+	return normalizeSegmentConcurrency(r.SegmentConcurrency)
 }
 
 func (r *Runner) For(c guardrails.Caller) guardrails.Evaluator {
@@ -139,7 +161,7 @@ func (r *Runner) dispatch(ctx context.Context, c guardrails.Caller, d guardrails
 		if err != nil {
 			return guardrails.Verdict{}, err
 		}
-		return vendorVerdict(ctx, s.Spec, client, credential.Credential, e)
+		return vendorVerdict(ctx, s.Spec, client, credential.Credential, e, r.segmentConcurrency())
 	default:
 		return guardrails.Verdict{}, guardrails.ErrEvaluation
 	}
@@ -204,17 +226,76 @@ type finding struct {
 	decision vendor.Decision
 }
 
-func vendorVerdict(ctx context.Context, spec vendor.Spec, client *http.Client, credential vendor.Credential, e guardrails.Evaluation) (guardrails.Verdict, error) {
-	var findings []finding
-	for _, s := range e.Segments {
-		decision, err := spec.Call(ctx, Client{client}, credential, vendorRequest(e.Phase, s))
-		if err != nil {
-			return guardrails.Verdict{}, err
+func vendorVerdict(ctx context.Context, spec vendor.Spec, client *http.Client, credential vendor.Credential, e guardrails.Evaluation, limit int) (guardrails.Verdict, error) {
+	if len(e.Segments) == 0 {
+		return guardrails.Verdict{}, nil
+	}
+	workers := min(normalizeSegmentConcurrency(limit), len(e.Segments))
+	transport := Client{client}
+	if workers == 1 {
+		var findings []finding
+		for _, s := range e.Segments {
+			decision, err := spec.Call(ctx, transport, credential, vendorRequest(e.Phase, s))
+			if err != nil {
+				return guardrails.Verdict{}, err
+			}
+			if decision.Flagged() {
+				findings = append(findings, finding{segment: s.ID, decision: decision})
+			}
 		}
+		return buildVendorVerdict(findings)
+	}
+
+	decisions := make([]vendor.Decision, len(e.Segments))
+	callCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		nextIdx  atomic.Int64
+		errOnce  sync.Once
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	for range workers {
+		wg.Go(func() {
+			for {
+				if callCtx.Err() != nil {
+					return
+				}
+				idx := int(nextIdx.Add(1) - 1)
+				if idx >= len(e.Segments) {
+					return
+				}
+				decision, err := spec.Call(callCtx, transport, credential, vendorRequest(e.Phase, e.Segments[idx]))
+				if err != nil {
+					errOnce.Do(func() {
+						firstErr = err
+						cancel()
+					})
+					return
+				}
+				decisions[idx] = decision
+			}
+		})
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return guardrails.Verdict{}, firstErr
+	}
+	if err := ctx.Err(); err != nil {
+		return guardrails.Verdict{}, err
+	}
+
+	var findings []finding
+	for i, decision := range decisions {
 		if decision.Flagged() {
-			findings = append(findings, finding{segment: s.ID, decision: decision})
+			findings = append(findings, finding{segment: e.Segments[i].ID, decision: decision})
 		}
 	}
+	return buildVendorVerdict(findings)
+}
+
+func buildVendorVerdict(findings []finding) (guardrails.Verdict, error) {
 	if len(findings) == 0 {
 		return guardrails.Verdict{}, nil
 	}

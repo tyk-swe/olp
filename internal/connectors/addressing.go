@@ -160,6 +160,10 @@ func servesDeployment(c Config, deployment string) bool {
 	if deployment == c.Deployment {
 		return true
 	}
+	if c.compiled != nil {
+		_, ok := c.compiled.deployments[deployment]
+		return ok
+	}
 	for _, binding := range c.Bindings {
 		if binding.Deployment == deployment {
 			return true

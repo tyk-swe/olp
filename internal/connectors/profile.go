@@ -50,6 +50,9 @@ func ProfileDefaults(kind Kind, id, revision string) (string, string) {
 }
 
 func (c Config) profile() (Profile, error) {
+	if c.compiled != nil {
+		return c.compiled.profile, nil
+	}
 	if c.Plugin == nil {
 		return builtInProfile(ProfileDefaults(c.Kind, c.ProfileID, c.ProfileRevision))
 	}

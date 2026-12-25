@@ -226,6 +226,7 @@ type Pinned struct {
 type PinnedApplication struct {
 	Pinned      Pinned
 	Application Application
+	Engine      *Engine
 }
 
 func (p Pinned) Compile() (PolicyRevision, *Engine, error) {

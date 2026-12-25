@@ -36,6 +36,7 @@ func (config Config) Clone() Config {
 		CredentialHeaders:        slices.Clone(config.CredentialHeaders),
 		Models:                   cloneRawMap(config.Models),
 		ObservedPrincipal:        config.ObservedPrincipal,
+		// compiled is intentionally cleared so mutating a cloned config cannot bypass validation.
 	}
 }
 

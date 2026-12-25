@@ -77,32 +77,48 @@ func (v *View) publicationAt(i int) (*agent.Revision, bool) {
 	return &v.snapshot.AgentPublications[i], true
 }
 
-func (v *View) CurrentAgentPublicationID(projectID, kind, publicationID string) (string, bool) {
+func lookupPublication[K comparable](v *View, index map[K]int, key K) (*agent.Revision, bool) {
+	i, ok := index[key]
+	if !ok {
+		return nil, false
+	}
+	return v.publicationAt(i)
+}
+
+func lookupClonedPublication[K comparable](v *View, index map[K]int, key K) (agent.Revision, bool) {
+	rev, ok := lookupPublication(v, index, key)
+	if !ok {
+		return agent.Revision{}, false
+	}
+	return agent.CloneRevision(*rev), true
+}
+
+func (v *View) currentAgentPublication(projectID, kind, publicationID string) (*agent.Revision, bool) {
 	if v == nil || v.snapshot == nil {
-		return "", false
+		return nil, false
 	}
 	if idx := v.snapshot.artifacts.agentPublications; idx != nil {
-		i, ok := idx.current[agentPublicationKey{
+		return lookupPublication(v, idx.current, agentPublicationKey{
 			projectID:     projectID,
 			kind:          kind,
 			publicationID: publicationID,
-		}]
-		if !ok {
-			return "", false
-		}
-		rev, ok := v.publicationAt(i)
-		if !ok {
-			return "", false
-		}
-		return rev.ID, true
+		})
 	}
 	for i := range v.snapshot.AgentPublications {
 		rev := &v.snapshot.AgentPublications[i]
 		if rev.PublicationID == publicationID && rev.Kind == kind && rev.ProjectID == projectID && rev.Current {
-			return rev.ID, true
+			return rev, true
 		}
 	}
-	return "", false
+	return nil, false
+}
+
+func (v *View) CurrentAgentPublicationID(projectID, kind, publicationID string) (string, bool) {
+	rev, ok := v.currentAgentPublication(projectID, kind, publicationID)
+	if !ok {
+		return "", false
+	}
+	return rev.ID, true
 }
 
 func (v *View) HasAgentPublicationRevision(projectID, kind, publicationID, revisionID string) bool {
@@ -110,11 +126,7 @@ func (v *View) HasAgentPublicationRevision(projectID, kind, publicationID, revis
 		return false
 	}
 	if idx := v.snapshot.artifacts.agentPublications; idx != nil {
-		i, ok := idx.byID[revisionID]
-		if !ok {
-			return false
-		}
-		rev, ok := v.publicationAt(i)
+		rev, ok := lookupPublication(v, idx.byID, revisionID)
 		return ok && rev.ID == revisionID && rev.PublicationID == publicationID && rev.ProjectID == projectID && rev.Kind == kind
 	}
 	for i := range v.snapshot.AgentPublications {
@@ -131,15 +143,7 @@ func (v *View) FindAgentPublicationRevision(revisionID string) (agent.Revision, 
 		return agent.Revision{}, false
 	}
 	if idx := v.snapshot.artifacts.agentPublications; idx != nil {
-		i, ok := idx.byID[revisionID]
-		if !ok {
-			return agent.Revision{}, false
-		}
-		rev, ok := v.publicationAt(i)
-		if !ok {
-			return agent.Revision{}, false
-		}
-		return agent.CloneRevision(*rev), true
+		return lookupClonedPublication(v, idx.byID, revisionID)
 	}
 	for i := range v.snapshot.AgentPublications {
 		rev := &v.snapshot.AgentPublications[i]
@@ -151,31 +155,11 @@ func (v *View) FindAgentPublicationRevision(revisionID string) (agent.Revision, 
 }
 
 func (v *View) FindCurrentAgentPublication(projectID, kind, publicationID string) (agent.Revision, bool) {
-	if v == nil || v.snapshot == nil {
+	rev, ok := v.currentAgentPublication(projectID, kind, publicationID)
+	if !ok {
 		return agent.Revision{}, false
 	}
-	if idx := v.snapshot.artifacts.agentPublications; idx != nil {
-		i, ok := idx.current[agentPublicationKey{
-			projectID:     projectID,
-			kind:          kind,
-			publicationID: publicationID,
-		}]
-		if !ok {
-			return agent.Revision{}, false
-		}
-		rev, ok := v.publicationAt(i)
-		if !ok {
-			return agent.Revision{}, false
-		}
-		return agent.CloneRevision(*rev), true
-	}
-	for i := range v.snapshot.AgentPublications {
-		rev := &v.snapshot.AgentPublications[i]
-		if rev.PublicationID == publicationID && rev.Kind == kind && rev.ProjectID == projectID && rev.Current {
-			return agent.CloneRevision(*rev), true
-		}
-	}
-	return agent.Revision{}, false
+	return agent.CloneRevision(*rev), true
 }
 
 func (v *View) FindPromptPublication(projectID, publicationID, revisionID, label string) (agent.Revision, bool) {
@@ -184,11 +168,7 @@ func (v *View) FindPromptPublication(projectID, publicationID, revisionID, label
 	}
 	if idx := v.snapshot.artifacts.agentPublications; idx != nil {
 		if revisionID != "" {
-			i, ok := idx.byID[revisionID]
-			if !ok {
-				return agent.Revision{}, false
-			}
-			rev, ok := v.publicationAt(i)
+			rev, ok := lookupPublication(v, idx.byID, revisionID)
 			if !ok || rev.Kind != "prompt" || rev.PublicationID != publicationID || rev.ProjectID != projectID || rev.Definition.Prompt == nil {
 				return agent.Revision{}, false
 			}
@@ -198,32 +178,16 @@ func (v *View) FindPromptPublication(projectID, publicationID, revisionID, label
 			return agent.CloneRevision(*rev), true
 		}
 		if label != "" {
-			i, ok := idx.promptByLabel[promptLabelKey{
+			return lookupClonedPublication(v, idx.promptByLabel, promptLabelKey{
 				projectID:     projectID,
 				publicationID: publicationID,
 				label:         label,
-			}]
-			if !ok {
-				return agent.Revision{}, false
-			}
-			rev, ok := v.publicationAt(i)
-			if !ok {
-				return agent.Revision{}, false
-			}
-			return agent.CloneRevision(*rev), true
+			})
 		}
-		i, ok := idx.promptFirst[promptPublicationKey{
+		return lookupClonedPublication(v, idx.promptFirst, promptPublicationKey{
 			projectID:     projectID,
 			publicationID: publicationID,
-		}]
-		if !ok {
-			return agent.Revision{}, false
-		}
-		rev, ok := v.publicationAt(i)
-		if !ok {
-			return agent.Revision{}, false
-		}
-		return agent.CloneRevision(*rev), true
+		})
 	}
 	for i := range v.snapshot.AgentPublications {
 		rev := &v.snapshot.AgentPublications[i]

@@ -187,7 +187,7 @@ func (p *Prober) certifyOperation(ctx context.Context, t Target, model string, t
 			return err
 		}
 	} else if status != http.StatusOK {
-		return statusError(t, status, raw)
+		return statusError(t, status, header, raw)
 	}
 	if _, err := plan.Decode(raw); err != nil {
 		return &Failure{Reason: ProviderProtocolError, Detail: "The upstream violated its native operation result contract."}
@@ -240,7 +240,7 @@ func (p *Prober) pollOperation(ctx context.Context, t Target, plan *unary.Plan, 
 		case status == http.StatusTooManyRequests || status >= 500:
 			continue
 		default:
-			return nil, statusError(t, status, raw)
+			return nil, statusError(t, status, resp.header, raw)
 		}
 	}
 	p.cancelOperationPoll(ctx, t, plan, location)
@@ -254,7 +254,7 @@ func (p *Prober) cancelOperationPoll(ctx context.Context, t Target, plan *unary.
 	}
 	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeCancelWait)
 	defer cancel()
-	_, _, _ = p.call(cancelCtx, t, method, target, nil)
+	_, _ = p.call(cancelCtx, t, method, target, nil)
 }
 
 func OptionsForKind(kind connectors.Kind) []connection.Capability {

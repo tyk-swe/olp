@@ -693,6 +693,222 @@ func TestTranslatedToolHistoryKeepsBlockOrder(t *testing.T) {
 	}
 }
 
+func TestResponsesInputEncodingPreservesAssistantTextBeforeToolCalls(t *testing.T) {
+	t.Parallel()
+
+	type inputItem struct {
+		Type    string `json:"type"`
+		Role    string `json:"role"`
+		CallID  string `json:"call_id"`
+		Name    string `json:"name"`
+		Output  string `json:"output"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	decodeInput := func(t *testing.T, body []byte) []inputItem {
+		t.Helper()
+		var payload struct {
+			Input []inputItem `json:"input"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			t.Fatalf("unmarshal responses payload: %v\n%s", err, body)
+		}
+		return payload.Input
+	}
+
+	t.Run("chat assistant text precedes multiple tool calls and outputs", func(t *testing.T) {
+		t.Parallel()
+		r, err := Parse(wire.Chat, []byte(`{"model":"route","messages":[`+
+			`{"role":"user","content":"check both"},`+
+			`{"role":"assistant","content":"checking","tool_calls":[`+
+			`{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a\"}"}},`+
+			`{"id":"call_2","type":"function","function":{"name":"stat","arguments":"{\"path\":\"b\"}"}}`+
+			`]},`+
+			`{"role":"tool","tool_call_id":"call_1","content":"alpha"},`+
+			`{"role":"tool","tool_call_id":"call_2","content":"beta"}`+
+			`]}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _, err := EncodeTarget(r, wire.Responses, "openai", "openai", "served", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := decodeInput(t, body)
+		if len(items) != 6 {
+			t.Fatalf("got %d input items, want 6: %s", len(items), body)
+		}
+		if items[0].Role != "user" || len(items[0].Content) != 1 || items[0].Content[0].Text != "check both" {
+			t.Fatalf("unexpected item[0]: %+v", items[0])
+		}
+		if items[1].Role != "assistant" || len(items[1].Content) != 1 || items[1].Content[0].Text != "checking" {
+			t.Fatalf("expected assistant text before tool calls, got item[1]: %+v\nfull: %s", items[1], body)
+		}
+		if items[2].Type != "function_call" || items[2].CallID != "call_1" || items[2].Name != "read" {
+			t.Fatalf("unexpected item[2]: %+v", items[2])
+		}
+		if items[3].Type != "function_call" || items[3].CallID != "call_2" || items[3].Name != "stat" {
+			t.Fatalf("unexpected item[3]: %+v", items[3])
+		}
+		if items[4].Type != "function_call_output" || items[4].CallID != "call_1" || items[4].Output != "alpha" {
+			t.Fatalf("unexpected item[4]: %+v", items[4])
+		}
+		if items[5].Type != "function_call_output" || items[5].CallID != "call_2" || items[5].Output != "beta" {
+			t.Fatalf("unexpected item[5]: %+v", items[5])
+		}
+	})
+
+	t.Run("chat tool-call-only assistant turn omits empty message", func(t *testing.T) {
+		t.Parallel()
+		r, err := Parse(wire.Chat, []byte(`{"model":"route","messages":[`+
+			`{"role":"user","content":"run"},`+
+			`{"role":"assistant","content":null,"tool_calls":[`+
+			`{"id":"call_1","type":"function","function":{"name":"read","arguments":"{}"}},`+
+			`{"id":"call_2","type":"function","function":{"name":"stat","arguments":"{}"}}`+
+			`]},`+
+			`{"role":"tool","tool_call_id":"call_1","content":"ok1"},`+
+			`{"role":"tool","tool_call_id":"call_2","content":"ok2"}`+
+			`]}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _, err := EncodeTarget(r, wire.Responses, "openai", "openai", "served", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := decodeInput(t, body)
+		if len(items) != 5 {
+			t.Fatalf("got %d input items, want 5: %s", len(items), body)
+		}
+		if items[0].Role != "user" {
+			t.Fatalf("unexpected item[0]: %+v", items[0])
+		}
+		if items[1].Type != "function_call" || items[1].CallID != "call_1" {
+			t.Fatalf("unexpected item[1]: %+v", items[1])
+		}
+		if items[2].Type != "function_call" || items[2].CallID != "call_2" {
+			t.Fatalf("unexpected item[2]: %+v", items[2])
+		}
+		if items[3].Type != "function_call_output" || items[3].CallID != "call_1" {
+			t.Fatalf("unexpected item[3]: %+v", items[3])
+		}
+		if items[4].Type != "function_call_output" || items[4].CallID != "call_2" {
+			t.Fatalf("unexpected item[4]: %+v", items[4])
+		}
+	})
+
+	t.Run("responses round-trip preserves text before multiple tool calls", func(t *testing.T) {
+		t.Parallel()
+		fields, err := object(json.RawMessage(`{"model":"route","input":[` +
+			`{"role":"user","content":[{"type":"input_text","text":"check"}]},` +
+			`{"role":"assistant","content":[{"type":"output_text","text":"checking"}]},` +
+			`{"type":"function_call","call_id":"call_1","name":"read","arguments":"{}"},` +
+			`{"type":"function_call","call_id":"call_2","name":"stat","arguments":"{}"},` +
+			`{"type":"function_call_output","call_id":"call_1","output":"ok1"},` +
+			`{"type":"function_call_output","call_id":"call_2","output":"ok2"}` +
+			`]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gen, err := decodeGeneration(wire.Responses, fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encodedFields, err := encodeOpenAIResponses(gen, "served", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(encodedFields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := decodeInput(t, body)
+		if len(items) != 6 {
+			t.Fatalf("got %d input items, want 6: %s", len(items), body)
+		}
+		if items[1].Role != "assistant" || len(items[1].Content) != 1 || items[1].Content[0].Text != "checking" {
+			t.Fatalf("expected assistant text before tool calls, got item[1]: %+v", items[1])
+		}
+		if items[2].Type != "function_call" || items[2].CallID != "call_1" || items[3].Type != "function_call" || items[3].CallID != "call_2" {
+			t.Fatalf("unexpected function_call items: %+v, %+v", items[2], items[3])
+		}
+		if items[4].Type != "function_call_output" || items[4].CallID != "call_1" || items[5].Type != "function_call_output" || items[5].CallID != "call_2" {
+			t.Fatalf("unexpected function_call_output items: %+v, %+v", items[4], items[5])
+		}
+	})
+
+	t.Run("responses round-trip tool-call-only turn with multiple calls", func(t *testing.T) {
+		t.Parallel()
+		fields, err := object(json.RawMessage(`{"model":"route","input":[` +
+			`{"role":"user","content":[{"type":"input_text","text":"run"}]},` +
+			`{"type":"function_call","call_id":"call_1","name":"read","arguments":"{}"},` +
+			`{"type":"function_call","call_id":"call_2","name":"stat","arguments":"{}"},` +
+			`{"type":"function_call_output","call_id":"call_1","output":"ok1"},` +
+			`{"type":"function_call_output","call_id":"call_2","output":"ok2"}` +
+			`]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gen, err := decodeGeneration(wire.Responses, fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encodedFields, err := encodeOpenAIResponses(gen, "served", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(encodedFields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := decodeInput(t, body)
+		if len(items) != 5 {
+			t.Fatalf("got %d input items, want 5: %s", len(items), body)
+		}
+		if items[1].Type != "function_call" || items[1].CallID != "call_1" || items[2].Type != "function_call" || items[2].CallID != "call_2" {
+			t.Fatalf("unexpected function_call items: %+v, %+v", items[1], items[2])
+		}
+	})
+
+	t.Run("fallback offset places calls after text when callOffsets is empty", func(t *testing.T) {
+		t.Parallel()
+		input, err := encodeResponsesInput([]Message{
+			{
+				Role:  "assistant",
+				Parts: []Part{{Kind: PartText, Text: "before"}},
+				Calls: []wire.ToolCall{
+					{ID: "call_1", Name: "read", Arguments: "{}"},
+					{ID: "call_2", Name: "stat", Arguments: "{}"},
+				},
+			},
+			{
+				Role: "assistant",
+				Calls: []wire.ToolCall{
+					{ID: "call_3", Name: "write", Arguments: "{}"},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(input) != 4 {
+			t.Fatalf("got %d items, want 4: %#v", len(input), input)
+		}
+		msg, ok := input[0].(oaiRespMsg)
+		if !ok || msg.Role != "assistant" || len(msg.Content) != 1 {
+			t.Fatalf("expected assistant message first, got %#v", input[0])
+		}
+		for i, wantID := range []string{"call_1", "call_2", "call_3"} {
+			call, ok := input[i+1].(oaiRespFnCall)
+			if !ok || call.CallID != wantID {
+				t.Fatalf("item[%d] = %#v, want function_call %s", i+1, input[i+1], wantID)
+			}
+		}
+	})
+}
+
 func TestAnthropicToolChoiceEncoding(t *testing.T) {
 	t.Parallel()
 	const toolDef = `{"type":"function","function":{"name":"clock","parameters":{"type":"object"}}}`
