@@ -587,7 +587,8 @@ func (t *chromeAutoRoundTripper) cachedH2ConnLocked(addr string) (*http2.ClientC
 		if st.MaxConcurrentStreams > 0 && (knownMax == 0 || st.MaxConcurrentStreams < knownMax) {
 			knownMax = st.MaxConcurrentStreams
 		}
-		if st.MaxConcurrentStreams == 0 && knownMax > 0 && st.StreamsActive+st.StreamsReserved >= int(knownMax) {
+		if knownMax > 0 && (st.MaxConcurrentStreams == 0 || st.MaxConcurrentStreams > knownMax) &&
+			st.StreamsActive+st.StreamsReserved+st.StreamsPending >= int(knownMax) {
 			continue
 		}
 		if cc.ReserveNewRequest() {

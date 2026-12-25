@@ -16,7 +16,6 @@ import (
 	"time"
 
 	utls "github.com/refraction-networking/utls"
-	"golang.org/x/net/http2"
 )
 
 func serverTrustRootsPEM(t *testing.T, srv *httptest.Server) string {
@@ -292,9 +291,7 @@ func TestProfileChromeAutoSaturatedH2MultiConnPool(t *testing.T) {
 		_, _ = io.WriteString(w, "ok")
 	}))
 	srv.EnableHTTP2 = true
-	if err := http2.ConfigureServer(srv.Config, &http2.Server{MaxConcurrentStreams: maxStreams}); err != nil {
-		t.Fatalf("ConfigureServer: %v", err)
-	}
+	srv.Config.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: maxStreams}
 	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 		switch state {
 		case http.StateNew:
