@@ -3,9 +3,7 @@ import { normalizeDecimal } from '#lib/editing/validation.js';
 import { validAttributionKey, validAttributionValue } from '../attribution/policy';
 import { limitFields, limitForm, limitsError, type LimitForm } from '#lib/features/budgets/limitForm.js';
 type Budgets = components['schemas']['AttributionBudgets'];
-export const costFields = limitFields.filter(
-  (field) => field.kind === 'decimal' && field.key !== 'total_cost_limit'
-);
+export const costFields = limitFields.filter((field) => field.kind === 'decimal' && field.key !== 'total_cost_limit');
 export type BudgetForm = { id: string; label: string; value: string; limits: LimitForm }[];
 export function budgetForm(budgets?: Budgets | null): BudgetForm {
   return Object.entries(budgets ?? {}).flatMap(([label, values]) =>

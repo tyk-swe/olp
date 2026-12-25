@@ -150,17 +150,9 @@
       ({ target: key, model: targetModel }, requestId) => resetApiKeySpend(key, requestId, targetModel),
       async (result, current) => {
         if (editing?.id === target.id) {
-          editing = {
-            ...editing,
-            etag: result.etag,
-            spend_reset_at: result.spend_reset_at
-          };
+          editing = { ...editing, etag: result.etag, spend_reset_at: result.spend_reset_at };
         }
-        notify(
-          model
-            ? `Reset spend for ${target.name} (${model}).`
-            : `Reset spend for ${target.name}.`
-        );
+        notify(model ? `Reset spend for ${target.name} (${model}).` : `Reset spend for ${target.name}.`);
         await refreshSaved(current);
       },
       { key: 'reset-spend', serverFields }

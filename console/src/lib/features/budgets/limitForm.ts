@@ -94,7 +94,9 @@ function limitError(field: (typeof limitFields)[number], value: string, all: Lim
 }
 
 export function limitErrors(limits: LimitForm): FieldErrors<LimitKey> {
-  return Object.fromEntries(limitFields.map((field) => [field.key, limitError(field, limits[field.key].trim(), limits)]));
+  return Object.fromEntries(
+    limitFields.map((field) => [field.key, limitError(field, limits[field.key].trim(), limits)])
+  );
 }
 
 export function limitsError(limits: LimitForm): string {

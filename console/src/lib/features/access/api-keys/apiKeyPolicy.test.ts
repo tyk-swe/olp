@@ -75,8 +75,12 @@ it('validates totalCostLimit and budgetDuration together', () => {
   expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '10d' })).toEqual({});
   expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '' })).toEqual({});
   expect(validateApiKey({ name: 'key', totalCostLimit: '', budgetDuration: '10d' })).toHaveProperty('budgetDuration');
-  expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '0d' })).toHaveProperty('budgetDuration');
-  expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '1y' })).toHaveProperty('budgetDuration');
+  expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '0d' })).toHaveProperty(
+    'budgetDuration'
+  );
+  expect(validateApiKey({ name: 'key', totalCostLimit: '50.00', budgetDuration: '1y' })).toHaveProperty(
+    'budgetDuration'
+  );
 });
 
 it('compiles model_limits, total_cost_limit, and budget_duration into key policy input', () => {

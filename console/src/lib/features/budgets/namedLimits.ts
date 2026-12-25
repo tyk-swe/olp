@@ -8,13 +8,7 @@ export type NamedLimitRow = { id: string; name: string; limits: LimitForm };
 
 export const namedLimitEditors = {
   route: { legend: 'Limits by route', label: 'Route slug', item: 'route limit', plural: 'routes', maxEntries: 100 },
-  model: {
-    legend: 'Limits by model',
-    label: 'Upstream model',
-    item: 'model limit',
-    plural: 'models',
-    maxEntries: 100
-  },
+  model: { legend: 'Limits by model', label: 'Upstream model', item: 'model limit', plural: 'models', maxEntries: 100 },
   template: { legend: 'Limit templates', label: 'Template name', item: 'template', plural: 'templates', maxEntries: 64 }
 } as const;
 
