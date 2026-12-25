@@ -17,6 +17,8 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -307,5 +309,76 @@ func TestSpendResetIgnoresLateUsageAndPreservesReservations(t *testing.T) {
 	}
 	if err := reserve("4"); err != nil {
 		t.Fatalf("reset retained the old accrued spend: %v", err)
+	}
+}
+
+func TestTotalBudgetDurationChangeRequiresReconciliation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	now := time.Now().UTC()
+	f.observedAt = now.Add(-90 * time.Minute)
+	mustExec(t, pool, `UPDATE olp.api_keys SET created_at=$2, policy='{"total_cost_limit":"0.000000000001"}' WHERE id=$1`, f.keyID, now.Add(-150*time.Minute))
+	mustExec(t, pool, `UPDATE olp.pricing_revisions SET effective_at=$1`, f.observedAt.Add(-time.Hour))
+	event, err := usage.NewAccountingEvent(f.event(f.attempt(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ingest.PersistEvent(ctx, pool, event)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runner := newRunner(t)
+	owner := limits.Owner{Kind: limits.OwnerKey, ID: f.keyID, Basis: limits.BasisCost}
+	caps := func(duration *string) scripts.CostCaps {
+		return scripts.BudgetCaps(*limits.BudgetWithTotal(owner, nil, nil, nil, new("0.000000000001"), duration, ""))
+	}
+	lifetime, hourly := caps(nil), caps(new("1h"))
+	install := func(snapshots []limits.Snapshot) {
+		t.Helper()
+		for _, s := range snapshots {
+			if s.OwnerID == f.keyID && s.Basis == limits.BasisCost {
+				if _, err := runner.InstallSnapshot(ctx, s, &scripts.Durable{Open: "0"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	reconcile := func() []limits.Snapshot {
+		t.Helper()
+		snapshots, err := ledger.Snapshots(ctx, pool, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		install(snapshots)
+		return snapshots
+	}
+	install(result.CostSnapshots)
+	if err := runner.CheckCost(ctx, lifetime); !errors.Is(err, limits.ErrUninitializedCost) {
+		t.Fatalf("an incremental event initialized an unreconciled total: %v", err)
+	}
+	old := reconcile()
+	if err := runner.CheckCost(ctx, lifetime); refusal(err).Dimension != limits.DimensionTotalCost {
+		t.Fatalf("lifetime should include the old event: %v", err)
+	}
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy=policy || '{"budget_duration":"1h"}' WHERE id=$1`, f.keyID)
+	if err := runner.CheckCost(ctx, hourly); !errors.Is(err, limits.ErrUninitializedCost) {
+		t.Fatalf("hourly policy used a lifetime window: %v", err)
+	}
+	reconcile()
+	install(old)
+	install(result.CostSnapshots)
+	if err := runner.CheckCost(ctx, hourly); err != nil {
+		t.Fatalf("hourly window should exclude the old event even after replay: %v", err)
+	}
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy=policy - 'budget_duration' WHERE id=$1`, f.keyID)
+	if err := runner.CheckCost(ctx, lifetime); !errors.Is(err, limits.ErrUninitializedCost) {
+		t.Fatalf("lifetime policy used an hourly window: %v", err)
+	}
+	reconcile()
+	if err := runner.CheckCost(ctx, lifetime); refusal(err).Dimension != limits.DimensionTotalCost {
+		t.Fatalf("reverting to lifetime should recover historical spend: %v", err)
 	}
 }

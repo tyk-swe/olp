@@ -168,7 +168,7 @@ func parse(command []string) (script, bool) {
 }
 
 func (s script) reserves() bool {
-	return len(s.keys) == 7 && s.field == "total" && len(s.args) == 8
+	return len(s.keys) == 7 && s.field == "total" && len(s.args) == 9
 }
 
 func (s script) settles() bool {

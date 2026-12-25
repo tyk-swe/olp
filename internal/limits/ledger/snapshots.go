@@ -47,11 +47,11 @@ func scanPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
 	w := &t.windows
 	var totalID *int64
 	var totalCost, totalCharge *string
-	var totalStart, totalEnd *time.Time
+	var totalStart, totalEnd, reconciledAt *time.Time
 	if err := row.Scan(&t.owner, &w.DailyID, &t.dailyCost, &t.dailyCharge, &w.MonthlyID, &t.monthCost, &t.charge,
 		&t.unpriced, &t.uncharged, &w.WeeklyID, &t.weeklyCost, &t.weeklyCharge,
 		&w.DailyStart, &w.DailyEnd, &w.MonthlyStart, &w.MonthlyEnd, &w.WeeklyStart, &w.WeeklyEnd,
-		&totalID, &totalCost, &totalCharge, &totalStart, &totalEnd); err != nil {
+		&totalID, &totalCost, &totalCharge, &totalStart, &totalEnd, &reconciledAt); err != nil {
 		return nil, err
 	}
 	if totalID != nil && totalStart != nil && totalEnd != nil {
@@ -59,6 +59,9 @@ func scanPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
 		w.TotalID = *totalID
 		w.TotalStart = *totalStart
 		w.TotalEnd = *totalEnd
+		if reconciledAt != nil {
+			w.TotalReconciledAt = *reconciledAt
+		}
 		t.totalCost = "0"
 		if totalCost != nil {
 			t.totalCost = *totalCost

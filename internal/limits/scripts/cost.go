@@ -18,13 +18,15 @@ type CostCaps struct {
 	Weekly    string
 	Monthly   string
 	Total     string
+	Duration  time.Duration
 	Increases string
 }
 
 func BudgetCaps(b limits.CostBudget) CostCaps {
+	duration, _ := limits.ParseBudgetDuration(ptr.Value(b.BudgetDuration))
 	return CostCaps{
 		Owner: b.Owner, Daily: ptr.Value(b.Daily), Weekly: ptr.Value(b.Weekly), Monthly: ptr.Value(b.Monthly),
-		Total: ptr.Value(b.Total), Increases: b.Increases,
+		Total: ptr.Value(b.Total), Duration: duration, Increases: b.Increases,
 	}
 }
 
@@ -59,8 +61,15 @@ func (k costKeys) windows(durable bool) []string {
 }
 
 func (r Runner) costCall(c CostCaps, amount, leaseID string, ttl time.Duration) call {
+	calendar := ""
+	if c.Total != "" {
+		calendar = strconv.FormatInt(c.Duration.Milliseconds(), 10)
+		if c.Duration == 0 {
+			calendar = "until:" + strconv.FormatInt(limits.LifetimeWindowEnd.UnixMilli(), 10)
+		}
+	}
 	return call{script: reserveCost, keys: r.costKeys(c.Owner).windows(true), args: []string{
-		c.Daily, c.Monthly, amount, leaseID, strconv.FormatInt(ttl.Milliseconds(), 10), c.Weekly, c.Increases, c.Total,
+		c.Daily, c.Monthly, amount, leaseID, strconv.FormatInt(ttl.Milliseconds(), 10), c.Weekly, c.Increases, c.Total, calendar,
 	}}
 }
 
@@ -269,7 +278,11 @@ func snapshotArgs(s limits.Snapshot, durable *Durable) []string {
 	} else {
 		args = append(args, "", "", "", "")
 	}
-	return append(args, switchArg(s.ForceReset))
+	args = append(args, switchArg(s.ForceReset))
+	if w.HasTotal && !w.TotalReconciledAt.IsZero() {
+		args = append(args, strconv.FormatInt(w.TotalReconciledAt.UnixMicro(), 10))
+	}
+	return args
 }
 
 type SupplyQuery struct {
