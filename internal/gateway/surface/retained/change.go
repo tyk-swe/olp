@@ -140,7 +140,7 @@ func (q retainedRequest) rewriteChange(pin *kernel.Pin, route *routing.Route, re
 		metadata["serving_models"], _ = json.Marshal(fields.ServingModels)
 		resource.Metadata, _ = json.Marshal(metadata)
 	}
-	rewritten, err := q.server.rewriteRetainedRequest(q.r.Context(), q.x, q.authority, pin, route, q.input.source, e)
+	rewritten, err := q.server.rewriteRetainedRequest(q.r.Context(), q.x, q.authority, pin, route, q.input.source, e, q.refCache)
 	if err != nil {
 		return nil, retainedReferenceUnavailable()
 	}

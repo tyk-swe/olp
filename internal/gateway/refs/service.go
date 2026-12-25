@@ -21,6 +21,8 @@ type Service struct {
 	now                             func() time.Time
 	log                             *slog.Logger
 	maxResponseBytes, maxEventBytes int64
+	getManyFn                       func(context.Context, string, []resources.LocalLookup) ([]*resources.Resource, []error, error)
+	readDurableBatchFn              func(context.Context, string, string, []string) (map[string]DurableRead, error)
 }
 
 func New(store *resources.Store, contracts *resources.ContractStore, retained *resources.RetainedStore, admission *quota.Admission, now func() time.Time, log *slog.Logger, maxResponseBytes, maxEventBytes int64) *Service {

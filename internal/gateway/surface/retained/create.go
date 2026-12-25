@@ -25,6 +25,9 @@ type retainedSubmission struct {
 }
 
 func (q retainedRequest) create() {
+	if q.refCache == nil {
+		q.refCache = newRequestRefCache()
+	}
 	s, e, end := q.server, q.endpoint, q.reply.end
 	submission, err := q.submission()
 	if err != nil {
@@ -193,7 +196,7 @@ func (q retainedRequest) boundResource() (*resources.Resource, *fault.Error) {
 	if q.parent != nil || q.input.source.Root().Kind() != oif.Object {
 		return q.parent, nil
 	}
-	referenced, err := q.server.referencedResources(q.r.Context(), q.x, q.input.source, q.endpoint)
+	referenced, err := q.server.referencedResources(q.r.Context(), q.x, q.input.source, q.endpoint, q.refCache)
 	if err != nil {
 		return nil, retainedReferenceUnavailable()
 	}
@@ -215,7 +218,7 @@ func (q retainedRequest) rewriteCreation(pin *kernel.Pin, route *routing.Route) 
 	if q.input.source.Root().Kind() != oif.Object {
 		return q.input.body, q.input.contentType, nil
 	}
-	rewritten, err := q.server.rewriteRetainedRequest(q.r.Context(), q.x, q.authority, pin, route, q.input.source, q.endpoint)
+	rewritten, err := q.server.rewriteRetainedRequest(q.r.Context(), q.x, q.authority, pin, route, q.input.source, q.endpoint, q.refCache)
 	if err != nil {
 		return nil, "", retainedReferenceUnavailable()
 	}

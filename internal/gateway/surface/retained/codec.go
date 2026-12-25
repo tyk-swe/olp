@@ -245,28 +245,150 @@ type resolvedReference struct {
 	durableContract  *refs.DurableDocument
 }
 
-func (s surface) lookupReferencedResource(ctx context.Context, keyID, kind, id string) (resolvedReference, error) {
-	switch kind {
-	case resources.KindResponse:
-		bound, contract, err := s.kernel.Refs.ReadResponseResource(ctx, keyID, id)
-		return resolvedReference{resource: bound, responseContract: contract}, err
-	case resources.KindFile:
-		bound, contract, err := s.kernel.Refs.ReadDurable(ctx, refs.DurableKind(kind, id), keyID, id)
-		return resolvedReference{resource: bound, durableContract: contract}, err
-	case resources.KindGeminiFile:
-		local, err := retainedGeminiFileID(id)
-		if err != nil {
-			return resolvedReference{}, err
+type refCacheKey struct {
+	kind string
+	id   string
+}
+
+type resolvedReferenceEntry struct {
+	ref resolvedReference
+	err error
+}
+
+type requestRefCache struct {
+	entries map[refCacheKey]resolvedReferenceEntry
+}
+
+func newRequestRefCache() *requestRefCache {
+	return &requestRefCache{entries: map[refCacheKey]resolvedReferenceEntry{}}
+}
+
+func (s surface) getManyResources(ctx context.Context, keyID string, lookups []resources.LocalLookup) ([]*resources.Resource, []error, error) {
+	if s.refStoreGetMany != nil {
+		return s.refStoreGetMany(ctx, keyID, lookups)
+	}
+	if s.store == nil {
+		return nil, nil, resources.ErrNotFound
+	}
+	return s.store.GetMany(ctx, keyID, lookups)
+}
+
+func (s surface) readDurableBatch(ctx context.Context, kind, keyID string, ids []string) (map[string]refs.DurableRead, error) {
+	if s.refReadDurableBatch != nil {
+		return s.refReadDurableBatch(ctx, kind, keyID, ids)
+	}
+	if s.kernel.Refs == nil {
+		return nil, resources.ErrNotFound
+	}
+	return s.kernel.Refs.ReadDurableBatch(ctx, kind, keyID, ids)
+}
+
+func (s surface) readResponseResource(ctx context.Context, keyID, id string) (*resources.Resource, *refs.StoredResponseContract, error) {
+	if s.refReadResponse != nil {
+		return s.refReadResponse(ctx, keyID, id)
+	}
+	if s.kernel.Refs == nil {
+		return nil, nil, resources.ErrNotFound
+	}
+	return s.kernel.Refs.ReadResponseResource(ctx, keyID, id)
+}
+
+func (s surface) prefetchReferencedResources(ctx context.Context, keyID string, cache *requestRefCache, keys []refCacheKey) {
+	if len(keys) == 0 {
+		return
+	}
+	var standardKeys []refCacheKey
+	var standardLookups []resources.LocalLookup
+	var strictFileKeys []refCacheKey
+	var strictFileIDs []string
+	var strictResponseKeys []refCacheKey
+	queued := make(map[refCacheKey]struct{}, len(keys))
+
+	for _, key := range keys {
+		if _, cached := cache.entries[key]; cached {
+			continue
 		}
-		bound, err := s.store.Get(ctx, kind, keyID, local)
-		return resolvedReference{resource: bound}, err
-	default:
-		bound, err := s.store.Get(ctx, kind, keyID, id)
-		return resolvedReference{resource: bound}, err
+		if _, seen := queued[key]; seen {
+			continue
+		}
+		queued[key] = struct{}{}
+		switch key.kind {
+		case resources.KindResponse:
+			if strings.HasPrefix(key.id, resources.KindStrictResponse+"_") {
+				strictResponseKeys = append(strictResponseKeys, key)
+				continue
+			}
+			standardKeys = append(standardKeys, key)
+			standardLookups = append(standardLookups, resources.LocalLookup{Kind: resources.KindResponse, LocalID: key.id})
+		case resources.KindFile:
+			if refs.DurableKind(key.kind, key.id) == resources.KindStrictFile {
+				strictFileKeys = append(strictFileKeys, key)
+				strictFileIDs = append(strictFileIDs, key.id)
+				continue
+			}
+			standardKeys = append(standardKeys, key)
+			standardLookups = append(standardLookups, resources.LocalLookup{Kind: resources.KindFile, LocalID: key.id})
+		case resources.KindGeminiFile:
+			local, err := retainedGeminiFileID(key.id)
+			if err != nil {
+				cache.entries[key] = resolvedReferenceEntry{err: err}
+				continue
+			}
+			standardKeys = append(standardKeys, key)
+			standardLookups = append(standardLookups, resources.LocalLookup{Kind: key.kind, LocalID: local})
+		default:
+			standardKeys = append(standardKeys, key)
+			standardLookups = append(standardLookups, resources.LocalLookup{Kind: key.kind, LocalID: key.id})
+		}
+	}
+
+	if len(standardLookups) > 0 {
+		found, errs, batchErr := s.getManyResources(ctx, keyID, standardLookups)
+		if batchErr != nil {
+			for _, key := range standardKeys {
+				cache.entries[key] = resolvedReferenceEntry{err: batchErr}
+			}
+		} else {
+			for i, key := range standardKeys {
+				cache.entries[key] = resolvedReferenceEntry{ref: resolvedReference{resource: found[i]}, err: errs[i]}
+			}
+		}
+	}
+
+	if len(strictFileIDs) > 0 {
+		reads, batchErr := s.readDurableBatch(ctx, resources.KindStrictFile, keyID, strictFileIDs)
+		if batchErr != nil {
+			for _, key := range strictFileKeys {
+				cache.entries[key] = resolvedReferenceEntry{err: batchErr}
+			}
+		} else {
+			for _, key := range strictFileKeys {
+				item, ok := reads[key.id]
+				if !ok {
+					cache.entries[key] = resolvedReferenceEntry{err: resources.ErrNotFound}
+					continue
+				}
+				cache.entries[key] = resolvedReferenceEntry{
+					ref: resolvedReference{resource: item.Resource, durableContract: item.Document},
+					err: item.Err,
+				}
+			}
+		}
+	}
+
+	for _, key := range strictResponseKeys {
+		bound, contract, err := s.readResponseResource(ctx, keyID, key.id)
+		cache.entries[key] = resolvedReferenceEntry{
+			ref: resolvedReference{resource: bound, responseContract: contract},
+			err: err,
+		}
 	}
 }
 
 func (s surface) admitReferencedResource(ctx context.Context, x *kernel.Run, a authority.Authority, kind string, ref resolvedReference) *fault.Error {
+	if s.refAdmit != nil {
+		return s.refAdmit(ctx, x, a, kind, ref)
+	}
 	switch {
 	case kind == resources.KindResponse:
 		_, _, failure := s.kernel.Retained.AdmitStoredResponse(ctx, x, a, ref.resource, ref.responseContract, pinned.RetainedNewWork)
@@ -283,37 +405,62 @@ func (s surface) admitReferencedResource(ctx context.Context, x *kernel.Run, a a
 	}
 }
 
+func collectPreparedRefKeys(prepared retained.PreparedRewrite) []refCacheKey {
+	var keys []refCacheKey
+	seen := map[refCacheKey]struct{}{}
+	prepared.Visit(func(kind, id string) {
+		key := refCacheKey{kind: kind, id: id}
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		keys = append(keys, key)
+	})
+	return keys
+}
+
 // referencedResources resolves the retained resources a request body
 // names through the endpoint's declared references, so pin selection
 // can bind to their serving identity before dispatch.
-func (s surface) referencedResources(ctx context.Context, x *kernel.Run, source oif.Document, e retained.Endpoint) ([]*resources.Resource, error) {
-	var out []*resources.Resource
-	seen := map[string]bool{}
-	_, err := retained.Rewrite(source, requestRefsForSource(e, source), func(kind, id string) (string, error) {
-		key := kind + "\x00" + id
-		if seen[key] {
-			return id, nil
-		}
-		seen[key] = true
-		ref, err := s.lookupReferencedResource(ctx, x.Caller.KeyID(), kind, id)
-		if err != nil {
-			return "", err
-		}
-		out = append(out, ref.resource)
-		return id, nil
-	})
+func (s surface) referencedResources(ctx context.Context, x *kernel.Run, source oif.Document, e retained.Endpoint, cache *requestRefCache) ([]*resources.Resource, error) {
+	if cache == nil {
+		cache = newRequestRefCache()
+	}
+	prepared, err := retained.PrepareRewrite(source, requestRefsForSource(e, source))
 	if err != nil {
 		return nil, err
+	}
+	keys := collectPreparedRefKeys(prepared)
+	s.prefetchReferencedResources(ctx, x.Caller.KeyID(), cache, keys)
+	out := make([]*resources.Resource, 0, len(keys))
+	for _, key := range keys {
+		entry := cache.entries[key]
+		if entry.err != nil {
+			return nil, entry.err
+		}
+		if entry.ref.resource == nil {
+			return nil, resources.ErrNotFound
+		}
+		out = append(out, entry.ref.resource)
 	}
 	return out, nil
 }
 
-func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Run, a authority.Authority, p *kernel.Pin, route *routing.Route, source oif.Document, e retained.Endpoint) (oif.Document, error) {
+func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Run, a authority.Authority, p *kernel.Pin, route *routing.Route, source oif.Document, e retained.Endpoint, cache *requestRefCache) (oif.Document, error) {
 	if (e.Operation == "conversation" || e.Operation == "compaction") && hasItemReference(source.Root()) {
 		return oif.Document{}, errors.New("item_reference inputs are not supported")
 	}
-	rewritten, err := retained.Rewrite(source, requestRefsForSource(e, source), func(kind, id string) (string, error) {
-		return s.rewriteRetainedReference(ctx, x, a, p, route, kind, id)
+	if cache == nil {
+		cache = newRequestRefCache()
+	}
+	prepared, err := retained.PrepareRewrite(source, requestRefsForSource(e, source))
+	if err != nil {
+		return oif.Document{}, err
+	}
+	keys := collectPreparedRefKeys(prepared)
+	s.prefetchReferencedResources(ctx, x.Caller.KeyID(), cache, keys)
+	rewritten, err := prepared.Bind(func(kind, id string) (string, error) {
+		return s.rewriteRetainedReference(ctx, x, a, p, route, kind, id, cache)
 	})
 	if err != nil {
 		return oif.Document{}, err
@@ -321,14 +468,15 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Run, a au
 	return bindRetainedModel(rewritten, e, p)
 }
 
-func (s surface) rewriteRetainedReference(ctx context.Context, x *kernel.Run, a authority.Authority, p *kernel.Pin, route *routing.Route, kind, id string) (string, error) {
-	if s.store == nil {
+func (s surface) rewriteRetainedReference(ctx context.Context, x *kernel.Run, a authority.Authority, p *kernel.Pin, route *routing.Route, kind, id string, cache *requestRefCache) (string, error) {
+	if s.store == nil && s.refStoreGetMany == nil {
 		return "", resources.ErrNotFound
 	}
-	ref, err := s.lookupReferencedResource(ctx, x.Caller.KeyID(), kind, id)
-	if err != nil {
+	entry, ok := cache.entries[refCacheKey{kind: kind, id: id}]
+	if !ok || entry.err != nil || entry.ref.resource == nil {
 		return "", resources.ErrNotFound
 	}
+	ref := entry.ref
 	if failure := s.admitReferencedResource(ctx, x, a, kind, ref); failure != nil {
 		return "", resources.ErrNotFound
 	}
