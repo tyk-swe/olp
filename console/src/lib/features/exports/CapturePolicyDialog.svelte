@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
@@ -123,12 +123,11 @@
   <Button small variant="quiet" aria-label={ariaLabel} {disabled} onclick={act}>{label}</Button>
 {/snippet}
 
-<Dialog
+<FormDialog
   title={editingPolicy ? 'Edit capture policy' : 'New capture policy'}
   placement="side"
   {dirty}
   busy={action.busy}
-  dismissOnBackdrop={false}
   onClose={handleClose}
 >
   {#snippet children(close)}
@@ -282,7 +281,7 @@
       />
     </form>
   {/snippet}
-</Dialog>
+</FormDialog>
 
 <style>
   li {

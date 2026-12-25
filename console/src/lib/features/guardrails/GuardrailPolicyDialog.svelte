@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -104,13 +104,12 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title={selectedPolicy ? selectedPolicy.name : 'New policy'}
   placement="side"
   size="wide"
   {dirty}
   {busy}
-  dismissOnBackdrop={false}
   {onClose}
 >
   <form class="stack" onsubmit={savePolicy}>
@@ -184,7 +183,7 @@
         </Button>{/if}
     </FormActions>
   </form>
-</Dialog>
+</FormDialog>
 
 <style>
   .entry {

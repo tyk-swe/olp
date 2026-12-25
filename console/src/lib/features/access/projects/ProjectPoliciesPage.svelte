@@ -25,7 +25,7 @@
   import { policyError, policyForm, policyInput } from '../end-users/policy';
   import { goto } from '$app/navigation';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -328,13 +328,7 @@
 </QueryView>
 
 {#if renaming}
-  <Dialog
-    title="Rename project"
-    dirty={renameDirty}
-    busy={rename.busy}
-    dismissOnBackdrop={false}
-    onClose={() => (renaming = false)}
-  >
+  <FormDialog title="Rename project" dirty={renameDirty} busy={rename.busy} onClose={() => (renaming = false)}>
     {#snippet children(close)}
       <form class="dialog-form stack" onsubmit={submitRename}>
         <InputField
@@ -354,7 +348,7 @@
         </div>
       </form>
     {/snippet}
-  </Dialog>
+  </FormDialog>
 {/if}
 
 <style>

@@ -20,6 +20,7 @@
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { confirmDiscardChanges, guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import BudgetGroupCreateDialog from './BudgetGroupCreateDialog.svelte';
   import InlineThresholdAlerts from '../InlineThresholdAlerts.svelte';
   import {
@@ -107,8 +108,17 @@
     }
   });
 
-  function startEdit(group: BudgetGroup) {
+  const editDirty = $derived(
+    editingGroup !== null &&
+      (hasChanges(budgetGroupDraft(editingGroup), editDraft) ||
+        (canEditGroupAlerts && canReadNotifications && inlineAlertsChanged(editingMatchedRules, editAlertRows)))
+  );
+
+  guardUnsavedChanges(() => editDirty);
+
+  async function startEdit(group: BudgetGroup) {
     if (edit.busy) return;
+    if (editingId && editingId !== group.id && !(await confirmDiscardChanges(editDirty))) return;
     editingGroup = group;
     editingId = group.id;
     editDraft = budgetGroupDraft(group);
@@ -119,13 +129,19 @@
     edit.reset();
   }
 
-  function cancelEdit() {
+  function clearEdit() {
     editingId = '';
     editingGroup = null;
     editAlertRows = [];
     editAlertErrors = {};
     editAlertError = '';
     editAlertsSignature = '';
+  }
+
+  async function cancelEdit() {
+    if (edit.busy) return;
+    if (!(await confirmDiscardChanges(editDirty))) return;
+    clearEdit();
   }
 
   function submitCreate(input: Parameters<typeof createBudgetGroup>[0]) {
@@ -186,7 +202,7 @@
         }
       },
       async () => {
-        cancelEdit();
+        clearEdit();
         notify('Budget group updated.');
         await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
         if (shouldSyncAlerts) {
@@ -366,7 +382,7 @@
                   identity={`${group.id}:${group.etag}`}
                   run={(requestId) => retireBudgetGroup(group, requestId)}
                   done={async () => {
-                    if (editingId === group.id) cancelEdit();
+                    if (editingId === group.id) clearEdit();
                     await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root });
                   }}
                 />{/if}

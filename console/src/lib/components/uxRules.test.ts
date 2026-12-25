@@ -13,7 +13,8 @@ const linter = new ESLint({
       rules: {
         'console-ux/no-bare-empty-state': 'error',
         'console-ux/no-raw-loading-text': 'error',
-        'console-ux/require-button-busy': 'error'
+        'console-ux/require-button-busy': 'error',
+        'console-ux/require-form-dialog': 'error'
       }
     }
   ]
@@ -68,5 +69,43 @@ describe('console-ux ESLint rules', () => {
     expect(await lintSvelte(`<Button disabled={saving} onclick={close}>Cancel</Button>`)).toEqual([]);
     expect(await lintSvelte(`<Button disabled={saving} onclick={close}>Close</Button>`)).toEqual([]);
     expect(await lintSvelte(`<Button disabled={saving} onclick={back}>Back</Button>`)).toEqual([]);
+  });
+
+  it('flags raw Dialog with dirty prop, form, or interactive inputs while allowing read-only Dialog and FormDialog', async () => {
+    expect(await lintSvelte(`<Dialog title="Edit" {dirty} {busy}><p>Body</p></Dialog>`)).toContain(
+      'console-ux/require-form-dialog'
+    );
+    expect(await lintSvelte(`<Dialog title="Edit" dirty={isDirty}><p>Body</p></Dialog>`)).toContain(
+      'console-ux/require-form-dialog'
+    );
+    expect(
+      await lintSvelte(
+        `<Dialog title="Create">{#snippet children(close)}<form><button>Save</button></form>{/snippet}</Dialog>`
+      )
+    ).toContain('console-ux/require-form-dialog');
+    expect(await lintSvelte(`<Dialog title="Edit"><InputField label="Name" bind:value={name} /></Dialog>`)).toContain(
+      'console-ux/require-form-dialog'
+    );
+    expect(await lintSvelte(`<Dialog title="Edit"><input bind:value={name} /></Dialog>`)).toContain(
+      'console-ux/require-form-dialog'
+    );
+    expect(
+      await lintSvelte(`<Dialog title="Edit"><TextareaField label="Notes" bind:value={notes} /></Dialog>`)
+    ).toContain('console-ux/require-form-dialog');
+
+    expect(
+      await lintSvelte(
+        `<FormDialog title="Edit" {dirty} {busy}><form><InputField label="Name" bind:value={name} /></form></FormDialog>`
+      )
+    ).toEqual([]);
+    expect(await lintSvelte(`<Dialog title="Logs"><CodeBlock>stdout</CodeBlock></Dialog>`)).toEqual([]);
+    expect(
+      await lintSvelte(
+        `<Dialog title="Export"><SegmentedRadioGroup label="Language" /><SelectField label="Lane" /></Dialog>`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(`<Dialog title="Form" {dirty}><form /></Dialog>`, 'src/lib/components/FormDialog.svelte')
+    ).toEqual([]);
   });
 });

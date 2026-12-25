@@ -1,10 +1,38 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import type { beforeNavigate } from '$app/navigation';
+import { unsavedChangesPrompt } from '#lib/editing/unsavedChangesPrompt.svelte.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
-import BudgetGroupsPanel from './BudgetGroupsPanel.svelte';
 import { budgetGroup } from '../test/fixtures';
+
+type BeforeNavigate = Parameters<Parameters<typeof beforeNavigate>[0]>[0];
+const navGuards = vi.hoisted(() => [] as ((event: BeforeNavigate) => void)[]);
+vi.mock('$app/navigation', () => ({
+  beforeNavigate: (guard: (event: BeforeNavigate) => void) => navGuards.push(guard),
+  goto: vi.fn(() => Promise.resolve())
+}));
+
+const { default: BudgetGroupsPanel } = await import('./BudgetGroupsPanel.svelte');
+
+afterEach(() => {
+  unsavedChangesPrompt.current?.finish(false);
+  navGuards.length = 0;
+});
+
+function attemptNavigation(to: string) {
+  const cancel = vi.fn();
+  const event = {
+    type: 'link',
+    shallow: false,
+    from: { url: new URL('/budgets', 'http://console.test') },
+    to: { url: new URL(to, 'http://console.test') },
+    cancel
+  } as unknown as BeforeNavigate;
+  navGuards.forEach((guard) => guard(event));
+  return cancel;
+}
 
 it('keeps an edited budget group when another group is retired', async () => {
   const retired = vi.fn();
@@ -120,6 +148,9 @@ it('reports each refused limit at the input that holds it', async () => {
   button('Save').click();
   await eventually(() => expect(reportedError(inRow('Weekly cost limit'))).toBe('Refused weekly_cost_limit.'));
   button('Cancel').click();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(true);
+  await eventually(() => expect(findButton(document, 'New group')).toBeDefined());
 
   button('New group').click();
   flushSync();
@@ -177,4 +208,105 @@ it.each(['create', 'edit'] as const)('saves the selected enforcement mode on %s'
   button(mode === 'create' ? 'Create group' : 'Save').click();
   await eventually(() => expect(saved).toHaveBeenCalledOnce());
   expect(await saved.mock.calls[0][0].json()).toHaveProperty('enforcement_mode', 'soft');
+});
+
+it('guards row switches, cancel, and navigation when a budget group row or its threshold alerts are dirty', async () => {
+  const groups = [
+    budgetGroup({ id: 'group-1', name: 'Alpha group', etag: 'etag-1' }),
+    budgetGroup({ id: 'group-2', name: 'Beta group', etag: 'etag-2' })
+  ];
+  const saved = vi.fn();
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'PATCH') {
+        saved(path);
+        return json({ id: 'group-2', etag: 'etag-2-saved' });
+      }
+      if (path === '/api/v1/budget-groups') return json({ items: groups });
+      if (path === '/api/v1/notifications/destinations') {
+        return json({
+          items: [{ id: 'dest-1', name: 'Ops webhook', type: 'webhook', project_id: null, enabled: true }]
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys', 'configure', 'settings']
+  );
+
+  const { target } = mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  const editButtons = () =>
+    Array.from(target.querySelectorAll('button')).filter((btn) => btn.textContent?.trim() === 'Edit');
+  await eventually(() => expect(editButtons()).toHaveLength(2));
+
+  // Start editing first row; clean state allows navigation without prompting
+  editButtons()[0]!.click();
+  flushSync();
+  expect(attemptNavigation('/providers')).not.toHaveBeenCalled();
+
+  // Edit cost limit -> dirty
+  const dailyInput = target.querySelector<HTMLInputElement>('[aria-label="Daily cost limit"]')!;
+  setFieldValue(dailyInput, '25');
+  flushSync();
+
+  // Navigation is blocked with discard prompt
+  const navCancel = attemptNavigation('/providers');
+  expect(navCancel).toHaveBeenCalledOnce();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+
+  // Clicking Edit on another row prompts; cancelling preserves active row draft
+  editButtons()[0]!.click();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+  expect(target.querySelector<HTMLInputElement>('[aria-label="Group name"]')?.value).toBe('Alpha group');
+  expect(target.querySelector<HTMLInputElement>('[aria-label="Daily cost limit"]')?.value).toBe('25');
+
+  // Clicking Cancel prompts; cancelling keeps row open
+  findButton(target, 'Cancel')!.click();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+  expect(target.querySelector<HTMLInputElement>('[aria-label="Group name"]')?.value).toBe('Alpha group');
+
+  // Confirming row switch moves to Beta group cleanly
+  editButtons()[0]!.click();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(true);
+  await eventually(() =>
+    expect(target.querySelector<HTMLInputElement>('[aria-label="Group name"]')?.value).toBe('Beta group')
+  );
+  expect(attemptNavigation('/providers')).not.toHaveBeenCalled();
+
+  // Adding an inline threshold alert marks the row dirty
+  const addAlertButton = await eventually(() => {
+    const button = findButton(target, '+ Add alert');
+    expect(button).toBeDefined();
+    return button!;
+  });
+  addAlertButton.click();
+  flushSync();
+
+  expect(attemptNavigation('/providers')).toHaveBeenCalledOnce();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+
+  // Clicking Cancel with dirty inline alerts prompts and confirming clears edit mode
+  findButton(target, 'Cancel')!.click();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(true);
+  await eventually(() => expect(target.querySelector('[aria-label="Group name"]')).toBeNull());
+  expect(attemptNavigation('/providers')).not.toHaveBeenCalled();
+
+  // Saving a dirty row clears edit state without opening a discard prompt
+  editButtons()[1]!.click();
+  flushSync();
+  setFieldValue(target.querySelector<HTMLInputElement>('[aria-label="Daily cost limit"]')!, '50');
+  findButton(target, 'Save')!.click();
+  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  expect(unsavedChangesPrompt.current).toBeNull();
+  expect(attemptNavigation('/providers')).not.toHaveBeenCalled();
 });
