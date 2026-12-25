@@ -22,7 +22,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/identity/saml"
 	"github.com/tyk-swe/olp/internal/identity/scim"
-	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -41,15 +40,13 @@ import (
 const maxDocument = 4 << 20
 
 type Deps struct {
-	Access         *access.Server
-	SAML           *saml.API
-	SCIM           *scim.API
-	Egress         *egress.Policy
-	MCPExecutables *stdio.Directory
-	Identity       *http.Client
-	Normalizer     pricebook.Normalizer
-	Drafts         *providers.Drafts
-	Secrets        secrets.SecretStore
+	Access     *access.Server
+	SAML       *saml.API
+	SCIM       *scim.API
+	Egress     *egress.Policy
+	Normalizer pricebook.Normalizer
+	Drafts     *providers.Drafts
+	Secrets    secrets.SecretStore
 }
 
 type API struct {
