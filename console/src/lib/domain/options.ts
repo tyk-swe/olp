@@ -117,7 +117,6 @@ export const publicationOptions = (kind: PublicationKind, params?: EntitySourceP
 
 export const toolsetOptions = (params?: EntitySourceParams) => publicationOptions('toolsets', params);
 export const agentPublicationOptions = (params?: EntitySourceParams) => publicationOptions('agents', params);
-export const promptPublicationOptions = (params?: EntitySourceParams) => publicationOptions('prompts', params);
 
 export const toolsetRevisionOptions = (params?: EntitySourceParams) =>
   paginatedEntityOptions(

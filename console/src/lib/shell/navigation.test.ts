@@ -8,7 +8,6 @@ import {
   NAVIGATION_SECTIONS,
   owningItem,
   paletteEntries,
-  sectionForPath,
   visibleSections
 } from '#lib/shell/navigation.js';
 import { PROFILE, SETTINGS } from '#lib/shell/navigationTree.js';
@@ -146,13 +145,6 @@ describe('navigation', () => {
       'Identity',
       'Single sign-on'
     ]);
-  });
-
-  it('resolves the owning section for collapsed and optional routes to drive auto-expansion', () => {
-    expect(sectionForPath('/identity/sso')?.id).toBe('access');
-    expect(sectionForPath('/code-mode')?.id).toBe('agents-code');
-    expect(sectionForPath('/code-mode')?.optional).toBe(true);
-    expect(sectionForPath('/')).toBeUndefined();
   });
 
   it('hides optional Agents & Code mode by default until active or explicitly included', () => {

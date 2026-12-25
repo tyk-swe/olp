@@ -96,7 +96,3 @@ export function activeRevisionBanner(
   }
   return parts.join(' · ');
 }
-
-export function revisionAuthorLabel(createdBy: string | null | undefined): string {
-  return createdBy ? createdBy : 'System (automatic)';
-}
