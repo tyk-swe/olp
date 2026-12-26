@@ -110,6 +110,8 @@ describe('Playground prompt library integration', () => {
     });
 
     const select = target.querySelector<HTMLSelectElement>('[data-testid="prompt-library-bar"] select')!;
+    playground.addInputAttachments([{ url: 'https://example.com/previous.png' }]);
+    expect(playground.inputAttachments).toHaveLength(1);
     setFieldValue(select, 'prompt-1', 'change');
 
     await eventually(() => {
@@ -119,6 +121,8 @@ describe('Playground prompt library integration', () => {
       expect(playground.topP).toBe('0.9');
       expect(playground.maxOutputTokens).toBe('512');
     });
+
+    expect(playground.inputAttachments).toEqual([]);
 
     // Submitting before filling required variables fails inline validation
     await playground.submit(new SubmitEvent('submit', { cancelable: true }));
@@ -131,6 +135,8 @@ describe('Playground prompt library integration', () => {
     playground.promptLibrary.setVariableValue('persona', '{{customer}} advisor');
     playground.promptLibrary.setVariableValue('customer', 'Acme Corp');
     playground.promptLibrary.setVariableValue('topic', 'SSO setup');
+    const attachment = { url: 'https://example.com/current.png' };
+    playground.addInputAttachments([attachment]);
     flushSync();
 
     await playground.submit(new SubmitEvent('submit', { cancelable: true }));
@@ -138,6 +144,8 @@ describe('Playground prompt library integration', () => {
 
     expect(capturedRequests[0]?.system).toBe('You are {{customer}} advisor.');
     expect(capturedRequests[0]?.input).toBe('Help Acme Corp with SSO setup.');
+    expect(capturedRequests[0]?.attachments).toEqual([attachment]);
+    expect(playground.messages[0]?.attachments).toEqual([attachment]);
     // Raw template placeholders stay intact in editor state
     expect(playground.systemPrompt).toBe('You are {{persona}}.');
     expect(playground.messages[0]?.content).toBe('Help {{customer}} with {{topic}}.');

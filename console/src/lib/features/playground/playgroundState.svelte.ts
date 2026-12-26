@@ -171,6 +171,8 @@ export class PlaygroundState {
         this.systemPrompt = fields.systemPrompt;
         this.messages = fields.messages;
         this.input = fields.input;
+        this.inputAttachments = [];
+        this.attachmentError = '';
         this.temperature = fields.temperature;
         this.topP = fields.topP;
         this.maxOutputTokens = fields.maxOutputTokens;
