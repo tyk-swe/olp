@@ -61,8 +61,10 @@ describe('request history filters', () => {
 
   it.each([
     [{ attributionValue: 'billing' }, 'An attribution value needs its attribution key.'],
-    [{ sessionId: 'one', attributionKey: 'team' }, 'The session filter conflicts with the attribution key.'],
-    [{ sessionId: 'one', attributionValue: 'two' }, 'The session filter conflicts with the attribution value.'],
+    [
+      { sessionId: 'one', attributionKey: 'session', attributionValue: 'two' },
+      'The session filter conflicts with the attribution value.'
+    ],
     [{ operation: 'unknown' }, 'Unknown operation: unknown'],
     [{ statusCode: '-1' }, 'Status code must be an integer from 0 to 65535: -1'],
     [{ statusCode: '1.5' }, 'Status code must be an integer from 0 to 65535: 1.5'],
@@ -73,6 +75,24 @@ describe('request history filters', () => {
     ]
   ] satisfies [Partial<RequestForm>, string][])('rejects invalid filters %o', (fields, error) => {
     expect(requestProblem({ ...blank, ...fields })).toBe(error);
+  });
+
+  it('round trips multi-tag attribution filters with match mode and session_id', () => {
+    const source = new URLSearchParams();
+    source.set('session_id', 'sess-42');
+    source.append('attribution', 'team=core');
+    source.append('attribution', 'env=prod');
+    source.set('attribution_match', 'any');
+
+    const state = requestUrl.state(source);
+    expect(requestProblem(state, true)).toBeNull();
+    expect(state.applied).toMatchObject({
+      session_id: 'sess-42',
+      attribution: ['team=core', 'env=prod'],
+      attribution_match: 'any'
+    });
+    const serialized = requestSearch(state.applied);
+    expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
   });
 
   it('accepts the upper status-code boundary', () => {
@@ -119,5 +139,28 @@ describe('request history filters', () => {
     }
 
     expect(requestProblem({ ...blank, cacheResult: 'unknown' })).toBe('Unknown cache status: unknown');
+  });
+
+  it('round trips has_feedback, feedback_min, and feedback_max in URL search parameters', () => {
+    const source = new URLSearchParams({ has_feedback: 'true', feedback_min: '-1.5', feedback_max: '4.5' });
+    const state = requestUrl.state(source);
+
+    expect(state.applied).toMatchObject({ has_feedback: true, feedback_min: -1.5, feedback_max: 4.5 });
+    expect(requestProblem(state, true)).toBeNull();
+    const serialized = requestSearch(state.applied);
+    expect(serialized).toContain('has_feedback=true');
+    expect(serialized).toContain('feedback_min=-1.5');
+    expect(serialized).toContain('feedback_max=4.5');
+    expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
+  });
+
+  it.each([
+    [{ hasFeedback: 'maybe' }, 'Unknown feedback filter: maybe'],
+    [{ feedbackMin: '-11' }, 'Feedback min score must be a number from -10 to 10: -11'],
+    [{ feedbackMax: '11' }, 'Feedback max score must be a number from -10 to 10: 11'],
+    [{ feedbackMin: '5', feedbackMax: '2' }, 'Feedback min score must be less than or equal to max score.'],
+    [{ hasFeedback: 'false', feedbackMin: '0' }, 'Feedback score range cannot be combined with Without feedback.']
+  ] satisfies [Partial<RequestForm>, string][])('rejects invalid feedback filter %o', (fields, error) => {
+    expect(requestProblem({ ...blank, ...fields })).toBe(error);
   });
 });

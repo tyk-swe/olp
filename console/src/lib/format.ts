@@ -18,6 +18,11 @@ const signedPercentFormat = new Intl.NumberFormat(LOCALE, {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1
 });
+const percentFormat = new Intl.NumberFormat(LOCALE, {
+  style: 'percent',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 1
+});
 const fixedFormats = [0, 1, 2].map(
   (digits) => new Intl.NumberFormat(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits })
 );
@@ -73,6 +78,21 @@ export function formatCompact(value: number | string | null | undefined): string
 export function formatSignedPercent(ratio: number | null | undefined): string {
   if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) return '—';
   return signedPercentFormat.format(ratio);
+}
+
+export function formatPercent(ratio: number | null | undefined): string {
+  if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) return '—';
+  return percentFormat.format(ratio);
+}
+
+export function formatLatency(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
+  if (ms >= 1000) {
+    const seconds = ms / 1000;
+    const digits = seconds >= 10 ? 1 : 2;
+    return `${fixedFormats[digits].format(seconds)} s`;
+  }
+  return `${integerFormat.format(Math.round(ms))} ms`;
 }
 
 export function formatInteger(value: number | string | null | undefined): string {

@@ -29,10 +29,12 @@ const (
 )
 
 const (
-	maxRecord     = 1 << 20
-	fieldMax      = 65536
-	maxSelectors  = 256
-	minPolicySize = 1024
+	maxRecord                   = 1 << 20
+	fieldMax                    = 65536
+	maxSelectors                = 256
+	minPolicySize               = 1024
+	MinLocalRetentionTTLSeconds = 60
+	MaxLocalRetentionTTLSeconds = 2592000
 )
 
 var ratioPattern = regexp.MustCompile(`^(0(\.[0-9]{1,9})?|1(\.0{1,9})?)$`)
@@ -48,17 +50,19 @@ type Redactor struct {
 }
 
 type Settings struct {
-	ProjectID   *string    `json:"project_id"`
-	Route       *string    `json:"route_slug"`
-	SinkID      string     `json:"sink"`
-	SampleRatio string     `json:"sample_ratio"`
-	Include     []Include  `json:"include"`
-	Redact      []string   `json:"redact"`
-	KeyIDs      []string   `json:"key_ids"`
-	EndUsers    []string   `json:"end_user_digests"`
-	MaxBytes    int        `json:"max_bytes"`
-	Enabled     bool       `json:"enabled"`
-	ExpiresAt   *time.Time `json:"expires_at"`
+	ProjectID                *string    `json:"project_id"`
+	Route                    *string    `json:"route_slug"`
+	SinkID                   string     `json:"sink"`
+	SampleRatio              string     `json:"sample_ratio"`
+	Include                  []Include  `json:"include"`
+	Redact                   []string   `json:"redact"`
+	KeyIDs                   []string   `json:"key_ids"`
+	EndUsers                 []string   `json:"end_user_digests"`
+	MaxBytes                 int        `json:"max_bytes"`
+	Enabled                  bool       `json:"enabled"`
+	ExpiresAt                *time.Time `json:"expires_at"`
+	LocalRetentionEnabled    bool       `json:"local_retention_enabled"`
+	LocalRetentionTTLSeconds *int       `json:"local_retention_ttl_seconds"`
 }
 
 type Policy struct {
@@ -102,6 +106,16 @@ func (p Settings) Validate() error {
 	}
 	if p.MaxBytes < minPolicySize || p.MaxBytes > maxRecord {
 		return invalid("max_bytes must be from 1024 to 1048576")
+	}
+	if p.LocalRetentionEnabled {
+		if p.LocalRetentionTTLSeconds == nil || *p.LocalRetentionTTLSeconds < MinLocalRetentionTTLSeconds || *p.LocalRetentionTTLSeconds > MaxLocalRetentionTTLSeconds {
+			return invalid("local_retention_ttl_seconds must be from 60 to 2592000 when local_retention_enabled is true")
+		}
+		if len(p.Redact) == 0 {
+			return invalid("local_retention_enabled requires at least one redactor in redact")
+		}
+	} else if p.LocalRetentionTTLSeconds != nil {
+		return invalid("local_retention_ttl_seconds must be null when local_retention_enabled is false")
 	}
 	return nil
 }

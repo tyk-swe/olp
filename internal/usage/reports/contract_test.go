@@ -86,6 +86,22 @@ func TestRequestOpenAPIContract(t *testing.T) {
 	}
 }
 
+func TestTelemetryOpenAPIContract(t *testing.T) {
+	var doc struct {
+		Components struct {
+			Schemas map[string]openAPISchema `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(management.Document, &doc); err != nil {
+		t.Fatalf("unmarshal management.Document: %v", err)
+	}
+
+	assertStructMatchesSchema(t, doc.Components.Schemas, "TelemetryCoverageResponse", reflect.TypeFor[TelemetryCoverage]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "TelemetryMetrics", reflect.TypeFor[TelemetryMetrics]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "TelemetryPointResponse", reflect.TypeFor[TelemetryPoint]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "UsageTelemetryResponse", reflect.TypeFor[TelemetryReport]())
+}
+
 func assertStructMatchesSchema(t *testing.T, schemas map[string]openAPISchema, schemaName string, typ reflect.Type) {
 	t.Helper()
 	schema, ok := schemas[schemaName]

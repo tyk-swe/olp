@@ -5045,11 +5045,48 @@
           "type": "string"
         }
       },
+      "AttributionMatchQuery": {
+        "name": "attribution_match",
+        "in": "query",
+        "required": false,
+        "description": "How multiple attribution filters combine: all (AND, default) or any (OR).",
+        "schema": {
+          "enum": [
+            "all",
+            "any"
+          ],
+          "type": "string"
+        }
+      },
+      "AttributionQuery": {
+        "name": "attribution",
+        "in": "query",
+        "required": false,
+        "description": "Repeatable attribution tag filter in key or key=value form (up to 8 per query).",
+        "explode": true,
+        "style": "form",
+        "schema": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
       "AttributionValueQuery": {
         "name": "attribution_value",
         "in": "query",
         "required": false,
         "schema": {
+          "type": "string"
+        }
+      },
+      "SavedViewIdPath": {
+        "name": "saved_view_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
           "type": "string"
         }
       },

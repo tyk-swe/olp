@@ -10,6 +10,7 @@
   import { apiKeyOptions, projectOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { dateTimeLocalValue } from '#lib/format.js';
   import { dimensionLabels, type UsageDraft } from './usageState.js';
+  import AttributionFilterBuilder from '#lib/features/usage/AttributionFilterBuilder.svelte';
 
   let {
     draft = $bindable(),
@@ -37,6 +38,10 @@
     draft.granularity = granularity;
     onApply({ start: start.toISOString(), end: end.toISOString() });
   }
+
+  const needsExplicitBreakdownKey = $derived(
+    draft.dimension === 'attribution' && draft.attributions.filter((row) => row.key.trim()).length !== 1
+  );
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -93,8 +98,14 @@
         {/snippet}
       </FormField>
       <InputField label="Session ID" class="mono" placeholder="All sessions" bind:value={draft.session_id} />
-      <InputField label="Attribution key" placeholder="e.g. team" bind:value={draft.attribution_key} />
-      <InputField label="Attribution value" placeholder="Any value" bind:value={draft.attribution_value} />
+      {#if needsExplicitBreakdownKey}
+        <InputField label="Breakdown attribution key" placeholder="e.g. team" bind:value={draft.attribution_key} />
+      {/if}
+      <AttributionFilterBuilder
+        bind:rows={draft.attributions}
+        bind:match={draft.attribution_match}
+        namePrefix="usage_attribution"
+      />
     </div>
   </Advanced>
   <FormActions submit="Apply" onCancel={onReset} cancelLabel="Reset" />

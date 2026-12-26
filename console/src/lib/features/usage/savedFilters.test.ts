@@ -1,60 +1,89 @@
-import { describe, expect, it, vi } from 'vitest';
-import { readSavedFilters, saveFilters } from './savedFilters';
-
-const firstSession = '123e4567-e89b-12d3-a456-426614174000';
-
-function storage(keys: string[] = []) {
-  return {
-    length: keys.length,
-    clear: vi.fn(),
-    getItem: vi.fn<(key: string) => string | null>(() => null),
-    key: vi.fn((index: number) => keys[index] ?? null),
-    removeItem: vi.fn(),
-    setItem: vi.fn<(key: string, value: string) => void>()
-  } satisfies Storage;
-}
+import { describe, expect, it } from 'vitest';
+import {
+  groupSavedViews,
+  savedViewDirectUrl,
+  savedViewFiltersToSearch,
+  searchToSavedViewFilters,
+  type SavedView
+} from './savedFilters.js';
 
 describe('saved usage and history views', () => {
-  it('ignores malformed, duplicate and oversized stored entries', () => {
-    const store = storage();
-    store.getItem.mockReturnValue(
-      JSON.stringify([
-        { name: '  Recent ', search: '?route=demo&cursor=next' },
-        { name: 'Recent', search: '?route=other' },
-        { name: '', search: '?route=empty' },
-        { name: 'x'.repeat(61), search: '' },
-        { name: 'Long query', search: 'x'.repeat(4097) },
-        { name: 'Missing search' },
-        null
-      ])
+  it('converts multi-tag usage search params into validated SavedViewFilters and back', () => {
+    const search =
+      '?start=2026-01-01T00%3A00%3A00Z&end=2026-01-02T00%3A00%3A00Z&dimension=attribution&granularity=day&route=chat&session_id=sess-1&attribution_key=team&attribution=team%3Dcore&attribution=env%3Dprod&attribution_match=any&api_token=secret-should-drop&cursor=next';
+
+    const filters = searchToSavedViewFilters('usage', search);
+    expect(filters).toEqual({
+      start: '2026-01-01T00:00:00Z',
+      end: '2026-01-02T00:00:00Z',
+      dimension: 'attribution',
+      granularity: 'day',
+      route: 'chat',
+      session_id: 'sess-1',
+      attribution_key: 'team',
+      attributions: [
+        { key: 'team', value: 'core' },
+        { key: 'env', value: 'prod' }
+      ],
+      attribution_match: 'any'
+    });
+    expect('api_token' in filters).toBe(false);
+    expect('cursor' in filters).toBe(false);
+
+    const roundTripped = savedViewFiltersToSearch('usage', filters);
+    const parsed = new URLSearchParams(roundTripped);
+    expect(parsed.get('route')).toBe('chat');
+    expect(parsed.get('session_id')).toBe('sess-1');
+    expect(parsed.getAll('attribution')).toEqual(['team=core', 'env=prod']);
+    expect(parsed.get('attribution_match')).toBe('any');
+  });
+
+  it('converts history search params including status_code and drops usage-only fields', () => {
+    const filters = searchToSavedViewFilters(
+      'history',
+      '?route=demo&status_code=502&dimension=route&attribution=team%3Dcore&attribution=tier'
     );
-
-    expect(readSavedFilters(store, firstSession, 'history')).toEqual([{ name: 'Recent', search: '?route=demo' }]);
-    store.getItem.mockReturnValue('{invalid');
-    expect(readSavedFilters(store, firstSession, 'history')).toEqual([]);
-    store.getItem.mockReturnValue('{}');
-    expect(readSavedFilters(store, firstSession, 'history')).toEqual([]);
+    expect(filters).toEqual({
+      route: 'demo',
+      status_code: 502,
+      attributions: [{ key: 'team', value: 'core' }, { key: 'tier' }]
+    });
+    expect(savedViewDirectUrl('https://olp.example', '/requests', 'history', filters)).toBe(
+      'https://olp.example/requests?route=demo&status_code=502&attribution=team%3Dcore&attribution=tier'
+    );
   });
 
-  it('bounds the number of stored views', () => {
-    const store = storage();
-    const views = Array.from({ length: 21 }, (_, index) => ({ name: `View ${index}`, search: '' }));
-    store.getItem.mockReturnValue(JSON.stringify(views));
+  it('groups views into Personal and Shared option groups', () => {
+    const base = {
+      scope: 'usage' as const,
+      owner_user_id: '11111111-1111-7111-8111-111111111111',
+      filters: {},
+      can_edit: true,
+      etag: '22222222-2222-7222-8222-222222222222',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z'
+    };
+    const views: SavedView[] = [
+      { ...base, id: '1', name: 'My triage', visibility: 'personal', project_id: null },
+      {
+        ...base,
+        id: '2',
+        name: 'FinOps Q1',
+        visibility: 'project',
+        project_id: '33333333-3333-7333-8333-333333333333'
+      },
+      { ...base, id: '3', name: 'Global 5xx', visibility: 'installation', project_id: null }
+    ];
 
-    expect(readSavedFilters(store, firstSession, 'usage')).toHaveLength(20);
-    expect(() => saveFilters(store, firstSession, 'usage', views)).toThrow('Keep at most 20 saved views per page.');
-    expect(store.setItem).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { session: 'unverified', name: 'View', search: '' },
-    { session: firstSession, name: '  ', search: '' },
-    { session: firstSession, name: 'x'.repeat(61), search: '' },
-    { session: firstSession, name: 'View', search: 'x'.repeat(4097) }
-  ])('does not save an invalid session or view', ({ session, name, search }) => {
-    const store = storage();
-
-    expect(() => saveFilters(store, session, 'usage', [{ name, search }])).toThrow();
-    expect(store.setItem).not.toHaveBeenCalled();
+    expect(groupSavedViews(views)).toEqual([
+      { label: 'Personal', options: [{ value: '1', label: 'My triage' }] },
+      {
+        label: 'Shared',
+        options: [
+          { value: '2', label: 'FinOps Q1 (Project)' },
+          { value: '3', label: 'Global 5xx (Installation)' }
+        ]
+      }
+    ]);
   });
 });

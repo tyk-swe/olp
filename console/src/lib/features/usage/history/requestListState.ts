@@ -1,10 +1,19 @@
+import type { ReadonlyURLSearchParams } from '$app/state';
+import {
+  attributionRowsProblem,
+  normalizeAttributionMatch,
+  readAttributionRows,
+  rowsToAttributionParams,
+  type AttributionMatch,
+  type AttributionRow
+} from '../attributionFilter.js';
 import { sessionFilterProblem } from '../sessionFilter.js';
 import type { RequestFilters } from '#lib/domain/requests/api.js';
 import { wholeNumber } from '#lib/editing/validation.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
 import { REQUEST_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { filteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
-import { buildFilterQuery, timeRangeProblem, UUID } from '#lib/listing/filters.js';
+import { customFilteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
+import { buildFilterQuery, readForm, querySearch, timeRangeProblem, UUID } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export const STATUS_CLASSES = ['errors', '4xx', '5xx', '2xx'] as const;
@@ -15,7 +24,7 @@ export const TRACE_ID = /^[0-9a-f]{32}$/i;
 
 export type RequestQuery = Omit<RequestFilters, 'cursor'>;
 
-const params = {
+const scalarParams = {
   route: 'route',
   providerId: 'provider_id',
   model: 'model',
@@ -32,16 +41,26 @@ const params = {
   requestId: 'request_id',
   errorClass: 'error_class',
   startedAfter: 'started_after',
-  startedBefore: 'started_before'
+  startedBefore: 'started_before',
+  hasFeedback: 'has_feedback',
+  feedbackMin: 'feedback_min',
+  feedbackMax: 'feedback_max'
 } as const satisfies Record<string, keyof RequestQuery>;
 
 const timeFields = ['startedAfter', 'startedBefore'] as const;
 
-export type RequestForm = Record<keyof typeof params, string>;
+type ScalarRequestForm = Record<keyof typeof scalarParams, string>;
+export type RequestForm = ScalarRequestForm & { attributions: AttributionRow[]; attributionMatch: AttributionMatch };
 export type RequestListState = FilteredListState<RequestForm, RequestQuery>;
 
+export function readRequestForm(search: ReadonlyURLSearchParams): RequestForm {
+  const scalar = readForm<ScalarRequestForm>(search, scalarParams);
+  const attributions = readAttributionRows(search);
+  return { ...scalar, attributions, attributionMatch: normalizeAttributionMatch(search.get('attribution_match')) };
+}
+
 export function requestFilters(state: RequestForm, applied?: RequestQuery): RequestQuery {
-  const query = buildFilterQuery<RequestForm, RequestQuery>(state, params, {
+  const query = buildFilterQuery<ScalarRequestForm, RequestQuery>(state, scalarParams, {
     limit: REQUEST_PAGE_SIZE,
     timeFields,
     applied
@@ -58,16 +77,62 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
     : undefined;
   const traceId = state.traceId.trim().toLowerCase();
   query.trace_id = traceId || undefined;
+  const hasFeedback = state.hasFeedback.trim().toLowerCase();
+  query.has_feedback = hasFeedback === 'true' ? true : hasFeedback === 'false' ? false : undefined;
+  const minRaw = state.feedbackMin.trim();
+  const minNum = minRaw ? Number(minRaw) : Number.NaN;
+  query.feedback_min = minRaw && Number.isFinite(minNum) ? minNum : undefined;
+  const maxRaw = state.feedbackMax.trim();
+  const maxNum = maxRaw ? Number(maxRaw) : Number.NaN;
+  query.feedback_max = maxRaw && Number.isFinite(maxNum) ? maxNum : undefined;
+
+  const activeRows = state.attributions.filter((row) => row.key.trim() || row.value.trim());
+  const legacyKey = state.attributionKey.trim();
+  const legacyValue = state.attributionValue.trim();
+
+  if (
+    activeRows.length === 1 &&
+    legacyKey &&
+    activeRows[0].key.trim() === legacyKey &&
+    activeRows[0].value.trim() === legacyValue
+  ) {
+    query.attribution_key = legacyKey;
+    query.attribution_value = legacyValue || undefined;
+    query.attribution = undefined;
+    query.attribution_match = undefined;
+  } else if (activeRows.length > 0) {
+    query.attribution = rowsToAttributionParams(activeRows);
+    query.attribution_match = activeRows.length > 1 && state.attributionMatch === 'any' ? 'any' : undefined;
+    query.attribution_key = undefined;
+    query.attribution_value = undefined;
+  } else if (legacyKey || legacyValue) {
+    query.attribution_key = legacyKey || undefined;
+    query.attribution_value = legacyValue || undefined;
+    query.attribution = undefined;
+    query.attribution_match = undefined;
+  } else {
+    query.attribution = undefined;
+    query.attribution_match = undefined;
+    query.attribution_key = undefined;
+    query.attribution_value = undefined;
+  }
+
   return query;
 }
 
 export function requestProblem(form: RequestForm, fromUrl = false, applied?: RequestQuery): string | null {
-  const conflict = sessionFilterProblem(
-    form.sessionId.trim(),
-    form.attributionKey.trim(),
-    form.attributionValue.trim()
-  );
-  if (conflict) return conflict;
+  const activeRows = form.attributions.filter((row) => row.key.trim() || row.value.trim());
+  if (activeRows.length > 0) {
+    const attrErr = attributionRowsProblem(activeRows, form.attributionMatch, form.sessionId);
+    if (attrErr) return attrErr;
+  } else {
+    const conflict = sessionFilterProblem(
+      form.sessionId.trim(),
+      form.attributionKey.trim(),
+      form.attributionValue.trim()
+    );
+    if (conflict) return conflict;
+  }
   const operation = form.operation.trim();
   if (operation && !(OPERATION_KINDS as readonly string[]).includes(operation))
     return `Unknown operation: ${form.operation}`;
@@ -87,6 +152,20 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
   if (traceId && !TRACE_ID.test(traceId)) return `Trace ID must be a 32-character hexadecimal string: ${traceId}`;
   const requestId = form.requestId.trim();
   if (requestId && !UUID.test(requestId)) return `Request ID must be a valid UUID: ${requestId}`;
+  const hasFeedback = form.hasFeedback.trim().toLowerCase();
+  if (hasFeedback && hasFeedback !== 'true' && hasFeedback !== 'false')
+    return `Unknown feedback filter: ${form.hasFeedback}`;
+  const minRaw = form.feedbackMin.trim();
+  const maxRaw = form.feedbackMax.trim();
+  const minNum = minRaw ? Number(minRaw) : Number.NaN;
+  const maxNum = maxRaw ? Number(maxRaw) : Number.NaN;
+  if (minRaw && (!Number.isFinite(minNum) || minNum < -10 || minNum > 10))
+    return `Feedback min score must be a number from -10 to 10: ${minRaw}`;
+  if (maxRaw && (!Number.isFinite(maxNum) || maxNum < -10 || maxNum > 10))
+    return `Feedback max score must be a number from -10 to 10: ${maxRaw}`;
+  if (minRaw && maxRaw && minNum > maxNum) return 'Feedback min score must be less than or equal to max score.';
+  if (hasFeedback === 'false' && (minRaw || maxRaw))
+    return 'Feedback score range cannot be combined with Without feedback.';
   return timeRangeProblem(
     form.startedAfter,
     form.startedBefore,
@@ -101,9 +180,10 @@ export const {
   list: requestList,
   url: requestUrl,
   search: requestSearch
-} = filteredUrlList<RequestForm, RequestQuery>({
+} = customFilteredUrlList<RequestForm, RequestQuery>({
   path: 'requests',
-  params,
+  read: readRequestForm,
+  search: (applied) => querySearch(applied, [...Object.values(scalarParams), 'attribution', 'attribution_match']),
   timeFields,
   toQuery: requestFilters,
   problem: requestProblem

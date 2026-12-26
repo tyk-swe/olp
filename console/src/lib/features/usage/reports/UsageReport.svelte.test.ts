@@ -280,6 +280,41 @@ describe('UsageReport', () => {
     const secondRowChargeCell = rows[1]!.querySelectorAll('td')[4];
     expect(secondRowChargeCell?.querySelector('.badge.warning')).toBeNull();
   });
+
+  it('renders p95 latency, p95 TTFT, and error rate summary cards when telemetry is provided', () => {
+    serveEmptyUnpriced();
+    const telemetry = {
+      data: {
+        summary: {
+          request_count: 1000,
+          error_count: 25,
+          error_rate: 0.025,
+          mean_latency_ms: 215,
+          p50_latency_ms: 170,
+          p95_latency_ms: 640,
+          p95_ttft_ms: 112
+        },
+        items: [],
+        coverage: { range_complete: true, retention_days: 30, retained_since: '2026-11-24T08:00:00Z' }
+      },
+      isPending: false,
+      isError: false
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetry'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem()] },
+      applied: appliedState,
+      telemetry
+    });
+
+    const telemetrySection = target.querySelector('section[aria-label="Latency and reliability summary"]');
+    expect(telemetrySection).not.toBeNull();
+    const titles = [...telemetrySection!.querySelectorAll('.metric-card p')].map((el) => el.textContent?.trim());
+    expect(titles).toEqual(['p95 latency', 'p95 TTFT', 'Error rate']);
+    expect(telemetrySection!.textContent).toContain('640 ms');
+    expect(telemetrySection!.textContent).toContain('112 ms');
+    expect(telemetrySection!.textContent).toContain('2.5%');
+  });
 });
 
 const baseRowFields = {

@@ -1,7 +1,10 @@
 package admin
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/reports"
@@ -25,16 +29,25 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/usage/breakdown", s.usageBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/unpriced-breakdown", s.unpricedBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/time-series", s.usageTimeSeries)
+	s.Access.Route(mux, "GET /api/v1/usage/telemetry", s.usageTelemetry)
 	s.Access.Route(mux, "GET /api/v1/usage/completeness", s.usageCompleteness)
 	s.Access.Route(mux, "GET /api/v1/usage/comparison", s.usageComparison)
 	s.Access.Route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
 	s.Access.Route(mux, "GET /api/v1/usage/shadow-experiments", s.shadowExperiments)
 	s.Access.Stream(mux, "GET /api/v1/requests/export.csv", s.exportRequestsCSV)
+	s.Access.Stream(mux, "GET /api/v1/requests/export.jsonl", s.exportRequestsJSONL)
 	s.Access.Stream(mux, "GET /api/v1/usage/export.csv", s.exportUsageCSV)
 	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
+	s.Access.Route(mux, "POST /api/v1/feedback", s.createFeedback)
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
+	s.Access.Route(mux, "POST /api/v1/requests/{request_id}/feedback", s.createRequestFeedback)
 	s.Access.Route(mux, "GET /api/v1/traces/{trace_id}", s.getTrace)
 	s.Access.Route(mux, "GET /api/v1/sessions/{session_id}/summary", s.getSessionSummary)
+	s.Access.Route(mux, "GET /api/v1/saved-views", s.listSavedViews)
+	s.Access.Route(mux, "POST /api/v1/saved-views", s.createSavedView)
+	s.Access.Route(mux, "GET /api/v1/saved-views/{saved_view_id}", s.getSavedView)
+	s.Access.Route(mux, "PATCH /api/v1/saved-views/{saved_view_id}", s.updateSavedView)
+	s.Access.Route(mux, "DELETE /api/v1/saved-views/{saved_view_id}", s.deleteSavedView)
 }
 
 func (s *API) usageSummary(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -101,9 +114,32 @@ func (s *API) usageTimeSeries(r *http.Request, p authz.Principal) (httpkit.Reply
 	return httpkit.OK(series), nil
 }
 
+func (s *API) usageTelemetry(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("granularity"))
+	if raw == "" {
+		raw = string(reports.GranularityHour)
+	}
+	granularity, err := reports.ParseGranularity(raw)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadTelemetry(r.Context(), s.Access.Pool, filters, granularity, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
 type commonReportFilters struct {
 	route, model, operation          *string
 	attributionKey, attributionValue *string
+	attributions                     []reports.AttributionFilter
+	attributionMatch                 string
+	sessionID                        *string
 	providerID, apiKey, projectID    *string
 }
 
@@ -114,6 +150,7 @@ func parseCommonReportFilters(query url.Values, p authz.Principal) (commonReport
 		operation:        param.Text(query, "operation"),
 		attributionKey:   param.Text(query, "attribution_key"),
 		attributionValue: param.Text(query, "attribution_value"),
+		sessionID:        param.Text(query, "session_id"),
 	}
 	var err error
 	if f.providerID, err = param.UUID(query, "provider_id"); err != nil {
@@ -130,8 +167,60 @@ func parseCommonReportFilters(query url.Values, p authz.Principal) (commonReport
 			return f, err
 		}
 	}
-	f.attributionKey, f.attributionValue, err = sessionAttribution(query, f.attributionKey, f.attributionValue)
-	return f, err
+	if rawMatch := param.Text(query, "attribution_match"); rawMatch != nil {
+		f.attributionMatch = strings.ToLower(*rawMatch)
+	}
+	if f.attributions, err = parseAttributionParams(query, f.attributionKey, f.attributionValue, f.sessionID); err != nil {
+		return f, err
+	}
+	return f, nil
+}
+
+func parseAttributionParams(query url.Values, legacyKey, legacyValue, sessionID *string) ([]reports.AttributionFilter, error) {
+	rawList := query["attribution"]
+	var filters []reports.AttributionFilter
+	for _, raw := range rawList {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		key, val, hasVal := strings.Cut(trimmed, "=")
+		key = strings.TrimSpace(key)
+		var valuePtr *string
+		if hasVal {
+			v := strings.TrimSpace(val)
+			valuePtr = &v
+		}
+		filters = append(filters, reports.AttributionFilter{Key: key, Value: valuePtr})
+	}
+	if legacyKey != nil {
+		if !containsAttribution(filters, *legacyKey, legacyValue) {
+			filters = append([]reports.AttributionFilter{{Key: *legacyKey, Value: legacyValue}}, filters...)
+		}
+	}
+	if sessionID != nil {
+		for _, attr := range filters {
+			if attr.Key == "session" && attr.Value != nil && *attr.Value != *sessionID {
+				return nil, problem.Fail(422, "invalid_filter", "session_id conflicts with the session attribution filter.")
+			}
+		}
+	}
+	return filters, nil
+}
+
+func containsAttribution(filters []reports.AttributionFilter, key string, value *string) bool {
+	for _, f := range filters {
+		if f.Key != key {
+			continue
+		}
+		if f.Value == nil && value == nil {
+			return true
+		}
+		if f.Value != nil && value != nil && *f.Value == *value {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.RequestFilters, error) {
@@ -147,6 +236,9 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		ErrorClass:       param.Text(query, "error_class"),
 		AttributionKey:   common.attributionKey,
 		AttributionValue: common.attributionValue,
+		Attributions:     common.attributions,
+		AttributionMatch: common.attributionMatch,
+		SessionID:        common.sessionID,
 		ProviderID:       common.providerID,
 		APIKey:           common.apiKey,
 		ProjectID:        common.projectID,
@@ -171,6 +263,15 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		return filters, err
 	}
 	if filters.StartedBefore, err = param.Time(query, "started_before"); err != nil {
+		return filters, err
+	}
+	if filters.HasFeedback, err = param.Bool(query, "has_feedback"); err != nil {
+		return filters, err
+	}
+	if filters.FeedbackMin, err = param.FloatRange(query, "feedback_min", reports.FeedbackMinValue, reports.FeedbackMaxValue); err != nil {
+		return filters, err
+	}
+	if filters.FeedbackMax, err = param.FloatRange(query, "feedback_max", reports.FeedbackMinValue, reports.FeedbackMaxValue); err != nil {
 		return filters, err
 	}
 	return filters, filters.Validate()
@@ -219,6 +320,127 @@ func (s *API) getRequest(r *http.Request, p authz.Principal) (httpkit.Reply, err
 	return httpkit.OK(detail), nil
 }
 
+type createFeedbackBody struct {
+	RequestID *string         `json:"request_id"`
+	TraceID   *string         `json:"trace_id"`
+	Value     *float64        `json:"value"`
+	Weight    *float64        `json:"weight"`
+	Source    *string         `json:"source"`
+	Metadata  json.RawMessage `json:"metadata"`
+}
+
+func (s *API) createFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	var body createFeedbackBody
+	if err := httpkit.Decode(r, &body); err != nil {
+		return httpkit.Reply{}, err
+	}
+	validated, err := reports.CreateFeedbackInput{
+		Value:    body.Value,
+		Weight:   body.Weight,
+		Source:   body.Source,
+		Metadata: body.Metadata,
+	}.Validate()
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	hasRequestID := body.RequestID != nil && strings.TrimSpace(*body.RequestID) != ""
+	hasTraceID := body.TraceID != nil && strings.TrimSpace(*body.TraceID) != ""
+	if !hasRequestID && !hasTraceID {
+		return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "Provide request_id or trace_id.")
+	}
+	var parsedReqID string
+	if hasRequestID {
+		parsedReqID, err = ids.Parse(strings.TrimSpace(*body.RequestID))
+		if err != nil {
+			return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "Use a valid UUID for request_id.")
+		}
+	}
+	var parsedTraceID []byte
+	if hasTraceID {
+		parsedTraceID, err = param.ParseTraceID(*body.TraceID)
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	var target reports.FeedbackTarget
+	if hasRequestID {
+		target, err = reports.LookupRequestByID(r.Context(), s.Access.Pool, parsedReqID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+			}
+			return httpkit.Reply{}, err
+		}
+		if hasTraceID && !bytes.Equal(target.TraceID, parsedTraceID) {
+			return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "request_id and trace_id do not refer to the same request.")
+		}
+	} else {
+		target, err = reports.LookupRequestByTraceID(r.Context(), s.Access.Pool, parsedTraceID, visibleProjects(p))
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+			}
+			return httpkit.Reply{}, err
+		}
+	}
+	return s.persistFeedback(r, p, target, validated)
+}
+
+func (s *API) createRequestFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "request_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	var body struct {
+		Value    *float64        `json:"value"`
+		Weight   *float64        `json:"weight"`
+		Source   *string         `json:"source"`
+		Metadata json.RawMessage `json:"metadata"`
+	}
+	if err := httpkit.Decode(r, &body); err != nil {
+		return httpkit.Reply{}, err
+	}
+	validated, err := reports.CreateFeedbackInput{
+		Value:    body.Value,
+		Weight:   body.Weight,
+		Source:   body.Source,
+		Metadata: body.Metadata,
+	}.Validate()
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	target, err := reports.LookupRequestByID(r.Context(), s.Access.Pool, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+		}
+		return httpkit.Reply{}, err
+	}
+	return s.persistFeedback(r, p, target, validated)
+}
+
+func (s *API) persistFeedback(r *http.Request, p authz.Principal, target reports.FeedbackTarget, validated reports.ValidatedFeedback) (httpkit.Reply, error) {
+	var keyProject *string
+	if target.APIKeyID != nil {
+		var err error
+		if keyProject, err = reports.ReadKeyProject(r.Context(), s.Access.Pool, *target.APIKeyID); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	if p.Project(keyProject, authz.View) != nil {
+		return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+	}
+	var createdBy *string
+	if userID := p.UserID(); userID != "" {
+		createdBy = &userID
+	}
+	entry, err := reports.InsertFeedback(r.Context(), s.Access.Pool, target, validated, createdBy)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.Reply{Status: http.StatusCreated, Body: entry}, nil
+}
+
 func (s *API) getTrace(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	traceID, err := param.ParseTraceID(r.PathValue("trace_id"))
 	if err != nil {
@@ -263,18 +485,6 @@ func visibleProjects(p authz.Principal) reports.ProjectScope {
 	return reports.OnlyProjects(p.ProjectIDs()...)
 }
 
-func sessionAttribution(query url.Values, key, value *string) (*string, *string, error) {
-	session := param.Text(query, "session_id")
-	if session == nil {
-		return key, value, nil
-	}
-	if key != nil && *key != "session" || value != nil && *value != *session {
-		return nil, nil, problem.Fail(422, "invalid_filter", "session_id conflicts with the attribution filters.")
-	}
-	sessionKey := "session"
-	return &sessionKey, session, nil
-}
-
 func usageFilters(r *http.Request, p authz.Principal) (reports.Filters, error) {
 	query := r.URL.Query()
 	start, err := param.RequiredTime(query, "start")
@@ -301,6 +511,9 @@ func usageFilters(r *http.Request, p authz.Principal) (reports.Filters, error) {
 		Operation:        common.operation,
 		AttributionKey:   common.attributionKey,
 		AttributionValue: common.attributionValue,
+		Attributions:     common.attributions,
+		AttributionMatch: common.attributionMatch,
+		SessionID:        common.sessionID,
 		ProviderID:       common.providerID,
 		APIKey:           common.apiKey,
 		Projects:         projects,

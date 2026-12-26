@@ -12,6 +12,7 @@
   import { timeInputType, UUID } from '#lib/listing/filters.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import AttributionFilterBuilder from '../AttributionFilterBuilder.svelte';
 
   const STATUS_PRESETS = [
     { value: '', label: 'All' },
@@ -29,6 +30,11 @@
     { value: 'semantic-hit', label: 'Semantic hit' },
     { value: 'miss', label: 'Miss' },
     { value: 'bypass', label: 'Bypass' }
+  ] as const;
+
+  const FEEDBACK_OPTIONS = [
+    { value: 'true', label: 'With feedback' },
+    { value: 'false', label: 'Without feedback' }
   ] as const;
 
   const COMMON_ERROR_CLASSES = [
@@ -73,7 +79,11 @@
       listState.projectId ||
       listState.sessionId ||
       listState.attributionKey ||
-      listState.attributionValue
+      listState.attributionValue ||
+      listState.hasFeedback ||
+      listState.feedbackMin ||
+      listState.feedbackMax ||
+      listState.attributions.some((row) => row.key.trim() || row.value.trim())
     )
   );
 
@@ -235,8 +245,34 @@
         {/snippet}
       </FormField>
       <InputField label="Session ID" name="session" class="mono" bind:value={listState.sessionId} />
-      <InputField label="Attribution key" name="attribution_key" bind:value={listState.attributionKey} />
-      <InputField label="Attribution value" name="attribution_value" bind:value={listState.attributionValue} />
+      <AttributionFilterBuilder
+        bind:rows={listState.attributions}
+        bind:match={listState.attributionMatch}
+        namePrefix="request_attribution"
+      />
+      <SelectField
+        label="Feedback"
+        name="has_feedback"
+        placeholder="Any feedback"
+        options={FEEDBACK_OPTIONS}
+        bind:value={listState.hasFeedback}
+      />
+      <InputField
+        label="Min feedback score"
+        name="feedback_min"
+        class="mono"
+        inputmode="decimal"
+        placeholder="-10 to 10"
+        bind:value={listState.feedbackMin}
+      />
+      <InputField
+        label="Max feedback score"
+        name="feedback_max"
+        class="mono"
+        inputmode="decimal"
+        placeholder="-10 to 10"
+        bind:value={listState.feedbackMax}
+      />
     </div>
   </Advanced>
   <FormActions submit="Apply" onCancel={onReset} cancelLabel="Reset" />

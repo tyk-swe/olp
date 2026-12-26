@@ -158,3 +158,91 @@ func TestRequestFiltersParseCacheResult(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageTelemetryValidatesGranularityAndProjectAccess(t *testing.T) {
+	api := &API{}
+	projectA := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	projectB := "bbbbbbbb-cccc-7ddd-8eee-ffffffffffff"
+	principal := authz.Principal{
+		Projects: map[string]string{projectA: authz.RoleViewer},
+	}
+
+	// Unauthorized project_id is rejected before touching the database.
+	unauthReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectB, nil)
+	_, err := api.usageTelemetry(unauthReq, principal)
+	if p := usageProblem(t, err); p.Status != 404 || p.Code != "not_found" {
+		t.Fatalf("unauthorized project_id gave %d %s, want 404 not_found", p.Status, p.Code)
+	}
+
+	// Invalid granularity is rejected with 400 invalid_granularity.
+	badGranularityReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectA+"&granularity=week", nil)
+	_, err = api.usageTelemetry(badGranularityReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_granularity" {
+		t.Fatalf("bad granularity gave %d %s, want 400 invalid_granularity", p.Status, p.Code)
+	}
+
+	// Range longer than 366 days is rejected with 400 invalid_range.
+	longRangeReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry?start=2025-01-01T00:00:00Z&end=2026-06-01T00:00:00Z&project_id="+projectA, nil)
+	_, err = api.usageTelemetry(longRangeReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_range" {
+		t.Fatalf("overlong range gave %d %s, want 400 invalid_range", p.Status, p.Code)
+	}
+}
+
+func TestRequestAndUsageFiltersParseMultiTagAttributionAndSession(t *testing.T) {
+	api := &API{}
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/requests?session_id=sess-42&attribution=team=core&attribution=env=prod&attribution=tier&attribution_match=any",
+		nil,
+	)
+	rf, err := api.requestFilters(req, authz.Principal{AllProjects: true})
+	if err != nil {
+		t.Fatalf("requestFilters multi-tag + session_id: %v", err)
+	}
+	if rf.SessionID == nil || *rf.SessionID != "sess-42" {
+		t.Fatalf("SessionID = %v, want sess-42", rf.SessionID)
+	}
+	if rf.AttributionMatch != "any" {
+		t.Fatalf("AttributionMatch = %q, want any", rf.AttributionMatch)
+	}
+	if len(rf.Attributions) != 3 {
+		t.Fatalf("len(Attributions) = %d, want 3", len(rf.Attributions))
+	}
+	if rf.Attributions[0].Key != "team" || rf.Attributions[0].Value == nil || *rf.Attributions[0].Value != "core" {
+		t.Fatalf("Attributions[0] = %+v", rf.Attributions[0])
+	}
+	if rf.Attributions[2].Key != "tier" || rf.Attributions[2].Value != nil {
+		t.Fatalf("Attributions[2] = %+v, want key-only tier", rf.Attributions[2])
+	}
+
+	// Usage filters also support session_id + legacy attribution_key/value + repeated attribution
+	uReq := usageRequest(t, "start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&session_id=sess-42&attribution_key=team&attribution_value=core&attribution=env=prod")
+	uf, err := usageFilters(uReq, authz.Principal{AllProjects: true})
+	if err != nil {
+		t.Fatalf("usageFilters multi-tag + session_id: %v", err)
+	}
+	if uf.SessionID == nil || *uf.SessionID != "sess-42" {
+		t.Fatalf("usage SessionID = %v, want sess-42", uf.SessionID)
+	}
+	if len(uf.Attributions) != 2 {
+		t.Fatalf("len(usage Attributions) = %d, want 2", len(uf.Attributions))
+	}
+
+	// Conflicting explicit session attribution value still returns 422
+	conflictReq := httptest.NewRequest(http.MethodGet, "/api/v1/requests?session_id=sess-1&attribution=session=sess-2", nil)
+	_, err = api.requestFilters(conflictReq, authz.Principal{AllProjects: true})
+	if p := usageProblem(t, err); p.Status != 422 || p.Code != "invalid_filter" {
+		t.Fatalf("conflicting session gave %d %s, want 422 invalid_filter", p.Status, p.Code)
+	}
+
+	// Empty value after '=' is rejected as 400 invalid_filter
+	badValReq := httptest.NewRequest(http.MethodGet, "/api/v1/requests?attribution=team=", nil)
+	_, err = api.requestFilters(badValReq, authz.Principal{AllProjects: true})
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("empty attribution value gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+}

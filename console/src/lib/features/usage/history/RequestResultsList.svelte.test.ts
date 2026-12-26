@@ -209,4 +209,51 @@ describe('RequestResultsList accessible names', () => {
     expect(mobileBadges).toContain('Cache: semantic-hit');
     expect(mobileBadges).toContain('Cache: bypass');
   });
+
+  it('renders feedback score badges and triggers Export JSONL', async () => {
+    const withFeedback = [
+      { ...sampleRequests[0], feedback_count: 2, feedback_score: 0.75 },
+      { ...sampleRequests[1], feedback_count: 1, feedback_score: -1 }
+    ];
+    const onExportJsonl = vi.fn();
+    serve(() => json({ items: withFeedback, next_cursor: null }), ['read', 'usage']);
+    const listState = requestUrl.state(new URLSearchParams());
+
+    const { target, value: component } = mountState(
+      ({ target }) => {
+        const requests = createQuery(() => ({
+          queryKey: ['requests', 'feedback-badges'],
+          queryFn: ({ signal }) => listRequests({ limit: 50 }, signal)
+        }));
+        return mount(RequestResultsList, {
+          target,
+          props: {
+            requests,
+            listState,
+            queryProblem: null,
+            exporting: false,
+            exportingJsonl: false,
+            exportError: '',
+            pollInterval: false,
+            onPollChange: () => {},
+            onExport: () => {},
+            onExportJsonl
+          },
+          context: getAllContexts()
+        });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      const desktopBadges = [...target.querySelectorAll('.desktop-results .badge')].map((el) => el.textContent?.trim());
+      expect(desktopBadges).toContain('+0.75');
+      expect(desktopBadges).toContain('-1');
+    });
+
+    clickButton(target, 'Export JSONL');
+    expect(onExportJsonl).toHaveBeenCalledTimes(1);
+    expect(labelContentNameMismatches(target)).toEqual([]);
+  });
 });

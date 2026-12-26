@@ -49,7 +49,7 @@ func ParseDimension(raw string, f Filters) (Dimension, error) {
 		return "", problem.Fail(http.StatusBadRequest, "invalid_dimension",
 			"Dimension must be route, provider, model, model_family, estimate_provenance, api_key, end_user, project, session, operation, or attribution.")
 	}
-	if dimension == DimensionAttribution && f.AttributionKey == nil {
+	if dimension == DimensionAttribution && f.attributionBreakdownKey() == nil {
 		return "", problem.Fail(http.StatusBadRequest, "invalid_filter", "The attribution breakdown requires the attribution_key filter.")
 	}
 	return dimension, nil

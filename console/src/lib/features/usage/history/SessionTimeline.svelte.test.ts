@@ -51,7 +51,8 @@ const pageItems: RequestListItem[] = [
     unpriced: false,
     usage_complete: true,
     end_user_digest: '',
-    payload_captured: false
+    payload_captured: false,
+    feedback_count: 0
   }
 ];
 

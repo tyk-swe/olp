@@ -70,17 +70,19 @@ func (n *redactNames) UnmarshalJSON(raw []byte) error {
 }
 
 type createRequest struct {
-	ProjectID   *string           `json:"project_id"`
-	Route       *string           `json:"route_slug"`
-	SinkID      string            `json:"sink"`
-	SampleRatio string            `json:"sample_ratio"`
-	Include     []capture.Include `json:"include"`
-	Redact      redactNames       `json:"redact"`
-	KeyIDs      []string          `json:"key_ids"`
-	EndUsers    []string          `json:"end_user_digests"`
-	MaxBytes    int               `json:"max_bytes"`
-	Enabled     *bool             `json:"enabled"`
-	ExpiresAt   *time.Time        `json:"expires_at"`
+	ProjectID                *string           `json:"project_id"`
+	Route                    *string           `json:"route_slug"`
+	SinkID                   string            `json:"sink"`
+	SampleRatio              string            `json:"sample_ratio"`
+	Include                  []capture.Include `json:"include"`
+	Redact                   redactNames       `json:"redact"`
+	KeyIDs                   []string          `json:"key_ids"`
+	EndUsers                 []string          `json:"end_user_digests"`
+	MaxBytes                 int               `json:"max_bytes"`
+	Enabled                  *bool             `json:"enabled"`
+	ExpiresAt                *time.Time        `json:"expires_at"`
+	LocalRetentionEnabled    bool              `json:"local_retention_enabled"`
+	LocalRetentionTTLSeconds *int              `json:"local_retention_ttl_seconds"`
 }
 
 func (c createRequest) settings(projectID *string) capture.Settings {
@@ -88,28 +90,47 @@ func (c createRequest) settings(projectID *string) capture.Settings {
 		ProjectID: projectID, Route: c.Route, SinkID: c.SinkID, SampleRatio: c.SampleRatio, Include: c.Include,
 		Redact: ptr.NonNil(c.Redact), KeyIDs: ptr.NonNil(c.KeyIDs), EndUsers: ptr.NonNil(c.EndUsers), MaxBytes: c.MaxBytes,
 		Enabled: c.Enabled == nil || *c.Enabled, ExpiresAt: c.ExpiresAt,
+		LocalRetentionEnabled: c.LocalRetentionEnabled, LocalRetentionTTLSeconds: c.LocalRetentionTTLSeconds,
 	}
 }
 
 type updateRequest struct {
-	SinkID      *string                      `json:"sink"`
-	SampleRatio *string                      `json:"sample_ratio"`
-	Include     []capture.Include            `json:"include"`
-	Redact      redactNames                  `json:"redact"`
-	KeyIDs      []string                     `json:"key_ids"`
-	EndUsers    []string                     `json:"end_user_digests"`
-	MaxBytes    *int                         `json:"max_bytes"`
-	Enabled     *bool                        `json:"enabled"`
-	ExpiresAt   nullable.Nullable[time.Time] `json:"expires_at,omitempty"`
+	SinkID                   *string                      `json:"sink"`
+	SampleRatio              *string                      `json:"sample_ratio"`
+	Include                  []capture.Include            `json:"include"`
+	Redact                   redactNames                  `json:"redact"`
+	KeyIDs                   []string                     `json:"key_ids"`
+	EndUsers                 []string                     `json:"end_user_digests"`
+	MaxBytes                 *int                         `json:"max_bytes"`
+	Enabled                  *bool                        `json:"enabled"`
+	ExpiresAt                nullable.Nullable[time.Time] `json:"expires_at,omitempty"`
+	LocalRetentionEnabled    *bool                        `json:"local_retention_enabled"`
+	LocalRetentionTTLSeconds nullable.Nullable[int]       `json:"local_retention_ttl_seconds,omitempty"`
 }
 
 func (u updateRequest) apply(s capture.Settings) capture.Settings {
+	localEnabled := ptr.Or(u.LocalRetentionEnabled, s.LocalRetentionEnabled)
+	localTTL := u.localRetentionTTL(s.LocalRetentionTTLSeconds)
+	if !localEnabled && u.LocalRetentionEnabled != nil && !u.LocalRetentionTTLSeconds.IsSpecified() {
+		localTTL = nil
+	}
 	return capture.Settings{
 		ProjectID: s.ProjectID, Route: s.Route, SinkID: ptr.Or(u.SinkID, s.SinkID), SampleRatio: ptr.Or(u.SampleRatio, s.SampleRatio),
 		Include: patched(u.Include, s.Include), Redact: patched([]string(u.Redact), s.Redact), KeyIDs: patched(u.KeyIDs, s.KeyIDs),
 		EndUsers: patched(u.EndUsers, s.EndUsers), MaxBytes: ptr.Or(u.MaxBytes, s.MaxBytes), Enabled: ptr.Or(u.Enabled, s.Enabled),
-		ExpiresAt: u.expiry(s.ExpiresAt),
+		ExpiresAt: u.expiry(s.ExpiresAt), LocalRetentionEnabled: localEnabled, LocalRetentionTTLSeconds: localTTL,
 	}
+}
+
+func (u updateRequest) localRetentionTTL(current *int) *int {
+	if !u.LocalRetentionTTLSeconds.IsSpecified() {
+		return current
+	}
+	ttl, err := u.LocalRetentionTTLSeconds.Get()
+	if err != nil {
+		return nil
+	}
+	return &ttl
 }
 
 func (u updateRequest) expiry(current *time.Time) *time.Time {
@@ -125,7 +146,8 @@ func (u updateRequest) expiry(current *time.Time) *time.Time {
 
 func (u updateRequest) disablesOnly() bool {
 	return u.Enabled != nil && !*u.Enabled && u.SinkID == nil && u.SampleRatio == nil && u.Include == nil &&
-		u.Redact == nil && u.KeyIDs == nil && u.EndUsers == nil && u.MaxBytes == nil && !u.ExpiresAt.IsSpecified()
+		u.Redact == nil && u.KeyIDs == nil && u.EndUsers == nil && u.MaxBytes == nil && !u.ExpiresAt.IsSpecified() &&
+		u.LocalRetentionEnabled == nil && !u.LocalRetentionTTLSeconds.IsSpecified()
 }
 
 type resolved struct {
@@ -254,7 +276,8 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		}
 		id := ids.New()
 		if _, err := tx.Exec(r.Context(), createPolicySQL, id, scope.project, settings.Route, scope.sink, settings.SampleRatio, settings.Include,
-			settings.Redact, settings.MaxBytes, settings.Enabled, ids.New(), p.UserID(), settings.KeyIDs, settings.EndUsers, settings.ExpiresAt); err != nil {
+			settings.Redact, settings.MaxBytes, settings.Enabled, ids.New(), p.UserID(), settings.KeyIDs, settings.EndUsers, settings.ExpiresAt,
+			settings.LocalRetentionEnabled, settings.LocalRetentionTTLSeconds); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := capture.StorePins(r.Context(), tx, id, pins); err != nil {
@@ -287,7 +310,8 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err := tx.Exec(r.Context(), updatePolicySQL, current.ID, sink, settings.SampleRatio, settings.Include, settings.Redact,
-			settings.MaxBytes, settings.Enabled, ids.New(), settings.KeyIDs, settings.EndUsers, settings.ExpiresAt); err != nil {
+			settings.MaxBytes, settings.Enabled, ids.New(), settings.KeyIDs, settings.EndUsers, settings.ExpiresAt,
+			settings.LocalRetentionEnabled, settings.LocalRetentionTTLSeconds); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		policy, err := readPolicy(r.Context(), tx, getPolicySQL, current.ID)
