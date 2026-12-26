@@ -14,6 +14,7 @@
   import PlaygroundComposer from './PlaygroundComposer.svelte';
   import PlaygroundExportDialog from './PlaygroundExportDialog.svelte';
   import PlaygroundResult from './PlaygroundResult.svelte';
+  import PlaygroundSavePromptDialog from './PlaygroundSavePromptDialog.svelte';
   import RealtimeTrace from './RealtimeTrace.svelte';
   import { untrack } from 'svelte';
   import { PlaygroundState } from './playgroundState.svelte';
@@ -26,10 +27,25 @@
   let {
     initialRoute = '',
     initialSurface = '',
-    initialOperation = ''
-  }: { initialRoute?: string; initialSurface?: string; initialOperation?: string } = $props();
+    initialOperation = '',
+    initialPrompt = '',
+    initialRevision = ''
+  }: {
+    initialRoute?: string;
+    initialSurface?: string;
+    initialOperation?: string;
+    initialPrompt?: string;
+    initialRevision?: string;
+  } = $props();
   const playground = untrack(
-    () => new PlaygroundState({ route: initialRoute, surface: initialSurface, operation: initialOperation })
+    () =>
+      new PlaygroundState({
+        route: initialRoute,
+        surface: initialSurface,
+        operation: initialOperation,
+        prompt: initialPrompt,
+        revision: initialRevision
+      })
   );
   const viewModes = [
     { value: 'single', label: 'Single' },
@@ -111,6 +127,10 @@
 
 {#if playground.exportOpen}
   <PlaygroundExportDialog {playground} onClose={() => (playground.exportOpen = false)} />
+{/if}
+
+{#if playground.promptLibrary.saveOpen}
+  <PlaygroundSavePromptDialog {playground} onClose={() => (playground.promptLibrary.saveOpen = false)} />
 {/if}
 
 <style>

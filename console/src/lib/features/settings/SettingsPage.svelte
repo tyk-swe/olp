@@ -278,12 +278,15 @@
           <div class="actions">
             {#if dirty}
               <div class="action-buttons" use:handoffFocusOnUnmount={{ target: () => document.getElementById(id) }}>
-                <Button onclick={() => discard(setting.key)}>Cancel</Button>
+                <Button aria-label={`Cancel changes to ${setting.key}`} onclick={() => discard(setting.key)}>
+                  Cancel
+                </Button>
                 <Button
                   type="submit"
                   variant="primary"
                   busy={savingKey === setting.key}
                   disabled={Boolean(savingKey) && savingKey !== setting.key}
+                  aria-label={`${savingKey === setting.key ? 'Saving' : 'Save'} ${setting.key}`}
                 >
                   {savingKey === setting.key ? 'Saving…' : 'Save'}
                 </Button>

@@ -299,7 +299,15 @@
               {/if}
             {/each}
             {#if row.targets.length < models.length}
-              <Button variant="quiet" small data-add-fallback onclick={() => addFallback(row)}>
+              <Button
+                variant="quiet"
+                small
+                data-add-fallback
+                srContext={row.publicModel.trim()
+                  ? `for ${row.publicModel.trim()}`
+                  : `for recovery pool ${poolIndex + 1}`}
+                onclick={() => addFallback(row)}
+              >
                 + Add fallback model
               </Button>
             {/if}

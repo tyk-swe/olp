@@ -37,6 +37,7 @@
         variant="quiet"
         small
         data-remove-budget
+        srContext={row.label || `row ${index + 1}`}
         onclick={(event) => removeBudget(row.id, index, event.currentTarget)}
       >
         Remove attribution budget

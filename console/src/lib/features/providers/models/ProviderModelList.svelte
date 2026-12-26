@@ -1,6 +1,7 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { ProviderModel } from './models';
@@ -78,6 +79,7 @@
         <span class="muted">{selection.size} selected</span>
       {/if}
     </div>
+    <FilterStatus count={visible.length} filtering={Boolean(query)} filterKey={query} itemLabel={['model', 'models']} />
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the read-only model list.) -->
     <ul
       tabindex={readOnly ? 0 : undefined}

@@ -194,6 +194,7 @@
           busy={false}
           small
           disabled={!canEdit || publish.busy || cards.isPlaceholderData}
+          srContext={`for ${ownerText(card)}`}
           onclick={() => startPublish(card)}
         >
           {publishCardId === card.id ? 'Close' : 'Publish revision'}

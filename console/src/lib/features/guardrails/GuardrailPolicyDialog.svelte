@@ -121,6 +121,7 @@
   title={selectedPolicy ? selectedPolicy.name : 'New policy'}
   placement="side"
   size="wide"
+  requiredLegend
   {dirty}
   {busy}
   {onClose}

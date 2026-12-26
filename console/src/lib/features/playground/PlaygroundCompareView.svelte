@@ -9,10 +9,13 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { focusAfterRemoval, handoffFocusOnUnmount, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formatCost, formatInteger } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
+  import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
+  import PlaygroundVariablesPanel from './PlaygroundVariablesPanel.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
@@ -140,12 +143,20 @@
         </Button>
       </div>
 
+      {#if playground.promptLibrary}
+        <PlaygroundPromptBar promptLibrary={playground.promptLibrary} compact disabled={compare.running} />
+      {/if}
+
       <TextareaField
         label="System prompt"
         bind:value={playground.systemPrompt}
         rows={3}
         placeholder="You are a concise support engineer."
       />
+
+      {#if playground.promptLibrary}
+        <PlaygroundVariablesPanel promptLibrary={playground.promptLibrary} compact disabled={compare.running} />
+      {/if}
 
       <div class="param-pair">
         <InputField
@@ -238,12 +249,22 @@
             </div>
 
             <div class="lane-subrow">
-              <span class="lane-model mono" title={lane.providerModel ?? undefined}>
-                {lane.providerModel ?? (lane.model.trim() ? 'Ready' : 'No route selected')}
-              </span>
+              {#if lane.providerModel}
+                <TruncatedValue
+                  value={lane.providerModel}
+                  label={`Lane ${index + 1} provider model`}
+                  mono
+                  ellipsis
+                  class="lane-model"
+                />
+              {:else}
+                <span class="lane-model mono">
+                  {lane.model.trim() ? 'Ready' : 'No route selected'}
+                </span>
+              {/if}
               <div class="lane-controls">
                 {#if lane.running}
-                  <Button small onclick={lane.cancel}>Cancel</Button>
+                  <Button small aria-label={`Cancel lane ${index + 1}`} onclick={lane.cancel}>Cancel</Button>
                 {/if}
                 <label class="raw-switch">
                   <input type="checkbox" bind:checked={lane.showRawFrames} />
@@ -475,10 +496,11 @@
     background: var(--field);
   }
 
-  .lane-model {
+  .lane-subrow :global(.lane-model) {
     padding-left: 0.375rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

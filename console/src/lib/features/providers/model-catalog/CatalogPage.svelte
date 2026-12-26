@@ -9,6 +9,7 @@
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
 
@@ -35,6 +36,14 @@
 <label class="form-field catalog-search">
   Find a route<input type="search" bind:value={search} placeholder="Route name" />
 </label>
+<FilterStatus
+  count={models.length}
+  filtering={Boolean(search.trim())}
+  filterKey={search.trim()}
+  itemLabel={['route', 'routes']}
+  emptyMessage={search.trim() ? 'No matching routes' : 'No published routes'}
+  pending={catalog.isPending || catalog.isError || catalog.isFetching}
+/>
 {#if !publicProjectId}<DisclosureSettings />{/if}
 <QueryView
   query={catalog}

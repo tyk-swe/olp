@@ -152,10 +152,11 @@
                 class="button button-primary button-sm"
                 href="#credential-pool-heading"
               >
-                Re-enroll grant
+                Re-enroll grant <span class="sr-only">for credential {credential.id}</span>
               </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<Button
                 small
                 busy={busy === `revoke-${credential.id}`}
+                srContext={`credential ${credential.id}`}
                 onclick={() => revoke(credential)}
                 disabled={Boolean(busy)}
               >

@@ -47,7 +47,7 @@
   }
 </script>
 
-<FormDialog title="New destination" placement="side" {dirty} {busy} {onClose}>
+<FormDialog title="New destination" placement="side" requiredLegend {dirty} {busy} {onClose}>
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
       <fieldset disabled={busy}>

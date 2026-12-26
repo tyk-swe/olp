@@ -101,6 +101,7 @@
               variant="primary"
               disabled={action.busy}
               busy={action.key === `approve:${share.id}`}
+              srContext={`for ${share.account_name}`}
               onclick={() => decide(share, 'approve')}
             >
               Approve share
@@ -110,6 +111,7 @@
             <Button
               disabled={action.busy}
               busy={action.key === `revoke:${share.id}`}
+              srContext={`for ${share.account_name}`}
               onclick={() => decide(share, 'revoke')}
             >
               Withdraw share

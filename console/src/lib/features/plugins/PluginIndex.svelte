@@ -18,7 +18,9 @@
           <span>{plugin.description}</span>
           <small>
             Maintained by {plugin.maintainer} ·
-            <a href={plugin.documentation_url} target="_blank" rel="noreferrer noopener"> Documentation </a>
+            <a href={plugin.documentation_url} target="_blank" rel="noreferrer noopener">
+              Documentation <span class="sr-only">for {plugin.name}</span>
+            </a>
           </small>
         </div>
         {#each plugin.releases as release (release.digest)}

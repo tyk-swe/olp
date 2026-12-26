@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import type { Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
 
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import InputField from '#lib/components/InputField.svelte';
   import { staticOptions } from '#lib/components/entityOptions.js';
@@ -15,6 +18,7 @@
   import type { Publication, Revision } from './publicationApi.js';
   import { listServers } from '#lib/features/agents/servers/serverApi.js';
   import type { PublicationKind } from '#lib/domain/publications/api.js';
+  import { buildPlaygroundReplayHref } from '#lib/features/playground/playgroundParams.js';
 
   let {
     kind,
@@ -66,6 +70,14 @@
       ? [{ value: current.revision_id, label: 'Current published revision', detail: current.revision_id.slice(0, 8) }]
       : []
   );
+  const playgroundHref = $derived(
+    kind === 'prompts' && current
+      ? buildPlaygroundReplayHref(resolve('playground'), {
+          prompt: current.id,
+          revision: draft.revisionID || undefined
+        })
+      : ''
+  );
 
   function changeProject() {
     draft = { ...draft, server: null, serverID: '', pricing: null, form: { ...draft.form, tools: [] } };
@@ -96,15 +108,15 @@
     }}
   >
     <fieldset class="stack" disabled={busy || !canManage}>
+      <FormRequiredLegend />
       <InputField label="Name" required bind:value={draft.form.name} />
-      <FormField label="Project">
+      <FormField label="Project" required>
         {#snippet control(attributes)}
           <EntityPicker
             {...attributes}
             source={projectSource}
             emptyLabel="Choose a project"
             disabled={!!current}
-            required
             bind:value={draft.form.project}
             onchange={changeProject}
           />
@@ -131,6 +143,7 @@
         <PublicationTrustFields
           bind:form={draft.form}
           {canTrust}
+          showRequiredLegend={false}
           bind:credential={draft.credential}
           bind:removeCredential={draft.removeCredential}
           bind:entraClientSecret={draft.entraClientSecret}
@@ -215,6 +228,13 @@
     <Button variant="primary" type="submit" form={formID} disabled={busy || !canManage} busy={busyKey === 'save'}>
       Save draft
     </Button>
+    {#if playgroundHref}
+      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+      <a class="button" href={playgroundHref}>
+        <NavIcon name="playground" size={15} />
+        Open in Playground
+      </a>
+    {/if}
     <Button variant="quiet" disabled={busy} onclick={onAbandon}>Close</Button>
   </div>
 </section>

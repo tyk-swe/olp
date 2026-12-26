@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -25,6 +26,7 @@
     type ProviderModelInventory
   } from '#lib/domain/providers/api.js';
   import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -34,6 +36,7 @@
   let bulkOpen = $state(false);
   let selectedById = $state.raw<Record<string, ProviderModelInventory>>({});
   let bulkBarEl = $state<HTMLDivElement>();
+  let errorRegionEl = $state<HTMLDivElement>();
   let searchInputEl = $state<HTMLInputElement>();
   let tableFieldsetEl = $state<HTMLFieldSetElement>();
   const capture = usePrincipalLifetime(() => {
@@ -195,13 +198,18 @@
     if (targets.length === 0) return;
     const current = capture();
     const actionKey = enabled ? 'bulk-enable' : 'bulk-disable';
-    await toggleAction.run(
+    let shouldClearSelection = false;
+    const completed = await toggleAction.run(
       () => applyBatchModelChange(targets, enabled, activation, current),
       async (result) => {
         if (!result) return;
         if (result.updatedModelIds.length > 0) {
           if (result.updatedModelIds.length === targets.length) {
-            clearSelection();
+            if (result.error) {
+              selectedById = {};
+            } else {
+              shouldClearSelection = true;
+            }
           } else {
             const next = { ...selectedById };
             for (const id of result.updatedModelIds) {
@@ -229,10 +237,18 @@
       },
       { key: actionKey, failure: (error) => message(error) }
     );
+    if (!current()) return;
+    if (completed && shouldClearSelection) {
+      clearSelection();
+    } else if (!completed && toggleAction.error) {
+      await focusFormError(errorRegionEl);
+    }
   }
 </script>
 
-<FormErrorSummary message={toggleAction.error} />
+<div bind:this={errorRegionEl}>
+  <FormErrorSummary message={toggleAction.error} />
+</div>
 
 <div class="filter-bar" role="search">
   <label class="form-field search">
@@ -258,6 +274,21 @@
   {/if}
 </div>
 
+<FilterStatus
+  count={inventory.length}
+  {filtering}
+  filterKey={`${applied.search}:${applied.surface}:${applied.eligibility}:${pagination.cursor ?? ''}`}
+  itemLabel={['model', 'models']}
+  paginated={Boolean(models.data?.nextCursor || pagination.cursor || pagination.history.length)}
+  emptyMessage={filtering ? 'No matching models' : 'No models discovered'}
+  pending={search !== applied.search ||
+    models.isPending ||
+    models.isError ||
+    models.isFetching ||
+    models.isPlaceholderData}
+  debounceMs={0}
+/>
+
 {#if canSelect && selectedEntries.length > 0}
   <div class="bulk-action-bar" role="region" aria-label="Bulk model actions" bind:this={bulkBarEl}>
     <span class="bulk-count">
@@ -273,7 +304,7 @@
           small
           onclick={() => bulkToggle(true)}
           busy={toggleAction.busy && toggleAction.key === 'bulk-enable'}
-          disabled={toggleAction.busy || disabledSelected.length === 0}
+          disabled={(toggleAction.busy && toggleAction.key !== 'bulk-enable') || disabledSelected.length === 0}
         >
           Enable selected
         </Button>
@@ -282,7 +313,7 @@
           small
           onclick={() => bulkToggle(false)}
           busy={toggleAction.busy && toggleAction.key === 'bulk-disable'}
-          disabled={toggleAction.busy || enabledSelected.length === 0}
+          disabled={(toggleAction.busy && toggleAction.key !== 'bulk-disable') || enabledSelected.length === 0}
         >
           Disable selected
         </Button>

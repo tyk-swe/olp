@@ -13,6 +13,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
 
+  import { formatFilterStatus } from '#lib/listing/filterStatus.js';
   import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
   import { retiringTargets } from '#lib/features/routes/drafts/routeTargetModel.js';
 
@@ -156,11 +157,13 @@
     ) {
       return '';
     }
-    const count = tableRows?.length ?? 0;
-    if (count === 0) return 'No matching routes';
-    if (activeRoutes.data?.nextCursor || listState.route.cursor)
-      return count === 1 ? '1 matching route on this page' : `${count} matching routes on this page`;
-    return count === 1 ? '1 matching route' : `${count} matching routes`;
+    return formatFilterStatus({
+      count: tableRows?.length ?? 0,
+      filtering: true,
+      itemLabel: ['route', 'routes'],
+      paginated: Boolean(activeRoutes.data?.nextCursor || listState.route.cursor),
+      emptyMessage: 'No matching routes'
+    });
   });
 
   async function retire(item: ActiveRoute) {
@@ -301,13 +304,26 @@
     <td>
       <div class="row-actions">
         {#if isActive && canManage}
-          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}`)}>Edit</a>
+          <a
+            class="button button-secondary button-sm"
+            href={resolve(`routes/${item.id}`)}
+            aria-label={`Edit ${item.slug}`}
+          >
+            Edit
+          </a>
           <Menu label={`Actions for ${item.slug}`}>
             {#if canTestPlayground}
-              <a href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}>Test in Playground</a>
+              <a
+                href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}
+                aria-label={`Test in Playground ${item.slug}`}
+              >
+                Test in Playground
+              </a>
             {/if}
-            <a href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)}>Clone</a>
-            <a href={resolve(`routes/${item.id}/revisions`)}>History</a>
+            <a href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)} aria-label={`Clone ${item.slug}`}>
+              Clone
+            </a>
+            <a href={resolve(`routes/${item.id}/revisions`)} aria-label={`History for ${item.slug}`}>History</a>
             <hr />
             <button
               type="button"
@@ -322,14 +338,21 @@
           <a
             class="button button-secondary button-sm"
             href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}
+            aria-label={`Test in Playground ${item.slug}`}
           >
             Test in Playground
           </a>
           <Menu label={`Actions for ${item.slug}`}>
-            <a href={resolve(`routes/${item.id}/revisions`)}>History</a>
+            <a href={resolve(`routes/${item.id}/revisions`)} aria-label={`History for ${item.slug}`}>History</a>
           </Menu>
         {:else}
-          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}/revisions`)}>History</a>
+          <a
+            class="button button-secondary button-sm"
+            href={resolve(`routes/${item.id}/revisions`)}
+            aria-label={`History for ${item.slug}`}
+          >
+            History
+          </a>
         {/if}
       </div>
     </td>
@@ -356,7 +379,11 @@
         <td><code>{item.slug}</code><br /><small>{item.project_name ?? 'Installation-wide'}</small></td>
         <td>{formatDate(item.updated_at)}</td>
         <td>
-          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}?draft=1`)}>
+          <a
+            class="button button-secondary button-sm"
+            href={resolve(`routes/${item.id}?draft=1`)}
+            aria-label={`${canManage ? 'Edit draft' : 'View draft'} ${item.slug}`}
+          >
             {canManage ? 'Edit draft' : 'View draft'}
           </a>
         </td>

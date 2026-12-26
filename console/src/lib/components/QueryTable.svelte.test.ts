@@ -1,4 +1,4 @@
-import { createRawSnippet, type ComponentProps } from 'svelte';
+import { createRawSnippet, flushSync, type ComponentProps } from 'svelte';
 import { expect, it } from 'vitest';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { mountWithState } from '#test/mount.js';
@@ -8,7 +8,9 @@ type Row = { id: string; name: string };
 
 const row = createRawSnippet<[Row, number]>((item) => ({ render: () => `<td>${item().name}</td>` }));
 
-function query(overrides: Partial<{ isPending: boolean; isError: boolean; isPlaceholderData: boolean }> = {}) {
+function query(
+  overrides: Partial<{ isPending: boolean; isError: boolean; isFetching: boolean; isPlaceholderData: boolean }> = {}
+) {
   return {
     isPending: false,
     isError: false,
@@ -90,4 +92,83 @@ it('renders a persistent sr-only status region for resultStatus and suppresses i
 
   const settledTarget = table({ query: query(), rows: [{ id: 'a', name: 'Alpha' }], resultStatus: '1 matching thing' });
   expect(settledTarget.querySelector('p.sr-only[role="status"]')?.textContent).toBe('1 matching thing');
+});
+
+it('auto-derives polite status text when filtering is configured, staying quiet on initial load and announcing clears', () => {
+  const props = $state<ComponentProps<typeof QueryTable<Row>>>({
+    query: query(),
+    rows: [
+      { id: 'a', name: 'Alpha' },
+      { id: 'b', name: 'Beta' }
+    ],
+    key: (item: Row) => item.id,
+    label: 'Things',
+    loading: 'Loading things…',
+    columns: ['Name'],
+    emptyTitle: 'No matching things',
+    filtering: false,
+    itemLabel: ['thing', 'things'],
+    statusPending: false,
+    pages: { state: emptyCursorHistory(), next: null, label: 'Thing pages' },
+    row
+  });
+  const { target } = mountWithState(QueryTable<Row>, props);
+  const status = target.querySelector('p.sr-only[role="status"]');
+  expect(status).not.toBeNull();
+  expect(status?.getAttribute('aria-atomic')).toBe('true');
+  // Quiet on initial unfiltered load.
+  expect(status?.textContent).toBe('');
+
+  // Applying a filter announces settled matching count.
+  props.filtering = true;
+  props.rows = [{ id: 'a', name: 'Alpha' }];
+  flushSync();
+  expect(status?.textContent).toBe('1 matching thing');
+
+  // Paginated filtered results include "on this page".
+  props.pages = { state: emptyCursorHistory(), next: 'cursor-2', label: 'Thing pages' };
+  flushSync();
+  expect(status?.textContent).toBe('1 matching thing on this page');
+
+  // Zero-match state uses emptyTitle.
+  props.rows = [];
+  props.pages = { state: emptyCursorHistory(), next: null, label: 'Thing pages' };
+  flushSync();
+  expect(status?.textContent).toBe('No matching things');
+
+  // Suppresses during statusPending, active fetch, or error.
+  props.statusPending = true;
+  flushSync();
+  expect(status?.textContent).toBe('');
+
+  props.statusPending = false;
+  props.query = query({ isFetching: true });
+  flushSync();
+  expect(status?.textContent).toBe('');
+
+  props.query = query({ isError: true });
+  flushSync();
+  expect(status?.textContent).toBe('');
+
+  // Clearing filters announces the restored result count.
+  props.query = query();
+  props.filtering = false;
+  props.rows = [
+    { id: 'a', name: 'Alpha' },
+    { id: 'b', name: 'Beta' }
+  ];
+  flushSync();
+  expect(status?.textContent).toBe('2 things');
+});
+
+it('prefers explicit resultStatus override over auto-derived status', () => {
+  const target = table({
+    query: query(),
+    rows: [{ id: 'a', name: 'Alpha' }],
+    filtering: true,
+    itemLabel: ['thing', 'things'],
+    resultStatus: 'Custom domain status'
+  });
+
+  expect(target.querySelector('p.sr-only[role="status"]')?.textContent).toBe('Custom domain status');
 });

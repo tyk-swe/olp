@@ -217,6 +217,7 @@
           variant="danger"
           small
           disabled={busy || query.isPlaceholderData}
+          srContext={`budget increase ${item.id}`}
           onclick={() => revoke(item)}
         >
           Revoke

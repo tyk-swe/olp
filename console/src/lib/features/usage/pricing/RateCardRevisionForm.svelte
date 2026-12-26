@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -53,6 +54,7 @@
 </script>
 
 <form class="revision-form stack" bind:this={formEl} novalidate onsubmit={onSubmit}>
+  <FormRequiredLegend />
   <fieldset class="stack" disabled={busy}>
     <div class="form-grid">
       <InputField
@@ -109,6 +111,7 @@
           small
           data-remove-price
           disabled={!canEdit}
+          srContext={row.model.trim() || `row ${index + 1}`}
           onclick={(event) => removePrice(index, event.currentTarget)}
         >
           Remove price

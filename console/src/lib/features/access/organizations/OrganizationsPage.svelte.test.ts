@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { organizationQueries } from '#lib/domain/organizations/api.js';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, labelText, mountWithState, setFieldValue } from '#test/mount.js';
 import OrganizationsPage from './OrganizationsPage.svelte';
 import { organization as organizationFixture } from '#lib/domain/organizations/test/fixtures.js';
 
@@ -67,7 +67,7 @@ it('clears rename and membership drafts when their scope changes', async () => {
   const { target } = mountWithState(OrganizationsPage, {}, { attach: true });
   const input = (selector: string) => target.querySelector<HTMLInputElement>(selector)!;
   const person = (index: number) =>
-    [...target.querySelectorAll('label')].filter((label) => label.textContent?.trim() === 'Person')[index]
+    [...target.querySelectorAll('label')].filter((label) => labelText(label) === 'Person')[index]
       ?.control as HTMLInputElement;
   const select = (option: string) => target.querySelector(`option[value="${option}"]`)!.closest('select')!;
   await eventually(() => expect(input('input[placeholder="Project A"]')).not.toBeNull());

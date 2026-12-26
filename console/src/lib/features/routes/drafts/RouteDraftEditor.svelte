@@ -4,6 +4,7 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -20,10 +21,12 @@
   import { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
+  import RouteConnectDialog from './RouteConnectDialog.svelte';
   import { untrack } from 'svelte';
   let { routeId, draft, modelId, cloneId }: { routeId?: string; draft?: boolean; modelId?: string; cloneId?: string } =
     $props();
   const editor = untrack(() => new RouteDraftEditorState(routeId, draft, modelId, cloneId));
+  let connectOpen = $state(false);
 </script>
 
 <PageTitle title={editor.isNew ? 'New route' : (editor.resource.data?.slug ?? 'Route')} />
@@ -34,6 +37,9 @@
 >
   {#snippet actions()}
     {#if !editor.isNew && !editor.isDraft && editor.published.data?.state === 'active'}
+      <Button variant="secondary" onclick={() => (connectOpen = true)}>
+        <NavIcon name="code" size={15} /> Connect
+      </Button>
       <a
         class="button button-secondary"
         href={resolve(`playground?route=${encodeURIComponent(editor.published.data.slug)}`)}
@@ -174,6 +180,10 @@
       {/if}
     </fieldset>
   </form>
+{/if}
+
+{#if connectOpen && !editor.isNew && !editor.isDraft && editor.published.data?.state === 'active'}
+  <RouteConnectDialog route={editor.published.data} onClose={() => (connectOpen = false)} />
 {/if}
 
 <style>

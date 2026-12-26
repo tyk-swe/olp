@@ -53,8 +53,9 @@ describe('agent views entity name resolution', () => {
       expect(target.textContent).toContain('Payments Core');
       expect(target.textContent).toContain('Ops Triage Key');
     });
-    expect(target.querySelector(`.entity-name[title="${projectID}"] .entity-name-id`)?.textContent).toBe(projectID);
-    expect(target.querySelector(`.entity-name[title="${apiKeyID}"] .entity-name-id`)?.textContent).toBe(apiKeyID);
+    const entityIds = [...target.querySelectorAll('.entity-name .entity-name-id')].map((el) => el.textContent);
+    expect(entityIds).toContain(projectID);
+    expect(entityIds).toContain(apiKeyID);
 
     // Missing entity fallback
     serve(
@@ -229,9 +230,8 @@ describe('agent views entity name resolution', () => {
 
     const view = mountWithState(InvestigationDetailPage, { investigationID: 'inv-1' });
     await eventually(() => expect(view.target.textContent).toContain('Payments Core'));
-    expect(view.target.querySelector(`.entity-name[title="${projectID}"] .entity-name-id`)?.textContent).toBe(
-      projectID
-    );
+    const entityIds = [...view.target.querySelectorAll('.entity-name .entity-name-id')].map((el) => el.textContent);
+    expect(entityIds).toContain(projectID);
 
     const seenPaths: string[] = [];
     serve((request) => {

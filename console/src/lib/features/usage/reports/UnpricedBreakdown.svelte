@@ -56,9 +56,15 @@
       <td class="num">{formatInteger(item.attempt_count)}</td>
       <td>
         {#if item.sample_request_id && access.allows('GET /api/v1/requests/{request_id}')}
-          <a class="table-link" href={resolve(`requests/${item.sample_request_id}`)}> View request </a>
+          <a class="table-link" href={resolve(`requests/${item.sample_request_id}`)}>
+            View request
+            <span class="sr-only">for {item.model} ({providerNames[item.provider_id] ?? item.provider_id})</span>
+          </a>
         {:else if (item.cause === 'no_applicable_price' || item.cause === 'missing_price_component') && access.globalScope && access.allows('GET /api/v1/pricing/revisions')}
-          <a class="table-link" href={resolve('pricing/revisions')}> View pricing </a>
+          <a class="table-link" href={resolve('pricing/revisions')}>
+            View pricing
+            <span class="sr-only">for {item.model} ({providerNames[item.provider_id] ?? item.provider_id})</span>
+          </a>
         {:else}
           Unavailable
         {/if}

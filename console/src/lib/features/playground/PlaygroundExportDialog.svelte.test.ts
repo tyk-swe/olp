@@ -64,4 +64,55 @@ describe('PlaygroundExportDialog accessibility', () => {
     expect(snippet?.getAttribute('role')).toBe('region');
     expect(snippet?.getAttribute('tabindex')).toBe('0');
   });
+
+  it('toggles between expanded messages and published olp_prompt reference when a published prompt is loaded', () => {
+    const playground = makePlayground({
+      viewMode: 'single',
+      composer: 'basic',
+      model: 'support-chat',
+      systemPrompt: 'Help {{customer}}',
+      input: 'Check {{order_id}}',
+      promptLibrary: {
+        publishedPrompt: {
+          id: 'prompt-123',
+          name: 'Support reply',
+          revisionId: 'rev-abc12345',
+          labels: ['production']
+        },
+        renderText: (text: string) => text.replace('{{customer}}', 'Acme').replace('{{order_id}}', 'ORD-9'),
+        renderMessages: (messages: Array<{ role: string; content: string }>) =>
+          messages.map((message) => ({
+            ...message,
+            content: message.content.replace('{{customer}}', 'Acme').replace('{{order_id}}', 'ORD-9')
+          })),
+        exportVariableValues: () => ({ customer: 'Acme', order_id: 'ORD-9' })
+      }
+    });
+
+    const { target } = mountWithState(
+      PlaygroundExportDialog,
+      { playground: playground as unknown as PlaygroundState, onClose: vi.fn() },
+      { attach: true }
+    );
+
+    const snippet = target.querySelector<HTMLElement>('[data-testid="export-code-snippet"]')!;
+    expect(snippet.textContent).toContain('Help Acme');
+    expect(snippet.textContent).toContain('Check ORD-9');
+    expect(snippet.textContent).not.toContain('olp_prompt');
+
+    const refRadio = target.querySelector<HTMLInputElement>('input[type="radio"][value="reference"]')!;
+    refRadio.click();
+    flushSync();
+
+    expect(snippet.textContent).toContain('"olp_prompt"');
+    expect(snippet.textContent).toContain('"id": "prompt-123"');
+    expect(snippet.textContent).toContain('"revision_id": "rev-abc12345"');
+    expect(snippet.textContent).toContain('"customer": "Acme"');
+    expect(snippet.textContent).not.toContain('"messages"');
+
+    const targetSelect = target.querySelector<HTMLSelectElement>('[data-testid="export-prompt-controls"] select')!;
+    setFieldValue(targetSelect, 'production', 'change');
+    expect(snippet.textContent).toContain('"label": "production"');
+    expect(snippet.textContent).not.toContain('"revision_id"');
+  });
 });

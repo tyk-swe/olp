@@ -25,6 +25,7 @@
   import ApiKeySecretDialog, {
     type SecretDialogDestination
   } from '#lib/features/access/api-keys/ApiKeySecretDialog.svelte';
+  import ApiKeyConnectSection from './ApiKeyConnectSection.svelte';
   import {
     serverFields,
     type ApiKeyPolicyResult,
@@ -280,6 +281,11 @@
 
 {#if editing}
   {#key editing.id}
+    <div class="card routing">
+      <Advanced label="Connect with this key" defer>
+        <ApiKeyConnectSection policy={editing} />
+      </Advanced>
+    </div>
     <div class="card routing">
       <Advanced label="Routing policy override" defer>
         <RoutingPolicyEditor

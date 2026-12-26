@@ -11,6 +11,7 @@
   import Button from '#lib/components/Button.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ConnectionField } from '#lib/features/providers/wizard/connectionValidation.js';
   import type { FieldIssue } from '#lib/management/http.js';
@@ -66,6 +67,7 @@
 </script>
 
 <form class="card editor stack" aria-busy={Boolean(busy)} onsubmit={onSubmit} novalidate>
+  <FormRequiredLegend />
   <fieldset class="stack" disabled={Boolean(busy)}>
     <div class="form-grid">
       <ProviderConnectorPicker bind:draft {choices} {lockKind} />
@@ -81,12 +83,15 @@
           error={errors.profileId}
         />{/if}
       {#if manual && (!plugin || draft.profileId)}
-        <FormField label={draft.kind === 'azure_ai_search' ? 'Index name' : probePrompt.label} error={errors.model}>
+        <FormField
+          label={draft.kind === 'azure_ai_search' ? 'Index name' : probePrompt.label}
+          error={errors.model}
+          required
+        >
           {#snippet control(attributes)}<input
               {...attributes}
               bind:value={draft.model}
               placeholder={probePrompt.placeholder}
-              required
             />{/snippet}
         </FormField>
       {/if}
@@ -97,15 +102,10 @@
             : (selectedSpec.auth_modes.find((auth) => auth.mode === draft.authMode)?.label ?? 'Credential')}
           error={errors.credential}
           full
+          required={!lockKind}
         >
           {#snippet control(attributes)}
-            <input
-              {...attributes}
-              type="password"
-              autocomplete="new-password"
-              bind:value={draft.credential}
-              required={!lockKind}
-            />
+            <input {...attributes} type="password" autocomplete="new-password" bind:value={draft.credential} />
           {/snippet}
         </FormField>
       {/if}

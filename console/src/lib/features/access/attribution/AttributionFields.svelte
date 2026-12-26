@@ -34,6 +34,7 @@
         variant="quiet"
         small
         data-remove-pin
+        srContext={row.key || `row ${index + 1}`}
         onclick={(event) => removeDefault(row.id, index, event.currentTarget)}
       >
         Remove pinned label

@@ -185,7 +185,13 @@
                 Trace
               </a>
             {/if}
-            <a class="table-link" href={resolve(`requests/${request.id}${page.url.search}`)}>View</a>
+            <a
+              class="table-link"
+              href={resolve(`requests/${request.id}${page.url.search}`)}
+              aria-label={`View request ${request.id}`}
+            >
+              View
+            </a>
           </div>
         </li>
       {/each}

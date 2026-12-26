@@ -1,5 +1,7 @@
 <script lang="ts" generics="Row">
   import type { Snippet } from 'svelte';
+  import { untrack } from 'svelte';
+  import { formatFilterStatus, type ItemLabel } from '#lib/listing/filterStatus.js';
   import { cursorPaginationProps, type CursorHistory } from '#lib/listing/pagination.js';
   import QueryView from './QueryView.svelte';
   import ScrollTable from './ScrollTable.svelte';
@@ -38,6 +40,9 @@
     updating,
     compact,
     resultStatus,
+    filtering,
+    itemLabel,
+    statusPending = false,
     table = $bindable<HTMLTableElement | undefined>(),
     tableClass,
     wrapperClass,
@@ -85,6 +90,9 @@
     updating?: boolean;
     compact?: boolean;
     resultStatus?: string;
+    filtering?: boolean;
+    itemLabel?: ItemLabel;
+    statusPending?: boolean;
     table?: HTMLTableElement;
     tableClass?: string;
     wrapperClass?: string;
@@ -102,11 +110,32 @@
     return value || undefined;
   }
 
+  let hasFiltered = $state(false);
+  $effect(() => {
+    if (filtering && !untrack(() => hasFiltered)) {
+      hasFiltered = true;
+    }
+  });
+
+  const showResultStatus = $derived(resultStatus !== undefined || filtering !== undefined);
+
   const suppressResultStatus = $derived(
     Boolean(
-      query && (query.isPending || query.isError || query.isPlaceholderData || (updating ?? busy ?? query.isFetching))
+      statusPending ||
+      (query &&
+        (query.isPending || query.isError || query.isPlaceholderData || query.isFetching || updating || busy)) ||
+      (!query && (updating || busy))
     )
   );
+
+  const paginated = $derived(Boolean(pages && (pages.next || pages.state.cursor || pages.state.history.length > 0)));
+
+  const effectiveResultStatus = $derived.by(() => {
+    if (resultStatus !== undefined) return resultStatus;
+    if (filtering === undefined || rows === undefined) return '';
+    if (!filtering && !hasFiltered) return '';
+    return formatFilterStatus({ count: rows.length, filtering, itemLabel, paginated, emptyMessage: emptyTitle });
+  });
 </script>
 
 {#snippet text()}{emptyText}{/snippet}
@@ -153,8 +182,8 @@
   {#if after}{@render after()}{/if}
 {/snippet}
 
-{#if resultStatus !== undefined}
-  <p class="sr-only" role="status" aria-atomic="true">{suppressResultStatus ? '' : resultStatus}</p>
+{#if showResultStatus}
+  <p class="sr-only" role="status" aria-atomic="true">{suppressResultStatus ? '' : effectiveResultStatus}</p>
 {/if}
 
 {#if query}

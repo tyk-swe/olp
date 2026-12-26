@@ -29,7 +29,16 @@
 {#if inline}
   <textarea {...input} aria-label={input['aria-label'] ?? label} bind:value></textarea>
 {:else}
-  <FormField {compact} id={input.id ?? undefined} {label} {error} {externalErrorId} {hint} {full}>
+  <FormField
+    {compact}
+    id={input.id ?? undefined}
+    {label}
+    {error}
+    {externalErrorId}
+    {hint}
+    {full}
+    required={Boolean(input.required)}
+  >
     {#snippet control(attributes)}
       <textarea {...attributes} {...input} bind:value></textarea>
     {/snippet}

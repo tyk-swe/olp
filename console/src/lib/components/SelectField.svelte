@@ -68,7 +68,16 @@
 {#if inline}
   {@render selectControl()}
 {:else}
-  <FormField {compact} id={input.id ?? undefined} {label} {externalErrorId} {error} {hint} {full}>
+  <FormField
+    {compact}
+    id={input.id ?? undefined}
+    {label}
+    {externalErrorId}
+    {error}
+    {hint}
+    {full}
+    required={Boolean(input.required)}
+  >
     {#snippet control(attributes)}
       {@render selectControl(attributes)}
     {/snippet}

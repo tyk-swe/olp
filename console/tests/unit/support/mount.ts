@@ -108,10 +108,18 @@ export function setFieldValue(
   flushSync();
 }
 
+export function labelText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+  if (node.nodeType !== Node.ELEMENT_NODE) return '';
+  const el = node as Element;
+  if (el.getAttribute('aria-hidden') === 'true') return '';
+  return [...el.childNodes].map(labelText).join('').trim();
+}
+
 export function findControl(target: ParentNode, label: string): HTMLInputElement;
 export function findControl<T extends Element>(target: ParentNode, label: string, kind: abstract new () => T): T;
 export function findControl(target: ParentNode, label: string, kind: abstract new () => Element = HTMLInputElement) {
-  const control = [...target.querySelectorAll('label')].find((item) => item.textContent?.trim() === label)?.control;
+  const control = [...target.querySelectorAll('label')].find((item) => labelText(item) === label)?.control;
   if (!(control instanceof kind)) throw new Error(`Missing ${kind.name} ${label}`);
   return control;
 }

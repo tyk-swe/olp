@@ -1,4 +1,4 @@
-import { tick } from 'svelte';
+import { flushSync, tick } from 'svelte';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -447,7 +447,10 @@ it('renders plain-language check types in the table and grouped optgroup options
   const typeCells = [...target.querySelectorAll('tbody tr td:nth-child(2)')];
   expect(typeCells.map((cell) => cell.textContent?.trim())).toEqual(['Keyword match', 'PII detection', 'Lakera Guard']);
   expect(typeCells.every((cell) => cell.querySelector('code') === null)).toBe(true);
-  expect(typeCells[0].querySelector('span')?.getAttribute('title')).toBe('builtin.keywords');
+  const typeTrigger = typeCells[0].querySelector<HTMLButtonElement>('button[type="button"]')!;
+  flushSync(() => typeTrigger.click());
+  const typePanel = typeCells[0].querySelector(`#${typeTrigger.getAttribute('aria-controls')}`);
+  expect(typePanel?.textContent).toContain('builtin.keywords');
 
   clickButton(target, 'New check');
   const typeSelect = [...target.querySelectorAll<HTMLSelectElement>('select')].find((select) =>

@@ -184,6 +184,7 @@
           variant="danger"
           small
           busy={write.key === `invitation-${invitation.id}`}
+          srContext={`invitation for ${invitation.email}`}
           onclick={() => removeInvitation(invitation.id, invitation.email)}
           disabled={write.busy || invitations.isPlaceholderData}
         >

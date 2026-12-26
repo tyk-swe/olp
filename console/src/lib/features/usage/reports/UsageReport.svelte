@@ -127,6 +127,9 @@
 
   const estimate = $derived(presentEstimate(report.summary));
   const dimensionLabel = $derived(dimensionLabels[applied.dimension]);
+  const hasFilters = $derived(
+    Object.entries(applied.filters).some(([key, value]) => key !== 'start' && key !== 'end' && Boolean(value))
+  );
 
   function hasNonZeroValue(value: string | null | undefined): boolean {
     if (value == null || value.trim() === '') return false;
@@ -276,6 +279,8 @@
     rows={report.breakdown}
     key={(item) => item.dimension}
     emptyTitle="No usage in this time range"
+    filtering={hasFilters}
+    itemLabel={['breakdown row', 'breakdown rows']}
     label="Usage breakdown"
     caption={`Usage breakdown by ${dimensionLabel}`}
     columns={[
@@ -343,7 +348,11 @@
       </td>
       {#if canViewRequests}
         <td class="num">
-          <a class="requests-link" href={usageRowRequestsHref(applied.dimension, item.dimension, applied)}>
+          <a
+            class="requests-link"
+            href={usageRowRequestsHref(applied.dimension, item.dimension, applied)}
+            aria-label={`View requests for ${item.dimension}`}
+          >
             View requests
           </a>
         </td>

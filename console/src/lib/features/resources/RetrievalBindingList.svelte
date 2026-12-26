@@ -52,7 +52,9 @@
       </small>
     </td>
     <td>
-      <Button busy={false} variant="quiet" small onclick={() => edit(item.id)} disabled={busy}>Inspect / edit</Button>
+      <Button busy={false} variant="quiet" small srContext={item.name} onclick={() => edit(item.id)} disabled={busy}>
+        Inspect / edit
+      </Button>
     </td>
   {/snippet}
 </QueryTable>

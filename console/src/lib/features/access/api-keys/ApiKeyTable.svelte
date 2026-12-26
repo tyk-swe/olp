@@ -196,9 +196,10 @@
         <div class="row-actions">
           <a class="button button-secondary button-sm" href={resolve(`keys/${key.id}`)}>
             {canManage && usable && !key.workload_issuer_id ? 'Edit' : 'View'}
+            <span class="sr-only">{key.name}</span>
           </a>
           <Menu label={`Actions for ${key.name}`}>
-            <a href={resolve(`usage?api_key_id=${key.id}`)}>Usage</a>
+            <a href={resolve(`usage?api_key_id=${key.id}`)}>Usage <span class="sr-only">for {key.name}</span></a>
             {#if rowEditable && usable}
               {#if key.paused_at}
                 <button type="button" onclick={() => onResume(key)} disabled={busy}>

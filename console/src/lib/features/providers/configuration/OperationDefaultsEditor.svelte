@@ -55,6 +55,7 @@
           </p>
           {#if dialect}<Button
               {disabled}
+              srContext={`for ${name}`}
               onclick={() => {
                 draft.set([...path, name, 'dialect'], dialect);
                 onChange();

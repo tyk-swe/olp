@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -238,6 +239,7 @@
     </fieldset>
   </div>
 
+  <FormRequiredLegend />
   <SelectField label="Phase" options={phaseOptions} bind:value={phase} />
   <TextareaField full label="Text" rows={6} required bind:value={text} />
 

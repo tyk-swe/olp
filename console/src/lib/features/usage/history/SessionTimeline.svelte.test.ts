@@ -101,6 +101,10 @@ describe('SessionTimeline', () => {
     expect(target.textContent).toContain('$0.13');
     expect(target.textContent).toContain('2 errors');
     expect(target.querySelector(`a[href="/traces/${TRACE_ID}"]`)).not.toBeNull();
+    const viewLink = target.querySelector<HTMLAnchorElement>('a[href="/requests/req-1?session_id=sess-42"]');
+    expect(viewLink).not.toBeNull();
+    expect(viewLink?.textContent?.trim()).toBe('View');
+    expect(viewLink?.getAttribute('aria-label')).toBe('View request req-1');
     expect(target.querySelector('.latency-fill')).not.toBeNull();
   });
 });

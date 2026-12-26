@@ -5,6 +5,7 @@
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -78,6 +79,7 @@
 <section aria-labelledby="discounts-title">
   <h2 class="sr-only" id="discounts-title">Provider cost discounts</h2>
   <form class="card stack-card" novalidate onsubmit={addDiscount}>
+    <FormRequiredLegend />
     <fieldset class="form-grid" disabled={create.busy}>
       <FormField label="Provider kind" error={create.fieldErrors.providerKind}>
         {#snippet control(attributes)}

@@ -270,6 +270,82 @@ describe('route draft editor', () => {
       )
     );
     expect(document.title.startsWith('gpt-4o-prod · ')).toBe(true);
+    expect(findButton(target, 'Connect')).toBeDefined();
+  });
+
+  it('opens the Connect quickstart dialog for active published routes and hides Connect on draft, new, and retired routes', async () => {
+    serve(
+      routes({
+        'GET /api/v1/routes/active-route': {
+          id: 'active-route',
+          etag: 'etag-1',
+          slug: 'gpt-4o-prod',
+          state: 'active',
+          project_id: null,
+          project_name: null,
+          revision_count: 1,
+          created_at: '2026-01-01T00:00:00Z',
+          retired_at: null,
+          retired_by: null,
+          latest_revision: { ...draft, id: 'rev-1', revision: 1, activated_at: '2026-01-01T00:00:00Z' }
+        },
+        'GET /api/v1/routes/retired-route': {
+          id: 'retired-route',
+          etag: 'etag-2',
+          slug: 'old-route',
+          state: 'retired',
+          project_id: null,
+          project_name: null,
+          revision_count: 1,
+          created_at: '2026-01-01T00:00:00Z',
+          retired_at: '2026-01-02T00:00:00Z',
+          retired_by: null,
+          latest_revision: { ...draft, id: 'rev-2', revision: 1, activated_at: '2026-01-01T00:00:00Z' }
+        },
+        'GET /api/v1/routes/draft-id': () => problem(404, 'Missing route'),
+        'GET /api/v1/route-drafts/draft-id': draft,
+        'GET /api/v1/catalog': {
+          items: [
+            {
+              id: 'gpt-4o-prod',
+              samples: [
+                {
+                  sdk: 'openai',
+                  operation: 'generation',
+                  code: 'response = client.chat.completions.create(model="gpt-4o-prod", messages=[])'
+                },
+                { sdk: 'anthropic', operation: 'generation', code: 'client.messages.create(model="gpt-4o-prod")' }
+              ]
+            }
+          ]
+        },
+        'GET /api/v1/provider-models': { items: [] }
+      }),
+      ['read', 'configure']
+    );
+
+    const activeView = mountWithState(RouteDraftEditor, { routeId: 'active-route' }, { attach: true });
+    await eventually(() => expect(findButton(activeView.target, 'Connect')).toBeDefined());
+    findButton(activeView.target, 'Connect')!.click();
+    await eventually(() => expect(activeView.target.textContent).toContain('Connect to gpt-4o-prod'));
+    await eventually(() => expect(activeView.target.querySelector('pre')?.textContent).toContain('gpt-4o-prod'));
+    expect(activeView.target.querySelector('pre')?.textContent).toContain('$OLP_API_KEY');
+    expect(activeView.target.textContent).toContain('Anthropic Python');
+    await activeView.unmount();
+
+    const newView = mountWithState(RouteDraftEditor, {}, { attach: true });
+    expect(findButton(newView.target, 'Connect')).toBeUndefined();
+    await newView.unmount();
+
+    const draftView = mountWithState(RouteDraftEditor, { routeId: 'draft-id', draft: true }, { attach: true });
+    await eventually(() => expect(draftView.target.textContent).toContain('Delete draft'));
+    expect(findButton(draftView.target, 'Connect')).toBeUndefined();
+    await draftView.unmount();
+
+    const retiredView = mountWithState(RouteDraftEditor, { routeId: 'retired-route' }, { attach: true });
+    await eventually(() => expect(document.title.startsWith('old-route · ')).toBe(true));
+    expect(findButton(retiredView.target, 'Connect')).toBeUndefined();
+    await retiredView.unmount();
   });
 
   it('sets document.title to New route on create views and Route while loading edit views', async () => {

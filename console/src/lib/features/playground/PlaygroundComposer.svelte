@@ -13,8 +13,17 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
+  import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
+  import PlaygroundVariablesPanel from './PlaygroundVariablesPanel.svelte';
   import PublicKeyField from './PublicKeyField.svelte';
   import { translationFormats } from './audioTranslation';
+  import {
+    IMAGE_FILE_ACCEPT,
+    MAX_IMAGE_ATTACHMENTS_PER_MESSAGE,
+    formatAttachmentLabel,
+    readImageFile,
+    validateImageUrl
+  } from './imageAttachments';
   import { nativeDialects } from './nativeOperation';
   import { playgroundTemplates } from '#lib/requestTemplates.js';
   import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
@@ -76,9 +85,130 @@
   const running = $derived(playground.running);
   let composerEl = $state<HTMLFormElement>();
   let threadListEl = $state<HTMLDivElement>();
+  let promptFileInputEl = $state<HTMLInputElement>();
+  let turnFileInputEl = $state<HTMLInputElement>();
+  let activeTurnAttachIndex = $state<number | null>(null);
+  let draggingPromptFiles = $state(false);
+  let urlEntryOpen = $state(false);
+  let imageUrlDraft = $state('');
+  let imageUrlError = $state('');
 
   function promptTextarea() {
     return composerEl?.querySelector<HTMLTextAreaElement>('textarea[data-prompt-input]');
+  }
+
+  async function attachFiles(files: readonly File[], turnIndex: number | null) {
+    if (files.length === 0) return;
+    playground.attachmentError = '';
+    const existingCount =
+      turnIndex === null
+        ? playground.inputAttachments.length
+        : (playground.messages[turnIndex]?.attachments?.length ?? 0);
+    if (existingCount + files.length > MAX_IMAGE_ATTACHMENTS_PER_MESSAGE) {
+      playground.attachmentError = `At most ${MAX_IMAGE_ATTACHMENTS_PER_MESSAGE} images are allowed per message.`;
+      return;
+    }
+    const readResults = await Promise.all(files.map((file) => readImageFile(file)));
+    const firstError = readResults.find((res) => !res.ok);
+    if (firstError && !firstError.ok) {
+      playground.attachmentError = firstError.error;
+      return;
+    }
+    const attachments = readResults.flatMap((res) => (res.ok ? [res.value] : []));
+    if (turnIndex === null) {
+      playground.addInputAttachments(attachments);
+    } else {
+      playground.addMessageAttachments(turnIndex, attachments);
+    }
+  }
+
+  async function handlePromptFileChange(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    await attachFiles(files, null);
+  }
+
+  async function handleTurnFileChange(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    const targetIndex = activeTurnAttachIndex;
+    activeTurnAttachIndex = null;
+    input.value = '';
+    if (targetIndex === null) return;
+    await attachFiles(files, targetIndex);
+  }
+
+  function openTurnFilePicker(index: number) {
+    activeTurnAttachIndex = index;
+    turnFileInputEl?.click();
+  }
+
+  function clipboardFiles(event: ClipboardEvent): File[] {
+    const dt = event.clipboardData;
+    if (!dt) return [];
+    const directFiles = Array.from(dt.files ?? []);
+    if (directFiles.length > 0) return directFiles;
+    const itemFiles: File[] = [];
+    for (const item of Array.from(dt.items ?? [])) {
+      if (item.kind === 'file') {
+        const file = item.getAsFile();
+        if (file) itemFiles.push(file);
+      }
+    }
+    return itemFiles;
+  }
+
+  function handlePaste(event: ClipboardEvent, turnIndex: number | null) {
+    const files = clipboardFiles(event);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void attachFiles(files, turnIndex);
+  }
+
+  function handlePromptDragOver(event: DragEvent) {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+    draggingPromptFiles = true;
+  }
+
+  function handlePromptDragLeave(event: DragEvent) {
+    const current = event.currentTarget as HTMLElement | null;
+    const related = event.relatedTarget as Node | null;
+    if (current && related && current.contains(related)) return;
+    draggingPromptFiles = false;
+  }
+
+  function handlePromptDrop(event: DragEvent) {
+    draggingPromptFiles = false;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void attachFiles(files, null);
+  }
+
+  function addImageUrl() {
+    imageUrlError = '';
+    const parsed = validateImageUrl(imageUrlDraft);
+    if (!parsed.ok) {
+      imageUrlError = parsed.error;
+      return;
+    }
+    if (playground.addInputAttachments([parsed.value])) {
+      imageUrlDraft = '';
+      urlEntryOpen = false;
+    }
+  }
+
+  function handleImageUrlKeydown(event: KeyboardEvent) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addImageUrl();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      urlEntryOpen = false;
+      imageUrlError = '';
+    }
   }
 
   function clearThread(origin?: Element | null) {
@@ -266,6 +396,9 @@
       />
     </div>
   {:else if playground.composer === 'basic'}
+    {#if playground.promptLibrary}
+      <PlaygroundPromptBar promptLibrary={playground.promptLibrary} disabled={running} />
+    {/if}
     <Advanced label="System prompt" open={Boolean(playground.systemPrompt.trim())}>
       <TextareaField
         label="System instructions"
@@ -274,6 +407,9 @@
         placeholder="Optional system prompt sent before the conversation…"
       />
     </Advanced>
+    {#if playground.promptLibrary}
+      <PlaygroundVariablesPanel promptLibrary={playground.promptLibrary} disabled={running} />
+    {/if}
     <div class="params-grid">
       <InputField
         label="Temperature"
@@ -334,16 +470,30 @@
                     }
                   }}
                 />
-                <Button
-                  variant="quiet"
-                  icon
-                  small
-                  data-remove-turn
-                  aria-label={`Remove turn ${index + 1}`}
-                  onclick={(event) => removeTurn(index, event.currentTarget)}
-                >
-                  <NavIcon name="close" size={14} />
-                </Button>
+                <div class="thread-item-actions">
+                  {#if msg.role === 'user'}
+                    <Button
+                      variant="quiet"
+                      small
+                      disabled={(msg.attachments?.length ?? 0) >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
+                      aria-label={`Attach image to turn ${index + 1}`}
+                      onclick={() => openTurnFilePicker(index)}
+                    >
+                      <NavIcon name="image" size={13} />
+                      Image
+                    </Button>
+                  {/if}
+                  <Button
+                    variant="quiet"
+                    icon
+                    small
+                    data-remove-turn
+                    aria-label={`Remove turn ${index + 1}`}
+                    onclick={(event) => removeTurn(index, event.currentTarget)}
+                  >
+                    <NavIcon name="close" size={14} />
+                  </Button>
+                </div>
               </div>
               <TextareaField
                 inline
@@ -351,22 +501,162 @@
                 rows={2}
                 value={msg.content}
                 oninput={(event) => playground.updateMessage(index, { content: event.currentTarget.value })}
+                onpaste={msg.role === 'user' ? (event) => handlePaste(event, index) : undefined}
                 placeholder="Turn message content…"
               />
+              {#if msg.attachments?.length}
+                <div class="attachment-strip" data-testid={`turn-${index}-attachments`}>
+                  {#each msg.attachments as att, attIndex (`${att.url}-${attIndex}`)}
+                    <div class="attachment-chip">
+                      <img class="attachment-thumb" src={att.url} alt={formatAttachmentLabel(att)} />
+                      <span class="attachment-name" title={formatAttachmentLabel(att)}>
+                        {formatAttachmentLabel(att)}
+                      </span>
+                      <Button
+                        variant="quiet"
+                        icon
+                        small
+                        aria-label={`Remove turn ${index + 1} image ${attIndex + 1}`}
+                        onclick={() => playground.removeMessageAttachment(index, attIndex)}
+                      >
+                        <NavIcon name="close" size={12} />
+                      </Button>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
             </div>
           {/each}
         </div>
+        <input
+          bind:this={turnFileInputEl}
+          type="file"
+          accept={IMAGE_FILE_ACCEPT}
+          multiple
+          hidden
+          onchange={handleTurnFileChange}
+        />
       </div>
     {/if}
-    <TextareaField
-      label={playground.messages.length > 0 ? 'Follow-up prompt' : 'Prompt'}
-      data-prompt-input
-      bind:value={playground.input}
-      rows={playground.messages.length > 0 ? 4 : 9}
-      onkeydown={submitShortcut}
-      placeholder={playground.messages.length > 0 ? 'Send a follow-up turn…' : 'Ask the model something…'}
-      externalErrorId={errorIdFor('input')}
-    />
+    <div
+      class="prompt-dropzone"
+      class:dragging={draggingPromptFiles}
+      role="region"
+      aria-label="Prompt and image attachments"
+      ondragover={handlePromptDragOver}
+      ondragleave={handlePromptDragLeave}
+      ondrop={handlePromptDrop}
+    >
+      <TextareaField
+        label={playground.messages.length > 0 ? 'Follow-up prompt' : 'Prompt'}
+        data-prompt-input
+        bind:value={playground.input}
+        rows={playground.messages.length > 0 ? 4 : 9}
+        onkeydown={submitShortcut}
+        onpaste={(event) => handlePaste(event, null)}
+        placeholder={playground.messages.length > 0
+          ? 'Send a follow-up turn or paste/drop images…'
+          : 'Ask the model something, or paste/drop PNG, JPEG, GIF, or WebP images…'}
+        externalErrorId={errorIdFor('input')}
+      />
+      <div class="attachment-toolbar">
+        <input
+          bind:this={promptFileInputEl}
+          id={`${id}-image-upload`}
+          type="file"
+          accept={IMAGE_FILE_ACCEPT}
+          multiple
+          hidden
+          data-testid="prompt-image-file-input"
+          onchange={handlePromptFileChange}
+        />
+        <Button
+          small
+          disabled={playground.inputAttachments.length >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
+          onclick={() => promptFileInputEl?.click()}
+        >
+          <NavIcon name="image" size={14} />
+          Attach images
+        </Button>
+        <Button
+          small
+          variant="quiet"
+          disabled={playground.inputAttachments.length >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
+          onclick={() => {
+            urlEntryOpen = !urlEntryOpen;
+            imageUrlError = '';
+          }}
+        >
+          <NavIcon name="link" size={14} />
+          Add image URL
+        </Button>
+        <small class="attachment-hint">
+          PNG, JPEG, GIF, WebP · {playground.inputAttachments.length}/{MAX_IMAGE_ATTACHMENTS_PER_MESSAGE} · max 10 MiB
+        </small>
+      </div>
+      {#if urlEntryOpen}
+        <div class="url-entry-row" data-testid="image-url-entry">
+          <div class="url-input-wrap">
+            <InputField
+              label="Image URL"
+              type="url"
+              bind:value={imageUrlDraft}
+              placeholder="https://example.com/screenshot.png"
+              error={imageUrlError || undefined}
+              onkeydown={handleImageUrlKeydown}
+            />
+          </div>
+          <div class="url-entry-actions">
+            <Button small onclick={addImageUrl}>Add</Button>
+            <Button
+              small
+              variant="quiet"
+              onclick={() => {
+                urlEntryOpen = false;
+                imageUrlError = '';
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      {/if}
+      {#if playground.inputAttachments.length > 0}
+        <div class="attachment-strip" data-testid="prompt-attachments">
+          {#each playground.inputAttachments as att, attIndex (`${att.url}-${attIndex}`)}
+            <div class="attachment-chip" data-testid={`prompt-attachment-${attIndex}`}>
+              <img class="attachment-thumb" src={att.url} alt={formatAttachmentLabel(att)} />
+              <span class="attachment-name" title={formatAttachmentLabel(att)}>
+                {formatAttachmentLabel(att)}
+              </span>
+              <Button
+                variant="quiet"
+                icon
+                small
+                aria-label={`Remove image ${attIndex + 1}`}
+                onclick={() => playground.removeInputAttachment(attIndex)}
+              >
+                <NavIcon name="close" size={12} />
+              </Button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      {#if playground.attachmentError}
+        <FieldError id={`${id}-attachment-error`} message={playground.attachmentError} />
+      {/if}
+      {#if playground.hasExternalImageAttachments && playground.bedrockSelected}
+        <small class="policy-note" role="status" data-testid="bedrock-url-guidance">
+          Bedrock routes require inline uploaded image files rather than external image URLs. Upload the image directly
+          to test against this route.
+        </small>
+      {:else if playground.hasExternalImageAttachments && playground.surface === 'gemini'}
+        <small class="policy-note" role="status" data-testid="gemini-url-guidance">
+          Gemini requires an explicit MIME type for images. Upload the image directly to send inline bytes with its MIME
+          type.
+        </small>
+      {/if}
+    </div>
     {#if playground.mode === 'tools'}<TextareaField
         label="Tools JSON"
         bind:value={playground.toolsJson}
@@ -499,6 +789,85 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
+  }
+  .thread-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .prompt-dropzone {
+    display: grid;
+    gap: 0.5rem;
+    border-radius: var(--radius-field);
+    transition:
+      background var(--duration-press) var(--ease-out),
+      outline-color var(--duration-press) var(--ease-out);
+  }
+  .prompt-dropzone.dragging {
+    background: var(--surface-subtle);
+    outline: 2px dashed var(--border-selected);
+    outline-offset: 4px;
+  }
+  .attachment-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .attachment-hint {
+    margin-left: auto;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+  .url-entry-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.5rem;
+    padding: 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+  }
+  .url-input-wrap {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+  .url-entry-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .attachment-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .attachment-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 15rem;
+    padding: 0.25rem 0.375rem 0.25rem 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+  }
+  .attachment-thumb {
+    width: 2.25rem;
+    height: 2.25rem;
+    object-fit: cover;
+    border-radius: var(--radius-item);
+    border: 1px solid var(--border-hairline);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .attachment-name {
+    font-size: var(--text-caption);
+    color: var(--foreground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .thread-item-head :global(select) {
     padding: 0.125rem 0.375rem;

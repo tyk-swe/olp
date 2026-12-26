@@ -68,6 +68,8 @@
   key={(value) => value.id}
   label="Tool calls"
   loading="Loading tool calls…"
+  filtering={Boolean(applied.project || applied.key)}
+  itemLabel={['tool call', 'tool calls']}
   emptyTitle="No tool calls in this view"
   emptyText="Recorded MCP and tool call attempts matching your filters will appear here."
   columns={[
@@ -85,7 +87,9 @@
       <code>{value.tool_alias}</code>
       <details>
         <summary>Attempt {value.id}</summary>
-        <a class="table-link" href={resolve(`activity/tool-calls/${value.id}`)}> Inspect and resolve </a>
+        <a class="table-link" href={resolve(`activity/tool-calls/${value.id}`)}>
+          Inspect and resolve <span class="sr-only">attempt {value.id}</span>
+        </a>
         <dl class="detail-list">
           <dt>Dispatch</dt>
           <dd><code>{value.dispatch_id}</code></dd>
