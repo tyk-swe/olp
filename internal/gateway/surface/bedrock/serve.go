@@ -68,11 +68,11 @@ func (t turn) route() (*routing.Route, *fault.Error) {
 	if !ids.ValidRouteSlug(slug) {
 		return nil, fault.InvalidRequest("invalid_value", "model must name a published route slug.", nil)
 	}
-	route, ok := t.x.Snapshot().FindRoute(slug)
+	route, suffix, ok := t.x.Snapshot().ResolveBoundRoute(slug)
 	if !ok {
 		return nil, fault.ModelNotFound(slug)
 	}
-	t.x.Plan.Leg.Route = &route
+	t.x.Plan.Leg.BindRoute(&route, suffix)
 	if t.x.Plan.Strict() {
 		// A release may have changed between the dispatch wrapper and begin.
 		// Never let that race serve strict work through the transformed resource path.

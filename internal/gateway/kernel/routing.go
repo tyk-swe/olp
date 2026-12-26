@@ -43,6 +43,13 @@ type RouteLeg struct {
 	lazyPrepare     routing.PrepareCandidate
 }
 
+// BindRoute records the resolved route and any captured wildcard model suffix
+// on the current leg so downstream target selection binds wildcard targets.
+func (l *RouteLeg) BindRoute(route *routing.Route, suffix string) {
+	l.Route = route
+	l.modelSuffix = suffix
+}
+
 type attemptBudget struct {
 	fixed      bool
 	spent      int

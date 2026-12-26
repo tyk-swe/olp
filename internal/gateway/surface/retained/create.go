@@ -114,12 +114,12 @@ func (s surface) checkSubmission(r *http.Request, reply retainedReply, operation
 }
 
 func (s surface) admitRoute(x *kernel.Run, auth keyauthority.Authority, slug, operation string, requireStrict bool) (*routing.Route, *fault.Error) {
-	candidate, ok := x.Snapshot().FindRoute(slug)
+	candidate, suffix, ok := x.Snapshot().ResolveBoundRoute(slug)
 	if !ok {
 		return nil, fault.ModelNotFound(slug)
 	}
 	route := &candidate
-	x.Plan.Leg.Route = route
+	x.Plan.Leg.BindRoute(route, suffix)
 	if requireStrict && !route.Fidelity.Strict() {
 		return nil, fault.PolicyUnavailable("strict_route_required", "Native agent resources require a strict route.")
 	}

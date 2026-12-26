@@ -128,11 +128,11 @@ func (t sessionTurn) route() (*routing.Route, *fault.Error) {
 		return nil, fault.InvalidRequest("invalid_value", "model must name a published route slug.", new("model"))
 	}
 	snapshot := t.x.Snapshot()
-	route, ok := snapshot.FindRoute(slug)
+	route, suffix, ok := snapshot.ResolveBoundRoute(slug)
 	if !ok {
 		return nil, fault.ModelNotFound(slug)
 	}
-	t.x.Plan.Leg.Route = &route
+	t.x.Plan.Leg.BindRoute(&route, suffix)
 	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
