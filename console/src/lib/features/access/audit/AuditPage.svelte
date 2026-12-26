@@ -29,7 +29,12 @@
   import { errorMessage } from '#lib/management/http.js';
   import { timeInputType } from '#lib/listing/filters.js';
   import { formatDate, stateTitle } from '#lib/format.js';
-  import { auditList, AUDIT_RANGE_MESSAGE, auditActorLabel } from '#lib/features/access/audit/auditListState.js';
+  import {
+    auditList,
+    auditSearch,
+    AUDIT_RANGE_MESSAGE,
+    auditActorLabel
+  } from '#lib/features/access/audit/auditListState.js';
 
   const listState = auditList.init();
   const filters = auditList.useFilters(() => listState);
@@ -148,7 +153,7 @@
     emptyWhen={auditEmpty}
     emptyTitle="No audit events"
     emptyText="Administrative changes and access events will appear here as they occur."
-    filtering={Boolean(auditSearch(urlFilters))}
+    filtering={Boolean(auditSearch(filters.applied))}
     itemLabel={['audit event', 'audit events']}
     caption="Audit events, newest first"
     columns={['Occurred', 'Actor', 'Action', 'Resource', 'Outcome', 'Source IP', 'User agent']}
