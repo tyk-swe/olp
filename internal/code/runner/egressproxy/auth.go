@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -99,9 +100,6 @@ func (s *Server) InvalidateStage(tokenHash string) {
 	s.cache.invalidate(func(k string, e cacheEntry) bool {
 		return e.role == "stage" && (tokenHash == "" || k == key)
 	})
-	if tokenHash != "" {
-		s.flight.Forget(key)
-	}
 }
 
 func (c *authCache) invalidate(matches func(string, cacheEntry) bool) {
@@ -109,16 +107,6 @@ func (c *authCache) invalidate(matches func(string, cacheEntry) bool) {
 	defer c.Unlock()
 	c.generation++
 	maps.DeleteFunc(c.entries, matches)
-}
-
-func (c *authCache) get(key string, now time.Time) (cacheEntry, bool) {
-	c.Lock()
-	defer c.Unlock()
-	entry, ok := c.entries[key]
-	if !ok || !now.Before(entry.expires) {
-		return cacheEntry{}, false
-	}
-	return entry, true
 }
 
 func (c *authCache) getOrGeneration(key string, now time.Time) (cacheEntry, bool, uint64) {
@@ -216,10 +204,14 @@ func (s *Server) runner(ctx context.Context, hash string) (grant, bool) {
 
 func (s *Server) lookup(ctx context.Context, role, hash string, load func(context.Context) authResult) (grant, bool) {
 	key := cacheKey(role, hash)
-	if entry, ok := s.cache.get(key, time.Now()); ok {
+	entry, ok, generation := s.cache.getOrGeneration(key, time.Now())
+	if ok {
 		return entry.grant, entry.allowed
 	}
-	ch := s.flight.DoChan(key, func() (any, error) {
+	// Invalidation must separate new callers from still-running lookups as
+	// well as prevent those lookups from writing to the cache.
+	flightKey := key + ":" + strconv.FormatUint(generation, 10)
+	ch := s.flight.DoChan(flightKey, func() (any, error) {
 		entry, ok, generation := s.cache.getOrGeneration(key, time.Now())
 		if ok {
 			return authResult{grant: entry.grant, allowed: entry.allowed}, nil

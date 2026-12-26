@@ -560,10 +560,20 @@ func TestInFlightInvalidationPreventsStaleCache(t *testing.T) {
 				case "stage":
 					s.InvalidateStage(protocol.Digest([]byte("stage-token")))
 				}
+				// A caller arriving after revocation must not join the old lookup.
+				denied := make(chan bool, 1)
+				go func() {
+					_, ok := s.authenticate(t.Context(), request(role, target).Header)
+					denied <- !ok
+				}()
+				synctest.Wait()
 				close(release)
 				<-done
+				if !<-denied {
+					t.Error("request after invalidation used a stale grant")
+				}
 
-				// Stale result must not have been cached; next request must query fresh and get 407.
+				// The original lookup must not overwrite the fresh denial.
 				checkStatus(t, s, request(role, target), 407)
 				if got := calls.Load(); got != 2 {
 					t.Fatalf("%s lookup calls = %d, want 2", kind, got)
