@@ -131,7 +131,16 @@ cd "$tmp_dir"
 status=0
 
 if (( ${#go_files[@]} > 0 )); then
-  if ! unformatted="$(gofmt -l -- "${go_files[@]}")"; then
+  if ! command -v go >/dev/null 2>&1; then
+    printf 'go is required to check staged Go files. Install go and retry.\n' >&2
+    status=1
+  elif ! goroot="$(go env GOROOT)" || [[ -z "$goroot" ]]; then
+    printf 'Failed to resolve GOROOT from go env GOROOT for staged Go files.\n' >&2
+    status=1
+  elif [[ ! -x "$goroot/bin/gofmt" ]]; then
+    printf 'Could not find executable gofmt at %s.\n' "$goroot/bin/gofmt" >&2
+    status=1
+  elif ! unformatted="$("$goroot/bin/gofmt" -l -- "${go_files[@]}")"; then
     printf 'gofmt failed on staged Go files. Fix syntax errors and run make fmt.\n' >&2
     status=1
   elif [[ -n "$unformatted" ]]; then
