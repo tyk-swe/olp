@@ -9,13 +9,15 @@
     compact = false,
     canCollapse = false,
     onCollapse,
-    onExpand
+    onExpand,
+    onOpenQuickstart
   }: {
     progress: SetupProgress;
     compact?: boolean;
     canCollapse?: boolean;
     onCollapse?: () => void;
     onExpand?: () => void;
+    onOpenQuickstart?: () => void;
   } = $props();
   const current = $derived(progress.steps.find((step) => step.current));
 </script>
@@ -73,6 +75,11 @@
                 >
                   Import LiteLLM config
                 </a>
+              {/if}
+              {#if index === 3 && !step.complete && onOpenQuickstart}
+                <Button variant="secondary" small onclick={onOpenQuickstart}>
+                  <NavIcon name="code" size={14} /> Quickstart
+                </Button>
               {/if}
             </div>
             {#if step.current && step.permissionNote}
