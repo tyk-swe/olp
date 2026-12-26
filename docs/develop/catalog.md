@@ -137,11 +137,27 @@ repository settings with:
   for example `release-2026a`).
 
 Keep `OLP_SIGNING_KEY` and `OLP_SIGNING_KEY_ID` scoped only to the `release`
-environment and delete any repository-level copies after migration. To generate
-a new release key, a maintainer runs `go run ./cmd/olpsign keygen` offline,
-commits the public key to `releaseKeys()` in `internal/platform/signing/keys.go`,
-and updates `OLP_SIGNING_KEY` and `OLP_SIGNING_KEY_ID` in the `release`
-environment.
+environment and delete any repository-level copies after migration. Maintainers
+with repository admin permissions can provision the environment policies,
+migrate the signing credentials without passing raw secret values as CLI
+arguments, and verify the result with
+`scripts/configure-github-environments.sh`:
+
+```sh
+./scripts/configure-github-environments.sh --apply
+gh secret set OLP_SIGNING_KEY --env release
+gh variable set OLP_SIGNING_KEY_ID --env release --body release-2026a
+gh secret delete OLP_SIGNING_KEY
+gh variable delete OLP_SIGNING_KEY_ID
+./scripts/configure-github-environments.sh --check
+```
+
+`gh secret set OLP_SIGNING_KEY --env release` reads the secret interactively or
+from standard input so the signing seed does not appear in shell history or
+process lists. To generate a new release key, a maintainer runs
+`go run ./cmd/olpsign keygen` offline, commits the public key to `releaseKeys()`
+in `internal/platform/signing/keys.go`, and updates `OLP_SIGNING_KEY` and
+`OLP_SIGNING_KEY_ID` in the `release` environment.
 
 To rotate a release key, follow these steps.
 
@@ -211,6 +227,29 @@ must provision this environment in repository settings with:
   `OLP_LIVE_MISTRAL_API_KEY`, `OLP_LIVE_GROQ_API_KEY`, `OLP_LIVE_XAI_API_KEY`,
   `OLP_LIVE_DEEPSEEK_API_KEY`, `OLP_LIVE_CEREBRAS_API_KEY` and
   `OLP_LIVE_MOONSHOT_API_KEY`.
+
+To provision the `catalog-drift` environment, cancel any stale `waiting` or
+`queued` `catalog-drift.yml` runs left behind by prior environment gates,
+configure the nine vendor API key secrets interactively (or via standard input),
+and verify the configuration:
+
+```sh
+./scripts/configure-github-environments.sh --apply --cancel-stale-runs
+for name in \
+  OLP_LIVE_OPENAI_API_KEY \
+  OLP_LIVE_ANTHROPIC_API_KEY \
+  OLP_LIVE_GEMINI_API_KEY \
+  OLP_LIVE_MISTRAL_API_KEY \
+  OLP_LIVE_GROQ_API_KEY \
+  OLP_LIVE_XAI_API_KEY \
+  OLP_LIVE_DEEPSEEK_API_KEY \
+  OLP_LIVE_CEREBRAS_API_KEY \
+  OLP_LIVE_MOONSHOT_API_KEY; do
+  gh secret set "$name" --env catalog-drift
+done
+./scripts/configure-github-environments.sh --check
+gh workflow run catalog-drift.yml
+```
 
 By default, `go run ./cmd/catalogdrift` fails fast with exit status `1` and an
 error on `stderr` (writing nothing to `stdout`) when none of the vendor API key
