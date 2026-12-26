@@ -10,11 +10,16 @@ import (
 	"strconv"
 )
 
-var invalidToolCharacter = regexp.MustCompile(`[^A-Za-z0-9_.:-]`)
+// AWS Bedrock Converse ToolName contract across ToolSpecification.name,
+// SpecificToolChoice.name, and ToolUseBlock.name:
+// https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ContentBlock.html (checked 2026-12-02)
+var bedrockToolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-func bedrockToolName(name string) string {
-	clean := invalidToolCharacter.ReplaceAllString(name, "_")
-	return clean[:min(len(clean), 128)]
+func validateBedrockToolName(name string) error {
+	if !bedrockToolNamePattern.MatchString(name) {
+		return unsupported("tool name")
+	}
+	return nil
 }
 
 func encodeBedrock(c *Generation, model, operation string) (Object, error) {
@@ -214,13 +219,15 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 		return nil, nil
 	}
 	tools := make([]bedrockToolWrap, 0, len(input))
-	names := make(map[string]string, len(input))
+	names := make(map[string]struct{}, len(input))
 	for _, t := range input {
-		name := bedrockToolName(t.Name)
-		if name == "" || names[name] != "" {
+		if err := validateBedrockToolName(t.Name); err != nil {
+			return nil, err
+		}
+		if _, exists := names[t.Name]; exists {
 			return nil, unsupported("tool name")
 		}
-		names[name] = t.Name
+		names[t.Name] = struct{}{}
 		schema := t.Schema
 		if !present(schema) {
 			schema = emptyObjectSchema
@@ -232,7 +239,7 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 			Strict:      t.Strict,
 			Description: t.Description,
 			InputSchema: bedrockInputSchema{JSON: schema},
-			Name:        name,
+			Name:        t.Name,
 		}})
 	}
 	cfg := Object{"tools": raw(tools)}
@@ -251,9 +258,11 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 			if e != nil {
 				return nil, e
 			}
-			original := str(fn["name"])
-			name := bedrockToolName(original)
-			if original == "" || names[name] != original {
+			name := str(fn["name"])
+			if err := validateBedrockToolName(name); err != nil {
+				return nil, err
+			}
+			if _, ok := names[name]; !ok {
 				return nil, unsupported("unknown named tool")
 			}
 			cfg["toolChoice"] = raw(struct {
