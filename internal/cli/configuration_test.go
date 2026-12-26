@@ -124,3 +124,106 @@ func TestConfigImportLiteLLMAndPlanFormat(t *testing.T) {
 		}
 	})
 }
+
+func TestConfigImportPortkeyAndPlanFormat(t *testing.T) {
+	t.Parallel()
+
+	sampleJSON := `{"strategy":{"mode":"single"},"cache":{"mode":"semantic"},"targets":[{"provider":"openai","override_params":{"model":"gpt-4o"}}]}`
+	translatedDoc := json.RawMessage(`{"api_version":"openllmproxy.dev/config/v2","pricing":null,"projects":[],"providers":[],"routes":[]}`)
+
+	var importedJSON string
+	var plannedDoc json.RawMessage
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/configuration/import/portkey":
+			var req contract.PortkeyImportRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode import request: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			importedJSON = req.Json
+			resp := map[string]any{
+				"document": translatedDoc,
+				"required_credentials": []map[string]any{
+					{"credential_ref": "openai/primary", "provider": "openai", "inline_secret_stripped": false},
+				},
+				"warnings": []map[string]any{
+					{"path": "cache", "code": "unsupported_key", "message": "cache is not imported by OpenLLMProxy."},
+				},
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+		case "/api/v1/configuration/export":
+			_, _ = io.WriteString(w, `{"digest":"dest-digest","document":{"api_version":"openllmproxy.dev/config/v2","pricing":null,"projects":[],"providers":[],"routes":[]}}`)
+		case "/api/v1/configuration/plan":
+			var req map[string]json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode plan request: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			plannedDoc = req["document"]
+			_, _ = io.WriteString(w, `{"digest":"plan-digest","actions":[],"blockers":[],"conflicts":[]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	jsonPath := filepath.Join(t.TempDir(), "portkey.json")
+	if err := os.WriteFile(jsonPath, []byte(sampleJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	env := func(key string) string {
+		switch key {
+		case "OLP_MANAGEMENT_URL":
+			return server.URL
+		case "OLP_MANAGEMENT_TOKEN":
+			return "test-token"
+		default:
+			return ""
+		}
+	}
+
+	t.Run("config import-portkey writes translated document and prints warnings", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		runner := Runner{Getenv: env, Out: &out, Err: &errOut}
+		if err := runner.Run(t.Context(), []string{"config", "import-portkey", "--file", jsonPath}); err != nil {
+			t.Fatalf("import-portkey failed: %v", err)
+		}
+		if importedJSON != sampleJSON {
+			t.Errorf("sent json = %q, want %q", importedJSON, sampleJSON)
+		}
+		if !strings.Contains(errOut.String(), "cache") {
+			t.Errorf("stderr %q missing warning for cache", errOut.String())
+		}
+		if !strings.Contains(out.String(), `"openllmproxy.dev/config/v2"`) {
+			t.Errorf("stdout %q missing translated api_version", out.String())
+		}
+	})
+
+	t.Run("config plan --format portkey translates and plans", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		runner := Runner{Getenv: env, Out: &out, Err: &errOut}
+		if err := runner.Run(t.Context(), []string{"config", "plan", "--format", "portkey", "--file", jsonPath}); err != nil {
+			t.Fatalf("plan --format portkey failed: %v", err)
+		}
+		if !strings.Contains(errOut.String(), "cache") {
+			t.Errorf("stderr %q missing warning", errOut.String())
+		}
+		if len(plannedDoc) == 0 {
+			t.Fatal("plan endpoint did not receive translated document")
+		}
+		var saved SavedPlan
+		if err := json.Unmarshal(out.Bytes(), &saved); err != nil {
+			t.Fatalf("unmarshal SavedPlan: %v", err)
+		}
+		if saved.Plan.Digest != "plan-digest" || saved.DestinationDigest != "dest-digest" {
+			t.Errorf("unexpected SavedPlan: %+v", saved)
+		}
+	})
+}

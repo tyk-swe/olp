@@ -43,6 +43,9 @@ it('shows a permission-gated Import LiteLLM config action in the empty state', a
       permitted.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
     ).toBe('Import LiteLLM config')
   );
+  expect(permitted.target.querySelector('a[href$="/settings/configuration?format=portkey"]')?.textContent?.trim()).toBe(
+    'Import Portkey config'
+  );
   expect(permitted.target.querySelector('a[href$="/providers/new"]')?.textContent?.trim()).toBe('Add provider');
 
   serve(routes({ 'GET /api/v1/providers': { items: [], next_cursor: null } }), ['read']);
@@ -50,4 +53,5 @@ it('shows a permission-gated Import LiteLLM config action in the empty state', a
   const viewer = mountWithState(ProviderList, { listState: viewerState });
   await eventually(() => expect(viewer.target.textContent).toContain('No providers configured'));
   expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
+  expect(viewer.target.querySelector('a[href*="format=portkey"]')).toBeNull();
 });

@@ -36,6 +36,7 @@
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/routes'));
   const canImportLiteLLM = $derived(access.allows('POST /api/v1/configuration/import/litellm'));
+  const canImportPortkey = $derived(access.allows('POST /api/v1/configuration/import/portkey'));
   const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
   const canTestPlayground = $derived(access.allows('POST /api/v1/playground'));
   const queryClient = useQueryClient();
@@ -266,6 +267,11 @@
     {#if !filtering && canImportLiteLLM}
       <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=litellm`}>
         Import LiteLLM config
+      </a>
+    {/if}
+    {#if !filtering && canImportPortkey}
+      <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=portkey`}>
+        Import Portkey config
       </a>
     {/if}
   {/snippet}

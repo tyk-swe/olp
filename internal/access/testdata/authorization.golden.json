@@ -329,6 +329,7 @@
     "POST /api/v1/code/routes/{id}/publish": "YYYY----YYYY--",
     "POST /api/v1/configuration/apply": "Y-Y-----Y-YY--",
     "POST /api/v1/configuration/import/litellm": "Y-Y-----Y-YY--",
+    "POST /api/v1/configuration/import/portkey": "Y-Y-----Y-YY--",
     "POST /api/v1/configuration/plan": "Y-Y-----Y-YY--",
     "POST /api/v1/delegation-consents": "YYYYYY--YYY---",
     "POST /api/v1/guardrail-attachments": "YYYYYY--YYYY--",

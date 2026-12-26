@@ -4659,6 +4659,47 @@ type PollingBillingScope struct {
 	WorkspaceIds *[]string `json:"workspace_ids,omitempty"`
 }
 
+// PortkeyCredentialSlot Named credential slot required by a translated Portkey provider. Never carries raw secret material.
+type PortkeyCredentialSlot struct {
+	// CredentialRef Logical credential binding reference (e.g. openai/primary).
+	CredentialRef string `json:"credential_ref"`
+
+	// InlineSecretStripped True when an inline secret value was stripped during translation.
+	InlineSecretStripped bool `json:"inline_secret_stripped"`
+
+	// Provider Translated provider name owning this slot.
+	Provider string `json:"provider"`
+
+	// SourceEnv Environment variable name referenced by the source config, if any.
+	SourceEnv *string `json:"source_env,omitempty"`
+}
+
+// PortkeyImportRequest Portkey JSON config payload to translate into a native OpenLLMProxy configuration document.
+type PortkeyImportRequest struct {
+	// Json Raw Portkey JSON config content.
+	Json string `json:"json"`
+}
+
+// PortkeyImportResponse Translated secret-free native configuration document, required credential slots, and warnings.
+type PortkeyImportResponse struct {
+	// Document Secret-free desired-state artifact using natural destination identities. Code UUIDs are artifact-local references, never requested destination IDs.
+	Document            ConfigurationDocument   `json:"document"`
+	RequiredCredentials []PortkeyCredentialSlot `json:"required_credentials"`
+	Warnings            []PortkeyImportWarning  `json:"warnings"`
+}
+
+// PortkeyImportWarning Structured warning for an unsupported Portkey directive or translation adjustment.
+type PortkeyImportWarning struct {
+	// Code Machine-readable warning category.
+	Code string `json:"code"`
+
+	// Message Human-readable explanation without echoing secret values.
+	Message string `json:"message"`
+
+	// Path JSON path of the affected directive (e.g. cache or targets[0].api_key).
+	Path string `json:"path"`
+}
+
 // PriceCeiling defines model for PriceCeiling.
 type PriceCeiling struct {
 	InputPerMillion  nullable.Nullable[string] `json:"input_per_million,omitempty"`

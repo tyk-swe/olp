@@ -91,10 +91,18 @@ describe('navigation', () => {
 
     expect(labels(fullGrant)).toContain('Create an API key');
     expect(labels(fullGrant)).toContain('Import LiteLLM config');
+    expect(labels(fullGrant)).toContain('Import Portkey config');
     expect(paletteEntries(fullGrant)).toContainEqual(
       expect.objectContaining({
         label: 'Import LiteLLM config',
         href: '/settings/configuration?format=litellm',
+        group: 'Create'
+      })
+    );
+    expect(paletteEntries(fullGrant)).toContainEqual(
+      expect.objectContaining({
+        label: 'Import Portkey config',
+        href: '/settings/configuration?format=portkey',
         group: 'Create'
       })
     );

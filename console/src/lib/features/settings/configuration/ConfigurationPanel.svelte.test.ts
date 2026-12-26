@@ -349,7 +349,7 @@ it('keeps the file picker keyboard-focusable when enabled, unfocusable while bus
   Object.defineProperty(uploadInput!, 'files', { value: [file], configurable: true });
   uploadInput!.dispatchEvent(new Event('change', { bubbles: true }));
 
-  await eventually(() => expect(target.textContent).toContain('config.json'));
+  await eventually(() => expect(target.querySelector('.file-meta')?.textContent).toContain('config.json'));
   expect(target.textContent).toContain('Replace file (.yaml, .yml, .json)');
   expect(artifact.value).toBe(uploadedJSON);
 });
@@ -693,4 +693,78 @@ it('links artifact JSON and binding parse errors to their inputs without duplica
   expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   setFieldValue(code, '{}');
   expect(code.getAttribute('aria-invalid')).toBeNull();
+});
+
+it('selects Portkey config.json from ?format=portkey, preserves format on .json upload, and flows into Plan', async () => {
+  mockPage.url = new URL('http://localhost/settings/configuration?format=portkey');
+  const translatedDocument = {
+    api_version: 'openllmproxy.dev/config/v2',
+    projects: [],
+    providers: [{ name: 'openai' }],
+    routes: [{ slug: 'gpt-4o' }],
+    pricing: null
+  };
+  let receivedJSON = '';
+  let plannedBody: unknown = null;
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/configuration/import/portkey') {
+        const body = (await request.json()) as { json: string };
+        receivedJSON = body.json;
+        return json({
+          document: translatedDocument,
+          required_credentials: [
+            { credential_ref: 'openai/primary', provider: 'openai', inline_secret_stripped: true }
+          ],
+          warnings: [{ path: 'cache', code: 'unsupported_key', message: 'cache is not imported by OpenLLMProxy.' }]
+        });
+      }
+      if (path === '/api/v1/configuration/plan') {
+        plannedBody = await request.json();
+        return json({
+          digest: 'portkey-plan-digest',
+          actions: [{ kind: 'provider', key: 'provider/openai', action: 'create', detail: '' }],
+          blockers: [],
+          conflicts: []
+        });
+      }
+      return json({});
+    },
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(ConfigurationPanel, undefined, { attach: true });
+  const portkeyRadio = findControl(target, 'Portkey config.json', HTMLInputElement);
+  expect(portkeyRadio.checked).toBe(true);
+
+  const portkeyJSON = JSON.stringify({
+    provider: 'openai',
+    api_key: 'sk-inline',
+    override_params: { model: 'gpt-4o' },
+    cache: { mode: 'semantic' }
+  });
+  const uploadInput = target.querySelector('input[type="file"]') as HTMLInputElement;
+  const file = new File([portkeyJSON], 'portkey-config.json', { type: 'application/json' });
+  Object.defineProperty(uploadInput, 'files', { value: [file], configurable: true });
+  uploadInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+  await eventually(() =>
+    expect(target.querySelector('[data-testid="litellm-translation-summary"]')?.textContent).toContain(
+      'Translation summary · 1 provider, 1 route mapped · 1 unsupported key skipped'
+    )
+  );
+  expect(portkeyRadio.checked).toBe(true);
+  expect(receivedJSON).toBe(portkeyJSON);
+
+  const secretInput = target.querySelector<HTMLInputElement>('#secret-openai\\/primary');
+  expect(secretInput).not.toBeNull();
+  setFieldValue(secretInput!, 'sk-live-bound-key');
+
+  clickButton(target, 'Plan');
+  await eventually(() => expect(target.querySelector('[data-testid="promotion-plan"]')).not.toBeNull());
+  expect(plannedBody).toMatchObject({
+    document: translatedDocument,
+    secret_bindings: { 'openai/primary': 'sk-live-bound-key' }
+  });
 });
