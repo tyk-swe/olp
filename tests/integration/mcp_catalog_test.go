@@ -341,6 +341,20 @@ func TestMCPCatalogReviewApproval(t *testing.T) {
 	if fixture.calls.Load() != 0 {
 		t.Fatalf("fixture saw %d tools/call requests", fixture.calls.Load())
 	}
+	toolPath := "/api/v1/mcp-servers/" + saved.ID + "/tool-tests"
+	const live = `{"tool_name":"status","mode":"live","arguments":{}}`
+	projectViewer := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag) VALUES($1::uuid,$1::text||'@example.com','Scoped operator','operator','assigned',$1::uuid)`, projectViewer)
+	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'viewer',$3)`, projectID, projectViewer, ownerID)
+	expectStatus(t, "project viewer cannot call tools", client.as(t, projectViewer).call(t, "POST", toolPath, "", live), http.StatusForbidden)
+	expectStatus(t, "validate arguments", client.call(t, "POST", toolPath, "", `{"tool_name":"status","arguments":{}}`), http.StatusOK)
+	if fixture.calls.Load() != 0 {
+		t.Fatal("denied or validation-only tool test called upstream")
+	}
+	called := expectStatus(t, "live tool test", client.call(t, "POST", toolPath, "", live), http.StatusOK)
+	if fixture.calls.Load() != 1 || !strings.Contains(string(called.body), `"status":"succeeded"`) {
+		t.Fatalf("live tool test = %s, calls = %d", called.body, fixture.calls.Load())
+	}
 	if fixture.badAuth.Load() != 0 {
 		t.Fatalf("fixture saw %d requests without the stored credential", fixture.badAuth.Load())
 	}

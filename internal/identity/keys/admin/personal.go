@@ -101,12 +101,21 @@ func loadSelfServicePolicy(ctx context.Context, q database.Queryer, projectID st
 	return policy, nil
 }
 
-func countActivePersonalKeys(ctx context.Context, q database.Queryer, projectID, userID string) (int, error) {
+func checkPersonalKeyQuota(ctx context.Context, q database.Queryer, projectID, userID string, limit *int) error {
+	if limit == nil {
+		return nil
+	}
 	var count int
 	err := q.QueryRow(ctx, `SELECT count(*) FROM olp.api_keys
  WHERE project_id=$1 AND created_by=$2 AND workload_issuer_id IS NULL
    AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())`, projectID, userID).Scan(&count)
-	return count, err
+	if err != nil {
+		return err
+	}
+	if count >= *limit {
+		return problem.Invalid("project_id", fmt.Sprintf("You have reached the limit of %d active personal keys in this project.", *limit))
+	}
+	return nil
 }
 
 func resolvePersonalCostLimit(field string, requested, defaultLimit, maxLimit *string, applyDefaults bool) (*string, error) {
@@ -228,21 +237,12 @@ func (a *API) createPersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.
 		if err := p.Project(&parsedProject, authz.View); err != nil {
 			return nil, err
 		}
-		policy, err := loadSelfServicePolicy(r.Context(), tx, parsedProject)
-		if err != nil {
-			return nil, err
-		}
-		if policy.MaxActiveKeysPerUser != nil {
-			active, err := countActivePersonalKeys(r.Context(), tx, parsedProject, p.UserID())
-			if err != nil {
-				return nil, err
-			}
-			if active >= *policy.MaxActiveKeysPerUser {
-				return nil, problem.Invalid("project_id", fmt.Sprintf("You have reached the limit of %d active personal keys in this project.", *policy.MaxActiveKeysPerUser))
-			}
-		}
-		return policy, nil
+		return loadSelfServicePolicy(r.Context(), tx, parsedProject)
 	}, func(tx pgx.Tx, p authz.Principal, policy *authority.SelfServiceKeysPolicy) (httpkit.Reply, access.Event, error) {
+		// A replay of the last permitted key must not consume another slot.
+		if err := checkPersonalKeyQuota(r.Context(), tx, parsedProject, p.UserID(), policy.MaxActiveKeysPerUser); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
 		requested := keyInput{
 			AllowAllRoutes: raw.AllowAllRoutes,
 			Name:           raw.Name,
@@ -332,9 +332,15 @@ func (a *API) updatePersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.
 				}
 			}
 		}
-		enforced, err := enforcePersonalGuardrails(candidate, locked.policy, time.Now(), false)
+		now := time.Now()
+		enforced, err := enforcePersonalGuardrails(candidate, locked.policy, now, false)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
+		}
+		if expired := locked.key.expires; expired != nil && !expired.After(now) {
+			if err := checkPersonalKeyQuota(r.Context(), tx, *locked.key.project, locked.key.createdBy, locked.policy.MaxActiveKeysPerUser); err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
 		}
 		if err := checkKeyReferences(r, tx, enforced.KeyPolicy, addedKeyAgentResources(enforced.KeyPolicy, previous), locked.key.project); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
