@@ -1,19 +1,7 @@
-import type { AuditEvent, AuditFilters } from '#lib/features/access/audit/api.js';
+import type { AuditEvent, AuditQuery } from '#lib/features/access/audit/api.js';
 import { AUDIT_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
+import { filteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
 import { buildFilterQuery, timeRangeProblem } from '#lib/listing/filters.js';
-
-export type AuditForm = {
-  action: string;
-  resourceType: string;
-  resourceId: string;
-  actorUserId: string;
-  outcome: string;
-  occurredAfter: string;
-  occurredBefore: string;
-};
-
-export type AuditQuery = Omit<AuditFilters, 'cursor'>;
 
 const params = {
   action: 'action',
@@ -23,16 +11,16 @@ const params = {
   outcome: 'outcome',
   occurredAfter: 'occurred_after',
   occurredBefore: 'occurred_before'
-} as const;
+} as const satisfies Record<string, keyof AuditQuery>;
+
+const timeFields = ['occurredAfter', 'occurredBefore'] as const;
+
+export type AuditForm = Record<keyof typeof params, string>;
 
 export const AUDIT_RANGE_MESSAGE = 'Occurred before must be later than occurred after.';
 
-export function auditFilters(state: AuditForm, applied?: AuditQuery): AuditQuery {
-  return buildFilterQuery<AuditForm, AuditQuery>(state, params, {
-    limit: AUDIT_PAGE_SIZE,
-    timeFields: ['occurredAfter', 'occurredBefore'],
-    applied
-  });
+function auditFilters(state: AuditForm, applied?: AuditQuery): AuditQuery {
+  return buildFilterQuery<AuditForm, AuditQuery>(state, params, { limit: AUDIT_PAGE_SIZE, timeFields, applied });
 }
 
 export function auditProblem(form: AuditForm, fromUrl = false, applied?: AuditQuery): string | null {
@@ -47,15 +35,13 @@ export function auditProblem(form: AuditForm, fromUrl = false, applied?: AuditQu
   );
 }
 
-const auditUrlList = filteredUrlList<AuditForm, AuditQuery>({
+export const { list: auditList, url: auditUrl } = filteredUrlList<AuditForm, AuditQuery>({
   path: 'audit',
   params,
-  timeFields: ['occurredAfter', 'occurredBefore'],
+  timeFields,
   toQuery: auditFilters,
   problem: auditProblem
 });
-
-export const { readForm: readAuditForm, search: auditSearch, url: auditUrl } = auditUrlList;
 
 type AuditActor = Pick<AuditEvent, 'actor_type'> &
   Partial<Pick<AuditEvent, 'actor_label' | 'actor_user_id' | 'actor_management_token_id'>>;

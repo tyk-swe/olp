@@ -12,7 +12,6 @@
   import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { applyListSearch } from '#lib/listing/urlSync.svelte.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import {
     deleteMediaJob,
@@ -27,27 +26,15 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     MEDIA_JOB_POLL_INTERVAL,
-    mediaJobFilters,
+    mediaJobList,
     mediaJobPending,
     mediaJobPollInterval,
-    mediaJobProblem,
-    mediaJobSearch,
-    mediaJobUrl,
-    readMediaJobForm,
     type MediaJobListState
   } from '#lib/features/media/mediaJobListState.js';
 
   let { jobId = '', listState = $bindable() }: { jobId?: string; listState: MediaJobListState } = $props();
 
-  let validation = $state<string | null>(null);
-  const urlForm = $derived(readMediaJobForm(page.url.searchParams));
-  const urlFilters = $derived(mediaJobFilters(urlForm));
-  const urlProblem = $derived(mediaJobProblem(urlForm, true));
-  $effect(() => {
-    void page.url.search;
-    validation = null;
-  });
-
+  const filters = mediaJobList.useFilters(() => listState);
   const queryClient = useQueryClient();
   const access = useRole();
   const canOperate = $derived(access.allows('DELETE /api/v1/media-jobs/{job_id}'));
@@ -68,14 +55,13 @@
   });
 
   const jobs = createQuery(() => {
-    const applied = urlFilters;
-    const cursor = mediaJobSearch(applied) === mediaJobSearch(listState.applied) ? listState.cursor : undefined;
+    const { applied, cursor } = filters;
     const isPaused = paused;
     return {
       queryKey: mediaJobKeys.page(applied, cursor),
       queryFn: ({ signal }) => listMediaJobs({ ...applied, cursor }, signal),
       placeholderData: keepPreviousData,
-      enabled: !jobId && !urlProblem,
+      enabled: !jobId && !filters.urlProblem,
       refetchInterval: isPaused
         ? false
         : (query) => mediaJobPollInterval(query.state.data?.items.some(mediaJobPending) ?? false, isPaused),
@@ -94,7 +80,7 @@
       refetchIntervalInBackground: false
     };
   });
-  const jobsPollingActive = $derived(!urlProblem && (jobs.data?.items.some(mediaJobPending) ?? false));
+  const jobsPollingActive = $derived(!filters.urlProblem && (jobs.data?.items.some(mediaJobPending) ?? false));
   const detailPollingActive = $derived(detail.data != null && mediaJobPending(detail.data));
 
   async function refreshNow() {
@@ -151,18 +137,6 @@
       }
     );
   }
-
-  function apply(event: SubmitEvent) {
-    event.preventDefault();
-    validation = mediaJobProblem(listState, false, listState.applied);
-    if (validation) return;
-    applyListSearch(listState, mediaJobUrl, mediaJobSearch(mediaJobFilters(listState, listState.applied)));
-  }
-
-  function clear() {
-    validation = null;
-    applyListSearch(listState, mediaJobUrl, '');
-  }
 </script>
 
 <PageTitle title="Media jobs" />
@@ -208,7 +182,7 @@
         active={jobsPollingActive}
         intervalMs={MEDIA_JOB_POLL_INTERVAL}
         refreshing={jobs.isFetching}
-        refreshDisabled={Boolean(urlProblem)}
+        refreshDisabled={Boolean(filters.urlProblem)}
         lastUpdatedAt={jobs.dataUpdatedAt}
         onRefresh={() => jobs.refetch({ throwOnError: true })}
       />
@@ -216,10 +190,10 @@
   </PageHeader>
   <MediaJobList
     bind:listState
-    problem={validation ?? urlProblem}
-    blocked={Boolean(urlProblem)}
+    problem={filters.problem}
+    blocked={Boolean(filters.urlProblem)}
     query={jobs}
-    onApply={apply}
-    onClear={clear}
+    onApply={filters.apply}
+    onClear={filters.reset}
   />
 {/if}

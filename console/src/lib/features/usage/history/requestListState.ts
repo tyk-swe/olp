@@ -3,7 +3,7 @@ import type { RequestFilters } from '#lib/domain/requests/api.js';
 import { wholeNumber } from '#lib/editing/validation.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
 import { REQUEST_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
+import { filteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
 import { buildFilterQuery, timeRangeProblem, UUID } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
@@ -13,28 +13,7 @@ export const CACHE_RESULTS = ['any_hit', 'hit', 'semantic-hit', 'miss', 'bypass'
 export type CacheResultFilter = (typeof CACHE_RESULTS)[number];
 export const TRACE_ID = /^[0-9a-f]{32}$/i;
 
-export type RequestForm = {
-  route: string;
-  providerId: string;
-  model: string;
-  apiKeyId: string;
-  projectId: string;
-  sessionId: string;
-  attributionKey: string;
-  attributionValue: string;
-  operation: string;
-  statusCode: string;
-  statusClass: string;
-  cacheResult: string;
-  traceId: string;
-  requestId: string;
-  errorClass: string;
-  startedAfter: string;
-  startedBefore: string;
-};
-
 export type RequestQuery = Omit<RequestFilters, 'cursor'>;
-export type RequestListState = FilteredListState<RequestForm, RequestQuery>;
 
 const params = {
   route: 'route',
@@ -54,12 +33,17 @@ const params = {
   errorClass: 'error_class',
   startedAfter: 'started_after',
   startedBefore: 'started_before'
-} as const;
+} as const satisfies Record<string, keyof RequestQuery>;
+
+const timeFields = ['startedAfter', 'startedBefore'] as const;
+
+export type RequestForm = Record<keyof typeof params, string>;
+export type RequestListState = FilteredListState<RequestForm, RequestQuery>;
 
 export function requestFilters(state: RequestForm, applied?: RequestQuery): RequestQuery {
   const query = buildFilterQuery<RequestForm, RequestQuery>(state, params, {
     limit: REQUEST_PAGE_SIZE,
-    timeFields: ['startedAfter', 'startedBefore'],
+    timeFields,
     applied
   });
   const code = state.statusCode.trim();
@@ -113,12 +97,14 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
   );
 }
 
-const requestUrlList = filteredUrlList<RequestForm, RequestQuery>({
+export const {
+  list: requestList,
+  url: requestUrl,
+  search: requestSearch
+} = filteredUrlList<RequestForm, RequestQuery>({
   path: 'requests',
   params,
-  timeFields: ['startedAfter', 'startedBefore'],
+  timeFields,
   toQuery: requestFilters,
   problem: requestProblem
 });
-
-export const { list: requestList, readForm: readRequestForm, search: requestSearch, url: requestUrl } = requestUrlList;
