@@ -83,3 +83,63 @@ func decodeFixture(path string) (*Catalog, error) {
 	}
 	return Decode(raw)
 }
+
+func TestReferencePriceView(t *testing.T) {
+	t.Parallel()
+
+	signed, err := Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gen := signed.ReferencePrice("amazon-bedrock", "amazon.nova-2-lite-v1:0")
+	if gen == nil {
+		t.Fatal("expected reference price for amazon.nova-2-lite-v1:0")
+	}
+	if gen.Currency != "USD" || gen.Operation != "generation" {
+		t.Fatalf("unexpected currency/operation: %+v", gen)
+	}
+	if gen.InputPerMillion == nil || *gen.InputPerMillion != "0.33" {
+		t.Fatalf("unexpected input_per_million: %+v", gen.InputPerMillion)
+	}
+	if gen.OutputPerMillion == nil || *gen.OutputPerMillion != "2.75" {
+		t.Fatalf("unexpected output_per_million: %+v", gen.OutputPerMillion)
+	}
+	if gen.CachedInputPerMillion == nil || *gen.CachedInputPerMillion != "0.0825" {
+		t.Fatalf("unexpected cached_input_per_million: %+v", gen.CachedInputPerMillion)
+	}
+
+	embed := signed.ReferencePrice("amazon-bedrock", "amazon.nova-2-multimodal-embeddings-v1:0")
+	if embed == nil {
+		t.Fatal("expected reference price for embeddings model")
+	}
+	if embed.Operation != "embeddings" || embed.InputPerMillion == nil || *embed.InputPerMillion != "0.135" || embed.OutputPerMillion != nil {
+		t.Fatalf("unexpected embeddings price: %+v", embed)
+	}
+
+	if unmatched := signed.ReferencePrice("amazon-bedrock", "custom-unlisted-model"); unmatched != nil {
+		t.Fatalf("expected nil for unmatched model, got %+v", unmatched)
+	}
+
+	unit := Decimal("0.04")
+	nonTokenModel := &Model{
+		ID:     "image-only",
+		Prices: []Price{{Operation: "image_generation", UnitPrice: &unit}},
+	}
+	if got := nonTokenModel.ReferencePriceView("USD"); got != nil {
+		t.Fatalf("expected nil for non-token priced model, got %+v", got)
+	}
+
+	inEmbed, inGen, outGen := Decimal("0.10"), Decimal("2.50"), Decimal("10.00")
+	multiOpModel := &Model{
+		ID: "multi-op",
+		Prices: []Price{
+			{Operation: "embeddings", TokenRates: TokenRates{InputPerMillion: &inEmbed}},
+			{Operation: "generation", TokenRates: TokenRates{InputPerMillion: &inGen, OutputPerMillion: &outGen}},
+		},
+	}
+	got := multiOpModel.ReferencePriceView("USD")
+	if got == nil || got.Operation != "generation" || got.InputPerMillion == nil || *got.InputPerMillion != "2.50" {
+		t.Fatalf("expected generation price to be preferred, got %+v", got)
+	}
+}

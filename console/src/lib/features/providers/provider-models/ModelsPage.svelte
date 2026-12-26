@@ -13,7 +13,7 @@
 
   import { resolve } from '$app/paths';
   import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { applyModelChange } from '../models/providerModelActions.js';
+  import { applyBatchModelChange, applyModelChange } from '../models/providerModelActions.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
@@ -53,8 +53,12 @@
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
   const canPublish = $derived(access.allows('POST /api/v1/routes'));
+  const canSelect = $derived(canManage || canPublish);
   const selectedEntries = $derived(Object.values(selectedById));
   const selectedIds = $derived(new Set(Object.keys(selectedById)));
+  const disabledSelected = $derived(selectedEntries.filter((entry) => !entry.model.enabled));
+  const enabledSelected = $derived(selectedEntries.filter((entry) => entry.model.enabled));
+  const publishableSelected = $derived(selectedEntries.filter(isEligibleForBulkPublish));
   const queryClient = useQueryClient();
   const pagination = $state(emptyCursorHistory());
   let search = $state('');
@@ -111,7 +115,7 @@
 
   function selectModel(entry: ProviderModelInventory, selected: boolean) {
     if (selected) {
-      if (!isEligibleForBulkPublish(entry)) return;
+      if (!canManage && !isEligibleForBulkPublish(entry)) return;
       selectedById = { ...selectedById, [entry.model.id]: entry };
     } else if (entry.model.id in selectedById) {
       const next = { ...selectedById };
@@ -124,7 +128,7 @@
     const next = { ...selectedById };
     for (const entry of entries) {
       if (selected) {
-        if (isEligibleForBulkPublish(entry)) next[entry.model.id] = entry;
+        if (canManage || isEligibleForBulkPublish(entry)) next[entry.model.id] = entry;
       } else {
         delete next[entry.model.id];
       }
@@ -152,8 +156,8 @@
       },
       async (receipt) => {
         if (!receipt) return;
-        if (!enabled && entry.model.id in selectedById) {
-          selectModel(entry, false);
+        if (entry.model.id in selectedById) {
+          selectedById = { ...selectedById, [entry.model.id]: { ...entry, model: { ...entry.model, enabled } } };
         }
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
@@ -171,6 +175,48 @@
           return message(error);
         }
       }
+    );
+  }
+
+  async function bulkToggle(enabled: boolean) {
+    if (!canManage) return;
+    const targets = enabled ? disabledSelected : enabledSelected;
+    if (targets.length === 0) return;
+    const current = capture();
+    const actionKey = enabled ? 'bulk-enable' : 'bulk-disable';
+    await toggleAction.run(
+      () => applyBatchModelChange(targets, enabled, activation, current),
+      async (result) => {
+        if (!result) return;
+        if (result.updatedModelIds.length > 0) {
+          if (result.failures.length === 0) {
+            clearSelection();
+          } else {
+            const next = { ...selectedById };
+            for (const id of result.updatedModelIds) {
+              delete next[id];
+            }
+            selectedById = next;
+          }
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
+            queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog }),
+            queryClient.invalidateQueries({ queryKey: overviewKeys.root })
+          ]);
+          if (result.notice) notify(result.notice);
+        }
+        if (result.error) {
+          eligibilityVersion += 1;
+          if (result.updatedModelIds.length === 0) {
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
+              queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog })
+            ]);
+          }
+          throw new Error(result.error);
+        }
+      },
+      { key: actionKey, failure: (error) => message(error) }
     );
   }
 </script>
@@ -201,8 +247,8 @@
   {/if}
 </div>
 
-{#if canPublish && selectedEntries.length > 0}
-  <div class="bulk-action-bar" role="region" aria-label="Bulk route actions" bind:this={bulkBarEl}>
+{#if canSelect && selectedEntries.length > 0}
+  <div class="bulk-action-bar" role="region" aria-label="Bulk model actions" bind:this={bulkBarEl}>
     <span class="bulk-count">
       {`${selectedEntries.length} ${selectedEntries.length === 1 ? 'model' : 'models'} selected`}
     </span>
@@ -210,9 +256,37 @@
       <Button variant="quiet" small onclick={clearSelection} busy={false} disabled={toggleAction.busy}>
         Clear selection
       </Button>
-      <Button variant="primary" small onclick={() => (bulkOpen = true)} busy={false} disabled={toggleAction.busy}>
-        Publish routes
-      </Button>
+      {#if canManage}
+        <Button
+          variant="secondary"
+          small
+          onclick={() => bulkToggle(true)}
+          busy={toggleAction.busy && toggleAction.key === 'bulk-enable'}
+          disabled={toggleAction.busy || disabledSelected.length === 0}
+        >
+          Enable selected
+        </Button>
+        <Button
+          variant="secondary"
+          small
+          onclick={() => bulkToggle(false)}
+          busy={toggleAction.busy && toggleAction.key === 'bulk-disable'}
+          disabled={toggleAction.busy || enabledSelected.length === 0}
+        >
+          Disable selected
+        </Button>
+      {/if}
+      {#if canPublish}
+        <Button
+          variant="primary"
+          small
+          onclick={() => (bulkOpen = true)}
+          busy={false}
+          disabled={toggleAction.busy || publishableSelected.length === 0}
+        >
+          Publish routes
+        </Button>
+      {/if}
     </div>
   </div>
 {/if}
@@ -233,7 +307,7 @@
     {:else}
       <EmptyState title="No matching models">
         No models match the active search or filter criteria.
-        {#snippet action()}<Button onclick={clearFilters}>Clear filters</Button>{/snippet}
+        {#snippet action()}<Button busy={false} onclick={clearFilters}>Clear filters</Button>{/snippet}
       </EmptyState>
     {/if}
   {/snippet}
@@ -263,8 +337,12 @@
   <CapabilityEditor entry={editing} onClose={() => (editing = undefined)} />
 {/if}
 
-{#if bulkOpen && selectedEntries.length > 0}
-  <BulkPublishModelsDrawer entries={selectedEntries} onClose={() => (bulkOpen = false)} onPublished={clearSelection} />
+{#if bulkOpen && publishableSelected.length > 0}
+  <BulkPublishModelsDrawer
+    entries={publishableSelected}
+    onClose={() => (bulkOpen = false)}
+    onPublished={clearSelection}
+  />
 {/if}
 
 <style>

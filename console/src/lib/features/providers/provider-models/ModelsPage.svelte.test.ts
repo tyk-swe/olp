@@ -16,6 +16,7 @@ function inventoryEntry(overrides: {
   available: boolean;
   providerId?: string;
   providerName?: string;
+  referencePrice?: ProviderModelInventory['reference_price'];
 }): ProviderModelInventory {
   return {
     available: overrides.available,
@@ -38,6 +39,7 @@ function inventoryEntry(overrides: {
     provider_id: overrides.providerId ?? 'provider-1',
     provider_kind: 'openai_compatible',
     provider_name: overrides.providerName ?? 'OpenAI',
+    reference_price: overrides.referencePrice ?? null,
     model: providerModel({
       id: overrides.id,
       upstream_model: overrides.upstream,
@@ -49,7 +51,7 @@ function inventoryEntry(overrides: {
 }
 
 describe('ModelsPage bulk route publishing', () => {
-  it('selects only eligible models and publishes routes in one batch from the drawer', async () => {
+  it('selects all models when canManage is true and publishes only eligible routes in one batch from the drawer', async () => {
     const items: ProviderModelInventory[] = [
       inventoryEntry({ id: 'm1', upstream: 'gpt-4o', enabled: true, available: true }),
       inventoryEntry({ id: 'm2', upstream: 'gpt-4o-mini', enabled: true, available: true }),
@@ -87,24 +89,18 @@ describe('ModelsPage bulk route publishing', () => {
 
     await eventually(() => expect(target.textContent).toContain('gpt-4o'));
 
-    const disabledCheckbox = target.querySelector<HTMLInputElement>(
-      'input[aria-label="Select gpt-4-disabled for bulk route publishing"]'
-    );
-    const unavailableCheckbox = target.querySelector<HTMLInputElement>(
-      'input[aria-label="Select gpt-4-offline for bulk route publishing"]'
-    );
-    expect(disabledCheckbox?.disabled).toBe(true);
-    expect(unavailableCheckbox?.disabled).toBe(true);
+    const disabledCheckbox = target.querySelector<HTMLInputElement>('input[aria-label="Select gpt-4-disabled"]');
+    const unavailableCheckbox = target.querySelector<HTMLInputElement>('input[aria-label="Select gpt-4-offline"]');
+    expect(disabledCheckbox?.disabled).toBe(false);
+    expect(unavailableCheckbox?.disabled).toBe(false);
 
-    const selectAll = target.querySelector<HTMLInputElement>(
-      'input[aria-label="Select all eligible models on this page"]'
-    )!;
+    const selectAll = target.querySelector<HTMLInputElement>('input[aria-label="Select all models on this page"]')!;
     selectAll.click();
     flushSync();
 
-    await eventually(() => expect(target.textContent).toContain('2 models selected'));
-    expect(disabledCheckbox?.checked).toBe(false);
-    expect(unavailableCheckbox?.checked).toBe(false);
+    await eventually(() => expect(target.textContent).toContain('4 models selected'));
+    expect(disabledCheckbox?.checked).toBe(true);
+    expect(unavailableCheckbox?.checked).toBe(true);
 
     clickButton(target, 'Publish routes');
     flushSync();
@@ -136,6 +132,141 @@ describe('ModelsPage bulk route publishing', () => {
     await eventually(() => expect(target.textContent).not.toContain('models selected'));
   });
 
+  it('bulk enables disabled models for a provider with one batch PATCH and one activate call', async () => {
+    const items: ProviderModelInventory[] = [
+      inventoryEntry({ id: 'm1', upstream: 'gpt-4o', enabled: false, available: true }),
+      inventoryEntry({ id: 'm2', upstream: 'gpt-4o-mini', enabled: false, available: true })
+    ];
+    const batchPatch = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
+      expect(request.headers.get('If-Match')).toBe('"etag-1"');
+      expect(await request.json()).toEqual({ model_ids: ['m1', 'm2'], enabled: true });
+      return json(
+        providerFixture({
+          id: 'provider-1',
+          name: 'OpenAI',
+          state: 'active',
+          pending_activation: false,
+          etag: 'etag-2'
+        })
+      );
+    });
+    const activate = vi.fn<(request: Request) => Response>((request) => {
+      expect(request.headers.get('If-Match')).toBe('"etag-2"');
+      return json({ runtime_generation: { sequence: 15 } });
+    });
+
+    serve(
+      routes({
+        'GET /api/v1/provider-models': { items, next_cursor: null },
+        'GET /api/v1/providers/provider-1': providerFixture({
+          id: 'provider-1',
+          name: 'OpenAI',
+          state: 'active',
+          pending_activation: false,
+          etag: 'etag-1'
+        }),
+        'PATCH /api/v1/providers/provider-1/models': batchPatch,
+        'POST /api/v1/providers/provider-1/activate': activate
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('gpt-4o'));
+
+    const selectAll = target.querySelector<HTMLInputElement>('input[aria-label="Select all models on this page"]')!;
+    selectAll.click();
+    flushSync();
+
+    await eventually(() => expect(findButton(target, 'Enable selected')?.disabled).toBe(false));
+    expect(findButton(target, 'Disable selected')?.disabled).toBe(true);
+    expect(findButton(target, 'Publish routes')?.disabled).toBe(true);
+
+    clickButton(target, 'Enable selected');
+
+    await eventually(() => expect(batchPatch).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(activate).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(target.textContent).not.toContain('models selected'));
+  });
+
+  it('bulk disables across providers and preserves clear conflict feedback when one provider returns 412', async () => {
+    const items: ProviderModelInventory[] = [
+      inventoryEntry({
+        id: 'm1',
+        upstream: 'gpt-4o',
+        enabled: true,
+        available: true,
+        providerId: 'p1',
+        providerName: 'OpenAI'
+      }),
+      inventoryEntry({
+        id: 'm2',
+        upstream: 'claude-4',
+        enabled: true,
+        available: true,
+        providerId: 'p2',
+        providerName: 'Anthropic'
+      })
+    ];
+    const patchP1 = vi.fn(() =>
+      json(providerFixture({ id: 'p1', name: 'OpenAI', state: 'active', pending_activation: false, etag: 'p1-v2' }))
+    );
+    const activateP1 = vi.fn(() => json({ runtime_generation: { sequence: 20 } }));
+    const patchP2 = vi.fn(() =>
+      json(
+        {
+          type: 'https://openllmproxy.dev/problems/precondition_failed',
+          title: 'Precondition failed',
+          status: 412,
+          detail: 'The provider changed since it was loaded.'
+        },
+        412
+      )
+    );
+
+    serve(
+      routes({
+        'GET /api/v1/provider-models': { items, next_cursor: null },
+        'GET /api/v1/providers/p1': providerFixture({
+          id: 'p1',
+          name: 'OpenAI',
+          state: 'active',
+          pending_activation: false,
+          etag: 'p1-v1'
+        }),
+        'GET /api/v1/providers/p2': providerFixture({
+          id: 'p2',
+          name: 'Anthropic',
+          state: 'active',
+          pending_activation: false,
+          etag: 'p2-v1'
+        }),
+        'PATCH /api/v1/providers/p1/models': patchP1,
+        'POST /api/v1/providers/p1/activate': activateP1,
+        'PATCH /api/v1/providers/p2/models': patchP2
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('claude-4'));
+
+    const selectAll = target.querySelector<HTMLInputElement>('input[aria-label="Select all models on this page"]')!;
+    selectAll.click();
+    flushSync();
+
+    await eventually(() => expect(findButton(target, 'Disable selected')?.disabled).toBe(false));
+    clickButton(target, 'Disable selected');
+
+    await eventually(() => expect(patchP1).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(activateP1).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(patchP2).toHaveBeenCalledTimes(1));
+    await eventually(() =>
+      expect(target.textContent).toContain('Anthropic: The provider changed since it was loaded.')
+    );
+    await eventually(() => expect(target.textContent).toContain('1 model selected'));
+  });
+
   it('restores focus to the select-all checkbox or search input when Clear selection unmounts the bulk bar', async () => {
     const items: ProviderModelInventory[] = [
       inventoryEntry({ id: 'm1', upstream: 'gpt-4o', enabled: true, available: true })
@@ -156,9 +287,7 @@ describe('ModelsPage bulk route publishing', () => {
     const { target } = mountWithState(ModelsPage, {}, { attach: true });
     await eventually(() => expect(target.textContent).toContain('gpt-4o'));
 
-    const selectAll = target.querySelector<HTMLInputElement>(
-      'input[aria-label="Select all eligible models on this page"]'
-    )!;
+    const selectAll = target.querySelector<HTMLInputElement>('input[aria-label="Select all models on this page"]')!;
     selectAll.click();
     flushSync();
 

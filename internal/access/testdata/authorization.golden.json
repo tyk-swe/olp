@@ -277,6 +277,7 @@
     "PATCH /api/v1/profile": "YYYYYYYY------",
     "PATCH /api/v1/projects/{project_id}": "Y-------Y-----",
     "PATCH /api/v1/providers/{provider_id}": "YYYY----YYYY--",
+    "PATCH /api/v1/providers/{provider_id}/models": "YYYY----YYYY--",
     "PATCH /api/v1/providers/{provider_id}/models/{model_id}": "YYYY----YYYY--",
     "PATCH /api/v1/users/{user_id}": "Y-------Y-----",
     "PATCH /scim/v2/Groups/{scim_id}": "--------Y-----",

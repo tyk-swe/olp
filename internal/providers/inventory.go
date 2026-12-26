@@ -123,7 +123,14 @@ func (s *inventoryService) inventory(r *http.Request, principal authz.Principal)
 			}
 		}
 		item.Metadata, item.Model = facts, m.reply()
-		item.Lifecycle = s.catalog.Lifecycle(cmp.Or(vendorID, vendors.DefaultFor(item.ProviderKind)), m.UpstreamModel, canonical)
+		if s.catalog != nil {
+			if model, _, ok := s.catalog.Lookup(cmp.Or(vendorID, vendors.DefaultFor(item.ProviderKind)), m.UpstreamModel, canonical); ok {
+				item.Lifecycle = model.Lifecycle.View()
+				if s.catalog.Catalog != nil {
+					item.ReferencePrice = model.ReferencePriceView(s.catalog.Catalog.Currency)
+				}
+			}
+		}
 		return item, nil
 	})
 	if err != nil {
@@ -133,13 +140,14 @@ func (s *inventoryService) inventory(r *http.Request, principal authz.Principal)
 }
 
 type inventoryItem struct {
-	Available    bool                       `json:"available"`
-	Lifecycle    *catalog.LifecycleView     `json:"lifecycle"`
-	Metadata     map[string]json.RawMessage `json:"metadata"`
-	Model        modelReply                 `json:"model"`
-	ProviderID   string                     `json:"provider_id"`
-	ProviderKind string                     `json:"provider_kind"`
-	ProviderName string                     `json:"provider_name"`
+	Available      bool                        `json:"available"`
+	Lifecycle      *catalog.LifecycleView      `json:"lifecycle"`
+	Metadata       map[string]json.RawMessage  `json:"metadata"`
+	Model          modelReply                  `json:"model"`
+	ProviderID     string                      `json:"provider_id"`
+	ProviderKind   string                      `json:"provider_kind"`
+	ProviderName   string                      `json:"provider_name"`
+	ReferencePrice *catalog.ReferencePriceView `json:"reference_price"`
 }
 
 type providerProfilesReply struct {
