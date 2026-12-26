@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
@@ -38,15 +39,19 @@ type Retained struct {
 	Now       func() time.Time
 	Pins      *pinned.Service
 	Runtime   Runtime
-	core      *core
+	plan      *Planner
+	settle    *Settlement
+	services  *Services
+	executor  *Executor
+	health    *health.Coordinator
 }
 
 func (s *Retained) pinAccess(x *Run, key *authority.Authority) pinned.Access {
 	return pinned.Access{
 		Current: x.Identity.release.Snapshot(), Snapshot: x.Snapshot(), Authority: key,
-		CheckFidelity: s.core.plan.CheckRouteFidelity, Content: x.GuardrailSurfaceGate, CheckBody: x.CheckBody,
+		CheckFidelity: s.plan.CheckRouteFidelity, Content: x.GuardrailSurfaceGate, CheckBody: x.CheckBody,
 		Network: func(ctx context.Context, provider *routing.Provider) bool {
-			_, err := s.core.services.providerNetworkSecret(ctx, x.Identity.release, provider)
+			_, err := s.services.providerNetworkSecret(ctx, x.Identity.release, provider)
 			return err == nil
 		},
 	}
@@ -136,7 +141,7 @@ func (s *Retained) gateRetainedSlot(ctx context.Context, x *Run, p *Pin, route *
 	// Spend caps are evaluated against the attempt's route, which some
 	// collection handlers carry only as this argument.
 	provider, slot := p.Supply(freeControl)
-	gate := s.core.executor.gateAttemptForRoute(ctx, x, p.Attempt, route, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.Input.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond), freeControl)
+	gate := s.executor.gateAttemptForRoute(ctx, x, p.Attempt, route, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.Input.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond), freeControl)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}

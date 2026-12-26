@@ -97,7 +97,7 @@ type pinQuery struct {
 }
 
 func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, query PinQuery) (*Pin, *fault.Error) {
-	if e := s.core.plan.CheckRouteFidelity(ctx, query.Route); e != nil {
+	if e := s.plan.CheckRouteFidelity(ctx, query.Route); e != nil {
 		return nil, e
 	}
 	if e := x.CheckBody(query.Route); e != nil {
@@ -125,7 +125,7 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, query PinQ
 }
 
 func (q pinQuery) selectPlan(ctx context.Context) (routing.Plan, *fault.Error) {
-	options := q.retained.core.plan.selectionOptions(ctx, q.x)
+	options := q.retained.plan.selectionOptions(ctx, q.x)
 	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
 		return q.prepareCandidate(ctx, p, t)
 	}
@@ -209,7 +209,7 @@ func (q pinQuery) admitPinnedSlot(ctx context.Context, attempt routing.Attempt, 
 		if !q.slotMatches(ctx, attempt, &provider, slot) {
 			continue
 		}
-		gate := q.retained.core.executor.gateAttempt(ctx, q.x, attempt, &provider, slot, q.Demand, deadline)
+		gate := q.retained.executor.gateAttempt(ctx, q.x, attempt, &provider, slot, q.Demand, deadline)
 		switch gate.verdict {
 		case gateAdmitted:
 			return &Pin{Binding: pinned.Binding{Target: target, Provider: provider, Attempt: attempt, Slot: *slot, Model: attempt.UpstreamModel}, Hold: gate.hold}, nil
@@ -229,7 +229,7 @@ func (q pinQuery) slotMatches(ctx context.Context, attempt routing.Attempt, prov
 	if !q.qualifiesSlot(provider, slot, attempt.UpstreamModel) {
 		return false
 	}
-	return q.retained.core.plan.slotAvailable(q.x, attempt, provider, slot) && !q.retained.core.health.Cooling(ctx, provider.ID, slot)
+	return q.retained.plan.slotAvailable(q.x, attempt, provider, slot) && !q.retained.health.Cooling(ctx, provider.ID, slot)
 }
 
 func (q pinQuery) qualifiesSlot(provider *routing.Provider, slot *routing.Slot, model string) bool {
@@ -270,7 +270,7 @@ func (s *Retained) ReserveStateAndSlot(ctx context.Context, x *Run, authority ke
 	if p.Hold != nil {
 		return nil
 	}
-	gate := s.core.executor.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), s.Now().Add(overall), "", "", 0)
+	gate := s.executor.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), s.Now().Add(overall), "", "", 0)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}

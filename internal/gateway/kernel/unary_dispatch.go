@@ -83,7 +83,7 @@ func (run unaryRun) send(fact events.AttemptFact) (unarySent, *attemptEnd) {
 	if err != nil {
 		return unarySent{fact: fact, plan: plan}, ended(ClassProtocol, nil)
 	}
-	bound := s.core.services.bindExchange(x, run.provider, run.slot, run.target.UpstreamModel, plan.Config(), state)
+	bound := s.services.bindExchange(x, run.provider, run.slot, run.target.UpstreamModel, plan.Config(), state)
 	if err := bound.validateEndpoint(submit); err != nil {
 		return unarySent{fact: fact, plan: plan}, ended(ClassConnect, nil)
 	}
@@ -100,7 +100,7 @@ func (run unaryRun) send(fact events.AttemptFact) (unarySent, *attemptEnd) {
 	}
 	parallel := x.inspection().StartParallel(sending, s.Log, cancel)
 	observed := fact
-	exchange := &unaryExchange{now: s.Now, dispatched: s.core.sessions.MarkSessionDispatched, ctx: sending, x: x, state: state, plan: plan, client: client, bound: bound, fact: &observed, bodyCap: run.replyLimit(plan), inject: run.trace.InjectUpstream}
+	exchange := &unaryExchange{now: s.Now, dispatched: s.sessions.MarkSessionDispatched, ctx: sending, x: x, state: state, plan: plan, client: client, bound: bound, fact: &observed, bodyCap: run.replyLimit(plan), inject: run.trace.InjectUpstream}
 	raw, failure := exchange.run(plan.Method(), submit, plan.WireBody())
 	sent := unarySent{fact: observed, plan: plan, raw: raw, cancel: cancel, timer: timer, parallel: parallel}
 	if failure != nil {

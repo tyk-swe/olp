@@ -154,34 +154,20 @@ type Assembly struct {
 	Inference *Inference
 }
 
-type core struct {
+type Services struct {
+	Business    *telemetry.BusinessMetrics
+	Digester    Digester
+	Sink        events.Sink
+	Admission   *quota.Admission
+	Egress      *egress.Policy
+	Log         *slog.Logger
+	Now         func() time.Time
+	Runtime     Runtime
 	auth        *transport.Auth
 	client      *http.Client
 	connections *egress.ConnectionClientCache
-	flow        *workflow.Engine
 	health      *health.Coordinator
-	guards      *guardeval.Binder
 	shadows     *shadowing
-	entry       *Admission
-	settle      *Settlement
-	plan        *Planner
-	executor    *Executor
-	retained    *Retained
-	sessions    *Sessions
-	services    *Services
-	inference   *Inference
-}
-
-type Services struct {
-	Business  *telemetry.BusinessMetrics
-	Digester  Digester
-	Sink      events.Sink
-	Admission *quota.Admission
-	Egress    *egress.Policy
-	Log       *slog.Logger
-	Now       func() time.Time
-	Runtime   Runtime
-	core      *core
 }
 
 const UpstreamHeaderTimeout = 5 * time.Minute
@@ -217,66 +203,62 @@ func New(deps Options, cfg Config) Assembly {
 		MaxBodyBytes: config.MaxBodyBytes, MaxEventBytes: config.MaxEventBytes, MaxResponseBytes: config.MaxResponseBytes,
 		Services: deps.Workflows, Ledger: deps.Debits, Admission: deps.Admission, Log: log, Now: now,
 	}
-	c := &core{
-		auth:        auth,
-		client:      policy.Client(UpstreamHeaderTimeout),
-		connections: egress.NewConnectionClientCache(128),
-		flow:        flow,
-		health:      tracker,
-		guards:      guardeval.NewBinder(policy, deps.GuardrailPlugins, deps.Guardrails),
-		shadows:     newShadowing(config.MaxShadowInFlight),
-	}
+	shadows := newShadowing(config.MaxShadowInFlight)
 	services := &Services{
 		Digester: deps.Digester, Sink: sink, Business: deps.Business,
-		Admission: deps.Admission, Egress: policy, Log: log, Now: now, Runtime: deps.Runtime, core: c,
+		Admission: deps.Admission, Egress: policy, Log: log, Now: now, Runtime: deps.Runtime,
+		auth: auth, client: policy.Client(UpstreamHeaderTimeout), connections: egress.NewConnectionClientCache(128),
+		health: tracker, shadows: shadows,
 	}
 	settle := &Settlement{
 		Log: log, Now: now, Refs: references, Runtime: deps.Runtime, business: deps.Business, cache: deps.Cache,
-		recorder: events.NewRecorder(sink, deps.Business, stores.completion(), log), core: c,
+		recorder: events.NewRecorder(sink, deps.Business, stores.completion(), log), health: tracker,
 	}
-	plan := &Planner{Admission: deps.Admission, Config: config, Now: now, Runtime: deps.Runtime, core: c}
+	plan := &Planner{
+		Admission: deps.Admission, Config: config, Now: now, Runtime: deps.Runtime,
+		health: tracker, flow: flow,
+	}
 	entry := &Admission{
 		Quota: deps.Admission, Config: config, Gate: gate, Now: now, Runtime: deps.Runtime,
-		budgetAuthority: deps.BudgetAuthority, observeOverlap: deps.ObserveOverlap, core: c,
+		budgetAuthority: deps.BudgetAuthority, observeOverlap: deps.ObserveOverlap,
+		plan: plan, settle: settle,
 	}
 	sessions := &Sessions{
 		Egress: policy, Now: now, Runtime: deps.Runtime, delegationAuth: deps.DelegationReauthenticator,
-		taskAuth: deps.TaskCapabilityAuthenticator, core: c,
+		taskAuth: deps.TaskCapabilityAuthenticator,
+		plan:     plan, settle: settle, services: services, health: tracker, flow: flow,
 	}
 	executor := &Executor{
 		Admission: deps.Admission, Config: config, Log: log, Now: now, Refs: references, Runtime: deps.Runtime,
-		taskAttempts: deps.TaskAttemptAdmitter, core: c,
+		taskAttempts: deps.TaskAttemptAdmitter,
+		plan:         plan, settle: settle, services: services, sessions: sessions, health: tracker, flow: flow,
 	}
 	retained := &Retained{
 		Admission: deps.Admission, Egress: policy, Now: now, Runtime: deps.Runtime,
 		Pins: pinned.New(stores.Resources, stores.Contracts, stores.Batches, stores.Resolver, deps.Digester, log, now, config.MaxResponseBytes),
-		core: c,
+		plan: plan, settle: settle, services: services, executor: executor, health: tracker,
 	}
 	inference := &Inference{
 		Admission: deps.Admission, Config: config, Gate: gate, Log: log, Now: now, Refs: references, Runtime: deps.Runtime,
-		capture: deps.Capture, core: c,
+		capture: deps.Capture, guards: guardeval.NewBinder(policy, deps.GuardrailPlugins, deps.Guardrails),
+		entry: entry, plan: plan, settle: settle, services: services, sessions: sessions, executor: executor,
+		retained: retained, flow: flow, shadows: shadows,
 	}
-	c.services = services
-	c.settle = settle
-	c.plan = plan
-	c.entry = entry
-	c.sessions = sessions
-	c.executor = executor
-	c.retained = retained
-	c.inference = inference
+	// Planning can itself require inference for classifiers and model guardrails.
+	plan.inference = inference
 	return Assembly{
 		Entry: entry, Plan: plan, Execute: executor, Settle: settle, Retained: retained,
 		Sessions: sessions, Inference: inference, Services: services,
 	}
 }
 
-func (s *Services) RunFleetHealth(ctx context.Context) { s.core.health.Run(ctx) }
+func (s *Services) RunFleetHealth(ctx context.Context) { s.health.Run(ctx) }
 
 // OpenCircuits counts provider circuits currently open or half-open.
-func (s *Services) OpenCircuits() int64 { return s.core.health.OpenCircuits() }
+func (s *Services) OpenCircuits() int64 { return s.health.OpenCircuits() }
 
 // Auth returns the configured provider authenticator for standalone surfaces.
-func (s *Services) Auth() *transport.Auth { return s.core.auth }
+func (s *Services) Auth() *transport.Auth { return s.auth }
 
 func (s *Services) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
 	admission := s.Admission

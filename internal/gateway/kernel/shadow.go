@@ -40,19 +40,19 @@ func newShadowing(capacity int) *shadowing {
 // ShadowCounts reports the shadow requests started and those dropped because
 // the shadow pool was full.
 func (s *Services) ShadowCounts() (mirrored, dropped int64) {
-	return s.core.shadows.mirrored.Load(), s.core.shadows.dropped.Load()
+	return s.shadows.mirrored.Load(), s.shadows.dropped.Load()
 }
 
 // DrainShadows stops mirror intake and waits for accounting and cap settlement.
 // Mirrors still running at the shutdown deadline are cancelled.
 func (s *Services) DrainShadows(ctx context.Context) error {
-	s.core.shadows.mu.Lock()
-	s.core.shadows.closed = true
-	s.core.shadows.mu.Unlock()
-	defer s.core.shadows.cancel()
+	s.shadows.mu.Lock()
+	s.shadows.closed = true
+	s.shadows.mu.Unlock()
+	defer s.shadows.cancel()
 	done := make(chan struct{})
 	go func() {
-		s.core.shadows.running.Wait()
+		s.shadows.running.Wait()
 		close(done)
 	}()
 	select {
@@ -100,25 +100,25 @@ func (s *Inference) mirror(x *Run) {
 	if len(x.Plan.Leg.shadows) == 0 || !x.mirrorable() {
 		return
 	}
-	s.core.shadows.mu.Lock()
-	defer s.core.shadows.mu.Unlock()
-	if s.core.shadows.closed {
-		s.core.shadows.dropped.Add(int64(len(x.Plan.Leg.shadows)))
+	s.shadows.mu.Lock()
+	defer s.shadows.mu.Unlock()
+	if s.shadows.closed {
+		s.shadows.dropped.Add(int64(len(x.Plan.Leg.shadows)))
 		return
 	}
 	for _, attempt := range x.Plan.Leg.shadows {
 		select {
-		case s.core.shadows.slots <- struct{}{}:
+		case s.shadows.slots <- struct{}{}:
 		default:
-			s.core.shadows.dropped.Add(1)
+			s.shadows.dropped.Add(1)
 			continue
 		}
-		s.core.shadows.mirrored.Add(1)
-		s.core.shadows.running.Add(1)
+		s.shadows.mirrored.Add(1)
+		s.shadows.running.Add(1)
 		go func() {
 			defer func() {
-				<-s.core.shadows.slots
-				s.core.shadows.running.Done()
+				<-s.shadows.slots
+				s.shadows.running.Done()
 			}()
 			defer panics.Recover(s.Log, "shadow", func(error) {})
 			s.runShadow(x, attempt)
@@ -131,7 +131,7 @@ func (s *Inference) mirror(x *Run) {
 // attempt prepares from it is built afresh.
 func (s *Inference) runShadow(parent *Run, attempt routing.Attempt) {
 	route := parent.Plan.Leg.Route
-	x := newRun(s.core.entry.mintedRequest(parent.Identity.clientIP, parent.Identity.release), parent.Identity.family,
+	x := newRun(s.entry.mintedRequest(parent.Identity.clientIP, parent.Identity.release), parent.Identity.family,
 		Principal{actor: "system", keyID: parent.Caller.keyID, authority: parent.Caller.authority, attribution: parent.Caller.attribution},
 		lineage{origin: usage.OriginShadow, parent: parent.Identity.accountingID(), priority: routing.PriorityLow},
 		initialPlan{
@@ -147,15 +147,15 @@ func (s *Inference) runShadow(parent *Run, attempt routing.Attempt) {
 			return nil
 		}
 	}
-	ctx, cancel := x.RouteContext(s.core.shadows.ctx)
+	ctx, cancel := x.RouteContext(s.shadows.ctx)
 	defer cancel()
-	defer s.core.settle.SettleAdmission(ctx, x)
+	defer s.settle.SettleAdmission(ctx, x)
 	if e := s.bindGuardrails(ctx, x); e != nil {
-		s.core.settle.Finish(x, &Outcome{Err: e}, e.Status)
+		s.settle.Finish(x, &Outcome{Err: e}, e.Status)
 		return
 	}
-	if e := s.core.entry.reserveSystemBudgets(ctx, x); e != nil {
-		s.core.settle.Finish(x, &Outcome{Err: e}, e.Status)
+	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
+		s.settle.Finish(x, &Outcome{Err: e}, e.Status)
 		return
 	}
 	out := s.execute(ctx, x)
@@ -163,5 +163,5 @@ func (s *Inference) runShadow(parent *Run, attempt routing.Attempt) {
 	if out.Err != nil {
 		status = out.Err.Status
 	}
-	s.core.settle.Finish(x, out, status)
+	s.settle.Finish(x, out, status)
 }

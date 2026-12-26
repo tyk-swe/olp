@@ -24,7 +24,7 @@ func (s *Inference) boundGuardrails(x *Run, engine *guardrails.Engine) *guardrai
 	if engine == nil {
 		return nil
 	}
-	return s.core.guards.Bind(&x.Accounting.guard, engine, x.Identity.release,
+	return s.guards.Bind(&x.Accounting.guard, engine, x.Identity.release,
 		func(ctx context.Context, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (guardrails.Verdict, error) {
 			return s.modelGuardrail(ctx, x, d, spec, e)
 		})
@@ -110,7 +110,7 @@ func guardrailAuthorizer(s *Planner, x *Run) func(*routing.Route) *fault.Error {
 }
 
 func (s *Inference) NewGuardrailCall(w http.ResponseWriter, r *http.Request) *Run {
-	return newRun(s.core.entry.begin(w, r), wire.Chat, Principal{actor: "api_key"}, lineage{}, initialPlan{mode: "unary", operation: "guardrail"})
+	return newRun(s.entry.begin(w, r), wire.Chat, Principal{actor: "api_key"}, lineage{}, initialPlan{mode: "unary", operation: "guardrail"})
 }
 
 func (x *Run) BindGuardrailCaller(authority keyauthority.Authority, labels map[string]string) {
@@ -169,12 +169,12 @@ func (s *Inference) openPinnedGuardrail(ctx context.Context, member guardeval.Me
 	x := newRun(s.guardrailRequest(ctx, "", s.Runtime.Release()), wire.Chat, Principal{actor: "playground", userID: member.UserID},
 		lineage{origin: usage.OriginPlayground}, initialPlan{operation: "guardrail", plan: RoutePlan{authorize: member.Admit}})
 	return s.StartGuardrailSession(x), func(failure *fault.Error) {
-		s.core.settle.SettleAdmission(context.WithoutCancel(ctx), x)
+		s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 		if failure != nil {
-			s.core.settle.Finish(x, &Outcome{Err: failure}, failure.Status)
+			s.settle.Finish(x, &Outcome{Err: failure}, failure.Status)
 			return
 		}
-		s.core.settle.Finish(x, &Outcome{}, http.StatusOK)
+		s.settle.Finish(x, &Outcome{}, http.StatusOK)
 	}
 }
 

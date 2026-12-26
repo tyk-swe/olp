@@ -41,7 +41,7 @@ func (s *Admission) reserveSystemBudgets(ctx context.Context, x *Run) *fault.Err
 		}
 	}
 	var failure *fault.Error
-	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, applicable, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.core.plan.costReservation(x, applicable), costChecked)
+	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, applicable, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, applicable), costChecked)
 	return failure
 }
 
@@ -132,7 +132,7 @@ func (s *Admission) AdmitKeyRequest(parent context.Context, x *Run, authority ke
 		return nil, nil, e
 	}
 	return ctx, func() {
-		s.core.settle.SettleAdmission(ctx, x)
+		s.settle.SettleAdmission(ctx, x)
 		cancel()
 	}, nil
 }
