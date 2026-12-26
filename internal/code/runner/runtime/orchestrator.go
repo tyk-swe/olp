@@ -37,17 +37,18 @@ type RuntimeInfo struct {
 }
 
 type Orchestrator struct {
-	driver      Driver
-	pool        *pgxpool.Pool
-	runners     runnerStore
-	bundles     bundles.Store
-	coord       *coordination.Client
-	config      Config
-	log         *slog.Logger
-	wakes       singleflight.Group
-	capacity    sync.Mutex
-	mu          sync.Mutex
-	subscribers map[string]map[chan string]struct{}
+	OnStageInvalidate func(string)
+	driver            Driver
+	pool              *pgxpool.Pool
+	runners           runnerStore
+	bundles           bundles.Store
+	coord             *coordination.Client
+	config            Config
+	log               *slog.Logger
+	wakes             singleflight.Group
+	capacity          sync.Mutex
+	mu                sync.Mutex
+	subscribers       map[string]map[chan string]struct{}
 }
 
 func NewOrchestrator(driver Driver, pool *pgxpool.Pool, store bundles.Store, coord *coordination.Client, c Config, log *slog.Logger) *Orchestrator {
