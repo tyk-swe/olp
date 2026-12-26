@@ -26,6 +26,22 @@ func (s *Store) inTx(ctx context.Context, run func(pgx.Tx) error) error {
 	return database.WithTx(ctx, s.pool, run)
 }
 
+func (s *Store) inReadSnapshotTx(ctx context.Context, run func(pgx.Tx) error) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = tx.Rollback(rollbackCtx)
+	}()
+	if err := run(tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func ownerIDs(owners []limits.Owner) []string {
 	ids := make([]string, 0, len(owners))
 	for _, o := range owners {

@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -238,4 +241,394 @@ func (refusing) Do(context.Context, ...string) (any, error) {
 
 func (refusing) Pipeline(context.Context, ...[]string) ([]any, error) {
 	return nil, errors.New("connection refused")
+}
+
+func testProjection(owner string, version int64) ownerProjection {
+	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	w := limits.Windows{
+		DailyID: 1, DailyStart: day, DailyEnd: day.Add(24 * time.Hour),
+		WeeklyID: 1, WeeklyStart: day, WeeklyEnd: day.Add(7 * 24 * time.Hour),
+		MonthlyID: 2, MonthlyStart: day, MonthlyEnd: day.AddDate(0, 1, 0),
+	}
+	return ownerProjection{
+		version: version,
+		bases: [2]basisProjection{
+			{
+				snapshot: limits.Snapshot{OwnerID: owner, Basis: limits.BasisCost, Windows: w, DailyAccrued: "1", WeeklyAccrued: "1", MonthlyAccrued: "1"},
+				durable:  scripts.Durable{Version: version, Open: "0.5"},
+			},
+			{
+				snapshot: limits.Snapshot{OwnerID: owner, Basis: limits.BasisCharge, Windows: w, DailyAccrued: "2", WeeklyAccrued: "2", MonthlyAccrued: "2"},
+				durable:  scripts.Durable{Version: version, Open: "0.75"},
+			},
+		},
+	}
+}
+
+func TestVersionCacheRecordIsMonotonic(t *testing.T) {
+	t.Parallel()
+	cache := versionCache{seen: map[string]int64{}}
+	cache.record(testID, 5)
+	cache.record(testID, 3)
+	if !cache.current(testID, 5) {
+		t.Fatal("older version regressed cached version 5")
+	}
+	if !cache.current(testID, 3) {
+		t.Fatal("cached version 5 should satisfy older version 3")
+	}
+	if cache.current(testID, 6) {
+		t.Fatal("cached version 5 should not satisfy newer version 6")
+	}
+	cache.record(testID, 6)
+	if !cache.current(testID, 6) {
+		t.Fatal("newer version 6 did not advance cache")
+	}
+}
+
+func TestSyncOwnerReleasesReadBeforeInstall(t *testing.T) {
+	t.Parallel()
+	var dbHeld atomic.Bool
+	var installCalls atomic.Int32
+	syncer := &Syncer{
+		versions: versionCache{seen: map[string]int64{}},
+		readProjection: func(_ context.Context, owner string) (ownerProjection, error) {
+			dbHeld.Store(true)
+			defer dbHeld.Store(false)
+			return testProjection(owner, 4), nil
+		},
+		installSnapshot: func(_ context.Context, _ limits.Snapshot, _ *scripts.Durable) (limits.Installed, error) {
+			if dbHeld.Load() {
+				return limits.Installed{}, errors.New("postgresql connection still held during Valkey InstallSnapshot")
+			}
+			installCalls.Add(1)
+			return limits.Installed{Daily: true, Monthly: true}, nil
+		},
+	}
+	if err := syncer.SyncOwner(t.Context(), testID); err != nil {
+		t.Fatalf("SyncOwner: %v", err)
+	}
+	if got := installCalls.Load(); got != 2 {
+		t.Fatalf("install calls = %d, want 2", got)
+	}
+	if !syncer.versions.current(testID, 4) {
+		t.Fatal("synced version 4 was not recorded in versionCache")
+	}
+}
+
+func TestSyncOwnerCoalescesConcurrentCallers(t *testing.T) {
+	t.Parallel()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var reads, installs atomic.Int32
+
+	syncer := &Syncer{
+		versions: versionCache{seen: map[string]int64{}},
+		readProjection: func(_ context.Context, owner string) (ownerProjection, error) {
+			if reads.Add(1) == 1 {
+				close(started)
+				<-release
+			}
+			return testProjection(owner, 7), nil
+		},
+		installSnapshot: func(_ context.Context, _ limits.Snapshot, _ *scripts.Durable) (limits.Installed, error) {
+			installs.Add(1)
+			return limits.Installed{Daily: true, Monthly: true}, nil
+		},
+	}
+
+	const callers = 32
+	errs := make(chan error, callers)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		errs <- syncer.SyncOwner(t.Context(), testID)
+	})
+	<-started
+	for range callers - 1 {
+		wg.Go(func() {
+			errs <- syncer.SyncOwner(t.Context(), testID)
+		})
+	}
+	// Give peer waiters a moment to join the in-flight singleflight group.
+	time.Sleep(15 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent SyncOwner failed: %v", err)
+		}
+	}
+	if got := reads.Load(); got != 1 {
+		t.Fatalf("SQL reads = %d, want 1 coalesced read", got)
+	}
+	if got := installs.Load(); got != 2 {
+		t.Fatalf("InstallSnapshot calls = %d, want 2 (cost + charge)", got)
+	}
+}
+
+func TestSyncOwnerCanceledWaiterDoesNotAbortPeers(t *testing.T) {
+	t.Parallel()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var reads atomic.Int32
+
+	syncer := &Syncer{
+		versions: versionCache{seen: map[string]int64{}},
+		readProjection: func(ctx context.Context, owner string) (ownerProjection, error) {
+			reads.Add(1)
+			close(started)
+			select {
+			case <-release:
+				return testProjection(owner, 9), nil
+			case <-ctx.Done():
+				return ownerProjection{}, ctx.Err()
+			}
+		},
+		installSnapshot: func(ctx context.Context, _ limits.Snapshot, _ *scripts.Durable) (limits.Installed, error) {
+			if err := ctx.Err(); err != nil {
+				return limits.Installed{}, err
+			}
+			return limits.Installed{Daily: true, Monthly: true}, nil
+		},
+	}
+
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	caller1Err := make(chan error, 1)
+	go func() {
+		caller1Err <- syncer.SyncOwner(canceledCtx, testID)
+	}()
+	<-started
+
+	caller2Err := make(chan error, 1)
+	go func() {
+		caller2Err <- syncer.SyncOwner(t.Context(), testID)
+	}()
+	time.Sleep(10 * time.Millisecond)
+
+	cancel()
+	if err := <-caller1Err; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled waiter error = %v, want context.Canceled", err)
+	}
+
+	close(release)
+	if err := <-caller2Err; err != nil {
+		t.Fatalf("peer waiter failed after first caller canceled: %v", err)
+	}
+	if got := reads.Load(); got != 1 {
+		t.Fatalf("SQL reads = %d, want 1", got)
+	}
+}
+
+func TestSyncOwnerHandlesStaleDurableVersionWithoutCaching(t *testing.T) {
+	t.Parallel()
+	var installCalls atomic.Int32
+	syncer := &Syncer{
+		versions: versionCache{seen: map[string]int64{}},
+		readProjection: func(_ context.Context, owner string) (ownerProjection, error) {
+			return testProjection(owner, 5), nil
+		},
+		installSnapshot: func(_ context.Context, _ limits.Snapshot, _ *scripts.Durable) (limits.Installed, error) {
+			installCalls.Add(1)
+			return limits.Installed{}, scripts.ErrStaleDurableVersion
+		},
+	}
+	if err := syncer.SyncOwner(t.Context(), testID); err != nil {
+		t.Fatalf("stale durable version should succeed, got %v", err)
+	}
+	if got := installCalls.Load(); got != 2 {
+		t.Fatalf("install calls = %d, want 2", got)
+	}
+	if syncer.versions.current(testID, 5) {
+		t.Fatal("stale version 5 should not be cached in versionCache")
+	}
+}
+
+func TestEnsureOwnerVersionResyncsOnceOnVersionAdvance(t *testing.T) {
+	t.Parallel()
+	versions := &versionCache{seen: map[string]int64{}}
+	var calls int
+	syncOwner := func(_ context.Context, owner string) (int64, error) {
+		calls++
+		if calls == 1 {
+			versions.record(owner, 5)
+			return 5, nil
+		}
+		versions.record(owner, 6)
+		return 6, nil
+	}
+	if err := ensureOwnerVersion(t.Context(), testID, 6, versions, syncOwner); err != nil {
+		t.Fatalf("ensureOwnerVersion: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("sync calls = %d, want 2 (joined older flight v5, then re-synced v6)", calls)
+	}
+	if !versions.current(testID, 6) {
+		t.Fatal("version 6 should be cached after re-sync")
+	}
+}
+
+func TestSyncOwnerBurst256WithoutPoolExhaustion(t *testing.T) {
+	t.Parallel()
+	const (
+		poolSize  = 20
+		burstSize = 256
+	)
+	poolSem := make(chan struct{}, poolSize)
+	var activeConns, peakConns, reads, poolExhausted atomic.Int32
+
+	syncer := &Syncer{
+		versions: versionCache{seen: map[string]int64{}},
+		readProjection: func(ctx context.Context, owner string) (ownerProjection, error) {
+			select {
+			case poolSem <- struct{}{}:
+				cur := activeConns.Add(1)
+				for prev := peakConns.Load(); cur > prev && !peakConns.CompareAndSwap(prev, cur); prev = peakConns.Load() {
+				}
+				defer func() {
+					activeConns.Add(-1)
+					<-poolSem
+				}()
+			case <-ctx.Done():
+				poolExhausted.Add(1)
+				return ownerProjection{}, ctx.Err()
+			}
+			reads.Add(1)
+			time.Sleep(2 * time.Millisecond)
+			return testProjection(owner, 10), nil
+		},
+		installSnapshot: func(_ context.Context, _ limits.Snapshot, _ *scripts.Durable) (limits.Installed, error) {
+			time.Sleep(4 * time.Millisecond)
+			return limits.Installed{Daily: true, Monthly: true}, nil
+		},
+	}
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, burstSize)
+	for range burstSize {
+		wg.Go(func() {
+			<-start
+			reqCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			errs <- syncer.SyncOwner(reqCtx, testID)
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("burst request failed: %v", err)
+		}
+	}
+	if got := poolExhausted.Load(); got != 0 {
+		t.Fatalf("pool exhausted %d times, want 0", got)
+	}
+	if got := peakConns.Load(); got > 1 {
+		t.Fatalf("peak active PostgreSQL connections = %d, want <= 1", got)
+	}
+	if got := reads.Load(); got != 1 {
+		t.Fatalf("total SQL reads = %d, want 1", got)
+	}
+}
+
+func BenchmarkSyncOwnerContention(b *testing.B) {
+	const (
+		poolSize    = 20
+		burstSize   = 256
+		dbReadTime  = 500 * time.Microsecond
+		valkeyTime  = 2 * time.Millisecond
+		reserveWait = 50 * time.Millisecond
+	)
+
+	runBurst := func(b *testing.B, coalesced bool) {
+		var peakConns, poolExhausted atomic.Int64
+		latencies := make([]time.Duration, 0, b.N*burstSize)
+		var latMu sync.Mutex
+
+		for b.Loop() {
+			poolSem := make(chan struct{}, poolSize)
+			var activeConns atomic.Int64
+			var lockMu sync.Mutex
+
+			acquirePG := func(ctx context.Context) error {
+				select {
+				case poolSem <- struct{}{}:
+					cur := activeConns.Add(1)
+					for prev := peakConns.Load(); cur > prev && !peakConns.CompareAndSwap(prev, cur); prev = peakConns.Load() {
+					}
+					return nil
+				case <-ctx.Done():
+					poolExhausted.Add(1)
+					return ctx.Err()
+				}
+			}
+			releasePG := func() {
+				activeConns.Add(-1)
+				<-poolSem
+			}
+
+			syncer := &Syncer{
+				versions: versionCache{seen: map[string]int64{}},
+				readProjection: func(ctx context.Context, owner string) (ownerProjection, error) {
+					if err := acquirePG(ctx); err != nil {
+						return ownerProjection{}, err
+					}
+					defer releasePG()
+					time.Sleep(dbReadTime)
+					return testProjection(owner, 1), nil
+				},
+				installSnapshot: func(_ context.Context, _ limits.Snapshot, _ *scripts.Durable) (limits.Installed, error) {
+					time.Sleep(valkeyTime)
+					return limits.Installed{Daily: true, Monthly: true}, nil
+				},
+			}
+
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			for range burstSize {
+				wg.Go(func() {
+					<-start
+					t0 := time.Now()
+					reqCtx, cancel := context.WithTimeout(b.Context(), reserveWait)
+					defer cancel()
+					if coalesced {
+						_ = syncer.SyncOwner(reqCtx, testID)
+					} else {
+						if err := acquirePG(reqCtx); err == nil {
+							lockMu.Lock()
+							time.Sleep(dbReadTime)
+							time.Sleep(valkeyTime)
+							time.Sleep(valkeyTime)
+							lockMu.Unlock()
+							releasePG()
+						}
+					}
+					lat := time.Since(t0)
+					latMu.Lock()
+					latencies = append(latencies, lat)
+					latMu.Unlock()
+				})
+			}
+			close(start)
+			wg.Wait()
+		}
+
+		slices.Sort(latencies)
+		p95 := latencies[(len(latencies)*95)/100]
+		p99 := latencies[(len(latencies)*99)/100]
+		b.ReportMetric(float64(p95.Microseconds())/1000.0, "p95_ms")
+		b.ReportMetric(float64(p99.Microseconds())/1000.0, "p99_ms")
+		b.ReportMetric(float64(peakConns.Load()), "peak_pg_conns")
+		b.ReportMetric(float64(poolExhausted.Load()), "pool_exhausted")
+	}
+
+	b.Run("baseline_uncoalesced_held_lock", func(b *testing.B) {
+		runBurst(b, false)
+	})
+	b.Run("coalesced_released_before_valkey", func(b *testing.B) {
+		runBurst(b, true)
+	})
 }

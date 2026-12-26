@@ -104,7 +104,8 @@ if has_durable then
   if prior.err ~= nil then return failure("invalid_arguments") end
   if prior[1] ~= false then
     local version = parse_safe_unsigned_integer(prior[1])
-    if version == nil or version > durable_version then return failure("invalid_arguments") end
+    if version == nil then return failure("invalid_arguments") end
+    if version > durable_version then return failure("stale_durable_version") end
     if version == durable_version and (prior[2] ~= durable_amount or prior[3] ~= ARGV[17]) then return failure("invalid_arguments") end
   end
 end
