@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/modelpath"
 	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
@@ -95,7 +96,15 @@ func (s *surface) Register(mux *http.ServeMux, catalog *models.Handler, traceSto
 	mux.HandleFunc("POST /v1/rerank", k.Infer(wire.Rerank, kernel.InferenceOptions{}))
 	mux.HandleFunc("POST /v1/moderations", k.Infer(wire.Moderation, kernel.InferenceOptions{}))
 	mux.HandleFunc("GET /v1/models", catalog.List)
-	mux.HandleFunc("GET /v1/models/{model}", catalog.Get)
+	mux.HandleFunc("GET /v1/models/{model...}", func(w http.ResponseWriter, r *http.Request) {
+		slug, ok := modelpath.ParseSlug(r.PathValue("model"))
+		if !ok {
+			k.Entry.Unknown(w, r)
+			return
+		}
+		r.SetPathValue("model", slug)
+		catalog.Get(w, r)
+	})
 	mux.HandleFunc("OPTIONS /v1/", k.Entry.Preflight)
 	mux.HandleFunc("/v1/", k.Entry.Unknown)
 

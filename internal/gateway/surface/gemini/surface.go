@@ -3,13 +3,13 @@ package gemini
 import (
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/modelpath"
 	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/identity/authority"
@@ -51,18 +51,24 @@ func Register(k Dependencies, mux *http.ServeMux, catalog *models.Handler, state
 	for _, prefix := range []string{"/gemini/v1", "/gemini/v1beta"} {
 		interactions.register(mux, prefix+"/interactions")
 		mux.HandleFunc("GET "+prefix+"/models", catalog.Native)
-		mux.HandleFunc("GET "+prefix+"/models/{model}", catalog.Native)
+		mux.HandleFunc("GET "+prefix+"/models/{model...}", func(w http.ResponseWriter, r *http.Request) {
+			slug, ok := modelpath.ParseSlug(r.PathValue("model"))
+			if !ok {
+				k.Entry.UnknownSurface(w, r)
+				return
+			}
+			r.SetPathValue("model", slug)
+			catalog.Native(w, r)
+		})
 		mux.HandleFunc("OPTIONS "+prefix+"/", k.Entry.Preflight)
 		mux.HandleFunc(prefix+"/", k.Entry.UnknownSurface)
-		mux.HandleFunc("POST "+prefix+"/models/{action}", func(w http.ResponseWriter, r *http.Request) {
-			rawAction := r.PathValue("action")
-			sep := strings.LastIndexByte(rawAction, ':')
-			if sep <= 0 {
+		mux.HandleFunc("POST "+prefix+"/models/{action...}", func(w http.ResponseWriter, r *http.Request) {
+			model, action, ok := modelpath.ParseGeminiAction(r.PathValue("action"))
+			if !ok {
 				k.Entry.BeginRelease(w, r)
 				fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown Gemini operation."), "gemini")
 				return
 			}
-			model, action := rawAction[:sep], rawAction[sep+1:]
 			var family wire.Format
 			switch action {
 			case "generateContent":

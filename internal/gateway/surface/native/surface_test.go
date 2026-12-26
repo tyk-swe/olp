@@ -39,34 +39,60 @@ func TestNativeRoutes(t *testing.T) {
 	}}, mux)
 	for _, tc := range []struct {
 		dialect  string
+		model    string
+		want     string
 		family   wire.Format
 		fallback string
 	}{
-		{wire.Dialect(wire.MistralFIM), wire.MistralFIM, ""}, {wire.Dialect(wire.CohereChat), wire.CohereChat, ""}, {"custom", "", "custom"},
+		{wire.Dialect(wire.MistralFIM), "local", "local", wire.MistralFIM, ""},
+		{wire.Dialect(wire.CohereChat), "cohere/command-r", "cohere/command-r", wire.CohereChat, ""},
+		{wire.Dialect(wire.CohereChat), "cohere%2Fcommand-r", "cohere/command-r", wire.CohereChat, ""},
+		{"custom", "team/vendor/model-v1", "team/vendor/model-v1", "", "custom"},
 	} {
 		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest("POST", "/native/"+tc.dialect+"/models/local", nil))
-		if w.Body.String() != string(tc.family)+"/"+tc.fallback+"/local" {
-			t.Fatalf("dialect %s routed to %s", tc.dialect, w.Body)
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/native/"+tc.dialect+"/models/"+tc.model, nil))
+		if w.Body.String() != string(tc.family)+"/"+tc.fallback+"/"+tc.want {
+			t.Fatalf("dialect %s model %s routed to %s", tc.dialect, tc.model, w.Body)
+		}
+	}
+	for _, bad := range []string{
+		"/native/custom/models/team%2F..%2Fsecret",
+		"/native/custom/models/team%2F%2Fmodel",
+		"/native/custom/models/team/model/",
+		"/native/custom/models/",
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", bad, nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("POST %s status = %d, want 404 (body %s)", bad, w.Code, w.Body)
 		}
 	}
 	for _, tc := range []struct {
-		dialect, origin, code string
-		status                int
+		dialect, route, origin, code string
+		status                       int
 	}{
-		{"unknown", "", "not_found", 404},
-		{duplex.BedrockRealtime, "https://foreign.test", "origin_forbidden", 403},
-		{duplex.BedrockRealtime, "", "websocket_upgrade_required", 400},
+		{"unknown", "local", "", "not_found", 404},
+		{duplex.BedrockRealtime, "local", "https://foreign.test", "origin_forbidden", 403},
+		{duplex.BedrockRealtime, "bedrock/nova-sonic", "", "websocket_upgrade_required", 400},
+		{duplex.BedrockRealtime, "team/bedrock/nova-sonic", "", "websocket_upgrade_required", 400},
+		{duplex.BedrockRealtime, "bedrock%2Fnova-sonic", "", "websocket_upgrade_required", 400},
+		{duplex.BedrockRealtime, "bedrock%2F..%2Fsecret", "", "not_found", 404},
+		{duplex.BedrockRealtime, "bedrock/nova-sonic/", "", "not_found", 404},
 	} {
-		r := httptest.NewRequest("GET", "/native/"+tc.dialect+"/sessions/local", nil)
+		r := httptest.NewRequest("GET", "/native/"+tc.dialect+"/sessions/"+tc.route, nil)
 		if tc.origin != "" {
 			r.Header.Set("Origin", tc.origin)
 		}
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.code) {
-			t.Fatalf("handshake %d %s", w.Code, w.Body)
+			t.Fatalf("route %s handshake %d %s", tc.route, w.Code, w.Body)
 		}
+	}
+	preflight := httptest.NewRecorder()
+	mux.ServeHTTP(preflight, httptest.NewRequest("OPTIONS", "/native/custom/models/team/model", nil))
+	if preflight.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS status = %d, want 204", preflight.Code)
 	}
 }
 

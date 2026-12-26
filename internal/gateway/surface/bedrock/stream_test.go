@@ -375,7 +375,12 @@ func TestInvokeAdmission(t *testing.T) {
 		status    int
 	}{
 		{"local/invoke", "", 401},
+		{"bedrock/claude-3-5-sonnet/invoke", "", 401},
+		{"bedrock%2Fclaude-3-5-sonnet/invoke", "", 401},
+		{"team/bedrock/claude-3-5-sonnet/invoke-with-response-stream", "caller", 404},
 		{"bad%20slug/invoke", "caller", 400},
+		{"bedrock%2F..%2Fsecret/invoke", "caller", 400},
+		{"bedrock/claude-3-5-sonnet/unknown", "caller", 404},
 		{"missing/invoke-with-response-stream", "caller", 404},
 	} {
 		r := httptest.NewRequest("POST", "/bedrock/model/"+tc.path, nil)

@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/modelpath"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/release"
@@ -80,10 +81,34 @@ func readRequest(path string) *http.Request {
 	return r
 }
 
+func catalogMux(h *Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	wrap := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			slug, ok := modelpath.ParseSlug(r.PathValue("model"))
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			r.SetPathValue("model", slug)
+			next(w, r)
+		}
+	}
+	mux.HandleFunc("GET /v1/models", h.List)
+	mux.HandleFunc("GET /v1/models/{model...}", wrap(h.Get))
+	mux.HandleFunc("GET /anthropic/v1/models", h.Native)
+	mux.HandleFunc("GET /anthropic/v1/models/{model...}", wrap(h.Native))
+	mux.HandleFunc("GET /gemini/v1/models", h.Native)
+	mux.HandleFunc("GET /gemini/v1/models/{model...}", wrap(h.Native))
+	mux.HandleFunc("GET /gemini/v1beta/models", h.Native)
+	mux.HandleFunc("GET /gemini/v1beta/models/{model...}", wrap(h.Native))
+	return mux
+}
+
 func TestListReturnsPublishedModels(t *testing.T) {
 	t.Parallel()
 	recorder := httptest.NewRecorder()
-	testHandler(t).List(recorder, readRequest("/v1/models"))
+	catalogMux(testHandler(t)).ServeHTTP(recorder, readRequest("/v1/models"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body)
 	}
@@ -104,9 +129,7 @@ func TestListReturnsPublishedModels(t *testing.T) {
 func TestGetReturnsPublishedModel(t *testing.T) {
 	t.Parallel()
 	recorder := httptest.NewRecorder()
-	r := readRequest("/v1/models/team-chat")
-	r.SetPathValue("model", "team-chat")
-	testHandler(t).Get(recorder, r)
+	catalogMux(testHandler(t)).ServeHTTP(recorder, readRequest("/v1/models/team-chat"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body)
 	}
@@ -224,45 +247,93 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 
 	// Key restricted to allowed_routes: ["anthropic/*"] can get anthropic/claude-sonnet-4-6 and is denied anthropic/claude-opus-4 (exact override).
 	h := buildHandler(true, []string{"anthropic/*"})
+	mux := catalogMux(h)
 	for _, path := range []string{"/v1/models", "/anthropic/v1/models", "/gemini/v1beta/models"} {
 		rec = httptest.NewRecorder()
-		if path == "/v1/models" {
-			h.List(rec, readRequest(path))
-		} else {
-			h.Native(rec, readRequest(path))
-		}
+		mux.ServeHTTP(rec, readRequest(path))
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "anthropic/claude-sonnet-4-6") || strings.Contains(rec.Body.String(), "anthropic/private/") {
 			t.Errorf("%s returned an unexpected catalog for the broad wildcard grant: %s", path, rec.Body)
 		}
 	}
 
-	rec = httptest.NewRecorder()
-	req := readRequest("/v1/models/anthropic/claude-sonnet-4-6")
-	req.SetPathValue("model", "anthropic/claude-sonnet-4-6")
-	h.Get(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("restricted key get wildcard model status = %d, body %s", rec.Code, rec.Body)
-	}
-	var single struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &single); err != nil || single.ID != "anthropic/claude-sonnet-4-6" {
-		t.Fatalf("single model = %+v, err = %v", single, err)
+	for _, tc := range []struct {
+		name   string
+		path   string
+		wantID string
+		gemini bool
+	}{
+		{"openai slash", "/v1/models/anthropic/claude-sonnet-4-6", "anthropic/claude-sonnet-4-6", false},
+		{"openai encoded slash", "/v1/models/anthropic%2Fclaude-sonnet-4-6", "anthropic/claude-sonnet-4-6", false},
+		{"anthropic slash", "/anthropic/v1/models/anthropic/claude-sonnet-4-6", "anthropic/claude-sonnet-4-6", false},
+		{"gemini v1 slash", "/gemini/v1/models/anthropic/claude-sonnet-4-6", "models/anthropic/claude-sonnet-4-6", true},
+		{"gemini v1beta slash", "/gemini/v1beta/models/anthropic/claude-sonnet-4-6", "models/anthropic/claude-sonnet-4-6", true},
+	} {
+		rec = httptest.NewRecorder()
+		mux.ServeHTTP(rec, readRequest(tc.path))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body %s", tc.name, rec.Code, rec.Body)
+		}
+		if tc.gemini {
+			var single struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &single); err != nil || single.Name != tc.wantID {
+				t.Fatalf("%s: single model = %+v, err = %v", tc.name, single, err)
+			}
+			continue
+		}
+		var single struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &single); err != nil || single.ID != tc.wantID {
+			t.Fatalf("%s: single model = %+v, err = %v", tc.name, single, err)
+		}
 	}
 
 	rec = httptest.NewRecorder()
-	req = readRequest("/v1/models/anthropic/claude-opus-4")
-	req.SetPathValue("model", "anthropic/claude-opus-4")
-	h.Get(rec, req)
+	mux.ServeHTTP(rec, readRequest("/v1/models/anthropic/claude-opus-4"))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for unauthorized exact route override, got %d", rec.Code)
+	}
+
+	// Unrestricted key can retrieve multi-slash slugs through http.ServeMux.
+	fullMux := catalogMux(buildHandler(true, nil))
+	for _, tc := range []struct {
+		path   string
+		wantID string
+		gemini bool
+	}{
+		{"/v1/models/anthropic/private/example", "anthropic/private/example", false},
+		{"/anthropic/v1/models/anthropic/private/example", "anthropic/private/example", false},
+		{"/gemini/v1beta/models/anthropic/private/example", "models/anthropic/private/example", true},
+	} {
+		rec = httptest.NewRecorder()
+		fullMux.ServeHTTP(rec, readRequest(tc.path))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body %s", tc.path, rec.Code, rec.Body)
+		}
+		if tc.gemini {
+			var single struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &single); err != nil || single.Name != tc.wantID {
+				t.Fatalf("%s: single model = %+v, err = %v", tc.path, single, err)
+			}
+			continue
+		}
+		var single struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &single); err != nil || single.ID != tc.wantID {
+			t.Fatalf("%s: single model = %+v, err = %v", tc.path, single, err)
+		}
 	}
 }
 
 func TestNativeListUsesAnthropicEnvelope(t *testing.T) {
 	t.Parallel()
 	recorder := httptest.NewRecorder()
-	testHandler(t).Native(recorder, readRequest("/anthropic/v1/models"))
+	catalogMux(testHandler(t)).ServeHTTP(recorder, readRequest("/anthropic/v1/models"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body)
 	}
@@ -283,12 +354,19 @@ func TestNativeListUsesAnthropicEnvelope(t *testing.T) {
 
 func TestGetUnknownModelIsNotFound(t *testing.T) {
 	t.Parallel()
-	recorder := httptest.NewRecorder()
-	r := readRequest("/v1/models/nope")
-	r.SetPathValue("model", "nope")
-	testHandler(t).Get(recorder, r)
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body)
+	mux := catalogMux(testHandler(t))
+	for _, path := range []string{
+		"/v1/models/nope",
+		"/v1/models/anthropic/nope",
+		"/v1/models/anthropic%2F..%2Fsecret",
+		"/v1/models/anthropic%2F%2Fnope",
+		"/v1/models/team-chat/",
+	} {
+		recorder := httptest.NewRecorder()
+		mux.ServeHTTP(recorder, readRequest(path))
+		if recorder.Code != http.StatusNotFound {
+			t.Fatalf("%s: status = %d, body %s", path, recorder.Code, recorder.Body)
+		}
 	}
 }
 
