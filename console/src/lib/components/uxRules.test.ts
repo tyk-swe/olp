@@ -19,7 +19,8 @@ const linter = new ESLint({
         'console-ux/no-generic-aria-label': 'error',
         'console-ux/no-bare-numeric-status-badge': 'error',
         'console-ux/no-dangling-aria-controls': 'error',
-        'console-ux/require-unmount-focus-handoff': 'error'
+        'console-ux/require-unmount-focus-handoff': 'error',
+        'console-ux/require-form-field-required': 'error'
       }
     }
   ]
@@ -370,6 +371,70 @@ describe('console-ux ESLint rules', () => {
         {#each items as item (item.id)}
           <Button srContext={item.id} onclick={() => confirmDelete(item)}>Delete</Button>
         {/each}
+      `)
+    ).toEqual([]);
+  });
+
+  it('flags FormField wrapping a required control without passing required on FormField', async () => {
+    expect(
+      await lintSvelte(`
+        <FormField label="Project">
+          {#snippet control(attributes)}
+            <EntityPicker {...attributes} required />
+          {/snippet}
+        </FormField>
+      `)
+    ).toContain('console-ux/require-form-field-required');
+
+    expect(
+      await lintSvelte(`
+        <FormField label="Credential">
+          {#snippet control(attributes)}
+            <input {...attributes} required={!editing} />
+          {/snippet}
+        </FormField>
+      `)
+    ).toContain('console-ux/require-form-field-required');
+
+    expect(
+      await lintSvelte(`
+        <FormField label="JSON">
+          {#snippet control(attributes)}
+            <textarea {...attributes} {required}></textarea>
+          {/snippet}
+        </FormField>
+      `)
+    ).toContain('console-ux/require-form-field-required');
+
+    // Allowed when FormField itself declares required
+    expect(
+      await lintSvelte(`
+        <FormField label="Project" required>
+          {#snippet control(attributes)}
+            <EntityPicker {...attributes} />
+          {/snippet}
+        </FormField>
+      `)
+    ).toEqual([]);
+
+    expect(
+      await lintSvelte(`
+        <FormField label="Credential" required={!editing}>
+          {#snippet control(attributes)}
+            <input {...attributes} required={!editing} />
+          {/snippet}
+        </FormField>
+      `)
+    ).toEqual([]);
+
+    // Allowed when child control is optional or explicitly required={false}
+    expect(
+      await lintSvelte(`
+        <FormField label="Notes">
+          {#snippet control(attributes)}
+            <input {...attributes} required={false} />
+          {/snippet}
+        </FormField>
       `)
     ).toEqual([]);
   });

@@ -4,6 +4,7 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -153,6 +154,7 @@
         submitted = null;
       }}
     >
+      <FormRequiredLegend />
       <SelectField
         label="Route"
         required

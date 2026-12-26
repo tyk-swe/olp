@@ -156,6 +156,7 @@
 <FormDialog
   title={editingSink ? SECTION_COPY.telemetryExports.editDialogTitle : SECTION_COPY.telemetryExports.createDialogTitle}
   placement="side"
+  requiredLegend
   {dirty}
   busy={action.busy}
   onClose={handleClose}

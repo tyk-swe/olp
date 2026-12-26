@@ -6,6 +6,7 @@
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -174,6 +175,7 @@
     </ul>{/if}
   {#if canEdit}<form class="card form-card" onsubmit={attach}>
       <h2>Attach a policy</h2>
+      <FormRequiredLegend />
       <SelectField
         label="Policy revision"
         required
@@ -190,14 +192,13 @@
         }}
       />
       {#if activeScopePicker}
-        <FormField label={activeScopePicker.label}>
+        <FormField label={activeScopePicker.label} required>
           {#snippet control(attributes)}
             {#key draft.scope}
               <EntityPicker
                 {...attributes}
                 source={activeScopePicker.source}
                 emptyLabel={activeScopePicker.emptyLabel}
-                required
                 bind:value={draft.scopeID}
               />
             {/key}

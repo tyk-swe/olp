@@ -79,12 +79,11 @@
   </ul>
 {:else if !members.isError}<p class="section-help">{emptyText}</p>{/if}
 {#if editable}<form class="filter-bar" onsubmit={add}>
-    <FormField label="Person">
+    <FormField label="Person" required>
       {#snippet control(attributes)}
         <EntityPicker
           {...attributes}
           source={personOptions}
-          required
           bind:value={userId}
           emptyLabel="Choose someone"
           disabled={busy}

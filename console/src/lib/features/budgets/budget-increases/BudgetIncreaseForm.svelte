@@ -3,6 +3,7 @@
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
@@ -46,17 +47,17 @@
 </script>
 
 <form novalidate class="stack" onsubmit={onSubmit}>
+  <FormRequiredLegend />
   <fieldset disabled={busy || submitted !== null}>
     <div class="form-grid">
       <SelectField label="Budget boundary" error={errors.kind} options={targets} bind:value={draft.kind} />
-      {#if targetPicker}<FormField label={targetPicker.label} error={errors.resourceId}>
+      {#if targetPicker}<FormField label={targetPicker.label} error={errors.resourceId} required>
           {#snippet control(attributes)}
             {#key targetPicker.source}<EntityPicker
                 {...attributes}
                 source={targetPicker.source}
                 bind:value={draft.resourceId}
                 emptyLabel="Choose one"
-                required
               />{/key}
           {/snippet}
         </FormField>{:else if draft.kind !== 'installation'}<InputField
@@ -66,14 +67,13 @@
           bind:value={draft.resourceId}
           required
         />{/if}
-      {#if draft.kind === 'key_route'}<FormField label="Route slug" error={errors.route}>
+      {#if draft.kind === 'key_route'}<FormField label="Route slug" error={errors.route} required>
           {#snippet control(attributes)}
             <EntityPicker
               {...attributes}
               source={routeSlugOptions}
               bind:value={draft.route}
               emptyLabel="Choose a route"
-              required
             />
           {/snippet}
         </FormField>{/if}

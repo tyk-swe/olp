@@ -1,8 +1,13 @@
 import { createRawSnippet } from 'svelte';
 import { expect, it } from 'vitest';
 import { findControl, mountWithState, reportedError } from '#test/mount.js';
+import DateTimeField from './DateTimeField.svelte';
 import FormField from './FormField.svelte';
 import InputField from './InputField.svelte';
+import JsonField from './JsonField.svelte';
+import KeyValueField from './KeyValueField.svelte';
+import SelectField from './SelectField.svelte';
+import TextareaField from './TextareaField.svelte';
 
 it('renders FormField errors with role=alert and links control via aria-describedby', () => {
   const { target } = mountWithState(InputField, {
@@ -104,4 +109,76 @@ it('links the visible unit element directly via aria-describedby when unitLabel 
   expect(unit?.textContent).toBe('rpm');
   expect(unit?.getAttribute('aria-hidden')).toBeNull();
   expect(input.getAttribute('aria-describedby')).toBe('rate-limit-unit');
+});
+
+it('renders an aria-hidden required marker on FormField and forwards required via controlAttributes', () => {
+  let receivedRequired: boolean | undefined;
+  const control = createRawSnippet<[{ id: string; required: boolean | undefined }]>((getAttrs) => {
+    receivedRequired = getAttrs().required;
+    return { render: () => `<input id="${getAttrs().id}" ${getAttrs().required ? 'required' : ''} />` };
+  });
+
+  const { target } = mountWithState(FormField, {
+    id: 'project-field',
+    label: 'Project',
+    required: true,
+    control: control as never
+  });
+
+  const marker = target.querySelector<HTMLElement>('label .required-marker');
+  expect(marker?.textContent).toBe('*');
+  expect(marker?.getAttribute('aria-hidden')).toBe('true');
+  expect(receivedRequired).toBe(true);
+
+  const input = findControl(target, 'Project', HTMLInputElement);
+  expect(input.id).toBe('project-field');
+  expect(input.required).toBe(true);
+});
+
+it('omits the required marker when required is false or hasControl is false', () => {
+  const { target: optionalTarget } = mountWithState(InputField, { label: 'Optional note', value: '' });
+  expect(optionalTarget.querySelector('.required-marker')).toBeNull();
+
+  const readonlyValue = createRawSnippet(() => ({ render: () => '<span>Static</span>' }));
+  const { target: readonlyTarget } = mountWithState(FormField, {
+    label: 'Read-only field',
+    required: true,
+    hasControl: false,
+    control: readonlyValue
+  });
+  expect(readonlyTarget.querySelector('.required-marker')).toBeNull();
+  expect(readonlyTarget.querySelector('span.field-label')?.textContent).toBe('Read-only field');
+});
+
+it('renders aria-hidden required markers across all shared field wrappers and preserves findControl matching', () => {
+  const inputMount = mountWithState(InputField, { label: 'Sink name', required: true, value: '' });
+  expect(inputMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(findControl(inputMount.target, 'Sink name', HTMLInputElement).required).toBe(true);
+
+  const selectMount = mountWithState(SelectField, {
+    label: 'Region',
+    required: true,
+    value: 'us',
+    options: [{ value: 'us', label: 'US' }]
+  });
+  expect(selectMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(findControl(selectMount.target, 'Region', HTMLSelectElement).required).toBe(true);
+
+  const textareaMount = mountWithState(TextareaField, { label: 'Prompt', required: true, value: '' });
+  expect(textareaMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(findControl(textareaMount.target, 'Prompt', HTMLTextAreaElement).required).toBe(true);
+
+  const dateTimeMount = mountWithState(DateTimeField, { label: 'Starts at', required: true, value: '' });
+  expect(dateTimeMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(findControl(dateTimeMount.target, 'Starts at', HTMLInputElement).required).toBe(true);
+
+  const jsonMount = mountWithState(JsonField, { label: 'Configuration', required: true, value: '{}' });
+  expect(jsonMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(findControl(jsonMount.target, 'Configuration', HTMLTextAreaElement).required).toBe(true);
+
+  const kvMount = mountWithState(KeyValueField, { label: 'Headers', required: true, value: '' });
+  expect(kvMount.target.querySelector('legend.kv-heading .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+
+  const kvOptionalMount = mountWithState(KeyValueField, { label: 'Optional headers', required: false, value: '' });
+  expect(kvOptionalMount.target.querySelector('legend.kv-heading .required-marker')).toBeNull();
 });

@@ -33,7 +33,18 @@
   }: Props = $props();
 </script>
 
-<FormField {id} {label} {error} {externalErrorId} {hint} {unit} {unitLabel} {full} {compact}>
+<FormField
+  {id}
+  {label}
+  {error}
+  {externalErrorId}
+  {hint}
+  {unit}
+  {unitLabel}
+  {full}
+  {compact}
+  required={Boolean(input.required)}
+>
   {#snippet control(attributes)}
     <input {...attributes} {...input} bind:value />
   {/snippet}

@@ -78,7 +78,7 @@
   }
 </script>
 
-<FormField {label} error={displayedError} {hint} {full}>
+<FormField {label} error={displayedError} {hint} {full} required={Boolean(required)}>
   {#snippet control(attributes)}
     <div class="json-field">
       <div class="json-toolbar">

@@ -5,6 +5,7 @@
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import InputField from '#lib/components/InputField.svelte';
   import { staticOptions } from '#lib/components/entityOptions.js';
@@ -96,15 +97,15 @@
     }}
   >
     <fieldset class="stack" disabled={busy || !canManage}>
+      <FormRequiredLegend />
       <InputField label="Name" required bind:value={draft.form.name} />
-      <FormField label="Project">
+      <FormField label="Project" required>
         {#snippet control(attributes)}
           <EntityPicker
             {...attributes}
             source={projectSource}
             emptyLabel="Choose a project"
             disabled={!!current}
-            required
             bind:value={draft.form.project}
             onchange={changeProject}
           />
@@ -131,6 +132,7 @@
         <PublicationTrustFields
           bind:form={draft.form}
           {canTrust}
+          showRequiredLegend={false}
           bind:credential={draft.credential}
           bind:removeCredential={draft.removeCredential}
           bind:entraClientSecret={draft.entraClientSecret}

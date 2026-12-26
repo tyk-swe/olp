@@ -135,6 +135,7 @@
     <FormDialog
       title="Request a budget increase"
       placement="side"
+      requiredLegend
       {dirty}
       busy={create.busy}
       onClose={() => (creating = false)}
@@ -144,14 +145,13 @@
           <FormErrorSummary message={create.error} />
           <fieldset disabled={create.busy}>
             <div class="form-grid">
-              <FormField label="Project" error={create.fieldErrors.project_id}>
+              <FormField label="Project" error={create.fieldErrors.project_id} required>
                 {#snippet control(attributes)}
                   <EntityPicker
                     {...attributes}
                     source={projectOptions}
                     bind:value={draft.project_id}
                     emptyLabel="Choose one"
-                    required
                   />
                 {/snippet}
               </FormField>
