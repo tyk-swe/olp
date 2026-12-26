@@ -113,7 +113,8 @@ export function buildWaterfallTree(items: WaterfallNodeInput[]): WaterfallTree {
   if (!Number.isFinite(traceEndMs) || traceEndMs < traceStartMs) traceEndMs = traceStartMs;
   const totalDurationMs = Math.max(0, traceEndMs - traceStartMs);
 
-  const byKey = new Map<string, WaterfallNode>();
+  const byKey = new Map<string, WaterfallNode | null>();
+  const nodes: WaterfallNode[] = [];
   const orderedInputs = [...items].sort((a, b) =>
     a.startMs !== b.startMs ? a.startMs - b.startMs : a.id.localeCompare(b.id)
   );
@@ -127,7 +128,7 @@ export function buildWaterfallTree(items: WaterfallNodeInput[]): WaterfallTree {
     const maxAllowedWidth = Math.max(MIN_BAR_WIDTH_PCT, 100 - offsetPct);
     const widthPct = Math.min(maxAllowedWidth, Math.max(MIN_BAR_WIDTH_PCT, rawWidthPct));
 
-    byKey.set(input.nodeKey, {
+    const node: WaterfallNode = {
       ...input,
       durationMs,
       depth: 0,
@@ -138,7 +139,10 @@ export function buildWaterfallTree(items: WaterfallNodeInput[]): WaterfallTree {
       offsetPct,
       widthPct,
       children: []
-    });
+    };
+    nodes.push(node);
+    // Different principals can report the same span ID. Keep both rows and avoid guessing a parent.
+    byKey.set(node.nodeKey, byKey.has(node.nodeKey) ? null : node);
   }
 
   // Detect ancestor cycles before attaching so cyclic spans attach to root cleanly.
@@ -154,10 +158,8 @@ export function buildWaterfallTree(items: WaterfallNodeInput[]): WaterfallTree {
   }
 
   const roots: WaterfallNode[] = [];
-  for (const input of orderedInputs) {
-    const node = byKey.get(input.nodeKey);
-    if (!node) continue;
-    const parentKey = input.parentKey?.trim() || null;
+  for (const node of nodes) {
+    const parentKey = node.parentKey?.trim() || null;
     if (!parentKey) {
       roots.push(node);
       continue;
@@ -219,8 +221,8 @@ export function runSpansToWaterfallItems(spans: RunSpanView[]): WaterfallNodeInp
     const { status, statusText } = spanStatusToWaterfall(span.status);
     return {
       id: span.id,
-      nodeKey: `span:${span.span_id}`,
-      parentKey: span.parent_span_id ? `span:${span.parent_span_id}` : null,
+      nodeKey: `span:${span.trace_id}:${span.span_id}`,
+      parentKey: span.parent_span_id ? `span:${span.trace_id}:${span.parent_span_id}` : null,
       kind: 'span',
       label: stateTitle(span.category),
       sublabel: span.span_id,
@@ -248,8 +250,8 @@ export function traceToWaterfallItems(trace: TraceResponse): WaterfallNodeInput[
     const { status, statusText } = spanStatusToWaterfall(span.status);
     items.push({
       id: `span-${span.id}`,
-      nodeKey: `span:${span.span_id}`,
-      parentKey: span.parent_span_id ? `span:${span.parent_span_id}` : null,
+      nodeKey: `span:${span.trace_id}:${span.span_id}`,
+      parentKey: span.parent_span_id ? `span:${span.trace_id}:${span.parent_span_id}` : null,
       kind: 'span',
       label: stateTitle(span.category),
       sublabel: span.span_id,

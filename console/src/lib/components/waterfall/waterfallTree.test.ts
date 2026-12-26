@@ -64,6 +64,17 @@ describe('buildWaterfallTree', () => {
     expect(tree.flatNodes[3].offsetPct).toBeCloseTo(50, 5);
   });
 
+  it('preserves spans sharing a span ID and leaves ambiguous parents unresolved', () => {
+    const tree = buildWaterfallTree([
+      makeNode({ id: 'first', nodeKey: 'span:root' }),
+      makeNode({ id: 'second', nodeKey: 'span:root' }),
+      makeNode({ id: 'child', nodeKey: 'span:child', parentKey: 'span:root', startMs: 1100 })
+    ]);
+
+    expect(tree.roots.map((node) => node.id)).toEqual(['first', 'second', 'child']);
+    expect(tree.roots[2].isOrphan).toBe(true);
+  });
+
   it('attaches orphaned spans under the trace root without failing', () => {
     const tree = buildWaterfallTree([
       makeNode({ id: 'root', nodeKey: 'span:root', startMs: 1000, endMs: 1400, durationMs: 400 }),
