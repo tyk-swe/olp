@@ -20,7 +20,7 @@ import (
 )
 
 // A table of its own keeps API credential slots from selecting TLS keys.
-func (s *credentialService) StoreNetworkCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, error) {
+func (s *Drafts) StoreNetworkCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, error) {
 	if len(secret) > connection.MaxCredentialBytes {
 		return "", problem.Invalid("credential", "Network credentials must fit within 64 KiB.")
 	}
@@ -44,7 +44,7 @@ type networkCredentialItem struct {
 	RevokedAt *time.Time `json:"revoked_at"`
 }
 
-func (s *credentialService) networkCredentials(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
+func (s *Server) networkCredentials(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -88,7 +88,7 @@ type revokedNetworkCredential struct {
 	RuntimeGeneration release.AuthorityGeneration `json:"runtime_generation"`
 }
 
-func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) createNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var input networkCredentialRequest
 	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
@@ -101,7 +101,7 @@ func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Pri
 		if err := httpkit.Match(r, provider.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		created, err := s.createNetworkCredentialVersion(r.Context(), tx, id, input.Credential)
+		created, err := s.drafts.createNetworkCredentialVersion(r.Context(), tx, id, input.Credential)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -109,13 +109,13 @@ func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Pri
 	})
 }
 
-func (s *credentialService) revokeNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) revokeNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return providerMutation(s.access, r, revokePlan, "provider.network_credential.revoke", nil, func(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record) (httpkit.Reply, error) {
 		id, err := httpkit.IDParam(r, "credential_id")
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		revoked, err := s.revokeNetworkCredentialVersion(ctx, tx, current, id)
+		revoked, err := revokeNetworkCredentialVersion(ctx, tx, current, id)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
@@ -137,7 +137,7 @@ func (n networkSecrets) NetworkSecret(ctx context.Context, providerID, credentia
 	})
 }
 
-func (s *credentialService) revokeNetworkCredentialVersion(ctx context.Context, tx pgx.Tx, current *record, id string) (revokedCredential, error) {
+func revokeNetworkCredentialVersion(ctx context.Context, tx pgx.Tx, current *record, id string) (revokedCredential, error) {
 	var version int
 	if err := tx.QueryRow(ctx, "UPDATE olp.provider_network_credentials SET revoked_at=now() WHERE id=$1 AND provider_id=$2 AND revoked_at IS NULL RETURNING version", id, current.ID).Scan(&version); err != nil {
 		return revokedCredential{}, err
@@ -158,7 +158,7 @@ type createdNetworkCredential struct {
 	ETag string
 }
 
-func (s *credentialService) createNetworkCredentialVersion(ctx context.Context, tx pgx.Tx, providerID, credential string) (createdNetworkCredential, error) {
+func (s *Drafts) createNetworkCredentialVersion(ctx context.Context, tx pgx.Tx, providerID, credential string) (createdNetworkCredential, error) {
 	id, err := s.StoreNetworkCredential(ctx, tx, providerID, credential)
 	if err != nil {
 		return createdNetworkCredential{}, err

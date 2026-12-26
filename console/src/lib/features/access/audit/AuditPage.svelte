@@ -24,38 +24,22 @@
   import { normalizeAuditResourceKind } from '#lib/navigation/entityLinks.js';
 
   import { createQuery } from '@tanstack/svelte-query';
-  import { page } from '$app/state';
   import { listAudit } from '#lib/features/access/audit/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import { timeInputType } from '#lib/listing/filters.js';
-  import { applyListSearch, syncListWithUrl } from '#lib/listing/urlSync.svelte.js';
   import { formatDate, stateTitle } from '#lib/format.js';
-  import {
-    auditFilters,
-    auditProblem,
-    AUDIT_RANGE_MESSAGE,
-    auditActorLabel,
-    auditSearch,
-    auditUrl,
-    readAuditForm
-  } from '#lib/features/access/audit/auditListState.js';
+  import { auditList, AUDIT_RANGE_MESSAGE, auditActorLabel } from '#lib/features/access/audit/auditListState.js';
 
-  const listState = $state(auditUrl.state(page.url.searchParams));
-  let validation = $state<string | null>(null);
-  const urlForm = $derived(readAuditForm(page.url.searchParams));
-  const urlFilters = $derived(auditFilters(urlForm));
-  const urlProblem = $derived(auditProblem(urlForm, true));
-  const filterError = $derived(validation ?? urlProblem);
-  const rangeError = $derived(filterError === AUDIT_RANGE_MESSAGE);
-  syncListWithUrl(listState, auditUrl, { onChange: () => (validation = null) });
+  const listState = auditList.init();
+  const filters = auditList.useFilters(() => listState);
+  const rangeError = $derived(filters.problem === AUDIT_RANGE_MESSAGE);
   const audit = createQuery(() => {
-    const applied = urlFilters;
-    const cursor = auditSearch(applied) === auditSearch(listState.applied) ? listState.cursor : undefined;
+    const { applied, cursor } = filters;
     return {
       queryKey: auditKeys.page(applied, cursor),
       queryFn: ({ signal }) => listAudit({ ...applied, cursor }, signal),
       placeholderData: (previous) => previous,
-      enabled: !urlProblem
+      enabled: !filters.urlProblem
     };
   });
   const auditEmpty = $derived(audit.data?.items.length === 0 && listState.history.length === 0);
@@ -68,28 +52,18 @@
   const resourceTypeOptions = staticOptions(() =>
     auditResourceTypeOptions([listState.resourceType, ...(audit.data?.items.map((event) => event.resource_type) ?? [])])
   );
-
-  function applyFilters(event: SubmitEvent) {
-    event.preventDefault();
-    validation = auditProblem(listState, false, listState.applied);
-    if (validation) return;
-    applyListSearch(listState, auditUrl, auditSearch(auditFilters(listState, listState.applied)));
-  }
-
-  function clearFilters() {
-    validation = null;
-    applyListSearch(listState, auditUrl, '');
-  }
 </script>
 
 <PageTitle title="Audit" />
 
 <PageHeader title="Audit log">
   {#snippet actions()}
-    <Button onclick={() => audit.refetch()} busy={audit.isFetching} disabled={Boolean(urlProblem)}>Refresh</Button>
+    <Button onclick={() => audit.refetch()} busy={audit.isFetching} disabled={Boolean(filters.urlProblem)}>
+      Refresh
+    </Button>
   {/snippet}
 </PageHeader>
-<form class="filter-bar filters" aria-label="Audit filters" onsubmit={applyFilters}>
+<form class="filter-bar filters" aria-label="Audit filters" onsubmit={filters.apply}>
   <FormField label="Action">
     {#snippet control(attributes)}
       <EntityPicker
@@ -154,13 +128,13 @@
       </div>
     </Advanced>
   </div>
-  <FieldError id="audit-range-error" class="wide" message={filterError ?? undefined} />
+  <FieldError id="audit-range-error" class="wide" message={filters.problem ?? undefined} />
   <div class="form-actions wide">
-    <Button variant="primary" type="submit">Apply</Button><Button variant="quiet" onclick={clearFilters}>Reset</Button>
+    <Button variant="primary" type="submit">Apply</Button><Button variant="quiet" onclick={filters.reset}>Reset</Button>
   </div>
 </form>
 
-{#if !urlProblem}
+{#if !filters.urlProblem}
   <QueryTable
     query={audit}
     rows={audit.data?.items}

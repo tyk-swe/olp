@@ -53,14 +53,14 @@ func (s *Inference) bindGenerationReferences(ctx context.Context, x *Run) *fault
 		Parsed: x.model.generation.parsed, KeyID: x.Caller.keyID, AllowProviderState: x.Caller.authority.Policy.AllowProviderState,
 		Pin: x.Bindings.pin, Serving: x.Bindings.serving,
 	}, func(ctx context.Context, resource *resources.Resource, doc *refs.DurableDocument) (refs.GenerationTarget, *fault.Error) {
-		p, route, err := s.core.retained.AdmitDurable(ctx, x, x.Caller.authority, resource, doc, "generation", pinned.RetainedNewWork)
+		p, route, err := s.retained.AdmitDurable(ctx, x, x.Caller.authority, resource, doc, "generation", pinned.RetainedNewWork)
 		if err != nil {
 			return refs.GenerationTarget{}, err
 		}
 		target := refs.GenerationTarget{Provider: p.Provider, Model: p.Model, PublicModel: p.PublicModel}
 		if resource.Kind != "context_cache" {
 			authority := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
-			target.BudgetError = s.core.services.UnboundedPinLimits(authority, p, route)
+			target.BudgetError = s.services.UnboundedPinLimits(authority, p, route)
 		}
 		return target, nil
 	})
@@ -87,7 +87,7 @@ func (s *Retained) GatePinnedGeneration(ctx context.Context, x *Run, p *Pin, ope
 	p.Attempt.Price = s.Runtime.RoutingInputs().Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, operation, s.Now())
 	p.Attempt.Discount = s.Runtime.RoutingInputs().Discount(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, s.Now())
 	deadline, _ := ctx.Deadline()
-	gate := s.core.executor.gateAttempt(ctx, x, p.Attempt, &p.Provider, &p.Slot, quota.GenerationDemand(x.Input.estimate, replyBound, 1), deadline)
+	gate := s.executor.gateAttempt(ctx, x, p.Attempt, &p.Provider, &p.Slot, quota.GenerationDemand(x.Input.estimate, replyBound, 1), deadline)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
@@ -107,7 +107,7 @@ func (s *Retained) ReserveRetrieval(ctx context.Context, x *Run, authority keyau
 func (s *Retained) GatePinnedRetrieval(ctx context.Context, x *Run, p *Pin) *fault.Error {
 	x.Bindings.pinnedSlot = &p.Slot
 	deadline, _ := ctx.Deadline()
-	gate := s.core.executor.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), deadline, "", "", 0)
+	gate := s.executor.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), deadline, "", "", 0)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
@@ -139,7 +139,7 @@ func (s *Inference) responsesStateGate(ctx context.Context, x *Run, authority ke
 		return nil
 	}
 	if state.Contract != nil {
-		if _, _, failure := s.core.retained.AdmitStoredResponse(ctx, x, authority, state.Previous, state.Contract, pinned.RetainedNewWork); failure != nil {
+		if _, _, failure := s.retained.AdmitStoredResponse(ctx, x, authority, state.Previous, state.Contract, pinned.RetainedNewWork); failure != nil {
 			return failure
 		}
 		x.Bindings.serving = &state.Contract.Receipt.Serving
@@ -157,7 +157,7 @@ func (s *Inference) pinAttempts(ctx context.Context, x *Run) *fault.Error {
 	if x.Bindings.pin == nil {
 		return nil
 	}
-	p, historical, e := s.core.retained.ResolveResource(ctx, x, x.Caller.authority, x.Bindings.pin, x.Identity.family.Operation(), pinned.RetainedNewWork)
+	p, historical, e := s.retained.ResolveResource(ctx, x, x.Caller.authority, x.Bindings.pin, x.Identity.family.Operation(), pinned.RetainedNewWork)
 	if e != nil {
 		return e
 	}

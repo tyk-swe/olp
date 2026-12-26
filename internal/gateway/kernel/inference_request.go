@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
@@ -31,7 +32,16 @@ type Inference struct {
 	Refs      *refs.Service
 	Runtime   Runtime
 	capture   *capture.Manager
-	core      *core
+	entry     *Admission
+	plan      *Planner
+	settle    *Settlement
+	services  *Services
+	sessions  *Sessions
+	executor  *Executor
+	retained  *Retained
+	guards    *guardeval.Binder
+	flow      *workflow.Engine
+	shadows   *shadowing
 }
 
 const RequestBodyTimeout = 2 * time.Minute
@@ -80,7 +90,7 @@ func (s *Inference) newInferenceRequest(w http.ResponseWriter, r *http.Request, 
 			work.operation, work.surface = codec.Operation.ID, "native"
 		}
 	}
-	x := newRun(s.core.entry.begin(w, r), family, Principal{actor: "api_key"}, lineage{}, work)
+	x := newRun(s.entry.begin(w, r), family, Principal{actor: "api_key"}, lineage{}, work)
 	return inferenceRequest{
 		server: s, w: w, r: r, control: http.NewResponseController(w),
 		family: family, dialect: options.Dialect, x: x, end: &inferenceEnd{status: http.StatusInternalServerError},
@@ -88,11 +98,11 @@ func (s *Inference) newInferenceRequest(w http.ResponseWriter, r *http.Request, 
 }
 
 func (q inferenceRequest) finish() {
-	q.server.core.settle.finishContext(q.r.Context(), q.x, q.end.out, q.end.status)
+	q.server.settle.finishContext(q.r.Context(), q.x, q.end.out, q.end.status)
 	// The budgets this request reserved are settled even when the
 	// client is gone: a concurrency slot nobody releases is a slot
 	// every replica keeps counting.
-	q.server.core.settle.SettleAdmission(q.r.Context(), q.x)
+	q.server.settle.SettleAdmission(q.r.Context(), q.x)
 	// Mirrors start once the caller's response is complete, so they
 	// never add to its latency.
 	if q.end.out != nil {
@@ -181,7 +191,7 @@ func (q inferenceRequest) read() (inferenceCaller, *fault.Error) {
 	if e != nil {
 		return inferenceCaller{}, e
 	}
-	s.core.entry.BindAuthority(x, authority)
+	s.entry.BindAuthority(x, authority)
 	x.Plan.Budget.mirrors = true
 	if x.Caller.attribution, e = ingress.ParseAttribution(q.r, authority); e != nil {
 		return inferenceCaller{}, e
@@ -220,9 +230,9 @@ func (q inferenceRequest) decode(body []byte, doc oif.Document) (*wire.Request, 
 		var prompt ParsedRequest
 		var e *fault.Error
 		if doc.Valid() {
-			prompt, e = s.parsePromptDocument(x.Identity.release, x.Input.body, q.family, doc, model, s.core.plan.keyAuthorizer(x.Caller.authority), nil)
+			prompt, e = s.parsePromptDocument(x.Identity.release, x.Input.body, q.family, doc, model, s.plan.keyAuthorizer(x.Caller.authority), nil)
 		} else {
-			prompt, e = s.parsePrompt(x, q.family, body, model, s.core.plan.keyAuthorizer(x.Caller.authority))
+			prompt, e = s.parsePrompt(x, q.family, body, model, s.plan.keyAuthorizer(x.Caller.authority))
 		}
 		x.model.prompt = prompt.Reference
 		if x.Input.body != nil {
@@ -269,7 +279,7 @@ func (q inferenceRequest) plan(caller inferenceCaller, parsed *wire.Request) *fa
 	if x.Plan.preferences, x.lineage.priority, e = routingControls(q.r, caller.authority.Policy); e != nil {
 		return e
 	}
-	if e := s.core.plan.prepareInference(ctx, x, s.core.plan.keyAuthorizer(caller.authority)); e != nil {
+	if e := s.plan.prepareInference(ctx, x, s.plan.keyAuthorizer(caller.authority)); e != nil {
 		return e
 	}
 	if e := q.prepareWorkflow(caller.token); e != nil {
@@ -286,7 +296,7 @@ func (q inferenceRequest) prepareWorkflow(token string) *fault.Error {
 	if x.Plan.named().ToolExecution != "gateway" {
 		return nil
 	}
-	run, failure := s.core.flow.Prepare(ctx, workflowHost{s, x}, workflow.Request{
+	run, failure := s.flow.Prepare(ctx, workflowHost{s, x}, workflow.Request{
 		Family: x.Identity.family, Parsed: x.model.generation.parsed, Named: x.Plan.named(), Snapshot: x.Snapshot(),
 		Release: x.Identity.release, Authority: x.Caller.authority, Attribution: x.Caller.attribution,
 		AccountingID: x.Identity.accountingID(), StartedAt: x.Identity.startedAt,
@@ -335,7 +345,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 		return
 	}
 	if x.OperationName() == "generation" {
-		s.core.entry.observeAdmittedGeneration(x, authority)
+		s.entry.observeAdmittedGeneration(x, authority)
 	}
 	q.respond(ctx, parsed)
 }
@@ -347,9 +357,9 @@ func (q inferenceRequest) admit(ctx context.Context, applicable keyauthority.App
 	}
 	estimate := x.Input.estimate
 	if needsTokens {
-		estimate = quota.KeyReservationEstimate(x.Input.estimate, s.core.plan.dispatchableAttempts(x))
+		estimate = quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x))
 	}
-	if e := s.admitCacheAware(ctx, x, applicable, estimate, overall, s.core.plan.costReservation(x, applicable)); e != nil {
+	if e := s.admitCacheAware(ctx, x, applicable, estimate, overall, s.plan.costReservation(x, applicable)); e != nil {
 		return e
 	}
 	if s.Admission.Ready() && applicable.CostBudgeted() {
@@ -476,7 +486,7 @@ func (q inferenceRequest) stored(body []byte, doc oif.Document) ([]byte, oif.Doc
 	if q.family != wire.Responses || !q.x.Bindings.providerState {
 		return body, doc, nil
 	}
-	return q.server.core.settle.mapStoredResponse(q.r.Context(), q.x, body, doc)
+	return q.server.settle.mapStoredResponse(q.r.Context(), q.x, body, doc)
 }
 
 func (q inferenceRequest) referenced(body []byte, doc oif.Document) ([]byte, oif.Document, *fault.Error) {

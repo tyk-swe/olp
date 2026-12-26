@@ -40,120 +40,83 @@ type Deps struct {
 	Log             *slog.Logger
 }
 
+// Server owns the HTTP handlers and the clients used for live probes and grants.
 type Server struct {
-	access      *access.Server
-	drafts      *Drafts
-	credentials *credentialService
-	slots       *slotService
-	models      *modelService
-	inventory   *inventoryService
-	enrollments *enrollmentService
-	revisions   *revisionService
-}
-
-type Drafts struct {
-	*credentialService
-	egress *egress.Policy
-}
-
-type credentialService struct {
 	access   *access.Server
-	secrets  secrets.SecretStore
+	drafts   *Drafts
 	external release.ExternalSecrets
+	quota    QuotaSource
+	prober   *probe.Prober
+	plugins  *plugins.Host
+	catalog  *catalog.Signed
+	log      *slog.Logger
 }
 
-type slotService struct {
-	access      *access.Server
-	quota       QuotaSource
-	prober      *probe.Prober
-	log         *slog.Logger
-	credentials *credentialService
-}
-
-type modelService struct {
-	access      *access.Server
-	prober      *probe.Prober
-	credentials *credentialService
-	drafts      *Drafts
-}
-
-type inventoryService struct {
-	access  *access.Server
-	catalog *catalog.Signed
-}
-
-type enrollmentService struct {
-	access  *access.Server
+// Drafts prepares and stores provider configuration for both the API and
+// promotion. Callers supply the transaction and handle authorization.
+type Drafts struct {
+	egress  *egress.Policy
 	secrets secrets.SecretStore
-	plugins *plugins.Host
-	prober  *probe.Prober
-}
-
-type revisionService struct {
-	access *access.Server
 }
 
 func New(deps Deps) *Server {
-	prober := probe.New(deps.Egress, deps.Getenv, deps.Plugins, networkSecrets{server: deps.Access, secrets: deps.Secrets})
-	credentials := &credentialService{access: deps.Access, secrets: deps.Secrets, external: deps.ExternalSecrets}
-	drafts := &Drafts{credentialService: credentials, egress: deps.Egress}
 	return &Server{
-		access:      deps.Access,
-		drafts:      drafts,
-		credentials: credentials,
-		slots:       &slotService{access: deps.Access, quota: deps.Quotas, prober: prober, log: deps.Log, credentials: credentials},
-		models:      &modelService{access: deps.Access, prober: prober, credentials: credentials, drafts: drafts},
-		inventory:   &inventoryService{access: deps.Access, catalog: deps.Catalog},
-		enrollments: &enrollmentService{access: deps.Access, secrets: deps.Secrets, plugins: deps.Plugins, prober: prober},
-		revisions:   &revisionService{access: deps.Access},
+		access:   deps.Access,
+		drafts:   &Drafts{egress: deps.Egress, secrets: deps.Secrets},
+		external: deps.ExternalSecrets,
+		quota:    deps.Quotas,
+		prober:   probe.New(deps.Egress, deps.Getenv, deps.Plugins, networkSecrets{server: deps.Access, secrets: deps.Secrets}),
+		plugins:  deps.Plugins,
+		catalog:  deps.Catalog,
+		log:      deps.Log,
 	}
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
-	s.access.Route(mux, "GET /api/v1/provider-profiles", s.inventory.profiles)
-	s.access.Route(mux, "GET /api/v1/operation-dialects", s.inventory.operationDialects)
-	s.access.Route(mux, "GET /api/v1/provider-kinds", s.inventory.kinds)
-	s.access.Route(mux, "GET /api/v1/provider-kinds/{provider_kind}/capabilities", s.inventory.kindCapabilities)
-	s.access.Route(mux, "GET /api/v1/provider-vendors", s.inventory.listVendors)
-	s.access.Route(mux, "GET /api/v1/provider-models", s.inventory.inventory)
-	s.access.Route(mux, "GET /api/v1/providers", s.drafts.providers)
-	s.access.Route(mux, "POST /api/v1/providers", s.drafts.createProvider, access.MaxBody(1<<20))
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}", s.drafts.provider)
-	s.access.Route(mux, "PATCH /api/v1/providers/{provider_id}", s.drafts.updateProvider, access.MaxBody(1<<20))
-	s.access.Route(mux, "DELETE /api/v1/providers/{provider_id}", s.drafts.deleteProvider)
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/activate", s.drafts.activateProvider)
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/disable", s.drafts.disableProvider)
+	s.access.Route(mux, "GET /api/v1/provider-profiles", s.profiles)
+	s.access.Route(mux, "GET /api/v1/operation-dialects", operationDialects)
+	s.access.Route(mux, "GET /api/v1/provider-kinds", kinds)
+	s.access.Route(mux, "GET /api/v1/provider-kinds/{provider_kind}/capabilities", kindCapabilities)
+	s.access.Route(mux, "GET /api/v1/provider-vendors", listVendors)
+	s.access.Route(mux, "GET /api/v1/provider-models", s.inventory)
+	s.access.Route(mux, "GET /api/v1/providers", s.providers)
+	s.access.Route(mux, "POST /api/v1/providers", s.createProvider, access.MaxBody(1<<20))
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}", s.provider)
+	s.access.Route(mux, "PATCH /api/v1/providers/{provider_id}", s.updateProvider, access.MaxBody(1<<20))
+	s.access.Route(mux, "DELETE /api/v1/providers/{provider_id}", s.deleteProvider)
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/activate", s.activateProvider)
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/disable", s.disableProvider)
 	// Each advertised capability, or each declared model of a provider without
 	// discovery, can consume a full probe budget; reserve another management
 	// budget for preparation, queueing, and persistence.
 	probeTimeout := time.Duration(len(connection.Vocabulary())+1) * probe.Timeout
-	s.access.Route(mux, "POST /api/v1/providers/probe", s.models.probeDraft, access.MaxBody(1<<20), access.Deadline(probeTimeout))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/probe", s.models.probe, access.Deadline(probeTimeout))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/discovery", s.models.discover, access.MaxBody(1<<20), access.Deadline(probeTimeout))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/restore-as-draft", s.drafts.restoreActiveAsDraft)
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/models", s.models.models)
-	s.access.Route(mux, "PATCH /api/v1/providers/{provider_id}/models", s.models.setModels)
-	s.access.Route(mux, "PATCH /api/v1/providers/{provider_id}/models/{model_id}", s.models.setModel)
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/network-credentials", s.credentials.networkCredentials)
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/network-credentials", s.credentials.createNetworkCredential, access.MaxBody(256<<10))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/network-credentials/{credential_id}/revoke", s.credentials.revokeNetworkCredential)
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credentials", s.credentials.credentials)
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credentials", s.credentials.rotate, access.MaxBody(65536), access.Deadline(probeTimeout))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credentials/{credential_id}/revoke", s.credentials.revoke)
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments", s.enrollments.startGrantEnrollment, access.MaxBody(1<<10), access.Deadline(GrantStepTimeout))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue", s.enrollments.continueGrantEnrollment, access.MaxBody(2*maxGrantInput), access.Deadline(GrantStepTimeout))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/poll", s.enrollments.pollGrantEnrollment, access.MaxBody(65536), access.Deadline(GrantStepTimeout))
-	s.access.Route(mux, "DELETE /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}", s.enrollments.cancelGrantEnrollment)
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credential-slots", s.slots.slots)
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credential-slots/{slot_id}", s.slots.getSlot)
-	s.access.Route(mux, "DELETE /api/v1/providers/{provider_id}/credential-slots/{slot_id}", s.slots.deleteSlot)
-	s.access.Route(mux, "PUT /api/v1/providers/{provider_id}/credential-slots/{slot_id}", s.slots.writeSlot)
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credential-slots/{slot_id}/validate", s.slots.validateSlot, access.MaxBody(65536), access.Deadline(probeTimeout))
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/revisions", s.revisions.revisions)
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/revisions/diff", s.revisions.revisionDiff)
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/revisions/{revision_id}", s.revisions.revision)
-	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/revisions/{revision_id}/models", s.revisions.revisionModels)
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/revisions/{revision_id}/restore-as-draft", s.drafts.restoreRevisionAsDraft)
+	s.access.Route(mux, "POST /api/v1/providers/probe", s.probeDraft, access.MaxBody(1<<20), access.Deadline(probeTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/probe", s.probe, access.Deadline(probeTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/discovery", s.discover, access.MaxBody(1<<20), access.Deadline(probeTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/restore-as-draft", s.restoreActiveAsDraft)
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/models", s.models)
+	s.access.Route(mux, "PATCH /api/v1/providers/{provider_id}/models", s.setModels)
+	s.access.Route(mux, "PATCH /api/v1/providers/{provider_id}/models/{model_id}", s.setModel)
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/network-credentials", s.networkCredentials)
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/network-credentials", s.createNetworkCredential, access.MaxBody(256<<10))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/network-credentials/{credential_id}/revoke", s.revokeNetworkCredential)
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credentials", s.credentials)
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credentials", s.rotate, access.MaxBody(65536), access.Deadline(probeTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credentials/{credential_id}/revoke", s.revoke)
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments", s.startGrantEnrollment, access.MaxBody(1<<10), access.Deadline(GrantStepTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue", s.continueGrantEnrollment, access.MaxBody(2*maxGrantInput), access.Deadline(GrantStepTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/poll", s.pollGrantEnrollment, access.MaxBody(65536), access.Deadline(GrantStepTimeout))
+	s.access.Route(mux, "DELETE /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}", s.cancelGrantEnrollment)
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credential-slots", s.slots)
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credential-slots/{slot_id}", s.getSlot)
+	s.access.Route(mux, "DELETE /api/v1/providers/{provider_id}/credential-slots/{slot_id}", s.deleteSlot)
+	s.access.Route(mux, "PUT /api/v1/providers/{provider_id}/credential-slots/{slot_id}", s.writeSlot)
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credential-slots/{slot_id}/validate", s.validateSlot, access.MaxBody(65536), access.Deadline(probeTimeout))
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/revisions", s.revisions)
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/revisions/diff", s.revisionDiff)
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/revisions/{revision_id}", s.revision)
+	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/revisions/{revision_id}/models", s.revisionModels)
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/revisions/{revision_id}/restore-as-draft", s.restoreRevisionAsDraft)
 }
 
 func (s *Server) Drafts() *Drafts {

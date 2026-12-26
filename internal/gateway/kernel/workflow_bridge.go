@@ -27,7 +27,7 @@ import (
 )
 
 func (h workflowHost) CheckAuthority(ctx context.Context, route *routing.Route, toolsetID string) (*keyauthority.Authority, *fault.Error) {
-	return h.server.core.sessions.checkWorkflowAuthority(ctx, h.call, route, toolsetID)
+	return h.server.sessions.checkWorkflowAuthority(ctx, h.call, route, toolsetID)
 }
 
 func (s *Sessions) checkWorkflowAuthority(ctx context.Context, x *Run, route *routing.Route, toolsetID string) (*keyauthority.Authority, *fault.Error) {
@@ -38,10 +38,10 @@ func (s *Sessions) checkWorkflowAuthority(ctx context.Context, x *Run, route *ro
 	if err != nil || authority == nil || authority.ID != x.Caller.authority.ID || authority.DelegationAgentID != x.Caller.authority.DelegationAgentID || authority.DelegationMemberID != x.Caller.authority.DelegationMemberID || authority.DelegationPairDigest != x.Caller.authority.DelegationPairDigest {
 		return nil, fault.AuthenticationError("invalid_api_key", "This API key is no longer authorized.")
 	}
-	if e := s.core.plan.keyAuthorizer(*authority)(x.Plan.named()); e != nil {
+	if e := s.plan.keyAuthorizer(*authority)(x.Plan.named()); e != nil {
 		return nil, e
 	}
-	if e := s.core.plan.keyAuthorizer(*authority)(route); e != nil {
+	if e := s.plan.keyAuthorizer(*authority)(route); e != nil {
 		return nil, e
 	}
 	if !authority.AllowsEndUser(x.Caller.endUserDigest) || (authority.WorkloadIssuerID != nil && authority.EndUserDigest != x.Caller.endUserDigest) || !authority.AllowsAttribution(x.Caller.attribution) || !authority.AllowsClientIP(x.Identity.clientIP) {
@@ -58,14 +58,14 @@ func (s *Sessions) checkWorkflowAuthority(ctx context.Context, x *Run, route *ro
 
 func (s *Sessions) monitorWorkflowAuthority(ctx context.Context, x *Run, toolsetID string) (context.Context, func() *fault.Error) {
 	route := x.Plan.Leg.Route
-	return s.core.flow.MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
+	return s.flow.MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
 		_, err := s.checkWorkflowAuthority(checkCtx, x, route, toolsetID)
 		return err
 	})
 }
 
 func (s *Sessions) abandonDebit(ctx context.Context, x *Run) *fault.Error {
-	err := s.core.flow.AbandonDebit(ctx, x.Accounting.sessionDebit)
+	err := s.flow.AbandonDebit(ctx, x.Accounting.sessionDebit)
 	if err != nil {
 		return err
 	}
@@ -87,7 +87,7 @@ func (x *Run) workflowModelCost(attempt routing.Attempt) *fault.Error {
 
 func (s *Inference) reserveWorkflowTokens(ctx context.Context, x *Run, current keyauthority.Authority) (*admission.Lease, *fault.Error) {
 	applicable := x.admissionLimits(current)
-	tokens := quota.KeyReservationEstimate(x.Input.estimate, s.core.plan.dispatchableAttempts(x))
+	tokens := quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x))
 	ttl := time.Duration(x.Plan.named().OverallTimeout) * time.Millisecond
 	req := x.keyRequest(tokens, ttl, quota.CostReservation{})
 	req.Exclude = keyauthority.Requests | keyauthority.Concurrency | keyauthority.Budgets
@@ -120,7 +120,7 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 				unary: &unaryCall{source: source, dialect: codec, route: route.Slug}},
 		})
 	x.Accounting.facts = slices.Clone(parent.Accounting.facts)
-	if problem := s.core.plan.prepareUnary(ctx, x); problem != nil {
+	if problem := s.plan.prepareUnary(ctx, x); problem != nil {
 		return nil, problem
 	}
 	x.Plan.primary = parent.Plan.named()
@@ -132,7 +132,7 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 	if problem != nil {
 		return nil, problem
 	}
-	result := s.core.executor.runUnaryAttempts(stepCtx, x)
+	result := s.executor.runUnaryAttempts(stepCtx, x)
 	quota.SettleKey(ctx, lease, x.Accounting.stepDispatched, x.Accounting.settledTokensFor(x.Accounting.facts[priorFacts:], x.Input.estimate), s.Log)
 	parent.Accounting.facts, parent.Plan.Budget.spent = x.Accounting.facts, x.Plan.Budget.spent
 	if result.Err != nil {
@@ -179,20 +179,20 @@ func (h workflowHost) CostBoundaries(authority keyauthority.Authority) keyauthor
 }
 
 func (s *Inference) WorkflowResolver() mcp.WorkflowResolver {
-	if s == nil || !s.core.flow.Ready() {
+	if s == nil || !s.flow.Ready() {
 		return nil
 	}
-	return s.core.flow.Tools
+	return s.flow.Tools
 }
 
 func (s *Inference) WorkflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
 	return mcp.DescribeReachableWorkflow(ctx, mcp.WorkflowDiscoveryInput{
-		Resolver:  s.core.flow.Tools,
+		Resolver:  s.flow.Tools,
 		Authority: authority,
 		Release:   rel,
 		Route:     route,
 		Surface:   surface,
-		Available: s.core.flow.Ready(),
+		Available: s.flow.Ready(),
 		Now:       s.Now(),
 	})
 }

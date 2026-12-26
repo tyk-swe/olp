@@ -24,7 +24,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
-	"github.com/tyk-swe/olp/internal/providers/probe"
 )
 
 type stubRow struct {
@@ -357,13 +356,8 @@ type errRow struct{ err error }
 
 func (r errRow) Scan(...any) error { return r.err }
 
-func newTestModelService(policy *egress.Policy) *modelService {
-	creds := &credentialService{}
-	return &modelService{
-		prober:      probe.New(policy, func(string) string { return "" }, nil, nil),
-		credentials: creds,
-		drafts:      &Drafts{credentialService: creds, egress: policy},
-	}
+func newProbeServer(policy *egress.Policy) *Server {
+	return New(Deps{Egress: policy, Getenv: func(string) string { return "" }})
 }
 
 func TestStatelessDraftProbe(t *testing.T) {
@@ -391,7 +385,7 @@ func TestStatelessDraftProbe(t *testing.T) {
 		}))
 		t.Cleanup(upstream.Close)
 
-		svc := newTestModelService(permissive)
+		svc := newProbeServer(permissive)
 		q := &readOnlyQueryer{}
 		input := probeDraftRequest{
 			Configuration: connection.Configuration{
@@ -435,7 +429,7 @@ func TestStatelessDraftProbe(t *testing.T) {
 		}))
 		t.Cleanup(upstream.Close)
 
-		svc := newTestModelService(permissive)
+		svc := newProbeServer(permissive)
 		q := &readOnlyQueryer{}
 		input := probeDraftRequest{
 			Configuration: connection.Configuration{
@@ -477,7 +471,7 @@ func TestStatelessDraftProbe(t *testing.T) {
 
 	t.Run("blocks SSRF loopback endpoint under strict egress policy", func(t *testing.T) {
 		t.Parallel()
-		svc := newTestModelService(&egress.Policy{Strict: true})
+		svc := newProbeServer(&egress.Policy{Strict: true})
 		q := &readOnlyQueryer{}
 		input := probeDraftRequest{
 			Configuration: connection.Configuration{
@@ -504,7 +498,7 @@ func TestStatelessDraftProbe(t *testing.T) {
 
 	t.Run("rejects grant-enrolled providers", func(t *testing.T) {
 		t.Parallel()
-		svc := newTestModelService(permissive)
+		svc := newProbeServer(permissive)
 		q := &readOnlyQueryer{}
 		input := probeDraftRequest{
 			Configuration: connection.Configuration{
@@ -547,7 +541,7 @@ func TestStatelessDraftProbe(t *testing.T) {
 
 	t.Run("rejects saved network credential references", func(t *testing.T) {
 		t.Parallel()
-		svc := newTestModelService(permissive)
+		svc := newProbeServer(permissive)
 		q := &readOnlyQueryer{}
 		input := probeDraftRequest{
 			Configuration: connection.Configuration{
@@ -575,7 +569,7 @@ func TestStatelessDraftProbe(t *testing.T) {
 
 	t.Run("enforces settings authority for external secret references", func(t *testing.T) {
 		t.Parallel()
-		svc := newTestModelService(permissive)
+		svc := newProbeServer(permissive)
 		q := &readOnlyQueryer{}
 		input := probeDraftRequest{
 			Configuration: connection.Configuration{

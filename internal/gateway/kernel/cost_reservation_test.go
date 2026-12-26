@@ -227,7 +227,7 @@ func TestReserveRetainedCostForEntryReleasesRunMutex(t *testing.T) {
 	plan := pinned.AdmissionPlan{Attempt: x.Plan.Leg.attempts[0], Free: false}
 	ret := &Retained{
 		Admission: adm,
-		core:      &core{plan: &Planner{}},
+		plan:      &Planner{},
 	}
 
 	store.block.Store(true)

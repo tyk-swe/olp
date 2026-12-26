@@ -82,7 +82,7 @@ func (s *Retained) PrepareRetainedAdmission(x *Run, p *Pin, deferred bool) (pinn
 	}
 	if deferred {
 		current := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
-		if err := p.DeferredLimits(current, x.Plan.Leg.Route, s.core.services.currentView(), x.OperationName()); err != nil {
+		if err := p.DeferredLimits(current, x.Plan.Leg.Route, s.services.currentView(), x.OperationName()); err != nil {
 			return pinned.AdmissionPlan{}, err
 		}
 	}
@@ -90,7 +90,7 @@ func (s *Retained) PrepareRetainedAdmission(x *Run, p *Pin, deferred bool) (pinn
 }
 
 func (s *Retained) reserveRetainedCost(ctx context.Context, x *Run, p *Pin, route *routing.Route) (quota.Bounds, *fault.Error) {
-	s.core.plan.refreshCommitments(x)
+	s.plan.refreshCommitments(x)
 	bounds := x.attemptBounds(p.Attempt)
 	if x.Accounting.lease == nil || !x.costBudgeted(x.Caller.authority) || bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 		return bounds, nil
@@ -101,7 +101,7 @@ func (s *Retained) reserveRetainedCost(ctx context.Context, x *Run, p *Pin, rout
 
 func (s *Retained) reserveRetainedCostForEntry(ctx context.Context, x *Run, p *Pin, route *routing.Route, plan pinned.AdmissionPlan) (quota.Bounds, *fault.Error) {
 	x.mu.Lock()
-	s.core.plan.refreshCommitments(x)
+	s.plan.refreshCommitments(x)
 	bounds := x.attemptBoundsForRoute(p.Attempt, route)
 	lease := x.Accounting.lease
 	admitted := plan.Authority(x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest), x.CallerCostExempt())
@@ -123,7 +123,7 @@ func (s *Retained) reserveRetainedCostForEntry(ctx context.Context, x *Run, p *P
 func (s *Retained) BatchAccount(x *Run, p *Pin) pinned.BatchAccount {
 	now := s.Now()
 	inputs := s.Runtime.RoutingInputs()
-	fact := s.core.settle.buildFact(x, p.Attempt, p.Slot, 1, now, inputs, &p.Provider)
+	fact := s.settle.buildFact(x, p.Attempt, p.Slot, 1, now, inputs, &p.Provider)
 	if p.Hold != nil {
 		fact.Budgets = append([]string(nil), p.Hold.budgets...)
 	}

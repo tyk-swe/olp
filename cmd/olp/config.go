@@ -37,6 +37,7 @@ const (
 func (m Mode) Public() bool     { return m != Worker }
 func (m Mode) Management() bool { return m == All || m == Control }
 func (m Mode) Inference() bool  { return m == All || m == Gateway }
+func (m Mode) Workers() bool    { return m == All || m == Worker }
 
 type PluginRuntimeConfig struct {
 	Driver                string

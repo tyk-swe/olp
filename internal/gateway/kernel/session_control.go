@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -20,15 +21,19 @@ type Sessions struct {
 	Runtime        Runtime
 	delegationAuth DelegationReauthenticator
 	taskAuth       consumer.TaskCapabilityAuthenticator
-	core           *core
+	plan           *Planner
+	settle         *Settlement
+	services       *Services
+	health         *health.Coordinator
+	flow           *workflow.Engine
 }
 
 func (s *Sessions) SessionExposureHeld(ctx context.Context, keyID string) (bool, *fault.Error) {
-	return s.core.flow.SessionExposureHeld(ctx, keyID)
+	return s.flow.SessionExposureHeld(ctx, keyID)
 }
 
 func (s *Sessions) HoldSessionExposure(keyID string, until time.Time) {
-	s.core.flow.HoldSessionExposure(keyID, until)
+	s.flow.HoldSessionExposure(keyID, until)
 }
 
 func (s *Sessions) ReservePinSessionDebit(ctx context.Context, x *Run, authority keyauthority.Authority, p *Pin, supply []quota.CappedOwner) *fault.Error {
@@ -39,7 +44,7 @@ func (s *Sessions) reserveSessionDebit(ctx context.Context, x *Run, authority ke
 	if e := x.workflowModelCost(attempt); e != nil {
 		return e
 	}
-	if s.core.flow.Ledger == nil || s.core.flow.Ledger.Session == nil || x.CallerCostExempt() && x.model.workflow == nil {
+	if s.flow.Ledger == nil || s.flow.Ledger.Session == nil || x.CallerCostExempt() && x.model.workflow == nil {
 		return nil
 	}
 	snapshot := x.Snapshot()
@@ -51,7 +56,7 @@ func (s *Sessions) reserveSessionDebit(ctx context.Context, x *Run, authority ke
 	if x.model.workflow != nil {
 		applicable = x.admissionLimitsForModel(authority, attempt.UpstreamModel)
 	}
-	debit, failure := s.core.flow.ReserveDebit(ctx, workflow.DebitRequest{
+	debit, failure := s.flow.ReserveDebit(ctx, workflow.DebitRequest{
 		ReleaseID: snapshot.Generation().ID, RouteRevisionID: x.Plan.Leg.Route.RevisionID, Authority: authority,
 		Attempt: attempt, Boundaries: applicable.CostBoundaries(), Supply: supply,
 		Bound: bounds.Cost, Charge: bounds.Charge, Workflow: x.model.workflow,
@@ -61,14 +66,14 @@ func (s *Sessions) reserveSessionDebit(ctx context.Context, x *Run, authority ke
 }
 
 func (s *Sessions) MarkSessionDispatched(ctx context.Context, x *Run) *fault.Error {
-	return s.core.flow.MarkDispatched(ctx, x.Accounting.sessionDebit)
+	return s.flow.MarkDispatched(ctx, x.Accounting.sessionDebit)
 }
 
 func (s *Sessions) AbandonSessionDebit(ctx context.Context, x *Run) {
 	if x.Accounting.sessionDebit == nil || x.Accounting.sessionDebit.Dispatched() {
 		return
 	}
-	s.core.flow.ReleaseUndispatched(ctx, x.Accounting.sessionDebit)
+	s.flow.ReleaseUndispatched(ctx, x.Accounting.sessionDebit)
 	for i := range x.Accounting.facts {
 		x.Accounting.facts[i].Execution = nil
 	}
@@ -84,7 +89,7 @@ func (s *Sessions) FinishSessionDebit(ctx context.Context, x *Run, failed bool) 
 		return
 	}
 	if failed {
-		s.core.flow.MarkUnknown(ctx, x.Accounting.sessionDebit)
+		s.flow.MarkUnknown(ctx, x.Accounting.sessionDebit)
 	}
 }
 
@@ -125,11 +130,11 @@ func (s *Sessions) checkSessionAuthority(ctx context.Context, x *Run, token, key
 	if !ok {
 		return sessionAuthCheck{Status: sessionAuthorityRevoked}
 	}
-	if eligibility := s.core.services.PinEligibility(p); eligibility != routing.Eligible {
+	if eligibility := s.services.PinEligibility(p); eligibility != routing.Eligible {
 		return sessionAuthCheck{Status: sessionCredentialIneligible, Eligibility: eligibility}
 	}
 	current := authority.WithRequestContext(authority.Attribution, x.Caller.endUserDigest)
-	if e := s.core.services.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Plan.Leg.Route); e != nil {
+	if e := s.services.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Plan.Leg.Route); e != nil {
 		return sessionAuthCheck{Status: sessionBudgetChanged, Err: e}
 	}
 	return sessionAuthCheck{Status: sessionAuthorized}

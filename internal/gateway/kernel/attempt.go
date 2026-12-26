@@ -235,7 +235,7 @@ func (run attemptRun) reasoning(prepared generationRequest) (oif.Document, *reas
 		client = wire.Gemini
 	}
 	onDrop := func(reason string) {
-		run.server.core.services.Business.ReasoningDropped(x.Plan.named().Slug, reason)
+		run.server.services.Business.ReasoningDropped(x.Plan.named().Slug, reason)
 	}
 	if client == prepared.wire || client.Operation() != "generation" {
 		owner := reasoning.Owner{Client: caller.Family, Upstream: prepared.wire}
@@ -256,5 +256,5 @@ func (run attemptRun) reasoning(prepared generationRequest) (oif.Document, *reas
 	if caller.Stream {
 		limit = int(run.server.Config.MaxEventBytes)
 	}
-	return reasoning.Prepare(run.server.core.services.Digester, owner, caller.OIF().Document(), prepared.document, headers, limit, onDrop)
+	return reasoning.Prepare(run.server.services.Digester, owner, caller.OIF().Document(), prepared.document, headers, limit, onDrop)
 }

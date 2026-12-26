@@ -24,7 +24,7 @@ func TestSetModelsRequiresExplicitEligibility(t *testing.T) {
 		body := `{"model_ids":["` + ids.New() + `"]` + suffix + `}`
 		r := httptest.NewRequest("PATCH", "/", strings.NewReader(body))
 		r.SetPathValue("provider_id", ids.New())
-		_, err := (&modelService{}).setModels(r, authz.Principal{})
+		_, err := (&Server{}).setModels(r, authz.Principal{})
 		if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != 422 || p.Field != "enabled" {
 			t.Fatalf("expected an enabled validation error for %s, got %v", body, err)
 		}
@@ -160,9 +160,8 @@ func TestSetDraftModelsUpdatesAtomicallyAndTouchesOnce(t *testing.T) {
 		}{},
 	}
 
-	svc := &modelService{}
 	rec := testOpenAIRecord(t)
-	if err := svc.setDraftModels(context.Background(), tx, rec, []string{m1, m2}, true); err != nil {
+	if err := setDraftModels(t.Context(), tx, rec, []string{m1, m2}, setModelRequest{Enabled: true}); err != nil {
 		t.Fatalf("setDraftModels failed: %v", err)
 	}
 
@@ -194,9 +193,8 @@ func TestSetDraftModelsFailsWithoutTouchOnMissingModel(t *testing.T) {
 		}{},
 	}
 
-	svc := &modelService{}
 	rec := testOpenAIRecord(t)
-	err := svc.setDraftModels(context.Background(), tx, rec, []string{m1, missing}, false)
+	err := setDraftModels(t.Context(), tx, rec, []string{m1, missing}, setModelRequest{Enabled: false})
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("expected pgx.ErrNoRows, got %v", err)
 	}

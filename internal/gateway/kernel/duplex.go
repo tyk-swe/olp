@@ -41,7 +41,7 @@ func (p *streamContextPeer) CloseNow() error {
 type DuplexOpener func(ctx context.Context, auth *transport.Auth, cfg connectors.Config, secret []byte, client *http.Client) (DuplexPeer, egress.Sensitive, error)
 
 func (s *Sessions) DialCustomDuplex(ctx context.Context, x *Run, p *Pin, endpoint string, open DuplexOpener, classifyErr func(error) (string, *fault.Error)) (DuplexPeer, *fault.Error) {
-	fact := s.core.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
@@ -82,21 +82,21 @@ func (s *Sessions) DialCustomDuplex(ctx context.Context, x *Run, p *Pin, endpoin
 }
 
 func (s *Sessions) openCustomDuplex(ctx context.Context, x *Run, p *Pin, open DuplexOpener) (DuplexPeer, error) {
-	secret, err := s.core.services.slotSecret(ctx, x, p.Slot, &p.Provider, p.Model)
+	secret, err := s.services.slotSecret(ctx, x, p.Slot, &p.Provider, p.Model)
 	if err != nil {
 		return nil, err
 	}
-	client, err := s.core.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
 		return nil, err
 	}
-	peer, applied, err := open(ctx, s.core.auth, p.Provider.Connector(), secret, client)
+	peer, applied, err := open(ctx, s.services.Auth(), p.Provider.Connector(), secret, client)
 	x.Accounting.sensitive.Include(applied)
 	return peer, err
 }
 
 func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint string, subprotocols ...string) (*websocket.Conn, *fault.Error) {
-	fact := s.core.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	state := attemptState{parent: ctx, classifier: upstream.Classifier{Declared: p.Provider.Connector().Classification()}}
 	ctx = httptrace.WithClientTrace(ctx, state.trace())
@@ -288,10 +288,10 @@ func (s *Sessions) prepareWebSocketDial(ctx context.Context, x *Run, p *Pin, end
 	if err != nil {
 		return preparedWebSocket{}, ClassConnect, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	if err := s.core.services.applySlotCredential(ctx, x, probe, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(ctx, x, probe, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
 	}
-	client, err := s.core.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
 		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable.")
 	}
@@ -319,10 +319,10 @@ func (s *Sessions) DoPinnedAuxPost(ctx context.Context, x *Run, p *Pin, endpoint
 		return 0, err
 	}
 	req.Header.Set("User-Agent", "olp/gateway")
-	if err := s.core.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		return 0, err
 	}
-	client, err := s.core.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
 		return 0, err
 	}
@@ -367,7 +367,7 @@ type SessionCreateResult struct {
 }
 
 func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Run, p *Pin, mode, endpoint, contentType, accept string, body []byte) (SessionCreateResult, *fault.Error) {
-	fact := s.core.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = mode
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
@@ -381,11 +381,11 @@ func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Run, p 
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "olp/gateway")
-	if err := s.core.services.applySlotCredential(reqCtx, x, req, p.Provider.Connector(), p.Slot, body, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(reqCtx, x, req, p.Provider.Connector(), p.Slot, body, &p.Provider, p.Model); err != nil {
 		s.recordSessionFailure(x, fact, ClassCredential)
 		return SessionCreateResult{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
 	}
-	client, err := s.core.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
 		s.recordSessionFailure(x, fact, ClassCredential)
 		return SessionCreateResult{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable.")

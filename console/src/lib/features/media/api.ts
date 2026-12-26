@@ -1,4 +1,3 @@
-import type { MediaJobQuery } from '#lib/features/media/mediaJobListState.js';
 import type { components, operations, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { ensureOk, invalidResponseProblem, unwrap, unwrapPage, ifMatch } from '#lib/management/http.js';
@@ -7,6 +6,7 @@ import { compactQuery } from '#lib/management/query.js';
 
 export type MediaJob = components['schemas']['MediaJobItem'];
 export type MediaJobFilters = NonNullable<paths['/api/v1/media-jobs']['get']['parameters']['query']>;
+export type MediaJobQuery = Omit<MediaJobFilters, 'cursor'>;
 
 export async function listMediaJobs(filters: MediaJobFilters, signal?: AbortSignal): Promise<CursorPage<MediaJob>> {
   return unwrapPage(await apiClient.GET('/api/v1/media-jobs', { params: { query: compactQuery(filters) }, signal }));

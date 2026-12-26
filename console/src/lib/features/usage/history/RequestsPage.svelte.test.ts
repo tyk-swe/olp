@@ -1,14 +1,32 @@
 import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findControl, mountWithState } from '#test/mount.js';
+import { clickButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import RequestsPage from './RequestsPage.svelte';
 import { requestUrl } from './requestListState.js';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 const capabilities = { local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true };
+
+it('validates the filters before opening a request and keeps the other filters in the detail URL', async () => {
+  serve(routes({ 'GET /api/v1/auth/capabilities': capabilities }), ['read', 'usage']);
+  const listState = $state(requestUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(RequestsPage, { listState }, { attach: true });
+  const id = '123e4567-e89b-12d3-a456-426614174000';
+  await eventually(() => expect(findControl(target, 'Request / Trace ID')).toBeDefined());
+  setFieldValue(findControl(target, 'Request / Trace ID'), id);
+  setFieldValue(findControl(target, 'Status code'), '-1');
+  clickButton(target, 'Apply');
+  expect(target.textContent).toContain('Status code must be an integer');
+  expect(goto).not.toHaveBeenCalled();
+
+  setFieldValue(findControl(target, 'Status code'), '429');
+  clickButton(target, 'Apply');
+  expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe(`/requests/${id}?status_code=429`);
+});
 
 it('sets document.title to Requests on the list view and Request <requestId> on detail views', async () => {
   serve(
