@@ -340,6 +340,11 @@ func TestMediaEncoderAllowlists(t *testing.T) {
 			mime   string
 			kind   string
 		}{
+			{"anthropic csv document", wire.Anthropic, "text/csv", "document"},
+			{"anthropic html document", wire.Anthropic, "text/html", "document"},
+			{"anthropic docx document", wire.Anthropic, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document"},
+			{"anthropic bmp image", wire.Anthropic, "image/bmp", "image"},
+			{"anthropic svg image", wire.Anthropic, "image/svg+xml", "image"},
 			{"bedrock json document", wire.Bedrock, "application/json", "document"},
 			{"bedrock xml document", wire.Bedrock, "application/xml", "document"},
 			{"bedrock rtf document", wire.Bedrock, "application/rtf", "document"},
@@ -352,6 +357,81 @@ func TestMediaEncoderAllowlists(t *testing.T) {
 				req := geminiRequest(t, tc.mime)
 				_, _, err := PrepareTarget(req, tc.target, "", "", "model", nil, false)
 				requireMediaRefusal(t, err, geminiPath, tc.kind)
+			})
+		}
+	})
+
+	t.Run("accepts documented anthropic document and image formats", func(t *testing.T) {
+		for _, tc := range []struct {
+			mime, want string
+		}{
+			{"application/pdf", `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}`},
+			{"text/plain", `{"type":"document","source":{"type":"text","media_type":"text/plain","data":"x"}}`},
+			{"image/jpeg", `{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"eA=="}}`},
+			{"image/png", `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}`},
+			{"image/gif", `{"type":"image","source":{"type":"base64","media_type":"image/gif","data":"eA=="}}`},
+			{"image/webp", `{"type":"image","source":{"type":"base64","media_type":"image/webp","data":"eA=="}}`},
+		} {
+			t.Run(tc.mime, func(t *testing.T) {
+				req := geminiRequest(t, tc.mime)
+				prepared, _, err := PrepareTarget(req, wire.Anthropic, "", "", "model", nil, false)
+				if err != nil {
+					t.Fatalf("unexpected refusal for %s: %v", tc.mime, err)
+				}
+				got, ok := prepared.Document().Lookup("/messages/0/content/1")
+				if !ok {
+					t.Fatalf("missing part in %s", prepared.Document().Raw())
+				}
+				requireMediaPart(t, got.Bytes(), tc.want)
+			})
+		}
+	})
+
+	t.Run("refuses empty MIME and preserves remote URLs for anthropic", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			part Part
+		}{
+			{"empty image mime", Part{Kind: PartImage, Data: "eA==", Path: "/messages/0/content/1"}},
+			{"empty document mime", Part{Kind: PartDocument, Data: "eA==", Path: "/messages/0/content/1"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var err error
+				if tc.part.Kind == PartImage {
+					_, err = encodeImagePart(tc.part, wire.Anthropic)
+				} else {
+					_, err = encodeAnthropicDocument(tc.part)
+				}
+				requireMediaRefusal(t, err, tc.part.Path, string(tc.part.Kind))
+			})
+		}
+
+		for _, tc := range []struct {
+			name string
+			part Part
+			want string
+		}{
+			{
+				"remote image url",
+				Part{Kind: PartImage, URL: "https://example.test/pic.bmp", Path: "/messages/0/content/1"},
+				`{"type":"image","source":{"type":"url","url":"https://example.test/pic.bmp"}}`,
+			},
+			{
+				"remote document url",
+				Part{Kind: PartDocument, URL: "https://example.test/report.pdf", MIME: "application/pdf", Filename: "report.pdf", Path: "/messages/0/content/1"},
+				`{"type":"document","title":"report.pdf","source":{"type":"url","url":"https://example.test/report.pdf"}}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				encoded, err := encodePart(tc.part, "user", wire.Anthropic, 0, 1)
+				if err != nil {
+					t.Fatalf("unexpected refusal for %s: %v", tc.name, err)
+				}
+				raw, err := json.Marshal(encoded)
+				if err != nil {
+					t.Fatal(err)
+				}
+				requireMediaPart(t, raw, tc.want)
 			})
 		}
 	})

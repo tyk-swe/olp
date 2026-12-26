@@ -182,6 +182,9 @@ func encodeImagePart(p Part, target wire.Format) (any, error) {
 		if p.URL != "" {
 			return anthImgPart{Source: anthImgURLSource{Type: "url", URL: p.URL}, Type: "image"}, nil
 		}
+		if !anthropicImageFormat(p.MIME) {
+			return nil, anthropicFormatRefusal(p)
+		}
 		return anthImgPart{Source: anthImgB64Source{Data: p.Data, MediaType: p.MIME, Type: "base64"}, Type: "image"}, nil
 	case wire.Gemini:
 		return encodeGeminiMedia(p)
@@ -282,14 +285,34 @@ func encodeAnthropicDocument(p Part) (any, error) {
 			return nil, p.refusal("the text document requires UTF-8 bytes")
 		}
 		source = anthImgB64Source{Type: "text", MediaType: p.MIME, Data: string(data)}
-	default:
+	case p.MIME == "application/pdf":
 		source = anthImgB64Source{Type: "base64", MediaType: p.MIME, Data: p.Data}
+	default:
+		return nil, anthropicFormatRefusal(p)
 	}
 	return struct {
 		Type   string `json:"type"`
 		Source any    `json:"source"`
 		Title  string `json:"title,omitempty"`
 	}{"document", source, p.Filename}, nil
+}
+
+var anthropicImageFormats = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+}
+
+func anthropicImageFormat(mimeType string) bool {
+	return anthropicImageFormats[mimeType]
+}
+
+func anthropicFormatRefusal(p Part) error {
+	if p.MIME == "" {
+		return p.refusal("Anthropic requires a supported MIME type")
+	}
+	return p.refusal("Anthropic cannot represent format " + p.MIME)
 }
 
 var bedrockDocumentFormats = map[string]string{
