@@ -109,20 +109,26 @@ func CacheResult(query url.Values) (*string, error) {
 	}
 }
 
+// ParseTraceID decodes a 32-character hexadecimal W3C trace ID into its 16-byte form.
+func ParseTraceID(raw string) ([]byte, error) {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) != 32 {
+		return nil, problem.Fail(400, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
+	}
+	decoded, err := hex.DecodeString(trimmed)
+	if err != nil || len(decoded) != 16 {
+		return nil, problem.Fail(400, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
+	}
+	return decoded, nil
+}
+
 // TraceID decodes a 32-character hexadecimal W3C trace ID into its 16-byte form.
 func TraceID(query url.Values) ([]byte, error) {
 	raw := Text(query, "trace_id")
 	if raw == nil {
 		return nil, nil
 	}
-	if len(*raw) != 32 {
-		return nil, problem.Fail(400, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
-	}
-	decoded, err := hex.DecodeString(*raw)
-	if err != nil || len(decoded) != 16 {
-		return nil, problem.Fail(400, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
-	}
-	return decoded, nil
+	return ParseTraceID(*raw)
 }
 
 func Limit(query url.Values) (int, error) {

@@ -78,6 +78,7 @@ type RequestListItem struct {
 	EvaluatorGuardrailID *string    `json:"evaluator_guardrail_id,omitempty"`
 	BudgetBoundary       string     `json:"budget_boundary,omitempty"`
 	ID                   string     `json:"id"`
+	TraceID              *string    `json:"trace_id,omitempty"`
 	RuntimeGenerationID  string     `json:"runtime_generation_id"`
 	APIKeyID             *string    `json:"api_key_id"`
 	Origin               string     `json:"origin"`
@@ -163,7 +164,6 @@ type AttemptDetail struct {
 
 // RequestDetail is one request with its attempt timeline.
 type RequestDetail struct {
-	TraceID  *string `json:"trace_id,omitempty"`
 	TraceURL *string `json:"trace_url,omitempty"`
 	RequestSummary
 	CacheLookupReason *usage.CacheLookupReason `json:"cache_lookup_reason,omitempty"`
@@ -172,7 +172,7 @@ type RequestDetail struct {
 
 // requestListSelectColumns projects the lean request metadata and scalar usage
 // totals shared by list, export, and detail queries.
-const requestListSelectColumns = `r.id::text, r.runtime_generation_id::text, r.api_key_id::text,
+const requestListSelectColumns = `r.id::text, encode(r.trace_id, 'hex'), r.runtime_generation_id::text, r.api_key_id::text,
         r.route_slug, r.operation, r.surface, r.started_at, r.completed_at,
         r.status_code::int, r.error_class, r.total_latency_ms::bigint, r.first_byte_ms::bigint,
         r.attempt_count::int, u.input_tokens, u.output_tokens, u.cached_input_tokens,
@@ -239,7 +239,7 @@ const requestListColumns = "SELECT " + requestListProjection
 const requestExportColumns = "SELECT " + requestExportProjection
 
 func (s *RequestListItem) scanTargets() []any {
-	return []any{&s.ID, &s.RuntimeGenerationID, &s.APIKeyID, &s.Route, &s.Operation, &s.Surface,
+	return []any{&s.ID, &s.TraceID, &s.RuntimeGenerationID, &s.APIKeyID, &s.Route, &s.Operation, &s.Surface,
 		&s.StartedAt, &s.CompletedAt, &s.StatusCode, &s.ErrorClass, &s.TotalLatencyMS,
 		&s.FirstByteMS, &s.AttemptCount, &s.InputTokens, &s.OutputTokens, &s.CachedInputTokens,
 		&s.CacheWriteInputTokens, &s.CacheWrite5MInputTokens, &s.CacheWrite1HInputTokens,
@@ -432,9 +432,9 @@ const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, a.provider
 // a 404.
 func GetRequest(ctx context.Context, q database.Queryer, id string) (RequestDetail, error) {
 	var detail RequestDetail
-	err := q.QueryRow(ctx, `SELECT encode(r.trace_id,'hex'), replace((SELECT NULLIF(value,'') FROM olp.settings WHERE key='trace_url_template'),
+	err := q.QueryRow(ctx, `SELECT replace((SELECT NULLIF(value,'') FROM olp.settings WHERE key='trace_url_template'),
  '{trace_id}',encode(r.trace_id,'hex')), r.cache_lookup_reason, `+requestDetailProjection+" WHERE r.id = $1 ORDER BY r.started_at DESC LIMIT 1", id).
-		Scan(append([]any{&detail.TraceID, &detail.TraceURL, &detail.CacheLookupReason}, detail.RequestSummary.scanTargets()...)...)
+		Scan(append([]any{&detail.TraceURL, &detail.CacheLookupReason}, detail.RequestSummary.scanTargets()...)...)
 	if err != nil {
 		return RequestDetail{}, err
 	}

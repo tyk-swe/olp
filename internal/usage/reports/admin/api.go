@@ -33,6 +33,8 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Stream(mux, "GET /api/v1/usage/export.csv", s.exportUsageCSV)
 	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
+	s.Access.Route(mux, "GET /api/v1/traces/{trace_id}", s.getTrace)
+	s.Access.Route(mux, "GET /api/v1/sessions/{session_id}/summary", s.getSessionSummary)
 }
 
 func (s *API) usageSummary(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -215,6 +217,43 @@ func (s *API) getRequest(r *http.Request, p authz.Principal) (httpkit.Reply, err
 		return httpkit.Reply{}, problem.Fail(404, "not_found", "The request does not exist.")
 	}
 	return httpkit.OK(detail), nil
+}
+
+func (s *API) getTrace(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	traceID, err := param.ParseTraceID(r.PathValue("trace_id"))
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	projectID, err := param.UUID(r.URL.Query(), "project_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if projectID != nil {
+		if err = p.Project(projectID, authz.View); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	trace, err := reports.ReadTrace(r.Context(), s.Access.Pool, traceID, reports.TraceQueryOptions{
+		Projects:  visibleProjects(p),
+		ProjectID: projectID,
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(trace), nil
+}
+
+func (s *API) getSessionSummary(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	sessionID := r.PathValue("session_id")
+	filters, err := s.requestFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	summary, err := reports.ReadSessionSummary(r.Context(), s.Access.Pool, sessionID, filters)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(summary), nil
 }
 
 func visibleProjects(p authz.Principal) reports.ProjectScope {

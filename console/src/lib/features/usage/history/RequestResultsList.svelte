@@ -67,7 +67,7 @@
 </script>
 
 {#if !queryProblem && listState.applied.session_id && requests.data && !requests.isPending && !requests.isError && !requests.isPlaceholderData}
-  <SessionTimeline items={requests.data.items} sessionId={listState.applied.session_id} />
+  <SessionTimeline items={requests.data.items} sessionId={listState.applied.session_id} applied={listState.applied} />
 {/if}
 
 {#if !queryProblem}

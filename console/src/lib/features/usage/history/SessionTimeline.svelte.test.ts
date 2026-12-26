@@ -1,0 +1,106 @@
+import { getAllContexts, mount, unmount } from 'svelte';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { RequestListItem } from '#lib/domain/requests/api.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
+import { eventually } from '#test/eventually.js';
+import { mountState } from '#test/mount.js';
+import SessionTimeline from './SessionTimeline.svelte';
+
+vi.mock('$app/paths', () => ({ resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`) }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://console.test/requests?session_id=sess-42') } }));
+
+const TRACE_ID = 'abcdef0123456789abcdef0123456789';
+
+const pageItems: RequestListItem[] = [
+  {
+    id: 'req-1',
+    trace_id: TRACE_ID,
+    runtime_generation_id: 'gen-1',
+    api_key_id: 'key-1',
+    origin: 'caller',
+    parent_request_id: null,
+    route: 'support-chat',
+    operation: 'generation',
+    surface: 'openai-chat',
+    started_at: '2026-01-01T12:00:00Z',
+    completed_at: '2026-01-01T12:00:01Z',
+    status_code: 200,
+    error_class: null,
+    total_latency_ms: 400,
+    first_byte_ms: 100,
+    attempt_count: 1,
+    input_tokens: 100,
+    output_tokens: 50,
+    cached_input_tokens: 0,
+    cache_write_input_tokens: 0,
+    cache_write_5m_input_tokens: 0,
+    cache_write_1h_input_tokens: 0,
+    audio_input_tokens: 0,
+    cached_audio_input_tokens: 0,
+    audio_output_tokens: 0,
+    image_input_tokens: 0,
+    cached_image_input_tokens: 0,
+    image_output_tokens: 0,
+    training_tokens: 0,
+    storage_byte_seconds: null,
+    cache_token_seconds: null,
+    cache_result: null,
+    estimated_cost: '0.0010',
+    charge: '0.0012',
+    currency: 'USD',
+    unpriced: false,
+    usage_complete: true,
+    end_user_digest: '',
+    payload_captured: false
+  }
+];
+
+describe('SessionTimeline', () => {
+  it('displays full-session rollups across pages, proportional latency bars, and trace links', async () => {
+    serve(
+      routes({
+        'GET /api/v1/sessions/sess-42/summary': () =>
+          json({
+            session_id: 'sess-42',
+            request_count: 12,
+            error_count: 2,
+            total_latency_ms: 9600,
+            avg_latency_ms: 800,
+            max_latency_ms: 1600,
+            wall_duration_ms: 45000,
+            first_started_at: '2026-01-01T12:00:00Z',
+            last_completed_at: '2026-01-01T12:00:45Z',
+            input_tokens: 5400,
+            output_tokens: 1800,
+            cached_input_tokens: 300,
+            cache_write_input_tokens: 0,
+            estimated_cost: '0.1250',
+            charge: '0.1500',
+            currency: 'USD',
+            unpriced_count: 0
+          })
+      }),
+      ['read', 'usage']
+    );
+
+    const { target, value: component } = mountState(({ target }) =>
+      mount(SessionTimeline, {
+        target,
+        props: { items: pageItems, sessionId: 'sess-42', applied: { session_id: 'sess-42' } },
+        context: getAllContexts()
+      })
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      expect(target.textContent?.replace(/\s+/g, ' ')).toContain('Showing 1 of 12 session requests on this page');
+    });
+
+    expect(target.textContent).toContain('9.60 s');
+    expect(target.textContent).toContain('5,400 in / 1,800 out');
+    expect(target.textContent).toContain('$0.13');
+    expect(target.textContent).toContain('2 errors');
+    expect(target.querySelector(`a[href="/traces/${TRACE_ID}"]`)).not.toBeNull();
+    expect(target.querySelector('.latency-fill')).not.toBeNull();
+  });
+});
