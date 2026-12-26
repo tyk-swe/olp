@@ -17,7 +17,8 @@ const linter = new ESLint({
         'console-ux/require-repeated-button-context': 'error',
         'console-ux/require-form-dialog': 'error',
         'console-ux/no-generic-aria-label': 'error',
-        'console-ux/no-bare-numeric-status-badge': 'error'
+        'console-ux/no-bare-numeric-status-badge': 'error',
+        'console-ux/no-dangling-aria-controls': 'error'
       }
     }
   ]
@@ -230,6 +231,61 @@ describe('console-ux ESLint rules', () => {
     expect(
       await lintSvelte(
         `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet emptyAction()}<Button onclick={retry}>Retry</Button>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
+  });
+
+  it('flags unconditional aria-controls pointing to {#if} targets while allowing guarded ternaries and hidden panels', async () => {
+    expect(
+      await lintSvelte(
+        `<script>const panelId = $props.id(); let open = $state(false);</script>
+        <button aria-expanded={open} aria-controls={panelId}>Toggle</button>
+        {#if open}<div id={panelId}>Panel</div>{/if}`
+      )
+    ).toContain('console-ux/no-dangling-aria-controls');
+
+    expect(
+      await lintSvelte(
+        `{#snippet row(item, index)}
+          {@const detailId = \`detail-\${index}\`}
+          <Button aria-expanded={expanded} aria-controls={detailId}>Show</Button>
+        {/snippet}
+        {#snippet detail(item, index)}
+          {#if expanded}<tr id={\`detail-\${index}\`}><td>Details</td></tr>{/if}
+        {/snippet}`
+      )
+    ).toContain('console-ux/no-dangling-aria-controls');
+
+    expect(
+      await lintSvelte(
+        `<button aria-expanded={open} aria-controls="panel-1">Toggle</button>
+        {#if open}<div id="panel-1">Panel</div>{/if}`
+      )
+    ).toContain('console-ux/no-dangling-aria-controls');
+
+    expect(
+      await lintSvelte(
+        `<script>const panelId = $props.id(); let open = $state(false);</script>
+        <button aria-expanded={open} aria-controls={open ? panelId : undefined}>Toggle</button>
+        {#if open}<div id={panelId}>Panel</div>{/if}`
+      )
+    ).toEqual([]);
+
+    expect(
+      await lintSvelte(
+        `<script>const panelId = $props.id(); let open = $state(false);</script>
+        <button aria-expanded={open} aria-controls={panelId}>Toggle</button>
+        <div id={panelId} hidden={!open}>Panel</div>`
+      )
+    ).toEqual([]);
+
+    expect(
+      await lintSvelte(
+        `{#if items.length}
+          {@const sectionId = \`\${id}-section\`}
+          <button aria-expanded={open} aria-controls={sectionId}>More</button>
+          <div id={sectionId} hidden={!open}>Items</div>
+        {/if}`
       )
     ).toEqual([]);
   });
