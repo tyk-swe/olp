@@ -13,6 +13,8 @@
   import { formatCost, formatInteger } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
+  import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
+  import PlaygroundVariablesPanel from './PlaygroundVariablesPanel.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
@@ -140,12 +142,20 @@
         </Button>
       </div>
 
+      {#if playground.promptLibrary}
+        <PlaygroundPromptBar promptLibrary={playground.promptLibrary} compact disabled={compare.running} />
+      {/if}
+
       <TextareaField
         label="System prompt"
         bind:value={playground.systemPrompt}
         rows={3}
         placeholder="You are a concise support engineer."
       />
+
+      {#if playground.promptLibrary}
+        <PlaygroundVariablesPanel promptLibrary={playground.promptLibrary} compact disabled={compare.running} />
+      {/if}
 
       <div class="param-pair">
         <InputField

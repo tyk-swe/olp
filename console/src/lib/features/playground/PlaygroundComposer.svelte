@@ -13,6 +13,8 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
+  import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
+  import PlaygroundVariablesPanel from './PlaygroundVariablesPanel.svelte';
   import PublicKeyField from './PublicKeyField.svelte';
   import { translationFormats } from './audioTranslation';
   import { nativeDialects } from './nativeOperation';
@@ -266,6 +268,9 @@
       />
     </div>
   {:else if playground.composer === 'basic'}
+    {#if playground.promptLibrary}
+      <PlaygroundPromptBar promptLibrary={playground.promptLibrary} disabled={running} />
+    {/if}
     <Advanced label="System prompt" open={Boolean(playground.systemPrompt.trim())}>
       <TextareaField
         label="System instructions"
@@ -274,6 +279,9 @@
         placeholder="Optional system prompt sent before the conversation…"
       />
     </Advanced>
+    {#if playground.promptLibrary}
+      <PlaygroundVariablesPanel promptLibrary={playground.promptLibrary} disabled={running} />
+    {/if}
     <div class="params-grid">
       <InputField
         label="Temperature"

@@ -11,6 +11,7 @@ import { nativeChatRequest } from './browserContinuation';
 import { CompareState } from './compareState.svelte';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
 import { PlaygroundInspection } from './playgroundInspection.svelte';
+import { PromptLibraryState } from './promptLibraryState.svelte';
 import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
 import { resolvePlaygroundInitialParams, type PlaygroundInitialParams } from './playgroundParams';
 import { StreamCapabilityCheck } from './streamCapability.svelte';
@@ -39,7 +40,8 @@ export type PlaygroundValidationField =
   | 'toolsJson'
   | 'schemaJson'
   | 'rawJson'
-  | 'stream';
+  | 'stream'
+  | 'variables';
 
 export type PlaygroundViewMode = 'single' | 'compare';
 
@@ -116,6 +118,7 @@ export class PlaygroundState {
     this.streamCapability.reset();
     this.execution.resetForPrincipalChange();
     this.compare.resetForPrincipalChange();
+    this.promptLibrary.resetForPrincipalChange();
     this.messages = [];
     this.validationError = '';
     this.validationField = null;
@@ -141,8 +144,39 @@ export class PlaygroundState {
       temperature: this.temperature,
       topP: this.topP,
       maxOutputTokens: this.maxOutputTokens,
-      stream: this.compare.streamEnabled
+      stream: this.compare.streamEnabled,
+      validateVariables: this.promptLibrary.validateVariables,
+      renderText: this.promptLibrary.renderText,
+      renderMessages: this.promptLibrary.renderMessages
     }),
+    this.capturePrincipal
+  );
+
+  readonly promptLibrary: PromptLibraryState = new PromptLibraryState(
+    {
+      readTexts: () => [
+        this.systemPrompt,
+        this.input,
+        ...this.messages.map((message) => message.content),
+        this.compare.followUpInput
+      ],
+      applyLoadedFields: (fields) => {
+        this.systemPrompt = fields.systemPrompt;
+        this.messages = fields.messages;
+        this.input = fields.input;
+        this.temperature = fields.temperature;
+        this.topP = fields.topP;
+        this.maxOutputTokens = fields.maxOutputTokens;
+        if (this.viewMode === 'compare') {
+          if (fields.input) {
+            this.compare.followUpInput = fields.input;
+          } else {
+            const lastUser = [...fields.messages].reverse().find((message) => message.role === 'user');
+            if (lastUser) this.compare.followUpInput = lastUser.content;
+          }
+        }
+      }
+    },
     this.capturePrincipal
   );
 
@@ -435,12 +469,22 @@ export class PlaygroundState {
       return;
     }
     const isAdvanced = this.composer === 'advanced';
+    if (!isAdvanced) {
+      const variableError = this.promptLibrary.validateVariables();
+      if (variableError) {
+        this.failValidation(variableError, 'variables');
+        return;
+      }
+    }
     const messages = composeMessages(this.messages, this.input);
+    const renderedMessages = isAdvanced ? messages : this.promptLibrary.renderMessages(messages);
+    const renderedSystem = isAdvanced ? this.systemPrompt : this.promptLibrary.renderText(this.systemPrompt);
+    const renderedInput = isAdvanced ? this.input : this.promptLibrary.renderText(this.input);
     const basic = {
       model: route,
-      input: this.input,
-      system: this.systemPrompt,
-      messages: this.messages.length ? messages : undefined,
+      input: renderedInput,
+      system: renderedSystem,
+      messages: this.messages.length ? renderedMessages : undefined,
       mode: this.mode,
       temperature: this.temperature,
       topP: this.topP,
@@ -510,7 +554,9 @@ export class PlaygroundState {
     const hydrated = resolvePlaygroundInitialParams({
       route: explicit?.route || searchParams?.get('route') || searchParams?.get('model') || '',
       surface: explicit?.surface || searchParams?.get('surface') || '',
-      operation: explicit?.operation || searchParams?.get('operation') || ''
+      operation: explicit?.operation || searchParams?.get('operation') || '',
+      prompt: explicit?.prompt || searchParams?.get('prompt') || '',
+      revision: explicit?.revision || searchParams?.get('revision') || ''
     });
 
     if (hydrated.route) {
@@ -522,6 +568,9 @@ export class PlaygroundState {
     }
     this.operation = hydrated.operation;
     this.surface = hydrated.surface;
+    if (hydrated.prompt) {
+      void this.promptLibrary.loadPrompt(hydrated.prompt, hydrated.revision || undefined);
+    }
 
     $effect(() => {
       void this.model;
