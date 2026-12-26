@@ -25,6 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
 )
@@ -56,17 +57,21 @@ func (a *API) refresh(r *http.Request, p authz.Principal) (httpkit.Reply, error)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	snapshot, err := reader.Poll(r.Context(), toSettlement(rec), target)
+	settlement, err := batches.NewStore(a.Access.Pool).Load(r.Context(), id)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	snapshot, err := reader.Poll(r.Context(), settlement, target)
 	if err != nil {
 		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "upstream_error", "Could not refresh batch status from the upstream provider.")
 	}
-	adoption, adoptErr := reader.Adopt(toSettlement(rec), snapshot)
+	adoption, adoptErr := reader.Adopt(settlement, snapshot)
 	newState := snapshot.Status
 	if adoptErr == nil && adoption.State != "" {
 		newState = adoption.State
 	}
-	if _, err := access.Run(a.Access, r, access.Row("batch_jobs", id.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
-		if adoptErr == nil && len(adoption.Metadata) > 0 {
+	if _, err := access.Run(a.Access, r, access.Row("provider_resources", id.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+		if adoptErr == nil && len(adoption.Metadata) > 0 && rec.kind != resources.KindStrictBatch {
 			_, execErr := tx.Exec(r.Context(), `UPDATE olp.provider_resources SET state=$2, metadata=$3, updated_at=now() WHERE id=$1`, id, newState, adoption.Metadata)
 			if execErr != nil {
 				return struct{}{}, access.Event{}, execErr
@@ -77,8 +82,10 @@ func (a *API) refresh(r *http.Request, p authz.Principal) (httpkit.Reply, error)
 				return struct{}{}, access.Event{}, execErr
 			}
 		}
-		if snapshot.Expected != nil {
-			_, _ = tx.Exec(r.Context(), `UPDATE olp.batch_settlements SET expected_results=COALESCE(expected_results,$2), updated_at=now() WHERE resource_id=$1`, id, *snapshot.Expected)
+		if snapshot.Expected != nil && (snapshot.Terminal || *snapshot.Expected != 0) {
+			if _, err := tx.Exec(r.Context(), `UPDATE olp.batch_settlements SET expected_results=COALESCE(expected_results,$2), updated_at=now() WHERE resource_id=$1`, id, *snapshot.Expected); err != nil {
+				return struct{}{}, access.Event{}, err
+			}
 		}
 		return struct{}{}, a.auditEvent("batch_job.refresh", rec), nil
 	}); err != nil {
@@ -111,14 +118,16 @@ func (a *API) cancel(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	adapter := connectors.BatchAdapter(rec.adapter)
-	if _, err := a.Readers.Cancel(r.Context(), adapter, toSettlement(rec), target); err != nil {
+	if _, err := a.Readers.Cancel(r.Context(), adapter, rec.upstreamID, target); err != nil {
 		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "upstream_error", "Could not cancel batch job at the upstream provider.")
 	}
-	if _, err := access.Run(a.Access, r, access.Row("batch_jobs", id.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+	if _, err := access.Run(a.Access, r, access.Row("provider_resources", id.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		if _, execErr := tx.Exec(r.Context(), `UPDATE olp.provider_resources SET state='cancelling', updated_at=now() WHERE id=$1`, id); execErr != nil {
 			return struct{}{}, access.Event{}, execErr
 		}
-		_, _ = tx.Exec(r.Context(), `UPDATE olp.batch_settlements SET next_attempt_at=now(), updated_at=now() WHERE resource_id=$1`, id)
+		if _, err := tx.Exec(r.Context(), `UPDATE olp.batch_settlements SET next_attempt_at=now(), updated_at=now() WHERE resource_id=$1`, id); err != nil {
+			return struct{}{}, access.Event{}, err
+		}
 		return struct{}{}, a.auditEvent("batch_job.cancel", rec), nil
 	}); err != nil {
 		return httpkit.Reply{}, err
@@ -234,7 +243,7 @@ func (a *API) content(w http.ResponseWriter, r *http.Request, p authz.Principal)
 	if err != nil {
 		return err
 	}
-	if _, err := access.Run(a.Access, r, access.Row("batch_jobs", id.String()), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+	if _, err := access.Run(a.Access, r, access.Row("provider_resources", id.String()), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		return struct{}{}, a.auditEvent("batch_job.content_download", rec), nil
 	}); err != nil {
 		return err
@@ -387,11 +396,21 @@ func (a *API) retry(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 		if scanErr != nil {
 			return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "guardrail_error", "Could not evaluate route guardrails on the retry batch payload.")
 		}
+		matchedCount -= summary.DroppedLines
+		if matchedCount <= 0 {
+			return httpkit.Reply{}, problem.Fail(http.StatusUnprocessableEntity, "guardrail_blocked", "No retry lines remained after input guardrails.")
+		}
 		retryContent = scanned.Bytes()
 		guardrailSummaryRaw, _ = json.Marshal(summary)
 	}
 
-	// 4. Upload filtered JSONL and submit new batch job upstream.
+	store := batches.NewStore(a.Access.Pool)
+	parent, err := store.Load(r.Context(), rec.id)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	// Reserve the idempotency key before the provider can accept another job.
+	// The worker can recover the intent even if activation fails after dispatch.
 	newInputFileID, err := a.Readers.UploadRetryFile(r.Context(), adapter, target, "retry-"+rec.id.String()+".jsonl", retryContent)
 	if err != nil {
 		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "upstream_error", "Could not upload filtered retry JSONL file to the upstream provider.")
@@ -400,58 +419,44 @@ func (a *API) retry(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if endpointPath == "" {
 		endpointPath = "/v1/chat/completions"
 	}
-	snapshot, err := a.Readers.SubmitRetryBatch(r.Context(), adapter, target, newInputFileID, endpointPath, rec.completionWindow)
-	if err != nil {
-		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "upstream_error", "Could not submit retry batch job to the upstream provider.")
-	}
-
-	// 5. Persist linked retry resource + settlement row with idempotency key.
 	newJobID := uuid.New()
 	now := time.Now().UTC()
-	newState := snapshot.Status
-	if newState == "" {
-		newState = "validating"
+	intent := parent.Intent
+	intent.ResourceID = newJobID
+	intent.Submission = batches.FilesSubmission{
+		InputFileID: newInputFileID, Endpoint: endpointPath, CompletionWindow: rec.completionWindow,
 	}
-	newMeta, _ := json.Marshal(map[string]any{
-		"input_file_id":     newInputFileID,
-		"endpoint":          endpointPath,
-		"completion_window": rec.completionWindow,
-		"upstream_model":    rec.upstreamModel,
-		"parent_job_id":     rec.id.String(),
-	})
-	newSubmission, _ := json.Marshal(map[string]any{
-		"type":              "files",
-		"input_file_id":     newInputFileID,
-		"endpoint":          endpointPath,
-		"completion_window": rec.completionWindow,
-	})
-	var gsArg any
-	if len(guardrailSummaryRaw) > 0 {
-		gsArg = guardrailSummaryRaw
-	}
-	digest := batches.EvidenceDigest([]byte("retry:" + rec.id.String() + ":" + idempotencyKey))
-
-	if _, err := access.Run(a.Access, r, access.Row("batch_jobs", newJobID.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
-		if _, execErr := tx.Exec(r.Context(), `INSERT INTO olp.provider_resources
-			(id, kind, api_key_id, route_slug, route_revision_id, provider_id, provider_revision_id,
-			 target_id, slot_id, credential_id, upstream_id, state, metadata, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14)`,
-			newJobID, rec.kind, rec.apiKeyID, rec.route, rec.routeRevisionID, rec.providerID, rec.providerRevisionID,
-			rec.targetID, rec.slotID, rec.credentialID, snapshot.ID, newState, newMeta, now); execErr != nil {
-			return struct{}{}, access.Event{}, execErr
+	intent.SubmissionDigest = batches.EvidenceDigest([]byte("retry:" + rec.id.String() + ":" + idempotencyKey))
+	intent.ExpectedResults = &matchedCount
+	intent.CreatorDeadline = now.Add(operatorBatchTimeout)
+	intent.CloseAfter = now.Add(72 * time.Hour)
+	intent.ParentResourceID = &rec.id
+	intent.RetryIdempotencyKey = idempotencyKey
+	intent.GuardrailSummary = guardrailSummaryRaw
+	if err := store.BeginSubmission(r.Context(), intent); err != nil {
+		if errors.Is(err, batches.ErrSubmissionInFlight) {
+			return httpkit.Reply{}, problem.Fail(http.StatusConflict, "retry_in_progress", "A retry for this key is already in progress.")
 		}
-		if _, execErr := tx.Exec(r.Context(), `INSERT INTO olp.batch_settlements
-			(resource_id, kind, adapter, api_key_id, route_slug, route_revision_id, provider_id, provider_revision_id,
-			 target_id, slot_id, credential_id, upstream_id, surface, submission_digest, line_operation, template, state,
-			 expected_results, settled_results, uncertain_results, submission, creator_deadline, close_after,
-			 parent_resource_id, retry_idempotency_key, guardrail_summary)
-			SELECT $1, kind, adapter, api_key_id, route_slug, route_revision_id, provider_id, provider_revision_id,
-			 target_id, slot_id, credential_id, $2, surface, $3, line_operation, template, 'active',
-			 $4, 0, 0, $5, $6, $7, $8, $9, $10
-			FROM olp.batch_settlements WHERE resource_id = $8`,
-			newJobID, snapshot.ID, digest, matchedCount, newSubmission, now.Add(5*time.Minute), now.Add(72*time.Hour),
-			rec.id, idempotencyKey, gsArg); execErr != nil {
-			return struct{}{}, access.Event{}, execErr
+		return httpkit.Reply{}, err
+	}
+	snapshot, err := a.Readers.SubmitRetryBatch(r.Context(), adapter, target, newInputFileID, endpointPath, rec.completionWindow)
+	if err != nil {
+		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "submission_unknown", "The retry outcome is unknown. Check the linked job before retrying.")
+	}
+	res := intent.Binding.Resource(newJobID, snapshot.ID)
+	res.State = snapshot.Status
+	res.Metadata, _ = json.Marshal(map[string]string{
+		"input_file_id": newInputFileID, "endpoint": endpointPath, "completion_window": rec.completionWindow, "upstream_model": rec.upstreamModel,
+	})
+	if _, err := access.Run(a.Access, r, access.Row("provider_resources", rec.id.String()), func(tx pgx.Tx, p authz.Principal) (struct{}, access.Event, error) {
+		if err := checkJobProjectScope(rec, p, authz.Change); err != nil {
+			return struct{}{}, access.Event{}, err
+		}
+		if _, err := resources.New(a.Access.Pool).PutTx(r.Context(), tx, &res); err != nil {
+			return struct{}{}, access.Event{}, err
+		}
+		if err := store.ActivateTx(r.Context(), tx, newJobID, snapshot.ID, &matchedCount); err != nil {
+			return struct{}{}, access.Event{}, err
 		}
 		return struct{}{}, a.auditEvent("batch_job.retry", rec), nil
 	}); err != nil {

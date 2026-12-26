@@ -189,7 +189,7 @@ const batchJobSelectSQL = `
 		COALESCE(retries.retry_ids, ARRAY[]::uuid[]) AS retry_job_ids,
 		bs.guardrail_summary,
 		COALESCE(r.metadata, '{}'::jsonb) AS metadata,
-		COALESCE(bs.submission, '{}'::jsonb) AS submission
+		COALESCE(bs.submission->'identity', '{}'::jsonb) AS submission
 	FROM olp.batch_settlements bs
 	LEFT JOIN olp.provider_resources r ON r.id = bs.resource_id
 	JOIN olp.providers p ON p.id = bs.provider_id
@@ -365,6 +365,10 @@ func isCancellable(state, upstreamID string) bool {
 }
 
 func isRetryable(rec batchJobRecord) bool {
+	// Strict batches require a caller-owned durable input and encrypted contract.
+	if rec.kind == resources.KindStrictBatch {
+		return false
+	}
 	if wire.BatchStageOf(rec.state) != wire.BatchTerminal && strings.ToLower(rec.state) != "settled" {
 		return false
 	}

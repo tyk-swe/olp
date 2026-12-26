@@ -90,7 +90,7 @@ func (s *Store) BeginSubmission(ctx context.Context, intent Intent) error {
 		intent.LineOperation, template, StateSubmitting, intent.ExpectedResults, submission,
 		intent.Submission.Source(), intent.CreatorDeadline, intent.CloseAfter,
 		intent.ParentResourceID, intent.RetryIdempotencyKey, guardrailSummary)
-	if database.IsUniqueViolation(err, "batch_settlements_submission_identity") {
+	if database.IsUniqueViolation(err, "batch_settlements_submission_identity") || database.IsUniqueViolation(err, "batch_settlements_retry_idempotency_idx") {
 		return ErrSubmissionInFlight
 	}
 	if err != nil {
@@ -280,6 +280,16 @@ const settlementColumns = `b.resource_id,b.kind,b.adapter,b.api_key_id,b.route_s
 	b.provider_revision_id,b.target_id,b.slot_id,b.credential_id,COALESCE(b.upstream_id,''),b.surface,
 	b.submission_digest,b.line_operation,b.template,b.state,b.expected_results,b.cursor,b.submission,
 	b.creator_deadline,b.claim_id,b.attempts,b.close_after,b.created_at`
+
+// Load reads the same pinned provider submission and usage template as the
+// settlement worker, without taking a worker claim.
+func (s *Store) Load(ctx context.Context, resourceID uuid.UUID) (Settlement, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+settlementColumns+` FROM olp.batch_settlements b WHERE b.resource_id=$1`, resourceID)
+	if err != nil {
+		return Settlement{}, err
+	}
+	return pgx.CollectExactlyOneRow(rows, scanSettlement)
+}
 
 func scanSettlement(row pgx.CollectableRow) (Settlement, error) {
 	var settlement Settlement

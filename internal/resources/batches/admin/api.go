@@ -18,7 +18,6 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -151,53 +150,6 @@ func checkJobProjectScope(record batchJobRecord, p authz.Principal, need authz.N
 		project = &s
 	}
 	return p.Project(project, need)
-}
-
-func toSettlement(record batchJobRecord) batches.Settlement {
-	var credID *string
-	if record.credentialID != nil {
-		s := record.credentialID.String()
-		credID = &s
-	}
-	var submission batches.Submission
-	if record.inputFileID != nil || record.endpoint != "" {
-		submission = batches.FilesSubmission{
-			InputFileID:      derefString(record.inputFileID),
-			LocalInputFileID: record.localInputFileID,
-			Endpoint:         record.endpoint,
-			CompletionWindow: record.completionWindow,
-		}
-	}
-	return batches.Settlement{
-		Intent: batches.Intent{
-			ResourceID:      record.id,
-			Adapter:         connectors.BatchAdapter(record.adapter),
-			Surface:         batches.Surface(record.surface),
-			ExpectedResults: record.expectedResults,
-			Submission:      submission,
-			Binding: batches.Binding{
-				Kind:               record.kind,
-				APIKeyID:           record.apiKeyID.String(),
-				RouteSlug:          record.route,
-				RouteRevisionID:    record.routeRevisionID.String(),
-				ProviderID:         record.providerID.String(),
-				ProviderRevisionID: record.providerRevisionID.String(),
-				TargetID:           record.targetID,
-				SlotID:             record.slotID.String(),
-				CredentialID:       credID,
-			},
-		},
-		UpstreamID: record.upstreamID,
-		State:      batches.State(record.settlementState),
-		CreatedAt:  record.createdAt,
-	}
-}
-
-func derefString(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 func parseJobID(r *http.Request) (uuid.UUID, error) {
