@@ -116,6 +116,23 @@ type ToolResult struct {
 	Meta              json.RawMessage `json:"_meta,omitempty"`
 }
 
+// ReflectsCredential reports whether any decoded content or structured payload echoes the stored credential.
+func (r ToolResult) ReflectsCredential(credential []byte) bool {
+	if len(credential) == 0 {
+		return false
+	}
+	token := string(credential)
+	encoded, err := json.Marshal(r)
+	if err != nil {
+		return true
+	}
+	if bytes.Contains(encoded, credential) {
+		return true
+	}
+	var decoded any
+	return json.Unmarshal(encoded, &decoded) != nil || reflectsCredential(decoded, token)
+}
+
 type toolListParams struct {
 	Cursor string `json:"cursor,omitempty"`
 }

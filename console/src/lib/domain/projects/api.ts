@@ -13,6 +13,20 @@ export type ProjectMember = Schemas['ProjectMemberResponse'];
 export type ProjectMembership = Schemas['ProjectMembershipItem'];
 export type ProjectRouteGroups = Schemas['ProjectRouteGroups'];
 export type ProjectLimitTemplates = Schemas['ProjectLimitTemplates'];
+export type SelfServiceKeysPolicy = Schemas['SelfServiceKeysPolicy'];
+export type ProjectSelfServiceKeysPolicy = Schemas['ProjectSelfServiceKeysPolicy'];
+
+export async function getProjectSelfServiceKeysPolicy(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<ProjectSelfServiceKeysPolicy> {
+  return unwrap(
+    await apiClient.GET('/api/v1/projects/{project_id}/self-service-keys-policy', {
+      params: { path: { project_id: projectId } },
+      signal
+    })
+  );
+}
 
 export async function getProjectRouteGroups(projectId: string, signal?: AbortSignal): Promise<ProjectRouteGroups> {
   return unwrap(
@@ -78,12 +92,18 @@ export const projectKeys = {
   attributionPolicy: (projectId: string) => [...root, 'attribution-policy', projectId] as const,
   attributionBudgets: (projectId: string) => [...root, 'attribution-budgets', projectId] as const,
   endUserPolicy: (projectId: string) => [...root, 'end-user-policy', projectId] as const,
+  selfServiceKeysPolicy: (projectId: string) => [...root, 'self-service-keys-policy', projectId] as const,
   routeGroups: (projectId: string) => [...root, 'route-groups', projectId] as const,
   limitTemplates: (projectId: string) => [...root, 'limit-templates', projectId] as const,
   publication: (projectId: string) => ['model-catalog', 'publication', projectId] as const
 };
 
 export const projectQueries = {
+  selfServiceKeysPolicy: (projectId: string) =>
+    queryOptions({
+      queryKey: projectKeys.selfServiceKeysPolicy(projectId),
+      queryFn: ({ signal }) => getProjectSelfServiceKeysPolicy(projectId, signal)
+    }),
   routeGroups: (projectId: string) =>
     queryOptions({
       queryKey: projectKeys.routeGroups(projectId),

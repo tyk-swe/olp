@@ -298,7 +298,7 @@ func (runner Runner) help(group string) error {
 		return err
 	}
 	if group == "configuration" {
-		if _, err := fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig import-litellm --file CONFIG.YAML [--output FILE]\nconfig plan --file DOCUMENT [--format native|litellm] [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN --idempotency-key KEY [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output FILE]"); err != nil {
+		if _, err := fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig import-litellm --file CONFIG.YAML [--output FILE]\nconfig import-portkey --file CONFIG.JSON [--output FILE]\nconfig plan --file DOCUMENT [--format native|litellm|portkey] [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN --idempotency-key KEY [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output FILE]"); err != nil {
 			return err
 		}
 	}

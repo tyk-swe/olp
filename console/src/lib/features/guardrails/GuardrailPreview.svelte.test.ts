@@ -7,16 +7,17 @@ import GuardrailPreview from './GuardrailPreview.svelte';
 import type { PreviewEntry } from './api';
 
 it.each([
-  { operation: 'generation', surface: 'gemini-interactions' },
-  { operation: 'speech', surface: 'openai' }
-])('requests the streaming preview for $operation on $surface', async (selection) => {
-  const view = await mountPreview({ partial_visibility: false, static_compatible: false, entries: [] }, selection);
+  { operation: 'generation', surface: 'gemini-interactions', mode: 'streaming' },
+  { operation: 'speech', surface: 'openai', mode: 'streaming' },
+  { operation: 'batch', surface: 'openai-batch', mode: 'unary' }
+])('requests the preview for $operation on $surface', async (selection) => {
+  const view = await mountPreview({ partial_visibility: false, static_compatible: true, entries: [] }, selection);
   await view.inspect('zero-hidden');
 });
 
 async function mountPreview(
   payload: { partial_visibility: boolean; static_compatible?: boolean; entries: PreviewEntry[] },
-  selection = { operation: 'generation', surface: 'openai-chat' },
+  selection = { operation: 'generation', surface: 'openai-chat', mode: 'streaming' },
   repeatResponse = Promise.resolve()
 ) {
   const fixtures = ['zero-hidden', 'one-hidden', 'several-hidden'];
@@ -50,8 +51,9 @@ async function mountPreview(
           expect(Object.fromEntries(url.searchParams)).toEqual({
             route_id: expect.stringMatching(/hidden$/),
             api_key_id: 'key',
-            ...selection,
-            mode: 'streaming',
+            operation: selection.operation,
+            surface: selection.surface,
+            mode: selection.mode,
             retains_output: 'false'
           });
           requested(url.searchParams.get('route_id') ?? '');
@@ -95,7 +97,7 @@ async function mountPreview(
       select(1, 'key');
       select(2, selection.operation);
       select(3, selection.surface);
-      select(4, 'streaming');
+      if (selection.mode === 'streaming') select(4, 'streaming');
       submit();
       await eventually(() => {
         expect(requested).toHaveBeenLastCalledWith(route);

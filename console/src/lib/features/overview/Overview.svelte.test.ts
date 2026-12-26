@@ -127,6 +127,9 @@ describe('Overview setup checklist', () => {
         operator.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
       ).toBe('Import LiteLLM config')
     );
+    expect(
+      operator.target.querySelector('a[href$="/settings/configuration?format=portkey"]')?.textContent?.trim()
+    ).toBe('Import Portkey config');
 
     serve(
       routes({
@@ -143,6 +146,7 @@ describe('Overview setup checklist', () => {
     const viewer = mountWithState(Overview, {}, { attach: true });
     await eventually(() => expect(viewer.target.textContent).toContain('0 of 4 complete'));
     expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
+    expect(viewer.target.querySelector('a[href*="format=portkey"]')).toBeNull();
   });
 });
 

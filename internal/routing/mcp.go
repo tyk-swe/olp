@@ -239,6 +239,21 @@ func ValidateToolSchema(raw json.RawMessage) error {
 	return err
 }
 
+func ValidateToolArguments(schemaRaw, argsRaw json.RawMessage) error {
+	schema, err := compileMCPSchema(schemaRaw)
+	if err != nil {
+		return err
+	}
+	if _, err := oif.ParseJSON(argsRaw, oif.Limits{MaxBytes: 1 << 20, MaxDepth: 64, MaxNodes: 1 << 16}); err != nil {
+		return err
+	}
+	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(argsRaw))
+	if err != nil {
+		return err
+	}
+	return schema.Validate(value)
+}
+
 func (t MCPToolsetTool) ValidateArguments(raw json.RawMessage) error {
 	if t.schema == nil {
 		return errors.New("tool schema is not compiled")

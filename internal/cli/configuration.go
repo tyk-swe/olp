@@ -73,6 +73,9 @@ func (runner Runner) configuration(ctx context.Context, args []string) error {
 	if args[0] == "import-litellm" {
 		return runner.importLiteLLM(opts, call)
 	}
+	if args[0] == "import-portkey" {
+		return runner.importPortkey(opts, call)
+	}
 	bindings := map[string]string{}
 	if path := opts.one("bindings-file"); path != "" {
 		data, err := readJSON(path)
@@ -206,7 +209,7 @@ func (runner Runner) loadSavedPlan(command string, opts options, call func(strin
 			return SavedPlan{}, errors.New("saved plan has conflicts or blockers")
 		}
 	default:
-		return SavedPlan{}, errors.New("unknown config command; use export, import-litellm, plan or apply")
+		return SavedPlan{}, errors.New("unknown config command; use export, import-litellm, import-portkey, plan or apply")
 	}
 	return saved, nil
 }
@@ -215,6 +218,12 @@ type translatedLiteLLM struct {
 	Document            json.RawMessage                  `json:"document"`
 	RequiredCredentials []contract.LiteLLMCredentialSlot `json:"required_credentials"`
 	Warnings            []contract.LiteLLMImportWarning  `json:"warnings"`
+}
+
+type translatedPortkey struct {
+	Document            json.RawMessage                  `json:"document"`
+	RequiredCredentials []contract.PortkeyCredentialSlot `json:"required_credentials"`
+	Warnings            []contract.PortkeyImportWarning  `json:"warnings"`
 }
 
 func (runner Runner) translateLiteLLMFile(path string, call func(string, any) (management.Response, error)) (translatedLiteLLM, error) {
@@ -229,6 +238,27 @@ func (runner Runner) translateLiteLLMFile(path string, call func(string, any) (m
 	var translated translatedLiteLLM
 	if err := json.Unmarshal(result.Body, &translated); err != nil || len(translated.Document) == 0 {
 		return translatedLiteLLM{}, errors.New("invalid LiteLLM translation response")
+	}
+	if runner.Err != nil {
+		for _, w := range translated.Warnings {
+			_, _ = fmt.Fprintf(runner.Err, "warning [%s]: %s\n", w.Path, w.Message)
+		}
+	}
+	return translated, nil
+}
+
+func (runner Runner) translatePortkeyFile(path string, call func(string, any) (management.Response, error)) (translatedPortkey, error) {
+	raw, err := readBoundedBytes(path, maxJSONInputBytes, errLargeJSONInput)
+	if err != nil {
+		return translatedPortkey{}, err
+	}
+	result, err := call("import_portkey_configuration", contract.PortkeyImportRequest{Json: string(raw)})
+	if err != nil {
+		return translatedPortkey{}, err
+	}
+	var translated translatedPortkey
+	if err := json.Unmarshal(result.Body, &translated); err != nil || len(translated.Document) == 0 {
+		return translatedPortkey{}, errors.New("invalid Portkey translation response")
 	}
 	if runner.Err != nil {
 		for _, w := range translated.Warnings {
@@ -261,8 +291,14 @@ func (runner Runner) loadPlanDocument(opts options, call func(string, any) (mana
 			return nil, err
 		}
 		return translated.Document, nil
+	case "portkey":
+		translated, err := runner.translatePortkeyFile(opts.one("file"), call)
+		if err != nil {
+			return nil, err
+		}
+		return translated.Document, nil
 	default:
-		return nil, errors.New("--format must be native or litellm")
+		return nil, errors.New("--format must be native, litellm, or portkey")
 	}
 }
 
@@ -271,6 +307,22 @@ func (runner Runner) importLiteLLM(opts options, call func(string, any) (managem
 		return errors.New("config import-litellm requires --file CONFIG.YAML")
 	}
 	translated, err := runner.translateLiteLLMFile(opts.one("file"), call)
+	if err != nil {
+		return err
+	}
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, translated.Document, "", "  "); err != nil {
+		return err
+	}
+	formatted.WriteByte('\n')
+	return runner.output(opts.one("output"), formatted.Bytes())
+}
+
+func (runner Runner) importPortkey(opts options, call func(string, any) (management.Response, error)) error {
+	if opts.one("file") == "" {
+		return errors.New("config import-portkey requires --file CONFIG.JSON")
+	}
+	translated, err := runner.translatePortkeyFile(opts.one("file"), call)
 	if err != nil {
 		return err
 	}

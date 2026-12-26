@@ -239,6 +239,107 @@ func TestEvaluateGuardrailsBatchPrecompiledAndFallback(t *testing.T) {
 	}
 }
 
+func TestEvaluateGuardrailsBatchIsolatesPerTargetErrorsAndProjectBoundary(t *testing.T) {
+	t.Parallel()
+
+	okRev := guardrails.Revision{
+		ID: "rev-ok", GuardrailID: "g-ok", ProjectID: "project-1", Type: "builtin.regex",
+		Configuration: json.RawMessage(`{"rules":[{"id":"r1","pattern":"blocked-word"}]}`),
+		TimeoutMS:     1000, OnError: guardrail.FailClosed,
+	}
+	okPinned := guardrails.Pinned{
+		Policy: guardrails.PolicyRevision{
+			ID: "pol-ok", ProjectID: "project-1",
+			Entries: []guardrails.Entry{{GuardrailID: "g-ok", RevisionID: "rev-ok", Phase: guardrail.Input, Action: guardrail.Block}},
+		},
+		Definitions: map[string]guardrails.Revision{"rev-ok": okRev},
+	}
+	otherProjectRev := guardrails.Revision{
+		ID: "rev-other", GuardrailID: "g-other", ProjectID: "project-2", Type: "builtin.regex",
+		Configuration: json.RawMessage(`{"rules":[{"id":"r2","pattern":"secret"}]}`),
+		TimeoutMS:     1000, OnError: guardrail.FailClosed,
+	}
+	otherProjectPinned := guardrails.Pinned{
+		Policy: guardrails.PolicyRevision{
+			ID: "pol-other", ProjectID: "project-2",
+			Entries: []guardrails.Entry{{GuardrailID: "g-other", RevisionID: "rev-other", Phase: guardrail.Input, Action: guardrail.Block}},
+		},
+		Definitions: map[string]guardrails.Revision{"rev-other": otherProjectRev},
+	}
+	brokenPinned := guardrails.Pinned{
+		Policy: guardrails.PolicyRevision{
+			ID: "pol-broken", ProjectID: "project-1",
+			Entries: []guardrails.Entry{{GuardrailID: "missing", RevisionID: "missing", Phase: guardrail.Input, Action: guardrail.Block}},
+		},
+	}
+
+	callerProject := "project-1"
+	eval := Evaluator{
+		Gate:  ingress.NewGate(nil, concurrency.NewPool(1), nil, 0, time.Now),
+		Ready: func() bool { return true },
+		OpenPinned: func(context.Context, Member) (Session, func(*fault.Error)) {
+			return Session{
+				Available:  true,
+				APIKey:     true,
+				ProjectID:  &callerProject,
+				RequestID:  func() string { return "req-compare" },
+				Bind:       func(e *guardrails.Engine) *guardrails.Engine { return e },
+				Reserve:    func(context.Context, int64) *fault.Error { return nil },
+				Dispatched: func() {},
+				Record:     func([]guardrail.Evidence) {},
+			}, func(*fault.Error) {}
+		},
+	}
+
+	batch := []guardrails.PinnedApplication{
+		{
+			Pinned: brokenPinned,
+			Application: guardrails.Application{
+				PolicyRevisionID: "pol-broken",
+				Phase:            guardrail.Input,
+				Segments:         []guardrails.Segment{{ID: "text", Role: guardrails.User, Text: "contains blocked-word"}},
+			},
+		},
+		{
+			Pinned: otherProjectPinned,
+			Application: guardrails.Application{
+				PolicyRevisionID: "pol-other",
+				Phase:            guardrail.Input,
+				Segments:         []guardrails.Segment{{ID: "text", Role: guardrails.User, Text: "contains blocked-word"}},
+			},
+		},
+		{
+			Pinned: okPinned,
+			Application: guardrails.Application{
+				PolicyRevisionID: "pol-ok",
+				Phase:            guardrail.Input,
+				Segments:         []guardrails.Segment{{ID: "text", Role: guardrails.User, Text: "contains blocked-word"}},
+			},
+		},
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/guardrails/compare", nil)
+	results, err := eval.EvaluateGuardrailsBatch(req, Member{}, batch)
+	if err != nil {
+		t.Fatalf("expected isolated per-target errors, got batch error: %v", err)
+	}
+	if len(results) != 3 {
+		t.Fatalf("got %d results, want 3", len(results))
+	}
+	if results[0].Err == nil {
+		t.Fatal("expected item 0 to record compile error")
+	}
+	if results[1].Err == nil {
+		t.Fatal("expected item 1 to fail API key project boundary check")
+	}
+	if results[2].Err != nil {
+		t.Fatalf("expected item 2 to succeed despite earlier failures, got %v", results[2].Err)
+	}
+	if !slices.ContainsFunc(results[2].Decisions, func(e guardrail.Evidence) bool { return e.Outcome == guardrail.Blocked }) {
+		t.Fatalf("expected item 2 blocked decision, got %+v", results[2].Decisions)
+	}
+}
+
 func benchmarkPinnedPolicy(revisionID string, wordOffset int) guardrails.Pinned {
 	words := make([]string, 64)
 	for i := range words {

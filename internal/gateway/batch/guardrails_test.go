@@ -1,0 +1,168 @@
+package batch
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/resources/batches"
+)
+
+func compileKeywordEngine(t *testing.T, phase guardrail.Phase, action guardrail.Action, monitor bool, words ...string) *guardrails.Engine {
+	t.Helper()
+	cfg, err := json.Marshal(map[string]any{"words": words})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := guardrails.Revision{
+		ID:            "rev-1",
+		GuardrailID:   "check-keywords",
+		ProjectID:     "proj-1",
+		Type:          "builtin.keywords",
+		Configuration: cfg,
+		TimeoutMS:     1000,
+		OnError:       guardrail.FailClosed,
+	}
+	engine, err := guardrails.Compile([]guardrails.Entry{
+		{
+			GuardrailID: rev.GuardrailID,
+			RevisionID:  rev.ID,
+			Phase:       phase,
+			Action:      action,
+			Monitor:     monitor,
+		},
+	}, map[string]guardrails.Revision{rev.ID: rev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return engine
+}
+
+func TestScanJSONLInputActions(t *testing.T) {
+	input := strings.Join([]string{
+		`{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"hello world"}]}}`,
+		`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"my secret token"}]}}`,
+		`{"custom_id":"req-3","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"safe request"}]}}`,
+	}, "\n") + "\n"
+
+	t.Run("block_batch rejects on violating line", func(t *testing.T) {
+		engine := compileKeywordEngine(t, guardrail.Input, guardrail.Block, false, "secret")
+		var out bytes.Buffer
+		summary, err := ScanJSONLInput(context.Background(), strings.NewReader(input), &out, engine, ScanOptions{
+			Route:  "test-route",
+			Action: GuardrailActionBlockBatch,
+		})
+		if !errors.Is(err, guardrails.ErrBlocked) {
+			t.Fatalf("err = %v, want guardrails.ErrBlocked", err)
+		}
+		if summary.ScannedLines != 2 || summary.FlaggedLines != 1 || summary.BlockedLines != 1 {
+			t.Fatalf("unexpected summary: %+v", summary)
+		}
+		if len(summary.SampleTriggers) != 1 || summary.SampleTriggers[0].CustomID != "req-2" {
+			t.Fatalf("unexpected triggers: %+v", summary.SampleTriggers)
+		}
+		// Ensure raw payload text is never leaked into triggers.
+		rawSummary, _ := json.Marshal(summary)
+		if strings.Contains(string(rawSummary), "my secret token") {
+			t.Fatalf("summary leaked raw prompt text: %s", rawSummary)
+		}
+	})
+
+	t.Run("drop_line omits violating line and preserves safe lines", func(t *testing.T) {
+		engine := compileKeywordEngine(t, guardrail.Input, guardrail.Block, false, "secret")
+		var out bytes.Buffer
+		summary, err := ScanJSONLInput(context.Background(), strings.NewReader(input), &out, engine, ScanOptions{
+			Route:  "test-route",
+			Action: GuardrailActionDropLine,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if summary.ScannedLines != 3 || summary.FlaggedLines != 1 || summary.DroppedLines != 1 {
+			t.Fatalf("unexpected summary: %+v", summary)
+		}
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("got %d output lines, want 2: %s", len(lines), out.String())
+		}
+		if strings.Contains(out.String(), "req-2") {
+			t.Fatalf("expected req-2 to be dropped: %s", out.String())
+		}
+	})
+
+	t.Run("redact_line rewrites violating text in place", func(t *testing.T) {
+		engine := compileKeywordEngine(t, guardrail.Input, guardrail.Redact, false, "secret")
+		var out bytes.Buffer
+		summary, err := ScanJSONLInput(context.Background(), strings.NewReader(input), &out, engine, ScanOptions{
+			Route:  "test-route",
+			Action: GuardrailActionRedactLine,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if summary.ScannedLines != 3 || summary.FlaggedLines != 1 || summary.RedactedLines != 1 {
+			t.Fatalf("unexpected summary: %+v", summary)
+		}
+		if strings.Contains(out.String(), "secret") {
+			t.Fatalf("expected secret to be redacted: %s", out.String())
+		}
+		if !strings.Contains(out.String(), "req-2") {
+			t.Fatalf("expected req-2 to remain in output: %s", out.String())
+		}
+	})
+
+	t.Run("monitor records violation without mutating lines", func(t *testing.T) {
+		engine := compileKeywordEngine(t, guardrail.Input, guardrail.Block, true, "secret")
+		var out bytes.Buffer
+		summary, err := ScanJSONLInput(context.Background(), strings.NewReader(input), &out, engine, ScanOptions{
+			Route:  "test-route",
+			Action: GuardrailActionMonitor,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if summary.ScannedLines != 3 || summary.FlaggedLines != 1 || summary.BlockedLines != 0 || summary.DroppedLines != 0 {
+			t.Fatalf("unexpected summary: %+v", summary)
+		}
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		if len(lines) != 3 {
+			t.Fatalf("got %d output lines, want 3", len(lines))
+		}
+	})
+}
+
+func TestScanJSONLOutputRedactsAndBlocks(t *testing.T) {
+	output := strings.Join([]string{
+		`{"id":"batch_req_1","custom_id":"req-1","response":{"status_code":200,"body":{"choices":[{"message":{"role":"assistant","content":"all clear"}}]}}}`,
+		`{"id":"batch_req_2","custom_id":"req-2","response":{"status_code":200,"body":{"choices":[{"message":{"role":"assistant","content":"leaked secret value"}}]}}}`,
+	}, "\n") + "\n"
+
+	engine := compileKeywordEngine(t, guardrail.Output, guardrail.Redact, false, "secret")
+	var out bytes.Buffer
+	summary, err := ScanJSONLOutput(context.Background(), strings.NewReader(output), &out, engine, ScanOptions{
+		Route:  "test-route",
+		Action: GuardrailActionRedactLine,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if summary.ScannedLines != 2 || summary.FlaggedLines != 1 || summary.RedactedLines != 1 {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+	if strings.Contains(out.String(), "secret") {
+		t.Fatalf("expected output secret to be redacted: %s", out.String())
+	}
+}
+
+func TestScanJSONLEnforcesLineSizeBound(t *testing.T) {
+	huge := strings.Repeat("a", batches.MaxLineBytes+64) + "\n"
+	_, err := ScanJSONLInput(context.Background(), strings.NewReader(huge), nil, nil, ScanOptions{})
+	if !errors.Is(err, batches.ErrLineTooLarge) {
+		t.Fatalf("err = %v, want batches.ErrLineTooLarge", err)
+	}
+}

@@ -45,10 +45,18 @@ func guardrailPreviewCompatibility(route routing.Route, in guardrailPreviewSelec
 			return guardrails.Compatibility{}, nil
 		}
 	}
+	if previewBatchSurface(in) {
+		return guardrails.Compatibility{}, nil
+	}
 	if previewUninspectedSurface(in) {
 		return guardrails.Compatibility{Uninspected: true}, nil
 	}
 	return guardrails.Compatibility{}, problem.Invalid("surface", "Choose a supported surface for this operation, fidelity and mode.")
+}
+
+func previewBatchSurface(in guardrailPreviewSelection) bool {
+	return in.mode == "unary" && in.operation == "batch" &&
+		slices.Contains([]string{"openai-batch", "anthropic-batch", "gemini-batch", "cloud-batch"}, in.surface)
 }
 
 func previewGenerationFamily(surface string) (wire.Format, bool) {
@@ -83,6 +91,5 @@ func previewUninspectedSurface(in guardrailPreviewSelection) bool {
 		return false
 	}
 	return in.operation == "realtime" && slices.Contains([]string{"openai-realtime", "gemini-live", "native-duplex"}, in.surface) ||
-		in.operation == "batch" && slices.Contains([]string{"openai-batch", "anthropic-batch", "gemini-batch", "cloud-batch"}, in.surface) ||
 		in.operation == "passthrough" && in.surface == "native"
 }

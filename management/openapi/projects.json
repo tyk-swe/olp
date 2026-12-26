@@ -489,6 +489,139 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/self-service-keys-policy": {
+      "get": {
+        "operationId": "get_project_self_service_keys_policy",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Read project personal self-service API key guardrails",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The self-service keys policy and project concurrency token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSelfServiceKeysPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_project_self_service_keys_policy",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Configure project personal self-service API key guardrails",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "policy"
+                ],
+                "properties": {
+                  "policy": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/SelfServiceKeysPolicy"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The self-service keys policy and project concurrency token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSelfServiceKeysPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/end-user-policy": {
       "get": {
         "operationId": "get_project_end_user_policy",
@@ -1566,6 +1699,122 @@
                 "$ref": "./shared.json#/components/schemas/AggregateBudgetUsage"
               }
             }
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SelfServiceKeysPolicy": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "allowed_routes": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_route_groups": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow_all_routes": {
+            "type": "boolean"
+          },
+          "default_limit_template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_budget_group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "max_expiry_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "max_active_keys_per_user": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
+      },
+      "ProjectSelfServiceKeysPolicy": {
+        "type": "object",
+        "required": [
+          "policy",
+          "etag"
+        ],
+        "properties": {
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfServiceKeysPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "etag": {
             "type": "string",

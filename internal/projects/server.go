@@ -26,6 +26,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 		"PUT /api/v1/projects/{project_id}/attribution-policy":                                   s.putProjectAttributionPolicy,
 		"GET /api/v1/projects/{project_id}/end-user-policy":                                      s.projectEndUserPolicy,
 		"PUT /api/v1/projects/{project_id}/end-user-policy":                                      s.putProjectEndUserPolicy,
+		"GET /api/v1/projects/{project_id}/self-service-keys-policy":                             s.projectSelfServiceKeysPolicy,
+		"PUT /api/v1/projects/{project_id}/self-service-keys-policy":                             s.putProjectSelfServiceKeysPolicy,
 		"GET /api/v1/organizations":                                                              s.organizations,
 		"POST /api/v1/organizations":                                                             s.createOrganization,
 		"GET /api/v1/organizations/{organization_id}":                                            s.organization,

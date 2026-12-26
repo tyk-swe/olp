@@ -29,6 +29,9 @@ export type ExternalCredentialReference = components['schemas']['ExternalCredent
 export type LiteLLMImportResponse = components['schemas']['LiteLLMImportResponse'];
 export type LiteLLMImportWarning = components['schemas']['LiteLLMImportWarning'];
 export type LiteLLMCredentialSlot = components['schemas']['LiteLLMCredentialSlot'];
+export type PortkeyImportResponse = components['schemas']['PortkeyImportResponse'];
+export type PortkeyImportWarning = components['schemas']['PortkeyImportWarning'];
+export type PortkeyCredentialSlot = components['schemas']['PortkeyCredentialSlot'];
 
 export async function exportConfiguration(signal?: AbortSignal): Promise<ConfigurationExport> {
   return requestNative(apiClient, 'get', '/api/v1/configuration/export', { signal }, [
@@ -38,6 +41,10 @@ export async function exportConfiguration(signal?: AbortSignal): Promise<Configu
 
 export async function importLiteLLMConfiguration(yaml: string, signal?: AbortSignal): Promise<LiteLLMImportResponse> {
   return unwrap(await apiClient.POST('/api/v1/configuration/import/litellm', { body: { yaml }, signal }));
+}
+
+export async function importPortkeyConfiguration(json: string, signal?: AbortSignal): Promise<PortkeyImportResponse> {
+  return unwrap(await apiClient.POST('/api/v1/configuration/import/portkey', { body: { json }, signal }));
 }
 
 export async function planConfiguration(

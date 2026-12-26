@@ -4,12 +4,15 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
@@ -17,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -55,13 +59,14 @@ type providerFile struct {
 
 type batchFileUpload struct {
 	surface
-	x         *kernel.Run
-	authority keyauthority.Authority
-	route     *routing.Route
-	pin       *kernel.Pin
-	adapter   connectors.BatchAdapter
-	fields    uploadFields
-	source    strictUploadSource
+	x                *kernel.Run
+	authority        keyauthority.Authority
+	route            *routing.Route
+	pin              *kernel.Pin
+	adapter          connectors.BatchAdapter
+	fields           uploadFields
+	source           strictUploadSource
+	guardrailSummary *batch.GuardrailSummary
 }
 
 func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +96,10 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fields.purpose != "batch" {
+		if e := x.GuardrailSurfaceGate(route); e != nil {
+			s.kernel.Entry.Refuse(x, w, e)
+			return
+		}
 		s.uploadRetainedFile(w, r, x, authority, route, fields.file, fields.purpose, fields.extra)
 		return
 	}
@@ -117,7 +126,7 @@ func (s surface) admitUpload(x *kernel.Run, authority keyauthority.Authority, ro
 	if !authority.Allows("inference", route.Slug, route.ProjectID, s.kernel.Entry.Now()) {
 		return fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
-	return x.GuardrailSurfaceGate(route)
+	return nil
 }
 
 func readUploadFields(form *staging.Form) (uploadFields, *fault.Error) {
@@ -147,13 +156,25 @@ func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kern
 	}
 	form.Disarm()
 	defer s.unstage(fields.file, "file upload cleanup failed")
+	scannedFile, guardrailSummary, e := s.scanBatchUploadGuardrails(r.Context(), r, x, authority, route, fields.file)
+	if e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
+		return
+	}
+	if scannedFile != fields.file {
+		defer s.unstage(scannedFile, "guardrail-scanned batch spool cleanup failed")
+		fields.file = scannedFile
+	}
 	p, e := s.batchUploadPin(r.Context(), x, route)
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	adapter, _ := p.Provider.Connector().FilesBatchesAdapter()
-	u := batchFileUpload{surface: s, x: x, authority: authority, route: route, pin: p, adapter: adapter, fields: fields, source: source}
+	u := batchFileUpload{
+		surface: s, x: x, authority: authority, route: route, pin: p,
+		adapter: adapter, fields: fields, source: source, guardrailSummary: guardrailSummary,
+	}
 	sending, e := u.translated(r.Context())
 	if e != nil {
 		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
@@ -198,6 +219,51 @@ func (s surface) unstage(part *staging.Part, warning string) {
 	if err := s.spool.Remove(part.Handle); err != nil {
 		s.kernel.Log.Warn(warning, "error", err)
 	}
+}
+
+func (s surface) scanBatchUploadGuardrails(ctx context.Context, r *http.Request, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, file *staging.Part) (*staging.Part, *batch.GuardrailSummary, *fault.Error) {
+	engine := x.Snapshot().GuardrailEngine(route.Slug, authority.ID)
+	if engine == nil || !engine.HasPhase(guardrail.Input) {
+		return file, nil, nil
+	}
+	action := batch.DefaultGuardrailAction(engine, guardrail.Input)
+	if raw := r.Header.Get(batch.HeaderBatchGuardrailAction); raw != "" {
+		parsed, ok := batch.ParseGuardrailAction(raw)
+		if !ok {
+			return nil, nil, fault.InvalidRequest("invalid_request", "X-OLP-Batch-Guardrail-Action must be block_batch, drop_line, redact_line, or monitor.", new(batch.HeaderBatchGuardrailAction))
+		}
+		action = parsed
+	}
+	var summary batch.GuardrailSummary
+	panicFault := fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch file could not be scanned by guardrails.")
+	artifact, openFailed, spoolErr, scanErr := s.transformSpool(ctx, file, file.Limit, "batch input guardrail scan", panicFault, func(in io.Reader, out *io.PipeWriter) error {
+		var err error
+		summary, err = batch.ScanJSONLInput(ctx, in, out, engine, batch.ScanOptions{
+			Route:  route.Slug,
+			Action: action,
+		})
+		return err
+	})
+	if openFailed {
+		return nil, nil, fault.ServerError(http.StatusInternalServerError, "media_content_unavailable", "The uploaded batch file could not be read.")
+	}
+	if errors.Is(scanErr, guardrails.ErrBlocked) {
+		return nil, nil, fault.Guardrail(guardrails.ErrBlocked)
+	}
+	if spoolErr != nil || scanErr != nil {
+		if failure, ok := errors.AsType[*fault.Error](scanErr); ok {
+			return nil, nil, failure
+		}
+		return nil, nil, fault.InvalidRequest("invalid_request", "The batch file could not be scanned by guardrails.", new("file"))
+	}
+	if summary.DroppedLines == 0 && summary.RedactedLines == 0 {
+		_ = s.spool.Remove(artifact.Handle)
+		return file, &summary, nil
+	}
+	return &staging.Part{
+		Handle: artifact.Handle, Digest: artifact.Digest, Filename: file.Filename,
+		ContentType: artifact.ContentType, Size: artifact.ContentLength, Limit: file.Limit,
+	}, &summary, nil
 }
 
 func malformedFileObject() *fault.Error {
@@ -334,7 +400,7 @@ func (u batchFileUpload) send(ctx context.Context, sending providerUpload) (prov
 func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, contract strictBatchContract, sent providerFile) (*resources.Resource, *fault.Error) {
 	p := u.pin
 	provided, state, expires := retainedFileMetadata(sent.body, p.Model)
-	metadata, err := uploadedFileMetadata(provided, sent.body, u.adapter, manifest)
+	metadata, err := uploadedFileMetadata(provided, sent.body, u.adapter, manifest, u.guardrailSummary)
 	if err != nil {
 		return nil, malformedFileObject()
 	}

@@ -18,6 +18,7 @@ const (
 	AccessRead
 	Access
 	Self
+	SelfKeys
 	ManageSessions
 	ManageTokens
 	ManageProjects
@@ -76,6 +77,7 @@ var policy = [operationCount]rule{
 	AccessRead:         {name: "access_read", roles: owner | operator, installation: true, delegable: true},
 	Access:             {name: "access", roles: owner, installation: true, delegable: true},
 	Self:               {name: "self", roles: everyone},
+	SelfKeys:           {name: "self_keys", roles: everyone},
 	ManageSessions:     {name: "manage_sessions", roles: owner, installation: true},
 	ManageTokens:       {name: "manage_tokens", roles: owner, installation: true},
 	ManageProjects:     {name: "manage_projects", roles: owner, installation: true, delegable: true},
