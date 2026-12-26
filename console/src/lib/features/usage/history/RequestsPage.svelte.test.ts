@@ -67,7 +67,14 @@ it('renders Open in Playground with resolved route slug and opens multi-language
   expect(dialog?.textContent).toContain('Metadata-based template');
   expect(dialog?.textContent).toContain('$OLP_API_KEY');
 
-  const snippet = () => target.querySelector('[data-testid="export-code-snippet"]')?.textContent ?? '';
+  const snippetEl = () => target.querySelector<HTMLElement>('[data-testid="export-code-snippet"]');
+  const snippet = () => snippetEl()?.textContent ?? '';
+  expect(snippetEl()?.tagName).toBe('PRE');
+  expect(snippetEl()?.classList.contains('code-block')).toBe(true);
+  expect(snippetEl()?.getAttribute('role')).toBe('region');
+  expect(snippetEl()?.getAttribute('aria-label')).toBe('Exported code snippet');
+  expect(snippetEl()?.getAttribute('tabindex')).toBe('0');
+  expect(snippetEl()?.style.maxHeight).toBe('26rem');
   expect(snippet()).toContain('/v1/messages');
   expect(snippet()).toContain('"model": "support-chat"');
   expect(snippet()).toContain('$OLP_API_KEY');
@@ -78,12 +85,20 @@ it('renders Open in Playground with resolved route slug and opens multi-language
   expect(snippet()).toContain('from anthropic import Anthropic');
   expect(snippet()).toContain('os.environ["OLP_API_KEY"]');
   expect(snippet()).toContain('model="support-chat"');
+  expect(snippetEl()?.getAttribute('role')).toBe('region');
+  expect(snippetEl()?.getAttribute('aria-label')).toBe('Exported code snippet');
+  expect(snippetEl()?.getAttribute('tabindex')).toBe('0');
+  expect(snippetEl()?.style.maxHeight).toBe('26rem');
 
   findControl(target, 'TypeScript').click();
   flushSync();
   expect(snippet()).toContain("import Anthropic from '@anthropic-ai/sdk'");
   expect(snippet()).toContain('process.env.OLP_API_KEY');
   expect(snippet()).toContain('"model": "support-chat"');
+  expect(snippetEl()?.getAttribute('role')).toBe('region');
+  expect(snippetEl()?.getAttribute('aria-label')).toBe('Exported code snippet');
+  expect(snippetEl()?.getAttribute('tabindex')).toBe('0');
+  expect(snippetEl()?.style.maxHeight).toBe('26rem');
 });
 
 it('hides Open in Playground without playground permission while keeping Export code available', async () => {
