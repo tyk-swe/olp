@@ -1,7 +1,8 @@
 import { resolve } from '$app/paths';
+import { parseAttributionParam, serializeAttributionRow } from '#lib/features/usage/attributionFilter.js';
 import { requestUrl, type CacheResultFilter } from '#lib/features/usage/history/requestListState.js';
 import type { UsageDimension } from '#lib/features/usage/usage.js';
-import type { UsageState } from './usageState.js';
+import { effectiveAttributionBreakdownKey, type UsageState } from './usageState.js';
 
 const DIMENSION_SENTINELS: Partial<Record<UsageDimension, string>> = {
   api_key: 'system',
@@ -31,8 +32,19 @@ export function usageRowRequestsHref(dimension: UsageDimension, value: string, a
   if (filters.project_id) params.set('project_id', filters.project_id);
   if (filters.session_id) params.set('session_id', filters.session_id);
   if (filters.operation) params.set('operation', filters.operation);
-  if (filters.attribution_key) params.set('attribution_key', filters.attribution_key);
-  if (filters.attribution_value) params.set('attribution_value', filters.attribution_value);
+
+  const hasMultiTag = Boolean(filters.attribution && filters.attribution.length > 0);
+  if (hasMultiTag) {
+    for (const entry of filters.attribution ?? []) {
+      if (entry) params.append('attribution', entry);
+    }
+    if (filters.attribution_match === 'any') {
+      params.set('attribution_match', 'any');
+    }
+  } else {
+    if (filters.attribution_key) params.set('attribution_key', filters.attribution_key);
+    if (filters.attribution_value) params.set('attribution_value', filters.attribution_value);
+  }
 
   const trimmed = value.trim();
   if (trimmed && !isUsageDimensionSentinel(dimension, trimmed)) {
@@ -51,9 +63,6 @@ export function usageRowRequestsHref(dimension: UsageDimension, value: string, a
         break;
       case 'session':
         params.set('session_id', trimmed);
-        // session_id cannot be combined with attribution filters on /requests
-        params.delete('attribution_key');
-        params.delete('attribution_value');
         break;
       case 'model':
         params.set('model', trimmed);
@@ -61,13 +70,27 @@ export function usageRowRequestsHref(dimension: UsageDimension, value: string, a
       case 'operation':
         params.set('operation', trimmed);
         break;
-      case 'attribution':
-        if (filters.attribution_key) {
-          params.set('attribution_key', filters.attribution_key);
-          params.set('attribution_value', trimmed);
-          params.delete('session_id');
+      case 'attribution': {
+        const breakdownKey = effectiveAttributionBreakdownKey(filters);
+        if (breakdownKey) {
+          if (hasMultiTag) {
+            const existing = (filters.attribution ?? []).map(parseAttributionParam);
+            const updated = existing.filter((row) => row.key !== breakdownKey);
+            updated.push({ key: breakdownKey, value: trimmed });
+            params.delete('attribution');
+            params.delete('attribution_key');
+            params.delete('attribution_value');
+            for (const row of updated) {
+              const serialized = serializeAttributionRow(row);
+              if (serialized) params.append('attribution', serialized);
+            }
+          } else {
+            params.set('attribution_key', breakdownKey);
+            params.set('attribution_value', trimmed);
+          }
         }
         break;
+      }
       default:
         break;
     }

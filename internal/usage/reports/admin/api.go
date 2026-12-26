@@ -35,6 +35,11 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
 	s.Access.Route(mux, "GET /api/v1/traces/{trace_id}", s.getTrace)
 	s.Access.Route(mux, "GET /api/v1/sessions/{session_id}/summary", s.getSessionSummary)
+	s.Access.Route(mux, "GET /api/v1/saved-views", s.listSavedViews)
+	s.Access.Route(mux, "POST /api/v1/saved-views", s.createSavedView)
+	s.Access.Route(mux, "GET /api/v1/saved-views/{saved_view_id}", s.getSavedView)
+	s.Access.Route(mux, "PATCH /api/v1/saved-views/{saved_view_id}", s.updateSavedView)
+	s.Access.Route(mux, "DELETE /api/v1/saved-views/{saved_view_id}", s.deleteSavedView)
 }
 
 func (s *API) usageSummary(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -104,6 +109,9 @@ func (s *API) usageTimeSeries(r *http.Request, p authz.Principal) (httpkit.Reply
 type commonReportFilters struct {
 	route, model, operation          *string
 	attributionKey, attributionValue *string
+	attributions                     []reports.AttributionFilter
+	attributionMatch                 string
+	sessionID                        *string
 	providerID, apiKey, projectID    *string
 }
 
@@ -114,6 +122,7 @@ func parseCommonReportFilters(query url.Values, p authz.Principal) (commonReport
 		operation:        param.Text(query, "operation"),
 		attributionKey:   param.Text(query, "attribution_key"),
 		attributionValue: param.Text(query, "attribution_value"),
+		sessionID:        param.Text(query, "session_id"),
 	}
 	var err error
 	if f.providerID, err = param.UUID(query, "provider_id"); err != nil {
@@ -130,8 +139,60 @@ func parseCommonReportFilters(query url.Values, p authz.Principal) (commonReport
 			return f, err
 		}
 	}
-	f.attributionKey, f.attributionValue, err = sessionAttribution(query, f.attributionKey, f.attributionValue)
-	return f, err
+	if rawMatch := param.Text(query, "attribution_match"); rawMatch != nil {
+		f.attributionMatch = strings.ToLower(*rawMatch)
+	}
+	if f.attributions, err = parseAttributionParams(query, f.attributionKey, f.attributionValue, f.sessionID); err != nil {
+		return f, err
+	}
+	return f, nil
+}
+
+func parseAttributionParams(query url.Values, legacyKey, legacyValue, sessionID *string) ([]reports.AttributionFilter, error) {
+	rawList := query["attribution"]
+	var filters []reports.AttributionFilter
+	for _, raw := range rawList {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		key, val, hasVal := strings.Cut(trimmed, "=")
+		key = strings.TrimSpace(key)
+		var valuePtr *string
+		if hasVal {
+			v := strings.TrimSpace(val)
+			valuePtr = &v
+		}
+		filters = append(filters, reports.AttributionFilter{Key: key, Value: valuePtr})
+	}
+	if legacyKey != nil {
+		if !containsAttribution(filters, *legacyKey, legacyValue) {
+			filters = append([]reports.AttributionFilter{{Key: *legacyKey, Value: legacyValue}}, filters...)
+		}
+	}
+	if sessionID != nil {
+		for _, attr := range filters {
+			if attr.Key == "session" && attr.Value != nil && *attr.Value != *sessionID {
+				return nil, problem.Fail(422, "invalid_filter", "session_id conflicts with the session attribution filter.")
+			}
+		}
+	}
+	return filters, nil
+}
+
+func containsAttribution(filters []reports.AttributionFilter, key string, value *string) bool {
+	for _, f := range filters {
+		if f.Key != key {
+			continue
+		}
+		if f.Value == nil && value == nil {
+			return true
+		}
+		if f.Value != nil && value != nil && *f.Value == *value {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.RequestFilters, error) {
@@ -147,6 +208,9 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		ErrorClass:       param.Text(query, "error_class"),
 		AttributionKey:   common.attributionKey,
 		AttributionValue: common.attributionValue,
+		Attributions:     common.attributions,
+		AttributionMatch: common.attributionMatch,
+		SessionID:        common.sessionID,
 		ProviderID:       common.providerID,
 		APIKey:           common.apiKey,
 		ProjectID:        common.projectID,
@@ -263,18 +327,6 @@ func visibleProjects(p authz.Principal) reports.ProjectScope {
 	return reports.OnlyProjects(p.ProjectIDs()...)
 }
 
-func sessionAttribution(query url.Values, key, value *string) (*string, *string, error) {
-	session := param.Text(query, "session_id")
-	if session == nil {
-		return key, value, nil
-	}
-	if key != nil && *key != "session" || value != nil && *value != *session {
-		return nil, nil, problem.Fail(422, "invalid_filter", "session_id conflicts with the attribution filters.")
-	}
-	sessionKey := "session"
-	return &sessionKey, session, nil
-}
-
 func usageFilters(r *http.Request, p authz.Principal) (reports.Filters, error) {
 	query := r.URL.Query()
 	start, err := param.RequiredTime(query, "start")
@@ -301,6 +353,9 @@ func usageFilters(r *http.Request, p authz.Principal) (reports.Filters, error) {
 		Operation:        common.operation,
 		AttributionKey:   common.attributionKey,
 		AttributionValue: common.attributionValue,
+		Attributions:     common.attributions,
+		AttributionMatch: common.attributionMatch,
+		SessionID:        common.sessionID,
 		ProviderID:       common.providerID,
 		APIKey:           common.apiKey,
 		Projects:         projects,

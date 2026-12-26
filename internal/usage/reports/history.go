@@ -32,6 +32,9 @@ type RequestFilters struct {
 	// AttributionValue, which requires the key, also matches its value.
 	AttributionKey   *string
 	AttributionValue *string
+	Attributions     []AttributionFilter
+	AttributionMatch string
+	SessionID        *string
 	StartedAfter     *time.Time
 	StartedBefore    *time.Time
 	Projects         ProjectScope
@@ -370,12 +373,7 @@ func (f RequestFilters) push(q *filterQuery) {
 			q.pushBind(" AND r.cache_result = ", *f.CacheResult)
 		}
 	}
-	if f.AttributionKey != nil {
-		q.pushBind(" AND r.attribution ? ", *f.AttributionKey)
-	}
-	if f.AttributionValue != nil {
-		q.push(" AND r.attribution->>" + q.bind(*f.AttributionKey) + " = " + q.bind(*f.AttributionValue))
-	}
+	appendAttributionFilters(q, "r.attribution", f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
 	if f.StartedAfter != nil {
 		q.pushBind(" AND r.started_at >= ", *f.StartedAfter)
 	}
@@ -523,7 +521,7 @@ func (f RequestFilters) Validate() error {
 	if len(f.TraceID) > 0 && len(f.TraceID) != 16 {
 		return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
 	}
-	return validateAttributionFilter(f.AttributionKey, f.AttributionValue)
+	return validateAttributionFilters(f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
 }
 
 func ReadKeyProject(ctx context.Context, q database.Queryer, apiKeyID string) (*string, error) {

@@ -12,6 +12,7 @@
   import { timeInputType, UUID } from '#lib/listing/filters.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import AttributionFilterBuilder from '../AttributionFilterBuilder.svelte';
 
   const STATUS_PRESETS = [
     { value: '', label: 'All' },
@@ -73,7 +74,8 @@
       listState.projectId ||
       listState.sessionId ||
       listState.attributionKey ||
-      listState.attributionValue
+      listState.attributionValue ||
+      listState.attributions.some((row) => row.key.trim() || row.value.trim())
     )
   );
 
@@ -235,8 +237,11 @@
         {/snippet}
       </FormField>
       <InputField label="Session ID" name="session" class="mono" bind:value={listState.sessionId} />
-      <InputField label="Attribution key" name="attribution_key" bind:value={listState.attributionKey} />
-      <InputField label="Attribution value" name="attribution_value" bind:value={listState.attributionValue} />
+      <AttributionFilterBuilder
+        bind:rows={listState.attributions}
+        bind:match={listState.attributionMatch}
+        namePrefix="request_attribution"
+      />
     </div>
   </Advanced>
   <FormActions submit="Apply" onCancel={onReset} cancelLabel="Reset" />
