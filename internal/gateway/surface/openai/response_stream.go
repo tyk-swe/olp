@@ -2,6 +2,7 @@ package openai
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,7 +85,7 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 	var committed bool
 	var seen storedStreamStatus
 	_, streamErr := protocols.StreamWithEvents(wire.Responses, wire.Responses,
-		p.Provider.Connector().StreamPayload(resp.Body, stream.limit), stream.limit, x.Plan.Leg.Route.Slug, true,
+		p.Provider.Connector().StreamPayload(resp.Body, stream.limit), stream.limit, projection.Route, true,
 		func(frame []byte) error {
 			var err error
 			committed, err = stream.emit(ctx, w, frame, committed)
@@ -99,7 +100,7 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 }
 
 func storedStreamProjection(res *resources.Resource, contract *refs.StoredResponseContract, p *kernel.Pin) (refs.ResponseProjection, *fault.Error) {
-	projection := refs.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
+	projection := refs.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: cmp.Or(p.PublicModel, res.RouteSlug)}
 	if res.Kind != resources.KindStrictResponse {
 		return projection, nil
 	}
@@ -110,7 +111,8 @@ func storedStreamProjection(res *resources.Resource, contract *refs.StoredRespon
 	if err != nil {
 		return refs.ResponseProjection{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
 	}
-	return refs.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug, PreviousUpstream: previousUpstream, PreviousLocal: previousLocal}, nil
+	projection.PreviousUpstream, projection.PreviousLocal = previousUpstream, previousLocal
+	return projection, nil
 }
 
 func (s surface) storedEventLimit() int {

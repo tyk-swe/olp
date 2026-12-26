@@ -103,6 +103,7 @@ func (r *listedRuntime) NetworkSecret(_ context.Context, _ *release.Release, _, 
 
 type storedPlan struct {
 	slug, model string
+	pattern     string
 	kind        string
 	vendor      string
 	surface     string
@@ -226,7 +227,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 			ID: routeID, Slug: plan.slug, Operations: plan.operations, OverallTimeout: 5000, MaxAttempts: 3,
 			RoutingID: routeID, RevisionID: g.routeRevisionID, Revision: 1, PublishedAt: time.Now(), ProjectID: &fixture.projectID,
 			Fidelity: routing.RouteFidelity{Mode: cmp.Or(plan.fidelity, routing.FidelityTransformed)},
-			Targets:  []routing.Target{{ID: g.targetID, ProviderID: fixture.providerID, ProviderModel: plan.model, Weight: 1, Timeout: 2000, RoutingID: g.modelID}},
+			Targets:  []routing.Target{{ID: g.targetID, ProviderID: fixture.providerID, ProviderModel: cmp.Or(plan.pattern, plan.model), Weight: 1, Timeout: 2000, RoutingID: cmp.Or(g.targetModelID(), g.targetID)}},
 		}},
 	}
 	if plan.tools != nil {
@@ -317,13 +318,20 @@ func encoded(t *testing.T, value any) []byte {
 	return raw
 }
 
+func (g *storedGateway) targetModelID() string {
+	if g.plan.pattern != "" {
+		return ""
+	}
+	return g.modelID
+}
+
 func (g *storedGateway) seedRoute(slug string) (string, string) {
 	g.t.Helper()
 	ctx, pool, fixture := g.t.Context(), g.fixture.pool, g.fixture
 	routeID, revisionID := uuid.NewString(), uuid.NewString()
 	targets := encoded(g.t, []routing.PublishedTarget{{
-		ID: g.targetID, ProviderModelID: g.modelID, ProviderID: fixture.providerID,
-		ProviderModel: g.plan.model, Weight: 1, TimeoutMS: 2000,
+		ID: g.targetID, ProviderModelID: g.targetModelID(), ProviderID: fixture.providerID,
+		ProviderModel: cmp.Or(g.plan.pattern, g.plan.model), Weight: 1, TimeoutMS: 2000,
 	}})
 	if _, err := pool.Exec(ctx, `INSERT INTO olp.routes (id,slug,created_by,latest_revision,latest_revision_id,etag,project_id)
 		VALUES ($1,$2,$3,1,$4,$5,$6)`, routeID, slug, fixture.ownerID, revisionID, uuid.NewString(), fixture.projectID); err != nil {

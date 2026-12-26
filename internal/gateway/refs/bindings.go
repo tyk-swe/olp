@@ -1,6 +1,7 @@
 package refs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -26,6 +27,7 @@ type GenerationRequest struct {
 type GenerationTarget struct {
 	Provider    routing.Provider
 	Model       string
+	PublicModel string
 	BudgetError *fault.Error
 }
 
@@ -73,6 +75,9 @@ func (s *Service) Bind(ctx context.Context, req GenerationRequest, authorize fun
 		target, failure := authorize(ctx, prior, nil)
 		if failure != nil {
 			return nil, failure
+		}
+		if cmp.Or(target.PublicModel, prior.RouteSlug) != parsed.Route {
+			return nil, previousModelMismatch()
 		}
 		if failure := bindings.bind(prior.Kind, "/previous_response_id", prior, target); failure != nil {
 			return nil, failure

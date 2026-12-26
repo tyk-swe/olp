@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -76,9 +77,10 @@ func (s *Service) ResponseState(ctx context.Context, authority *keyauthority.Aut
 	if err != nil {
 		return ResponseState{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored response could not be read.")
 	}
-	if res.RouteSlug != parsed.Route {
-		param := "previous_response_id"
-		return ResponseState{}, fault.InvalidRequest("invalid_previous_response_id", "previous_response_id must reference a response created under this model.", &param)
+	// Wildcard resources need the historical target to recover the public
+	// name. Bind checks it after resolving the pin, before provider dispatch.
+	if res.RouteSlug != parsed.Route && !ids.IsWildcardRouteSlug(res.RouteSlug) {
+		return ResponseState{}, previousModelMismatch()
 	}
 	encoded, err := json.Marshal(res.UpstreamID)
 	if err != nil {
@@ -89,4 +91,8 @@ func (s *Service) ResponseState(ctx context.Context, authority *keyauthority.Aut
 		return ResponseState{}, fault.Request(err)
 	}
 	return ResponseState{Retained: true, Previous: res, Contract: contract, Request: next}, nil
+}
+
+func previousModelMismatch() *fault.Error {
+	return fault.InvalidRequest("invalid_previous_response_id", "previous_response_id must reference a response created under this model.", new("previous_response_id"))
 }

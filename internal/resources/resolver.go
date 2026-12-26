@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/release"
@@ -273,23 +274,35 @@ func resolvePinnedTarget(route routing.Route, provider routing.Provider, slot ro
 		return ResolvedPin{}, fmt.Errorf("target %s is not proved by route revision %s: %w", res.TargetID, res.RouteRevisionID, ErrNoRows)
 	}
 	var publicModel string
-	openAI := res.Kind == KindStrictFile || res.Kind == KindStrictBatch || res.Kind == KindFile || res.Kind == KindBatch
-	if operation == "batch" && openAI && routing.IsWildcardTargetPattern(target.ProviderModel) {
+	batch := operation == "batch" && (res.Kind == KindStrictFile || res.Kind == KindStrictBatch || res.Kind == KindFile || res.Kind == KindBatch)
+	generation := operation == "generation" && (res.Kind == KindStrictResponse || res.Kind == KindResponse || res.Kind == KindContinuation)
+	prefix, wildcard := ids.WildcardRoutePrefix(route.Slug)
+	if batch && routing.IsWildcardTargetPattern(target.ProviderModel) || generation && wildcard {
 		var meta struct {
-			Model string `json:"upstream_model"`
+			Model       string `json:"upstream_model"`
+			PublicModel string `json:"public_model"`
 		}
 		if json.Unmarshal(res.Metadata, &meta) != nil {
 			return ResolvedPin{}, ErrNoRows
 		}
 		suffix, ok := routing.BindPinnedTarget(route.Slug, target.ProviderModel, meta.Model)
-		if !ok || !provider.Supports(meta.Model, operation, "openai", "unary") {
+		if !ok || batch && !provider.Supports(meta.Model, operation, "openai", "unary") {
 			return ResolvedPin{}, ErrNoRows
+		}
+		if generation && meta.PublicModel != "" {
+			requested, matches := strings.CutPrefix(meta.PublicModel, prefix)
+			if !matches || !ids.ValidWildcardModelSuffix(requested) || suffix != "" && suffix != requested {
+				return ResolvedPin{}, ErrNoRows
+			}
+			suffix = requested
 		}
 		// A batch of resources can share a revision but pin different models.
 		// Bind a private copy so the cached revision keeps its original pattern.
-		route = routing.BindRouteTargets(route, suffix)
-		target.ProviderModel = meta.Model
-		publicModel = strings.TrimSuffix(route.Slug, "*") + suffix
+		if suffix != "" {
+			route = routing.BindRouteTargets(route, suffix)
+			target.ProviderModel = meta.Model
+			publicModel = prefix + suffix
+		}
 	}
 	return ResolvedPin{
 		Invocation:  invoke.Target{Provider: provider, Slot: slot, Model: target.ProviderModel},

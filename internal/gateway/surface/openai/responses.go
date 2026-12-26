@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -120,9 +121,10 @@ func (s surface) responseUpstream(ctx context.Context, w http.ResponseWriter, re
 		return e
 	}
 	nativeStatus := observation.Status
+	model := cmp.Or(p.PublicModel, res.RouteSlug)
 	var out []byte
 	if res.Kind == resources.KindStrictResponse {
-		projection := genrefs.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
+		projection := genrefs.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: model}
 		projection.PreviousUpstream, projection.PreviousLocal, err = responseParentProjection(res, contract)
 		if err != nil {
 			return fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
@@ -142,7 +144,7 @@ func (s surface) responseUpstream(ctx context.Context, w http.ResponseWriter, re
 		var projected oif.Document
 		projected, err = oif.Apply(doc, []oif.Change{
 			{Pointer: "/id", Value: genrefs.QuotedResponseID(res.ID), Origin: oif.ResourceBinding, Reason: "owner-scoped retained response"},
-			{Pointer: "/model", Value: genrefs.QuotedResponseID(res.RouteSlug), Origin: oif.IdentityBinding, Reason: "published response model"},
+			{Pointer: "/model", Value: genrefs.QuotedResponseID(model), Origin: oif.IdentityBinding, Reason: "published response model"},
 		})
 		if err == nil {
 			out, err = s.kernel.Refs.MapPreviousResponse(commitCtx, projected.Bytes(), res.NativeIdentity(), nil)

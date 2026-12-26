@@ -373,6 +373,37 @@ func BenchmarkResolvePin(b *testing.B) {
 	}
 }
 
+func TestWildcardGenerationPinChecksPublicAndUpstreamNames(t *testing.T) {
+	t.Parallel()
+	q, res := fixturePinData()
+	res.RouteSlug, res.Kind = "team/*", KindResponse
+	revision := q.routeRevs[res.RouteRevisionID]
+	revision[2], revision[4] = res.RouteSlug, []byte(`["generation"]`)
+	for _, tc := range []struct {
+		pattern, public, want string
+		reject                bool
+	}{
+		{"gpt-*", "", "team/4o", false}, // Legacy record with a reversible mapping.
+		{"gpt-4o", "", "", false},       // A fixed legacy target cannot prove its alias.
+		{"gpt-4o", "team/alias", "team/alias", false},
+		{"gpt-*", "team/other", "", true},
+		{"gpt-*", "other/4o", "", true},
+		{"gpt-4o", "team/../x", "", true},
+		{"other-*", "team/4o", "", true},
+	} {
+		revision[7] = []byte(fmt.Sprintf(`[{"id":%q,"provider_id":%q,"provider_model":%q,"timeout_ms":5000}]`, res.TargetID, res.ProviderID, tc.pattern))
+		res.Metadata = []byte(fmt.Sprintf(`{"upstream_model":"gpt-4o","public_model":%q}`, tc.public))
+		pin, err := resolvePin(t.Context(), q, res, "generation")
+		if tc.reject {
+			if !errors.Is(err, ErrNoRows) {
+				t.Errorf("pattern %q, public %q: expected rejection, got %v", tc.pattern, tc.public, err)
+			}
+		} else if err != nil || pin.PublicModel != tc.want || pin.Target.ProviderModel != "gpt-4o" {
+			t.Errorf("pattern %q, public %q: restored %q / %q, error %v", tc.pattern, tc.public, pin.PublicModel, pin.Target.ProviderModel, err)
+		}
+	}
+}
+
 func TestWildcardBatchPinRestoresEachStoredModel(t *testing.T) {
 	t.Parallel()
 	q, base := fixturePinData()

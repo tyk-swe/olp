@@ -817,11 +817,17 @@ type contractReply struct {
 
 func TestToolContinuationReplayAndValidation(t *testing.T) {
 	t.Parallel()
+	t.Run("exact", func(t *testing.T) { testToolContinuation(t, "tool-contract", "", "tool-contract") })
+	t.Run("wildcard", func(t *testing.T) { testToolContinuation(t, "team/*", "claude-*", "team/model") })
+}
+
+func testToolContinuation(t *testing.T, slug, pattern, model string) {
+	t.Parallel()
 	pool, _ := harness.Database(t)
 	provider := &contractProvider{}
 	sink := &terminals{}
 	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
-		slug: "tool-contract", model: "claude-model", kind: "anthropic", surface: "openai", profile: "anthropic-messages", fidelity: routing.FidelityStrict, streams: true,
+		slug: slug, pattern: pattern, model: "claude-model", kind: "anthropic", surface: "openai", profile: "anthropic-messages", fidelity: routing.FidelityStrict, streams: true,
 		defaults: map[string]connectors.DefaultSet{"generation": {Dialect: "anthropic-messages", Values: map[string]json.RawMessage{"max_tokens": json.RawMessage("64")}}},
 		sink:     sink, operations: []string{"generation"}, upstream: provider,
 	})
@@ -829,7 +835,7 @@ func TestToolContinuationReplayAndValidation(t *testing.T) {
 	g.key(t, "stranger")
 	tools := `"tools":[{"type":"function","function":{"name":"lookup","description":"Looks up.","parameters":{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}}}]`
 	turn := func(question string, more ...string) string {
-		return `{"model":"tool-contract","messages":[{"role":"user","content":"` + question + `"}` + strings.Join(more, "") + `],` + tools + `}`
+		return `{"model":"` + model + `","messages":[{"role":"user","content":"` + question + `"}` + strings.Join(more, "") + `],` + tools + `}`
 	}
 	submission := func() string { return resources.SubmissionID(time.Now(), uuid.New()) }
 	ask := func(name, key, submission, handle, body string, status int, code string, attempts ...string) (contractReply, string, http.Header) {
@@ -880,7 +886,7 @@ func TestToolContinuationReplayAndValidation(t *testing.T) {
 
 	first := submission()
 	opening, openingBody, _ := ask("first turn", "owner", first, "", turn("weather?"), 200, "", "unary success committed=true")
-	if opening.Model != "tool-contract" || !strings.HasPrefix(opening.OLP.Handle, "continuation_") || !strings.Contains(string(opening.Choices[0].Message), `"id":"toolu_1"`) {
+	if opening.Model != model || !strings.HasPrefix(opening.OLP.Handle, "continuation_") || !strings.Contains(string(opening.Choices[0].Message), `"id":"toolu_1"`) {
 		t.Fatalf("first turn: %s", openingBody)
 	}
 	if sent := provider.asked()[0]; !strings.Contains(sent, `"max_tokens":64`) || !strings.Contains(sent, `"model":"claude-model"`) || !strings.Contains(sent, `"input_schema"`) {
@@ -890,6 +896,10 @@ func TestToolContinuationReplayAndValidation(t *testing.T) {
 	ask("submission reused for another request", "owner", first, "", turn("other?"), 409, "continuation_mismatch")
 
 	result := `,` + string(opening.Choices[0].Message) + `,{"role":"tool","tool_call_id":"toolu_1","content":"sunny"}`
+	if pattern != "" {
+		other := strings.Replace(turn("weather?", result), model, "team/other", 1)
+		ask("another model's handle", "owner", submission(), opening.OLP.Handle, other, 409, "continuation_mismatch")
+	}
 	second := submission()
 	closing, closingBody, _ := ask("tool result", "owner", second, opening.OLP.Handle, turn("weather?", result), 200, "", "unary success committed=true")
 	if !strings.Contains(string(closing.Choices[0].Message), `"content":"done"`) || closing.OLP.Handle == opening.OLP.Handle || !strings.HasPrefix(closing.OLP.Handle, "continuation_") {

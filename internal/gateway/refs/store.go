@@ -28,6 +28,7 @@ type ResponseSpec struct {
 type Response struct {
 	service             *Service
 	spec                ResponseSpec
+	requestedModel      string
 	upstreamID, localID string
 	deferred            *events.Deferred
 	streamUsage         openai.ResponseStreamUsage
@@ -38,7 +39,7 @@ func (s *Service) Response(request *wire.Request, spec ResponseSpec) *Response {
 	if s.store == nil || !StoreRequested(request) {
 		return nil
 	}
-	return &Response{service: s, spec: spec}
+	return &Response{service: s, spec: spec, requestedModel: request.Route}
 }
 
 func (r *Response) strict() bool { return r.spec.Identity.Kind == resources.KindStrictResponse }
@@ -60,7 +61,7 @@ func responseID(value oif.Value) (string, bool) {
 }
 
 func (r *Response) projection() ResponseProjection {
-	projection := ResponseProjection{UpstreamID: r.upstreamID, LocalID: r.localID, Route: r.spec.Identity.RouteSlug}
+	projection := ResponseProjection{UpstreamID: r.upstreamID, LocalID: r.localID, Route: cmp.Or(r.requestedModel, r.spec.Identity.RouteSlug)}
 	if prior := r.spec.Previous; prior != nil {
 		projection.PreviousUpstream, projection.PreviousLocal = prior.UpstreamID, prior.ID
 	}
@@ -163,6 +164,11 @@ func (r *Response) put(ctx context.Context, id resources.NativeIdentity, state s
 	}
 	if r.spec.Model != "" {
 		metadata["upstream_model"], _ = json.Marshal(r.spec.Model)
+	}
+	// A wildcard route with a fixed target can map many public names to
+	// the same provider model. Keep the original name for reads and resumes.
+	if r.requestedModel != "" && r.requestedModel != id.RouteSlug {
+		metadata["public_model"], _ = json.Marshal(r.requestedModel)
 	}
 	if pending != nil {
 		metadata["pending_usage"] = pending
