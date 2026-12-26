@@ -48,15 +48,16 @@ const (
 // Limits on a route's adaptive behavior. MaxRouteDepth counts routes, so a
 // primary may fall back to a route that falls back once more.
 const (
-	MaxRouteDepth    = 3
-	maxFallbacks     = 4
-	maxSelectors     = 16
-	maxSelectorTags  = 8
-	maxTargetTags    = 8
-	maxRetries       = 10
-	maxBackoffMS     = 60000
-	maxClassifierMS  = 30000
-	maxPredicateList = 16
+	MaxRouteDepth           = 3
+	maxFallbacks            = 4
+	maxSelectors            = 16
+	maxSelectorTags         = 8
+	maxTargetTags           = 8
+	maxRetries              = 10
+	maxBackoffMS            = 60000
+	maxClassifierMS         = 30000
+	maxPredicateList        = 16
+	maxPredicateAttribution = 8
 )
 
 var (
@@ -151,6 +152,7 @@ type Predicate struct {
 	Modalities       []string             `json:"modalities,omitempty"`
 	StructuredOutput *bool                `json:"structured_output,omitempty"`
 	ReasoningEffort  []string             `json:"reasoning_effort,omitempty"`
+	Attribution      map[string][]string  `json:"attribution,omitempty"`
 	Classifier       *ClassifierPredicate `json:"classifier,omitempty"`
 	Plugin           *PluginPredicate     `json:"plugin,omitempty"`
 }
@@ -240,17 +242,18 @@ type Shadow struct {
 	SampleRate float64 `json:"sample_rate"`
 }
 
-// Features are what a selector predicate can observe about a request.
-// Attribution labels are deliberately absent.
+// Features are what a selector predicate can observe about a request,
+// including policy-resolved caller attribution labels.
 type Features struct {
-	Operation        string   `json:"operation"`
-	InputTokens      int64    `json:"input_tokens"`
-	OutputTokens     *int64   `json:"output_tokens,omitempty"`
-	Streaming        bool     `json:"streaming"`
-	Tools            bool     `json:"tools"`
-	Modalities       []string `json:"modalities"`
-	StructuredOutput bool     `json:"structured_output"`
-	ReasoningEffort  string   `json:"reasoning_effort,omitempty"`
+	Operation        string            `json:"operation"`
+	InputTokens      int64             `json:"input_tokens"`
+	OutputTokens     *int64            `json:"output_tokens,omitempty"`
+	Streaming        bool              `json:"streaming"`
+	Tools            bool              `json:"tools"`
+	Modalities       []string          `json:"modalities"`
+	StructuredOutput bool              `json:"structured_output"`
+	ReasoningEffort  string            `json:"reasoning_effort,omitempty"`
+	Attribution      map[string]string `json:"attribution,omitempty"`
 }
 
 // Refusal is a route publication the author must correct. Publication
@@ -294,7 +297,7 @@ func (p Predicate) MatchesMode(operation string, streaming bool) bool {
 
 func (p Predicate) MatchesEveryInput() bool {
 	return p.Static() && p.MinInputTokens == nil && p.MaxInputTokens == nil && p.MinOutputTokens == nil && p.MaxOutputTokens == nil &&
-		p.Tools == nil && len(p.Modalities) == 0 && p.StructuredOutput == nil && len(p.ReasoningEffort) == 0
+		p.Tools == nil && len(p.Modalities) == 0 && p.StructuredOutput == nil && len(p.ReasoningEffort) == 0 && len(p.Attribution) == 0
 }
 
 // Matches decides the predicate's feature tests. Classifier and plugin tests
@@ -309,10 +312,21 @@ func (p Predicate) Matches(f Features) bool {
 	case p.StructuredOutput != nil && *p.StructuredOutput != f.StructuredOutput:
 	case len(p.ReasoningEffort) > 0 && !slices.Contains(p.ReasoningEffort, f.ReasoningEffort):
 	case len(p.Modalities) > 0 && !slices.ContainsFunc(p.Modalities, func(m string) bool { return slices.Contains(f.Modalities, m) }):
+	case !p.matchesAttribution(f.Attribution):
 	default:
 		return true
 	}
 	return false
+}
+
+func (p Predicate) matchesAttribution(labels map[string]string) bool {
+	for key, allowed := range p.Attribution {
+		value, ok := labels[key]
+		if !ok || !slices.Contains(allowed, value) {
+			return false
+		}
+	}
+	return true
 }
 
 // Retries returns the retry rule for a failure class.

@@ -19,7 +19,9 @@ const linter = new ESLint({
         'console-ux/no-generic-aria-label': 'error',
         'console-ux/no-bare-numeric-status-badge': 'error',
         'console-ux/no-dangling-aria-controls': 'error',
-        'console-ux/require-unmount-focus-handoff': 'error'
+        'console-ux/no-noninteractive-title': 'error',
+        'console-ux/require-unmount-focus-handoff': 'error',
+        'console-ux/require-form-field-required': 'error'
       }
     }
   ]
@@ -236,6 +238,70 @@ describe('console-ux ESLint rules', () => {
     ).toEqual([]);
   });
 
+  it('flags multi-word static Buttons and repeated anchor links without contextual labels', async () => {
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(entry)}<td><Button onclick={edit}>Edit capabilities</Button></td>{/snippet}</QueryTable>`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button onclick={pub}>{item.published ? 'Publish changes' : 'Publish'}</Button>{/each}`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(`{#each requests as request (request.id)}<a href="/requests/{request.id}">View</a>{/each}`)
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(entry)}<td><a href="/routes/new">Create route</a></td>{/snippet}</QueryTable>`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<a href="/keys/{item.id}">{canManage ? 'Edit' : 'View'}</a>{/each}`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<a srContext={item.name} href="/items/{item.id}">View</a>{/each}`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(entry)}<td><Button srContext={\`for \${entry.name}\`} onclick={edit}>Edit capabilities</Button></td>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each requests as request (request.id)}<a href="/requests/{request.id}" aria-label={\`View request \${request.id}\`}>View</a>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each requests as request (request.id)}<a href="/requests/{request.id}" aria-labelledby={request.id}>View</a>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(entry)}<td><a href="/routes/new">Create route <span class="sr-only">for {entry.name}</span></a></td>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<a href="/items/{item.id}">{item.name}</a>{/each}`)
+    ).toEqual([]);
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<a href="/items/{item.id}">View {item.name}</a>{/each}`)
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<span>{item.name}</span>{:else}<Button onclick={add}>Add item</Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(await lintSvelte(`<a href="/routes/new">Create route</a>`)).toEqual([]);
+  });
+
   it('flags unconditional aria-controls pointing to {#if} targets while allowing guarded ternaries and hidden panels', async () => {
     expect(
       await lintSvelte(
@@ -370,6 +436,88 @@ describe('console-ux ESLint rules', () => {
         {#each items as item (item.id)}
           <Button srContext={item.id} onclick={() => confirmDelete(item)}>Delete</Button>
         {/each}
+      `)
+    ).toEqual([]);
+  });
+
+  it('flags HTML title tooltips on non-interactive elements while allowing interactive elements and Svelte components', async () => {
+    expect(await lintSvelte(`<span title="Full ID">short</span>`)).toContain('console-ux/no-noninteractive-title');
+    expect(await lintSvelte(`<code title={digest}>{short}</code>`)).toContain('console-ux/no-noninteractive-title');
+    expect(await lintSvelte(`<small title="Delivery not guaranteed">Capture queued</small>`)).toContain(
+      'console-ux/no-noninteractive-title'
+    );
+    expect(await lintSvelte(`<p title={description}>{description}</p>`)).toContain(
+      'console-ux/no-noninteractive-title'
+    );
+    expect(await lintSvelte(`<td title={event.action}>Create</td>`)).toContain('console-ux/no-noninteractive-title');
+
+    expect(await lintSvelte(`<button type="button" aria-label="Copy" title="Copy">x</button>`)).toEqual([]);
+    expect(await lintSvelte(`<a href="/requests/1" title="my-route">my-route</a>`)).toEqual([]);
+    expect(await lintSvelte(`<input aria-label="Route" title="my-route" />`)).toEqual([]);
+    expect(await lintSvelte(`<EmptyState title="No items">Add one to begin.</EmptyState>`)).toEqual([]);
+    expect(await lintSvelte(`<span title={undefined}>plain</span>`)).toEqual([]);
+  });
+
+  it('flags FormField wrapping a required control without passing required on FormField', async () => {
+    expect(
+      await lintSvelte(`
+        <FormField label="Project">
+          {#snippet control(attributes)}
+            <EntityPicker {...attributes} required />
+          {/snippet}
+        </FormField>
+      `)
+    ).toContain('console-ux/require-form-field-required');
+
+    expect(
+      await lintSvelte(`
+        <FormField label="Credential">
+          {#snippet control(attributes)}
+            <input {...attributes} required={!editing} />
+          {/snippet}
+        </FormField>
+      `)
+    ).toContain('console-ux/require-form-field-required');
+
+    expect(
+      await lintSvelte(`
+        <FormField label="JSON">
+          {#snippet control(attributes)}
+            <textarea {...attributes} {required}></textarea>
+          {/snippet}
+        </FormField>
+      `)
+    ).toContain('console-ux/require-form-field-required');
+
+    // Allowed when FormField itself declares required
+    expect(
+      await lintSvelte(`
+        <FormField label="Project" required>
+          {#snippet control(attributes)}
+            <EntityPicker {...attributes} />
+          {/snippet}
+        </FormField>
+      `)
+    ).toEqual([]);
+
+    expect(
+      await lintSvelte(`
+        <FormField label="Credential" required={!editing}>
+          {#snippet control(attributes)}
+            <input {...attributes} required={!editing} />
+          {/snippet}
+        </FormField>
+      `)
+    ).toEqual([]);
+
+    // Allowed when child control is optional or explicitly required={false}
+    expect(
+      await lintSvelte(`
+        <FormField label="Notes">
+          {#snippet control(attributes)}
+            <input {...attributes} required={false} />
+          {/snippet}
+        </FormField>
       `)
     ).toEqual([]);
   });

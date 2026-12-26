@@ -1076,6 +1076,20 @@
             ],
             "description": "UTC deadline for collecting and enqueueing payloads. Null means no expiry."
           },
+          "local_retention_enabled": {
+            "type": "boolean",
+            "description": "When true, store redacted payloads in PostgreSQL for filtered JSONL export until local_retention_ttl_seconds elapses."
+          },
+          "local_retention_ttl_seconds": {
+            "format": "int32",
+            "minimum": 60,
+            "maximum": 2592000,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true; null otherwise."
+          },
           "etag": {
             "format": "uuid",
             "type": "string"
@@ -1177,6 +1191,20 @@
               "null"
             ],
             "description": "RFC 3339 capture deadline, returned in UTC. Omit or send null for no expiry."
+          },
+          "local_retention_enabled": {
+            "type": "boolean",
+            "description": "Opt-in local PostgreSQL retention for redacted payloads (requires at least one redactor and local_retention_ttl_seconds)."
+          },
+          "local_retention_ttl_seconds": {
+            "format": "int32",
+            "minimum": 60,
+            "maximum": 2592000,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true."
           }
         },
         "required": [
@@ -1245,6 +1273,20 @@
               "null"
             ],
             "description": "RFC 3339 capture deadline, returned in UTC. Omit to keep the current deadline or send null to remove it."
+          },
+          "local_retention_enabled": {
+            "type": "boolean",
+            "description": "Enable or disable local PostgreSQL retention for redacted payloads."
+          },
+          "local_retention_ttl_seconds": {
+            "format": "int32",
+            "minimum": 60,
+            "maximum": 2592000,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true; send null when disabling."
           }
         }
       },

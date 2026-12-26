@@ -21,6 +21,7 @@ import (
 	cacheadmin "github.com/tyk-swe/olp/internal/cache/admin"
 	codeadmin "github.com/tyk-swe/olp/internal/code/admin"
 	runneradmin "github.com/tyk-swe/olp/internal/code/runner/admin"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	captureadmin "github.com/tyk-swe/olp/internal/export/capture/admin"
@@ -65,7 +66,10 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/release"
 	releaseadmin "github.com/tyk-swe/olp/internal/release/admin"
+	"github.com/tyk-swe/olp/internal/resources"
 	resourcesadmin "github.com/tyk-swe/olp/internal/resources/admin"
+	batchesadmin "github.com/tyk-swe/olp/internal/resources/batches/admin"
+	batchupstream "github.com/tyk-swe/olp/internal/resources/batches/upstream"
 	retrievaladmin "github.com/tyk-swe/olp/internal/retrieval/admin"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routes/catalog"
@@ -209,6 +213,11 @@ func (m Management) registerGuardrails(mux *http.ServeMux) {
 		return result, guardrailsHTTPError(err)
 	}, func(r *http.Request, p authz.Principal, batch []guardrails.PinnedApplication) ([]guardrails.Result, error) {
 		results, err := m.serving.guardrails.EvaluateGuardrailsBatch(r, guardrailsMember(p), batch)
+		for i := range results {
+			if results[i].Err != nil {
+				results[i].Err = guardrailsHTTPError(results[i].Err)
+			}
+		}
 		return results, guardrailsHTTPError(err)
 	}).Register(mux)
 	attachment.NewAPI(m.Access, publishRuntime).Register(mux)
@@ -330,6 +339,18 @@ func (m Management) registerInference(mux *http.ServeMux) {
 		return runner.Stream(w, r, playgroundCaller(principal))
 	}, playgroundLimits...)
 	(&mediaadmin.API{Access: m.Access, Jobs: m.media.service, Spool: m.media.spool, Log: m.log}).Register(mux)
+	batchAuth := transport.NewSigningAuth(m.core.policy, os.Getenv, m.core.pluginHost)
+	(&batchesadmin.API{
+		Access:      m.Access,
+		Resolver:    resources.NewResolver(m.stores.pool),
+		Credentials: m.core.rt,
+		Egress:      m.core.policy,
+		Connections: egress.NewConnectionClientCache(128),
+		Client:      m.core.policy.Client(5 * time.Minute),
+		Readers:     batchupstream.New(batchAuth, m.core.policy),
+		Release:     m.core.rt.Release,
+		Log:         m.log,
+	}).Register(mux)
 	resourcesadmin.New(m.Access).Register(mux)
 }
 

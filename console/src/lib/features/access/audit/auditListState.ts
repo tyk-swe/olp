@@ -35,7 +35,11 @@ export function auditProblem(form: AuditForm, fromUrl = false, applied?: AuditQu
   );
 }
 
-export const { list: auditList, url: auditUrl } = filteredUrlList<AuditForm, AuditQuery>({
+export const {
+  list: auditList,
+  search: auditSearch,
+  url: auditUrl
+} = filteredUrlList<AuditForm, AuditQuery>({
   path: 'audit',
   params,
   timeFields,

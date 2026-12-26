@@ -49,14 +49,13 @@
       patch({ agentID: event.currentTarget.value });
     }}
   />
-  <FormField label="Agent API key">
+  <FormField label="Agent API key" required>
     {#snippet control(attributes)}
       <EntityPicker
         {...attributes}
         source={apiKeyOptions}
         emptyLabel="Choose an API key"
         disabled={working}
-        required
         value={pageState.agentKeyID}
         onchange={(next) => patch({ agentKeyID: next })}
       />

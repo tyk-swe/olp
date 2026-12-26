@@ -160,7 +160,9 @@ The following replacement body for `PUT /api/v1/routes/{route_id}` assumes the n
 
 ### Request selectors
 
-`selectors` defines up to 16 rules (up to 8 tags per selector or target), first match wins, either narrowing to matching target `tags` or delegating to another authorized `route`. Predicates combine `operations`, `min_input_tokens`/`max_input_tokens`, `min_output_tokens`/`max_output_tokens`, `streaming`, `tools`, `structured_output`, `modalities`, `reasoning_effort`, `classifier`, and `plugin` (attribution labels never affect selectors).
+`selectors` defines up to 16 rules (up to 8 tags per selector or target), first match wins, either narrowing to matching target `tags` or delegating to another authorized `route`. Predicates combine `operations`, `min_input_tokens`/`max_input_tokens`, `min_output_tokens`/`max_output_tokens`, `streaming`, `tools`, `structured_output`, `modalities`, `reasoning_effort`, `attribution`, `classifier`, and `plugin`.
+
+An `attribution` predicate tests the labels resolved by project and API key policies. Every listed key must match one of its values. For example, `"attribution": {"team": ["search", "support"], "env": ["prod"]}` matches production requests from either team. A missing key fails the match. Specify up to 8 keys and 1 to 16 distinct values per key. Pin labels in policy when callers should have no control over their values.
 
 - A `classifier` predicate (`{"route": "triage", "labels": ["complex"], "min_score": 0.7, "timeout_ms": 500}`, timeout max 30s) sends up to 32 KiB of the last user turn to another OLP classification or generation route as a child `classifier` request (failures or forbidden routes fall through).
 - A `plugin` predicate (`{"digest": "<sha-256>"}`) invokes an approved confined plugin's `route_predicate` method ([route predicates](../develop/plugin-authoring.md#route-predicates), 250ms timeout, can only narrow candidates).

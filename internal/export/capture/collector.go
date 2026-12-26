@@ -56,15 +56,23 @@ var (
 	errTooLarge = errors.New("capture record exceeds the policy size")
 )
 
+type LocalPayload struct {
+	Input     map[string]json.RawMessage
+	Output    *string
+	ToolCalls []json.RawMessage
+	ByteSize  int
+}
+
 type Collector struct {
-	manager   *Manager
-	policyID  string
-	etag      string
-	requestID string
-	maxBytes  int
-	include   []Include
-	redactor  *guardrails.Engine
-	expiresAt *time.Time
+	manager        *Manager
+	policyID       string
+	etag           string
+	requestID      string
+	maxBytes       int
+	include        []Include
+	redactor       *guardrails.Engine
+	expiresAt      *time.Time
+	localRetention bool
 
 	mu        sync.Mutex
 	state     state
@@ -181,7 +189,7 @@ func (c *Collector) Finish(ctx context.Context, identity Identity, at time.Time)
 	if !beforeExpiry(c.expiresAt, time.Now()) {
 		return false
 	}
-	record, err := c.record(ctx, identity, at)
+	record, local, err := c.recordWithLocal(ctx, identity, at)
 	switch {
 	case !beforeExpiry(c.expiresAt, time.Now()), errors.Is(err, errClosed):
 		return false
@@ -195,7 +203,7 @@ func (c *Collector) Finish(ctx context.Context, identity Identity, at time.Time)
 		c.manager.drop(recordDropReason(err))
 		return false
 	}
-	return c.manager.enqueue(queued{policyID: c.policyID, etag: c.etag, requestID: c.requestID, projectID: identity.ProjectID, at: at, record: record}, c.expiresAt)
+	return c.manager.enqueue(queued{policyID: c.policyID, etag: c.etag, requestID: c.requestID, projectID: identity.ProjectID, at: at, record: record, local: local}, c.expiresAt)
 }
 
 func recordDropReason(err error) dropReason {
@@ -211,17 +219,17 @@ func recordDropReason(err error) dropReason {
 	}
 }
 
-func (c *Collector) record(ctx context.Context, identity Identity, at time.Time) ([]byte, error) {
+func (c *Collector) recordWithLocal(ctx context.Context, identity Identity, at time.Time) ([]byte, *LocalPayload, error) {
 	sealed, err := c.seal(identity)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
 	collected, err := c.redacted(ctx, sealed)
 	if err != nil {
-		return nil, errRedaction
+		return nil, nil, errRedaction
 	}
 	body := payload{
 		RequestID: c.requestID, Route: identity.Route, ProjectID: identity.ProjectID, KeyID: identity.KeyID,
@@ -231,23 +239,37 @@ func (c *Collector) record(ctx context.Context, identity Identity, at time.Time)
 		ToolCalls: included(c.includes(ToolCalls), collected.tools),
 	}
 	if len(body.Input) == 0 && body.Output == "" && len(body.ToolCalls) == 0 {
-		return nil, errEmpty
+		return nil, nil, errEmpty
 	}
 	data, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	record, err := json.Marshal(envelope{
 		Data: data, EventID: ids.New(), OccurredAt: at.UTC().Format(time.RFC3339Nano), Outcome: identity.Outcome,
 		ProjectID: identity.ProjectID, Route: identity.Route, SourceID: c.requestID, Stream: "captures", Version: 1,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(record) > c.maxBytes {
-		return nil, errTooLarge
+		return nil, nil, errTooLarge
 	}
-	return record, ctx.Err()
+	var local *LocalPayload
+	// Never persist unredacted payloads locally: require an active redactor engine.
+	if c.localRetention && c.redactor != nil {
+		lp := &LocalPayload{
+			Input:     body.Input,
+			ToolCalls: body.ToolCalls,
+			ByteSize:  len(data),
+		}
+		if body.Output != "" {
+			out := body.Output
+			lp.Output = &out
+		}
+		local = lp
+	}
+	return record, local, ctx.Err()
 }
 
 func (c *Collector) seal(identity Identity) (content, error) {

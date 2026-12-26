@@ -6,6 +6,9 @@ import { collectAll } from '#lib/management/pagination.js';
 export type MCPServer = components['schemas']['MCPServerResponse'];
 export type MCPCatalogPreview = components['schemas']['MCPCatalogPreviewResponse'];
 export type MCPServerUpdate = components['schemas']['UpdateMCPServerRequest'];
+export type MCPServerToolTestRequest = components['schemas']['TestMCPServerToolRequest'];
+export type MCPServerToolTestResponse = components['schemas']['MCPServerToolTestResponse'];
+export type MCPCertifiedTool = MCPServer['catalog']['tools'][number];
 
 export const listServers = (signal?: AbortSignal) =>
   collectAll((query) => apiClient.GET('/api/v1/mcp-servers', { params: { query }, signal }));
@@ -25,6 +28,10 @@ export const createServer = async (body: components['schemas']['CreateMCPServerR
 export const previewServerCatalog = async (id: string) =>
   unwrap(
     await apiClient.POST('/api/v1/mcp-servers/{server_id}/catalog-preview', { params: { path: { server_id: id } } })
+  );
+export const testServerTool = async (id: string, body: MCPServerToolTestRequest) =>
+  unwrap(
+    await apiClient.POST('/api/v1/mcp-servers/{server_id}/tool-tests', { params: { path: { server_id: id } }, body })
   );
 export async function approveServerCatalog(
   review: Pick<MCPCatalogPreview, 'server_id' | 'etag' | 'discovered_protocol_version' | 'discovered_digest'>,

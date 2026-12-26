@@ -6,7 +6,7 @@ Use [Operations](operations.md) during incidents and recovery, [FinOps](finops.m
 
 | API | Purpose | Delivery |
 | --- | --- | --- |
-| `/api/v1/observability/sinks` | Multi-transport facts, usage rollups, runs, trace spans, FOCUS, metering, and capture destinations | Durable metadata queue, while payload capture is memory-only |
+| `/api/v1/observability/sinks` | Multi-transport facts, usage rollups, runs, trace spans, FOCUS, metering, and capture destinations | Durable metadata queue, in-memory capture delivery and optional time-limited retention of redacted payloads |
 | `/api/v1/sinks` | Scoped HTTPS JSON fact exports with exact-byte HMAC signing | Independent durable queue and delivery history |
 
 These two sink APIs are independent, and neither aliases or migrates the other's definitions. Ordinary traces and accounting remain content-free, while payload capture requires its own explicit opt-in and storage boundaries.
@@ -72,7 +72,11 @@ Promoting sinks requires both configuration authority and the normal sink scope'
 
 ## Payload capture
 
-Payload capture requires an installation-owner switch (`GET` and `PATCH /api/v1/observability/capture`) and an enabled, installation-owned `json`, `jsonl`, or `otlp` sink. List eligible sinks through `GET /api/v1/observability/capture-sinks`, which returns each eligible sink's `export_sink_id`, `name`, and `type`. Manage capture policies through `/api/v1/observability/capture-policies`. Project managers can manage policies for their own projects, whereas route-only policies require installation settings authority. Capture delivery runs best-effort from bounded memory, and `payload_captured` means queued rather than confirmed delivered. Captured payloads never enter PostgreSQL, Valkey, durable export staging, logs, or trace spans.
+Payload capture requires an installation-owner switch (`GET` and `PATCH /api/v1/observability/capture`) and an enabled, installation-owned `json`, `jsonl`, or `otlp` sink. List eligible sinks through `GET /api/v1/observability/capture-sinks`, which returns each eligible sink's `export_sink_id`, `name`, and `type`. Manage capture policies through `/api/v1/observability/capture-policies`. Project managers can manage policies for their own projects, whereas route-only policies require installation settings authority. Capture delivery runs best-effort from bounded memory, and `payload_captured` means queued rather than confirmed delivered. By default, captured payloads stay out of PostgreSQL. Capture never writes them to Valkey, durable export staging, logs or trace spans.
+
+To include redacted payloads in request exports, set `local_retention_enabled` to `true` on the capture policy, configure at least one redactor, and set `local_retention_ttl_seconds` to 60–2592000 seconds (up to 30 days). PostgreSQL stores a separate copy of the selected fields after redaction. Review who has usage access to the project before enabling this option. To stop storing new copies, set `local_retention_enabled` to `false` and `local_retention_ttl_seconds` to `null`. Previous copies keep their original expiration times.
+
+Callers with usage access can download matching requests from `GET /api/v1/requests/export.jsonl` in `eval_record` or `openai_messages` format. Exports omit missing and expired payloads and set `payload_available` to `false` for those rows. Background cleanup removes expired copies. Narrow the filters if the export exceeds 10,000 requests or 32 MiB.
 
 Set `expires_at` to an RFC 3339 timestamp to bound how long a policy captures. The API normalizes and returns the deadline in UTC. At that timestamp, each replica stops matching the policy and discards in-flight payloads not yet queued without affecting inference. Expired payloads do not increment `olp_capture_dropped_total`, and records queued before the deadline may still be sent. Expiry never deletes previously delivered records or alters sink retention.
 

@@ -159,6 +159,7 @@
             variant="quiet"
             small
             data-remove-membership
+            srContext={`row ${index + 1}`}
             onclick={(event) => removeMembership(member.id, index, event.currentTarget)}
           >
             Remove membership

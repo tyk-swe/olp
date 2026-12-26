@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPlaygroundRequest,
+  buildStrictBasicRequest,
+  composeMessages,
   parseMaxOutputTokens,
   parseResponseSchema,
   parseRoutingPreferences,
@@ -145,5 +147,79 @@ describe('playground routing preferences', () => {
     const result = parseRoutingPreferences(value);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain(pattern);
+  });
+});
+
+describe('playground multimodal image attachments', () => {
+  const samplePng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+  it('preserves image-only turns in composeMessages and attaches prompt images', () => {
+    const composed = composeMessages(
+      [
+        { role: 'user', content: '', attachments: [{ url: samplePng, mime_type: 'image/png' }] },
+        { role: 'assistant', content: 'A pixel.' }
+      ],
+      '',
+      [{ url: 'https://example.com/next.png' }]
+    );
+    expect(composed).toHaveLength(3);
+    expect(composed[0]?.attachments).toHaveLength(1);
+    expect(composed[2]).toEqual({ role: 'user', content: '', attachments: [{ url: 'https://example.com/next.png' }] });
+  });
+
+  it('builds a single-turn playground request with image attachments and empty text', () => {
+    const built = buildPlaygroundRequest({
+      advanced: false,
+      model: 'vision-route',
+      surface: 'openai',
+      operation: 'generation',
+      routing: '{}',
+      rawJson: '{}',
+      input: '',
+      inputAttachments: [{ url: samplePng, mime_type: 'image/png', filename: 'pixel.png' }],
+      mode: 'text',
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: '',
+      schemaJson: '',
+      stream: false
+    });
+    expect(built).toMatchObject({
+      ok: true,
+      value: {
+        model: 'vision-route',
+        input: '',
+        attachments: [{ url: samplePng, mime_type: 'image/png', filename: 'pixel.png' }]
+      }
+    });
+  });
+
+  it('encodes strict basic requests with OpenAI multimodal content parts', () => {
+    const built = buildStrictBasicRequest({
+      model: 'strict-vision',
+      input: 'Describe this',
+      inputAttachments: [{ url: 'https://example.com/photo.jpg' }],
+      mode: 'text',
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: '',
+      schemaJson: ''
+    });
+    expect(built.ok).toBe(true);
+    if (built.ok) {
+      expect(built.value).toMatchObject({
+        model: 'strict-vision',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Describe this' },
+              { type: 'image_url', image_url: { url: 'https://example.com/photo.jpg' } }
+            ]
+          }
+        ]
+      });
+    }
   });
 });

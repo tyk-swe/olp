@@ -648,6 +648,127 @@ describe('ApiKeysPage inventory', () => {
     await eventually(() => expect(target.querySelector('[aria-label="Selected API keys"]')).toBeNull());
     await eventually(() => expect(document.activeElement).toBe(selectAll));
   });
+
+  it('lets a viewer with self_keys create a personal key within project guardrails and manage only their own personal keys', async () => {
+    const ownKey = apiKey({
+      id: 'key-own',
+      lookup_id: 'lookup-own',
+      name: 'my-personal-key',
+      personal: true,
+      project_id: 'proj-1',
+      created_by: 'owner',
+      etag: 'etag-own',
+      expires_at: originalExpiry
+    });
+    const otherKey = apiKey({
+      id: 'key-other',
+      lookup_id: 'lookup-other',
+      name: 'teammate-key',
+      personal: true,
+      project_id: 'proj-1',
+      created_by: 'user-teammate',
+      etag: 'etag-other',
+      expires_at: originalExpiry
+    });
+    const regularKey = apiKey({
+      id: 'key-regular',
+      name: 'ordinary-key',
+      project_id: 'proj-1',
+      created_by: 'owner',
+      personal: false
+    });
+    const personalCreates = vi.fn();
+    const personalPauses = vi.fn();
+    vi.mocked(confirmAction).mockResolvedValue(true);
+
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        'GET /api/v1/project-memberships': { items: [{ id: 'proj-1', name: 'Checkout API', role: 'viewer' }] },
+        'GET /api/v1/projects/proj-1/self-service-keys-policy': {
+          policy: {
+            enabled: true,
+            daily_cost_limit: '10',
+            monthly_cost_limit: '50',
+            allowed_routes: ['chat-route'],
+            max_expiry_days: 30,
+            max_active_keys_per_user: 3
+          },
+          etag: 'ss-etag-1'
+        },
+        'GET /api/v1/api-keys': { items: [ownKey, otherKey, regularKey] },
+        'POST /api/v1/personal-api-keys': async (request) => {
+          personalCreates(await request.json());
+          return {
+            id: 'key-created',
+            lookup_id: 'lookup-created',
+            secret: 'olp_personal_secret_999',
+            runtime_generation: runtimeGeneration
+          };
+        },
+        'POST /api/v1/personal-api-keys/key-own/pause': () => {
+          personalPauses('key-own');
+          return { etag: 'etag-own-2', paused_at: '2026-01-01T00:00:00Z', runtime_generation: runtimeGeneration };
+        },
+        'GET /api/v1/api-keys/key-own/pause-rollout': {
+          paused: true,
+          paused_at: '2026-01-01T00:00:00Z',
+          paused_authority_sequence: 2,
+          enforced: true,
+          replicas: []
+        }
+      }),
+      ['read', 'self_keys']
+    );
+
+    const { target } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('my-personal-key'));
+    expect(target.textContent).toContain('teammate-key');
+
+    // No bulk selection or admin New API key button for viewer.
+    expect(target.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Selected API keys"]')).toBeNull();
+    expect(findButton(target, 'New API key')).toBeUndefined();
+    expect(findButton(target, 'New personal key')).toBeDefined();
+
+    // Row actions appear only on own personal key, not teammate's key.
+    const rows = [...target.querySelectorAll('tbody tr')];
+    const ownRow = rows.find((row) => row.textContent?.includes('my-personal-key'))!;
+    const otherRow = rows.find((row) => row.textContent?.includes('teammate-key'))!;
+    expect(findButton(ownRow, 'Pause')).toBeDefined();
+    expect(findButton(ownRow, 'Rotate')).toBeDefined();
+    expect(findButton(ownRow, 'Revoke')).toBeDefined();
+    expect(findButton(otherRow, 'Pause')).toBeUndefined();
+    expect(findButton(otherRow, 'Rotate')).toBeUndefined();
+    expect(findButton(otherRow, 'Revoke')).toBeUndefined();
+    const regularRow = rows.find((row) => row.textContent?.includes('ordinary-key'))!;
+    expect(findButton(regularRow, 'Rotate')).toBeUndefined();
+    expect(findButton(regularRow, 'Revoke')).toBeUndefined();
+
+    // Pause own key calls personal endpoint.
+    clickButton(ownRow, 'Pause');
+    await eventually(() => expect(personalPauses).toHaveBeenCalledExactlyOnceWith('key-own'));
+
+    // Open New personal key modal and verify guardrails + secret handoff.
+    clickButton(target, 'New personal key');
+    await eventually(() => expect(target.textContent).toContain('Daily cost cap: $10'));
+    expect(target.textContent).toContain('Monthly cost cap: $50');
+    expect(target.textContent).toContain('Max expiry: 30 days');
+    expect(target.textContent).toContain('Contact a project manager to request elevated access.');
+
+    setFieldValue(findControl(target, 'Key name'), 'laptop-dev');
+    setFieldValue(findControl(target, 'Daily cost limit (optional)'), '5');
+    setFieldValue(findControl(target, 'Expires at'), '2099-01-15T12:00');
+    clickButton(target, 'Create personal key');
+
+    await eventually(() => expect(target.textContent).toContain('olp_personal_secret_999'));
+    expect(personalCreates).toHaveBeenCalledOnce();
+    expect(personalCreates.mock.calls[0][0]).toMatchObject({
+      name: 'laptop-dev',
+      project_id: 'proj-1',
+      daily_cost_limit: '5'
+    });
+  });
 });
 
 describe('ApiKeyEditorPage onboarding handoffs', () => {
@@ -746,5 +867,105 @@ describe('ApiKeyEditorPage onboarding handoffs', () => {
     await eventually(() => expect(findButton(second, 'I have saved the key')).toBeDefined());
     clickButton(second, 'I have saved the key');
     await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys'));
+  });
+
+  it('shows a collapsible Connect with this key section on existing keys with placeholder $OLP_API_KEY and guidance for unusable keys', async () => {
+    const requested: string[] = [];
+    serve(
+      (request) => {
+        const { pathname } = new URL(request.url);
+        requested.push(pathname);
+        if (pathname === '/api/v1/auth/capabilities') return json(capabilities);
+        if (pathname === `/api/v1/api-keys/${baseKey.id}`) return json(baseKey);
+        if (pathname === '/api/v1/api-keys/paused-key') {
+          return json({ ...baseKey, id: 'paused-key', paused_at: '2026-01-01T00:00:00Z' });
+        }
+        if (pathname === '/api/v1/api-keys/no-inference-key') {
+          return json({ ...baseKey, id: 'no-inference-key', scopes: [] });
+        }
+        if (pathname === '/api/v1/routes') {
+          return json({
+            items: [
+              {
+                id: 'route-1',
+                slug: 'chat-route',
+                etag: 'etag-1',
+                state: 'active',
+                project_id: null,
+                revision_count: 1,
+                latest_revision: {
+                  revision: 1,
+                  operations: ['generation'],
+                  targets: [],
+                  activated_at: '2026-01-01T00:00:00Z'
+                }
+              }
+            ]
+          });
+        }
+        if (pathname === '/api/v1/catalog') {
+          return json({
+            items: [
+              {
+                id: 'chat-route',
+                samples: [
+                  {
+                    sdk: 'openai',
+                    operation: 'generation',
+                    code: 'response = client.chat.completions.create(model="chat-route", messages=[])'
+                  }
+                ]
+              }
+            ]
+          });
+        }
+        return json({ items: [] });
+      },
+      ['read', 'keys']
+    );
+
+    const activeView = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findButton(activeView.target, 'Save and publish')).toBeDefined());
+    expect(requested).not.toContain('/api/v1/catalog');
+
+    const connectDetails = [...activeView.target.querySelectorAll('details')].find((el) =>
+      el.querySelector('summary')?.textContent?.includes('Connect with this key')
+    )!;
+    expect(connectDetails).toBeDefined();
+    connectDetails.open = true;
+    connectDetails.dispatchEvent(new Event('toggle'));
+    await eventually(() => expect(connectDetails.querySelector('pre')?.textContent).toContain('$OLP_API_KEY'));
+    expect(connectDetails.querySelector('pre')?.textContent).toContain('chat-route');
+    expect(connectDetails.textContent).toContain('LangChain');
+    expect(connectDetails.textContent).toContain('Vercel AI SDK');
+    await activeView.unmount();
+
+    const pausedView = mountWithState(ApiKeyEditorPage, { keyId: 'paused-key', RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(pausedView.target.textContent).toContain('Connect with this key'));
+    const pausedDetails = [...pausedView.target.querySelectorAll('details')].find((el) =>
+      el.querySelector('summary')?.textContent?.includes('Connect with this key')
+    )!;
+    pausedDetails.open = true;
+    pausedDetails.dispatchEvent(new Event('toggle'));
+    await eventually(() =>
+      expect(pausedDetails.textContent).toContain('Resume this key before sending gateway requests.')
+    );
+    await pausedView.unmount();
+
+    const noScopeView = mountWithState(
+      ApiKeyEditorPage,
+      { keyId: 'no-inference-key', RoutingPolicyEditor },
+      { attach: true }
+    );
+    await eventually(() => expect(noScopeView.target.textContent).toContain('Connect with this key'));
+    const noScopeDetails = [...noScopeView.target.querySelectorAll('details')].find((el) =>
+      el.querySelector('summary')?.textContent?.includes('Connect with this key')
+    )!;
+    noScopeDetails.open = true;
+    noScopeDetails.dispatchEvent(new Event('toggle'));
+    await eventually(() =>
+      expect(noScopeDetails.textContent).toContain('This key needs the inference scope to send gateway requests.')
+    );
+    await noScopeView.unmount();
   });
 });

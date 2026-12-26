@@ -1973,6 +1973,436 @@
         }
       }
     },
+    "/api/v1/batch-jobs": {
+      "get": {
+        "operationId": "list_batch_jobs",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "#/components/parameters/StateQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobListResponse"
+                }
+              }
+            },
+            "description": "Batch jobs page with live progress counts and guardrail summaries"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}": {
+      "get": {
+        "operationId": "get_batch_job",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Batch job details including item counts, file links, guardrail summary, and retry linkage"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_batch_job",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Batch job after upstream cancellation request"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/content": {
+      "get": {
+        "operationId": "download_batch_job_content",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          },
+          {
+            "description": "Batch JSONL stream to download",
+            "in": "query",
+            "name": "stream",
+            "required": true,
+            "schema": {
+              "enum": [
+                "output",
+                "error"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Full JSONL output or error stream evaluated through active route output guardrails"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/preview": {
+      "get": {
+        "operationId": "preview_batch_job_stream",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          },
+          {
+            "description": "Batch JSONL stream to preview",
+            "in": "query",
+            "name": "stream",
+            "required": true,
+            "schema": {
+              "enum": [
+                "output",
+                "error"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of bounded lines to return (1-100)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobPreviewResponse"
+                }
+              }
+            },
+            "description": "Bounded, redacted preview of output or error JSONL lines"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/refresh": {
+      "post": {
+        "operationId": "refresh_batch_job",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Batch job after synchronous upstream status refresh"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/retry": {
+      "post": {
+        "operationId": "retry_batch_job_failed_lines",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Existing linked retry batch job returned for an idempotent replay"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Newly submitted linked batch job containing only the failed input lines"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
     "/api/v1/branding": {
       "get": {
         "operationId": "get_installation_branding",
@@ -6743,6 +7173,62 @@
         "description": "Translates a LiteLLM config.yaml document into a secret-free OpenLLMProxy configuration document validated against destination egress rules. Raw secrets are stripped and returned only as named credential slots."
       }
     },
+    "/api/v1/configuration/import/portkey": {
+      "post": {
+        "operationId": "import_portkey_configuration",
+        "x-olp-read-only": true,
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortkeyImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortkeyImportResponse"
+                }
+              }
+            },
+            "description": "Secret-free native configuration document translated from a Portkey JSON config, required credential slots, and warnings for unsupported directives"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "configuration"
+        ],
+        "description": "Translates a Portkey AI Gateway JSON config document into a secret-free OpenLLMProxy configuration document validated against destination egress rules. Raw secrets are stripped and returned only as named credential slots."
+      }
+    },
     "/api/v1/configuration/plan": {
       "post": {
         "operationId": "plan_configuration",
@@ -6983,6 +7469,66 @@
             "description": "Observed ETag required"
           }
         }
+      }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "operationId": "create_feedback",
+        "summary": "Submit weighted feedback for a request or trace",
+        "description": "Attach a weighted feedback score (-10 to 10, weight 0 to 1) and bounded metadata to a logged request or trace within the caller's authorized projects.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestFeedbackEntry"
+                }
+              }
+            },
+            "description": "Feedback recorded"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
       }
     },
     "/api/v1/guardrail-attachments": {
@@ -8124,6 +8670,58 @@
           },
           "428": {
             "description": "Missing observation"
+          }
+        }
+      }
+    },
+    "/api/v1/guardrails/compare": {
+      "post": {
+        "operationId": "compare_guardrails",
+        "description": "Evaluate 1 to 8 guardrail check revisions or policy revisions side by side on the same input in a single admission pass. Per-target evaluation failures are isolated on the failed result.",
+        "x-olp-read-only": true,
+        "tags": [
+          "guardrails"
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "playground"
+            ],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Comparison completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardrailCompareResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient authority"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Invalid or incompatible guardrail"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardrailCompareInput"
+              }
+            }
           }
         }
       }
@@ -10499,6 +11097,79 @@
           },
           "428": {
             "description": "Observed ETag required"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-servers/{server_id}/tool-tests": {
+      "post": {
+        "operationId": "test_mcp_server_tool",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "test mcp server tool",
+        "description": "Project-scoped upstream MCP tool test. Validates arguments against the certified tool input schema and optionally executes a live tool call upstream using the saved static server credential.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServerIdPath"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestMCPServerToolRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool validation or live execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerToolTestResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Server or certified tool not found"
+          },
+          "409": {
+            "description": "Server retired, disabled, or requires personal user grant"
+          },
+          "422": {
+            "description": "Invalid request or stored credential unavailable"
+          },
+          "503": {
+            "description": "Provider egress policy unavailable"
           }
         }
       }
@@ -14291,6 +14962,429 @@
         ]
       }
     },
+    "/api/v1/personal-api-keys": {
+      "get": {
+        "operationId": "list_personal_api_keys",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Case-insensitive substring match against key name or lookup ID.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by effective lifecycle status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "paused",
+                "expired",
+                "revoked"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by project UUID.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      },
+      "post": {
+        "operationId": "create_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePersonalApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateApiKeyResponse"
+                }
+              }
+            },
+            "description": "Personal API key created; secret is shown once",
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}": {
+      "patch": {
+        "operationId": "update_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePersonalApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyMutationResponse"
+                }
+              }
+            },
+            "description": "Personal API key updated and runtime published"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}/pause": {
+      "post": {
+        "operationId": "pause_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyPauseResponse"
+                }
+              }
+            },
+            "description": "Personal API key paused"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}/resume": {
+      "post": {
+        "operationId": "resume_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyPauseResponse"
+                }
+              }
+            },
+            "description": "Personal API key resumed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}/revoke": {
+      "post": {
+        "operationId": "revoke_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeGenerationResponse"
+                }
+              }
+            },
+            "description": "Personal API key revoked"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}/rotate": {
+      "post": {
+        "operationId": "rotate_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotatePersonalApiKeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotateApiKeyResponse"
+                }
+              }
+            },
+            "description": "Personal API key rotated; new secret is shown once"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
     "/api/v1/playground": {
       "post": {
         "operationId": "execute_playground",
@@ -17595,6 +18689,139 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/self-service-keys-policy": {
+      "get": {
+        "operationId": "get_project_self_service_keys_policy",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Read project personal self-service API key guardrails",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The self-service keys policy and project concurrency token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSelfServiceKeysPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_project_self_service_keys_policy",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Configure project personal self-service API key guardrails",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "policy"
+                ],
+                "properties": {
+                  "policy": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/SelfServiceKeysPolicy"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The self-service keys policy and project concurrency token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSelfServiceKeysPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           }
         }
       }
@@ -21903,6 +23130,12 @@
             "$ref": "#/components/parameters/AttributionValueQuery"
           },
           {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
+          },
+          {
             "$ref": "#/components/parameters/ProjectIdQuery"
           },
           {
@@ -21921,6 +23154,36 @@
                 "any_hit"
               ],
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
             }
           }
         ],
@@ -22073,6 +23336,12 @@
             "$ref": "#/components/parameters/AttributionValueQuery"
           },
           {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
+          },
+          {
             "$ref": "#/components/parameters/ProjectIdQuery"
           },
           {
@@ -22092,6 +23361,36 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -22105,6 +23404,214 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Export exceeds the bounded record or byte limit."
+          }
+        }
+      }
+    },
+    "/api/v1/requests/export.jsonl": {
+      "get": {
+        "summary": "Export requests as JSONL",
+        "description": "Download the filtered request history as newline-delimited JSON in eval_record or openai_messages format. At most 10000 records and 32MiB; larger exports answer 422.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "exportRequestsJsonl",
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "eval_record",
+              "enum": [
+                "eval_record",
+                "openai_messages"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/OperationQuery"
+          },
+          {
+            "in": "query",
+            "name": "status_code",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status_class",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "2xx",
+                "4xx",
+                "5xx"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_class",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_after",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/SessionIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSONL export.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "422": {
             "description": "Export exceeds the bounded record or byte limit."
@@ -22137,6 +23644,71 @@
         },
         "security": [
           {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/feedback": {
+      "post": {
+        "operationId": "create_request_feedback",
+        "summary": "Submit weighted feedback for a request",
+        "description": "Attach a weighted feedback score (-10 to 10, weight 0 to 1) and bounded metadata to a specific request within the caller's authorized projects.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestIdPath"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequestFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestFeedbackEntry"
+                }
+              }
+            },
+            "description": "Feedback recorded"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
             "sessionCookie": [
               "usage"
             ]
@@ -24342,6 +25914,300 @@
         }
       }
     },
+    "/api/v1/saved-views": {
+      "get": {
+        "operationId": "list_saved_views",
+        "summary": "List visible saved views",
+        "description": "List personal, project, and installation saved views visible to the caller.",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "usage",
+                "history"
+              ]
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "project",
+                "installation"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved views visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      },
+      "post": {
+        "operationId": "create_saved_view",
+        "summary": "Create a saved view",
+        "description": "Persist a named usage or history filter set with personal, project, or installation visibility.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Saved view created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/saved-views/{saved_view_id}": {
+      "get": {
+        "operationId": "get_saved_view",
+        "summary": "Get a saved view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SavedViewIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved view detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      },
+      "patch": {
+        "operationId": "update_saved_view",
+        "summary": "Update a saved view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SavedViewIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved view updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      },
+      "delete": {
+        "operationId": "delete_saved_view",
+        "summary": "Delete a saved view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SavedViewIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIfMatch"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Saved view deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
     "/api/v1/scim/groups": {
       "get": {
         "operationId": "list_scim_groups",
@@ -24747,6 +26613,18 @@
             "$ref": "#/components/parameters/ProjectIdQuery"
           },
           {
+            "$ref": "#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
+          },
+          {
             "in": "query",
             "name": "cache_result",
             "required": false,
@@ -24759,6 +26637,36 @@
                 "any_hit"
               ],
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
             }
           }
         ],
@@ -26084,6 +27992,12 @@
           },
           {
             "$ref": "#/components/parameters/SessionIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -26161,6 +28075,12 @@
           },
           {
             "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -26229,6 +28149,12 @@
           },
           {
             "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -26336,6 +28262,12 @@
           },
           {
             "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -26476,6 +28408,12 @@
           },
           {
             "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -26532,6 +28470,12 @@
           },
           {
             "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -26599,6 +28543,12 @@
           },
           {
             "$ref": "#/components/parameters/SessionIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -26611,6 +28561,97 @@
               }
             },
             "description": "Usage and estimated-cost summary"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/telemetry": {
+      "get": {
+        "description": "Compute summary and bucketed error-rate, latency, and TTFT telemetry from retained request history.",
+        "operationId": "usage_telemetry",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/OperationQuery"
+          },
+          {
+            "description": "Bucket size: hour or day",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "default": "hour"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/SessionIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageTelemetryResponse"
+                }
+              }
+            },
+            "description": "Usage latency and error telemetry"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -26675,6 +28716,12 @@
           },
           {
             "$ref": "#/components/parameters/SessionIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -26745,6 +28792,12 @@
           },
           {
             "$ref": "#/components/parameters/SessionIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -30059,6 +32112,34 @@
           "type": "string"
         }
       },
+      "AttributionMatchQuery": {
+        "name": "attribution_match",
+        "in": "query",
+        "required": false,
+        "description": "How multiple attribution filters combine: all (AND, default) or any (OR).",
+        "schema": {
+          "enum": [
+            "all",
+            "any"
+          ],
+          "type": "string"
+        }
+      },
+      "AttributionQuery": {
+        "name": "attribution",
+        "in": "query",
+        "required": false,
+        "description": "Repeatable attribution tag filter in key or key=value form (up to 8 per query).",
+        "explode": true,
+        "style": "form",
+        "schema": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
       "AttributionValueQuery": {
         "name": "attribution_value",
         "in": "query",
@@ -30417,6 +32498,15 @@
         "in": "query",
         "required": false,
         "schema": {
+          "type": "string"
+        }
+      },
+      "SavedViewIdPath": {
+        "name": "saved_view_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
           "type": "string"
         }
       },
@@ -32336,6 +34426,10 @@
           "created_by_email": {
             "type": "string"
           },
+          "personal": {
+            "description": "True for a self-service key its creator can manage through the personal key endpoints.",
+            "type": "boolean"
+          },
           "etag": {
             "format": "uuid",
             "type": "string"
@@ -33860,6 +35954,403 @@
         ],
         "type": "object"
       },
+      "BatchJobCounts": {
+        "properties": {
+          "cancelled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "errored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expected": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expired": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "settled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "succeeded": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "uncertain": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "succeeded",
+          "errored",
+          "cancelled",
+          "expired",
+          "settled",
+          "uncertain"
+        ],
+        "type": "object"
+      },
+      "BatchJobGuardrailSummary": {
+        "properties": {
+          "action": {
+            "enum": [
+              "block_batch",
+              "drop_line",
+              "redact_line",
+              "monitor"
+            ],
+            "type": "string"
+          },
+          "blocked_lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dropped_lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "flagged_lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "redacted_lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sample_triggers": {
+            "items": {
+              "$ref": "#/components/schemas/BatchJobGuardrailTrigger"
+            },
+            "type": "array"
+          },
+          "scanned_lines": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "phase",
+          "scanned_lines",
+          "flagged_lines",
+          "blocked_lines",
+          "dropped_lines",
+          "redacted_lines"
+        ],
+        "type": "object"
+      },
+      "BatchJobGuardrailTrigger": {
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "custom_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardrail_id": {
+            "type": "string"
+          },
+          "line_number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "revision_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_number",
+          "guardrail_id",
+          "revision_id",
+          "phase",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "BatchJobItem": {
+        "properties": {
+          "adapter": {
+            "type": "string"
+          },
+          "api_key_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "api_key_name": {
+            "type": "string"
+          },
+          "cancellable": {
+            "type": "boolean"
+          },
+          "close_after": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/BatchJobCounts"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error_file_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardrail_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatchJobGuardrailSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "input_file_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_error_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_operation": {
+            "type": "string"
+          },
+          "output_file_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_job_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider_name": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry_job_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "route": {
+            "type": "string"
+          },
+          "settlement_state": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "surface": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "upstream_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "upstream_model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "resource_id",
+          "kind",
+          "adapter",
+          "surface",
+          "line_operation",
+          "api_key_id",
+          "api_key_name",
+          "route",
+          "provider_id",
+          "provider_name",
+          "upstream_model",
+          "state",
+          "settlement_state",
+          "counts",
+          "cancellable",
+          "retryable",
+          "close_after",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "BatchJobListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchJobItem"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "BatchJobPreviewLine": {
+        "properties": {
+          "custom_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "line_number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "redacted": {
+            "type": "boolean"
+          },
+          "status_code": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "line_number",
+          "excerpt",
+          "redacted"
+        ],
+        "type": "object"
+      },
+      "BatchJobPreviewResponse": {
+        "properties": {
+          "guardrail_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatchJobGuardrailSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/BatchJobPreviewLine"
+            },
+            "type": "array"
+          },
+          "stream": {
+            "enum": [
+              "output",
+              "error"
+            ],
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stream",
+          "lines",
+          "truncated"
+        ],
+        "type": "object"
+      },
       "BatchRouteConflictPolicy": {
         "description": "How the batch endpoint handles slugs that already exist.",
         "enum": [
@@ -35066,6 +37557,20 @@
               "null"
             ],
             "description": "UTC deadline for collecting and enqueueing payloads. Null means no expiry."
+          },
+          "local_retention_enabled": {
+            "type": "boolean",
+            "description": "When true, store redacted payloads in PostgreSQL for filtered JSONL export until local_retention_ttl_seconds elapses."
+          },
+          "local_retention_ttl_seconds": {
+            "format": "int32",
+            "minimum": 60,
+            "maximum": 2592000,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true; null otherwise."
           },
           "etag": {
             "format": "uuid",
@@ -42834,6 +45339,20 @@
               "null"
             ],
             "description": "RFC 3339 capture deadline, returned in UTC. Omit or send null for no expiry."
+          },
+          "local_retention_enabled": {
+            "type": "boolean",
+            "description": "Opt-in local PostgreSQL retention for redacted payloads (requires at least one redactor and local_retention_ttl_seconds)."
+          },
+          "local_retention_ttl_seconds": {
+            "format": "int32",
+            "minimum": 60,
+            "maximum": 2592000,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true."
           }
         },
         "required": [
@@ -42957,6 +45476,49 @@
           "format",
           "name"
         ]
+      },
+      "CreateFeedbackRequest": {
+        "description": "Weighted feedback payload targeting a logged request by request_id or trace_id.",
+        "properties": {
+          "request_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[0-9a-fA-F]{32}$",
+            "type": "string"
+          },
+          "value": {
+            "description": "Feedback score from -10 to 10.",
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "weight": {
+            "default": 1,
+            "description": "Optional weight from 0 to 1 (defaults to 1).",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "source": {
+            "description": "Optional feedback source identifier (defaults to api).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Optional bounded JSON object metadata (at most 8192 bytes).",
+            "type": "object"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
       },
       "CreateGuardrailRequest": {
         "type": "object",
@@ -43396,6 +45958,66 @@
         ],
         "type": "object"
       },
+      "CreatePersonalApiKeyRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "project_id"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "allowed_routes": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_route_groups": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow_all_routes": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "CreatePricingSourceRequest": {
         "properties": {
           "auto_publish": {
@@ -43488,6 +46110,41 @@
         "required": [
           "name",
           "configuration"
+        ],
+        "type": "object"
+      },
+      "CreateRequestFeedbackRequest": {
+        "description": "Weighted feedback payload targeting a specific request path parameter.",
+        "properties": {
+          "value": {
+            "description": "Feedback score from -10 to 10.",
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "weight": {
+            "default": 1,
+            "description": "Optional weight from 0 to 1 (defaults to 1).",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "source": {
+            "description": "Optional feedback source identifier (defaults to api).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Optional bounded JSON object metadata (at most 8192 bytes).",
+            "type": "object"
+          }
+        },
+        "required": [
+          "value"
         ],
         "type": "object"
       },
@@ -45570,6 +48227,125 @@
           "policy_revision_id",
           "order"
         ]
+      },
+      "GuardrailCompareInput": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": [
+              "input",
+              "input_parallel",
+              "output",
+              "output_stream"
+            ]
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailSegment"
+            },
+            "maxItems": 2048
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailCompareTarget"
+            },
+            "minItems": 1,
+            "maxItems": 8
+          }
+        },
+        "required": [
+          "phase",
+          "segments",
+          "targets"
+        ]
+      },
+      "GuardrailCompareItemResult": {
+        "type": "object",
+        "properties": {
+          "policy_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "guardrail_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "redact",
+              "mask",
+              "annotate"
+            ]
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailEvidence"
+            },
+            "maxItems": 512
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailSegment"
+            },
+            "maxItems": 2048
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocked",
+          "decisions",
+          "segments"
+        ]
+      },
+      "GuardrailCompareResult": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailCompareItemResult"
+            },
+            "maxItems": 8
+          }
+        },
+        "required": [
+          "results"
+        ]
+      },
+      "GuardrailCompareTarget": {
+        "type": "object",
+        "description": "Specify either policy_revision_id or guardrail_revision_id, not both. Action applies only to standalone guardrail_revision_id targets and defaults to block.",
+        "properties": {
+          "policy_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "guardrail_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "redact",
+              "mask",
+              "annotate"
+            ]
+          }
+        }
       },
       "GuardrailCredential": {
         "type": "object",
@@ -48662,6 +51438,92 @@
           "delegation"
         ]
       },
+      "MCPServerToolTestResponse": {
+        "type": "object",
+        "properties": {
+          "server_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tool_name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "validate",
+              "live"
+            ]
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "validation_errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "executed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid_arguments",
+              "succeeded",
+              "tool_error",
+              "upstream_error"
+            ]
+          },
+          "latency_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "is_error": {
+            "type": "boolean"
+          },
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPToolTestContent"
+            }
+          },
+          "structured_content": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "error_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_id",
+          "revision_id",
+          "revision",
+          "tool_name",
+          "mode",
+          "valid",
+          "validation_errors",
+          "executed",
+          "status",
+          "latency_ms",
+          "is_error",
+          "content"
+        ]
+      },
       "MCPStdioBinding": {
         "type": "object",
         "required": [
@@ -48920,6 +51782,114 @@
           "currency",
           "guardrail_decisions",
           "identity_decisions"
+        ]
+      },
+      "MCPToolTestContent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/MCPToolTestResourceContents"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "icons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPToolTestResourceIcon"
+            }
+          },
+          "annotations": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "_meta": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "MCPToolTestResourceContents": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blob": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_meta": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "uri"
+        ]
+      },
+      "MCPToolTestResourceIcon": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "theme": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src"
         ]
       },
       "MCPUserGrantList": {
@@ -49488,7 +52458,8 @@
           "manage_projects",
           "local_login",
           "manage_plugins",
-          "manage_organization"
+          "manage_organization",
+          "self_keys"
         ],
         "type": "string"
       },
@@ -51604,8 +54575,51 @@
         ],
         "type": "object"
       },
+      "PlaygroundImageAttachment": {
+        "properties": {
+          "detail": {
+            "description": "Optional OpenAI image detail level.",
+            "enum": [
+              "auto",
+              "low",
+              "high"
+            ],
+            "type": "string"
+          },
+          "filename": {
+            "description": "Optional display filename for the attached image.",
+            "type": "string"
+          },
+          "mime_type": {
+            "description": "Optional image MIME type from the cross-provider allowlist.",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/gif",
+              "image/webp"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "External https:// image URL or base64 data:image/<mime>;base64,... URL.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "PlaygroundMessage": {
         "properties": {
+          "attachments": {
+            "description": "Optional image attachments for user messages (up to 5 per message).",
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundImageAttachment"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
           "content": {
             "type": "string"
           },
@@ -51626,6 +54640,14 @@
       },
       "PlaygroundRequest": {
         "properties": {
+          "attachments": {
+            "description": "Optional image attachments for the single-turn input prompt (up to 5 per message).",
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundImageAttachment"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
           "input": {
             "type": "string"
           },
@@ -51658,7 +54680,7 @@
           },
           "request": {
             "additionalProperties": true,
-            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, messages, system, top_p, tools, response_format, temperature or max_output_tokens.",
+            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, attachments, messages, system, top_p, tools, response_format, temperature or max_output_tokens.",
             "type": "object"
           },
           "stream": {
@@ -52636,6 +55658,95 @@
             "workspace_ids"
           ]
         }
+      },
+      "PortkeyCredentialSlot": {
+        "description": "Named credential slot required by a translated Portkey provider. Never carries raw secret material.",
+        "properties": {
+          "credential_ref": {
+            "description": "Logical credential binding reference (e.g. openai/primary).",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Translated provider name owning this slot.",
+            "type": "string"
+          },
+          "source_env": {
+            "description": "Environment variable name referenced by the source config, if any.",
+            "type": "string"
+          },
+          "inline_secret_stripped": {
+            "description": "True when an inline secret value was stripped during translation.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "credential_ref",
+          "provider",
+          "inline_secret_stripped"
+        ],
+        "type": "object"
+      },
+      "PortkeyImportRequest": {
+        "description": "Portkey JSON config payload to translate into a native OpenLLMProxy configuration document.",
+        "properties": {
+          "json": {
+            "description": "Raw Portkey JSON config content.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "type": "object"
+      },
+      "PortkeyImportResponse": {
+        "description": "Translated secret-free native configuration document, required credential slots, and warnings.",
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/ConfigurationDocument"
+          },
+          "required_credentials": {
+            "items": {
+              "$ref": "#/components/schemas/PortkeyCredentialSlot"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PortkeyImportWarning"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "document",
+          "required_credentials",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "PortkeyImportWarning": {
+        "description": "Structured warning for an unsupported Portkey directive or translation adjustment.",
+        "properties": {
+          "path": {
+            "description": "JSON path of the affected directive (e.g. cache or targets[0].api_key).",
+            "type": "string"
+          },
+          "code": {
+            "description": "Machine-readable warning category.",
+            "type": "string"
+          },
+          "message": {
+            "description": "Human-readable explanation without echoing secret values.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "type": "object"
       },
       "PriceCeiling": {
         "properties": {
@@ -54401,6 +57512,29 @@
         "properties": {
           "groups": {
             "$ref": "#/components/schemas/RouteGroups"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ProjectSelfServiceKeysPolicy": {
+        "type": "object",
+        "required": [
+          "policy",
+          "etag"
+        ],
+        "properties": {
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfServiceKeysPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "etag": {
             "type": "string",
@@ -57769,14 +60903,82 @@
                   "$ref": "#/components/schemas/AttemptResponse"
                 },
                 "type": "array"
+              },
+              "feedback": {
+                "description": "Feedback entries recorded against this request, newest first.",
+                "items": {
+                  "$ref": "#/components/schemas/RequestFeedbackEntry"
+                },
+                "type": "array"
               }
             },
             "required": [
-              "attempts"
+              "attempts",
+              "feedback"
             ],
             "type": "object"
           }
         ]
+      },
+      "RequestFeedbackEntry": {
+        "description": "One weighted feedback entry attached to a logged request.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "weight": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "request_id",
+          "value",
+          "weight",
+          "source",
+          "metadata",
+          "created_at"
+        ],
+        "type": "object"
       },
       "RequestListItem": {
         "properties": {
@@ -58061,6 +61263,22 @@
               "null"
             ],
             "description": "Exact cached token-seconds."
+          },
+          "feedback_count": {
+            "description": "Number of feedback entries recorded for this request.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "feedback_score": {
+            "description": "Weighted average feedback score from -10 to 10, or null when no feedback exists.",
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -58073,7 +61291,8 @@
           "started_at",
           "attempt_count",
           "origin",
-          "payload_captured"
+          "payload_captured",
+          "feedback_count"
         ],
         "type": "object"
       },
@@ -59121,6 +62340,16 @@
             ]
           }
         ]
+      },
+      "RotatePersonalApiKeyRequest": {
+        "type": "object",
+        "properties": {
+          "overlap_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
+          }
+        }
       },
       "RouteActivationResponse": {
         "properties": {
@@ -61997,8 +65226,333 @@
           }
         }
       },
+      "SavedViewAttributionTag": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "SavedViewCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "scope",
+          "visibility",
+          "filters"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "usage",
+              "history"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "project",
+              "installation"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/SavedViewFilters"
+          }
+        }
+      },
+      "SavedViewFilters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "model": {
+            "type": "string"
+          },
+          "api_key_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "attribution_key": {
+            "type": "string"
+          },
+          "attribution_value": {
+            "type": "string"
+          },
+          "attributions": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/SavedViewAttributionTag"
+            }
+          },
+          "attribution_match": {
+            "type": "string",
+            "enum": [
+              "all",
+              "any"
+            ]
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dimension": {
+            "type": "string",
+            "enum": [
+              "route",
+              "provider",
+              "model",
+              "model_family",
+              "estimate_provenance",
+              "api_key",
+              "end_user",
+              "operation",
+              "attribution",
+              "project",
+              "session"
+            ]
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "day"
+            ]
+          },
+          "status_code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "status_class": {
+            "type": "string",
+            "enum": [
+              "errors",
+              "2xx",
+              "4xx",
+              "5xx"
+            ]
+          },
+          "cache_result": {
+            "type": "string",
+            "enum": [
+              "hit",
+              "semantic-hit",
+              "miss",
+              "bypass",
+              "any_hit"
+            ]
+          },
+          "error_class": {
+            "type": "string"
+          },
+          "started_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "trace_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "requests",
+              "cost",
+              "tokens",
+              "latency",
+              "error_rate"
+            ]
+          },
+          "has_feedback": {
+            "type": "boolean"
+          },
+          "feedback_min": {
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "feedback_max": {
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          }
+        }
+      },
+      "SavedViewListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedViewResponse"
+            }
+          }
+        }
+      },
+      "SavedViewResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "visibility",
+          "project_id",
+          "owner_user_id",
+          "filters",
+          "can_edit",
+          "etag",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "usage",
+              "history"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "project",
+              "installation"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "owner_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/SavedViewFilters"
+          },
+          "can_edit": {
+            "type": "boolean"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SavedViewUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "project",
+              "installation"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/SavedViewFilters"
+          }
+        }
+      },
       "SelectorPredicate": {
-        "description": "Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.",
+        "description": "Conjunction of request features and resolved attribution labels the gateway computes during admission. Every stated condition must hold.",
         "properties": {
           "operations": {
             "items": {
@@ -62007,6 +65561,25 @@
             "maxItems": 16,
             "type": "array",
             "uniqueItems": true
+          },
+          "attribution": {
+            "additionalProperties": {
+              "items": {
+                "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$",
+                "type": "string"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "description": "Matches when every declared attribution label is present on the resolved caller attribution and equals one of its listed values.",
+            "maxProperties": 8,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$",
+              "type": "string"
+            },
+            "type": "object"
           },
           "min_input_tokens": {
             "format": "int64",
@@ -62177,6 +65750,99 @@
           "currency",
           "items"
         ]
+      },
+      "SelfServiceKeysPolicy": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "allowed_routes": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_route_groups": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow_all_routes": {
+            "type": "boolean"
+          },
+          "default_limit_template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_budget_group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "max_expiry_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "max_active_keys_per_user": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
       },
       "SessionDetailResponse": {
         "properties": {
@@ -63221,6 +66887,116 @@
         ],
         "type": "string"
       },
+      "TelemetryCoverageResponse": {
+        "properties": {
+          "range_complete": {
+            "type": "boolean"
+          },
+          "retention_days": {
+            "type": "integer"
+          },
+          "retained_since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range_complete",
+          "retention_days",
+          "retained_since"
+        ],
+        "type": "object"
+      },
+      "TelemetryMetrics": {
+        "properties": {
+          "request_count": {
+            "type": "integer"
+          },
+          "error_count": {
+            "type": "integer"
+          },
+          "error_rate": {
+            "type": "number"
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_ttft_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "request_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms",
+          "p95_ttft_ms"
+        ],
+        "type": "object"
+      },
+      "TelemetryPointResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryMetrics"
+          },
+          {
+            "properties": {
+              "bucket": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "bucket"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "TestMCPServerToolRequest": {
+        "type": "object",
+        "properties": {
+          "tool_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "validate",
+              "live"
+            ]
+          }
+        },
+        "required": [
+          "tool_name"
+        ]
+      },
       "ToolsetDefinition": {
         "type": "object",
         "properties": {
@@ -64021,6 +67797,20 @@
               "null"
             ],
             "description": "RFC 3339 capture deadline, returned in UTC. Omit to keep the current deadline or send null to remove it."
+          },
+          "local_retention_enabled": {
+            "type": "boolean",
+            "description": "Enable or disable local PostgreSQL retention for redacted payloads."
+          },
+          "local_retention_ttl_seconds": {
+            "format": "int32",
+            "minimum": 60,
+            "maximum": 2592000,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true; send null when disabling."
           }
         }
       },
@@ -64350,6 +68140,58 @@
           }
         },
         "type": "object"
+      },
+      "UpdatePersonalApiKeyRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "allowed_routes": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_route_groups": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow_all_routes": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
       },
       "UpdatePricingSourceRequest": {
         "properties": {
@@ -65402,6 +69244,28 @@
           "allocated_commitment",
           "charge",
           "uncharged_attempt_count"
+        ],
+        "type": "object"
+      },
+      "UsageTelemetryResponse": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/TelemetryMetrics"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryPointResponse"
+            },
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/TelemetryCoverageResponse"
+          }
+        },
+        "required": [
+          "summary",
+          "items",
+          "coverage"
         ],
         "type": "object"
       },

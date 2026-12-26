@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -162,5 +163,75 @@ func TestRequestListExportAndDetailProjections(t *testing.T) {
 	}
 	if detail.ContainerSessions["1g"] != 2 {
 		t.Fatalf("GetRequest container_sessions = %+v", detail.ContainerSessions)
+	}
+}
+
+func TestSessionTagsAndFeedbackExport(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	var firstID string
+	for _, session := range []string{"east", "west"} {
+		event := f.event(f.attempt(1))
+		event.Attribution = map[string]string{"team": "ops", "session": session}
+		record, err := usage.NewAccountingEvent(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ingest.PersistEvent(ctx, pool, record); err != nil {
+			t.Fatal(err)
+		}
+		if session == "east" {
+			firstID = event.RequestID
+		}
+	}
+	filters := reports.RequestFilters{
+		Projects:         reports.OnlyProjects(f.projectID),
+		Attributions:     []reports.AttributionFilter{{Key: "team", Value: new("ops")}, {Key: "region"}},
+		AttributionMatch: reports.AttributionMatchAny,
+	}
+	summary, err := reports.ReadSessionSummary(ctx, pool, "east", filters)
+	if err != nil || summary.RequestCount != 1 {
+		t.Fatalf("session summary included another session or failed: %+v, %v", summary, err)
+	}
+	telemetry, err := reports.ReadTelemetry(ctx, pool, reports.Filters{
+		Start: f.observedAt.Add(-time.Minute), End: f.observedAt.Add(time.Minute),
+		Projects: filters.Projects, SessionID: new("east"), Attributions: filters.Attributions, AttributionMatch: filters.AttributionMatch,
+	}, reports.GranularityHour, time.Now())
+	if err != nil || telemetry.Summary.RequestCount != 1 || len(telemetry.Items) != 1 {
+		t.Fatalf("session telemetry = %+v, %v", telemetry, err)
+	}
+	target, err := reports.LookupRequestByID(ctx, pool, firstID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := (reports.CreateFeedbackInput{Value: new(2.5)}).Validate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reports.InsertFeedback(ctx, pool, target, input, &f.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, `INSERT INTO olp.request_captured_payloads (request_id,output,byte_size,expires_at) VALUES ($1,'redacted',8,now()+interval '1 minute')`, firstID)
+	filters.FeedbackMin = new(2.0)
+	data, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row struct {
+		RequestID string `json:"request_id"`
+		Output    string `json:"output"`
+		Feedback  struct {
+			Entries []reports.FeedbackEntry `json:"entries"`
+		} `json:"feedback"`
+	}
+	if err := json.Unmarshal(data, &row); err != nil || row.RequestID != firstID || row.Output != "redacted" || len(row.Feedback.Entries) != 1 || row.Feedback.Entries[0].Value != 2.5 {
+		t.Fatalf("filtered export = %q, %v", data, err)
+	}
+	mustExec(t, pool, `UPDATE olp.request_captured_payloads SET expires_at = now() WHERE request_id=$1`, firstID)
+	data, err = reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord)
+	if err != nil || !strings.Contains(string(data), `"payload_available":false`) || strings.Contains(string(data), "redacted") {
+		t.Fatalf("expired capture in export: %s, %v", data, err)
 	}
 }

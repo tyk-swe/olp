@@ -1,5 +1,428 @@
 {
   "paths": {
+    "/api/v1/personal-api-keys": {
+      "get": {
+        "operationId": "list_personal_api_keys",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Case-insensitive substring match against key name or lookup ID.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by effective lifecycle status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "paused",
+                "expired",
+                "revoked"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by project UUID.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      },
+      "post": {
+        "operationId": "create_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePersonalApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateApiKeyResponse"
+                }
+              }
+            },
+            "description": "Personal API key created; secret is shown once",
+            "headers": {
+              "Location": {
+                "$ref": "./shared.json#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}": {
+      "patch": {
+        "operationId": "update_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePersonalApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyMutationResponse"
+                }
+              }
+            },
+            "description": "Personal API key updated and runtime published"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}/rotate": {
+      "post": {
+        "operationId": "rotate_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotatePersonalApiKeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotateApiKeyResponse"
+                }
+              }
+            },
+            "description": "Personal API key rotated; new secret is shown once"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}/pause": {
+      "post": {
+        "operationId": "pause_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyPauseResponse"
+                }
+              }
+            },
+            "description": "Personal API key paused"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}/resume": {
+      "post": {
+        "operationId": "resume_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyPauseResponse"
+                }
+              }
+            },
+            "description": "Personal API key resumed"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/personal-api-keys/{api_key_id}/revoke": {
+      "post": {
+        "operationId": "revoke_personal_api_key",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./shared.json#/components/schemas/RuntimeGenerationResponse"
+                }
+              }
+            },
+            "description": "Personal API key revoked"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
     "/api/v1/api-keys": {
       "get": {
         "operationId": "list_api_keys",
@@ -826,6 +1249,10 @@
           },
           "created_by_email": {
             "type": "string"
+          },
+          "personal": {
+            "description": "True for a self-service key its creator can manage through the personal key endpoints.",
+            "type": "boolean"
           },
           "etag": {
             "format": "uuid",
@@ -2343,6 +2770,128 @@
           "runtime_generation"
         ],
         "type": "object"
+      },
+      "CreatePersonalApiKeyRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "project_id"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "allowed_routes": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_route_groups": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow_all_routes": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "UpdatePersonalApiKeyRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "allowed_routes": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_route_groups": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow_all_routes": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RotatePersonalApiKeyRequest": {
+        "type": "object",
+        "properties": {
+          "overlap_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
+          }
+        }
       }
     }
   }

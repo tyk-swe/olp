@@ -1,4 +1,7 @@
 [
+  "BatchJobItem",
+  "BatchJobListResponse",
+  "BatchJobPreviewResponse",
   "BillingImport",
   "BillingScope",
   "BudgetPolicy",
@@ -89,6 +92,10 @@
   "PluginIndexResponse",
   "PluginListResponse",
   "PluginManifest",
+  "PortkeyCredentialSlot",
+  "PortkeyImportRequest",
+  "PortkeyImportResponse",
+  "PortkeyImportWarning",
   "ProviderConfiguration",
   "ProviderHealthItem",
   "ProviderHealthResponse",

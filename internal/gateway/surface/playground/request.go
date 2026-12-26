@@ -1,8 +1,10 @@
 package playground
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +19,22 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/prompts"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+const MaxAttachmentsPerMessage = 5
+
+var allowedImageMIMEs = []string{
+	"image/jpeg",
+	"image/png",
+	"image/gif",
+	"image/webp",
+}
+
+type attachment struct {
+	URL      string `json:"url"`
+	MIMEType string `json:"mime_type,omitempty"`
+	Filename string `json:"filename,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+}
 
 type tool struct {
 	Name        string          `json:"name"`
@@ -33,14 +51,16 @@ type format struct {
 }
 
 type message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role        string       `json:"role"`
+	Content     string       `json:"content"`
+	Attachments []attachment `json:"attachments,omitempty"`
 }
 
 type request struct {
 	Model           string               `json:"model"`
 	Operation       string               `json:"operation"`
 	Input           string               `json:"input"`
+	Attachments     []attachment         `json:"attachments,omitempty"`
 	System          *string              `json:"system"`
 	Messages        []message            `json:"messages"`
 	Request         json.RawMessage      `json:"request"`
@@ -54,6 +74,24 @@ type request struct {
 	Routing         *routing.Preferences `json:"routing"`
 }
 
+func chatMessageContent(text string, attachments []attachment) any {
+	if len(attachments) == 0 {
+		return text
+	}
+	parts := make([]map[string]any, 0, len(attachments)+1)
+	if text != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": text})
+	}
+	for _, att := range attachments {
+		imgURL := map[string]any{"url": strings.TrimSpace(att.URL)}
+		if att.Detail != "" {
+			imgURL["detail"] = att.Detail
+		}
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": imgURL})
+	}
+	return parts
+}
+
 // chatBody translates the playground request into a native chat request.
 func (in *request) chatBody() ([]byte, error) {
 	msgs := make([]map[string]any, 0, len(in.Messages)+2)
@@ -62,10 +100,10 @@ func (in *request) chatBody() ([]byte, error) {
 	}
 	if len(in.Messages) > 0 {
 		for _, m := range in.Messages {
-			msgs = append(msgs, map[string]any{"role": m.Role, "content": m.Content})
+			msgs = append(msgs, map[string]any{"role": m.Role, "content": chatMessageContent(m.Content, m.Attachments)})
 		}
 	} else {
-		msgs = append(msgs, map[string]any{"role": "user", "content": in.Input})
+		msgs = append(msgs, map[string]any{"role": "user", "content": chatMessageContent(in.Input, in.Attachments)})
 	}
 	body := map[string]any{
 		"model":    in.Model,
@@ -126,6 +164,59 @@ func (in *request) surface() string {
 	return *in.Surface
 }
 
+func validateAttachments(field string, attachments []attachment) (int, error) {
+	if len(attachments) > MaxAttachmentsPerMessage {
+		return 0, problem.Invalid(field, "at most 5 image attachments are allowed per message")
+	}
+	totalBytes := 0
+	for i, att := range attachments {
+		rawURL := strings.TrimSpace(att.URL)
+		if rawURL == "" {
+			return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" url is required")
+		}
+		totalBytes += len(rawURL) + len(att.Filename) + len(att.MIMEType) + len(att.Detail)
+		if att.Detail != "" && !slices.Contains([]string{"auto", "low", "high"}, att.Detail) {
+			return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" detail must be auto, low, or high")
+		}
+		if len(rawURL) >= 5 && strings.EqualFold(rawURL[:5], "data:") {
+			header, data, ok := strings.Cut(rawURL[5:], ",")
+			if !ok || data == "" {
+				return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" must be a valid base64 data URL")
+			}
+			parts := strings.Split(header, ";")
+			mimeType := strings.ToLower(strings.TrimSpace(parts[0]))
+			if !slices.Contains(allowedImageMIMEs, mimeType) {
+				return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" MIME type must be image/jpeg, image/png, image/gif, or image/webp")
+			}
+			isBase64 := false
+			for _, param := range parts[1:] {
+				if strings.EqualFold(strings.TrimSpace(param), "base64") {
+					isBase64 = true
+					break
+				}
+			}
+			if !isBase64 {
+				return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" data URL must be base64-encoded")
+			}
+			if _, err := base64.StdEncoding.DecodeString(data); err != nil {
+				return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" contains invalid base64 image data")
+			}
+			if att.MIMEType != "" && !strings.EqualFold(strings.TrimSpace(att.MIMEType), mimeType) {
+				return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" mime_type must match the data URL MIME type")
+			}
+			continue
+		}
+		parsedURL, err := url.Parse(rawURL)
+		if err != nil || !strings.EqualFold(parsedURL.Scheme, "https") || parsedURL.Host == "" {
+			return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" url must be a valid https:// URL or base64 data URL")
+		}
+		if att.MIMEType != "" && !slices.Contains(allowedImageMIMEs, strings.ToLower(strings.TrimSpace(att.MIMEType))) {
+			return 0, problem.Invalid(field, "attachment "+strconv.Itoa(i)+" MIME type must be image/jpeg, image/png, image/gif, or image/webp")
+		}
+	}
+	return totalBytes, nil
+}
+
 func (in *request) validate(streaming bool) error {
 	switch in.operation() {
 	case "generation", "token_count", "embeddings", "moderation", "rerank":
@@ -147,23 +238,52 @@ func (in *request) validate(streaming bool) error {
 		return problem.Invalid("tools", "at most 128 tools are allowed")
 	}
 	if in.Request != nil {
-		if in.Input != "" || len(in.Messages) > 0 || in.System != nil || in.TopP != nil || len(in.Tools) > 0 || in.ResponseFormat != nil || in.Temperature != nil || in.MaxOutputTokens != nil {
-			return problem.Invalid("request", "request cannot be combined with input, messages, system, top_p, tools, response_format, temperature, or max_output_tokens")
+		if in.Input != "" || len(in.Attachments) > 0 || len(in.Messages) > 0 || in.System != nil || in.TopP != nil || len(in.Tools) > 0 || in.ResponseFormat != nil || in.Temperature != nil || in.MaxOutputTokens != nil {
+			return problem.Invalid("request", "request cannot be combined with input, attachments, messages, system, top_p, tools, response_format, temperature, or max_output_tokens")
 		}
 	} else {
-		if in.Input != "" && len(in.Messages) > 0 {
-			return problem.Invalid("messages", "messages cannot be combined with input")
+		if (in.Input != "" || len(in.Attachments) > 0) && len(in.Messages) > 0 {
+			return problem.Invalid("messages", "messages cannot be combined with input or attachments")
 		}
-		if in.Input == "" && len(in.Messages) == 0 {
+		if in.Input == "" && len(in.Attachments) == 0 && len(in.Messages) == 0 {
 			return problem.Invalid("input", "input or messages is required")
+		}
+		totalPayloadBytes := len(in.Input)
+		if in.System != nil {
+			totalPayloadBytes += len(*in.System)
+		}
+		if len(in.Attachments) > 0 {
+			n, err := validateAttachments("attachments", in.Attachments)
+			if err != nil {
+				return err
+			}
+			totalPayloadBytes += n
 		}
 		for i, m := range in.Messages {
 			if !slices.Contains([]string{"system", "user", "assistant"}, m.Role) {
 				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" role must be system, user, or assistant")
 			}
-			if m.Content == "" {
-				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" content is required")
+			if m.Content == "" && len(m.Attachments) == 0 {
+				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" content or attachments is required")
 			}
+			if m.Role != "user" && len(m.Attachments) > 0 {
+				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" attachments are supported on user messages only")
+			}
+			totalPayloadBytes += len(m.Content)
+			if len(m.Attachments) > 0 {
+				n, err := validateAttachments("messages", m.Attachments)
+				if err != nil {
+					return err
+				}
+				totalPayloadBytes += n
+			}
+		}
+		if totalPayloadBytes >= BodyLimit {
+			field := "attachments"
+			if len(in.Messages) > 0 {
+				field = "messages"
+			}
+			return problem.Invalid(field, "request payload with image attachments must be under 10 MiB")
 		}
 		if in.operation() != "generation" {
 			return problem.Invalid("operation", "non-generation operations require a raw request document")

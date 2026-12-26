@@ -120,14 +120,14 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 }
 
 // features describe the caller's request to route selectors:
-// its estimated size, whether it streams, and the
-// tools, modalities, structured output and reasoning effort it asks for.
-// Attribution labels never take part.
+// its estimated size, whether it streams, the tools, modalities,
+// structured output and reasoning effort it asks for, and the caller's
+// policy-resolved attribution labels.
 func (x *Run) features() *routing.Features {
 	if x.model.generation.parsed == nil {
-		return routing.DescribeRequest(x.OperationName(), x.Input.Mode(), nil, x.model.unary.selectorDemand())
+		return routing.DescribeRequest(x.OperationName(), x.Input.Mode(), nil, x.model.unary.selectorDemand(), x.Caller.attribution)
 	}
-	return routing.DescribeRequest(x.OperationName(), x.Input.Mode(), x.model.generation.parsed, x.preparation().sourceDemand(""))
+	return routing.DescribeRequest(x.OperationName(), x.Input.Mode(), x.model.generation.parsed, x.preparation().sourceDemand(""), x.Caller.attribution)
 }
 
 type planningKind uint8

@@ -131,6 +131,7 @@
                 variant="quiet"
                 small
                 disabled={busy}
+                srContext={pool.name}
                 onclick={() => onEditPool?.(pool)}
               >
                 Edit pool
@@ -187,6 +188,7 @@
             small
             title={`Connect to published revision ${route.revision}`}
             variant={allowed && needsPublish ? 'secondary' : 'primary'}
+            srContext={`to ${route.slug}`}
             onclick={() => onConnect(route)}
           >
             Connect
@@ -201,6 +203,7 @@
             small
             disabled={busy}
             busy={publishingRouteId === route.id}
+            srContext={route.slug}
             onclick={() => onPublish(route)}
           >
             {route.published_at ? 'Publish changes' : 'Publish'}
@@ -210,7 +213,7 @@
           <Menu label={`More actions for ${route.slug}`}>
             {#if canViewActivity}
               <a href={resolve(`code-mode/activity?project_id=${route.project_id}&route_id=${route.id}`)}>
-                View activity
+                View activity <span class="sr-only">for {route.slug}</span>
               </a>
             {/if}
             {#if route.published_at}

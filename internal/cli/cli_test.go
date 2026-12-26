@@ -9,11 +9,34 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/management"
 )
+
+func TestRequestFiltersPreserveRepeatedTagsAndFractionalFeedback(t *testing.T) {
+	t.Parallel()
+	op, ok := management.Lookup("list_requests")
+	if !ok {
+		t.Fatal("missing list_requests operation")
+	}
+	args, err := generatedArguments(op, options{"query": {"attribution=team=R&D", "attribution=env", "feedback_min=-2.5"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := op.Request(t.Context(), args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := req.URL.Query(); !slices.Equal(q["attribution"], []string{"team=R&D", "env"}) || q.Get("feedback_min") != "-2.5" {
+		t.Fatalf("unexpected query %v", q)
+	}
+	if _, err := generatedArguments(op, options{"query": {"feedback_min=1", "feedback_min=2"}}, nil); err == nil {
+		t.Fatal("accepted a duplicate scalar filter")
+	}
+}
 
 func TestClientEnvReadsCRLFTokenWhenSourced(t *testing.T) {
 	t.Parallel()

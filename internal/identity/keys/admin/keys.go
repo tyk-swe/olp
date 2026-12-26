@@ -155,7 +155,7 @@ const keyFields = `'run_limits',k.policy->'run_limits','allowed_toolsets',COALES
  'rotation_due_at',CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END,
  'id',k.id,'lookup_id',k.lookup_id,'name',k.name,'project_id',k.project_id,'project_name',pr.name,'budget_group_id',k.budget_group_id,'created_by',k.created_by,'created_by_email',u.email,'etag',k.etag,'created_at',k.created_at,'expires_at',k.expires_at,'revoked_at',k.revoked_at,'paused_at',k.paused_at,'rotated_at',k.rotated_at,'scopes',k.policy->'scopes','allowed_routes',k.policy->'allowed_routes',
  'regional_limits',COALESCE(NULLIF(k.policy->'regional_limits','null'::jsonb),'{}'::jsonb),'limit_template',k.policy->'limit_template','route_limits',COALESCE(NULLIF(k.policy->'route_limits','null'::jsonb),'{}'::jsonb),'allowed_route_groups',COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),'allowed_cidrs',COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),'requests_per_minute',k.policy->'requests_per_minute','tokens_per_minute',k.policy->'tokens_per_minute','max_concurrency',k.policy->'max_concurrency','allowed_attribution_keys',COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),'allow_provider_state',COALESCE(k.policy->'allow_provider_state','false'::jsonb),'forbid_response_cache',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),'response_metadata',COALESCE(k.policy->'response_metadata','false'::jsonb),'required_attribution_keys',COALESCE(NULLIF(k.policy->'required_attribution_keys','null'::jsonb),'[]'::jsonb),'attribution_defaults',COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),'end_user_policy',k.policy->'end_user_policy','end_user_source',k.policy->'end_user_source','priority',k.policy->'priority','max_priority',k.policy->'max_priority','effective_limits',k.effective_limits,'cost_basis',COALESCE(k.policy->>'cost_basis','cost'),'enforcement_mode',COALESCE(k.policy->>'enforcement_mode','hard')`
-const keyExtraFields = `'spend_reset_at',k.spend_reset_at,'model_limits',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),'total_cost_limit',k.policy->'total_cost_limit','budget_duration',k.policy->'budget_duration'`
+const keyExtraFields = `'personal',k.personal,'spend_reset_at',k.spend_reset_at,'model_limits',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),'total_cost_limit',k.policy->'total_cost_limit','budget_duration',k.policy->'budget_duration'`
 const keyFrom = " FROM olp.api_keys_with_limits k JOIN olp.users u ON u.id=k.created_by LEFT JOIN olp.projects pr ON pr.id=k.project_id"
 
 const overlapErrorAt = `GREATEST(o.last_recording_error_at, ($2::jsonb->>o.lookup_id)::timestamptz)`
@@ -216,6 +216,7 @@ type apiKeyListItem struct {
 	ModelLimits             json.RawMessage `json:"model_limits"`
 	Name                    string          `json:"name"`
 	PausedAt                *string         `json:"paused_at"`
+	Personal                bool            `json:"personal"`
 	Priority                json.RawMessage `json:"priority"`
 	ProjectID               *string         `json:"project_id"`
 	ProjectName             *string         `json:"project_name"`
@@ -326,7 +327,7 @@ func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply
 	COALESCE(k.policy->>'enforcement_mode','hard'),k.etag::text,to_json(k.expires_at)#>>'{}',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),
 	k.id::text,k.policy->'limit_template',k.lookup_id,
 	k.policy->'max_concurrency',k.policy->'max_priority',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),k.name,
-	to_json(k.paused_at)#>>'{}',k.policy->'priority',k.project_id::text,
+	to_json(k.paused_at)#>>'{}',k.personal,k.policy->'priority',k.project_id::text,
 	pr.name,COALESCE(NULLIF(k.policy->'regional_limits','null'::jsonb),'{}'::jsonb),k.policy->'requests_per_minute',
 	COALESCE(NULLIF(k.policy->'required_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(k.policy->'response_metadata','false'::jsonb),to_json(k.revoked_at)#>>'{}',
 	to_json(k.rotated_at)#>>'{}',to_json(CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END)#>>'{}',k.policy->'rotation_interval_days',

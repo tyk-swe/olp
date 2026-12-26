@@ -14,6 +14,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { auditKeys } from '#lib/features/access/audit/api.js';
   import {
     auditActionLabel,
@@ -28,7 +29,12 @@
   import { errorMessage } from '#lib/management/http.js';
   import { timeInputType } from '#lib/listing/filters.js';
   import { formatDate, stateTitle } from '#lib/format.js';
-  import { auditList, AUDIT_RANGE_MESSAGE, auditActorLabel } from '#lib/features/access/audit/auditListState.js';
+  import {
+    auditList,
+    auditSearch,
+    AUDIT_RANGE_MESSAGE,
+    auditActorLabel
+  } from '#lib/features/access/audit/auditListState.js';
 
   const listState = auditList.init();
   const filters = auditList.useFilters(() => listState);
@@ -147,6 +153,8 @@
     emptyWhen={auditEmpty}
     emptyTitle="No audit events"
     emptyText="Administrative changes and access events will appear here as they occur."
+    filtering={Boolean(auditSearch(filters.applied))}
+    itemLabel={['audit event', 'audit events']}
     caption="Audit events, newest first"
     columns={['Occurred', 'Actor', 'Action', 'Resource', 'Outcome', 'Source IP', 'User agent']}
     pages={auditEmpty ? undefined : { state: listState, next: audit.data?.nextCursor, label: 'Audit pages' }}
@@ -157,9 +165,13 @@
       {@const resourceLabel = auditResourceTypeLabel(event.resource_type)}
       <td>{formatDate(event.occurred_at)}</td>
       <td>{auditActorLabel(event)}</td>
-      <td title={event.action}>{actionLabel}</td>
       <td>
-        <strong title={event.resource_type}>{resourceLabel}</strong>
+        <TruncatedValue value={event.action} display={actionLabel} label="Raw audit action" valueMono />
+      </td>
+      <td>
+        <strong>
+          <TruncatedValue value={event.resource_type} display={resourceLabel} label="Raw resource type" valueMono />
+        </strong>
         {#if event.resource_id}
           <div class="resource-id">
             <EntityLink

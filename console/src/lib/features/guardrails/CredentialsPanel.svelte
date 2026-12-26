@@ -84,6 +84,8 @@
     caption="Guardrail credentials"
     updating={false}
     compact
+    filtering={Boolean(projectID)}
+    itemLabel={['credential', 'credentials']}
     emptyTitle="No guardrail credentials yet"
     emptyText="Create an encrypted guardrail credential below to authenticate external guardrail services."
     columns={['Credential', 'Project', { label: 'Actions', hidden: true }]}

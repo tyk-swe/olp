@@ -73,6 +73,9 @@ func RunMaintenance(ctx context.Context, pool *pgxpool.Pool, now time.Time, purg
 	if report.RequestRows, err = purgeExpiredRequests(ctx, conn, windows.request); err != nil {
 		return MaintenanceReport{}, err
 	}
+	if _, err = drainInBatches(ctx, conn, execBatch(purgeCapturedPayloadsSQL, now.UTC(), int64(retentionBatch))); err != nil {
+		return MaintenanceReport{}, err
+	}
 	if _, err = drainInBatches(ctx, conn, expiredBatch(purges.TraceSpans, windows.request)); err != nil {
 		return MaintenanceReport{}, err
 	}
@@ -193,6 +196,13 @@ const purgeRequestsSQL = `WITH expired AS (
     )
     DELETE FROM olp.requests request USING expired
      WHERE request.id = expired.id AND request.started_at = expired.started_at`
+
+const purgeCapturedPayloadsSQL = `WITH expired AS (
+      SELECT request_id FROM olp.request_captured_payloads WHERE expires_at <= $1
+      LIMIT $2 FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM olp.request_captured_payloads payload USING expired
+     WHERE payload.request_id = expired.request_id`
 
 func purgeExpiredRequests(ctx context.Context, conn *pgx.Conn, cutoff time.Time) (int64, error) {
 	return drainInBatches(ctx, conn, execBatch(purgeRequestsSQL, cutoff, int64(retentionBatch)))

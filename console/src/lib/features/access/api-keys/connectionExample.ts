@@ -30,10 +30,25 @@ export function selectConnectionExample(
     .find((example) => example !== undefined);
 }
 
-function routeExample(
+export type RouteConnectionExample = { route: string; sdks: SdkExample[] };
+
+export function selectRouteConnectionExample(
   route: ActiveRoute,
   catalog: Catalog | undefined
-): { route: string; sdks: SdkExample[] } | undefined {
+): RouteConnectionExample | undefined {
+  const fromCatalog = routeExample(route, catalog);
+  if (fromCatalog) return fromCatalog;
+  const operations = route.latest_revision.operations;
+  if (operations.includes('generation')) {
+    return { route: route.slug, sdks: [{ sdk: 'openai', method: 'chat.completions' }] };
+  }
+  if (operations.includes('embeddings')) {
+    return { route: route.slug, sdks: [{ sdk: 'openai', method: 'embeddings' }] };
+  }
+  return undefined;
+}
+
+function routeExample(route: ActiveRoute, catalog: Catalog | undefined): RouteConnectionExample | undefined {
   const samples = catalog?.items.find(({ id }) => id === route.slug)?.samples ?? [];
   for (const operation of ['generation', 'embeddings']) {
     if (!route.latest_revision.operations.includes(operation)) continue;

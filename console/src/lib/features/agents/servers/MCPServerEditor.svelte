@@ -1,5 +1,6 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -58,6 +59,7 @@
 </script>
 
 <form class="form-card" novalidate onsubmit={save}>
+  <FormRequiredLegend />
   <InputField label="Name" error={action.fieldErrors.name} required maxlength={100} bind:value={draft.name} />
   <SelectField
     label="Project"

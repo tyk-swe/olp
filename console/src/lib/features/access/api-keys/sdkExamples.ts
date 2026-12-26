@@ -1,8 +1,15 @@
 import { gatewayFetch } from '#lib/management/gateway.js';
 
 import type { ApiKeySdk, SdkExample } from './sdkSnippets';
-export { sdkSnippet } from './sdkSnippets';
-export type { ApiKeySdk } from './sdkSnippets';
+export {
+  DEFAULT_API_KEY_PLACEHOLDER,
+  SNIPPET_TARGET_LABELS,
+  gatewayBaseUrl,
+  sdkSnippet,
+  targetsForExample,
+  targetsForExamples
+} from './sdkSnippets';
+export type { ApiKeySdk, SdkExample, SnippetOption, SnippetTarget } from './sdkSnippets';
 
 export function sdkLabel(sdk: ApiKeySdk): string {
   if (sdk === 'openai') return 'OpenAI';

@@ -148,6 +148,7 @@
 <FormDialog
   title={editingPolicy ? 'Edit capture policy' : 'New capture policy'}
   placement="side"
+  requiredLegend
   {dirty}
   busy={action.busy}
   onClose={handleClose}

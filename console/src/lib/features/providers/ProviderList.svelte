@@ -18,6 +18,7 @@
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
   const canImportLiteLLM = $derived(access.allows('POST /api/v1/configuration/import/litellm'));
+  const canImportPortkey = $derived(access.allows('POST /api/v1/configuration/import/portkey'));
   function applySearch() {
     if (listState.search === listState.applied) return;
     listState.applied = listState.search;
@@ -72,6 +73,9 @@
     loading="Loading providers…"
     updating={providers.isPlaceholderData}
     busy={providers.isPlaceholderData}
+    filtering={Boolean(listState.applied)}
+    statusPending={listState.search !== listState.applied}
+    itemLabel={['provider', 'providers']}
     emptyWhen={providers.data?.items.length === 0 && listState.history.length === 0}
     emptyTitle={listState.applied ? 'No matching providers' : 'No providers configured'}
     emptyText={listState.applied
@@ -90,6 +94,11 @@
         {#if canImportLiteLLM}
           <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=litellm`}>
             Import LiteLLM config
+          </a>
+        {/if}
+        {#if canImportPortkey}
+          <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=portkey`}>
+            Import Portkey config
           </a>
         {/if}
       {/if}

@@ -75,6 +75,38 @@ it('exposes unique checkbox accessible names with visible state text first', () 
   expect(srTexts).toEqual(['for GPT-4o', 'for Claude Sonnet 4']);
 });
 
+it('exposes model-specific accessible names for Edit capabilities buttons and Create route links', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: true,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  const editButtons = [...target.querySelectorAll<HTMLButtonElement>('button')].filter((button) =>
+    button.textContent?.includes('Edit capabilities')
+  );
+  expect(editButtons).toHaveLength(2);
+  expect(editButtons.map((button) => button.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+    'Edit capabilities for GPT-4o',
+    'Edit capabilities for Claude Sonnet 4'
+  ]);
+  expect(editButtons.map((button) => button.querySelector('.sr-only')?.textContent?.trim())).toEqual([
+    'for GPT-4o',
+    'for Claude Sonnet 4'
+  ]);
+
+  const routeLinks = [...target.querySelectorAll<HTMLAnchorElement>('a.table-link')].filter((link) =>
+    link.textContent?.includes('Create route')
+  );
+  expect(routeLinks).toHaveLength(1);
+  expect(routeLinks[0].textContent?.replace(/\s+/g, ' ').trim()).toBe('Create route for GPT-4o');
+  expect(routeLinks[0].querySelector('.sr-only')?.textContent?.trim()).toBe('for GPT-4o');
+});
+
 it('renders inline reference prices and Unlisted fallback', () => {
   const { target } = mountWithState(ModelInventoryTable, {
     inventory,

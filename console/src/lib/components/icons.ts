@@ -37,6 +37,7 @@ export const ICONS = {
   wallet: `${box(3, 6, 18, 14, 2)}M3 10h18M16 15h2M6 6l9-3 1 3`,
   tag: `M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9Z${circle(7.5, 7.5, 1.5)}`,
   media: `${box(3, 5, 18, 14, 2)}M10 9l5 3-5 3v-6Z`,
+  image: `${box(3, 4, 18, 16, 2)}${circle(8.5, 9.5, 1.5)}M21 15l-4.5-4.5L9 18`,
   box: 'm12 3 8 4v10l-8 4-8-4V7l8-4Zm-8 4 8 4 8-4M12 11v10',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 4a2 2 0 0 0 4 0',
   export: 'M12 3v12m-5-5 5-5 5 5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
@@ -47,6 +48,7 @@ export const ICONS = {
   chevron: 'm8 10 4 4 4-4',
   arrow: 'M5 12h14m-5-5 5 5-5 5',
   warning: 'M12 3 1.75 21h20.5L12 3ZM12 9v5m0 3v.01',
+  info: `${circle(12, 12, 9)}M12 16v-4m0-4h.01`,
   refresh: 'M20 5v5h-5M4 19v-5h5M20 10a8.25 8.25 0 0 0-15.6-1.2M4 14a8.25 8.25 0 0 0 15.6 1.2',
   sidebar: `${box(3, 4, 18, 16, 2)}M9 4v16`
 } as const satisfies Record<string, string>;

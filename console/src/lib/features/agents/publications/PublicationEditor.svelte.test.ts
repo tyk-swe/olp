@@ -72,3 +72,39 @@ it('confirms publication retirement via ConfirmDialog without a checkbox gate', 
   clickButton(target, 'Retire publication');
   await eventually(() => expect(onWrite).toHaveBeenCalledWith('retire'));
 });
+
+it('renders an Open in Playground link for prompt publications with prompt and revision params', () => {
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const draft = $state(publicationDraft(publication));
+
+  const { target } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: publication,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  const link = Array.from(target.querySelectorAll<HTMLAnchorElement>('a')).find((anchor) =>
+    anchor.textContent?.includes('Open in Playground')
+  );
+  expect(link).toBeTruthy();
+  expect(link?.getAttribute('href')).toContain('playground?prompt=pub-1&revision=rev-1');
+});

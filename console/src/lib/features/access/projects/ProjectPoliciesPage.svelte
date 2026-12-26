@@ -23,6 +23,8 @@
   import { attributionError, attributionForm, attributionInput } from '../attribution/policy';
   import EndUserPolicyFields from '../end-users/PolicyFields.svelte';
   import { policyError, policyForm, policyInput } from '../end-users/policy';
+  import PersonalKeysPolicyFields from './PersonalKeysPolicyFields.svelte';
+  import { selfServiceKeysError, selfServiceKeysForm, selfServiceKeysInput } from './selfServiceKeysPolicy';
   import { goto } from '$app/navigation';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import FormDialog from '#lib/components/FormDialog.svelte';
@@ -41,7 +43,8 @@
     renameProject,
     type ProjectAttributionPolicy,
     type ProjectEndUserPolicy,
-    type ProjectLimitTemplates
+    type ProjectLimitTemplates,
+    type ProjectSelfServiceKeysPolicy
   } from './api';
   import {
     getProjectRouteGroups,
@@ -116,12 +119,17 @@
     access.allows('PUT /api/v1/projects/{project_id}/end-user-policy') &&
       (access.globalScope || selected?.role === 'manager')
   );
+  const selfServiceEditable = $derived(
+    access.allows('PUT /api/v1/projects/{project_id}/self-service-keys-policy') &&
+      (access.globalScope || selected?.role === 'manager')
+  );
 
   const ALL_TABS = [
     { key: 'members', label: 'Members' },
     { key: 'models', label: 'Models and routes' },
     { key: 'end-users', label: 'End users' },
-    { key: 'limits', label: 'Spending limits' }
+    { key: 'limits', label: 'Spending limits' },
+    { key: 'self-service-keys', label: 'Personal keys' }
   ] as const;
   type ProjectTabKey = (typeof ALL_TABS)[number]['key'];
 
@@ -322,6 +330,35 @@
             {editable}
           />
           <ProjectAttributionBudgetsPanel projectId={selected.id} {editable} />
+        </section>
+      {:else if activeTab === 'self-service-keys'}
+        <section class="group" aria-labelledby="project-self-service-keys">
+          <h2 id="project-self-service-keys" class="sr-only">Personal keys</h2>
+          <ProjectPolicyEditor
+            name="personal self-service keys policy"
+            savedMessage="Personal self-service keys policy saved."
+            queryKey={projectKeys.selfServiceKeysPolicy(selected.id)}
+            fetch={(signal) =>
+              getProjectResource<ProjectSelfServiceKeysPolicy>(
+                '/api/v1/projects/{project_id}/self-service-keys-policy',
+                selected.id,
+                signal
+              )}
+            save={(etag, input) =>
+              putProjectResource<ProjectSelfServiceKeysPolicy>(
+                '/api/v1/projects/{project_id}/self-service-keys-policy',
+                selected.id,
+                etag,
+                { policy: input }
+              )}
+            toForm={(doc?: ProjectSelfServiceKeysPolicy) => selfServiceKeysForm(doc?.policy)}
+            toInput={selfServiceKeysInput}
+            validate={selfServiceKeysError}
+            fields={PersonalKeysPolicyFields}
+            prefix={`project-${selected.id}-self-service-keys`}
+            projectId={selected.id}
+            editable={selfServiceEditable}
+          />
         </section>
       {/if}
     {/key}

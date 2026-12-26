@@ -294,7 +294,7 @@ func readBreakdown(ctx context.Context, q database.Queryer, f Filters, dimension
 	f.usageRows(&query, scope)
 	expression := dimensionExpressions[dimension]
 	if dimension == DimensionAttribution {
-		expression = "attribution->>" + query.bind(*f.AttributionKey)
+		expression = "attribution->>" + query.bind(*f.attributionBreakdownKey())
 	}
 	query.push(" SELECT " + expression + " AS dimension, " + totalsColumns + " FROM report_rows" +
 		" GROUP BY dimension ORDER BY 2 DESC, dimension LIMIT ")

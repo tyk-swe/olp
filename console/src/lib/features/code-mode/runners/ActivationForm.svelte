@@ -2,7 +2,9 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { untrack } from 'svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -83,6 +85,7 @@
 <form class="stack" novalidate onsubmit={submit}>
   <fieldset class="stack" disabled={action.busy || disabled || activated}>
     <legend>Activate account</legend>
+    <FormRequiredLegend />
     <SelectField
       label="Protocol"
       placeholder="Choose protocol"
@@ -98,6 +101,12 @@
     />
     {#if draft.protocol}
       <InputField label="Search models" type="search" bind:value={term} />
+      <FilterStatus
+        count={matches.length}
+        filtering={Boolean(term.trim())}
+        filterKey={`${draft.protocol}:${term.trim()}`}
+        itemLabel={['model', 'models']}
+      />
       <div class="page-actions">
         <Button
           small

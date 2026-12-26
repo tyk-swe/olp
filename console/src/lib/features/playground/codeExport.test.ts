@@ -272,4 +272,103 @@ describe('generateCodeSnippet', () => {
     expect(audioTs).toContain('new FormData()');
     expect(audioTs).toContain('form.set(\'response_format\', "verbose_json")');
   });
+
+  it('exports published olp_prompt references without messages across curl, Python, and TypeScript', () => {
+    const base: CodeExportInput = {
+      model: 'support-chat',
+      surface: 'openai',
+      system: 'System {{tone}}',
+      messages: [{ role: 'user', content: 'Help {{customer}}' }],
+      temperature: 0.2,
+      stream: false,
+      baseUrl: 'https://proxy.example.com',
+      promptReference: { id: 'pub-prompt-1', label: 'production', variables: { customer: 'Acme', tone: 'concise' } }
+    };
+
+    const openaiCurl = generateCodeSnippet('curl', base);
+    expect(openaiCurl).toContain('https://proxy.example.com/v1/chat/completions');
+    expect(openaiCurl).toContain('"olp_prompt"');
+    expect(openaiCurl).toContain('"id": "pub-prompt-1"');
+    expect(openaiCurl).toContain('"label": "production"');
+    expect(openaiCurl).toContain('"customer": "Acme"');
+    expect(openaiCurl).not.toContain('"messages"');
+
+    const anthropicPy = generateCodeSnippet('python', {
+      ...base,
+      surface: 'anthropic',
+      promptReference: { id: 'pub-prompt-1', revisionId: 'rev-999', variables: { customer: 'Acme' } }
+    });
+    expect(anthropicPy).toContain('https://proxy.example.com/v1/messages');
+    expect(anthropicPy).toContain('"olp_prompt"');
+    expect(anthropicPy).toContain('"revision_id": "rev-999"');
+    expect(anthropicPy).not.toContain('"messages"');
+    expect(anthropicPy).not.toContain('"system"');
+
+    const geminiTs = generateCodeSnippet('typescript', {
+      ...base,
+      surface: 'gemini',
+      promptReference: { id: 'pub-prompt-1', label: 'staging' }
+    });
+    expect(geminiTs).toContain('https://proxy.example.com/v1beta/models/support-chat:generateContent');
+    expect(geminiTs).toContain('"olp_prompt"');
+    expect(geminiTs).toContain('"label": "staging"');
+    expect(geminiTs).not.toContain('"contents"');
+    expect(geminiTs).not.toContain('"systemInstruction"');
+    expect(geminiTs).not.toContain('"variables"');
+  });
+
+  it('exports provider-specific multimodal image blocks with base64 placeholders across OpenAI, Anthropic, and Gemini', () => {
+    const inlinePng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const visionInput: CodeExportInput = {
+      model: 'vision-route',
+      surface: 'openai',
+      messages: [
+        {
+          role: 'user',
+          content: 'Compare these two images.',
+          attachments: [
+            { url: inlinePng, mime_type: 'image/png', filename: 'local.png' },
+            { url: 'https://example.com/remote.webp', filename: 'remote.webp' }
+          ]
+        }
+      ],
+      stream: false,
+      baseUrl: 'https://proxy.example.com'
+    };
+
+    const openaiCurl = generateCodeSnippet('curl', visionInput);
+    expect(openaiCurl).toContain('"type": "image_url"');
+    expect(openaiCurl).toContain('data:image/png;base64,<BASE64_IMAGE_DATA>');
+    expect(openaiCurl).toContain('https://example.com/remote.webp');
+    expect(openaiCurl).not.toContain('iVBORw0KGgo');
+
+    const openaiPy = generateCodeSnippet('python', visionInput);
+    expect(openaiPy).toContain('"type": "image_url"');
+    expect(openaiPy).toContain('<BASE64_IMAGE_DATA>');
+
+    const openaiTs = generateCodeSnippet('typescript', visionInput);
+    expect(openaiTs).toContain('"type": "image_url"');
+    expect(openaiTs).toContain('https://example.com/remote.webp');
+
+    const anthropicInput: CodeExportInput = { ...visionInput, surface: 'anthropic' };
+    const anthropicCurl = generateCodeSnippet('curl', anthropicInput);
+    expect(anthropicCurl).toContain('"type": "image"');
+    expect(anthropicCurl).toContain('"type": "base64"');
+    expect(anthropicCurl).toContain('"media_type": "image/png"');
+    expect(anthropicCurl).toContain('"data": "<BASE64_IMAGE_DATA>"');
+    expect(anthropicCurl).toContain('"type": "url"');
+    expect(anthropicCurl).toContain('"url": "https://example.com/remote.webp"');
+    expect(anthropicCurl).not.toContain('iVBORw0KGgo');
+
+    const geminiInput: CodeExportInput = { ...visionInput, surface: 'gemini' };
+    const geminiCurl = generateCodeSnippet('curl', geminiInput);
+    expect(geminiCurl).toContain('"inlineData"');
+    expect(geminiCurl).toContain('"mimeType": "image/png"');
+    expect(geminiCurl).toContain('"data": "<BASE64_IMAGE_DATA>"');
+    expect(geminiCurl).toContain('"fileData"');
+    expect(geminiCurl).toContain('"mimeType": "image/webp"');
+    expect(geminiCurl).toContain('"fileUri": "https://example.com/remote.webp"');
+    expect(geminiCurl).not.toContain('iVBORw0KGgo');
+  });
 });

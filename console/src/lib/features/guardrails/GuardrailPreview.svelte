@@ -4,6 +4,7 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -27,8 +28,13 @@
     ['mistral-fim', 'Mistral Fill-in-the-Middle'],
     ['cohere-chat-v2', 'Cohere Chat']
   ] as const;
+  const batchSurfaces = [
+    ['openai-batch', 'OpenAI Batch'],
+    ['anthropic-batch', 'Anthropic Batch'],
+    ['gemini-batch', 'Gemini Batch'],
+    ['cloud-batch', 'Cloud Batch']
+  ] as const;
   const uninspected: Readonly<Record<string, readonly string[]>> = {
-    batch: ['openai-batch', 'anthropic-batch', 'gemini-batch', 'cloud-batch'],
     bedrock_invoke: ['bedrock-invoke'],
     realtime: ['openai-realtime', 'gemini-live', 'native-duplex'],
     passthrough: ['native']
@@ -81,13 +87,15 @@
   const surfaces = $derived(
     operation === 'generation'
       ? generation.map(([id, label]) => ({ id, label }))
-      : [
-          ...operationDialects.map(({ id, label }) => ({ id, label })),
-          ...(uninspected[operation] ?? []).map((id) => ({ id, label: id })),
-          ...(!uninspected[operation] && operation && !operationDialects.length
-            ? [{ id: 'openai', label: 'OpenAI' }]
-            : [])
-        ]
+      : operation === 'batch'
+        ? batchSurfaces.map(([id, label]) => ({ id, label }))
+        : [
+            ...operationDialects.map(({ id, label }) => ({ id, label })),
+            ...(uninspected[operation] ?? []).map((id) => ({ id, label: id })),
+            ...(!uninspected[operation] && operation && !operationDialects.length
+              ? [{ id: 'openai', label: 'OpenAI' }]
+              : [])
+          ]
   );
   const canStream = $derived(
     ['generation', 'bedrock_invoke', 'image_generation', 'image_edit', 'speech', 'transcription'].includes(operation)
@@ -153,6 +161,7 @@
         submitted = null;
       }}
     >
+      <FormRequiredLegend />
       <SelectField
         label="Route"
         required

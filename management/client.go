@@ -50,7 +50,16 @@ func (operation Operation) Request(ctx context.Context, args Arguments) (*http.R
 			if parameter.Required && (!ok || value == nil) {
 				return nil, fmt.Errorf("missing query parameter %s", parameter.Name)
 			}
-			if ok && value != nil {
+			if ok && value != nil && parameter.Type == "array" {
+				values, err := queryStrings(value)
+				if err != nil {
+					return nil, fmt.Errorf("invalid query parameter %s: %w", parameter.Name, err)
+				}
+				if parameter.Required && len(values) == 0 {
+					return nil, fmt.Errorf("missing query parameter %s", parameter.Name)
+				}
+				query[parameter.Name] = values
+			} else if ok && value != nil {
 				text, err := queryScalar(parameter.Type, value)
 				if err != nil {
 					return nil, fmt.Errorf("invalid query parameter %s: %w", parameter.Name, err)
@@ -119,11 +128,37 @@ func (operation Operation) Request(ctx context.Context, args Arguments) (*http.R
 	return req, nil
 }
 
+// Exploded form arrays can come from a Go caller or a JSON-decoded tool call.
+func queryStrings(value any) ([]string, error) {
+	switch values := value.(type) {
+	case []string:
+		return values, nil
+	case []any:
+		out := make([]string, len(values))
+		for i, item := range values {
+			text, ok := item.(string)
+			if !ok {
+				return nil, errors.New("expected an array of strings")
+			}
+			out[i] = text
+		}
+		return out, nil
+	default:
+		return nil, errors.New("expected an array of strings")
+	}
+}
+
 // queryScalar encodes only the scalar shapes the generated registry admits.
 // Omitted optional values (including nil) never become a literal "null";
 // false and zero are values. JSON numbers and Go integers retain exact digits.
 func queryScalar(kind string, value any) (string, error) {
 	if number, ok := value.(json.Number); ok {
+		if kind == "number" {
+			if _, err := number.Float64(); err != nil || !json.Valid([]byte(number)) {
+				return "", errors.New("must be a finite number")
+			}
+			return number.String(), nil
+		}
 		if kind != "integer" {
 			return "", errors.New("must match the declared scalar type")
 		}
@@ -149,17 +184,20 @@ func queryScalar(kind string, value any) (string, error) {
 		if v.Kind() == reflect.Bool {
 			return strconv.FormatBool(v.Bool()), nil
 		}
-	case "integer":
+	case "integer", "number":
 		switch v.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 			return strconv.FormatInt(v.Int(), 10), nil
 		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 			return strconv.FormatUint(v.Uint(), 10), nil
-		case reflect.Float64:
+		case reflect.Float32, reflect.Float64:
 			n := v.Float()
+			if kind == "number" && !math.IsNaN(n) && !math.IsInf(n, 0) {
+				return strconv.FormatFloat(n, 'g', -1, v.Type().Bits()), nil
+			}
 			// A default JSON decoder uses float64. Refuse values whose original
 			// integer digits may already have been rounded; UseNumber preserves them.
-			if !math.IsNaN(n) && !math.IsInf(n, 0) && math.Trunc(n) == n && math.Abs(n) <= 1<<53-1 {
+			if v.Kind() == reflect.Float64 && math.Trunc(n) == n && math.Abs(n) <= 1<<53-1 {
 				return strconv.FormatFloat(n, 'f', 0, 64), nil
 			}
 		}

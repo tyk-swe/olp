@@ -5,6 +5,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import Advanced from '#lib/components/Advanced.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -94,6 +95,7 @@
 </script>
 
 <form class="stack" novalidate onsubmit={submit}>
+  <FormRequiredLegend />
   <fieldset disabled={action.busy} class="stack">
     {#if canList}
       <QueryView query={builds} loading="Loading approved builds…" compact>

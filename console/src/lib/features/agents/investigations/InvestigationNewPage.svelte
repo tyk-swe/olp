@@ -3,6 +3,7 @@
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
@@ -158,6 +159,7 @@
 <PageHeader title="New investigation" back={{ href: resolve('investigations'), label: 'All investigations' }} />
 <QueryError query={projects} title="Project memberships didn’t load" retryLabel="Retry memberships" />
 <form novalidate onsubmit={save}>
+  <FormRequiredLegend />
   <SelectField
     label="Project"
     error={saveAction.fieldErrors.projectId}

@@ -530,3 +530,49 @@ func TestBulkAPIKeysConstantQueryCountAndInstallationScopedAudit(t *testing.T) {
 		t.Fatalf("expected 25 project-scoped and 25 installation-scoped pause audit rows, got project=%d unscoped=%d", projectAuditCount, unscopedAuditCount)
 	}
 }
+
+func TestPersonalKeyQuotaAndReplay(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	viewer := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag) VALUES($1::uuid,$1::text||'@example.com','Viewer','viewer','assigned',$1::uuid)`, viewer)
+	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'viewer',$3)`, project, viewer, owner)
+	mustExec(t, pool, `UPDATE olp.projects SET self_service_keys_policy='{"enabled":true,"allow_all_routes":true,"max_active_keys_per_user":1}' WHERE id=$1`, project)
+	client := managementHTTPAs(t, pool, viewer, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		keysadmin.NewAPI(server, keys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
+	})
+	const path = "/api/v1/personal-api-keys"
+	body := fmt.Sprintf(`{"name":"mine","project_id":%q,"allow_all_routes":true}`, project)
+	expectStatus(t, "viewer cannot mint an admin key", client.call(t, "POST", "/api/v1/api-keys", "", body), http.StatusForbidden)
+	// Ordinary keys issued before a role change remain under admin control.
+	ordinary := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag,project_id)
+		VALUES($1::uuid,$1::text,decode(repeat('00',32),'hex'),'managed',$2,'{"scopes":["inference"],"allowed_routes":[]}',$1::uuid,$3)`, ordinary, viewer, project)
+	expectStatus(t, "personal endpoint denies creator of ordinary key", client.call(t, "POST", path+"/"+ordinary+"/rotate", fmt.Sprintf("%q", ordinary), ""), http.StatusForbidden)
+	created := expectStatus(t, "create personal key", client.call(t, "POST", path, "", body, "first"), http.StatusCreated)
+	var key struct{ ID string }
+	if err := json.Unmarshal(created.body, &key); err != nil || key.ID == "" {
+		t.Fatalf("missing key identity: %v", err)
+	}
+	listed := expectStatus(t, "viewer lists personal keys", client.call(t, "GET", path, "", ""), http.StatusOK)
+	var page struct {
+		Items []struct {
+			ID       string
+			Personal bool
+		}
+	}
+	if err := json.Unmarshal(listed.body, &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != key.ID || !page.Items[0].Personal {
+		t.Fatalf("personal key list = %s, want only the self-service key", listed.body)
+	}
+	expectStatus(t, "owner can still manage ordinary keys", client.as(t, owner).call(t, "POST", "/api/v1/api-keys/"+ordinary+"/pause", fmt.Sprintf("%q", ordinary), ""), http.StatusOK)
+	expectStatus(t, "owner cannot rotate someone else's key on personal endpoint", client.as(t, owner).call(t, "POST", path+"/"+key.ID+"/rotate", created.etag, ""), http.StatusForbidden)
+	replay := client.call(t, "POST", path, "", body, "first")
+	if replay.status != http.StatusCreated || replay.location != created.location || string(replay.body) != string(created.body) {
+		t.Errorf("replaying the last permitted creation did not return its original result (HTTP %d)", replay.status)
+	}
+	expectStatus(t, "enforce key quota", client.call(t, "POST", path, "", body, "second"), http.StatusUnprocessableEntity)
+	mustExec(t, pool, "UPDATE olp.api_keys SET expires_at=now()-interval '1 hour' WHERE id=$1", key.ID)
+	expectStatus(t, "replace an expired key", client.call(t, "POST", path, "", body, "replacement"), http.StatusCreated)
+	expectStatus(t, "renewal also counts toward the quota", client.call(t, "PATCH", path+"/"+key.ID, created.etag, `{"expires_at":null}`), http.StatusUnprocessableEntity)
+}

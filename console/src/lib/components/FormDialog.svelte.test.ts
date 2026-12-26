@@ -173,4 +173,21 @@ describe('FormDialog', () => {
     pendingSave.resolve(json({ ...build, egress_mode: 'public_https', etag: 'etag-2' }));
     await eventually(() => expect(onClose).toHaveBeenCalledOnce());
   });
+
+  it('renders the required fields legend when requiredLegend is enabled and omits it by default', () => {
+    const defaultMount = mountWithState(
+      FormDialog,
+      { title: 'Edit resource', dirty: false, busy: false, children: contentWithCloseAction },
+      { attach: true }
+    );
+    expect(defaultMount.target.querySelector('.form-required-legend')).toBeNull();
+
+    const legendMount = mountWithState(
+      FormDialog,
+      { title: 'Create sink', dirty: false, busy: false, requiredLegend: true, children: contentWithCloseAction },
+      { attach: true }
+    );
+    const legend = legendMount.target.querySelector('.form-required-legend');
+    expect(legend?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Fields marked with * are required.');
+  });
 });

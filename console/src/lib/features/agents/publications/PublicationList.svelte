@@ -71,7 +71,15 @@
         {#if item.revision_id}<code>{item.revision_id}</code>{:else}Draft only{/if}
       </td>
       <td>
-        <Button small disabled={busy} busy={busyKey === `open:${item.id}`} onclick={() => onOpen(item.id)}>Open</Button>
+        <Button
+          small
+          disabled={busy}
+          busy={busyKey === `open:${item.id}`}
+          srContext={item.name}
+          onclick={() => onOpen(item.id)}
+        >
+          Open
+        </Button>
       </td>
     {/snippet}
   </QueryTable>

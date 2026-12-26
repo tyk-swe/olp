@@ -39,12 +39,18 @@
     bulkApiKeys,
     getApiKeyPauseRollout,
     pauseApiKey,
+    pausePersonalApiKey,
     resumeApiKey,
+    resumePersonalApiKey,
     revokeApiKey,
+    revokePersonalApiKey,
     rotateApiKey,
+    rotatePersonalApiKey,
     type ApiKeySecret,
     type BulkApiKeysAction
   } from '#lib/features/access/api-keys/api.js';
+  import type { ConnectionPolicy } from './connectionExample';
+  import PersonalApiKeyDialog from './PersonalApiKeyDialog.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
@@ -77,14 +83,19 @@
   let {
     listState = $bindable(),
     canManage,
+    canSelfServe = false,
+    currentUserId = '',
     onSecret
   }: {
     listState: ApiKeyListState;
     canManage: boolean;
-    onSecret: (secret: ApiKeySecret, key: ApiKey) => void;
+    canSelfServe?: boolean;
+    currentUserId?: string;
+    onSecret: (secret: ApiKeySecret, key: ConnectionPolicy, context?: 'created' | 'rotated') => void;
   } = $props();
 
   const queryClient = useQueryClient();
+  let creatingPersonal = $state(false);
   let rotating = $state<ApiKey | null>(null);
   let preset = $state<(typeof overlapOptions)[number]['value']>('0');
   let overlapSeconds = $state('');
@@ -264,16 +275,23 @@
     rotateMutation.reset();
   }
 
+  function usePersonalEndpoint(key: ApiKey): boolean {
+    return (
+      !canManage && canSelfServe && key.personal === true && Boolean(currentUserId) && key.created_by === currentUserId
+    );
+  }
+
   async function rotate(key: ApiKey) {
     if (busy) return;
     const overlap = validateOverlap(preset === 'custom' ? overlapSeconds : preset);
     if (!rotateMutation.check(overlap)) return;
+    const sendRotate = usePersonalEndpoint(key) ? rotatePersonalApiKey : rotateApiKey;
     await rotateMutation.submit(
       { key, seconds: overlap.value },
-      (input, requestId) => rotateApiKey(input.key, input.seconds, requestId),
+      (input, requestId) => sendRotate(input.key, input.seconds, requestId),
       async (replacement) => {
         rotating = null;
-        onSecret(replacement, key);
+        onSecret(replacement, key, 'rotated');
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
       },
       { key: `rotate-${key.id}`, serverFields: { overlap_seconds: 'overlap' } }
@@ -301,13 +319,15 @@
   }
 
   async function pause(key: ApiKey) {
-    await runKeyAction(key, 'pause', pauseApiKey, () => {
+    const send = usePersonalEndpoint(key) ? pausePersonalApiKey : pauseApiKey;
+    await runKeyAction(key, 'pause', send, () => {
       pauseSavedFor = key.id;
     });
   }
 
   async function resume(key: ApiKey) {
-    await runKeyAction(key, 'resume', resumeApiKey, () => {
+    const send = usePersonalEndpoint(key) ? resumePersonalApiKey : resumeApiKey;
+    await runKeyAction(key, 'resume', send, () => {
       if (pauseSavedFor === key.id) pauseSavedFor = '';
     });
   }
@@ -323,7 +343,8 @@
       }))
     )
       return;
-    await runKeyAction(key, 'revoke', revokeApiKey);
+    const send = usePersonalEndpoint(key) ? revokePersonalApiKey : revokeApiKey;
+    await runKeyAction(key, 'revoke', send);
   }
 
   async function runBulk(action: BulkApiKeysAction) {
@@ -393,6 +414,11 @@
 
 <PageHeader title="API keys">
   {#snippet actions()}
+    {#if canSelfServe}
+      <Button variant={canManage ? 'secondary' : 'primary'} onclick={() => (creatingPersonal = true)}>
+        New personal key
+      </Button>
+    {/if}
     {#if canManage}<a class="button button-primary" href={resolve('keys/new')} bind:this={newKeyLinkEl}>
         New API key
       </a>
@@ -517,6 +543,9 @@
       {#snippet action()}
         {#if hasFilters}<Button onclick={() => void resetAllFilters()}>Reset filters</Button>{/if}
         {#if canManage && !hasFilters}<a class="button button-primary" href={resolve('keys/new')}> Create first key </a>
+        {:else if canSelfServe && !hasFilters}<Button variant="primary" onclick={() => (creatingPersonal = true)}>
+            New personal key
+          </Button>
         {/if}
       {/snippet}
     </EmptyState>
@@ -524,6 +553,8 @@
   <ApiKeyTable
     items={keys.data?.items ?? []}
     {canManage}
+    {canSelfServe}
+    {currentUserId}
     limitsEnforced={services.limitsEnforced}
     busy={busy || keys.isPlaceholderData}
     refreshing={keys.isPlaceholderData}
@@ -540,6 +571,17 @@
     label="API key pages"
   />
 </QueryView>
+
+{#if creatingPersonal}
+  <PersonalApiKeyDialog
+    projects={memberships.data ?? []}
+    onClose={() => (creatingPersonal = false)}
+    onCreated={(secret, policy) => {
+      creatingPersonal = false;
+      onSecret(secret, policy, 'created');
+    }}
+  />
+{/if}
 
 {#if rotating}
   <SecretDialog

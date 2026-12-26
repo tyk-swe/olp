@@ -12,6 +12,8 @@
   let {
     items,
     canManage,
+    canSelfServe = false,
+    currentUserId = '',
     limitsEnforced,
     busy,
     busyKey,
@@ -25,6 +27,8 @@
   }: {
     items: ApiKey[];
     canManage: boolean;
+    canSelfServe?: boolean;
+    currentUserId?: string;
     limitsEnforced: boolean;
     busy: boolean;
     busyKey: string;
@@ -36,6 +40,18 @@
     onResume: (key: ApiKey) => void;
     onRevoke: (key: ApiKey) => void;
   } = $props();
+
+  function canManageRow(key: ApiKey): boolean {
+    if (canManage) return true;
+    return (
+      canSelfServe &&
+      key.personal === true &&
+      Boolean(currentUserId) &&
+      key.created_by === currentUserId &&
+      Boolean(key.project_id) &&
+      !key.workload_issuer_id
+    );
+  }
 
   const selectedCountOnPage = $derived(items.filter((item) => selected.includes(item.id)).length);
   const allSelected = $derived(items.length > 0 && selectedCountOnPage === items.length);
@@ -89,6 +105,7 @@
       {@const budget = budgetState(key.budget)}
       {@const rates = key.effective_limits ?? key}
       {@const usable = isApiKeyUsable(key)}
+      {@const rowEditable = canManageRow(key)}
 
       {#if canManage}<td class="check">
           <label class="check-target">
@@ -180,10 +197,11 @@
         <div class="row-actions">
           <a class="button button-secondary button-sm" href={resolve(`keys/${key.id}`)}>
             {canManage && usable && !key.workload_issuer_id ? 'Edit' : 'View'}
+            <span class="sr-only">{key.name}</span>
           </a>
           <Menu label={`Actions for ${key.name}`}>
-            <a href={resolve(`usage?api_key_id=${key.id}`)}>Usage</a>
-            {#if canManage && usable}
+            <a href={resolve(`usage?api_key_id=${key.id}`)}>Usage <span class="sr-only">for {key.name}</span></a>
+            {#if rowEditable && usable}
               {#if key.paused_at}
                 <button type="button" onclick={() => onResume(key)} disabled={busy}>
                   {busyKey === `resume-${key.id}` ? 'Resuming…' : 'Resume'}
@@ -199,7 +217,7 @@
                 </button>
               {/if}
             {/if}
-            {#if canManage && !key.revoked_at}
+            {#if rowEditable && !key.revoked_at}
               <hr />
               <button type="button" class="danger" onclick={() => onRevoke(key)} disabled={busy}>
                 {busyKey === `revoke-${key.id}` ? 'Revoking…' : 'Revoke'}

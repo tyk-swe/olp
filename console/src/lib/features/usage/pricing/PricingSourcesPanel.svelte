@@ -425,6 +425,7 @@
                     small
                     busy={refreshAction.key === source.id}
                     disabled={Boolean(busy) && refreshAction.key !== source.id}
+                    srContext={source.name}
                     onclick={() => refresh(source)}
                   >
                     {refreshAction.key === source.id ? 'Fetching…' : 'Refresh'}
@@ -516,6 +517,7 @@
                       small
                       busy={false}
                       disabled={Boolean(busy)}
+                      srContext={`schedule for ${source.name}`}
                       onclick={(event) => resetSchedule(source, event.currentTarget)}
                     >
                       Reset
@@ -525,6 +527,7 @@
                       small
                       busy={scheduleAction.key === source.id}
                       disabled={Boolean(busy) && scheduleAction.key !== source.id}
+                      srContext={`for ${source.name}`}
                       onclick={(event) => saveSchedule(source, event.currentTarget)}
                     >
                       {scheduleAction.key === source.id ? 'Saving…' : 'Save schedule'}

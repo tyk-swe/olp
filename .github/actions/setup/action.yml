@@ -10,6 +10,13 @@ inputs:
   go-cache-from:
     description: Restore another job's Go cache without saving it.
     default: ""
+outputs:
+  build-cache-key:
+    description: Rolling cache key for the job's Go build cache.
+    value: ${{ steps.cache.outputs.build-key }}
+  build-cache-path:
+    description: Newline-separated paths for the job's Go build cache.
+    value: ${{ steps.cache.outputs.build-path }}
 runs:
   using: composite
   steps:
@@ -25,36 +32,63 @@ runs:
         OWNER: ${{ inputs.go-cache-from || github.job }}
         GO_VERSION: ${{ steps.go.outputs.go-version }}
         DEPS: ${{ hashFiles('go.mod', 'go.sum') }}
-        LINT: ${{ github.job == 'check-go' && hashFiles('scripts/check-lint.sh', '.golangci.yml') || '' }}
+        LINT_SCRIPT: ${{ (inputs.go-cache-from || github.job) == 'check-go' && hashFiles('scripts/check-lint.sh') || '' }}
+        LINT: ${{ (inputs.go-cache-from || github.job) == 'check-go' && hashFiles('scripts/check-lint.sh', '.golangci.yml') || '' }}
+        RUN_ID: ${{ github.run_id }}
+        RUN_ATTEMPT: ${{ github.run_attempt }}
         SAVE: ${{ !inputs.go-cache-from && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
       run: |
         {
-          echo "key=go-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS-$ImageVersion${LINT:+-$LINT}"
-          echo 'restore-keys<<EOF'
-          echo "go-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS-"
-          echo "go-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-"
-          echo EOF
           echo "save=$SAVE"
-          echo 'path<<EOF'
-          go env GOMODCACHE GOCACHE
+          echo "mod-key=gomod-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$DEPS"
+          echo "mod-restore-keys=gomod-$ImageOS-$RUNNER_ARCH-$GO_VERSION-"
+          echo "mod-path=$(go env GOMODCACHE)"
+          if [[ $OWNER == check-go ]]; then
+            echo "lint-bin-key=golangci-lint-bin-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$LINT_SCRIPT"
+          fi
+          echo "build-key=gocache-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS${LINT:+-$LINT}-$RUN_ID-$RUN_ATTEMPT"
+          echo 'build-restore-keys<<EOF'
+          if [[ -n $LINT ]]; then
+            echo "gocache-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS-$LINT-"
+          fi
+          echo "gocache-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS-"
+          echo "gocache-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-"
+          echo EOF
+          echo 'build-path<<EOF'
+          go env GOCACHE
           if [[ $OWNER == check-go ]]; then
             echo "$HOME/.cache/golangci-lint"
-            echo '.local/bin/golangci-lint-*'
           fi
           echo EOF
         } >> "$GITHUB_OUTPUT"
     - if: steps.cache.outputs.save == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: ${{ steps.cache.outputs.key }}
-        restore-keys: ${{ steps.cache.outputs.restore-keys }}
-        path: ${{ steps.cache.outputs.path }}
+        key: ${{ steps.cache.outputs.mod-key }}
+        restore-keys: ${{ steps.cache.outputs.mod-restore-keys }}
+        path: ${{ steps.cache.outputs.mod-path }}
     - if: steps.cache.outputs.save == 'false'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: ${{ steps.cache.outputs.key }}
-        restore-keys: ${{ steps.cache.outputs.restore-keys }}
-        path: ${{ steps.cache.outputs.path }}
+        key: ${{ steps.cache.outputs.mod-key }}
+        restore-keys: ${{ steps.cache.outputs.mod-restore-keys }}
+        path: ${{ steps.cache.outputs.mod-path }}
+    - if: steps.cache.outputs.save == 'true' && steps.cache.outputs.lint-bin-key != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.cache.outputs.lint-bin-key }}
+        path: .local/bin/golangci-lint-*
+    - if: steps.cache.outputs.save == 'false' && steps.cache.outputs.lint-bin-key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.cache.outputs.lint-bin-key }}
+        path: .local/bin/golangci-lint-*
+    - if: inputs.go-cache == 'true' && github.job != 'contracts'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.cache.outputs.build-key }}
+        restore-keys: ${{ steps.cache.outputs.build-restore-keys }}
+        path: ${{ steps.cache.outputs.build-path }}
     - if: inputs.node-modules == 'true'
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

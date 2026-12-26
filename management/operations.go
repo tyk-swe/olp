@@ -405,7 +405,10 @@ func parameterType(p openAPIParameter, resolve func(json.RawMessage) (json.RawMe
 		return "", err
 	}
 	var schema struct {
-		Type any `json:"type"`
+		Type  any `json:"type"`
+		Items struct {
+			Type string `json:"type"`
+		} `json:"items"`
 	}
 	if len(resolved) > 0 {
 		if err := json.Unmarshal(resolved, &schema); err != nil {
@@ -429,7 +432,8 @@ func parameterType(p openAPIParameter, resolve func(json.RawMessage) (json.RawMe
 	supported := false
 	switch p.In {
 	case "query":
-		supported = isStr && (strType == "string" || strType == "integer" || strType == "boolean") && (style == "" || style == "form")
+		repeated := strType == "array" && schema.Items.Type == "string" && (p.Explode == nil || *p.Explode)
+		supported = isStr && (strType == "string" || strType == "integer" || strType == "number" || strType == "boolean" || repeated) && (style == "" || style == "form")
 	case "path":
 		supported = isStr && strType == "string" && p.Required && (style == "" || style == "simple")
 	case "header":

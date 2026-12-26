@@ -1,12 +1,17 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
 
   let { name, description, children }: { name: string; description?: string; children: Snippet } = $props();
 </script>
 
 <div>
   <h3>{name}</h3>
-  {#if description}<p class="section-help" title={description}>{description}</p>{/if}
+  {#if description}
+    <p class="section-help">
+      <TruncatedValue value={description} label={`${name} description`} clampLines={2} copyable={false} />
+    </p>
+  {/if}
   <small>{@render children()}</small>
 </div>
 
@@ -19,11 +24,7 @@
     font-weight: 600;
   }
   p {
-    display: -webkit-box;
-    line-clamp: 2;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    margin: 0;
   }
   small {
     color: var(--foreground-muted);

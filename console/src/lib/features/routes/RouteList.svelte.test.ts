@@ -292,12 +292,16 @@ it('shows a permission-gated Import LiteLLM config action in the empty state', a
       permitted.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
     ).toBe('Import LiteLLM config')
   );
+  expect(permitted.target.querySelector('a[href$="/settings/configuration?format=portkey"]')?.textContent?.trim()).toBe(
+    'Import Portkey config'
+  );
 
   serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/route-drafts': { items: [] } }), ['read']);
   const viewerState = $state(routeList.empty());
   const viewer = mountWithState(RouteList, { listState: viewerState });
   await eventually(() => expect(viewer.target.textContent).toContain('No published routes'));
   expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
+  expect(viewer.target.querySelector('a[href*="format=portkey"]')).toBeNull();
 });
 
 it('consolidates secondary actions into the row overflow menu and stacks Activated with creator email', async () => {

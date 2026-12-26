@@ -5,9 +5,13 @@
   const initialRoute = $derived(page.url.searchParams.get('route') ?? page.url.searchParams.get('model') ?? '');
   const initialSurface = $derived(page.url.searchParams.get('surface') ?? '');
   const initialOperation = $derived(page.url.searchParams.get('operation') ?? '');
-  const hydrationKey = $derived(`${initialRoute}\0${initialSurface}\0${initialOperation}`);
+  const initialPrompt = $derived(page.url.searchParams.get('prompt') ?? '');
+  const initialRevision = $derived(page.url.searchParams.get('revision') ?? '');
+  const hydrationKey = $derived(
+    `${initialRoute}\0${initialSurface}\0${initialOperation}\0${initialPrompt}\0${initialRevision}`
+  );
 </script>
 
 {#key hydrationKey}
-  <PlaygroundPage {initialRoute} {initialSurface} {initialOperation} />
+  <PlaygroundPage {initialRoute} {initialSurface} {initialOperation} {initialPrompt} {initialRevision} />
 {/key}

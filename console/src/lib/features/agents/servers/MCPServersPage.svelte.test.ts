@@ -364,3 +364,186 @@ it('blocks Close and Escape on the side drawer while MCPServerEditor save is in 
   pendingSave.resolve(json({ ...server, name: 'Updated server', etag: 'after' }));
   await eventually(() => expect(target.querySelector('dialog')).toBeNull());
 });
+
+it('browses certified tools, validates arguments dry-run, and confirms live execution', async () => {
+  const testedServer: MCPServer = mcpServer({
+    name: 'Docs Server',
+    catalog: {
+      protocol_version: '2025-11-25',
+      digest: 'docs-digest',
+      tools: [
+        {
+          name: 'search_docs',
+          description: 'Search product documentation',
+          input_schema: {
+            type: 'object',
+            required: ['query'],
+            properties: {
+              query: { type: 'string', minLength: 1, description: 'Search query' },
+              limit: { type: 'integer', description: 'Max hits' }
+            }
+          }
+        },
+        { name: 'ping', description: 'Check server health', input_schema: { type: 'object', properties: {} } }
+      ]
+    }
+  });
+  const calls = vi.fn<(body: unknown) => unknown>();
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': () => ({ items: [testedServer] }),
+      'GET /api/v1/mcp-servers/server': () => testedServer,
+      'POST /api/v1/mcp-servers/server/tool-tests': async (request) => {
+        const body = await request.json();
+        calls(body);
+        if (body.mode === 'validate') {
+          return {
+            server_id: testedServer.id,
+            revision_id: testedServer.revision_id,
+            revision: testedServer.revision,
+            tool_name: body.tool_name,
+            mode: 'validate',
+            valid: false,
+            validation_errors: ['/query: minLength: got 0, want 1'],
+            executed: false,
+            status: 'invalid_arguments',
+            latency_ms: 0,
+            is_error: false,
+            content: []
+          };
+        }
+        return {
+          server_id: testedServer.id,
+          revision_id: testedServer.revision_id,
+          revision: testedServer.revision,
+          tool_name: body.tool_name,
+          mode: 'live',
+          valid: true,
+          validation_errors: [],
+          executed: true,
+          status: 'succeeded',
+          latency_ms: 84,
+          is_error: false,
+          content: [{ type: 'text', text: 'Found 3 matching docs' }],
+          structured_content: { count: 3 }
+        };
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
+  findButton(target, 'Edit')!.click();
+  flushSync();
+
+  // Structured tool list is visible and searchable
+  await eventually(() => expect(target.textContent).toContain('search_docs'));
+  expect(target.textContent).toContain('ping');
+  expect(target.textContent).toContain('Raw certified catalog JSON');
+
+  const searchInput = findControl(target, 'Search certified tools');
+  setFieldValue(searchInput, 'docs');
+  const toolListText = target.querySelector('.tool-list')?.textContent ?? '';
+  expect(toolListText).toContain('search_docs');
+  expect(toolListText).not.toContain('Check server health');
+
+  // Inspecting tool pre-fills required schema keys
+  findButton(target, 'Inspect search_docs')!.click();
+  flushSync();
+  const argsEditor = findControl(target, 'Tool arguments (JSON)', HTMLTextAreaElement);
+  expect(JSON.parse(argsEditor.value)).toEqual({ query: 'a' });
+
+  // Dry-run validation reports schema mismatches
+  findButton(target, 'Validate arguments')!.click();
+  flushSync();
+  await eventually(() => expect(target.textContent).toContain('Schema mismatch'));
+  expect(target.textContent).toContain('/query: minLength: got 0, want 1');
+
+  // Live test requires explicit confirmation and renders structured output
+  setFieldValue(argsEditor, '{"query": "oauth"}');
+  findButton(target, 'Run live test')!.click();
+  flushSync();
+  expect(calls).toHaveBeenCalledTimes(1);
+  await eventually(() => expect(findButton(target, 'Confirm live test')).toBeDefined());
+  findButton(target, 'Confirm live test')!.click();
+  flushSync();
+
+  await eventually(() => expect(target.textContent).toContain('Found 3 matching docs'));
+  expect(target.textContent).toContain('84 ms');
+  expect(target.textContent).toContain('isError: false');
+  expect(target.textContent).toContain('"count": 3');
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(calls).toHaveBeenLastCalledWith({ tool_name: 'search_docs', arguments: { query: 'oauth' }, mode: 'live' });
+});
+
+it('allows read-only users to browse certified tools without invoking tests', async () => {
+  const catalogServer: MCPServer = mcpServer({
+    catalog: {
+      protocol_version: '2025-11-25',
+      digest: 'read-digest',
+      tools: [{ name: 'lookup', description: 'Lookup record', input_schema: { type: 'object', properties: {} } }]
+    }
+  });
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': () => ({ items: [catalogServer] }),
+      'GET /api/v1/mcp-servers/server': () => catalogServer
+    }),
+    ['read']
+  );
+
+  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'View')).toBeDefined());
+  findButton(target, 'View')!.click();
+  flushSync();
+
+  await eventually(() => expect(target.textContent).toContain('lookup'));
+  findButton(target, 'Inspect lookup')!.click();
+  flushSync();
+
+  expect(target.textContent).toContain('Configuration permission is required to run tool tests.');
+  expect(findButton(target, 'Run live test')).toBeUndefined();
+  expect(findButton(target, 'Validate arguments')).toBeUndefined();
+});
+
+it('explains personal grant requirements for OAuth servers and hides live static-credential execution', async () => {
+  const oauthServer: MCPServer = mcpServer({
+    oauth: {
+      client_id: 'client-1',
+      audience: 'tools',
+      scopes: ['tools.read'],
+      authorization_endpoint: 'https://auth.example.test/authorize',
+      token_endpoint: 'https://auth.example.test/token'
+    },
+    catalog: {
+      protocol_version: '2025-11-25',
+      digest: 'oauth-digest',
+      tools: [{ name: 'calendar_list', description: 'List events', input_schema: { type: 'object', properties: {} } }]
+    }
+  });
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': () => ({ items: [oauthServer] }),
+      'GET /api/v1/mcp-servers/server': () => oauthServer
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
+  findButton(target, 'Edit')!.click();
+  flushSync();
+
+  await eventually(() => expect(target.textContent).toContain('calendar_list'));
+  findButton(target, 'Inspect calendar_list')!.click();
+  flushSync();
+
+  expect(target.textContent).toContain('Personal user grant required');
+  expect(target.textContent).toContain('Manage personal grants');
+  expect(findButton(target, 'Validate arguments')).toBeDefined();
+  expect(findButton(target, 'Run live test')).toBeUndefined();
+});

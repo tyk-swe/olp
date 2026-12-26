@@ -25,6 +25,7 @@ func TestRoleAndDelegationMatrix(t *testing.T) {
 		{AccessRead, "access_read", 2, true, true},
 		{Access, "access", 1, true, true},
 		{Self, "self", 4, false, false},
+		{SelfKeys, "self_keys", 4, false, false},
 		{ManageSessions, "manage_sessions", 1, true, false},
 		{ManageTokens, "manage_tokens", 1, true, false},
 		{ManageProjects, "manage_projects", 1, true, true},

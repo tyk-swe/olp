@@ -6,6 +6,10 @@ import type { Definition } from '#lib/domain/guardrails/api.js';
 
 export type Policy = components['schemas']['GuardrailPolicy'];
 export type Result = components['schemas']['GuardrailApplyResult'];
+export type CompareInput = components['schemas']['GuardrailCompareInput'];
+export type CompareTarget = components['schemas']['GuardrailCompareTarget'];
+export type CompareResult = components['schemas']['GuardrailCompareResult'];
+export type CompareItemResult = components['schemas']['GuardrailCompareItemResult'];
 export type PreviewSelection = operations['preview_guardrails']['parameters']['query'];
 export type PreviewEntry = components['schemas']['GuardrailPreviewEntry'];
 export const getGuardrailPreview = async (query: PreviewSelection, signal?: AbortSignal) =>
@@ -79,6 +83,9 @@ export async function attachPolicy(body: components['schemas']['GuardrailAttachm
 }
 export async function evaluatePolicy(body: components['schemas']['GuardrailApplyInput']) {
   return unwrap(await apiClient.POST('/api/v1/guardrails/evaluate', { body }));
+}
+export async function compareGuardrails(body: CompareInput) {
+  return unwrap(await apiClient.POST('/api/v1/guardrails/compare', { body }));
 }
 
 export type Credential = components['schemas']['GuardrailCredential'];

@@ -7,9 +7,37 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestRequestJSONQueryFilters(t *testing.T) {
+	t.Parallel()
+	op, ok := Lookup("list_requests")
+	if !ok {
+		t.Fatal("missing list_requests operation")
+	}
+	var args Arguments
+	if err := json.Unmarshal([]byte(`{"query":{"attribution":["team=A+B","env=dev"],"feedback_max":0.75}}`), &args); err != nil {
+		t.Fatal(err)
+	}
+	req, err := op.Request(t.Context(), args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := req.URL.Query(); !slices.Equal(q["attribution"], []string{"team=A+B", "env=dev"}) || q.Get("feedback_max") != "0.75" {
+		t.Fatalf("unexpected query %v", q)
+	}
+	for _, query := range []map[string]any{
+		{"attribution": "env"}, {"attribution": []any{"env", nil}}, {"feedback_min": math.NaN()},
+		{"feedback_max": json.Number("1e999")}, {"feedback_min": json.Number("01")},
+	} {
+		if _, err := op.Request(t.Context(), Arguments{Query: query}); err == nil {
+			t.Errorf("accepted invalid query %v", query)
+		}
+	}
+}
 
 func TestRequestParameters(t *testing.T) {
 	t.Parallel()

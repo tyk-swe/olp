@@ -100,6 +100,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
           tab(SECTIONS.signedUsageRecords, 'exports/signed', 'GET /api/v1/sinks')
         ]
       }),
+      item('Batch jobs', 'batch-jobs', 'box', { route: 'GET /api/v1/batch-jobs' }),
       item('Media jobs', 'media-jobs', 'media', { route: 'GET /api/v1/media-jobs' }),
       item('Provider resources', 'provider-resources', 'box', { route: 'GET /api/v1/provider-resources' })
     ]

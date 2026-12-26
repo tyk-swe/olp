@@ -58,6 +58,7 @@
             small
             disabled={working || grants.isFetching}
             busy={revokingId === grant.grant_id}
+            srContext={`grant for ${grant.binding.agent_id ?? grant.binding.server_id}`}
             onclick={() => onRevoke(grant.grant_id!)}
           >
             Revoke

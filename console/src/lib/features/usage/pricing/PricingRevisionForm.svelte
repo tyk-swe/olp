@@ -3,6 +3,7 @@
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import Button from '#lib/components/Button.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import InputField from '#lib/components/InputField.svelte';
@@ -43,6 +44,7 @@
 </script>
 
 <form novalidate class="card stack-card" onsubmit={onSubmit}>
+  <FormRequiredLegend />
   <div class="form-grid">
     <FormField label="Provider kind" error={kindsQuery.isError ? errorMessage(kindsQuery.error) : undefined}>
       {#snippet control(attributes)}

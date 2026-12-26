@@ -62,6 +62,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -139,6 +145,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -207,6 +219,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -263,6 +281,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -319,6 +343,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -389,6 +419,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -460,6 +496,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -536,6 +578,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -548,6 +596,97 @@
               }
             },
             "description": "Usage time series"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/telemetry": {
+      "get": {
+        "description": "Compute summary and bucketed error-rate, latency, and TTFT telemetry from retained request history.",
+        "operationId": "usage_telemetry",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
+          },
+          {
+            "description": "Bucket size: hour or day",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "default": "hour"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageTelemetryResponse"
+                }
+              }
+            },
+            "description": "Usage latency and error telemetry"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -643,6 +782,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           }
         ],
         "responses": {
@@ -795,6 +940,300 @@
         },
         "security": [
           {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/saved-views": {
+      "get": {
+        "operationId": "list_saved_views",
+        "summary": "List visible saved views",
+        "description": "List personal, project, and installation saved views visible to the caller.",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "usage",
+                "history"
+              ]
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "project",
+                "installation"
+              ]
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved views visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      },
+      "post": {
+        "operationId": "create_saved_view",
+        "summary": "Create a saved view",
+        "description": "Persist a named usage or history filter set with personal, project, or installation visibility.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Saved view created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/saved-views/{saved_view_id}": {
+      "get": {
+        "operationId": "get_saved_view",
+        "summary": "Get a saved view",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/SavedViewIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved view detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      },
+      "patch": {
+        "operationId": "update_saved_view",
+        "summary": "Update a saved view",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/SavedViewIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/OptionalIfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved view updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      },
+      "delete": {
+        "operationId": "delete_saved_view",
+        "summary": "Delete a saved view",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/SavedViewIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/OptionalIfMatch"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Saved view deleted"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
             "sessionCookie": [
               "usage"
             ]
@@ -2270,6 +2709,439 @@
           "items",
           "totals"
         ]
+      },
+      "TelemetryCoverageResponse": {
+        "properties": {
+          "range_complete": {
+            "type": "boolean"
+          },
+          "retention_days": {
+            "type": "integer"
+          },
+          "retained_since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range_complete",
+          "retention_days",
+          "retained_since"
+        ],
+        "type": "object"
+      },
+      "TelemetryMetrics": {
+        "properties": {
+          "request_count": {
+            "type": "integer"
+          },
+          "error_count": {
+            "type": "integer"
+          },
+          "error_rate": {
+            "type": "number"
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_ttft_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "request_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms",
+          "p95_ttft_ms"
+        ],
+        "type": "object"
+      },
+      "TelemetryPointResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryMetrics"
+          },
+          {
+            "properties": {
+              "bucket": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "bucket"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "UsageTelemetryResponse": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/TelemetryMetrics"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryPointResponse"
+            },
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/TelemetryCoverageResponse"
+          }
+        },
+        "required": [
+          "summary",
+          "items",
+          "coverage"
+        ],
+        "type": "object"
+      },
+      "SavedViewAttributionTag": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "SavedViewFilters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "model": {
+            "type": "string"
+          },
+          "api_key_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "attribution_key": {
+            "type": "string"
+          },
+          "attribution_value": {
+            "type": "string"
+          },
+          "attributions": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/SavedViewAttributionTag"
+            }
+          },
+          "attribution_match": {
+            "type": "string",
+            "enum": [
+              "all",
+              "any"
+            ]
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dimension": {
+            "type": "string",
+            "enum": [
+              "route",
+              "provider",
+              "model",
+              "model_family",
+              "estimate_provenance",
+              "api_key",
+              "end_user",
+              "operation",
+              "attribution",
+              "project",
+              "session"
+            ]
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "day"
+            ]
+          },
+          "status_code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "status_class": {
+            "type": "string",
+            "enum": [
+              "errors",
+              "2xx",
+              "4xx",
+              "5xx"
+            ]
+          },
+          "cache_result": {
+            "type": "string",
+            "enum": [
+              "hit",
+              "semantic-hit",
+              "miss",
+              "bypass",
+              "any_hit"
+            ]
+          },
+          "error_class": {
+            "type": "string"
+          },
+          "started_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "trace_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "requests",
+              "cost",
+              "tokens",
+              "latency",
+              "error_rate"
+            ]
+          },
+          "has_feedback": {
+            "type": "boolean"
+          },
+          "feedback_min": {
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "feedback_max": {
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          }
+        }
+      },
+      "SavedViewResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "visibility",
+          "project_id",
+          "owner_user_id",
+          "filters",
+          "can_edit",
+          "etag",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "usage",
+              "history"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "project",
+              "installation"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "owner_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/SavedViewFilters"
+          },
+          "can_edit": {
+            "type": "boolean"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SavedViewListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedViewResponse"
+            }
+          }
+        }
+      },
+      "SavedViewCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "scope",
+          "visibility",
+          "filters"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "usage",
+              "history"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "project",
+              "installation"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/SavedViewFilters"
+          }
+        }
+      },
+      "SavedViewUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "project",
+              "installation"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/SavedViewFilters"
+          }
+        }
       }
     }
   }

@@ -167,25 +167,32 @@ func generatedArguments(op management.Operation, options options, positional []s
 		if !ok || name == "" {
 			return management.Arguments{}, errors.New("--query requires NAME=VALUE")
 		}
+		var kind string
+		for _, parameter := range op.Parameters {
+			if parameter.In == "query" && parameter.Name == name {
+				kind = parameter.Type
+				break
+			}
+		}
+		if kind == "array" {
+			previous, _ := input.Query[name].([]string)
+			input.Query[name] = append(previous, value)
+			continue
+		}
 		if _, exists := input.Query[name]; exists {
 			return management.Arguments{}, errors.New("duplicate scalar query parameter")
 		}
-		var scalar any = value
-		for _, parameter := range op.Parameters {
-			if parameter.In != "query" || parameter.Name != name {
-				continue
+		switch kind {
+		case "integer", "number":
+			input.Query[name] = json.Number(value)
+		case "boolean":
+			if value != "true" && value != "false" {
+				return management.Arguments{}, fmt.Errorf("--query %s requires true or false", name)
 			}
-			switch parameter.Type {
-			case "integer":
-				scalar = json.Number(value)
-			case "boolean":
-				if value != "true" && value != "false" {
-					return management.Arguments{}, fmt.Errorf("--query %s requires true or false", name)
-				}
-				scalar = value == "true"
-			}
+			input.Query[name] = value == "true"
+		default:
+			input.Query[name] = value
 		}
-		input.Query[name] = scalar
 	}
 	return input, nil
 }
@@ -298,7 +305,7 @@ func (runner Runner) help(group string) error {
 		return err
 	}
 	if group == "configuration" {
-		if _, err := fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig import-litellm --file CONFIG.YAML [--output FILE]\nconfig plan --file DOCUMENT [--format native|litellm] [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN --idempotency-key KEY [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output FILE]"); err != nil {
+		if _, err := fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig import-litellm --file CONFIG.YAML [--output FILE]\nconfig import-portkey --file CONFIG.JSON [--output FILE]\nconfig plan --file DOCUMENT [--format native|litellm|portkey] [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN --idempotency-key KEY [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output FILE]"); err != nil {
 			return err
 		}
 	}

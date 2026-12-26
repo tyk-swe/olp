@@ -121,7 +121,7 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 			if readErr != nil {
 				return httpkit.Reply{}, access.Event{}, readErr
 			}
-			etag, err = projects.WritePolicies(r.Context(), tx, target.id, projects.Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: stored, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
+			etag, err = projects.WritePolicies(r.Context(), tx, target.id, projects.Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: stored, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets, SelfServiceKeys: current.SelfServiceKeys})
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}

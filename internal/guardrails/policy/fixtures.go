@@ -214,6 +214,11 @@ func (a *API) runFixtureSuite(r *http.Request, p authz.Principal, baseline, cand
 	if len(evaluated) != len(batch) {
 		return fixtureReport{}, fixtureUnevaluable()
 	}
+	for _, res := range evaluated {
+		if res.Err != nil {
+			return fixtureReport{}, res.Err
+		}
+	}
 	results := make([]fixtureResult, 0, len(fixtures))
 	for i, fixture := range fixtures {
 		baselineOutcome, err := fixtureOutcomeOf(evaluated[2*i], fixture)

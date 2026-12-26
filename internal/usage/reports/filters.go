@@ -11,6 +11,18 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
+// AttributionFilter matches one attribution tag key and optional value.
+type AttributionFilter struct {
+	Key   string
+	Value *string
+}
+
+const (
+	AttributionMatchAll   = "all"
+	AttributionMatchAny   = "any"
+	MaxAttributionFilters = 8
+)
+
 // Filters select the slice of usage a report covers. Start is inclusive and
 // End exclusive, so adjacent ranges tile without double counting.
 type Filters struct {
@@ -22,6 +34,9 @@ type Filters struct {
 	Operation        *string
 	AttributionKey   *string
 	AttributionValue *string
+	Attributions     []AttributionFilter
+	AttributionMatch string
+	SessionID        *string
 	Projects         ProjectScope
 	providerIDs      []string
 }
@@ -32,6 +47,8 @@ func (f Filters) withRange(start, end time.Time) Filters {
 		Route: f.Route, ProviderID: f.ProviderID, Model: f.Model,
 		APIKey: f.APIKey, Operation: f.Operation, Projects: f.Projects,
 		AttributionKey: f.AttributionKey, AttributionValue: f.AttributionValue,
+		Attributions: f.Attributions, AttributionMatch: f.AttributionMatch,
+		SessionID:   f.SessionID,
 		providerIDs: f.providerIDs,
 	}
 }
@@ -84,7 +101,18 @@ func (f Filters) Validate() error {
 	if f.Operation != nil && !usage.ValidOperation(*f.Operation) {
 		return problem.Fail(http.StatusBadRequest, "invalid_operation", "The operation filter is invalid.")
 	}
-	return validateAttributionFilter(f.AttributionKey, f.AttributionValue)
+	return validateAttributionFilters(f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
+}
+
+func (f Filters) attributionBreakdownKey() *string {
+	if f.AttributionKey != nil {
+		return f.AttributionKey
+	}
+	if len(f.Attributions) == 1 {
+		key := f.Attributions[0].Key
+		return &key
+	}
+	return nil
 }
 
 func validateAttributionFilter(key, value *string) error {
@@ -99,6 +127,71 @@ func validateAttributionFilter(key, value *string) error {
 		return problem.Fail(http.StatusBadRequest, "invalid_filter", "The attribution_value filter is invalid.")
 	}
 	return nil
+}
+
+func validateAttributionFilters(key, value *string, attrs []AttributionFilter, match string, sessionID *string) error {
+	if err := validateAttributionFilter(key, value); err != nil {
+		return err
+	}
+	if match != "" && match != AttributionMatchAll && match != AttributionMatchAny {
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use an attribution_match of all or any.")
+	}
+	if len(attrs) > MaxAttributionFilters {
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use at most 8 attribution filters per query.")
+	}
+	for _, attr := range attrs {
+		if !attribution.ValidKey(attr.Key) {
+			return problem.Fail(http.StatusBadRequest, "invalid_filter", "The attribution filter key is invalid.")
+		}
+		if attr.Value != nil && !attribution.ValidValue(*attr.Value) {
+			return problem.Fail(http.StatusBadRequest, "invalid_filter", "The attribution filter value is invalid.")
+		}
+	}
+	if sessionID != nil && !attribution.ValidValue(*sessionID) {
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "The session_id filter is invalid.")
+	}
+	return nil
+}
+
+func effectiveAttributions(key, value *string, attrs []AttributionFilter) []AttributionFilter {
+	if len(attrs) > 0 {
+		return attrs
+	}
+	if key != nil {
+		return []AttributionFilter{{Key: *key, Value: value}}
+	}
+	return nil
+}
+
+func appendAttributionFilters(q *filterQuery, column string, key, value *string, attrs []AttributionFilter, match string, sessionID *string) {
+	preds := effectiveAttributions(key, value, attrs)
+	if len(preds) > 0 {
+		if match == AttributionMatchAny && len(preds) > 1 {
+			q.push(" AND (")
+			for i, p := range preds {
+				if i > 0 {
+					q.push(" OR ")
+				}
+				if p.Value != nil {
+					q.push("(" + column + " ? " + q.bind(p.Key) + " AND " + column + "->>" + q.bind(p.Key) + " = " + q.bind(*p.Value) + ")")
+				} else {
+					q.push(column + " ? " + q.bind(p.Key))
+				}
+			}
+			q.push(")")
+		} else {
+			for _, p := range preds {
+				q.pushBind(" AND "+column+" ? ", p.Key)
+				if p.Value != nil {
+					q.push(" AND " + column + "->>" + q.bind(p.Key) + " = " + q.bind(*p.Value))
+				}
+			}
+		}
+	}
+	if sessionID != nil {
+		q.pushBind(" AND "+column+" ? ", "session")
+		q.push(" AND " + column + "->>" + q.bind("session") + " = " + q.bind(*sessionID))
+	}
 }
 
 // dimensions appends the dimension filters, which are spelled identically in
@@ -129,12 +222,7 @@ func (f Filters) dimensions(q *filterQuery) {
 }
 
 func (f Filters) attributionFilter(q *filterQuery, column string) {
-	if f.AttributionKey != nil {
-		q.pushBind(" AND "+column+" ? ", *f.AttributionKey)
-	}
-	if f.AttributionValue != nil {
-		q.push(" AND " + column + "->>" + q.bind(*f.AttributionKey) + " = " + q.bind(*f.AttributionValue))
-	}
+	appendAttributionFilters(q, column, f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
 }
 
 // estimatePaired selects the fact rows whose estimation error is knowable: an

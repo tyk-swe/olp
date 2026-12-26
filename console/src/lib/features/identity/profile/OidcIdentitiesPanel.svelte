@@ -51,6 +51,7 @@
             <Button
               small
               busy={busy === identity.id}
+              srContext={identity.email_at_link ?? identity.issuer}
               onclick={() => onUnlink(identity.id, identity.issuer)}
               disabled={!identity.can_unlink || Boolean(busy)}
               title={identity.can_unlink

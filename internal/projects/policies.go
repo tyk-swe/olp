@@ -23,12 +23,13 @@ type Policies struct {
 	Budget             *authority.BudgetPolicy
 	Templates          authority.LimitTemplates
 	AttributionBudgets authority.AttributionBudgets
+	SelfServiceKeys    *authority.SelfServiceKeysPolicy
 }
 
-const policyColumns = "end_user_policy,attribution_policy,route_groups,budget_policy,limit_templates,attribution_budgets"
+const policyColumns = "end_user_policy,attribution_policy,route_groups,budget_policy,limit_templates,attribution_budgets,self_service_keys_policy"
 
 func (p *Policies) targets() []any {
-	return []any{&p.EndUser, &p.Attribution, &p.RouteGroups, &p.Budget, &p.Templates, &p.AttributionBudgets}
+	return []any{&p.EndUser, &p.Attribution, &p.RouteGroups, &p.Budget, &p.Templates, &p.AttributionBudgets, &p.SelfServiceKeys}
 }
 
 func ReadPolicies(ctx context.Context, tx pgx.Tx, id string) (Policies, string, error) {
@@ -89,8 +90,12 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 	if err != nil {
 		return "", err
 	}
+	selfServiceKeys, err := json.Marshal(desired.SelfServiceKeys)
+	if err != nil {
+		return "", err
+	}
 	etag := ids.New()
-	_, writeErr := tx.Exec(ctx, `UPDATE olp.projects SET end_user_policy=NULLIF($2::jsonb,'null'::jsonb),etag=$3,updated_at=now(),attribution_policy=NULLIF($4::jsonb,'null'::jsonb),route_groups=$5::jsonb,budget_policy=NULLIF($6::jsonb,'null'::jsonb),limit_templates=$7::jsonb,attribution_budgets=$8::jsonb WHERE id=$1`, id, endUser, etag, labels, routeGroups, budget, templates, attributionBudgets)
+	_, writeErr := tx.Exec(ctx, `UPDATE olp.projects SET end_user_policy=NULLIF($2::jsonb,'null'::jsonb),etag=$3,updated_at=now(),attribution_policy=NULLIF($4::jsonb,'null'::jsonb),route_groups=$5::jsonb,budget_policy=NULLIF($6::jsonb,'null'::jsonb),limit_templates=$7::jsonb,attribution_budgets=$8::jsonb,self_service_keys_policy=NULLIF($9::jsonb,'null'::jsonb) WHERE id=$1`, id, endUser, etag, labels, routeGroups, budget, templates, attributionBudgets, selfServiceKeys)
 	return etag, writeErr
 }
 
@@ -110,7 +115,7 @@ func (desired PolicyImport) policies(current Policies) Policies {
 	if desired.Templates != nil {
 		templates = *desired.Templates
 	}
-	return Policies{EndUser: ImportedEndUserPolicy(current.EndUser, desired.EndUserDefaults, desired.EndUserTemplate), Attribution: desired.Attribution, RouteGroups: desired.RouteGroups, Budget: desired.Budget, Templates: templates, AttributionBudgets: desired.AttributionBudgets}
+	return Policies{EndUser: ImportedEndUserPolicy(current.EndUser, desired.EndUserDefaults, desired.EndUserTemplate), Attribution: desired.Attribution, RouteGroups: desired.RouteGroups, Budget: desired.Budget, Templates: templates, AttributionBudgets: desired.AttributionBudgets, SelfServiceKeys: current.SelfServiceKeys}
 }
 
 func ImportedEndUserPolicy(existing *authority.EndUserPolicy, defaults *authority.AdmissionLimits, template *string) *authority.EndUserPolicy {
@@ -132,7 +137,7 @@ func (desired PolicyImport) Changes(current Policies) bool {
 }
 
 func (current Policies) equal(desired Policies) bool {
-	return current.AttributionBudgets.Equal(desired.AttributionBudgets) && reflect.DeepEqual(current.Templates, desired.Templates) && reflect.DeepEqual(current.EndUser, desired.EndUser) && equalAttributionPolicy(current.Attribution, desired.Attribution) && current.RouteGroups.Equal(desired.RouteGroups) && reflect.DeepEqual(current.Budget, desired.Budget)
+	return current.AttributionBudgets.Equal(desired.AttributionBudgets) && reflect.DeepEqual(current.Templates, desired.Templates) && reflect.DeepEqual(current.EndUser, desired.EndUser) && equalAttributionPolicy(current.Attribution, desired.Attribution) && current.RouteGroups.Equal(desired.RouteGroups) && reflect.DeepEqual(current.Budget, desired.Budget) && reflect.DeepEqual(current.SelfServiceKeys, desired.SelfServiceKeys)
 }
 
 func ApplyPolicies(ctx context.Context, tx pgx.Tx, principal authz.Principal, changes []PolicyImport) (bool, error) {

@@ -3,6 +3,7 @@
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { Definition } from '#lib/domain/guardrails/api.js';
   import { guardrailTypeLabel } from '#lib/domain/guardrails/labels.js';
@@ -45,7 +46,9 @@
 >
   {#snippet row(value)}
     <td><button class="table-link" onclick={() => onEdit(value)}>{value.name}</button></td>
-    <td><span title={value.type}>{guardrailTypeLabel(value.type)}</span></td>
+    <td>
+      <TruncatedValue value={value.type} display={guardrailTypeLabel(value.type)} label="Guardrail type" valueMono />
+    </td>
     <td>
       {value.revision}
       <StatusBadge

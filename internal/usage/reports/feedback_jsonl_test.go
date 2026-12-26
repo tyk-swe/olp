@@ -1,0 +1,280 @@
+package reports
+
+import (
+	"encoding/json"
+	"math"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCreateFeedbackInputValidate(t *testing.T) {
+	t.Parallel()
+
+	val := 7.5
+	weight := 0.8
+	src := "evaluator"
+	got, err := CreateFeedbackInput{
+		Value:    &val,
+		Weight:   &weight,
+		Source:   &src,
+		Metadata: json.RawMessage(`{"rubric":"accuracy","score_version":2}`),
+	}.Validate()
+	if err != nil {
+		t.Fatalf("valid feedback rejected: %v", err)
+	}
+	if got.Value != 7.5 || got.Weight != 0.8 || got.Source != "evaluator" {
+		t.Fatalf("unexpected validated feedback: %+v", got)
+	}
+
+	// Defaults when optional fields omitted.
+	zero := 0.0
+	def, err := CreateFeedbackInput{Value: &zero}.Validate()
+	if err != nil {
+		t.Fatalf("minimal feedback rejected: %v", err)
+	}
+	if def.Weight != 1.0 || def.Source != "api" || string(def.Metadata) != "{}" {
+		t.Fatalf("unexpected defaults: %+v", def)
+	}
+
+	tooLow := -10.1
+	tooHigh := 10.1
+	nan := math.NaN()
+	negWeight := -0.1
+	overWeight := 1.1
+	badSource := "line1\nline2"
+	longSource := strings.Repeat("a", 65)
+	bigMeta := json.RawMessage(`{"k":"` + strings.Repeat("x", FeedbackMaxMetadataBytes) + `"}`)
+
+	invalidCases := []struct {
+		name   string
+		input  CreateFeedbackInput
+		status int
+	}{
+		{"missing value", CreateFeedbackInput{}, 400},
+		{"NaN value", CreateFeedbackInput{Value: &nan}, 400},
+		{"value below -10", CreateFeedbackInput{Value: &tooLow}, 422},
+		{"value above 10", CreateFeedbackInput{Value: &tooHigh}, 422},
+		{"negative weight", CreateFeedbackInput{Value: &zero, Weight: &negWeight}, 422},
+		{"weight above 1", CreateFeedbackInput{Value: &zero, Weight: &overWeight}, 422},
+		{"control char source", CreateFeedbackInput{Value: &zero, Source: &badSource}, 422},
+		{"overlong source", CreateFeedbackInput{Value: &zero, Source: &longSource}, 422},
+		{"array metadata", CreateFeedbackInput{Value: &zero, Metadata: json.RawMessage(`[1,2,3]`)}, 422},
+		{"oversized metadata", CreateFeedbackInput{Value: &zero, Metadata: bigMeta}, 422},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := tc.input.Validate()
+			p := usageProblem(t, err)
+			if p.Status != tc.status || p.Code != "invalid_feedback" {
+				t.Fatalf("got %d %s, want %d invalid_feedback", p.Status, p.Code, tc.status)
+			}
+		})
+	}
+}
+
+func TestRequestFiltersFeedbackPredicates(t *testing.T) {
+	t.Parallel()
+
+	yes := true
+	no := false
+	minScore := -5.0
+	maxScore := 2.5
+	tooHigh := 12.0
+
+	if p := usageProblem(t, RequestFilters{FeedbackMin: &maxScore, FeedbackMax: &minScore}.Validate()); p.Status != 400 {
+		t.Fatalf("inverted feedback range gave %d, want 400", p.Status)
+	}
+	if p := usageProblem(t, RequestFilters{HasFeedback: &no, FeedbackMin: &minScore}.Validate()); p.Status != 400 {
+		t.Fatalf("has_feedback=false with feedback_min gave %d, want 400", p.Status)
+	}
+	if p := usageProblem(t, RequestFilters{FeedbackMax: &tooHigh}.Validate()); p.Status != 400 {
+		t.Fatalf("feedback_max > 10 gave %d, want 400", p.Status)
+	}
+
+	filters := RequestFilters{
+		HasFeedback: &yes,
+		FeedbackMin: &minScore,
+		FeedbackMax: &maxScore,
+		Projects:    AllProjects(),
+	}
+	if err := filters.Validate(); err != nil {
+		t.Fatalf("valid feedback filters rejected: %v", err)
+	}
+	var q filterQuery
+	filters.push(&q)
+	sql := q.sql()
+	if !strings.Contains(sql, "EXISTS (SELECT 1 FROM olp.request_feedback") {
+		t.Fatalf("expected EXISTS predicate in %q", sql)
+	}
+	if !strings.Contains(sql, ">= $1") || !strings.Contains(sql, "<= $2") {
+		t.Fatalf("expected feedback score bounds in %q", sql)
+	}
+	if len(q.args) != 2 || q.args[0] != minScore || q.args[1] != maxScore {
+		t.Fatalf("unexpected args: %v", q.args)
+	}
+
+	var qNo filterQuery
+	RequestFilters{HasFeedback: &no, Projects: AllProjects()}.push(&qNo)
+	if !strings.Contains(qNo.sql(), "NOT EXISTS (SELECT 1 FROM olp.request_feedback") {
+		t.Fatalf("expected NOT EXISTS predicate in %q", qNo.sql())
+	}
+}
+
+func TestParseJSONLFormat(t *testing.T) {
+	t.Parallel()
+	if got, err := ParseJSONLFormat(""); err != nil || got != JSONLFormatEvalRecord {
+		t.Fatalf("default format = %q, %v; want eval_record", got, err)
+	}
+	if got, err := ParseJSONLFormat("openai_messages"); err != nil || got != JSONLFormatOpenAIMessages {
+		t.Fatalf("openai_messages format = %q, %v", got, err)
+	}
+	_, err := ParseJSONLFormat("parquet")
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("invalid format gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+}
+
+func TestRequestJSONLFormatsAndBounds(t *testing.T) {
+	t.Parallel()
+
+	started := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	status := int32(200)
+	inTok := int64(42)
+	outTok := int64(18)
+	model := "gpt-4o-mini"
+	score := 1.0
+	output := "Hello [REDACTED]!"
+
+	rows := []RequestJSONLRow{
+		{
+			RequestExportRow: RequestExportRow{
+				RequestListItem: RequestListItem{
+					ID:            "req-with-payload",
+					Route:         "support-chat",
+					Operation:     "generation",
+					Surface:       "openai-chat",
+					StartedAt:     started,
+					StatusCode:    &status,
+					AttemptCount:  1,
+					TokenTotals:   TokenTotals{InputTokens: &inTok, OutputTokens: &outTok},
+					FeedbackCount: 1,
+					FeedbackScore: &score,
+				},
+			},
+			Model: &model,
+			FeedbackEntries: []FeedbackEntry{
+				{ID: "fb-1", RequestID: "req-with-payload", Value: 1, Weight: 1, Source: "console", Metadata: json.RawMessage(`{}`), CreatedAt: started},
+			},
+			PayloadAvailable: true,
+			Input:            json.RawMessage(`{"system":"Be helpful","messages":[{"role":"user","content":"Hi [REDACTED]"}]}`),
+			Output:           &output,
+			ToolCalls:        json.RawMessage(`[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"}}]`),
+		},
+		{
+			RequestExportRow: RequestExportRow{
+				RequestListItem: RequestListItem{
+					ID:            "req-no-payload",
+					Route:         "support-chat",
+					Operation:     "generation",
+					Surface:       "openai-chat",
+					StartedAt:     started,
+					StatusCode:    &status,
+					AttemptCount:  1,
+					TokenTotals:   TokenTotals{InputTokens: &inTok, OutputTokens: &outTok},
+					FeedbackCount: 0,
+				},
+			},
+			Model:            &model,
+			FeedbackEntries:  []FeedbackEntry{},
+			PayloadAvailable: false,
+		},
+	}
+
+	evalBytes, err := encodeJSONLRows(rows, JSONLFormatEvalRecord)
+	if err != nil {
+		t.Fatalf("RequestJSONL eval_record: %v", err)
+	}
+	evalLines := strings.Split(strings.TrimSpace(string(evalBytes)), "\n")
+	if len(evalLines) != 2 {
+		t.Fatalf("got %d eval lines, want 2", len(evalLines))
+	}
+	var firstEval, secondEval map[string]any
+	if err := json.Unmarshal([]byte(evalLines[0]), &firstEval); err != nil {
+		t.Fatalf("unmarshal eval line 0: %v", err)
+	}
+	if firstEval["payload_available"] != true || firstEval["output"] != output {
+		t.Fatalf("unexpected first eval line: %+v", firstEval)
+	}
+	if err := json.Unmarshal([]byte(evalLines[1]), &secondEval); err != nil {
+		t.Fatalf("unmarshal eval line 1: %v", err)
+	}
+	if secondEval["payload_available"] != false {
+		t.Fatalf("expected payload_available=false on row without payload: %+v", secondEval)
+	}
+	if _, hasInput := secondEval["input"]; hasInput {
+		t.Fatalf("expected input omitted when payload_available=false")
+	}
+
+	msgBytes, err := encodeJSONLRows(rows, JSONLFormatOpenAIMessages)
+	if err != nil {
+		t.Fatalf("RequestJSONL openai_messages: %v", err)
+	}
+	msgLines := strings.Split(strings.TrimSpace(string(msgBytes)), "\n")
+	if len(msgLines) != 2 {
+		t.Fatalf("got %d openai_messages lines, want 2", len(msgLines))
+	}
+	var firstMsg, secondMsg struct {
+		PayloadAvailable bool            `json:"payload_available"`
+		Messages         []openAIMessage `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(msgLines[0]), &firstMsg); err != nil {
+		t.Fatalf("unmarshal msg line 0: %v", err)
+	}
+	if !firstMsg.PayloadAvailable || len(firstMsg.Messages) != 3 {
+		t.Fatalf("expected 3 messages (system, user, assistant), got %+v", firstMsg)
+	}
+	if firstMsg.Messages[0].Role != "system" || firstMsg.Messages[1].Role != "user" || firstMsg.Messages[2].Role != "assistant" || len(firstMsg.Messages[2].ToolCalls) != 1 {
+		t.Fatalf("unexpected openai messages: %+v", firstMsg.Messages)
+	}
+	if err := json.Unmarshal([]byte(msgLines[1]), &secondMsg); err != nil {
+		t.Fatalf("unmarshal msg line 1: %v", err)
+	}
+	if secondMsg.PayloadAvailable || len(secondMsg.Messages) != 0 {
+		t.Fatalf("expected empty messages with payload_available=false, got %+v", secondMsg)
+	}
+
+	// Row limit: 10001 rows must return 422 export_too_large.
+	_, err = encodeJSONLRows(make([]RequestJSONLRow, 10001), JSONLFormatEvalRecord)
+	if p := usageProblem(t, err); p.Status != 422 || p.Code != "export_too_large" {
+		t.Fatalf("oversized row count gave %d %s, want 422 export_too_large", p.Status, p.Code)
+	}
+
+	// Byte limit: >32 MiB must return 422 export_too_large.
+	hugeOutput := strings.Repeat("a", 4<<20) // 4 MiB per row
+	hugeRows := make([]RequestJSONLRow, 9)   // >36 MiB total
+	for i := range hugeRows {
+		hugeRows[i] = RequestJSONLRow{
+			RequestExportRow: RequestExportRow{
+				RequestListItem: RequestListItem{ID: "req-huge", StartedAt: started},
+			},
+			PayloadAvailable: true,
+			Output:           &hugeOutput,
+		}
+	}
+	_, err = encodeJSONLRows(hugeRows, JSONLFormatEvalRecord)
+	if p := usageProblem(t, err); p.Status != 422 || p.Code != "export_too_large" {
+		t.Fatalf("oversized byte export gave %d %s, want 422 export_too_large", p.Status, p.Code)
+	}
+}
+
+func encodeJSONLRows(items []RequestJSONLRow, format JSONLFormat) ([]byte, error) {
+	var buffer jsonlBuffer
+	for _, item := range items {
+		if err := buffer.appendRow(item, format); err != nil {
+			return nil, err
+		}
+	}
+	return buffer.Bytes(), nil
+}

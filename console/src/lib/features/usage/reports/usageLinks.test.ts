@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { defaultUsageState } from './usageState.js';
+import { usageBucketRequestsHref, usageRowRequestsHref } from './usageLinks.js';
+
+describe('usageRowRequestsHref multi-tag drill-down', () => {
+  const base = defaultUsageState(new Date('2026-04-02T12:00:00Z'));
+
+  it('preserves multiple attribution tags, match mode, and session_id when drilling down by route or session', () => {
+    const applied = {
+      ...base,
+      filters: {
+        ...base.filters,
+        session_id: 'sess-1',
+        attribution: ['team=core', 'env=prod'],
+        attribution_match: 'any' as const
+      }
+    };
+
+    const routeHref = usageRowRequestsHref('route', 'chat-prod', applied);
+    const routeParams = new URLSearchParams(routeHref.split('?')[1]);
+    expect(routeParams.get('route')).toBe('chat-prod');
+    expect(routeParams.get('session_id')).toBe('sess-1');
+    expect(routeParams.getAll('attribution')).toEqual(['team=core', 'env=prod']);
+    expect(routeParams.get('attribution_match')).toBe('any');
+
+    const bucketHref = usageBucketRequestsHref(base.filters.start, 'hour', applied, { errorsOnly: true });
+    const bucketParams = new URLSearchParams(bucketHref.split('?')[1]);
+    expect(bucketParams.get('status_class')).toBe('errors');
+    expect(bucketParams.get('session_id')).toBe('sess-1');
+    expect(bucketParams.getAll('attribution')).toEqual(['team=core', 'env=prod']);
+    expect(bucketParams.get('attribution_match')).toBe('any');
+
+    const sessionHref = usageRowRequestsHref('session', 'sess-2', applied);
+    const sessionParams = new URLSearchParams(sessionHref.split('?')[1]);
+    expect(sessionParams.get('session_id')).toBe('sess-2');
+    expect(sessionParams.getAll('attribution')).toEqual(['team=core', 'env=prod']);
+    expect(sessionParams.get('attribution_match')).toBe('any');
+  });
+
+  it('updates the breakdown attribution key value while keeping other active tags and session_id', () => {
+    const applied = {
+      ...base,
+      dimension: 'attribution' as const,
+      filters: {
+        ...base.filters,
+        session_id: 'sess-9',
+        attribution_key: 'team',
+        attribution: ['team', 'env=prod'],
+        attribution_match: 'all' as const
+      }
+    };
+
+    const href = usageRowRequestsHref('attribution', 'finops', applied);
+    const params = new URLSearchParams(href.split('?')[1]);
+    expect(params.get('session_id')).toBe('sess-9');
+    expect(params.getAll('attribution')).toEqual(['env=prod', 'team=finops']);
+  });
+});

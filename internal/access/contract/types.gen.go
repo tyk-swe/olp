@@ -69,6 +69,48 @@ func (e AgentToolPinClassification) Valid() bool {
 	}
 }
 
+// Defines values for BatchJobGuardrailSummaryAction.
+const (
+	BatchJobGuardrailSummaryActionBlockBatch BatchJobGuardrailSummaryAction = "block_batch"
+	BatchJobGuardrailSummaryActionDropLine   BatchJobGuardrailSummaryAction = "drop_line"
+	BatchJobGuardrailSummaryActionMonitor    BatchJobGuardrailSummaryAction = "monitor"
+	BatchJobGuardrailSummaryActionRedactLine BatchJobGuardrailSummaryAction = "redact_line"
+)
+
+// Valid indicates whether the value is a known member of the BatchJobGuardrailSummaryAction enum.
+func (e BatchJobGuardrailSummaryAction) Valid() bool {
+	switch e {
+	case BatchJobGuardrailSummaryActionBlockBatch:
+		return true
+	case BatchJobGuardrailSummaryActionDropLine:
+		return true
+	case BatchJobGuardrailSummaryActionMonitor:
+		return true
+	case BatchJobGuardrailSummaryActionRedactLine:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BatchJobPreviewResponseStream.
+const (
+	BatchJobPreviewResponseStreamError  BatchJobPreviewResponseStream = "error"
+	BatchJobPreviewResponseStreamOutput BatchJobPreviewResponseStream = "output"
+)
+
+// Valid indicates whether the value is a known member of the BatchJobPreviewResponseStream enum.
+func (e BatchJobPreviewResponseStream) Valid() bool {
+	switch e {
+	case BatchJobPreviewResponseStreamError:
+		return true
+	case BatchJobPreviewResponseStreamOutput:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BillingImportSource.
 const (
 	BillingImportSourceAnthropicCostReport BillingImportSource = "anthropic_cost_report"
@@ -2718,6 +2760,105 @@ type AzureBillingScope struct {
 	SubscriptionIds *[]openapi_types.UUID `json:"subscription_ids,omitempty"`
 }
 
+// BatchJobCounts defines model for BatchJobCounts.
+type BatchJobCounts struct {
+	Cancelled int64                    `json:"cancelled"`
+	Errored   int64                    `json:"errored"`
+	Expected  nullable.Nullable[int64] `json:"expected,omitempty"`
+	Expired   int64                    `json:"expired"`
+	Settled   int64                    `json:"settled"`
+	Succeeded int64                    `json:"succeeded"`
+	Uncertain int64                    `json:"uncertain"`
+}
+
+// BatchJobGuardrailSummary defines model for BatchJobGuardrailSummary.
+type BatchJobGuardrailSummary struct {
+	Action         BatchJobGuardrailSummaryAction `json:"action"`
+	BlockedLines   int64                          `json:"blocked_lines"`
+	DroppedLines   int64                          `json:"dropped_lines"`
+	FlaggedLines   int64                          `json:"flagged_lines"`
+	Phase          string                         `json:"phase"`
+	RedactedLines  int64                          `json:"redacted_lines"`
+	SampleTriggers *[]BatchJobGuardrailTrigger    `json:"sample_triggers,omitempty"`
+	ScannedLines   int64                          `json:"scanned_lines"`
+}
+
+// BatchJobGuardrailSummaryAction defines model for BatchJobGuardrailSummary.Action.
+type BatchJobGuardrailSummaryAction string
+
+// BatchJobGuardrailTrigger defines model for BatchJobGuardrailTrigger.
+type BatchJobGuardrailTrigger struct {
+	Categories  *[]string                 `json:"categories,omitempty"`
+	CustomId    nullable.Nullable[string] `json:"custom_id,omitempty"`
+	GuardrailId string                    `json:"guardrail_id"`
+	LineNumber  int64                     `json:"line_number"`
+	Outcome     string                    `json:"outcome"`
+	Phase       string                    `json:"phase"`
+	RevisionId  string                    `json:"revision_id"`
+}
+
+// BatchJobItem defines model for BatchJobItem.
+type BatchJobItem struct {
+	Adapter          string                                      `json:"adapter"`
+	ApiKeyId         openapi_types.UUID                          `json:"api_key_id"`
+	ApiKeyName       string                                      `json:"api_key_name"`
+	Cancellable      bool                                        `json:"cancellable"`
+	CloseAfter       time.Time                                   `json:"close_after"`
+	ClosedAt         nullable.Nullable[time.Time]                `json:"closed_at,omitempty"`
+	Counts           BatchJobCounts                              `json:"counts"`
+	CreatedAt        time.Time                                   `json:"created_at"`
+	ErrorFileId      nullable.Nullable[string]                   `json:"error_file_id,omitempty"`
+	ExpiresAt        nullable.Nullable[time.Time]                `json:"expires_at,omitempty"`
+	GuardrailSummary nullable.Nullable[BatchJobGuardrailSummary] `json:"guardrail_summary,omitempty"`
+	Id               openapi_types.UUID                          `json:"id"`
+	InputFileId      nullable.Nullable[string]                   `json:"input_file_id,omitempty"`
+	Kind             string                                      `json:"kind"`
+	LastErrorClass   nullable.Nullable[string]                   `json:"last_error_class,omitempty"`
+	LineOperation    string                                      `json:"line_operation"`
+	OutputFileId     nullable.Nullable[string]                   `json:"output_file_id,omitempty"`
+	ParentJobId      nullable.Nullable[openapi_types.UUID]       `json:"parent_job_id,omitempty"`
+	ProviderId       openapi_types.UUID                          `json:"provider_id"`
+	ProviderName     string                                      `json:"provider_name"`
+	ResourceId       string                                      `json:"resource_id"`
+	RetryJobIds      *[]openapi_types.UUID                       `json:"retry_job_ids,omitempty"`
+	Retryable        bool                                        `json:"retryable"`
+	Route            string                                      `json:"route"`
+	SettlementState  string                                      `json:"settlement_state"`
+	State            string                                      `json:"state"`
+	Surface          string                                      `json:"surface"`
+	UpdatedAt        time.Time                                   `json:"updated_at"`
+	UpstreamId       nullable.Nullable[string]                   `json:"upstream_id,omitempty"`
+	UpstreamModel    string                                      `json:"upstream_model"`
+}
+
+// BatchJobListResponse defines model for BatchJobListResponse.
+type BatchJobListResponse struct {
+	Items      []BatchJobItem            `json:"items"`
+	NextCursor nullable.Nullable[string] `json:"next_cursor,omitempty"`
+}
+
+// BatchJobPreviewLine defines model for BatchJobPreviewLine.
+type BatchJobPreviewLine struct {
+	CustomId     nullable.Nullable[string] `json:"custom_id,omitempty"`
+	ErrorCode    nullable.Nullable[string] `json:"error_code,omitempty"`
+	ErrorMessage nullable.Nullable[string] `json:"error_message,omitempty"`
+	Excerpt      string                    `json:"excerpt"`
+	LineNumber   int64                     `json:"line_number"`
+	Redacted     bool                      `json:"redacted"`
+	StatusCode   nullable.Nullable[int]    `json:"status_code,omitempty"`
+}
+
+// BatchJobPreviewResponse defines model for BatchJobPreviewResponse.
+type BatchJobPreviewResponse struct {
+	GuardrailSummary nullable.Nullable[BatchJobGuardrailSummary] `json:"guardrail_summary,omitempty"`
+	Lines            []BatchJobPreviewLine                       `json:"lines"`
+	Stream           BatchJobPreviewResponseStream               `json:"stream"`
+	Truncated        bool                                        `json:"truncated"`
+}
+
+// BatchJobPreviewResponseStream defines model for BatchJobPreviewResponse.Stream.
+type BatchJobPreviewResponseStream string
+
 // BillingImport defines model for BillingImport.
 type BillingImport struct {
 	CredentialConfigured bool               `json:"credential_configured"`
@@ -2784,12 +2925,18 @@ type CapturePolicy struct {
 	Etag           openapi_types.UUID `json:"etag"`
 
 	// ExpiresAt UTC deadline for collecting and enqueueing payloads. Null means no expiry.
-	ExpiresAt nullable.Nullable[time.Time]          `json:"expires_at"`
-	Id        openapi_types.UUID                    `json:"id"`
-	Include   []CapturePolicyInclude                `json:"include"`
-	KeyIds    []openapi_types.UUID                  `json:"key_ids"`
-	MaxBytes  int32                                 `json:"max_bytes"`
-	ProjectId nullable.Nullable[openapi_types.UUID] `json:"project_id"`
+	ExpiresAt nullable.Nullable[time.Time] `json:"expires_at"`
+	Id        openapi_types.UUID           `json:"id"`
+	Include   []CapturePolicyInclude       `json:"include"`
+	KeyIds    []openapi_types.UUID         `json:"key_ids"`
+
+	// LocalRetentionEnabled When true, store redacted payloads in PostgreSQL for filtered JSONL export until local_retention_ttl_seconds elapses.
+	LocalRetentionEnabled *bool `json:"local_retention_enabled,omitempty"`
+
+	// LocalRetentionTtlSeconds Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true; null otherwise.
+	LocalRetentionTtlSeconds nullable.Nullable[int32]              `json:"local_retention_ttl_seconds,omitempty"`
+	MaxBytes                 int32                                 `json:"max_bytes"`
+	ProjectId                nullable.Nullable[openapi_types.UUID] `json:"project_id"`
 
 	// Redact Ordered local detector names. Creation or an explicit redact update pins their active immutable revisions in the policy project (or route project). Omit on unrelated edits to preserve pins; resend to refresh. Empty means unredacted capture.
 	Redact []string `json:"redact"`
@@ -4659,6 +4806,47 @@ type PollingBillingScope struct {
 	WorkspaceIds *[]string `json:"workspace_ids,omitempty"`
 }
 
+// PortkeyCredentialSlot Named credential slot required by a translated Portkey provider. Never carries raw secret material.
+type PortkeyCredentialSlot struct {
+	// CredentialRef Logical credential binding reference (e.g. openai/primary).
+	CredentialRef string `json:"credential_ref"`
+
+	// InlineSecretStripped True when an inline secret value was stripped during translation.
+	InlineSecretStripped bool `json:"inline_secret_stripped"`
+
+	// Provider Translated provider name owning this slot.
+	Provider string `json:"provider"`
+
+	// SourceEnv Environment variable name referenced by the source config, if any.
+	SourceEnv *string `json:"source_env,omitempty"`
+}
+
+// PortkeyImportRequest Portkey JSON config payload to translate into a native OpenLLMProxy configuration document.
+type PortkeyImportRequest struct {
+	// Json Raw Portkey JSON config content.
+	Json string `json:"json"`
+}
+
+// PortkeyImportResponse Translated secret-free native configuration document, required credential slots, and warnings.
+type PortkeyImportResponse struct {
+	// Document Secret-free desired-state artifact using natural destination identities. Code UUIDs are artifact-local references, never requested destination IDs.
+	Document            ConfigurationDocument   `json:"document"`
+	RequiredCredentials []PortkeyCredentialSlot `json:"required_credentials"`
+	Warnings            []PortkeyImportWarning  `json:"warnings"`
+}
+
+// PortkeyImportWarning Structured warning for an unsupported Portkey directive or translation adjustment.
+type PortkeyImportWarning struct {
+	// Code Machine-readable warning category.
+	Code string `json:"code"`
+
+	// Message Human-readable explanation without echoing secret values.
+	Message string `json:"message"`
+
+	// Path JSON path of the affected directive (e.g. cache or targets[0].api_key).
+	Path string `json:"path"`
+}
+
 // PriceCeiling defines model for PriceCeiling.
 type PriceCeiling struct {
 	InputPerMillion  nullable.Nullable[string] `json:"input_per_million,omitempty"`
@@ -5223,7 +5411,7 @@ type RouteSelector struct {
 	Route *string   `json:"route,omitempty"`
 	Tags  *[]string `json:"tags,omitempty"`
 
-	// When Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.
+	// When Conjunction of request features and resolved attribution labels the gateway computes during admission. Every stated condition must hold.
 	When SelectorPredicate `json:"when"`
 }
 
@@ -5288,8 +5476,10 @@ type RoutingPreferences struct {
 // RoutingStrategy defines model for RoutingStrategy.
 type RoutingStrategy string
 
-// SelectorPredicate Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.
+// SelectorPredicate Conjunction of request features and resolved attribution labels the gateway computes during admission. Every stated condition must hold.
 type SelectorPredicate struct {
+	// Attribution Matches when every declared attribution label is present on the resolved caller attribution and equals one of its listed values.
+	Attribution     *map[string][]string                   `json:"attribution,omitempty"`
 	Classifier      nullable.Nullable[ClassifierPredicate] `json:"classifier,omitempty"`
 	MaxInputTokens  nullable.Nullable[int64]               `json:"max_input_tokens,omitempty"`
 	MaxOutputTokens nullable.Nullable[int64]               `json:"max_output_tokens,omitempty"`

@@ -25,6 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	"github.com/tyk-swe/olp/internal/usage/pricebook/admin"
 	"github.com/tyk-swe/olp/internal/usage/rates"
+	"github.com/tyk-swe/olp/internal/usage/savedviews"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -275,4 +276,32 @@ func TestGuardrailPublicationLockFailureIsRetryable(t *testing.T) {
 	}
 	mustExec(t, pool, "UPDATE olp.guardrails SET active_revision_id=NULL WHERE id=$1", id)
 	expectStatus(t, "retry with the original version", write(), http.StatusOK)
+}
+
+func TestSavedViewRejectsStaleMutations(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	view, err := savedviews.Create(ctx, pool, savedviews.CreateParams{
+		Name: "Personal", Scope: savedviews.ScopeHistory, OwnerUserID: f.ownerID,
+		Visibility: savedviews.VisibilityPersonal, Filters: savedviews.Filters{HasFeedback: new(false)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := savedviews.UpdateParams{ID: view.ID, ETag: view.ETag, Name: "Shared", Visibility: savedviews.VisibilityProject, ProjectID: &f.projectID, Filters: view.Filters}
+	changed, err := savedviews.Update(ctx, pool, edit)
+	if err != nil || changed.Filters.HasFeedback == nil || *changed.Filters.HasFeedback || changed.ETag == view.ETag {
+		t.Fatalf("updated view: %+v, %v", changed, err)
+	}
+	if _, err := savedviews.Update(ctx, pool, edit); err == nil {
+		t.Fatal("stale update applied")
+	}
+	if err := savedviews.Delete(ctx, pool, view.ID, view.ETag); err == nil {
+		t.Fatal("stale delete applied")
+	}
+	if err := savedviews.Delete(ctx, pool, changed.ID, changed.ETag); err != nil {
+		t.Fatal(err)
+	}
 }

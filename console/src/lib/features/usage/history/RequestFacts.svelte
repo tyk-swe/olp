@@ -72,6 +72,15 @@
         <p>{data.estimated_cost} {data.currency ?? ''}</p>
       </details>{/if}
   </article>
+  {#if (data.feedback_count ?? 0) > 0 && data.feedback_score != null}
+    <article class="card metric-card">
+      <p>Feedback</p>
+      <strong>
+        {data.feedback_score > 0 ? `+${data.feedback_score.toFixed(2)}` : data.feedback_score.toFixed(2)}
+      </strong>
+      <small>{data.feedback_count} {data.feedback_count === 1 ? 'signal' : 'signals'}</small>
+    </article>
+  {/if}
   {#if data.attribution?.session}
     <article class="card metric-card">
       <p>Session</p>
@@ -240,6 +249,22 @@
       </ul>
     </div>
   {/if}
+  {#if data.feedback?.length}
+    <div class="policy-decisions">
+      <h3>Feedback</h3>
+      <ul>
+        {#each data.feedback as entry (entry.id)}
+          <li>
+            <StatusBadge
+              tone={entry.value > 0 ? 'success' : entry.value < 0 ? 'danger' : 'neutral'}
+              label={entry.value > 0 ? `+${entry.value}` : `${entry.value}`}
+            />
+            · weight {entry.weight} · {entry.source} · {formatDate(entry.created_at)}
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -296,9 +321,15 @@
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.375rem;
+    gap: var(--space-tight);
     margin-top: 0.2rem;
     font-size: var(--text-caption);
+  }
+  .id-meta a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
   }
   @media (max-width: 64rem) {
     dl {

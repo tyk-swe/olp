@@ -39,6 +39,7 @@
           small
           data-remove-message
           disabled={form.messages.length <= 1}
+          srContext={`${index + 1}`}
           onclick={(event) => removeMessage(index, event.currentTarget)}
         >
           Remove message

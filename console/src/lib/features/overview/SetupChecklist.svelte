@@ -9,13 +9,15 @@
     compact = false,
     canCollapse = false,
     onCollapse,
-    onExpand
+    onExpand,
+    onOpenQuickstart
   }: {
     progress: SetupProgress;
     compact?: boolean;
     canCollapse?: boolean;
     onCollapse?: () => void;
     onExpand?: () => void;
+    onOpenQuickstart?: () => void;
   } = $props();
   const current = $derived(progress.steps.find((step) => step.current));
 </script>
@@ -70,9 +72,24 @@
                 <a
                   class="button button-secondary button-sm"
                   href={`${resolve('settings/configuration')}?format=litellm`}
+                  aria-label="Import LiteLLM config"
                 >
                   Import LiteLLM config
                 </a>
+              {/if}
+              {#if index === 0 && !step.complete && progress.canImportPortkey}
+                <a
+                  class="button button-secondary button-sm"
+                  href={`${resolve('settings/configuration')}?format=portkey`}
+                  aria-label="Import Portkey config"
+                >
+                  Import Portkey config
+                </a>
+              {/if}
+              {#if index === 3 && !step.complete && onOpenQuickstart}
+                <Button variant="secondary" small srContext={step.label} onclick={onOpenQuickstart}>
+                  <NavIcon name="code" size={14} /> Quickstart
+                </Button>
               {/if}
             </div>
             {#if step.current && step.permissionNote}

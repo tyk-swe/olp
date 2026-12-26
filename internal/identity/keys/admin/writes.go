@@ -28,6 +28,7 @@ var keyRotationFields = []string{"cost_basis", "enforcement_mode", "daily_cost_l
 
 type storedKey struct {
 	id, etag, name   string
+	createdBy        string
 	policy, document []byte
 	revoked          *time.Time
 	paused           *time.Time
@@ -38,12 +39,27 @@ type storedKey struct {
 
 // lockKey seeds document's expiry from the authoritative column, so an omitted
 // patch field preserves it even when the policy JSON has a stale value.
-func lockKey(r *http.Request, tx pgx.Tx, p authz.Principal, id string) (storedKey, error) {
+// When personal is true, lockKey verifies project view membership, created_by
+// ownership, and the personal flag set only by self-service creation.
+func lockKey(r *http.Request, tx pgx.Tx, p authz.Principal, id string, personal bool) (storedKey, error) {
 	key := storedKey{id: id}
-	err := tx.QueryRow(r.Context(), `SELECT etag::text,name,policy,policy||jsonb_build_object('name',name,'expires_at',expires_at),revoked_at,project_id::text,budget_group_id::text,workload_issuer_id IS NOT NULL,paused_at,expires_at
- FROM olp.api_keys WHERE id=$1 FOR UPDATE`, id).Scan(&key.etag, &key.name, &key.policy, &key.document, &key.revoked, &key.project, &key.group, &key.managed, &key.paused, &key.expires)
+	var isPersonal bool
+	err := tx.QueryRow(r.Context(), `SELECT etag::text,name,created_by::text,policy,policy||jsonb_build_object('name',name,'expires_at',expires_at),revoked_at,project_id::text,budget_group_id::text,workload_issuer_id IS NOT NULL,paused_at,expires_at,personal
+ FROM olp.api_keys WHERE id=$1 FOR UPDATE`, id).Scan(&key.etag, &key.name, &key.createdBy, &key.policy, &key.document, &key.revoked, &key.project, &key.group, &key.managed, &key.paused, &key.expires, &isPersonal)
 	if err != nil {
 		return storedKey{}, err
+	}
+	if personal {
+		if !isPersonal || key.project == nil {
+			return storedKey{}, problem.Forbidden()
+		}
+		if err := p.Project(key.project, authz.View); err != nil {
+			return storedKey{}, err
+		}
+		if key.managed || key.createdBy != p.UserID() {
+			return storedKey{}, problem.Forbidden()
+		}
+		return key, nil
 	}
 	return key, p.Project(key.project, authz.Change)
 }
@@ -113,11 +129,11 @@ func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	return access.Mutate(a.server, r, plan, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(r.Context(), tx, p, project)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		return a.insertKey(r, tx, p, input, lookup)
+		return a.insertKey(r, tx, p, input, lookup, false)
 	})
 }
 
-func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput, lookup string) (httpkit.Reply, access.Event, error) {
+func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput, lookup string, personal bool) (httpkit.Reply, access.Event, error) {
 	input, err := validateAndNormalizeKey(requested, true)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -138,7 +154,7 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,project_id,budget_group_id,policy,etag,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", id, lookup, a.auth.Digest(secrets.APIKeyDigest, secret), strings.TrimSpace(input.Name), p.UserID(), input.ProjectID, group, policy, etag, input.ExpiresAt); err != nil {
+	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,project_id,budget_group_id,policy,etag,expires_at,personal) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", id, lookup, a.auth.Digest(secrets.APIKeyDigest, secret), strings.TrimSpace(input.Name), p.UserID(), input.ProjectID, group, policy, etag, input.ExpiresAt, personal); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, id, input.RouteLimits); err != nil {
@@ -184,7 +200,7 @@ func (a *API) updateAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(a.server, r, access.ProjectRow("api_keys", id).Authority(), func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
-		key, err := lockKey(r, tx, p, id)
+		key, err := lockKey(r, tx, p, id, false)
 		if err != nil {
 			return storedKey{}, err
 		}
@@ -267,7 +283,7 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
-		return lockKey(r, tx, p, id)
+		return lockKey(r, tx, p, id, false)
 	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
 		if err := key.live(r, "This key is already revoked."); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -315,7 +331,7 @@ func (a *API) rotateAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), input, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
-		key, err := lockKey(r, tx, p, id)
+		key, err := lockKey(r, tx, p, id, false)
 		if err == nil && key.managed {
 			return storedKey{}, problem.Fail(409, "workload_managed", "Workload principals do not have API secrets to rotate.")
 		}

@@ -1220,4 +1220,45 @@ describe('playground composer', () => {
     expect(snippetEl()).toContain('"model": "support-chat"');
     expect(mounted.target.querySelector('[data-testid="export-validation-warnings"]')).toBeNull();
   });
+
+  it('submits image-only prompts, preserves attachments across turns, and restores them on failed submit', async () => {
+    const samplePNG =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    let shouldFail = true;
+    const bodies: unknown[] = [];
+
+    serve(async (req) => {
+      route(req, 'POST', '/api/v1/playground');
+      bodies.push(await req.json());
+      if (shouldFail) {
+        return json({ error: { code: 'upstream_error', message: 'Upstream failed' } }, 502);
+      }
+      return json(playgroundResponse('I see a 1x1 pixel.'));
+    });
+
+    const state = playground();
+    state.model = 'vision-route';
+    state.input = '';
+    expect(state.addInputAttachments([{ url: samplePNG, mime_type: 'image/png', filename: 'pixel.png' }])).toBe(true);
+
+    // Failed submit rolls back both message and inputAttachments
+    await state.submit(submitEvent());
+    expect(state.messages).toHaveLength(0);
+    expect(state.inputAttachments).toHaveLength(1);
+    expect(state.inputAttachments[0]?.filename).toBe('pixel.png');
+    expect(bodies[0]).toMatchObject({
+      model: 'vision-route',
+      input: '',
+      attachments: [{ url: samplePNG, mime_type: 'image/png', filename: 'pixel.png' }]
+    });
+
+    // Successful submit keeps image turn in thread and appends assistant reply
+    shouldFail = false;
+    await state.submit(submitEvent());
+    expect(state.inputAttachments).toHaveLength(0);
+    expect(state.messages).toEqual([
+      { role: 'user', content: '', attachments: [{ url: samplePNG, mime_type: 'image/png', filename: 'pixel.png' }] },
+      { role: 'assistant', content: 'I see a 1x1 pixel.' }
+    ]);
+  });
 });
