@@ -210,7 +210,7 @@ func (q inferenceRequest) parse(body []byte, doc oif.Document) (*wire.Request, *
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", "The workflow approval could not be removed from the request.", nil)
 	}
-	return parsed, nil
+	return x.model.generation.parsed, nil
 }
 
 func (q inferenceRequest) decode(body []byte, doc oif.Document) (*wire.Request, *fault.Error) {

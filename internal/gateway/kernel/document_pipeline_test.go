@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -17,6 +18,26 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+func TestResponsesStatelessDefaultKeepsApprovalLocal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	q := h.gateway.Inference.newInferenceRequest(httptest.NewRecorder(), req, wire.Responses, InferenceOptions{})
+	q.x.Caller.authority = h.rt.keys[fullKey]
+	body := []byte(`{"model":"team-chat","input":"hi","olp_approval":{"approved":true,"continuation_token":"local"}}`)
+	parsed, failure := q.parse(body, oif.Document{})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	if failure := q.server.responsesStateGate(t.Context(), q.x, q.x.Caller.authority, parsed); failure != nil {
+		t.Fatal(failure)
+	}
+	generation := q.x.model.generation
+	if len(generation.approval) == 0 || len(generation.parsed.Field("olp_approval")) != 0 || string(generation.parsed.Field("store")) != "false" {
+		t.Fatalf("approval=%s, provider input=%s", generation.approval, generation.parsed.OIF().Document().Raw())
+	}
+}
 
 func makeUnaryResponsesBody(size int, text string) []byte {
 	padding := ""
