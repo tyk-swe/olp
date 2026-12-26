@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { tick } from 'svelte';
+import { flushSync, tick } from 'svelte';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
@@ -277,9 +277,13 @@ it('resolves provider names in shadow comparison headers and falls back cleanly 
 
   const { target } = mountWithState(RoutingReportsPage);
   await eventually(() => expect(target.textContent).toContain('Anthropic Shadow'));
-  expect(target.querySelector(`.entity-name.is-inline[title="${knownProviderID}"]`)?.textContent).toContain(
-    'Anthropic Shadow'
-  );
+  const inlineProvider = target.querySelector('.entity-name.is-inline');
+  expect(inlineProvider?.getAttribute('title')).toBeNull();
+  const providerTrigger = inlineProvider?.querySelector<HTMLButtonElement>('button[type="button"]');
+  expect(providerTrigger?.textContent?.trim()).toBe('Anthropic Shadow');
+  flushSync(() => providerTrigger!.click());
+  const providerPanel = inlineProvider?.querySelector(`#${providerTrigger!.getAttribute('aria-controls')}`);
+  expect(providerPanel?.textContent).toContain(knownProviderID);
   expect(target.querySelector('code.entity-name-fallback')?.textContent).toBe(missingProviderID);
 
   // When the role has usage permission without provider read permission, do not call /api/v1/providers

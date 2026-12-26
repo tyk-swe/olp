@@ -27,6 +27,7 @@ const FORM_INPUT_ELEMENTS = new Set([
 ]);
 
 const GENERIC_ELEMENTS = new Set(['div', 'span']);
+const INTERACTIVE_TITLE_ELEMENTS = new Set(['a', 'button', 'input', 'select', 'textarea', 'summary', 'iframe']);
 const INVALID_GENERIC_ROLES = new Set(['', 'generic', 'presentation', 'none']);
 const NUMERIC_ONLY_RE = /^\s*[+-]?\d+(?:[.,]\d+)?%?\s*$/;
 const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
@@ -1082,6 +1083,41 @@ export const consoleUxPlugin = {
             if (getElementName(node) === 'QueryTable') {
               queryTableDepth -= 1;
             }
+          }
+        };
+      }
+    },
+
+    'no-noninteractive-title': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow HTML title attributes on non-interactive HTML elements so details remain accessible to keyboard, screen reader, and touch users.'
+        },
+        schema: [],
+        messages: {
+          noninteractiveTitle:
+            'Avoid HTML title tooltips on non-interactive <{{element}}> elements. Use InfoPopover (#lib/components/InfoPopover.svelte) or TruncatedValue (#lib/components/TruncatedValue.svelte) instead.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        return {
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            if (node.kind !== 'html') return;
+            const name = getElementName(node);
+            if (!name || INTERACTIVE_TITLE_ELEMENTS.has(name.toLowerCase())) return;
+
+            const attrs = node.startTag?.attributes ?? [];
+            const titleAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'title'
+            );
+            if (!titleAttr || !isNonEmptyAttr(titleAttr)) return;
+
+            context.report({ node: titleAttr, messageId: 'noninteractiveTitle', data: { element: name } });
           }
         };
       }

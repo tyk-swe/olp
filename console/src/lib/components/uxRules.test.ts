@@ -19,6 +19,7 @@ const linter = new ESLint({
         'console-ux/no-generic-aria-label': 'error',
         'console-ux/no-bare-numeric-status-badge': 'error',
         'console-ux/no-dangling-aria-controls': 'error',
+        'console-ux/no-noninteractive-title': 'error',
         'console-ux/require-unmount-focus-handoff': 'error'
       }
     }
@@ -436,5 +437,23 @@ describe('console-ux ESLint rules', () => {
         {/each}
       `)
     ).toEqual([]);
+  });
+
+  it('flags HTML title tooltips on non-interactive elements while allowing interactive elements and Svelte components', async () => {
+    expect(await lintSvelte(`<span title="Full ID">short</span>`)).toContain('console-ux/no-noninteractive-title');
+    expect(await lintSvelte(`<code title={digest}>{short}</code>`)).toContain('console-ux/no-noninteractive-title');
+    expect(await lintSvelte(`<small title="Delivery not guaranteed">Capture queued</small>`)).toContain(
+      'console-ux/no-noninteractive-title'
+    );
+    expect(await lintSvelte(`<p title={description}>{description}</p>`)).toContain(
+      'console-ux/no-noninteractive-title'
+    );
+    expect(await lintSvelte(`<td title={event.action}>Create</td>`)).toContain('console-ux/no-noninteractive-title');
+
+    expect(await lintSvelte(`<button type="button" aria-label="Copy" title="Copy">x</button>`)).toEqual([]);
+    expect(await lintSvelte(`<a href="/requests/1" title="my-route">my-route</a>`)).toEqual([]);
+    expect(await lintSvelte(`<input aria-label="Route" title="my-route" />`)).toEqual([]);
+    expect(await lintSvelte(`<EmptyState title="No items">Add one to begin.</EmptyState>`)).toEqual([]);
+    expect(await lintSvelte(`<span title={undefined}>plain</span>`)).toEqual([]);
   });
 });

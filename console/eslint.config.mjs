@@ -246,7 +246,8 @@ export default [
       'primitives/no-raw-select': 'error',
       'primitives/no-raw-switch': 'error',
       'primitives/no-raw-field-error': 'error',
-      'console-ux/require-form-dialog': 'error'
+      'console-ux/require-form-dialog': 'error',
+      'console-ux/no-noninteractive-title': 'error'
     }
   }
 ];

@@ -14,6 +14,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { auditKeys } from '#lib/features/access/audit/api.js';
   import {
     auditActionLabel,
@@ -159,9 +160,13 @@
       {@const resourceLabel = auditResourceTypeLabel(event.resource_type)}
       <td>{formatDate(event.occurred_at)}</td>
       <td>{auditActorLabel(event)}</td>
-      <td title={event.action}>{actionLabel}</td>
       <td>
-        <strong title={event.resource_type}>{resourceLabel}</strong>
+        <TruncatedValue value={event.action} display={actionLabel} label="Raw audit action" valueMono />
+      </td>
+      <td>
+        <strong>
+          <TruncatedValue value={event.resource_type} display={resourceLabel} label="Raw resource type" valueMono />
+        </strong>
         {#if event.resource_id}
           <div class="resource-id">
             <EntityLink

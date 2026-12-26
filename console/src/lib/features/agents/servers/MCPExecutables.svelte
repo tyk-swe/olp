@@ -8,6 +8,7 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -196,7 +197,7 @@
         >
           {#snippet row(file)}
             <td><code>{file.name}</code></td><td>
-              <code title={file.digest}>{shortDigest(file.digest)}</code>
+              <TruncatedValue value={file.digest} display={shortDigest(file.digest)} label="SHA-256 digest" mono />
             </td><td>{formatBytes(file.size_bytes)}</td><td>
               <Button
                 busy={mcpAction.key === 'inspect'}

@@ -47,6 +47,7 @@ export const ICONS = {
   chevron: 'm8 10 4 4 4-4',
   arrow: 'M5 12h14m-5-5 5 5-5 5',
   warning: 'M12 3 1.75 21h20.5L12 3ZM12 9v5m0 3v.01',
+  info: `${circle(12, 12, 9)}M12 16v-4m0-4h.01`,
   refresh: 'M20 5v5h-5M4 19v-5h5M20 10a8.25 8.25 0 0 0-15.6-1.2M4 14a8.25 8.25 0 0 0 15.6 1.2',
   sidebar: `${box(3, 4, 18, 16, 2)}M9 4v16`
 } as const satisfies Record<string, string>;
