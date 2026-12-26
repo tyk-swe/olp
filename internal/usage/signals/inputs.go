@@ -32,7 +32,7 @@ type rateCardIndex struct {
 
 type Inputs struct {
 	priceIndex    map[routingPriceKey][]*rates.RoutingPrice
-	discountIndex map[string][]*rates.RoutingDiscount
+	discountIndex map[routingDiscountKey][]*rates.RoutingDiscount
 	cards         *rateCardIndex
 	performance   map[string]Performance
 	organizations map[string]string
@@ -123,14 +123,31 @@ func (i *Inputs) Price(kind, provider, vendor, model, operation string, now time
 	return &pinned
 }
 
-func indexRoutingDiscounts(discounts []rates.RoutingDiscount) map[string][]*rates.RoutingDiscount {
+type routingDiscountKey struct {
+	kind        string
+	hasProvider bool
+	providerID  string
+	hasVendor   bool
+	vendorID    string
+}
+
+func indexRoutingDiscounts(discounts []rates.RoutingDiscount) map[routingDiscountKey][]*rates.RoutingDiscount {
 	if len(discounts) == 0 {
 		return nil
 	}
-	index := make(map[string][]*rates.RoutingDiscount)
+	index := make(map[routingDiscountKey][]*rates.RoutingDiscount)
 	for n := range discounts {
 		d := new(discounts[n].Clone())
-		index[d.ProviderKind] = append(index[d.ProviderKind], d)
+		key := routingDiscountKey{kind: d.ProviderKind}
+		if d.ProviderID != nil {
+			key.hasProvider = true
+			key.providerID = *d.ProviderID
+		}
+		if d.VendorID != nil {
+			key.hasVendor = true
+			key.vendorID = *d.VendorID
+		}
+		index[key] = append(index[key], d)
 	}
 	return index
 }
@@ -159,24 +176,30 @@ func indexRoutingRateCards(cards []RoutingRateCard) *rateCardIndex {
 // most specific scope wins (provider over vendor over kind), then the newest
 // effective time, then the newest created time, then the greatest id.
 func (i *Inputs) Discount(kind, provider, vendor string, now time.Time) *rates.RoutingDiscount {
-	if i == nil || now.Sub(i.refreshedAt) > PerformanceMaxAge {
+	if i == nil || now.Sub(i.refreshedAt) > PerformanceMaxAge || len(i.discountIndex) == 0 {
 		return nil
 	}
-	var winner *rates.RoutingDiscount
-	for _, candidate := range i.discountIndex[kind] {
-		if candidate.EffectiveAt.After(now) ||
-			candidate.ProviderID != nil && *candidate.ProviderID != provider ||
-			candidate.VendorID != nil && *candidate.VendorID != vendor {
-			continue
+	keys := [4]routingDiscountKey{
+		{kind: kind, hasProvider: true, providerID: provider, hasVendor: true, vendorID: vendor},
+		{kind: kind, hasProvider: true, providerID: provider},
+		{kind: kind, hasVendor: true, vendorID: vendor},
+		{kind: kind},
+	}
+	for _, key := range keys {
+		var winner *rates.RoutingDiscount
+		for _, candidate := range i.discountIndex[key] {
+			if candidate.EffectiveAt.After(now) {
+				continue
+			}
+			if winner == nil || candidate.PreferredTo(winner) {
+				winner = candidate
+			}
 		}
-		if winner == nil || candidate.PreferredTo(winner) {
-			winner = candidate
+		if winner != nil {
+			return new(winner.Clone())
 		}
 	}
-	if winner == nil {
-		return nil
-	}
-	return new(winner.Clone())
+	return nil
 }
 
 // RateCardRevision is the resolved card revision for a consumer at `now`:
