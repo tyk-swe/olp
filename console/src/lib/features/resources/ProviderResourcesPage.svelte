@@ -128,6 +128,8 @@
   emptyTitle="No provider resources found"
   emptyText="Adjust the filters above or create provider resources through a supported route to see them here."
   emptyWhen={empty}
+  filtering={Boolean(applied.kind || applied.route || applied.state || applied.api_key_id || applied.provider_id)}
+  itemLabel={['provider resource', 'provider resources']}
   failure={errorMessage(resources.error, 'Provider resources are unavailable.')}
   busy={resources.isPlaceholderData}
   pages={empty ? undefined : { state: paging, next: resources.data?.nextCursor, label: 'Provider resource pages' }}

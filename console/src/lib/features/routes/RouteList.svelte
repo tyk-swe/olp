@@ -13,6 +13,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
 
+  import { formatFilterStatus } from '#lib/listing/filterStatus.js';
   import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
   import { retiringTargets } from '#lib/features/routes/drafts/routeTargetModel.js';
 
@@ -155,11 +156,13 @@
     ) {
       return '';
     }
-    const count = tableRows?.length ?? 0;
-    if (count === 0) return 'No matching routes';
-    if (activeRoutes.data?.nextCursor || listState.route.cursor)
-      return count === 1 ? '1 matching route on this page' : `${count} matching routes on this page`;
-    return count === 1 ? '1 matching route' : `${count} matching routes`;
+    return formatFilterStatus({
+      count: tableRows?.length ?? 0,
+      filtering: true,
+      itemLabel: ['route', 'routes'],
+      paginated: Boolean(activeRoutes.data?.nextCursor || listState.route.cursor),
+      emptyMessage: 'No matching routes'
+    });
   });
 
   async function retire(item: ActiveRoute) {

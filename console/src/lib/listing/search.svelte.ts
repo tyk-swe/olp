@@ -1,6 +1,6 @@
 import { onDestroy } from 'svelte';
 
-const SEARCH_DEBOUNCE_MS = 250;
+export const SEARCH_DEBOUNCE_MS = 250;
 
 export function debouncedSearch(apply: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -367,8 +367,16 @@ describe('ModelsPage bulk route publishing', () => {
     await eventually(() => expect(findButton(target, 'Clear selection')).toBeDefined());
 
     const surfaceSelect = target.querySelector<HTMLSelectElement>('.filter-bar select')!;
+    const status = target.querySelector('p.sr-only[role="status"]');
+    expect(status).not.toBeNull();
+    expect(status?.getAttribute('aria-atomic')).toBe('true');
+    expect(status?.textContent).toBe('');
+
+    surfaceSelect.focus();
     setFieldValue(surfaceSelect, 'anthropic');
     await eventually(() => expect(target.textContent).toContain('No matching models'));
+    await eventually(() => expect(status?.textContent).toBe('No matching models'));
+    expect(document.activeElement).toBe(surfaceSelect);
 
     const searchInput = target.querySelector<HTMLInputElement>('.filter-bar input[type="search"]')!;
     const clearBtnEmpty = findButton(target, 'Clear selection')!;

@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -272,6 +273,21 @@
   {#if canManage}<a class="button button-primary" href={resolve('providers/new')}> Discover models </a>
   {/if}
 </div>
+
+<FilterStatus
+  count={inventory.length}
+  {filtering}
+  filterKey={`${applied.search}:${applied.surface}:${applied.eligibility}:${pagination.cursor ?? ''}`}
+  itemLabel={['model', 'models']}
+  paginated={Boolean(models.data?.nextCursor || pagination.cursor || pagination.history.length)}
+  emptyMessage={filtering ? 'No matching models' : 'No models discovered'}
+  pending={search !== applied.search ||
+    models.isPending ||
+    models.isError ||
+    models.isFetching ||
+    models.isPlaceholderData}
+  debounceMs={0}
+/>
 
 {#if canSelect && selectedEntries.length > 0}
   <div class="bulk-action-bar" role="region" aria-label="Bulk model actions" bind:this={bulkBarEl}>

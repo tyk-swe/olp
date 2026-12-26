@@ -15,7 +15,7 @@
   import { timeInputType } from '#lib/listing/filters.js';
   import { errorMessage, type CursorPage } from '#lib/management/http.js';
   import { MEDIA_JOB_LIFECYCLES, MEDIA_JOB_STATES } from '#lib/management/enums.js';
-  import { mediaJobTone } from './mediaJobListState.js';
+  import { mediaJobSearch, mediaJobTone } from './mediaJobListState.js';
   import type { MediaJob } from './api.js';
   import type { MediaJobListState } from './mediaJobListState.js';
 
@@ -116,6 +116,8 @@
       emptyTitle="No matching media jobs"
       emptyText="Adjust your filters or submit a media generation request to see jobs here."
       emptyWhen={empty}
+      filtering={Boolean(mediaJobSearch(listState.applied))}
+      itemLabel={['media job', 'media jobs']}
       failure={errorMessage(query.error, 'Media jobs are unavailable.')}
       busy={query.isPlaceholderData}
       pages={empty ? undefined : { state: listState, next: query.data?.nextCursor, label: 'Media job pages' }}

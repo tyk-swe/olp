@@ -6,6 +6,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -124,6 +125,22 @@
   }));
 
   const selected = $derived({ bindings, attempts, refusals, 'token-windows': windows }[kind]);
+  const diagnosticItemLabels: Record<CodeDiagnosticsKind, readonly [string, string]> = {
+    attempts: ['attempt', 'attempts'],
+    bindings: ['binding', 'bindings'],
+    refusals: ['refusal', 'refusals'],
+    'token-windows': ['token window', 'token windows']
+  };
+  const filtering = $derived(
+    Boolean(
+      filters.attempt_id ||
+      filters.end_user_digest ||
+      filters.route_id ||
+      filters.api_key_id ||
+      filters.account_id ||
+      filters.binding_id
+    )
+  );
 
   const directory = $derived(
     buildCodeDirectory({
@@ -231,6 +248,17 @@
   />
 
   <FormErrorSummary message={retireMutation.error} />
+
+  <FilterStatus
+    count={selected.data?.items.length ?? 0}
+    {filtering}
+    filterKey={`${kind}:${JSON.stringify(filters)}`}
+    itemLabel={diagnosticItemLabels[kind]}
+    paginated={Boolean(selected.data?.nextCursor || paging.cursor || paging.history.length)}
+    emptyMessage={`No matching ${section.empty}`}
+    pending={selected.isPending || selected.isError || selected.isFetching || selected.isPlaceholderData}
+    debounceMs={0}
+  />
 
   <QueryView
     query={selected}
