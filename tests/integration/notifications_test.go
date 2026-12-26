@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/tyk-swe/olp/internal/notifications"
 	notificationsadmin "github.com/tyk-swe/olp/internal/notifications/admin"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
@@ -903,5 +905,610 @@ func TestBatchSignalClaimsConstantQueriesAndTransitions(t *testing.T) {
 	}
 	if unresolvedDeliveries != 15 || resolvedDeliveries != 5 {
 		t.Fatalf("deliveries unresolved=%d resolved=%d, want unresolved=15 resolved=5", unresolvedDeliveries, resolvedDeliveries)
+	}
+}
+
+func runSingleNotificationPass(t *testing.T, pool *pgxpool.Pool, cfg notifications.DeliveryConfig) time.Duration {
+	t.Helper()
+	const progressSQL = `SELECT COALESCE(max(successes_total),0),COALESCE(max(failures_total),0) FROM olp.worker_task_health WHERE task='notification_delivery'`
+	var before, failures int64
+	if err := pool.QueryRow(t.Context(), progressSQL).Scan(&before, &failures); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	start := time.Now()
+	go func() {
+		defer close(done)
+		notifications.RunDelivery(ctx, cfg)
+	}()
+	defer func() { cancel(); <-done }()
+	harness.Eventually(t, "notification delivery pass", 15*time.Second, func() (bool, string) {
+		var successes, failed int64
+		if err := pool.QueryRow(t.Context(), progressSQL).Scan(&successes, &failed); err != nil {
+			t.Fatal(err)
+		}
+		if failed > failures {
+			t.Fatal("notification worker pass failed")
+		}
+		return successes > before, fmt.Sprintf("successes=%d before=%d", successes, before)
+	})
+	elapsed := time.Since(start)
+	cancel()
+	<-done
+	return elapsed
+}
+
+func TestNotificationWorkerPoolPreventsHeadOfLineBlocking(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+
+	const (
+		slowCount    = 8
+		healthyCount = 64
+		slowTimeout  = 1200 * time.Millisecond
+	)
+
+	var healthyDone atomic.Int64
+	allHealthyDone := make(chan struct{})
+	var healthyCloseOnce sync.Once
+	var slowInFlight atomic.Int64
+	allSlowStarted := make(chan struct{})
+	var slowStartOnce sync.Once
+
+	healthyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+		if healthyDone.Add(1) == healthyCount {
+			healthyCloseOnce.Do(func() { close(allHealthyDone) })
+		}
+	}))
+	defer healthyServer.Close()
+
+	stopSlow := make(chan struct{})
+	slowServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slowInFlight.Add(1) == slowCount {
+			slowStartOnce.Do(func() { close(allSlowStarted) })
+		}
+		select {
+		case <-r.Context().Done():
+		case <-stopSlow:
+		}
+	}))
+	defer slowServer.Close()
+	defer close(stopSlow)
+
+	slowDest, healthyDest := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+ VALUES($1,'slow',$2,$5,$1,$6),($3,'healthy',$4,$5,$3,$6)`,
+		slowDest, slowServer.URL, healthyDest, healthyServer.URL, f.projectID, f.ownerID)
+
+	slowRule, healthyRule := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,etag,created_by)
+ VALUES($1,'slow rule',$3,'budget.exhausted',$2,$1,$5),($4,'healthy rule',$3,'budget.exhausted',$6,$4,$5)`,
+		slowRule, slowDest, f.projectID, healthyRule, f.ownerID, healthyDest)
+
+	// Queue the 8 slow deliveries FIRST (oldest created_at) so sequential execution
+	// would hit all 8 timeouts before starting any healthy alert.
+	base := time.Now().UTC().Add(-time.Hour)
+	for i := range slowCount {
+		mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status,created_at)
+ VALUES($1,$2,'budget.exhausted',$3,false,$4,'pending',$5)`,
+			uuid.NewString(), slowRule, fmt.Sprintf("slow-%d", i),
+			fmt.Sprintf(`{"incident_key":"slow-%d"}`, i), base.Add(time.Duration(i)*time.Millisecond))
+	}
+	for i := range healthyCount {
+		mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status,created_at)
+ VALUES($1,$2,'budget.exhausted',$3,false,$4,'pending',$5)`,
+			uuid.NewString(), healthyRule, fmt.Sprintf("healthy-%d", i),
+			fmt.Sprintf(`{"incident_key":"healthy-%d"}`, i), base.Add(time.Duration(slowCount+i)*time.Millisecond))
+	}
+
+	// Use a dedicated pool for the delivery worker so Stat().AcquiredConns() reflects
+	// only the worker's own pool usage during outbound HTTP waits.
+	workerPool, err := pgxpool.NewWithConfig(t.Context(), pool.Config().Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workerPool.Close()
+
+	policy := egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	sender := notifications.NewSenderWithWebhookTimeout(policy, slowTimeout)
+
+	var acquiredWhileBlocked atomic.Int32
+	acquiredWhileBlocked.Store(-1)
+	go func() {
+		select {
+		case <-allHealthyDone:
+		case <-time.After(10 * time.Second):
+			return
+		}
+		select {
+		case <-allSlowStarted:
+		case <-time.After(10 * time.Second):
+			return
+		}
+		// Give recording of the last healthy delivery a moment to finish so only
+		// the 8 slow HTTP calls remain in flight.
+		deadline := time.Now().Add(500 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			if n := workerPool.Stat().AcquiredConns(); n == 0 {
+				acquiredWhileBlocked.Store(0)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		acquiredWhileBlocked.Store(workerPool.Stat().AcquiredConns())
+	}()
+
+	start := time.Now()
+	var healthyElapsed atomic.Int64
+	go func() {
+		<-allHealthyDone
+		healthyElapsed.Store(int64(time.Since(start)))
+	}()
+
+	totalElapsed := runSingleNotificationPass(t, pool, notifications.DeliveryConfig{
+		Pool:   workerPool,
+		NewID:  uuid.NewString,
+		Now:    time.Now,
+		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sender: sender,
+	})
+
+	// Sequential execution of 8 x 1.2s timeouts would take >= 9.6s.
+	// Concurrent execution with default 16 workers finishes in ~1.2s-2.5s.
+	sequentialFloor := time.Duration(slowCount) * slowTimeout / 2
+	if totalElapsed >= sequentialFloor {
+		t.Fatalf("pass took %v (sequential floor %v); delivery appears sequential", totalElapsed, sequentialFloor)
+	}
+	if healthyDone.Load() != healthyCount {
+		t.Fatalf("delivered %d healthy alerts, want %d", healthyDone.Load(), healthyCount)
+	}
+	if elapsed := time.Duration(healthyElapsed.Load()); elapsed >= slowTimeout {
+		t.Errorf("healthy deliveries took %v >= slow timeout %v; blocked by slow endpoints", elapsed, slowTimeout)
+	}
+	if got := acquiredWhileBlocked.Load(); got != 0 {
+		t.Errorf("worker pgxpool AcquiredConns while blocked in outbound HTTP = %d, want 0", got)
+	}
+
+	var deliveredHealthy, failedSlow, remainingLeases int
+	if err := pool.QueryRow(t.Context(), `SELECT
+ count(*) FILTER (WHERE rule_id=$1 AND status='delivered' AND lease_until IS NULL),
+ count(*) FILTER (WHERE rule_id=$2 AND status='failed' AND last_error_code='timeout' AND lease_until IS NULL),
+ (SELECT count(*) FROM olp.notification_incident_leases)
+ FROM olp.notification_deliveries WHERE rule_id IN ($1,$2)`, healthyRule, slowRule).Scan(&deliveredHealthy, &failedSlow, &remainingLeases); err != nil {
+		t.Fatal(err)
+	}
+	if deliveredHealthy != healthyCount || failedSlow != slowCount || remainingLeases != 0 {
+		t.Fatalf("deliveredHealthy=%d failedSlow=%d remainingLeases=%d, want %d/%d/0",
+			deliveredHealthy, failedSlow, remainingLeases, healthyCount, slowCount)
+	}
+}
+
+type sqlCountingTracer struct {
+	mu      sync.Mutex
+	queries []string
+}
+
+func (tr *sqlCountingTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	tr.mu.Lock()
+	tr.queries = append(tr.queries, data.SQL)
+	tr.mu.Unlock()
+	return ctx
+}
+
+func (tr *sqlCountingTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (tr *sqlCountingTracer) countContaining(sub string) int {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	n := 0
+	for _, q := range tr.queries {
+		if strings.Contains(q, sub) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestNotificationWorkerPrefetchesDestinationsAndSecretsOnce(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	keys, installation := notificationKeys(t, pool)
+
+	var signedCount atomic.Int64
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-OLP-Signature") != "" {
+			signedCount.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer receiver.Close()
+
+	// Seed 2 destinations with encrypted secrets and 4 rules sharing them.
+	mustExec(t, pool, `UPDATE olp.installation SET active_key_version=$1 WHERE singleton`, keys.Active)
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	secret1, secret2 := uuid.NewString(), uuid.NewString()
+	if err := keys.Store(t.Context(), tx, installation, secret1, secrets.NotificationSecret, []byte("secret-one"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.Store(t.Context(), tx, installation, secret2, secrets.NotificationSecret, []byte("secret-two"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	dest1, dest2 := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,secret_id,project_id,etag,created_by)
+ VALUES($1,'d1',$3,$5,$7,$1,$8),($2,'d2',$4,$6,$7,$2,$8)`,
+		dest1, dest2, receiver.URL, receiver.URL, secret1, secret2, f.projectID, f.ownerID)
+
+	rules := []string{uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()}
+	for i, ruleID := range rules {
+		dest := dest1
+		if i%2 == 1 {
+			dest = dest2
+		}
+		mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,etag,created_by)
+ VALUES($1,$2,$3,'budget.exhausted',$4,$1,$5)`, ruleID, fmt.Sprintf("r-%d", i), f.projectID, dest, f.ownerID)
+	}
+
+	const totalDeliveries = 16
+	for i := range totalDeliveries {
+		mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
+ VALUES($1,$2,'budget.exhausted',$3,false,'{}','pending')`,
+			uuid.NewString(), rules[i%len(rules)], fmt.Sprintf("prefetch-%d", i))
+	}
+
+	tracer := &sqlCountingTracer{}
+	cfg := pool.Config().Copy()
+	cfg.ConnConfig.Tracer = tracer
+	tracedPool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tracedPool.Close()
+
+	policy := egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	runSingleNotificationPass(t, pool, notifications.DeliveryConfig{
+		Pool:         tracedPool,
+		Keys:         keys,
+		Installation: installation,
+		NewID:        uuid.NewString,
+		Now:          time.Now,
+		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sender:       notifications.NewSender(policy),
+	})
+
+	if signedCount.Load() != totalDeliveries {
+		t.Fatalf("signed deliveries = %d, want %d", signedCount.Load(), totalDeliveries)
+	}
+	if got := tracer.countContaining("FROM olp.notification_rules r\n JOIN olp.notification_destinations d"); got != 1 {
+		t.Errorf("batch destination query count = %d, want 1", got)
+	}
+	if got := tracer.countContaining("FROM olp.secrets WHERE id=ANY"); got != 1 {
+		t.Errorf("KeyRing.ReadBatch query count = %d, want 1", got)
+	}
+	if got := tracer.countContaining("pg_try_advisory_lock"); got != 0 {
+		t.Errorf("session advisory lock count = %d, want 0", got)
+	}
+	if got := tracer.countContaining("pg_advisory_unlock"); got != 0 {
+		t.Errorf("session advisory unlock count = %d, want 0", got)
+	}
+}
+
+func TestNotificationWorkerRechecksPrefetchedDestination(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	dest, rule := uuid.NewString(), uuid.NewString()
+
+	var oldCalls, newCalls atomic.Int32
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		newCalls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer next.Close()
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if oldCalls.Add(1) == 1 {
+			// Change the destination between two claims in the same pass.
+			if _, err := pool.Exec(r.Context(), "UPDATE olp.notification_destinations SET url=$2,etag=$3 WHERE id=$1", dest, next.URL, uuid.NewString()); err != nil {
+				t.Error(err)
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer old.Close()
+
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+ VALUES($1,'target',$2,$3,$1,$4)`, dest, old.URL, f.projectID, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,etag,created_by)
+ VALUES($1,'alert',$2,'budget.exhausted',$3,$1,$4)`, rule, f.projectID, dest, f.ownerID)
+	for range 2 {
+		mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
+ VALUES($1,$2,'budget.exhausted',$3,false,'{}','pending')`, uuid.NewString(), rule, uuid.NewString())
+	}
+	cfg := notifications.DeliveryConfig{
+		Pool: pool, Concurrency: 1, NewID: uuid.NewString, Now: time.Now,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sender: notifications.NewSender(egress.Policy{
+			AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+			PlainHTTPHosts:  []string{"127.0.0.1"},
+		}),
+	}
+	runSingleNotificationPass(t, pool, cfg)
+	runSingleNotificationPass(t, pool, cfg)
+	if oldCalls.Load() != 1 || newCalls.Load() != 1 {
+		t.Fatalf("old/new destination calls = %d/%d, want 1/1", oldCalls.Load(), newCalls.Load())
+	}
+}
+
+func TestNotificationIncidentKeyOrderingAndLeaseLocking(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+
+	const incidentKey = "shared-incident-key"
+
+	var inFlight, maxInFlight atomic.Int64
+	var mu sync.Mutex
+	var order []string
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var firstOnce sync.Once
+
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		defer inFlight.Add(-1)
+
+		var body struct {
+			DeliveryID string `json:"delivery_id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		order = append(order, body.DeliveryID)
+		isFirst := len(order) == 1
+		mu.Unlock()
+
+		if isFirst {
+			firstOnce.Do(func() { close(firstStarted) })
+			<-releaseFirst
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer receiver.Close()
+
+	// Create 2 distinct destinations and rules so pendingChannelDeliverySQL returns
+	// both deliveries for the same incidentKey in the same pass.
+	dest1, dest2 := uuid.NewString(), uuid.NewString()
+	rule1, rule2 := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+ VALUES($1,'d1',$3,$5,$1,$6),($2,'d2',$4,$5,$2,$6)`,
+		dest1, dest2, receiver.URL, receiver.URL, f.projectID, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,etag,created_by)
+ VALUES($1,'r1',$3,'budget.exhausted',$2,$1,$5),($4,'r2',$3,'budget.exhausted',$6,$4,$5)`,
+		rule1, dest1, f.projectID, rule2, f.ownerID, dest2)
+
+	firstID, secondID := uuid.NewString(), uuid.NewString()
+	base := time.Now().UTC().Add(-time.Minute)
+	mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status,created_at)
+ VALUES($1,$2,'budget.exhausted',$5,false,$6,'pending',$7),($3,$4,'budget.exhausted',$5,false,$6,'pending',$8)`,
+		firstID, rule1, secondID, rule2, incidentKey,
+		fmt.Sprintf(`{"incident_key":%q}`, incidentKey), base, base.Add(time.Second))
+
+	policy := egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	cfg := notifications.DeliveryConfig{
+		Pool:        pool,
+		NewID:       uuid.NewString,
+		Now:         time.Now,
+		Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sender:      notifications.NewSender(policy),
+		Concurrency: 8,
+	}
+
+	// Start replica 1.
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	done1 := make(chan struct{})
+	go func() {
+		defer close(done1)
+		notifications.RunDelivery(ctx1, cfg)
+	}()
+	defer func() { cancel1(); <-done1 }()
+
+	select {
+	case <-firstStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first delivery did not start")
+	}
+
+	// Verify active delivery lease and active incident lease in PostgreSQL while in-flight.
+	var hasDeliveryLease, hasIncidentLease bool
+	if err := pool.QueryRow(t.Context(), `SELECT
+ (SELECT lease_until > now() FROM olp.notification_deliveries WHERE id=$1),
+ EXISTS(SELECT 1 FROM olp.notification_incident_leases WHERE incident_key=$2 AND delivery_id=$1 AND leased_until > now())`,
+		firstID, incidentKey).Scan(&hasDeliveryLease, &hasIncidentLease); err != nil {
+		t.Fatal(err)
+	}
+	if !hasDeliveryLease || !hasIncidentLease {
+		t.Fatalf("while in-flight: hasDeliveryLease=%t hasIncidentLease=%t, want true/true", hasDeliveryLease, hasIncidentLease)
+	}
+
+	// Start replica 2 concurrently while replica 1 holds the lease on incidentKey.
+	// Replica 2 must not claim or send secondID concurrently.
+	runSingleNotificationPass(t, pool, cfg)
+	if maxInFlight.Load() != 1 {
+		t.Fatalf("concurrent sends for same incidentKey while replica 1 held lease: maxInFlight=%d", maxInFlight.Load())
+	}
+
+	// Release the first delivery and wait for both deliveries to complete.
+	close(releaseFirst)
+	harness.Eventually(t, "both incident deliveries complete", 5*time.Second, func() (bool, string) {
+		var delivered int
+		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM olp.notification_deliveries WHERE id IN ($1,$2) AND status='delivered'`, firstID, secondID).Scan(&delivered); err != nil {
+			t.Fatal(err)
+		}
+		return delivered == 2, fmt.Sprintf("delivered=%d", delivered)
+	})
+	cancel1()
+	<-done1
+
+	mu.Lock()
+	gotOrder := slices.Clone(order)
+	mu.Unlock()
+	if !slices.Equal(gotOrder, []string{firstID, secondID}) {
+		t.Fatalf("delivery order = %v, want [%s %s]", gotOrder, firstID, secondID)
+	}
+	if maxInFlight.Load() != 1 {
+		t.Fatalf("max concurrent sends for incidentKey = %d, want 1", maxInFlight.Load())
+	}
+
+	// Verify leases were cleared on completion.
+	var activeLeases int
+	if err := pool.QueryRow(t.Context(), `SELECT
+ (SELECT count(*) FROM olp.notification_deliveries WHERE id IN ($1,$2) AND lease_until IS NOT NULL) +
+ (SELECT count(*) FROM olp.notification_incident_leases WHERE incident_key=$3)`,
+		firstID, secondID, incidentKey).Scan(&activeLeases); err != nil {
+		t.Fatal(err)
+	}
+	if activeLeases != 0 {
+		t.Fatalf("expected 0 remaining leases after completion, got %d", activeLeases)
+	}
+
+	// Verify an expired incident lease can be cleanly taken over.
+	thirdID := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
+ VALUES($1,$2,'budget.exhausted',$3,true,$4,'pending')`,
+		thirdID, rule1, incidentKey, fmt.Sprintf(`{"incident_key":%q}`, incidentKey))
+	mustExec(t, pool, `INSERT INTO olp.notification_incident_leases(incident_key,delivery_id,leased_until)
+ VALUES($1,$2,now()-interval '1 second')`, incidentKey, firstID)
+	runSingleNotificationPass(t, pool, cfg)
+
+	var thirdStatus string
+	var remainingIncidentLeases int
+	if err := pool.QueryRow(t.Context(), `SELECT
+ (SELECT status FROM olp.notification_deliveries WHERE id=$1),
+ (SELECT count(*) FROM olp.notification_incident_leases WHERE incident_key=$2)`,
+		thirdID, incidentKey).Scan(&thirdStatus, &remainingIncidentLeases); err != nil {
+		t.Fatal(err)
+	}
+	if thirdStatus != "delivered" || remainingIncidentLeases != 0 {
+		t.Fatalf("after expired lease takeover: status=%s remainingLeases=%d, want delivered/0", thirdStatus, remainingIncidentLeases)
+	}
+}
+
+func TestNotificationWorkerCancellationRecordsUnknownOutcomeAndClearsLeases(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+
+	const incidentKey = "cancel-incident-key"
+	started := make(chan struct{})
+	var startOnce sync.Once
+	stopReceiver := make(chan struct{})
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		startOnce.Do(func() { close(started) })
+		select {
+		case <-r.Context().Done():
+		case <-stopReceiver:
+		}
+	}))
+	defer receiver.Close()
+	defer close(stopReceiver)
+
+	dest1, dest2 := uuid.NewString(), uuid.NewString()
+	rule1, rule2 := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+ VALUES($1,'d1',$3,$5,$1,$6),($2,'d2',$4,$5,$2,$6)`,
+		dest1, dest2, receiver.URL, receiver.URL, f.projectID, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,etag,created_by)
+ VALUES($1,'r1',$3,'budget.exhausted',$2,$1,$5),($4,'r2',$3,'budget.exhausted',$6,$4,$5)`,
+		rule1, dest1, f.projectID, rule2, f.ownerID, dest2)
+
+	firstID, secondID := uuid.NewString(), uuid.NewString()
+	base := time.Now().UTC().Add(-time.Minute)
+	mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status,created_at)
+ VALUES($1,$2,'budget.exhausted',$5,false,$6,'pending',$7),($3,$4,'budget.exhausted',$5,false,$6,'pending',$8)`,
+		firstID, rule1, secondID, rule2, incidentKey,
+		fmt.Sprintf(`{"incident_key":%q}`, incidentKey), base, base.Add(time.Second))
+
+	policy := egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		notifications.RunDelivery(ctx, notifications.DeliveryConfig{
+			Pool:   pool,
+			NewID:  uuid.NewString,
+			Now:    time.Now,
+			Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			Sender: notifications.NewSender(policy),
+		})
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		cancel()
+		<-done
+		t.Fatal("outbound call did not start")
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not exit after context cancellation")
+	}
+
+	var firstStatus, firstErr string
+	var firstAttempts, secondAttempts int
+	var secondStatus string
+	var remainingLeases int
+	if err := pool.QueryRow(t.Context(), `SELECT
+ d1.status, COALESCE(d1.last_error_code,''), d1.attempts,
+ d2.status, d2.attempts,
+ (SELECT count(*) FROM olp.notification_deliveries WHERE id IN ($1,$2) AND lease_until IS NOT NULL) +
+ (SELECT count(*) FROM olp.notification_incident_leases WHERE incident_key=$3)
+ FROM olp.notification_deliveries d1, olp.notification_deliveries d2
+ WHERE d1.id=$1 AND d2.id=$2`, firstID, secondID, incidentKey).Scan(
+		&firstStatus, &firstErr, &firstAttempts, &secondStatus, &secondAttempts, &remainingLeases); err != nil {
+		t.Fatal(err)
+	}
+	if firstStatus != "failed" || firstErr != "outcome_unknown" || firstAttempts != 1 {
+		t.Errorf("first delivery status=%s err=%s attempts=%d, want failed/outcome_unknown/1", firstStatus, firstErr, firstAttempts)
+	}
+	if secondStatus != "pending" || secondAttempts != 0 {
+		t.Errorf("second delivery status=%s attempts=%d, want pending/0 (must not start after cancellation)", secondStatus, secondAttempts)
+	}
+	if remainingLeases != 0 {
+		t.Errorf("remaining leases after cancellation = %d, want 0", remainingLeases)
 	}
 }
