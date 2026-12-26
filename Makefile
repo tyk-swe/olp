@@ -48,7 +48,11 @@ api: ## Regenerate tracked contracts and ignored console types
 	pnpm --dir console api:generate
 
 fmt: ## Format Go, console, and root script source
-	gofmt -w $(GOFMT_PATHS)
+	@command -v go >/dev/null 2>&1 || { printf 'Install go, then rerun make fmt\n' >&2; exit 1; }
+	@goroot="$$(go env GOROOT)" && test -n "$$goroot" || { printf 'Failed to resolve GOROOT from go env GOROOT\n' >&2; exit 1; }; \
+		gofmt="$$goroot/bin/gofmt"; \
+		test -x "$$gofmt" || { printf 'Could not find executable gofmt at %s\n' "$$gofmt" >&2; exit 1; }; \
+		"$$gofmt" -w $(GOFMT_PATHS)
 	pnpm --dir console format
 	@test -x ./console/node_modules/.bin/prettier || { printf 'Install workspace dependencies with make setup (or pnpm install --frozen-lockfile), then rerun make fmt\n' >&2; exit 1; }
 	find scripts -type f -name '*.mjs' -exec ./console/node_modules/.bin/prettier --config console/prettier.config.js --write -- {} +
@@ -85,7 +89,12 @@ mod-tidy-check: ## Check go.mod and go.sum tidiness without modifying files
 	go mod tidy -diff
 
 fmt-check: ## Check Go formatting without modifying files
-	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
+	@command -v go >/dev/null 2>&1 || { printf 'Install go, then rerun make fmt-check\n' >&2; exit 1; }
+	@goroot="$$(go env GOROOT)" && test -n "$$goroot" || { printf 'Failed to resolve GOROOT from go env GOROOT\n' >&2; exit 1; }; \
+		gofmt="$$goroot/bin/gofmt"; \
+		test -x "$$gofmt" || { printf 'Could not find executable gofmt at %s\n' "$$gofmt" >&2; exit 1; }; \
+		bad="$$("$$gofmt" -l $(GOFMT_PATHS))"; \
+		test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
 
 vet: ## Run go vet across all Go packages and build tags
 	go vet -tags integration,e2e,qualification ./...
