@@ -72,7 +72,7 @@ func (run attemptRun) readContract(plan attemptPlan, native *wire.Completion) (*
 		native.SetDocument(source)
 		return native, nil
 	}
-	model, _ := json.Marshal(x.Plan.named().Slug)
+	model, _ := json.Marshal(x.model.generation.parsed.Route)
 	published, err := oif.Apply(source, []oif.Change{{Pointer: "/model", Value: string(model), Origin: oif.IdentityBinding, Reason: "published response model"}})
 	if err != nil {
 		return native, &refs.LocalRefusal{Cause: err}

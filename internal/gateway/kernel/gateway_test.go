@@ -673,3 +673,28 @@ func TestAttemptPrepareCountTokensFraming(t *testing.T) {
 		})
 	}
 }
+
+func TestStrictResponsesWildcardModel(t *testing.T) {
+	t.Parallel()
+	h := strictHarnessCfg(t, Config{}, func(snapshot *routing.Snapshot) {
+		for id, provider := range snapshot.Providers {
+			provider.ProfileID = "compatible-responses"
+			snapshot.Providers[id] = provider
+		}
+		route := snapshot.Routes[routeSlug]
+		delete(snapshot.Routes, routeSlug)
+		route.Slug = "team/*"
+		route.Targets = route.Targets[:1]
+		route.Targets[0].ProviderModel = "model-*"
+		snapshot.Routes[route.Slug] = route
+	})
+	h.mock.set("a", status(http.StatusOK, `{"id":"resp_1","object":"response","model":"model-a","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`))
+	response := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(`{"model":"team/a","input":"hi","store":false}`), nil)
+	defer func() { _ = response.Body.Close() }()
+	var reply struct {
+		Model string `json:"model"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&reply); err != nil || response.StatusCode != http.StatusOK || reply.Model != "team/a" {
+		t.Fatalf("strict response status %d, model %q, error %v", response.StatusCode, reply.Model, err)
+	}
+}
