@@ -1,5 +1,6 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
@@ -88,7 +89,9 @@
           </div>
           <CopyButton value={snippet} context="code snippet" class="button button-sm" />
         </div>
-        <pre class="code-block" data-testid="export-code-snippet">{snippet}</pre>
+        <CodeBlock label="Exported code snippet" maxHeight="26rem" data-testid="export-code-snippet">
+          {snippet}
+        </CodeBlock>
       </div>
     {:else}
       <Callout tone="warning">
@@ -141,9 +144,7 @@
     color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
-  .code-block {
-    max-height: 26rem;
-    overflow: auto;
+  .snippet-wrap :global(.code-block) {
     margin: 0;
   }
 </style>

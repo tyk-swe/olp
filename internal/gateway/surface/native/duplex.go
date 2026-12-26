@@ -141,11 +141,11 @@ func (s surface) admitDuplexCaller(x *kernel.Run, r *http.Request) (keyauthority
 }
 
 func (t turn) routeFor(slug string) (*routing.Route, *fault.Error) {
-	route, ok := t.x.Snapshot().FindRoute(slug)
+	route, suffix, ok := t.x.Snapshot().ResolveBoundRoute(slug)
 	if !ok || !t.x.Caller.Authority().Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) || !slices.Contains(route.Operations, "realtime") {
 		return nil, fault.ModelNotFound(slug)
 	}
-	t.x.Plan.Leg.Route = &route
+	t.x.Plan.Leg.BindRoute(&route, suffix)
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
 		return nil, e
 	}

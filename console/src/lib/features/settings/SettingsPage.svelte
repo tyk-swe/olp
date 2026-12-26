@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import BrandingPanel from './BrandingPanel.svelte';
@@ -276,15 +277,17 @@
           <FieldError id={`${id}-error`} message={fieldError} />
           <div class="actions">
             {#if dirty}
-              <Button onclick={() => discard(setting.key)}>Cancel</Button>
-              <Button
-                type="submit"
-                variant="primary"
-                busy={savingKey === setting.key}
-                disabled={Boolean(savingKey) && savingKey !== setting.key}
-              >
-                {savingKey === setting.key ? 'Saving…' : 'Save'}
-              </Button>
+              <div class="action-buttons" use:handoffFocusOnUnmount={{ target: () => document.getElementById(id) }}>
+                <Button onclick={() => discard(setting.key)}>Cancel</Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  busy={savingKey === setting.key}
+                  disabled={Boolean(savingKey) && savingKey !== setting.key}
+                >
+                  {savingKey === setting.key ? 'Saving…' : 'Save'}
+                </Button>
+              </div>
             {/if}
           </div>
         </div>
@@ -346,11 +349,15 @@
     max-width: 8rem;
   }
 
-  .actions {
+  .actions,
+  .action-buttons {
     display: flex;
+    gap: var(--space-tight);
+  }
+
+  .actions {
     min-height: var(--control-height);
     justify-content: flex-end;
-    gap: var(--space-tight);
   }
 
   @media (max-width: 64rem), (pointer: coarse) {

@@ -136,4 +136,54 @@ describe('PricingSourceSnapshots focus handoff', () => {
 
     expect(document.activeElement).toBe(target.querySelector<HTMLButtonElement>('[data-publish-trigger]'));
   });
+
+  it('omits aria-controls when collapsed and points to the mounted snapshots body when open', () => {
+    serve(
+      (request) => {
+        if (request.url.includes('/snapshots?')) return json({ items: [snapshot], next_cursor: null });
+        return json({ items: [], next_cursor: null });
+      },
+      ['usage', 'settings']
+    );
+
+    const props = $state({
+      source,
+      open: false,
+      fetched: undefined,
+      latestRevision: undefined,
+      canEdit: true,
+      busy: '',
+      publishId: '',
+      publishEffectiveAt: '',
+      publishOverrides: '',
+      errors: {},
+      onToggle: vi.fn(),
+      onStartPublish: vi.fn(),
+      onSubmitPublish: vi.fn(),
+      onCancelPublish: vi.fn()
+    });
+
+    const { target } = mountWithState(PricingSourceSnapshots, props);
+    const toggle = target.querySelector<HTMLButtonElement>('.snapshots-toggle');
+    expect(toggle).not.toBeNull();
+    expect(toggle!.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle!.getAttribute('aria-controls')).toBeNull();
+    expect(target.querySelector('.snapshots-body')).toBeNull();
+
+    props.open = true;
+    flushSync();
+
+    const body = target.querySelector<HTMLDivElement>('.snapshots-body');
+    expect(body).not.toBeNull();
+    expect(body!.id).toBeTruthy();
+    expect(toggle!.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle!.getAttribute('aria-controls')).toBe(body!.id);
+
+    props.open = false;
+    flushSync();
+
+    expect(toggle!.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle!.getAttribute('aria-controls')).toBeNull();
+    expect(target.querySelector('.snapshots-body')).toBeNull();
+  });
 });

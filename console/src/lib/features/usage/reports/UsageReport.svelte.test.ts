@@ -183,6 +183,7 @@ describe('UsageReport', () => {
     ) as HTMLButtonElement | null;
     expect(toggle).not.toBeNull();
     expect(toggle!.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle!.getAttribute('aria-controls')).toBeNull();
     expect(firstCell!.querySelector('.entity-ref.truncate')).not.toBeNull();
     expect(firstCell!.querySelector('.entity-label')?.getAttribute('title')).toBe('chat-primary');
     expect(
@@ -200,6 +201,8 @@ describe('UsageReport', () => {
 
     const detailRow = breakdownSection!.querySelector('tr.detail-row');
     expect(detailRow).not.toBeNull();
+    expect(detailRow!.id).toBe('usage-breakdown-detail-0');
+    expect(toggle!.getAttribute('aria-controls')).toBe(detailRow!.id);
     expect(detailRow!.querySelector('td')?.getAttribute('colspan')).toBe('7');
 
     const labels = [...detailRow!.querySelectorAll('dt')].map((dt) => dt.textContent?.trim());
@@ -225,6 +228,7 @@ describe('UsageReport', () => {
     toggle!.click();
     flushSync();
     expect(toggle!.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle!.getAttribute('aria-controls')).toBeNull();
     expect(breakdownSection!.querySelector('tr.detail-row')).toBeNull();
   });
 

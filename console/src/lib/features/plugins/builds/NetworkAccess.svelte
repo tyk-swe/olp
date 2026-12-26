@@ -8,6 +8,7 @@
   import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { serverFields, validatePermissions, type NetworkField } from './permissions.js';
@@ -37,6 +38,7 @@
   } = $props();
   const id = $props.id();
   const modeErrorId = `${id}-mode-error`;
+  let fieldsetEl = $state<HTMLFieldSetElement>();
   const action = useMutation<NetworkField>(() => refresh());
   const initialDraft = untrack(() => ({
     mode: initial?.egress_mode ?? 'allowlist',
@@ -54,6 +56,17 @@
   $effect(() => {
     busy = action.busy;
   });
+
+  function removeOrigin(index: number, originEl?: Element | null) {
+    draft.custom = draft.custom.filter((_, i) => i !== index);
+    void focusAfterRemoval({
+      index,
+      origin: originEl,
+      container: () => fieldsetEl,
+      getItems: () => fieldsetEl?.querySelectorAll<HTMLButtonElement>('[data-remove-origin]'),
+      fallback: '[data-add-origin]'
+    });
+  }
   async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -75,7 +88,12 @@
 </script>
 
 <form class="stack" novalidate onsubmit={save}>
-  <fieldset class="stack" disabled={action.busy} aria-describedby={action.fieldErrors.mode ? modeErrorId : undefined}>
+  <fieldset
+    class="stack"
+    bind:this={fieldsetEl}
+    disabled={action.busy}
+    aria-describedby={action.fieldErrors.mode ? modeErrorId : undefined}
+  >
     <legend>Network access</legend>
     <label class="check-field">
       <input
@@ -121,10 +139,9 @@
             spellcheck={false}
           />
           <Button
+            data-remove-origin
             aria-label={`Remove ${origin || 'origin ' + (i + 1)}`}
-            onclick={() => {
-              draft.custom = draft.custom.filter((_, index) => index !== i);
-            }}
+            onclick={(event) => removeOrigin(i, event.currentTarget)}
           >
             Remove
           </Button>
@@ -132,6 +149,7 @@
       {/each}
       <Button
         class="self-start"
+        data-add-origin
         onclick={() => {
           draft.custom = [...draft.custom, ''];
         }}

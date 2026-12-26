@@ -87,14 +87,11 @@ func encodeCallBlock(call wire.ToolCall, target wire.Format, sign bool) (any, er
 		trimmed = "{}"
 	}
 	input := json.RawMessage(trimmed)
-	if target == wire.Anthropic {
-		if !json.Valid(input) {
-			return nil, unsupported("tool arguments")
-		}
-		return anthToolUse{ID: call.ID, Name: call.Name, Input: input, Type: "tool_use"}, nil
-	}
 	if _, err := object(input); err != nil {
 		return nil, unsupported("tool arguments")
+	}
+	if target == wire.Anthropic {
+		return anthToolUse{ID: call.ID, Name: call.Name, Input: input, Type: "tool_use"}, nil
 	}
 	if target == wire.Gemini {
 		fn := gemFnCallVal{Args: input, ID: call.ID, Name: call.Name}
@@ -105,10 +102,13 @@ func encodeCallBlock(call wire.ToolCall, target wire.Format, sign bool) (any, er
 		}
 		return gemFnCallPart{FunctionCall: fn}, nil
 	}
-	if call.Name == "" || call.ID == "" {
+	if call.ID == "" {
 		return nil, unsupported("tool call")
 	}
-	return bedrockToolUsePart{ToolUse: bedrockToolUse{Input: input, Name: bedrockToolName(call.Name), ToolUseID: call.ID}}, nil
+	if err := validateBedrockToolName(call.Name); err != nil {
+		return nil, err
+	}
+	return bedrockToolUsePart{ToolUse: bedrockToolUse{Input: input, Name: call.Name, ToolUseID: call.ID}}, nil
 }
 
 func (p Part) refusal(reason string) error {
@@ -181,6 +181,9 @@ func encodeImagePart(p Part, target wire.Format) (any, error) {
 	case wire.Anthropic:
 		if p.URL != "" {
 			return anthImgPart{Source: anthImgURLSource{Type: "url", URL: p.URL}, Type: "image"}, nil
+		}
+		if !anthropicImageFormat(p.MIME) {
+			return nil, anthropicFormatRefusal(p)
 		}
 		return anthImgPart{Source: anthImgB64Source{Data: p.Data, MediaType: p.MIME, Type: "base64"}, Type: "image"}, nil
 	case wire.Gemini:
@@ -282,14 +285,34 @@ func encodeAnthropicDocument(p Part) (any, error) {
 			return nil, p.refusal("the text document requires UTF-8 bytes")
 		}
 		source = anthImgB64Source{Type: "text", MediaType: p.MIME, Data: string(data)}
-	default:
+	case p.MIME == "application/pdf":
 		source = anthImgB64Source{Type: "base64", MediaType: p.MIME, Data: p.Data}
+	default:
+		return nil, anthropicFormatRefusal(p)
 	}
 	return struct {
 		Type   string `json:"type"`
 		Source any    `json:"source"`
 		Title  string `json:"title,omitempty"`
 	}{"document", source, p.Filename}, nil
+}
+
+var anthropicImageFormats = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+}
+
+func anthropicImageFormat(mimeType string) bool {
+	return anthropicImageFormats[mimeType]
+}
+
+func anthropicFormatRefusal(p Part) error {
+	if p.MIME == "" {
+		return p.refusal("Anthropic requires a supported MIME type")
+	}
+	return p.refusal("Anthropic cannot represent format " + p.MIME)
 }
 
 var bedrockDocumentFormats = map[string]string{

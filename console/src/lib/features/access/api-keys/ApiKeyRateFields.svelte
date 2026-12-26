@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -55,20 +56,22 @@
   />
 </div>
 <div class="form-grid budget-inputs">
-  <div class="form-field">
-    <label for="budget-group"> Shared budget group (optional) </label>{#if groups.isPending}<Skeleton
-        label="Loading groups…"
-        rows={1}
-      />{:else}<SelectField
-        inline
-        id="budget-group"
-        label="Shared budget group (optional)"
-        placeholder="No shared group"
-        bind:value={form.budgetGroupId}
-        disabled={!canManage}
-        options={matchingGroups.map((group) => ({ value: group.id, label: group.name }))}
-      />{/if}
-  </div>
+  {#if groups.isPending}
+    <FormField id="budget-group" label="Shared budget group (optional)" hasControl={false}>
+      {#snippet control()}
+        <Skeleton label="Loading groups…" rows={1} />
+      {/snippet}
+    </FormField>
+  {:else}
+    <SelectField
+      id="budget-group"
+      label="Shared budget group (optional)"
+      placeholder="No shared group"
+      bind:value={form.budgetGroupId}
+      disabled={!canManage}
+      options={matchingGroups.map((group) => ({ value: group.id, label: group.name }))}
+    />
+  {/if}
   <InputField
     label="Daily cost budget (optional)"
     error={errors.dailyCostLimit}

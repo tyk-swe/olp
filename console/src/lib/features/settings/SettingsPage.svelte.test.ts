@@ -108,3 +108,74 @@ it('validates and saves health default settings with units', async () => {
   form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await eventually(() => expect(writes).toHaveBeenCalledWith({ value: '12' }));
 });
+
+it('returns focus to the setting input on Cancel and async Save without stealing focus moved elsewhere', async () => {
+  const secondSetting = {
+    key: 'retention.requests_days',
+    value: '14',
+    etag: 'etag-r2',
+    updated_at: '2026-01-01T00:00:00Z',
+    updated_by: 'owner'
+  };
+  let releaseSave = Promise.withResolvers<void>();
+  let saveStarted = Promise.withResolvers<void>();
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities') return json({ local_login_enabled: true, oidc_login_enabled: false });
+      if (request.method === 'PUT') {
+        const body = (await request.json()) as { value: string };
+        const key = path.split('/').pop()!;
+        const base = key === setting.key ? setting : secondSetting;
+        saveStarted.resolve();
+        await releaseSave.promise;
+        return json({ ...base, value: body.value, etag: `${base.etag}-next` });
+      }
+      return json({ items: [setting, secondSetting] });
+    },
+    ['read', 'settings']
+  );
+  onTestFinished(() => releaseSave.resolve());
+
+  const { target } = mountWithState(SettingsPage, { view: 'retention' as const }, { attach: true });
+  const firstInput = () => target.querySelector<HTMLInputElement>('#setting-retention\\.usage_days')!;
+  const secondInput = () => target.querySelector<HTMLInputElement>('#setting-retention\\.requests_days')!;
+  const findRowButton = (inputEl: HTMLInputElement, text: string) =>
+    [...(inputEl.closest('form')?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+      (btn) => btn.textContent?.trim() === text
+    );
+
+  await eventually(() => expect(firstInput()?.value).toBe('30'));
+
+  // 1. Cancel returns focus to the setting input.
+  setFieldValue(firstInput(), '45');
+  const cancelBtn = findRowButton(firstInput(), 'Cancel')!;
+  cancelBtn.focus();
+  cancelBtn.click();
+  await eventually(() => expect(findRowButton(firstInput(), 'Cancel')).toBeUndefined());
+  await eventually(() => expect(document.activeElement).toBe(firstInput()));
+
+  // 2. Async Save returns focus to the setting input when focus remains on Save.
+  setFieldValue(firstInput(), '50');
+  const saveBtn = findRowButton(firstInput(), 'Save')!;
+  saveBtn.focus();
+  saveBtn.click();
+  await saveStarted.promise;
+  releaseSave.resolve();
+  await eventually(() => expect(findRowButton(firstInput(), 'Save')).toBeUndefined());
+  await eventually(() => expect(document.activeElement).toBe(firstInput()));
+
+  // 3. Async Save does NOT steal focus if user moved focus to another setting input before save finishes.
+  saveStarted = Promise.withResolvers<void>();
+  releaseSave = Promise.withResolvers<void>();
+  setFieldValue(firstInput(), '55');
+  const saveBtn2 = findRowButton(firstInput(), 'Save')!;
+  saveBtn2.focus();
+  saveBtn2.click();
+  await saveStarted.promise;
+  secondInput().focus();
+  expect(document.activeElement).toBe(secondInput());
+  releaseSave.resolve();
+  await eventually(() => expect(findRowButton(firstInput(), 'Save')).toBeUndefined());
+  expect(document.activeElement).toBe(secondInput());
+});

@@ -47,4 +47,29 @@ describe('ModelTagInput', () => {
     expect(props.models).toEqual(['gpt-4.1']);
     expect(document.activeElement).toBe(input);
   });
+
+  it('moves focus to the next suggestion pill or input when picking suggestions and selecting all', async () => {
+    const props = $state({ models: [] as string[], suggestions: ['gpt-4.1', 'claude-sonnet', 'gemini-2.5'] });
+    const { target } = mountWithState(ModelTagInput, props, { attach: true });
+    const input = target.querySelector<HTMLInputElement>('input[type="text"]')!;
+
+    const firstSuggestion = target.querySelectorAll<HTMLButtonElement>('.suggestion')[0]!;
+    firstSuggestion.focus();
+    firstSuggestion.click();
+    await tick();
+
+    expect(props.models).toEqual(['gpt-4.1']);
+    expect(document.activeElement).toBe(target.querySelectorAll<HTMLButtonElement>('.suggestion')[0]);
+    expect(document.activeElement?.textContent).toContain('claude-sonnet');
+
+    const selectAll = [...target.querySelectorAll<HTMLButtonElement>('button')].find((btn) =>
+      btn.textContent?.includes('Select all')
+    )!;
+    selectAll.focus();
+    selectAll.click();
+    await tick();
+
+    expect(props.models).toEqual(['gpt-4.1', 'claude-sonnet', 'gemini-2.5']);
+    expect(document.activeElement).toBe(input);
+  });
 });

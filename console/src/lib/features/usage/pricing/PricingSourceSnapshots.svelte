@@ -148,7 +148,7 @@
     class="snapshots-toggle"
     class:open
     aria-expanded={open}
-    aria-controls={panelId}
+    aria-controls={open ? panelId : undefined}
     onclick={onToggle}
   >
     <span>{disclosureLabel}</span>

@@ -1,6 +1,8 @@
 package openai
 
 import (
+	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -65,4 +67,153 @@ func FuzzTheConversationIsValidatedAsTheFieldsAreValidated(f *testing.F) {
 			sameValidation(t, family, doc)
 		}
 	})
+}
+
+func TestChatTokenLimitsValidation(t *testing.T) {
+	cases := []struct {
+		name      string
+		body      string
+		wantCode  string
+		wantParam string
+	}{
+		{
+			name:      "both numeric rejected",
+			body:      `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":16,"max_completion_tokens":32}`,
+			wantCode:  "invalid_value",
+			wantParam: "max_completion_tokens",
+		},
+		{
+			name: "max_tokens numeric with null max_completion_tokens",
+			body: `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":16,"max_completion_tokens":null}`,
+		},
+		{
+			name: "null max_tokens with max_completion_tokens numeric",
+			body: `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":null,"max_completion_tokens":32}`,
+		},
+		{
+			name: "both null",
+			body: `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":null,"max_completion_tokens":null}`,
+		},
+		{
+			name: "max_tokens only",
+			body: `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":16}`,
+		},
+		{
+			name: "max_completion_tokens only",
+			body: `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_completion_tokens":32}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := ParseSource([]byte(tc.body))
+			if err != nil {
+				t.Fatalf("ParseSource: %v", err)
+			}
+			accepted := sameValidation(t, wire.Chat, doc)
+			_, err = Parse(wire.Chat, []byte(tc.body))
+			if tc.wantCode == "" {
+				if err != nil {
+					t.Fatalf("expected valid request, got error: %v", err)
+				}
+				if !accepted {
+					t.Fatalf("expected sameValidation to accept request")
+				}
+				return
+			}
+			if accepted {
+				t.Fatalf("expected sameValidation to reject request")
+			}
+			var reqErr *wire.RequestError
+			if !errors.As(err, &reqErr) {
+				t.Fatalf("expected *wire.RequestError, got %T (%v)", err, err)
+			}
+			if reqErr.Code != tc.wantCode || reqErr.Param != tc.wantParam {
+				t.Fatalf("got code=%q param=%q, want code=%q param=%q", reqErr.Code, reqErr.Param, tc.wantCode, tc.wantParam)
+			}
+		})
+	}
+}
+
+func TestEncodeFieldsChatTokenLimits(t *testing.T) {
+	t.Run("defensive guard rejects unvalidated request with both numeric limits", func(t *testing.T) {
+		doc, err := ParseSource([]byte(`{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":16,"max_completion_tokens":32}`))
+		if err != nil {
+			t.Fatalf("ParseSource: %v", err)
+		}
+		req, err := wire.NewRequest(wire.Chat, "route", false, doc)
+		if err != nil {
+			t.Fatalf("NewRequest: %v", err)
+		}
+		_, _, err = EncodeFieldsWithProvenance(req, "upstream-model", nil)
+		var reqErr *wire.RequestError
+		if !errors.As(err, &reqErr) {
+			t.Fatalf("expected *wire.RequestError, got %T (%v)", err, err)
+		}
+		if reqErr.Code != "invalid_value" || reqErr.Param != "max_completion_tokens" {
+			t.Fatalf("got code=%q param=%q, want code=%q param=%q", reqErr.Code, reqErr.Param, "invalid_value", "max_completion_tokens")
+		}
+	})
+
+	cases := []struct {
+		name              string
+		body              string
+		defaults          map[string]json.RawMessage
+		wantMaxTokens     string
+		wantMaxCompletion string
+	}{
+		{
+			name:              "caller max_tokens with null max_completion_tokens drops default max_completion_tokens",
+			body:              `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":16,"max_completion_tokens":null}`,
+			defaults:          map[string]json.RawMessage{"max_completion_tokens": json.RawMessage(`64`)},
+			wantMaxTokens:     "16",
+			wantMaxCompletion: "",
+		},
+		{
+			name:              "caller max_completion_tokens with null max_tokens drops default max_tokens",
+			body:              `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":null,"max_completion_tokens":32}`,
+			defaults:          map[string]json.RawMessage{"max_tokens": json.RawMessage(`64`)},
+			wantMaxTokens:     "",
+			wantMaxCompletion: "32",
+		},
+		{
+			name:              "caller max_tokens drops default max_completion_tokens",
+			body:              `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":16}`,
+			defaults:          map[string]json.RawMessage{"max_completion_tokens": json.RawMessage(`64`)},
+			wantMaxTokens:     "16",
+			wantMaxCompletion: "",
+		},
+		{
+			name:              "caller max_completion_tokens drops default max_tokens",
+			body:              `{"model":"route","messages":[{"role":"user","content":"hi"}],"max_completion_tokens":32}`,
+			defaults:          map[string]json.RawMessage{"max_tokens": json.RawMessage(`64`)},
+			wantMaxTokens:     "",
+			wantMaxCompletion: "32",
+		},
+		{
+			name:              "provider default applies when caller omits both",
+			body:              `{"model":"route","messages":[{"role":"user","content":"hi"}]}`,
+			defaults:          map[string]json.RawMessage{"max_completion_tokens": json.RawMessage(`64`)},
+			wantMaxTokens:     "",
+			wantMaxCompletion: "64",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := Parse(wire.Chat, []byte(tc.body))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			out, _, err := EncodeFieldsWithProvenance(req, "upstream-model", tc.defaults)
+			if err != nil {
+				t.Fatalf("EncodeFieldsWithProvenance: %v", err)
+			}
+			gotMax := string(out["max_tokens"])
+			gotMaxCompletion := string(out["max_completion_tokens"])
+			if gotMax != tc.wantMaxTokens || gotMaxCompletion != tc.wantMaxCompletion {
+				t.Fatalf("got max_tokens=%q max_completion_tokens=%q, want max_tokens=%q max_completion_tokens=%q", gotMax, gotMaxCompletion, tc.wantMaxTokens, tc.wantMaxCompletion)
+			}
+		})
+	}
 }

@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
+import { accessibleName, labelContentNameMismatches, visibleLabel } from '#test/a11y.js';
 import { clickButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import { ConfigurationDraft } from '#lib/features/providers/configuration/configurationDraft.svelte.js';
 import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
@@ -110,5 +111,16 @@ describe('NetworkCredentialsEditor', () => {
       custom_ca_bundle: 'ca-data',
       client_cert_pem: '-----BEGIN CERTIFICATE-----\nIMPORTED\n-----END CERTIFICATE-----'
     });
+  });
+
+  it('gives both Import .pem buttons unique accessible names starting with their visible label', () => {
+    const { target } = mountEditor();
+    const importButtons = [...target.querySelectorAll('button')].filter((el) => visibleLabel(el) === 'Import .pem');
+
+    expect(importButtons.map(accessibleName)).toEqual([
+      'Import .pem for client certificate',
+      'Import .pem for client private key'
+    ]);
+    expect(labelContentNameMismatches(target)).toEqual([]);
   });
 });

@@ -90,16 +90,20 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		fail(w, nil, -32600, "Request payload validation error")
 		return
 	}
+	if !json.Valid(body) {
+		fail(w, nil, -32700, "Invalid JSON payload")
+		return
+	}
 	var request rpcRequest
 	if json.Unmarshal(body, &request) != nil {
-		fail(w, nil, -32700, "Invalid JSON payload")
+		fail(w, nil, -32600, "Request payload validation error")
 		return
 	}
 	if !validRequestID(request.ID) {
 		fail(w, nil, -32600, "Request payload validation error")
 		return
 	}
-	if request.JSONRPC != "2.0" || request.Method == "" || len(request.Params) == 0 {
+	if request.JSONRPC != "2.0" || request.Method == "" {
 		fail(w, request.ID, -32600, "Request payload validation error")
 		return
 	}
@@ -116,7 +120,7 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 	switch request.Method {
 	case "SendMessage", "SendStreamingMessage":
 		var params protocol.SendMessageRequest
-		if json.Unmarshal(request.Params, &params) != nil {
+		if !decodeParams(request.Params, &params) {
 			fail(w, request.ID, -32602, "Invalid parameters")
 			return
 		}
@@ -137,7 +141,7 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		reply(w, request.ID, data, nil)
 	case "GetTask":
 		var params protocol.GetTaskRequest
-		if json.Unmarshal(request.Params, &params) != nil {
+		if !decodeParams(request.Params, &params) {
 			fail(w, request.ID, -32602, "Invalid parameters")
 			return
 		}
@@ -145,7 +149,7 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		replyTask(w, request.ID, result, err)
 	case "CancelTask":
 		var params protocol.CancelTaskRequest
-		if json.Unmarshal(request.Params, &params) != nil {
+		if !decodeParams(request.Params, &params) {
 			fail(w, request.ID, -32602, "Invalid parameters")
 			return
 		}
@@ -153,7 +157,7 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		replyTask(w, request.ID, result, err)
 	case "SubscribeToTask":
 		var params protocol.SubscribeToTaskRequest
-		if json.Unmarshal(request.Params, &params) != nil {
+		if !decodeParams(request.Params, &params) {
 			fail(w, request.ID, -32602, "Invalid parameters")
 			return
 		}
@@ -161,6 +165,14 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(w, request.ID, -32601, "Method not found")
 	}
+}
+
+func decodeParams(raw json.RawMessage, dst any) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return false
+	}
+	return json.Unmarshal(trimmed, dst) == nil
 }
 
 func releaseAffinity(snapshot *release.Release) string {

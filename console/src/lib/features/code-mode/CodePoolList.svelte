@@ -93,7 +93,7 @@
     <td>
       {#if allowed}
         <div class="row-actions">
-          <Button small disabled={busy} busy={false} onclick={() => onEdit(pool)}>Edit</Button>
+          <Button small disabled={busy} busy={false} srContext={pool.name} onclick={() => onEdit(pool)}>Edit</Button>
         </div>
       {/if}
     </td>

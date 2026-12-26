@@ -2,6 +2,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -38,17 +39,18 @@
 </script>
 
 {#if memberships.isPending || memberships.isLoadingError}
-  <div class="form-field project-scope">
-    <label for={id}>Project</label>
-    {#if memberships.isPending}
-      <Skeleton inline label="Loading projects…" />
-    {:else}
-      <div class="project-scope-error">
-        <FieldError id={`${id}-error`} message="Projects are unavailable." />
-        <Button variant="quiet" small onclick={() => memberships.refetch()}>Retry</Button>
-      </div>
-    {/if}
-  </div>
+  <FormField {id} label="Project" hasControl={false}>
+    {#snippet control()}
+      {#if memberships.isPending}
+        <Skeleton inline label="Loading projects…" />
+      {:else}
+        <div class="project-scope-error">
+          <FieldError id={`${id}-error`} message="Projects are unavailable." />
+          <Button variant="quiet" small onclick={() => memberships.refetch()}>Retry</Button>
+        </div>
+      {/if}
+    {/snippet}
+  </FormField>
 {:else}
   <SelectField
     {id}

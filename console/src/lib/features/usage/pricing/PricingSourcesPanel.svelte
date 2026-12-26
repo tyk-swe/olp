@@ -435,6 +435,7 @@
                     busy={false}
                     data-edit-source
                     disabled={Boolean(busy)}
+                    srContext={source.name}
                     onclick={(event) => startEdit(source, event.currentTarget)}
                   >
                     Edit
@@ -444,6 +445,7 @@
                     small
                     busy={toggleAction.key === source.id}
                     disabled={Boolean(busy)}
+                    srContext={source.name}
                     onclick={() => toggle(source)}
                   >
                     {source.enabled ? 'Disable' : 'Enable'}

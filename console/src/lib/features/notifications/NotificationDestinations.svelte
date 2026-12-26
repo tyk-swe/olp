@@ -275,6 +275,7 @@
                 variant="quiet"
                 small
                 disabled={edit.busy}
+                srContext={destination.name}
                 onclick={() => startDestEdit(destination)}
               >
                 Edit
@@ -283,6 +284,7 @@
                 variant="quiet"
                 small
                 disabled={toggle.busy}
+                srContext={destination.name}
                 onclick={() => toggleDestination(destination)}
               >
                 {destination.enabled ? 'Disable' : 'Enable'}

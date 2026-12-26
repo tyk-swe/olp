@@ -1,12 +1,14 @@
 package fault
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/aws/smithy-go/eventstream"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
@@ -310,4 +312,256 @@ func TestGeminiErrorInfoMetadata(t *testing.T) {
 			assertGeminiBody(t, rec.Body.Bytes(), tc)
 		})
 	}
+}
+
+func TestBedrockUnaryErrorTypeMapping(t *testing.T) {
+	t.Parallel()
+	param := "modelId"
+	cases := []struct {
+		name     string
+		err      *Error
+		wantType string
+	}{
+		{
+			name:     "400 invalid_request",
+			err:      InvalidRequest("invalid_request", "Bad request.", &param),
+			wantType: "ValidationException",
+		},
+		{
+			name:     "400 content_filter",
+			err:      InvalidRequest("content_filter", "Blocked by content filter.", nil),
+			wantType: "ValidationException",
+		},
+		{
+			name:     "422 policy_conflict",
+			err:      PolicyUnavailable("policy_conflict", "Policy conflict."),
+			wantType: "ValidationException",
+		},
+		{
+			name:     "401 authentication error",
+			err:      AuthenticationError("invalid_api_key", "Missing or invalid API key."),
+			wantType: "AccessDeniedException",
+		},
+		{
+			name:     "403 permission error",
+			err:      PermissionError("route_forbidden", "Route not allowed."),
+			wantType: "AccessDeniedException",
+		},
+		{
+			name:     "403 unknown permission code falls back by status",
+			err:      PermissionError("custom_denied_code", "Denied."),
+			wantType: "AccessDeniedException",
+		},
+		{
+			name:     "404 route_not_found",
+			err:      ModelNotFound("missing-model"),
+			wantType: "ResourceNotFoundException",
+		},
+		{
+			name:     "404 not_found",
+			err:      NotFoundError("not_found", "Unknown endpoint."),
+			wantType: "ResourceNotFoundException",
+		},
+		{
+			name:     "429 rate_limit_exceeded",
+			err:      &Error{Status: http.StatusTooManyRequests, Type: "rate_limit_error", Code: "rate_limit_exceeded", Message: "Limit exceeded."},
+			wantType: "ThrottlingException",
+		},
+		{
+			name:     "429 upstream_rate_limit",
+			err:      &Error{Status: http.StatusTooManyRequests, Type: "rate_limit_error", Code: "upstream_rate_limit", Message: "Upstream throttled."},
+			wantType: "ThrottlingException",
+		},
+		{
+			name:     "503 request_admission_overloaded",
+			err:      Overloaded,
+			wantType: "ServiceUnavailableException",
+		},
+		{
+			name:     "503 supply_budget_exhausted",
+			err:      ServerError(http.StatusServiceUnavailable, "supply_budget_exhausted", "Budget exhausted."),
+			wantType: "ServiceUnavailableException",
+		},
+		{
+			name:     "502 upstream_unavailable",
+			err:      ServerError(http.StatusBadGateway, "upstream_unavailable", "Upstream unreachable."),
+			wantType: "ServiceUnavailableException",
+		},
+		{
+			name:     "504 gateway_timeout",
+			err:      ServerError(http.StatusGatewayTimeout, "gateway_timeout", "Upstream timed out."),
+			wantType: "ModelTimeoutException",
+		},
+		{
+			name:     "500 internal_error",
+			err:      ServerError(http.StatusInternalServerError, "internal_error", "Internal failure."),
+			wantType: "InternalServerException",
+		},
+		{
+			name:     "502 provider_protocol_error",
+			err:      ServerError(http.StatusBadGateway, "provider_protocol_error", "Malformed upstream response."),
+			wantType: "InternalServerException",
+		},
+		{
+			name:     "passthrough ValidationException preserved",
+			err:      &Error{Status: http.StatusBadRequest, Code: "ValidationException", Message: "Malformed input."},
+			wantType: "ValidationException",
+		},
+		{
+			name:     "passthrough ThrottlingException preserved",
+			err:      &Error{Status: http.StatusTooManyRequests, Code: "ThrottlingException", Message: "Rate exceeded."},
+			wantType: "ThrottlingException",
+		},
+		{
+			name:     "passthrough custom PascalCase exception preserved",
+			err:      &Error{Status: http.StatusBadRequest, Code: "ModelErrorException", Message: "Model failed."},
+			wantType: "ModelErrorException",
+		},
+		{
+			name:     "passthrough short PascalCase exception preserved",
+			err:      &Error{Status: http.StatusBadRequest, Code: "Invalid", Message: "Invalid."},
+			wantType: "Invalid",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			WriteSurfaceError(rec, tc.err, "bedrock")
+			if rec.Code != tc.err.Status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.err.Status)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+				t.Fatalf("Content-Type = %q, want application/json", ct)
+			}
+			if got := rec.Header().Get("X-Amzn-Errortype"); got != tc.wantType {
+				t.Fatalf("X-Amzn-Errortype = %q, want %q", got, tc.wantType)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("invalid JSON body: %v", err)
+			}
+			if body["message"] != tc.err.Message {
+				t.Fatalf("body.message = %v, want %q", body["message"], tc.err.Message)
+			}
+			if body["code"] != tc.err.Code {
+				t.Fatalf("body.code = %v, want %q", body["code"], tc.err.Code)
+			}
+		})
+	}
+}
+
+func TestBedrockStreamWriterExceptionHeaders(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name              string
+		failure           *Error
+		wantExceptionType string
+	}{
+		{
+			name:              "429 throttling",
+			failure:           &Error{Status: http.StatusTooManyRequests, Type: "rate_limit_error", Code: "rate_limit_exceeded", Message: "Too many requests."},
+			wantExceptionType: "throttlingException",
+		},
+		{
+			name:              "400 validation",
+			failure:           InvalidRequest("invalid_request", "Invalid request.", nil),
+			wantExceptionType: "validationException",
+		},
+		{
+			name:              "422 policy validation",
+			failure:           PolicyUnavailable("policy_conflict", "Guardrail conflict."),
+			wantExceptionType: "validationException",
+		},
+		{
+			name:              "503 service unavailable",
+			failure:           ServerError(http.StatusServiceUnavailable, "supply_budget_exhausted", "Budget exhausted."),
+			wantExceptionType: "serviceUnavailableException",
+		},
+		{
+			name:              "500 internal server error",
+			failure:           ServerError(http.StatusInternalServerError, "internal_error", "Internal error."),
+			wantExceptionType: "internalServerException",
+		},
+		{
+			name:              "502 bad gateway",
+			failure:           ServerError(http.StatusBadGateway, "upstream_unavailable", "Upstream down."),
+			wantExceptionType: "internalServerException",
+		},
+		{
+			name:              "504 gateway timeout",
+			failure:           ServerError(http.StatusGatewayTimeout, "gateway_timeout", "Timed out."),
+			wantExceptionType: "internalServerException",
+		},
+		{
+			name:              "explicit modelStreamErrorException",
+			failure:           ServerError(http.StatusBadGateway, "modelStreamErrorException", "Model stream failed."),
+			wantExceptionType: "modelStreamErrorException",
+		},
+		{
+			name:              "explicit model_stream_error",
+			failure:           ServerError(http.StatusBadGateway, "model_stream_error", "Model stream failed."),
+			wantExceptionType: "modelStreamErrorException",
+		},
+		{
+			name:              "unclassified model stream status",
+			failure:           &Error{Status: http.StatusFailedDependency, Code: "model_failed", Message: "Model failed mid-stream."},
+			wantExceptionType: "modelStreamErrorException",
+		},
+		{
+			name:              "passthrough camelCase throttlingException",
+			failure:           ServerError(http.StatusBadGateway, "throttlingException", "Upstream throttled mid-stream."),
+			wantExceptionType: "throttlingException",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			sw := &StreamWriter{W: rec, Family: wire.Bedrock, Committed: true}
+			if status := sw.Finish(tc.failure, false); status != http.StatusOK {
+				t.Fatalf("Finish status = %d, want 200", status)
+			}
+			msg, err := eventstream.NewDecoder().Decode(bytes.NewReader(rec.Body.Bytes()), nil)
+			if err != nil {
+				t.Fatalf("decode EventStream message: %v", err)
+			}
+			assertHeader := func(name, want string) {
+				t.Helper()
+				val := msg.Headers.Get(name)
+				if val == nil {
+					t.Fatalf("missing EventStream header %q (headers=%v)", name, msg.Headers)
+				}
+				if got := val.String(); got != want {
+					t.Fatalf("EventStream header %q = %q, want %q", name, got, want)
+				}
+			}
+			assertHeader(":message-type", "exception")
+			assertHeader(":content-type", "application/json")
+			assertHeader(":exception-type", tc.wantExceptionType)
+
+			var payload map[string]string
+			if err := json.Unmarshal(msg.Payload, &payload); err != nil {
+				t.Fatalf("invalid EventStream JSON payload: %v", err)
+			}
+			if payload["message"] != tc.failure.Message || payload["code"] != tc.failure.Code {
+				t.Fatalf("payload = %v, want message=%q code=%q", payload, tc.failure.Message, tc.failure.Code)
+			}
+		})
+	}
+
+	t.Run("uncommitted bedrock stream delegates to WriteSurfaceError with canonical header", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.Bedrock}
+		failure := &Error{Status: http.StatusTooManyRequests, Type: "rate_limit_error", Code: "rate_limit_exceeded", Message: "Limit exceeded."}
+		if status := sw.Finish(failure, false); status != http.StatusTooManyRequests {
+			t.Fatalf("Finish status = %d, want 429", status)
+		}
+		if got := rec.Header().Get("X-Amzn-Errortype"); got != "ThrottlingException" {
+			t.Fatalf("X-Amzn-Errortype = %q, want ThrottlingException", got)
+		}
+	})
 }

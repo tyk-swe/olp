@@ -239,13 +239,15 @@ func patchOpenAINative(r *wire.Request, upstreamModel string, defaults Object, p
 		}
 	}
 	if r.Family == wire.Chat {
-		_, hasMax := p.root.Lookup("max_tokens")
+		maxTokens, hasMax := p.root.Lookup("max_tokens")
 		maxCompletion, hasMaxCompletion := p.root.Lookup("max_completion_tokens")
+		// Drop only defaults or nulls. Keep conflicting caller limits visible
+		// to ValidateWithChanges so an unvalidated request fails locally.
 		switch {
-		case hasMaxCompletion && (!hasMax || maxCompletion.Kind() != oif.Null):
-			p.removeTop("max_tokens")
-		case hasMax:
+		case hasMax && !wire.Present(maxCompletion):
 			p.removeTop("max_completion_tokens")
+		case hasMaxCompletion && !wire.Present(maxTokens):
+			p.removeTop("max_tokens")
 		}
 	}
 	if r.Family == wire.Responses || r.Family == wire.InputTokens {

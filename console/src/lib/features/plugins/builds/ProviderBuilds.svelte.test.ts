@@ -107,7 +107,7 @@ it.each(['allowlist', 'public_https'])('polls the community stage and approves r
   await eventually(() => expect(target.textContent).toContain('Preparing package'));
   const cancel = new Event('cancel', { cancelable: true });
   target.querySelector('dialog')?.dispatchEvent(cancel);
-  expect(cancel.defaultPrevented).toBe(true);
+  expect(cancel.defaultPrevented).toBe(false);
   expect(stage).toHaveBeenCalledOnce();
   expect(await stage.mock.calls[0][0].json()).toEqual({ source: item.source, include_pi: false });
   await vi.advanceTimersByTimeAsync(1000);

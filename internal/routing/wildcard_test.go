@@ -90,16 +90,89 @@ func TestWildcardPrefixResolutionPrecedenceAndGuardrails(t *testing.T) {
 		t.Fatalf("shorter prefix got (%q, %q, %v)", r.Slug, suffix, ok)
 	}
 
-	// Empty suffix and path traversal are rejected.
-	for _, bad := range []string{"anthropic/", "anthropic/../secret", "anthropic/a/../b", "anthropic/bad model", "anthropic/a//b"} {
+	// Empty suffix, literal wildcard slugs, and path traversal are rejected.
+	for _, bad := range []string{"anthropic/*", "anthropic/team/*", "anthropic/", "anthropic/../secret", "anthropic/a/../b", "anthropic/bad model", "anthropic/a//b"} {
 		if _, _, ok := view.ResolveRoute(bad); ok {
 			t.Errorf("ResolveRoute(%q) = true, want false", bad)
 		}
+		if _, _, ok := snap.ResolveRoute(bad); ok {
+			t.Errorf("Snapshot.ResolveRoute(%q) = true, want false", bad)
+		}
+		if _, _, ok := view.ResolveBoundRoute(bad); ok {
+			t.Errorf("ResolveBoundRoute(%q) = true, want false", bad)
+		}
+		if _, _, ok := snap.ResolveBoundRoute(bad); ok {
+			t.Errorf("Snapshot.ResolveBoundRoute(%q) = true, want false", bad)
+		}
+	}
+
+	// FindRoute continues to support exact non-request metadata lookups for stored wildcard RouteSlugs.
+	if found, ok := view.FindRoute("anthropic/*"); !ok || found.Slug != "anthropic/*" {
+		t.Fatalf("FindRoute(\"anthropic/*\") = (%q, %v), want (\"anthropic/*\", true)", found.Slug, ok)
 	}
 
 	// Select rejects literal wildcard slug without concrete suffix.
 	if _, err := Select(view, "anthropic/*", "generation", "openai", "unary", nil, Options{}); err == nil {
 		t.Fatal("Select(\"anthropic/*\") succeeded without model suffix")
+	}
+
+	// Select accepts pre-resolved wildcard route slug when Options.ModelSuffix is provided.
+	if plan, err := Select(view, "anthropic/*", "generation", "openai", "unary", nil, Options{ModelSuffix: "claude-sonnet-4-6", CheckSlots: true}); err != nil || len(plan.Attempts) != 1 || plan.Attempts[0].UpstreamModel != "claude-sonnet-4-6" {
+		t.Fatalf("Select with wildcard slug + ModelSuffix got plan=%+v err=%v", plan, err)
+	}
+}
+
+func TestResolveBoundRouteBindsPatternsAndClonesTargets(t *testing.T) {
+	t.Parallel()
+	providerID := uuid.NewString()
+	provider := testWildcardProvider(providerID, "us.anthropic.claude-sonnet-4-6")
+
+	snap := &Snapshot{
+		Generation: Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		Providers:  map[string]Provider{providerID: provider},
+		Routes: map[string]Route{
+			"gemini/*":  testWildcardRoute("gemini/*", providerID, "*", Behavior{}),
+			"bedrock/*": testWildcardRoute("bedrock/*", providerID, "us.anthropic.*", Behavior{}),
+			"exact/mod": testWildcardRoute("exact/mod", providerID, "claude-sonnet-4-6", Behavior{}),
+		},
+	}
+	view, err := snap.CompiledView()
+	if err != nil {
+		t.Fatalf("CompiledView() error = %v", err)
+	}
+
+	// "*" pattern binds to concrete suffix.
+	bound, suffix, ok := view.ResolveBoundRoute("gemini/gemini-2.5-pro")
+	if !ok || bound.Slug != "gemini/*" || suffix != "gemini-2.5-pro" {
+		t.Fatalf("ResolveBoundRoute(gemini/gemini-2.5-pro) = (%q, %q, %v)", bound.Slug, suffix, ok)
+	}
+	if len(bound.Targets) != 1 || bound.Targets[0].ProviderModel != "gemini-2.5-pro" {
+		t.Fatalf("bound targets = %+v, want ProviderModel=gemini-2.5-pro", bound.Targets)
+	}
+
+	// "prefix/*" pattern binds to prefix + suffix.
+	bound, suffix, ok = view.ResolveBoundRoute("bedrock/claude-sonnet-4-6")
+	if !ok || bound.Slug != "bedrock/*" || suffix != "claude-sonnet-4-6" {
+		t.Fatalf("ResolveBoundRoute(bedrock/claude-sonnet-4-6) = (%q, %q, %v)", bound.Slug, suffix, ok)
+	}
+	if len(bound.Targets) != 1 || bound.Targets[0].ProviderModel != "us.anthropic.claude-sonnet-4-6" {
+		t.Fatalf("bound targets = %+v, want ProviderModel=us.anthropic.claude-sonnet-4-6", bound.Targets)
+	}
+
+	// Exact route returns cloned route with empty suffix.
+	exact, suffix, ok := view.ResolveBoundRoute("exact/mod")
+	if !ok || exact.Slug != "exact/mod" || suffix != "" || exact.Targets[0].ProviderModel != "claude-sonnet-4-6" {
+		t.Fatalf("ResolveBoundRoute(exact/mod) = (%q, %q, %v, %+v)", exact.Slug, suffix, ok, exact.Targets)
+	}
+
+	// Mutating returned route targets must not mutate the underlying snapshot.
+	bound.Targets[0].ProviderModel = "mutated"
+	exact.Targets[0].ProviderModel = "mutated"
+	if orig, ok := view.FindRoute("bedrock/*"); !ok || orig.Targets[0].ProviderModel != "us.anthropic.*" {
+		t.Fatalf("snapshot wildcard target was mutated: %+v", orig.Targets)
+	}
+	if orig, ok := view.FindRoute("exact/mod"); !ok || orig.Targets[0].ProviderModel != "claude-sonnet-4-6" {
+		t.Fatalf("snapshot exact target was mutated: %+v", orig.Targets)
 	}
 }
 

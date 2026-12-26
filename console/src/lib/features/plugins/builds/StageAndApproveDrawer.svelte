@@ -11,6 +11,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import LiveRefreshControl from '#lib/components/LiveRefreshControl.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -18,7 +19,7 @@
   import { type Build, activeBuilds, pluginQueries } from '#lib/domain/plugins/api.js';
   import NetworkAccess from './NetworkAccess.svelte';
   import ManifestTable from './ManifestTable.svelte';
-  import { approveStage, isStaging, startStage, stageQuery } from './api.js';
+  import { STAGE_POLL_INTERVAL, approveStage, isStaging, startStage, stageQuery } from './api.js';
   import {
     type StageField,
     type StageSource,
@@ -42,7 +43,8 @@
   const action = useMutation<StageField>();
   let approving = $state(false);
   let id = $state('');
-  const query = createQuery(() => stageQuery(id));
+  let paused = $state(false);
+  const query = createQuery(() => stageQuery(id, paused));
   const job = $derived(query.data);
   const builds = createQuery(() => ({
     ...pluginQueries.builds(),
@@ -51,7 +53,7 @@
   }));
   const previous = $derived(builds.data?.find((build) => build.manifest.name === job?.manifest?.name));
   const polling = $derived(!!id && !query.isError && !query.isPaused && (query.isPending || isStaging(job)));
-  const busy = $derived(action.busy || approving || polling);
+  const busy = $derived(action.busy || approving);
   const dirty = $derived(
     !id &&
       input.kind !== 'community' &&
@@ -61,12 +63,18 @@
   );
 
   function started(result: { id: string }) {
+    paused = false;
     id = result.id;
   }
   function install() {
-    if (input.kind !== 'community' || busy) return;
+    if (input.kind !== 'community' || busy || polling) return;
+    paused = false;
     id = '';
     void action.submit({ source: input.source, include_pi: false }, startStage, started);
+  }
+  function handleClose() {
+    paused = false;
+    onClose();
   }
   onMount(install);
 
@@ -98,7 +106,7 @@
   {busy}
   {dirty}
   canClose={() => !busy}
-  {onClose}
+  onClose={handleClose}
 >
   {#snippet children(close)}
     {#if !id && input.kind === 'community'}
@@ -151,6 +159,17 @@
               <p role="status">
                 {isStaging(job) ? 'Installing…' : stateTitle(job.status)}
               </p>
+              {#key id}
+                <LiveRefreshControl
+                  bind:paused
+                  active={polling}
+                  intervalMs={STAGE_POLL_INTERVAL}
+                  refreshing={query.isFetching}
+                  lastUpdatedAt={query.dataUpdatedAt}
+                  refreshLabel="Refresh status"
+                  onRefresh={() => query.refetch()}
+                />
+              {/key}
             {/if}
             {#if job.logs && job.status !== 'ready'}<Advanced label="Stage logs (redacted)" defer={false}>
                 <CodeBlock label="Stage logs" maxHeight="16rem">{job.logs}</CodeBlock>

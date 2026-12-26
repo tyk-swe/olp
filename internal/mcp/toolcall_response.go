@@ -124,18 +124,28 @@ func writeRepeat(w http.ResponseWriter, outcome ReplayUnavailable) {
 	})
 }
 
-type callMeta struct {
-	AttemptID         string `json:"olp.attempt_id"`
-	DispatchID        string `json:"olp.dispatch_id"`
-	ToolsetID         string `json:"olp.toolset_id"`
-	ToolsetRevisionID string `json:"olp.toolset_revision_id"`
-}
-
 type sessionCallResult struct {
 	Content           []upstream.ToolContent `json:"content"`
 	StructuredContent json.RawMessage        `json:"structuredContent,omitempty"`
 	IsError           bool                   `json:"isError"`
-	Meta              callMeta               `json:"_meta"`
+	Meta              map[string]any         `json:"_meta"`
+}
+
+func mergedSessionMeta(upstreamMeta json.RawMessage, resolved resolvedToolset, attemptID, dispatchID string) map[string]any {
+	meta := make(map[string]any, 4)
+	if len(upstreamMeta) > 0 {
+		var upstreamFields map[string]json.RawMessage
+		if json.Unmarshal(upstreamMeta, &upstreamFields) == nil {
+			for k, v := range upstreamFields {
+				meta[k] = v
+			}
+		}
+	}
+	meta["olp.attempt_id"] = attemptID
+	meta["olp.dispatch_id"] = dispatchID
+	meta["olp.toolset_id"] = resolved.id
+	meta["olp.toolset_revision_id"] = resolved.revisionID
+	return meta
 }
 
 func writeSessionToolResult(w http.ResponseWriter, id json.RawMessage, resolved resolvedToolset, result upstream.ToolResult, attemptID, dispatchID string) {
@@ -147,10 +157,7 @@ func writeSessionToolResult(w http.ResponseWriter, id json.RawMessage, resolved 
 	}()
 	writeRPCResult(w, http.StatusOK, id, sessionCallResult{
 		Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError,
-		Meta: callMeta{
-			AttemptID: attemptID, DispatchID: dispatchID,
-			ToolsetID: resolved.id, ToolsetRevisionID: resolved.revisionID,
-		},
+		Meta: mergedSessionMeta(result.Meta, resolved, attemptID, dispatchID),
 	})
 }
 

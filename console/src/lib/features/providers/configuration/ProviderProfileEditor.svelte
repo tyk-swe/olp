@@ -2,6 +2,7 @@
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import { handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -69,6 +70,7 @@
   );
   const hasHealthOverride = $derived(draft.at(['options', 'health_policy']) !== undefined);
   const editDisabled = $derived(disabled || !draft.fieldsAvailable);
+  let networkGridEl = $state<HTMLDivElement>();
   const networkFields = $derived(
     Object.entries(schemas.data?.ProviderNetworkOptions?.properties ?? {}).filter(([name]) => name !== 'credential_id')
   );
@@ -177,7 +179,7 @@
     <ProviderHealthPolicyEditor {draft} {idPrefix} disabled={editDisabled} {errors} {onChange} />
   </Advanced>
   <Advanced label="Network connection" defer>
-    <div class="form-grid">
+    <div class="form-grid" bind:this={networkGridEl}>
       {#each networkFields as [name, definition] (name)}<NativeValueField
           {draft}
           path={['options', 'network', name]}
@@ -191,15 +193,25 @@
     {#if editor}<NetworkCredentialsEditor {editor} {draft} disabled={editDisabled} {onChange} />{:else}<p class="muted">
         Save the connection before adding encrypted proxy or client-certificate credentials.
       </p>{/if}
-    {#if draft.at(['options', 'network']) !== undefined}<Button
-        disabled={editDisabled}
-        onclick={() => {
-          draft.set(['options', 'network'], undefined);
-          onChange();
+    {#if draft.at(['options', 'network']) !== undefined}
+      <div
+        class="network-override-action"
+        use:handoffFocusOnUnmount={{
+          container: () => networkGridEl?.closest('.advanced'),
+          target: ['input, select, textarea, button', 'summary']
         }}
       >
-        Remove connection overrides
-      </Button>{/if}
+        <Button
+          disabled={editDisabled}
+          onclick={() => {
+            draft.set(['options', 'network'], undefined);
+            onChange();
+          }}
+        >
+          Remove connection overrides
+        </Button>
+      </div>
+    {/if}
   </Advanced>
   <Advanced label="Advanced configuration JSON">
     <JsonField
@@ -235,6 +247,7 @@
     color: var(--foreground-muted);
   }
 
+  .network-override-action,
   .profile-editor :global(.advanced .content > .button) {
     justify-self: start;
   }

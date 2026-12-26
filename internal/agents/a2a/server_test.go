@@ -794,3 +794,169 @@ func TestUnaryUpstreamErrorCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestRPCDecodeDispatchAndPushErrors(t *testing.T) {
+	validSendWithPush := `{"jsonrpc":"2.0","id":7,"method":"SendMessage","params":{"message":{"messageId":"msg-1","role":"ROLE_USER","parts":[{"text":"hello"}]},"configuration":{"taskPushNotificationConfig":{"url":"https://callback.example/push"}}}}`
+	validStreamWithPush := `{"jsonrpc":"2.0","id":"stream-1","method":"SendStreamingMessage","params":{"message":{"messageId":"msg-1","role":"ROLE_USER","parts":[{"text":"hello"}]},"configuration":{"taskPushNotificationConfig":{"url":"https://callback.example/push"}}}}`
+	malformedSendWithPush := `{"jsonrpc":"2.0","id":8,"method":"SendMessage","params":{"configuration":{"taskPushNotificationConfig":{"url":"https://callback.example/push"}}}}`
+
+	for _, tc := range []struct {
+		name     string
+		body     string
+		wantCode int
+		wantID   string
+	}{
+		{
+			name:     "invalid JSON syntax returns -32700",
+			body:     `{"jsonrpc":"2.0"`,
+			wantCode: -32700,
+			wantID:   "null",
+		},
+		{
+			name:     "empty body returns -32700",
+			body:     ``,
+			wantCode: -32700,
+			wantID:   "null",
+		},
+		{
+			name:     "JSON array returns -32600 with null id",
+			body:     `[]`,
+			wantCode: -32600,
+			wantID:   "null",
+		},
+		{
+			name:     "JSON string primitive returns -32600 with null id",
+			body:     `"hello"`,
+			wantCode: -32600,
+			wantID:   "null",
+		},
+		{
+			name:     "JSON number primitive returns -32600 with null id",
+			body:     `42`,
+			wantCode: -32600,
+			wantID:   "null",
+		},
+		{
+			name:     "JSON boolean primitive returns -32600 with null id",
+			body:     `true`,
+			wantCode: -32600,
+			wantID:   "null",
+		},
+		{
+			name:     "JSON null returns -32600 with null id",
+			body:     `null`,
+			wantCode: -32600,
+			wantID:   "null",
+		},
+		{
+			name:     "numeric jsonrpc field returns -32600 with null id",
+			body:     `{"jsonrpc":2.0,"id":1,"method":"SendMessage"}`,
+			wantCode: -32600,
+			wantID:   "null",
+		},
+		{
+			name:     "numeric method field returns -32600 with null id",
+			body:     `{"jsonrpc":"2.0","id":1,"method":123}`,
+			wantCode: -32600,
+			wantID:   "null",
+		},
+		{
+			name:     "unknown method without params returns -32601",
+			body:     `{"jsonrpc":"2.0","id":1,"method":"UnknownMethod"}`,
+			wantCode: -32601,
+			wantID:   "1",
+		},
+		{
+			name:     "unknown method with string id and no params returns -32601",
+			body:     `{"jsonrpc":"2.0","id":"req-1","method":"UnknownMethod"}`,
+			wantCode: -32601,
+			wantID:   `"req-1"`,
+		},
+		{
+			name:     "SendMessage without params returns -32602",
+			body:     `{"jsonrpc":"2.0","id":2,"method":"SendMessage"}`,
+			wantCode: -32602,
+			wantID:   "2",
+		},
+		{
+			name:     "SendStreamingMessage without params returns -32602",
+			body:     `{"jsonrpc":"2.0","id":3,"method":"SendStreamingMessage"}`,
+			wantCode: -32602,
+			wantID:   "3",
+		},
+		{
+			name:     "GetTask without params returns -32602",
+			body:     `{"jsonrpc":"2.0","id":4,"method":"GetTask"}`,
+			wantCode: -32602,
+			wantID:   "4",
+		},
+		{
+			name:     "CancelTask without params returns -32602",
+			body:     `{"jsonrpc":"2.0","id":5,"method":"CancelTask"}`,
+			wantCode: -32602,
+			wantID:   "5",
+		},
+		{
+			name:     "SubscribeToTask without params returns -32602",
+			body:     `{"jsonrpc":"2.0","id":6,"method":"SubscribeToTask"}`,
+			wantCode: -32602,
+			wantID:   "6",
+		},
+		{
+			name:     "GetTask with null params returns -32602",
+			body:     `{"jsonrpc":"2.0","id":9,"method":"GetTask","params":null}`,
+			wantCode: -32602,
+			wantID:   "9",
+		},
+		{
+			name:     "SendMessage with pushNotificationConfig returns -32003",
+			body:     validSendWithPush,
+			wantCode: -32003,
+			wantID:   "7",
+		},
+		{
+			name:     "SendStreamingMessage with pushNotificationConfig returns -32003",
+			body:     validStreamWithPush,
+			wantCode: -32003,
+			wantID:   `"stream-1"`,
+		},
+		{
+			name:     "malformed SendMessage with pushNotificationConfig keeps -32602",
+			body:     malformedSendWithPush,
+			wantCode: -32602,
+			wantID:   "8",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, publicationID := newTestRPCServer(t, rpcTaskStore{}, rpcPeers{peer: rpcPeer{streaming: true}})
+			req := httptest.NewRequest(http.MethodPost, "/a2a/"+publicationID, bytes.NewBufferString(tc.body))
+			req.Header.Set("Authorization", "Bearer olp_test_key")
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("HTTP status = %d, body = %s, want 200", rec.Code, rec.Body.String())
+			}
+			var resp struct {
+				ID    json.RawMessage `json:"id"`
+				Error *struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("unmarshal response %s: %v", rec.Body.String(), err)
+			}
+			if resp.Error == nil {
+				t.Fatalf("expected JSON-RPC error, got response %s", rec.Body.String())
+			}
+			if resp.Error.Code != tc.wantCode {
+				t.Fatalf("JSON-RPC error code = %d (%q), want %d", resp.Error.Code, resp.Error.Message, tc.wantCode)
+			}
+			if string(resp.ID) != tc.wantID {
+				t.Fatalf("JSON-RPC id = %s, want %s", string(resp.ID), tc.wantID)
+			}
+		})
+	}
+}

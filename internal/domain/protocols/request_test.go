@@ -1,8 +1,10 @@
 package protocols
 
 import (
+	"errors"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -108,5 +110,21 @@ func TestGeminiPathOverridesBody(t *testing.T) {
 	req, err := Parse(wire.Gemini, []byte(`{"model":"ignored","stream":true,`+geminiRequestContents+`}`), "team/route")
 	if err != nil || req.Route != "team/route" || req.Stream || req.Field("model") != nil || req.Field("stream") != nil {
 		t.Fatalf("request=%v err=%v", req, err)
+	}
+}
+
+func TestNativeChatRejectsConflictingCallerLimits(t *testing.T) {
+	doc, err := openai.ParseSource([]byte(`{"model":"route","messages":[{"role":"user","content":"hi"}],"max_tokens":16,"max_completion_tokens":32}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := wire.NewRequest(wire.Chat, "route", false, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, err := EncodeTarget(req, wire.Chat, "openai", "openai", "upstream", nil)
+	var refusal *wire.RequestError
+	if !errors.As(err, &refusal) || refusal.Code != "invalid_value" || refusal.Param != "max_completion_tokens" {
+		t.Fatalf("expected invalid_value for max_completion_tokens, got body %s, err %v", body, err)
 	}
 }

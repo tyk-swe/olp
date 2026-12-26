@@ -59,8 +59,11 @@ func (s *Executor) preparedCredential(ctx context.Context, authority keyauthorit
 }
 
 func (s *Executor) prepareSend(ctx context.Context, authority keyauthority.Authority, revision agent.Revision, call Call, version string, params protocol.SendMessageRequest) (preparedSend, error) {
-	if params.Message == nil || params.Message.ID == "" || params.Message.Role != protocol.MessageRoleUser || len(params.Message.Parts) == 0 || len(params.Message.ReferenceTasks) != 0 || params.Tenant != "" || params.Config != nil && params.Config.PushConfig != nil {
+	if params.Message == nil || params.Message.ID == "" || params.Message.Role != protocol.MessageRoleUser || len(params.Message.Parts) == 0 || len(params.Message.ReferenceTasks) != 0 || params.Tenant != "" {
 		return preparedSend{}, ErrInvalidParameters
+	}
+	if params.Config != nil && params.Config.PushConfig != nil {
+		return preparedSend{}, ErrPushNotificationNotSupported
 	}
 	if params.Message.TaskID == "" {
 		if params.Message.ContextID != "" || revision.Definition.Agent == nil || revision.Definition.Agent.Protocol != version {

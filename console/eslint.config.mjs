@@ -228,8 +228,11 @@ export default [
       'console-ux/no-bare-empty-state': 'error',
       'console-ux/no-raw-loading-text': 'error',
       'console-ux/require-button-busy': 'error',
+      'console-ux/require-repeated-button-context': 'error',
       'console-ux/no-generic-aria-label': 'error',
-      'console-ux/no-bare-numeric-status-badge': 'error'
+      'console-ux/no-bare-numeric-status-badge': 'error',
+      'console-ux/no-dangling-aria-controls': 'error',
+      'console-ux/require-unmount-focus-handoff': 'error'
     }
   },
   {

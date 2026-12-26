@@ -9,6 +9,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { stateTitle } from '#lib/format.js';
@@ -53,6 +54,18 @@
   const actionOptions = GUARDRAIL_ACTIONS.map((value) => ({ value, label: stateTitle(value) }));
   const projectOptions = $derived(projects.map((value) => ({ value: value.id, label: value.name })));
   const projectDefinitions = $derived(definitions.filter((value) => value.project_id === draft.project));
+  let formEl = $state<HTMLFormElement>();
+
+  function removeEntry(index: number, origin?: Element | null) {
+    draft.entries = draft.entries.filter((_, position) => position !== index);
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => formEl,
+      getItems: () => formEl?.querySelectorAll<HTMLButtonElement>('[data-remove-entry]'),
+      fallback: '[data-add-guardrail]'
+    });
+  }
 
   function chooseDefinition(index: number, id: string) {
     const definition = definitions.find((value) => value.id === id);
@@ -112,7 +125,7 @@
   {busy}
   {onClose}
 >
-  <form class="stack" onsubmit={savePolicy}>
+  <form class="stack" bind:this={formEl} onsubmit={savePolicy}>
     <div class="form-grid">
       <InputField label="Name" error={saveMutation.fieldErrors.name} required maxlength={100} bind:value={draft.name} />
       <SelectField
@@ -152,9 +165,8 @@
                 <Button
                   small
                   variant="quiet"
-                  onclick={() => {
-                    draft.entries = draft.entries.filter((_, index) => index !== i);
-                  }}
+                  data-remove-entry
+                  onclick={(event) => removeEntry(i, event.currentTarget)}
                 >
                   Remove entry {i + 1}
                 </Button>
@@ -166,6 +178,7 @@
     {/if}
     <div class="self-start">
       <Button
+        data-add-guardrail
         onclick={() => {
           draft.entries = [
             ...draft.entries,

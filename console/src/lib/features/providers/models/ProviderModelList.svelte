@@ -104,6 +104,7 @@
               small
               busy={busy && togglingId === item.id}
               disabled={!canManage || busy}
+              srContext={item.upstream_model}
               onclick={() => {
                 togglingId = item.id;
                 toggle?.(item.id, !item.enabled);

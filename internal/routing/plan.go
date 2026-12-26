@@ -235,7 +235,14 @@ type rankedCandidate struct {
 // credential authority and transient availability before dispatch.
 func Select(s selectionSource, slug, operation, surface, mode string, affinity []byte, options Options) (Plan, error) {
 	plan := Plan{Attempts: []Attempt{}, Decisions: []Decision{}}
-	route, suffix, ok := s.resolveRoute(slug)
+	var route Route
+	var suffix string
+	var ok bool
+	if ids.IsWildcardRouteSlug(slug) && options.ModelSuffix != "" {
+		route, ok = s.lookupRoute(slug)
+	} else {
+		route, suffix, ok = s.resolveRoute(slug)
+	}
 	if !ok {
 		return plan, &SelectionError{Code: RouteNotFound}
 	}

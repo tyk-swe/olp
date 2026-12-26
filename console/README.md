@@ -152,10 +152,15 @@ error-level rules in `eslint.config.mjs`:
   and body copy on `EmptyState`), `console-ux/no-raw-loading-text` (use
   `<Skeleton label="..." />` instead of raw `Loading…` text), and
   `console-ux/require-button-busy` (pass `busy` or `aria-busy` on non-cancel
-  `Button` elements disabled on a busy flag).
+  `Button` elements disabled on a busy flag), and
+  `console-ux/require-repeated-button-context` (pass `srContext`, `aria-label`,
+  `aria-labelledby`, or an `.sr-only` child on generic action `Button` elements
+  inside `{#each}` blocks or `QueryTable` row snippets).
   `console-ux/no-generic-aria-label` requires a semantic role on labelled generic elements.
   `console-ux/no-bare-numeric-status-badge` requires descriptive text or a screen reader label on colored numeric badges.
+  `console-ux/no-dangling-aria-controls` requires `aria-controls` to be conditionally guarded when its target renders inside a Svelte `{#if}` block.
   The `console-ux/require-form-dialog` rule requires forms in dialogs to use `FormDialog` so busy and dirty state guard dismissal.
+  The `console-ux/require-unmount-focus-handoff` rule requires destructive row-removal buttons inside `{#each}` loops to wire `#lib/a11y/focusHandoff` so keyboard focus does not drop to `document.body` when the button unmounts.
 - Across feature Svelte files (`src/lib/features/**/*.svelte`), `primitives`
   enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`
   (`StatusBadge`), `primitives/no-raw-text-button` (`Button`),

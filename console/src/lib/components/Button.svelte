@@ -6,6 +6,11 @@
     small?: boolean;
     icon?: boolean;
     busy?: boolean;
+    /**
+     * Visually-hidden context appended after the visible button label for assistive technologies.
+     * Do not combine with `aria-label`, which overrides child text in the accessibility tree.
+     */
+    srContext?: string;
   };
 
   let {
@@ -13,6 +18,7 @@
     small = false,
     icon = false,
     busy = false,
+    srContext,
     type = 'button',
     disabled,
     'aria-disabled': ariaDisabled,
@@ -52,5 +58,5 @@
   onkeydown={handleKeydown}
   {...rest}
 >
-  {@render children?.()}
+  {@render children?.()}{#if srContext?.trim()}<span class="sr-only">{` ${srContext.trim()}`}</span>{/if}
 </button>

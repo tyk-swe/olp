@@ -24,12 +24,21 @@ import (
 func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString([]byte("bytes"))
 	cases := []struct {
-		name string
-		raw  string
+		name          string
+		raw           string
+		wantMediaType string
+		wantMimeType  string
+		wantTextAnn   string
+		wantTextMeta  string
+		wantMediaAnn  string
+		wantMediaMeta string
+		wantTopMeta   string
 	}{
 		{
-			name: "text_and_media",
-			raw:  `{"content":[{"type":"text","text":"hello"},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":{"ok":true}}`,
+			name:          "text_and_media",
+			raw:           `{"content":[{"type":"text","text":"hello"},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":{"ok":true}}`,
+			wantMediaType: "image",
+			wantMimeType:  "image/png",
 		},
 		{
 			name: "meta_and_annotations",
@@ -57,11 +66,64 @@ func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 					"olp.toolset_revision_id": "tsr_1"
 				}
 			}`,
+			wantMediaType: "image",
+			wantMimeType:  "image/png",
+			wantTextAnn:   `{"audience":["user"],"priority":0.5}`,
+			wantTextMeta:  `{"source":"upstream"}`,
+			wantMediaMeta: `{"trace":"abc"}`,
+			wantTopMeta:   `{"olp.attempt_id":"att_1","olp.dispatch_id":"disp_1","olp.toolset_id":"ts_1","olp.toolset_revision_id":"tsr_1"}`,
 		},
 		{
-			name: "null_top_level_meta_and_content_meta",
-			raw:  `{"content":[{"type":"text","text":"hello","_meta":null},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":null,"_meta":null}`,
+			name: "audio_meta_and_annotations",
+			raw: `{
+				"content": [
+					{
+						"type": "text",
+						"text": "hello"
+					},
+					{
+						"type": "audio",
+						"data": "` + data + `",
+						"mimeType": "audio/wav",
+						"annotations": { "audience": ["assistant"], "priority": 1 },
+						"_meta": { "codec": "pcm" }
+					}
+				],
+				"_meta": { "vendor.trace": "tr_audio" }
+			}`,
+			wantMediaType: "audio",
+			wantMimeType:  "audio/wav",
+			wantMediaAnn:  `{"audience":["assistant"],"priority":1}`,
+			wantMediaMeta: `{"codec":"pcm"}`,
+			wantTopMeta:   `{"vendor.trace":"tr_audio"}`,
 		},
+		{
+			name:          "null_top_level_meta_and_content_meta",
+			raw:           `{"content":[{"type":"text","text":"hello","_meta":null},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":null,"_meta":null}`,
+			wantMediaType: "image",
+			wantMimeType:  "image/png",
+		},
+	}
+	assertRawJSON := func(t *testing.T, label string, got json.RawMessage, want string) {
+		t.Helper()
+		if want == "" {
+			if got != nil {
+				t.Fatalf("%s = %s, want nil", label, got)
+			}
+			return
+		}
+		var gotVal, wantVal any
+		if err := json.Unmarshal(got, &gotVal); err != nil {
+			t.Fatalf("unmarshal %s (%s): %v", label, got, err)
+		}
+		if err := json.Unmarshal([]byte(want), &wantVal); err != nil {
+			t.Fatalf("unmarshal want %s (%s): %v", label, want, err)
+		}
+		gotNorm, _ := json.Marshal(gotVal)
+		wantNorm, _ := json.Marshal(wantVal)
+		if string(gotNorm) != string(wantNorm) {
+			t.Fatalf("%s = %s, want %s", label, gotNorm, wantNorm)
+		}
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,12 +131,62 @@ func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 			if err != nil {
 				t.Fatalf("decodeToolResult: %v", err)
 			}
-			if len(result.Content) != 2 || result.Content[0].Text != "hello" || result.Content[1].Data != data || result.Content[1].MimeType != "image/png" {
+			if len(result.Content) != 2 || result.Content[0].Text != "hello" || result.Content[1].Type != tc.wantMediaType || result.Content[1].Data != data || result.Content[1].MimeType != tc.wantMimeType {
 				t.Fatalf("result = %+v", result)
 			}
 			if result.IsError {
 				t.Fatal("result marked as error")
 			}
+			assertRawJSON(t, "content[0].Annotations", result.Content[0].Annotations, tc.wantTextAnn)
+			assertRawJSON(t, "content[0].Meta", result.Content[0].Meta, tc.wantTextMeta)
+			assertRawJSON(t, "content[1].Annotations", result.Content[1].Annotations, tc.wantMediaAnn)
+			assertRawJSON(t, "content[1].Meta", result.Content[1].Meta, tc.wantMediaMeta)
+			assertRawJSON(t, "result.Meta", result.Meta, tc.wantTopMeta)
+
+			marshaled, err := json.Marshal(result)
+			if err != nil {
+				t.Fatalf("json.Marshal(result): %v", err)
+			}
+			var rawTop map[string]json.RawMessage
+			if err := json.Unmarshal(marshaled, &rawTop); err != nil {
+				t.Fatalf("unmarshal marshaled result: %v", err)
+			}
+			if _, hasTopMeta := rawTop["_meta"]; hasTopMeta != (tc.wantTopMeta != "") {
+				t.Fatalf("marshaled top-level _meta present=%t, want %t (raw=%s)", hasTopMeta, tc.wantTopMeta != "", marshaled)
+			}
+			var rawContent []map[string]json.RawMessage
+			if err := json.Unmarshal(rawTop["content"], &rawContent); err != nil {
+				t.Fatalf("unmarshal marshaled content: %v", err)
+			}
+			checks := []struct {
+				idx  int
+				key  string
+				want string
+			}{
+				{0, "annotations", tc.wantTextAnn},
+				{0, "_meta", tc.wantTextMeta},
+				{1, "annotations", tc.wantMediaAnn},
+				{1, "_meta", tc.wantMediaMeta},
+			}
+			for _, check := range checks {
+				val, present := rawContent[check.idx][check.key]
+				if present != (check.want != "") {
+					t.Fatalf("content[%d].%s present=%t, want %t (raw=%s)", check.idx, check.key, present, check.want != "", marshaled)
+				}
+				if present {
+					assertRawJSON(t, fmt.Sprintf("marshaled content[%d].%s", check.idx, check.key), val, check.want)
+				}
+			}
+
+			roundTripped, err := decodeToolResult(marshaled)
+			if err != nil {
+				t.Fatalf("decodeToolResult(roundTripped): %v (raw=%s)", err, marshaled)
+			}
+			assertRawJSON(t, "roundTripped content[0].Annotations", roundTripped.Content[0].Annotations, tc.wantTextAnn)
+			assertRawJSON(t, "roundTripped content[0].Meta", roundTripped.Content[0].Meta, tc.wantTextMeta)
+			assertRawJSON(t, "roundTripped content[1].Annotations", roundTripped.Content[1].Annotations, tc.wantMediaAnn)
+			assertRawJSON(t, "roundTripped content[1].Meta", roundTripped.Content[1].Meta, tc.wantMediaMeta)
+			assertRawJSON(t, "roundTripped result.Meta", roundTripped.Meta, tc.wantTopMeta)
 		})
 	}
 }
@@ -331,30 +443,188 @@ func TestStreamableRPCErrorPropagationAndInitializeFallback(t *testing.T) {
 		}
 	})
 
-	t.Run("tools/call rpc error returns *RPCError", func(t *testing.T) {
+	t.Run("initialize non-200 rpc error returns ErrTransport without recording session", func(t *testing.T) {
+		var sawDelete bool
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				sawDelete = true
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			var request messages.Request
 			_ = json.NewDecoder(r.Body).Decode(&request)
 			w.Header().Set("Content-Type", "application/json")
-			switch request.Method {
-			case "initialize":
-				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
-			case "notifications/initialized":
-				w.WriteHeader(http.StatusAccepted)
-			case "tools/call":
-				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"missing field","data":{"field":"query"}}}`, request.ID)
-			}
+			w.Header().Set("Mcp-Session-Id", "session-should-not-stick")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"bad init"}}`, request.ID)
 		}))
 		defer server.Close()
-		peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
-		if err != nil {
-			t.Fatal(err)
+		if _, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second}); !errors.Is(err, ErrTransport) {
+			t.Fatalf("NewDialer err = %v, want ErrTransport", err)
 		}
-		defer peer.Close(t.Context())
-		_, err = peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
-		rpcErr, ok := errors.AsType[*RPCError](err)
-		if !ok || rpcErr.Code != -32602 || rpcErr.Message != "missing field" || string(rpcErr.Data) != `{"field":"query"}` {
-			t.Fatalf("CallTool err = %v, want *RPCError(-32602)", err)
+		if sawDelete {
+			t.Fatal("non-200 initialize recorded Mcp-Session-Id and triggered DELETE")
+		}
+	})
+
+	t.Run("tools/call rpc error returns *RPCError", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			status      int
+			contentType string
+			code        int
+			message     string
+			data        string
+		}{
+			{
+				name:        "http_200",
+				status:      http.StatusOK,
+				contentType: "application/json",
+				code:        -32602,
+				message:     "missing field",
+				data:        `{"field":"query"}`,
+			},
+			{
+				name:        "http_400",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				code:        -32602,
+				message:     "invalid arguments",
+				data:        `{"field":"query"}`,
+			},
+			{
+				name:        "http_404",
+				status:      http.StatusNotFound,
+				contentType: "application/json; charset=utf-8",
+				code:        -32601,
+				message:     "tool not found",
+			},
+			{
+				name:        "http_429",
+				status:      http.StatusTooManyRequests,
+				contentType: "application/json",
+				code:        -32001,
+				message:     "rate limited",
+				data:        `{"retry_after":5}`,
+			},
+			{
+				name:        "http_500",
+				status:      http.StatusInternalServerError,
+				contentType: "application/json",
+				code:        -32603,
+				message:     "internal error",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var request messages.Request
+					_ = json.NewDecoder(r.Body).Decode(&request)
+					switch request.Method {
+					case "initialize":
+						w.Header().Set("Content-Type", "application/json")
+						_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+					case "notifications/initialized":
+						w.WriteHeader(http.StatusAccepted)
+					case "tools/call":
+						w.Header().Set("Content-Type", tc.contentType)
+						w.WriteHeader(tc.status)
+						if tc.data != "" {
+							_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q,"data":%s}}`, request.ID, tc.code, tc.message, tc.data)
+						} else {
+							_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q}}`, request.ID, tc.code, tc.message)
+						}
+					}
+				}))
+				defer server.Close()
+				peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer peer.Close(t.Context())
+				_, err = peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
+				rpcErr, ok := errors.AsType[*RPCError](err)
+				if !ok || errors.Is(err, ErrTransport) || rpcErr.Code != tc.code || rpcErr.Message != tc.message || string(rpcErr.Data) != tc.data {
+					t.Fatalf("CallTool err = %v, want *RPCError(code=%d message=%q data=%q)", err, tc.code, tc.message, tc.data)
+				}
+			})
+		}
+	})
+
+	t.Run("tools/call non-200 invalid or non-error bodies return ErrTransport", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			status      int
+			contentType string
+			body        func(requestID json.RawMessage) string
+		}{
+			{
+				name:        "plain_text",
+				status:      http.StatusBadRequest,
+				contentType: "text/plain",
+				body:        func(json.RawMessage) string { return "bad request" },
+			},
+			{
+				name:        "wrong_id",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				body: func(json.RawMessage) string {
+					return `{"jsonrpc":"2.0","id":999,"error":{"code":-32602,"message":"wrong id"}}`
+				},
+			},
+			{
+				name:        "result_payload_on_non_200",
+				status:      http.StatusInternalServerError,
+				contentType: "application/json",
+				body: func(id json.RawMessage) string {
+					return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"unexpected"}]}}`, id)
+				},
+			},
+			{
+				name:        "malformed_error_object",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				body: func(id json.RawMessage) string {
+					return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":"bad","message":"not an int"}}`, id)
+				},
+			},
+			{
+				name:        "oversized_body",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				body: func(id json.RawMessage) string {
+					return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":%q}}`, id, strings.Repeat("a", (1<<20)+1))
+				},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var request messages.Request
+					_ = json.NewDecoder(r.Body).Decode(&request)
+					switch request.Method {
+					case "initialize":
+						w.Header().Set("Content-Type", "application/json")
+						_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+					case "notifications/initialized":
+						w.WriteHeader(http.StatusAccepted)
+					case "tools/call":
+						w.Header().Set("Content-Type", tc.contentType)
+						w.WriteHeader(tc.status)
+						_, _ = io.WriteString(w, tc.body(request.ID))
+					}
+				}))
+				defer server.Close()
+				peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer peer.Close(t.Context())
+				_, err = peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
+				if !errors.Is(err, ErrTransport) {
+					t.Fatalf("CallTool err = %v, want ErrTransport", err)
+				}
+			})
 		}
 	})
 }

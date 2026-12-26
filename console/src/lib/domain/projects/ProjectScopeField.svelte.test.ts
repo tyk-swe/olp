@@ -78,3 +78,49 @@ it('offers Installation-wide and binds the selected project value', async () => 
   expect(select.value).toBe('');
   expect(boundValue).toBe('');
 });
+
+it('renders a non-control label during pending and error states, then links label to select when loaded', async () => {
+  let resolveFetch!: (response: Response) => void;
+  let shouldFail = true;
+  serve(
+    (request) => {
+      route(request, 'GET', '/api/v1/project-memberships');
+      if (shouldFail) {
+        return new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        });
+      }
+      return json({ items: [{ id: 'atlas', name: 'Atlas', role: 'manager' }] });
+    },
+    ['read']
+  );
+
+  const { target } = mountWithState(ProjectScopeField, { value: '', id: 'scope-test', unassigned: true });
+
+  // Pending state: zero <label> elements, styled .field-label present
+  expect(target.querySelectorAll('label')).toHaveLength(0);
+  expect(target.querySelector('.form-field > span.field-label')?.textContent).toBe('Project');
+
+  // Error state: still zero <label> elements, styled .field-label present
+  await eventually(() => {
+    expect(resolveFetch).toBeTypeOf('function');
+  });
+  resolveFetch(json({ title: 'Unavailable', status: 500 }, 500));
+  await eventually(() => {
+    assert.isDefined(findButton(target, 'Retry'));
+  });
+  expect(target.querySelectorAll('label')).toHaveLength(0);
+  expect(target.querySelector('.form-field > span.field-label')?.textContent).toBe('Project');
+
+  // Loaded state: <label for="scope-test"> bound to <select id="scope-test">
+  shouldFail = false;
+  clickButton(target, 'Retry');
+  const select = await eventually(() => {
+    const found = target.querySelector<HTMLSelectElement>('select#scope-test');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  const label = target.querySelector<HTMLLabelElement>('label[for="scope-test"]');
+  expect(label?.textContent).toBe('Project');
+  expect(label?.getAttribute('for')).toBe(select.id);
+});

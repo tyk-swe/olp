@@ -105,7 +105,9 @@
         {/if}
         {#if allowed}
           {#if !isRunnerAccount(account)}
-            <Button small disabled={busy} busy={false} onclick={() => onEdit(account)}>Edit</Button>
+            <Button small disabled={busy} busy={false} srContext={account.name} onclick={() => onEdit(account)}>
+              Edit
+            </Button>
           {/if}
           {#if account.runner?.placement !== 'paired' || account.runner.owned}
             <AccountDrainControl {account} disabled={busy} />

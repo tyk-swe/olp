@@ -30,6 +30,10 @@ const GENERIC_ELEMENTS = new Set(['div', 'span']);
 const INVALID_GENERIC_ROLES = new Set(['', 'generic', 'presentation', 'none']);
 const NUMERIC_ONLY_RE = /^\s*[+-]?\d+(?:[.,]\d+)?%?\s*$/;
 const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
+const GENERIC_ACTION_LABEL_RE = /^(edit|delete|remove|disable|enable|retry|import \.pem)$/i;
+const REMOVE_ACTION_RE = /\b(?:remove|delete)\b/i;
+const LIST_MUTATION_RE = /\.(?:filter|splice)\s*\(/;
+const FOCUS_HANDOFF_IMPORT_RE = /(?:^|\/)focusHandoff(?:\.[cm]?[jt]s)?$/;
 
 /** @param {AstNode} attr */
 function getAttrName(attr) {
@@ -223,10 +227,418 @@ function hasBusyReference(node, sourceCode) {
   return BUSY_IDENTIFIER_RE.test(sourceCode.getText(node));
 }
 
+/**
+ * @param {AstNode} node
+ * @param {SourceCodeLike} sourceCode
+ */
+function hasSrOnlyDescendant(node, sourceCode) {
+  if (!node) return false;
+  if (node.type === 'SvelteElement' && isSrOnlyElement(node, sourceCode)) return true;
+  for (const child of node.children ?? []) {
+    if (hasSrOnlyDescendant(child, sourceCode)) return true;
+  }
+  for (const child of node.body ?? []) {
+    if (hasSrOnlyDescendant(child, sourceCode)) return true;
+  }
+  if (node.consequent && hasSrOnlyDescendant(node.consequent, sourceCode)) return true;
+  if (node.alternate && hasSrOnlyDescendant(node.alternate, sourceCode)) return true;
+  return false;
+}
+
+/** @param {AstNode} node */
+function getGenericActionLabel(node) {
+  const meaningful = (node.children ?? []).filter(
+    /** @param {AstNode} child */
+    (child) => {
+      if (child.type === 'SvelteHTMLComment') return false;
+      if (child.type === 'SvelteText' && child.value.trim() === '') return false;
+      if (child.type === 'SvelteElement' && getElementName(child) === 'NavIcon') return false;
+      return true;
+    }
+  );
+  if (meaningful.length === 0) return null;
+
+  if (meaningful.every(/** @param {AstNode} child */ (child) => child.type === 'SvelteText')) {
+    const label = meaningful
+      .map(/** @param {AstNode} child */ (child) => child.value)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return GENERIC_ACTION_LABEL_RE.test(label) ? label : null;
+  }
+
+  if (meaningful.length === 1 && meaningful[0].type === 'SvelteMustacheTag') {
+    const expr = meaningful[0].expression;
+    if (expr?.type === 'Literal' && typeof expr.value === 'string') {
+      const label = expr.value.replace(/\s+/g, ' ').trim();
+      return GENERIC_ACTION_LABEL_RE.test(label) ? label : null;
+    }
+    if (
+      expr?.type === 'ConditionalExpression' &&
+      expr.consequent?.type === 'Literal' &&
+      typeof expr.consequent.value === 'string' &&
+      expr.alternate?.type === 'Literal' &&
+      typeof expr.alternate.value === 'string'
+    ) {
+      const left = expr.consequent.value.replace(/\s+/g, ' ').trim();
+      const right = expr.alternate.value.replace(/\s+/g, ' ').trim();
+      if (GENERIC_ACTION_LABEL_RE.test(left) || GENERIC_ACTION_LABEL_RE.test(right)) {
+        return `${left}/${right}`;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * @param {AstNode} node
+ * @returns {Set<AstNode>}
+ */
+function getConditionalBranchAncestors(node) {
+  /** @type {Set<AstNode>} */
+  const branches = new Set();
+  /** @type {AstNode | null | undefined} */
+  let current = node;
+  while (current?.parent) {
+    /** @type {AstNode} */
+    const parent = current.parent;
+    if (parent.type === 'SvelteIfBlock' && current !== parent.else) {
+      branches.add(parent);
+    } else if (parent.type === 'SvelteElseBlock') {
+      branches.add(parent);
+    }
+    current = parent;
+  }
+  return branches;
+}
+
+/**
+ * @param {AstNode | null | undefined} expr
+ * @param {SourceCodeLike} sourceCode
+ * @returns {string | null}
+ */
+function normalizeStaticOrTemplateExpression(expr, sourceCode) {
+  if (!expr) return null;
+  if (expr.type === 'Literal' && typeof expr.value === 'string') {
+    const trimmed = expr.value.trim();
+    return trimmed ? `lit:${trimmed}` : null;
+  }
+  if (expr.type === 'TemplateLiteral') {
+    const quasis = expr.quasis ?? [];
+    const expressions = expr.expressions ?? [];
+    if (expressions.length === 0) {
+      const text = quasis
+        .map(/** @param {AstNode} q */ (q) => q.value?.cooked ?? q.value?.raw ?? '')
+        .join('')
+        .trim();
+      return text ? `lit:${text}` : null;
+    }
+    let out = '';
+    for (let i = 0; i < quasis.length; i += 1) {
+      out += quasis[i].value?.cooked ?? quasis[i].value?.raw ?? '';
+      if (i < expressions.length) {
+        out += `\${${sourceCode.getText(expressions[i]).replace(/\s+/g, '')}}`;
+      }
+    }
+    return `tmpl:${out}`;
+  }
+  return null;
+}
+
+/**
+ * @param {AstNode} attr
+ * @param {SourceCodeLike} sourceCode
+ * @param {{ splitStaticTokens?: boolean; allowConditional?: boolean }} [options]
+ * @returns {string[]}
+ */
+function extractIdKeysFromAttr(attr, sourceCode, options = {}) {
+  const { splitStaticTokens = false, allowConditional = false } = options;
+  if (attr.type === 'SvelteShorthandAttribute') {
+    const name = attr.key?.name;
+    return name ? [`id:${name}`] : [];
+  }
+  if (attr.type !== 'SvelteAttribute') return [];
+  const parts = attr.value ?? [];
+  if (parts.length === 0) return [];
+
+  const staticValue = getStaticStringAttrValue(attr);
+  if (staticValue !== null) {
+    const trimmed = staticValue.trim();
+    if (!trimmed) return [];
+    if (splitStaticTokens) {
+      return trimmed
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(/** @param {string} token */ (token) => `lit:${token}`);
+    }
+    return [`lit:${trimmed}`];
+  }
+
+  if (parts.length === 1 && parts[0].type === 'SvelteMustacheTag') {
+    const expr = parts[0].expression;
+    if (!expr) return [];
+    if (allowConditional && expr.type === 'ConditionalExpression') {
+      return [];
+    }
+    if (expr.type === 'Identifier') {
+      if (expr.name === 'undefined' || expr.name === 'null') return [];
+      return [`id:${expr.name}`];
+    }
+    const normalized = normalizeStaticOrTemplateExpression(expr, sourceCode);
+    return normalized ? [normalized] : [];
+  }
+
+  let out = '';
+  for (const part of parts) {
+    if (part.type === 'SvelteLiteral') {
+      out += part.value;
+    } else if (part.type === 'SvelteMustacheTag' && part.expression) {
+      if (allowConditional && part.expression.type === 'ConditionalExpression') {
+        return [];
+      }
+      out += `\${${sourceCode.getText(part.expression).replace(/\s+/g, '')}}`;
+    } else {
+      return [];
+    }
+  }
+  return out ? [`tmpl:${out}`] : [];
+}
+
+/**
+ * @param {string[]} keys
+ * @param {Map<string, Set<string>>} constBindings
+ * @returns {string[]}
+ */
+function expandKeysWithConstBindings(keys, constBindings) {
+  /** @type {Set<string>} */
+  const expanded = new Set();
+  /** @type {string[]} */
+  const queue = [...keys];
+  while (queue.length > 0) {
+    const key = queue.shift();
+    if (!key || expanded.has(key)) continue;
+    expanded.add(key);
+    if (key.startsWith('id:')) {
+      const bound = constBindings.get(key.slice(3));
+      if (bound) {
+        for (const nextKey of bound) {
+          if (!expanded.has(nextKey)) queue.push(nextKey);
+        }
+      }
+    }
+  }
+  return [...expanded];
+}
+
+/**
+ * @param {Set<AstNode>} targetBranches
+ * @param {Set<AstNode>} controlBranches
+ */
+function isConditionallyRenderedRelativeTo(targetBranches, controlBranches) {
+  for (const branch of targetBranches) {
+    if (!controlBranches.has(branch)) return true;
+  }
+  return false;
+}
+
+/**
+ * @param {AstNode} expr
+ * @param {Set<string>} out
+ */
+function collectCalledIdentifiers(expr, out) {
+  if (!expr || typeof expr !== 'object') return;
+  if (expr.type === 'Identifier') {
+    out.add(expr.name);
+    return;
+  }
+  if (expr.type === 'CallExpression') {
+    if (expr.callee?.type === 'Identifier') {
+      out.add(expr.callee.name);
+    }
+    return;
+  }
+  if (expr.type === 'ArrowFunctionExpression' || expr.type === 'FunctionExpression') {
+    if (expr.body?.type === 'BlockStatement') {
+      for (const stmt of expr.body.body ?? []) {
+        if (stmt.type === 'ExpressionStatement') {
+          collectCalledIdentifiers(stmt.expression, out);
+        } else if (stmt.type === 'ReturnStatement') {
+          collectCalledIdentifiers(stmt.argument, out);
+        }
+      }
+    } else {
+      collectCalledIdentifiers(expr.body, out);
+    }
+    return;
+  }
+  if (expr.type === 'UnaryExpression' && expr.operator === 'void') {
+    collectCalledIdentifiers(expr.argument, out);
+    return;
+  }
+  if (expr.type === 'SequenceExpression') {
+    for (const item of expr.expressions ?? []) {
+      collectCalledIdentifiers(item, out);
+    }
+  }
+}
+
+/**
+ * @param {AstNode} attr
+ * @param {SourceCodeLike} sourceCode
+ * @param {Map<string, AstNode>} scriptFunctions
+ */
+function onclickMutatesList(attr, sourceCode, scriptFunctions) {
+  const text = sourceCode.getText(attr);
+  if (LIST_MUTATION_RE.test(text)) return true;
+
+  const parts = attr.value ?? [];
+  /** @type {Set<string>} */
+  const called = new Set();
+  for (const part of parts) {
+    if (part.type === 'SvelteMustacheTag') {
+      collectCalledIdentifiers(part.expression, called);
+    }
+  }
+  for (const fnName of called) {
+    const fnNode = scriptFunctions.get(fnName);
+    if (fnNode && LIST_MUTATION_RE.test(sourceCode.getText(fnNode))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** @type {import('eslint').ESLint.Plugin} */
 export const consoleUxPlugin = {
   meta: { name: 'console-ux' },
   rules: {
+    'no-dangling-aria-controls': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow unconditional aria-controls attributes pointing to elements conditionally rendered inside Svelte {#if} blocks.'
+        },
+        schema: [],
+        messages: {
+          danglingAriaControls:
+            'aria-controls references a target inside a Svelte {#if} block unconditionally. Guard it (e.g. aria-controls={open ? panelId : undefined}) or keep the target mounted with hidden.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const sourceCode = context.sourceCode;
+        /** @type {Map<string, Set<string>>} */
+        const constBindings = new Map();
+        /** @type {Array<{ node: AstNode; rawKeys: string[]; branches: Set<AstNode> }>} */
+        const targets = [];
+        /** @type {Array<{ node: AstNode; rawKeys: string[]; branches: Set<AstNode> }>} */
+        const controls = [];
+
+        /**
+         * @param {string} name
+         * @param {AstNode | null | undefined} init
+         */
+        function recordConstBinding(name, init) {
+          if (!init) return;
+          const key =
+            init.type === 'Identifier' && init.name !== 'undefined' && init.name !== 'null'
+              ? `id:${init.name}`
+              : normalizeStaticOrTemplateExpression(init, sourceCode);
+          if (!key) return;
+          let existing = constBindings.get(name);
+          if (!existing) {
+            existing = new Set();
+            constBindings.set(name, existing);
+          }
+          existing.add(key);
+        }
+
+        return {
+          /** @param {AstNode} node */
+          SvelteConstTag(node) {
+            const decl = node.declaration;
+            if (decl?.type === 'VariableDeclarator' && decl.id?.type === 'Identifier') {
+              recordConstBinding(decl.id.name, decl.init);
+            }
+          },
+          /** @param {AstNode} node */
+          VariableDeclarator(node) {
+            if (node.parent?.type === 'VariableDeclaration' && node.parent.kind === 'const') {
+              if (node.id?.type === 'Identifier') {
+                recordConstBinding(node.id.name, node.init);
+              }
+            }
+          },
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            const attrs = node.startTag?.attributes ?? [];
+            /** @type {Set<AstNode> | null} */
+            let branches = null;
+
+            for (const attr of attrs) {
+              const attrName = getAttrName(attr);
+              if (attrName === 'id') {
+                const rawKeys = extractIdKeysFromAttr(attr, sourceCode);
+                if (rawKeys.length > 0) {
+                  branches ??= getConditionalBranchAncestors(node);
+                  targets.push({ node, rawKeys, branches });
+                }
+              } else if (attrName === 'aria-controls') {
+                const rawKeys = extractIdKeysFromAttr(attr, sourceCode, {
+                  splitStaticTokens: true,
+                  allowConditional: true
+                });
+                if (rawKeys.length > 0) {
+                  branches ??= getConditionalBranchAncestors(node);
+                  controls.push({ node: attr, rawKeys, branches });
+                }
+              }
+            }
+          },
+          'Program:exit'() {
+            if (controls.length === 0 || targets.length === 0) return;
+
+            /** @type {Map<string, Array<{ node: AstNode; branches: Set<AstNode> }>>} */
+            const targetsByKey = new Map();
+            for (const target of targets) {
+              const keys = expandKeysWithConstBindings(target.rawKeys, constBindings);
+              for (const key of keys) {
+                let list = targetsByKey.get(key);
+                if (!list) {
+                  list = [];
+                  targetsByKey.set(key, list);
+                }
+                list.push({ node: target.node, branches: target.branches });
+              }
+            }
+
+            for (const control of controls) {
+              const keys = expandKeysWithConstBindings(control.rawKeys, constBindings);
+              /** @type {Set<{ node: AstNode; branches: Set<AstNode> }>} */
+              const matchedTargets = new Set();
+              for (const key of keys) {
+                const list = targetsByKey.get(key);
+                if (!list) continue;
+                for (const entry of list) {
+                  matchedTargets.add(entry);
+                }
+              }
+              if (matchedTargets.size === 0) continue;
+
+              const hasAlwaysMountedTarget = [...matchedTargets].some(
+                (entry) => !isConditionallyRenderedRelativeTo(entry.branches, control.branches)
+              );
+              if (!hasAlwaysMountedTarget) {
+                context.report({ node: control.node, messageId: 'danglingAriaControls' });
+              }
+            }
+          }
+        };
+      }
+    },
+
     'no-bare-empty-state': {
       meta: {
         type: 'problem',
@@ -549,6 +961,180 @@ export const consoleUxPlugin = {
 
             if (hasBareNumericChildren(node)) {
               context.report({ node, messageId: 'bareNumericStatusBadge' });
+            }
+          }
+        };
+      }
+    },
+
+    'require-repeated-button-context': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Require srContext, aria-label, aria-labelledby, or an .sr-only child on generic action Buttons inside repeated containers.'
+        },
+        schema: [],
+        messages: {
+          missingRepeatedButtonContext:
+            'Repeated "{{label}}" <Button> must include contextual labeling via srContext (preferred), aria-label, aria-labelledby, or an .sr-only child so screen reader users can tell which item it controls.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const filename = context.filename ?? '';
+        if (filename.endsWith('/Button.svelte') || filename.endsWith('\\Button.svelte')) {
+          return {};
+        }
+        const sourceCode = context.sourceCode;
+        let eachDepth = 0;
+        let queryTableDepth = 0;
+        /** @type {boolean[]} */
+        const snippetIsRowStack = [];
+        let queryTableRowDepth = 0;
+
+        return {
+          SvelteEachBlock() {
+            eachDepth += 1;
+          },
+          'SvelteEachBlock:exit'() {
+            eachDepth -= 1;
+          },
+          /** @param {AstNode} node */
+          SvelteSnippetBlock(node) {
+            const isQueryTableRow = queryTableDepth > 0 && node.id?.name === 'row';
+            snippetIsRowStack.push(isQueryTableRow);
+            if (isQueryTableRow) queryTableRowDepth += 1;
+          },
+          'SvelteSnippetBlock:exit'() {
+            if (snippetIsRowStack.pop()) queryTableRowDepth -= 1;
+          },
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            const name = getElementName(node);
+            if (name === 'QueryTable') {
+              queryTableDepth += 1;
+              return;
+            }
+            if (name !== 'Button') return;
+            if (eachDepth === 0 && queryTableRowDepth === 0) return;
+
+            const genericLabel = getGenericActionLabel(node);
+            if (!genericLabel) return;
+
+            const attrs = node.startTag?.attributes ?? [];
+            const hasContextAttr = attrs.some(
+              /** @param {AstNode} attr */
+              (attr) => {
+                const attrName = getAttrName(attr);
+                return (
+                  (attrName === 'srContext' || attrName === 'aria-label' || attrName === 'aria-labelledby') &&
+                  isNonEmptyAttr(attr)
+                );
+              }
+            );
+            if (hasContextAttr) return;
+
+            if (
+              (node.children ?? []).some(
+                /** @param {AstNode} child */ (child) => hasSrOnlyDescendant(child, sourceCode)
+              )
+            ) {
+              return;
+            }
+
+            context.report({ node, messageId: 'missingRepeatedButtonContext', data: { label: genericLabel } });
+          },
+          /** @param {AstNode} node */
+          'SvelteElement:exit'(node) {
+            if (getElementName(node) === 'QueryTable') {
+              queryTableDepth -= 1;
+            }
+          }
+        };
+      }
+    },
+
+    'require-unmount-focus-handoff': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Require focus handoff (#lib/a11y/focusHandoff.js) when Remove or Delete buttons inside {#each} blocks mutate list state.'
+        },
+        schema: [],
+        messages: {
+          missingFocusHandoff:
+            'List-item Remove/Delete button mutates list state without importing focus handoff helpers from #lib/a11y/focusHandoff.js (focusAfterRemoval, restoreFocusAfterUnmount, or handoffFocusOnUnmount).'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const sourceCode = context.sourceCode;
+        let hasFocusHandoffImport = false;
+        let eachDepth = 0;
+        /** @type {Map<string, AstNode>} */
+        const scriptFunctions = new Map();
+        /** @type {Array<{ node: AstNode; onclickAttr: AstNode }>} */
+        const candidates = [];
+
+        return {
+          /** @param {AstNode} node */
+          ImportDeclaration(node) {
+            if (typeof node.source?.value === 'string' && FOCUS_HANDOFF_IMPORT_RE.test(node.source.value)) {
+              hasFocusHandoffImport = true;
+            }
+          },
+          /** @param {AstNode} node */
+          FunctionDeclaration(node) {
+            if (node.id?.name) {
+              scriptFunctions.set(node.id.name, node);
+            }
+          },
+          /** @param {AstNode} node */
+          VariableDeclarator(node) {
+            if (
+              node.id?.type === 'Identifier' &&
+              (node.init?.type === 'ArrowFunctionExpression' || node.init?.type === 'FunctionExpression')
+            ) {
+              scriptFunctions.set(node.id.name, node.init);
+            }
+          },
+          SvelteEachBlock() {
+            eachDepth += 1;
+          },
+          'SvelteEachBlock:exit'() {
+            eachDepth -= 1;
+          },
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            if (eachDepth <= 0) return;
+            const name = getElementName(node);
+            if (name !== 'Button' && name !== 'button') return;
+
+            const attrs = node.startTag?.attributes ?? [];
+            const onclickAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'onclick'
+            );
+            if (!onclickAttr) return;
+
+            const label = getButtonLabel(node, sourceCode);
+            const ariaLabelAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'aria-label'
+            );
+            const ariaLabel = ariaLabelAttr ? sourceCode.getText(ariaLabelAttr) : '';
+            if (!REMOVE_ACTION_RE.test(label) && !REMOVE_ACTION_RE.test(ariaLabel)) return;
+
+            candidates.push({ node, onclickAttr });
+          },
+          'Program:exit'() {
+            if (hasFocusHandoffImport) return;
+            for (const { node, onclickAttr } of candidates) {
+              if (onclickMutatesList(onclickAttr, sourceCode, scriptFunctions)) {
+                context.report({ node, messageId: 'missingFocusHandoff' });
+              }
             }
           }
         };

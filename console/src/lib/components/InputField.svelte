@@ -11,6 +11,8 @@
     error?: string;
     externalErrorId?: string;
     hint?: string;
+    unit?: string;
+    unitLabel?: string;
     full?: boolean;
     compact?: boolean;
     value: Value;
@@ -22,6 +24,8 @@
     error,
     externalErrorId,
     hint,
+    unit,
+    unitLabel,
     full = false,
     compact = false,
     value = $bindable(),
@@ -29,7 +33,7 @@
   }: Props = $props();
 </script>
 
-<FormField {id} {label} {error} {externalErrorId} {hint} {full} {compact}>
+<FormField {id} {label} {error} {externalErrorId} {hint} {unit} {unitLabel} {full} {compact}>
   {#snippet control(attributes)}
     <input {...attributes} {...input} bind:value />
   {/snippet}

@@ -340,6 +340,11 @@ func TestMediaEncoderAllowlists(t *testing.T) {
 			mime   string
 			kind   string
 		}{
+			{"anthropic csv document", wire.Anthropic, "text/csv", "document"},
+			{"anthropic html document", wire.Anthropic, "text/html", "document"},
+			{"anthropic docx document", wire.Anthropic, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document"},
+			{"anthropic bmp image", wire.Anthropic, "image/bmp", "image"},
+			{"anthropic svg image", wire.Anthropic, "image/svg+xml", "image"},
 			{"bedrock json document", wire.Bedrock, "application/json", "document"},
 			{"bedrock xml document", wire.Bedrock, "application/xml", "document"},
 			{"bedrock rtf document", wire.Bedrock, "application/rtf", "document"},
@@ -352,6 +357,81 @@ func TestMediaEncoderAllowlists(t *testing.T) {
 				req := geminiRequest(t, tc.mime)
 				_, _, err := PrepareTarget(req, tc.target, "", "", "model", nil, false)
 				requireMediaRefusal(t, err, geminiPath, tc.kind)
+			})
+		}
+	})
+
+	t.Run("accepts documented anthropic document and image formats", func(t *testing.T) {
+		for _, tc := range []struct {
+			mime, want string
+		}{
+			{"application/pdf", `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}`},
+			{"text/plain", `{"type":"document","source":{"type":"text","media_type":"text/plain","data":"x"}}`},
+			{"image/jpeg", `{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"eA=="}}`},
+			{"image/png", `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}`},
+			{"image/gif", `{"type":"image","source":{"type":"base64","media_type":"image/gif","data":"eA=="}}`},
+			{"image/webp", `{"type":"image","source":{"type":"base64","media_type":"image/webp","data":"eA=="}}`},
+		} {
+			t.Run(tc.mime, func(t *testing.T) {
+				req := geminiRequest(t, tc.mime)
+				prepared, _, err := PrepareTarget(req, wire.Anthropic, "", "", "model", nil, false)
+				if err != nil {
+					t.Fatalf("unexpected refusal for %s: %v", tc.mime, err)
+				}
+				got, ok := prepared.Document().Lookup("/messages/0/content/1")
+				if !ok {
+					t.Fatalf("missing part in %s", prepared.Document().Raw())
+				}
+				requireMediaPart(t, got.Bytes(), tc.want)
+			})
+		}
+	})
+
+	t.Run("refuses empty MIME and preserves remote URLs for anthropic", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			part Part
+		}{
+			{"empty image mime", Part{Kind: PartImage, Data: "eA==", Path: "/messages/0/content/1"}},
+			{"empty document mime", Part{Kind: PartDocument, Data: "eA==", Path: "/messages/0/content/1"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var err error
+				if tc.part.Kind == PartImage {
+					_, err = encodeImagePart(tc.part, wire.Anthropic)
+				} else {
+					_, err = encodeAnthropicDocument(tc.part)
+				}
+				requireMediaRefusal(t, err, tc.part.Path, string(tc.part.Kind))
+			})
+		}
+
+		for _, tc := range []struct {
+			name string
+			part Part
+			want string
+		}{
+			{
+				"remote image url",
+				Part{Kind: PartImage, URL: "https://example.test/pic.bmp", Path: "/messages/0/content/1"},
+				`{"type":"image","source":{"type":"url","url":"https://example.test/pic.bmp"}}`,
+			},
+			{
+				"remote document url",
+				Part{Kind: PartDocument, URL: "https://example.test/report.pdf", MIME: "application/pdf", Filename: "report.pdf", Path: "/messages/0/content/1"},
+				`{"type":"document","title":"report.pdf","source":{"type":"url","url":"https://example.test/report.pdf"}}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				encoded, err := encodePart(tc.part, "user", wire.Anthropic, 0, 1)
+				if err != nil {
+					t.Fatalf("unexpected refusal for %s: %v", tc.name, err)
+				}
+				raw, err := json.Marshal(encoded)
+				if err != nil {
+					t.Fatal(err)
+				}
+				requireMediaPart(t, raw, tc.want)
 			})
 		}
 	})
@@ -1076,4 +1156,164 @@ func TestAnthropicToolChoiceEncoding(t *testing.T) {
 			requireMediaPart(t, got.Bytes(), tc.want)
 		})
 	}
+}
+
+func TestAnthropicToolUseInputMustBeObject(t *testing.T) {
+	t.Parallel()
+
+	t.Run("decode rejects missing null and non-object input", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			block   string
+			wantArg string
+		}{
+			{
+				name:  "missing input",
+				block: `{"type":"tool_use","id":"toolu_1","name":"lookup"}`,
+			},
+			{
+				name:  "null input",
+				block: `{"type":"tool_use","id":"toolu_1","name":"lookup","input":null}`,
+			},
+			{
+				name:  "array input",
+				block: `{"type":"tool_use","id":"toolu_1","name":"lookup","input":[1,2]}`,
+			},
+			{
+				name:  "string input",
+				block: `{"type":"tool_use","id":"toolu_1","name":"lookup","input":"hello"}`,
+			},
+			{
+				name:  "number input",
+				block: `{"type":"tool_use","id":"toolu_1","name":"lookup","input":42}`,
+			},
+			{
+				name:  "boolean input",
+				block: `{"type":"tool_use","id":"toolu_1","name":"lookup","input":true}`,
+			},
+			{
+				name:    "empty object input",
+				block:   `{"type":"tool_use","id":"toolu_1","name":"lookup","input":{}}`,
+				wantArg: `{}`,
+			},
+			{
+				name:    "populated object input",
+				block:   `{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"city":"Paris"}}`,
+				wantArg: `{"city":"Paris"}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				body := `{"model":"route","max_tokens":32,"messages":[` +
+					`{"role":"user","content":"weather"},` +
+					`{"role":"assistant","content":[` + tc.block + `]}` +
+					`]}`
+				fields, err := object(json.RawMessage(body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				gen, err := decodeGeneration(wire.Anthropic, fields)
+				if tc.wantArg == "" {
+					var refusal *wire.RequestError
+					if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != "/messages/1/content/0/input" {
+						t.Fatalf("want request error at /messages/1/content/0/input, got %#v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if len(gen.Messages) != 2 || len(gen.Messages[1].Calls) != 1 || gen.Messages[1].Calls[0].Arguments != tc.wantArg {
+					t.Fatalf("got calls %+v, want arguments %q", gen.Messages[1].Calls, tc.wantArg)
+				}
+			})
+		}
+	})
+
+	t.Run("cross-provider encode to anthropic enforces object arguments", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name      string
+			arguments string
+			wantInput string
+		}{
+			{
+				name:      "empty arguments normalize to empty object",
+				arguments: "",
+				wantInput: `{}`,
+			},
+			{
+				name:      "whitespace arguments normalize to empty object",
+				arguments: "   ",
+				wantInput: `{}`,
+			},
+			{
+				name:      "valid object arguments",
+				arguments: `{"city":"Paris"}`,
+				wantInput: `{"city":"Paris"}`,
+			},
+			{
+				name:      "null arguments rejected",
+				arguments: `null`,
+			},
+			{
+				name:      "array arguments rejected",
+				arguments: `[1,2]`,
+			},
+			{
+				name:      "string arguments rejected",
+				arguments: `"hello"`,
+			},
+			{
+				name:      "number arguments rejected",
+				arguments: `42`,
+			},
+			{
+				name:      "boolean arguments rejected",
+				arguments: `true`,
+			},
+			{
+				name:      "invalid json arguments rejected",
+				arguments: `{bad`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				encodedArgs, err := json.Marshal(tc.arguments)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body := `{"model":"route","messages":[` +
+					`{"role":"user","content":"weather"},` +
+					`{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":` + string(encodedArgs) + `}}]},` +
+					`{"role":"tool","tool_call_id":"call_1","content":"sunny"}` +
+					`]}`
+				req, err := Parse(wire.Chat, []byte(body), "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				encoded, _, err := EncodeTarget(req, wire.Anthropic, "anthropic", "anthropic", "served", nil)
+				if tc.wantInput == "" {
+					var refusal *wire.RequestError
+					if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != "tool arguments" {
+						t.Fatalf("want unsupported_parameter for tool arguments, got %#v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				doc, err := oif.ParseJSON(encoded, oif.Limits{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, ok := doc.Lookup("/messages/1/content/0/input")
+				if !ok {
+					t.Fatalf("missing tool_use input in %s", encoded)
+				}
+				requireMediaPart(t, got.Bytes(), tc.wantInput)
+			})
+		}
+	})
 }

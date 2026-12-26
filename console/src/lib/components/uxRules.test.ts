@@ -14,9 +14,12 @@ const linter = new ESLint({
         'console-ux/no-bare-empty-state': 'error',
         'console-ux/no-raw-loading-text': 'error',
         'console-ux/require-button-busy': 'error',
+        'console-ux/require-repeated-button-context': 'error',
         'console-ux/require-form-dialog': 'error',
         'console-ux/no-generic-aria-label': 'error',
-        'console-ux/no-bare-numeric-status-badge': 'error'
+        'console-ux/no-bare-numeric-status-badge': 'error',
+        'console-ux/no-dangling-aria-controls': 'error',
+        'console-ux/require-unmount-focus-handoff': 'error'
       }
     }
   ]
@@ -165,5 +168,209 @@ describe('console-ux ESLint rules', () => {
     expect(await lintSvelte(`<StatusBadge tone="neutral" label="3" />`)).toEqual([]);
     expect(await lintSvelte(`<StatusBadge label="3" />`)).toEqual([]);
     expect(await lintSvelte(`<StatusBadge tone="warning" label={status.label} />`)).toEqual([]);
+  });
+
+  it('flags generic action Buttons in repeated containers without contextual labels', async () => {
+    expect(await lintSvelte(`{#each items as item (item.id)}<Button onclick={edit}>Edit</Button>{/each}`)).toContain(
+      'console-ux/require-repeated-button-context'
+    );
+    expect(await lintSvelte(`{#each items as item (item.id)}<Button onclick={del}>Delete</Button>{/each}`)).toContain(
+      'console-ux/require-repeated-button-context'
+    );
+    expect(await lintSvelte(`{#each items as item (item.id)}<Button onclick={rem}>Remove</Button>{/each}`)).toContain(
+      'console-ux/require-repeated-button-context'
+    );
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button onclick={toggle}>{item.enabled ? 'Disable' : 'Enable'}</Button>{/each}`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(await lintSvelte(`{#each items as item (item.id)}<Button onclick={retry}>Retry</Button>{/each}`)).toContain(
+      'console-ux/require-repeated-button-context'
+    );
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<Button onclick={imp}>Import .pem</Button>{/each}`)
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(item)}<td><Button onclick={edit}>Edit</Button></td>{/snippet}</QueryTable>`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<Button srContext="" onclick={edit}>Edit</Button>{/each}`)
+    ).toContain('console-ux/require-repeated-button-context');
+
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button srContext={item.name} onclick={edit}>Edit</Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button aria-label={\`Edit \${item.name}\`} onclick={edit}>Edit</Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button aria-labelledby={item.id} onclick={edit}>Edit</Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button onclick={edit}>Edit<span class="sr-only"> {item.name}</span></Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(item)}<td><Button srContext={item.name} onclick={edit}>Edit</Button></td>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<Button onclick={edit}>Edit {item.name}</Button>{/each}`)
+    ).toEqual([]);
+    expect(await lintSvelte(`<Button onclick={edit}>Edit</Button>`)).toEqual([]);
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet emptyAction()}<Button onclick={retry}>Retry</Button>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
+  });
+
+  it('flags unconditional aria-controls pointing to {#if} targets while allowing guarded ternaries and hidden panels', async () => {
+    expect(
+      await lintSvelte(
+        `<script>const panelId = $props.id(); let open = $state(false);</script>
+        <button aria-expanded={open} aria-controls={panelId}>Toggle</button>
+        {#if open}<div id={panelId}>Panel</div>{/if}`
+      )
+    ).toContain('console-ux/no-dangling-aria-controls');
+
+    expect(
+      await lintSvelte(
+        `{#snippet row(item, index)}
+          {@const detailId = \`detail-\${index}\`}
+          <Button aria-expanded={expanded} aria-controls={detailId}>Show</Button>
+        {/snippet}
+        {#snippet detail(item, index)}
+          {#if expanded}<tr id={\`detail-\${index}\`}><td>Details</td></tr>{/if}
+        {/snippet}`
+      )
+    ).toContain('console-ux/no-dangling-aria-controls');
+
+    expect(
+      await lintSvelte(
+        `<button aria-expanded={open} aria-controls="panel-1">Toggle</button>
+        {#if open}<div id="panel-1">Panel</div>{/if}`
+      )
+    ).toContain('console-ux/no-dangling-aria-controls');
+
+    expect(
+      await lintSvelte(
+        `<script>const panelId = $props.id(); let open = $state(false);</script>
+        <button aria-expanded={open} aria-controls={open ? panelId : undefined}>Toggle</button>
+        {#if open}<div id={panelId}>Panel</div>{/if}`
+      )
+    ).toEqual([]);
+
+    expect(
+      await lintSvelte(
+        `<script>const panelId = $props.id(); let open = $state(false);</script>
+        <button aria-expanded={open} aria-controls={panelId}>Toggle</button>
+        <div id={panelId} hidden={!open}>Panel</div>`
+      )
+    ).toEqual([]);
+
+    expect(
+      await lintSvelte(
+        `{#if items.length}
+          {@const sectionId = \`\${id}-section\`}
+          <button aria-expanded={open} aria-controls={sectionId}>More</button>
+          <div id={sectionId} hidden={!open}>Items</div>
+        {/if}`
+      )
+    ).toEqual([]);
+  });
+
+  it('flags Remove/Delete buttons inside {#each} that mutate list state without focusHandoff', async () => {
+    expect(
+      await lintSvelte(`
+        <script>
+          let items = $state(['a', 'b']);
+        </script>
+        {#each items as item, i (item)}
+          <Button onclick={() => (items = items.filter((_, idx) => idx !== i))}>Remove</Button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-unmount-focus-handoff');
+
+    expect(
+      await lintSvelte(`
+        <script>
+          let items = $state(['a', 'b']);
+          function removeItem(index) {
+            items = items.filter((_, i) => i !== index);
+          }
+        </script>
+        {#each items as item, i (item)}
+          <button type="button" aria-label={\`Delete \${item}\`} onclick={() => removeItem(i)}>×</button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-unmount-focus-handoff');
+
+    expect(
+      await lintSvelte(`
+        <script>
+          let items = $state(['a', 'b']);
+          const drop = (index) => {
+            items.splice(index, 1);
+          };
+        </script>
+        {#each items as item, i (item)}
+          <Button onclick={() => drop(i)}>Delete row</Button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-unmount-focus-handoff');
+
+    // Allowed when importing focusHandoff
+    expect(
+      await lintSvelte(`
+        <script>
+          import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
+          let items = $state(['a', 'b']);
+          function removeItem(index, origin) {
+            items = items.filter((_, i) => i !== index);
+            void focusAfterRemoval({ index, origin, getItems: () => [] });
+          }
+        </script>
+        {#each items as item, i (item)}
+          <Button srContext={item} onclick={(event) => removeItem(i, event.currentTarget)}>Remove</Button>
+        {/each}
+      `)
+    ).toEqual([]);
+
+    // Allowed for static buttons outside {#each}
+    expect(
+      await lintSvelte(`
+        <script>
+          let items = $state(['a', 'b']);
+        </script>
+        <Button onclick={() => (items = items.filter(Boolean))}>Remove empty</Button>
+      `)
+    ).toEqual([]);
+
+    // Allowed when opening a confirm dialog instead of mutating local list state
+    expect(
+      await lintSvelte(`
+        <script>
+          let pending = $state(null);
+          function confirmDelete(item) {
+            pending = item;
+          }
+        </script>
+        {#each items as item (item.id)}
+          <Button srContext={item.id} onclick={() => confirmDelete(item)}>Delete</Button>
+        {/each}
+      `)
+    ).toEqual([]);
   });
 });

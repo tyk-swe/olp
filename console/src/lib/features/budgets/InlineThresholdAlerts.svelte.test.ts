@@ -91,4 +91,57 @@ describe('InlineThresholdAlerts', () => {
     expect(heading?.tagName).toBe('H3');
     expect(heading?.textContent?.trim()).toBe('Threshold alerts');
   });
+
+  it('exposes the % unit without aria-hidden and links both unit and row errors in editable rows', () => {
+    const props = $state({
+      rows: [
+        { key: 'a1', window_kind: 'month', threshold_percent: '150', destination_id: 'dest-1' }
+      ] as InlineAlertRow[],
+      destinations,
+      editable: true,
+      rowErrors: { a1: { threshold_percent: 'Enter a percentage from 1 to 100.' } }
+    });
+    const { target } = mountWithState(InlineThresholdAlerts, props);
+
+    const labels = Array.from(target.querySelectorAll('label'));
+    expect(labels.map((label) => label.textContent?.trim())).toEqual(['Period', 'Threshold', 'Destination']);
+    for (const label of labels) {
+      const targetId = label.getAttribute('for');
+      expect(targetId).toBeTruthy();
+      expect(target.querySelector(`#${CSS.escape(targetId!)}`)).not.toBeNull();
+    }
+
+    const thresholdInput = target.querySelector<HTMLInputElement>('.alert-threshold input');
+    const unit = target.querySelector<HTMLElement>('.alert-threshold .form-field-unit');
+    const unitDescription = thresholdInput?.id
+      ? target.querySelector<HTMLElement>(`#${CSS.escape(`${thresholdInput.id}-unit`)}`)
+      : null;
+    const rowError = target.querySelector<HTMLElement>('.alert-row-error[role="alert"]');
+
+    expect(thresholdInput).not.toBeNull();
+    expect(unit?.textContent).toBe('%');
+    expect(unit?.getAttribute('aria-hidden')).toBeNull();
+    expect(unitDescription?.textContent).toBe('percent');
+    expect(thresholdInput?.getAttribute('aria-invalid')).toBe('true');
+    expect(thresholdInput?.getAttribute('aria-describedby')?.split(' ')).toEqual([rowError?.id, unitDescription?.id]);
+  });
+
+  it('renders non-control field labels with zero label elements in read-only rows', () => {
+    const props = $state({
+      rows: [
+        { key: 'a1', window_kind: 'month', threshold_percent: '80', destination_id: 'dest-1' }
+      ] as InlineAlertRow[],
+      destinations,
+      editable: false
+    });
+    const { target } = mountWithState(InlineThresholdAlerts, props);
+
+    expect(target.querySelectorAll('label')).toHaveLength(0);
+    const fieldLabels = Array.from(target.querySelectorAll<HTMLElement>('.form-field.compact > span.field-label'));
+    expect(fieldLabels.map((el) => el.textContent?.trim())).toEqual(['Period', 'Threshold', 'Destination']);
+    const values = Array.from(target.querySelectorAll<HTMLElement>('.readonly-value')).map((el) =>
+      el.textContent?.trim()
+    );
+    expect(values).toEqual(['Monthly', '80%', 'Ops Slack']);
+  });
 });

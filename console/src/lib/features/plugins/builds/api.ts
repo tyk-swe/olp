@@ -28,16 +28,19 @@ export async function startStage(body: StageInput, requestId: string) {
   );
 }
 
+export const STAGE_POLL_INTERVAL = 1_000;
+
 export const isStaging = (job: StageJob | undefined) => job?.status === 'queued' || job?.status === 'staging';
 
-export const stageQuery = (id: string) =>
+export const stageQuery = (id: string, paused = false) =>
   queryOptions({
     queryKey: pluginKeys.stage(id),
     queryFn: async ({ signal }): Promise<StageJob> =>
       unwrap(await apiClient.GET('/api/v1/code/plugin-stage-jobs/{id}', { params: { path: { id } }, signal })),
     enabled: !!id,
     gcTime: 0,
-    refetchInterval: ({ state }) => (isStaging(state.data) ? 1000 : false)
+    refetchInterval: paused ? false : ({ state }) => (isStaging(state.data) ? STAGE_POLL_INTERVAL : false),
+    refetchIntervalInBackground: false
   });
 
 export async function approveStage(id: string, body: Permissions, requestId: string) {
