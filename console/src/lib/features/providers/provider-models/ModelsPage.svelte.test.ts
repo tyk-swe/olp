@@ -378,4 +378,199 @@ describe('ModelsPage bulk route publishing', () => {
 
     await eventually(() => expect(document.activeElement).toBe(searchInput));
   });
+
+  it('keeps focus on Enable selected while in flight with aria-disabled and restores focus to select-all on full success', async () => {
+    const items: ProviderModelInventory[] = [
+      inventoryEntry({ id: 'm1', upstream: 'gpt-4o', enabled: false, available: true }),
+      inventoryEntry({ id: 'm2', upstream: 'gpt-4o-mini', enabled: false, available: true })
+    ];
+    let resolvePatch!: (response: Response) => void;
+    const batchPatch = vi.fn<() => Promise<Response>>(
+      () =>
+        new Promise((resolve) => {
+          resolvePatch = resolve;
+        })
+    );
+    const activate = vi.fn(() => json({ runtime_generation: { sequence: 15 } }));
+
+    serve(
+      routes({
+        'GET /api/v1/provider-models': () => ({ items, next_cursor: null }),
+        'GET /api/v1/providers/provider-1': providerFixture({
+          id: 'provider-1',
+          name: 'OpenAI',
+          state: 'active',
+          pending_activation: false,
+          etag: 'etag-1'
+        }),
+        'PATCH /api/v1/providers/provider-1/models': batchPatch,
+        'POST /api/v1/providers/provider-1/activate': activate
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('gpt-4o'));
+
+    const selectAll = target.querySelector<HTMLInputElement>('input[data-select-all]')!;
+    selectAll.click();
+    flushSync();
+
+    const enableBtn = await eventually(() => {
+      const btn = findButton(target, 'Enable selected');
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+
+    enableBtn.focus();
+    expect(document.activeElement).toBe(enableBtn);
+    enableBtn.click();
+    flushSync();
+
+    await eventually(() => expect(batchPatch).toHaveBeenCalledTimes(1));
+    expect(document.activeElement).toBe(enableBtn);
+    expect(enableBtn.disabled).toBe(false);
+    expect(enableBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(enableBtn.getAttribute('aria-busy')).toBe('true');
+    expect(findButton(target, 'Disable selected')?.disabled).toBe(true);
+    expect(findButton(target, 'Clear selection')?.disabled).toBe(true);
+
+    // Duplicate click or Enter key press while busy must be blocked
+    enableBtn.click();
+    enableBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(batchPatch).toHaveBeenCalledTimes(1);
+
+    items.forEach((entry) => {
+      entry.model.enabled = true;
+    });
+    resolvePatch(
+      json(
+        providerFixture({
+          id: 'provider-1',
+          name: 'OpenAI',
+          state: 'active',
+          pending_activation: false,
+          etag: 'etag-2'
+        })
+      )
+    );
+
+    await eventually(() => expect(activate).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(target.textContent).not.toContain('models selected'));
+    await eventually(() => expect(document.activeElement).toBe(selectAll));
+  });
+
+  it('moves focus to FormErrorSummary when bulk save partially fails or fails completely', async () => {
+    const items: ProviderModelInventory[] = [
+      inventoryEntry({
+        id: 'm1',
+        upstream: 'gpt-4o',
+        enabled: true,
+        available: true,
+        providerId: 'p1',
+        providerName: 'OpenAI'
+      }),
+      inventoryEntry({
+        id: 'm2',
+        upstream: 'claude-4',
+        enabled: true,
+        available: true,
+        providerId: 'p2',
+        providerName: 'Anthropic'
+      })
+    ];
+
+    serve(
+      routes({
+        'GET /api/v1/provider-models': () => ({ items, next_cursor: null }),
+        'GET /api/v1/providers/p1': providerFixture({
+          id: 'p1',
+          name: 'OpenAI',
+          state: 'active',
+          pending_activation: false,
+          etag: 'p1-v1'
+        }),
+        'GET /api/v1/providers/p2': providerFixture({
+          id: 'p2',
+          name: 'Anthropic',
+          state: 'active',
+          pending_activation: false,
+          etag: 'p2-v1'
+        }),
+        'PATCH /api/v1/providers/p1/models': () =>
+          json(
+            providerFixture({ id: 'p1', name: 'OpenAI', state: 'active', pending_activation: false, etag: 'p1-v2' })
+          ),
+        'POST /api/v1/providers/p1/activate': () => json({ runtime_generation: { sequence: 20 } }),
+        'PATCH /api/v1/providers/p2/models': () => problem(412, 'The provider changed since it was loaded.')
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('claude-4'));
+
+    target.querySelector<HTMLInputElement>('input[data-select-all]')!.click();
+    flushSync();
+
+    const disableBtn = await eventually(() => {
+      const btn = findButton(target, 'Disable selected');
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+    disableBtn.focus();
+    disableBtn.click();
+
+    await eventually(() => {
+      const summary = target.querySelector<HTMLElement>('[data-error-summary]');
+      expect(summary?.textContent).toContain('Anthropic: The provider changed since it was loaded.');
+      expect(document.activeElement).toBe(summary);
+    });
+
+    // Retry with only the failing model left selected (complete failure)
+    const retryDisableBtn = findButton(target, 'Disable selected')!;
+    retryDisableBtn.focus();
+    retryDisableBtn.click();
+
+    await eventually(() => {
+      const summary = target.querySelector<HTMLElement>('[data-error-summary]');
+      expect(summary?.textContent).toContain('Anthropic: The provider changed since it was loaded.');
+      expect(document.activeElement).toBe(summary);
+    });
+  });
+
+  it('moves focus to FormErrorSummary when batch PATCH succeeds on all targets but activation fails', async () => {
+    const item = inventoryEntry({ id: 'm1', upstream: 'gpt-4o', enabled: false, available: true });
+    const active = providerFixture({ id: item.provider_id, state: 'active', pending_activation: false });
+    serve(
+      routes({
+        'GET /api/v1/provider-models': () => ({ items: [item], next_cursor: null }),
+        'GET /api/v1/providers/provider-1': active,
+        'PATCH /api/v1/providers/provider-1/models': () => {
+          item.model.enabled = true;
+          return { ...active, etag: 'second', pending_activation: true };
+        },
+        'POST /api/v1/providers/provider-1/activate': () => problem(422, 'Activation blocked.')
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('gpt-4o'));
+
+    target.querySelector<HTMLInputElement>('input[aria-label="Select gpt-4o"]')!.click();
+    flushSync();
+
+    const enableBtn = findButton(target, 'Enable selected')!;
+    enableBtn.focus();
+    enableBtn.click();
+
+    await eventually(() => {
+      const summary = target.querySelector<HTMLElement>('[data-error-summary]');
+      expect(summary?.textContent).toContain('OpenAI: Activation blocked.');
+      expect(document.activeElement).toBe(summary);
+    });
+    expect(findButton(target, 'Enable selected')).toBeUndefined();
+  });
 });

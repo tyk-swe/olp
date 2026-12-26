@@ -25,6 +25,7 @@
     type ProviderModelInventory
   } from '#lib/domain/providers/api.js';
   import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -34,6 +35,7 @@
   let bulkOpen = $state(false);
   let selectedById = $state.raw<Record<string, ProviderModelInventory>>({});
   let bulkBarEl = $state<HTMLDivElement>();
+  let errorRegionEl = $state<HTMLDivElement>();
   let searchInputEl = $state<HTMLInputElement>();
   let tableFieldsetEl = $state<HTMLFieldSetElement>();
   const capture = usePrincipalLifetime(() => {
@@ -195,13 +197,18 @@
     if (targets.length === 0) return;
     const current = capture();
     const actionKey = enabled ? 'bulk-enable' : 'bulk-disable';
-    await toggleAction.run(
+    let shouldClearSelection = false;
+    const completed = await toggleAction.run(
       () => applyBatchModelChange(targets, enabled, activation, current),
       async (result) => {
         if (!result) return;
         if (result.updatedModelIds.length > 0) {
           if (result.updatedModelIds.length === targets.length) {
-            clearSelection();
+            if (result.error) {
+              selectedById = {};
+            } else {
+              shouldClearSelection = true;
+            }
           } else {
             const next = { ...selectedById };
             for (const id of result.updatedModelIds) {
@@ -229,10 +236,18 @@
       },
       { key: actionKey, failure: (error) => message(error) }
     );
+    if (!current()) return;
+    if (completed && shouldClearSelection) {
+      clearSelection();
+    } else if (!completed && toggleAction.error) {
+      await focusFormError(errorRegionEl);
+    }
   }
 </script>
 
-<FormErrorSummary message={toggleAction.error} />
+<div bind:this={errorRegionEl}>
+  <FormErrorSummary message={toggleAction.error} />
+</div>
 
 <div class="filter-bar" role="search">
   <label class="form-field search">
@@ -273,7 +288,7 @@
           small
           onclick={() => bulkToggle(true)}
           busy={toggleAction.busy && toggleAction.key === 'bulk-enable'}
-          disabled={toggleAction.busy || disabledSelected.length === 0}
+          disabled={(toggleAction.busy && toggleAction.key !== 'bulk-enable') || disabledSelected.length === 0}
         >
           Enable selected
         </Button>
@@ -282,7 +297,7 @@
           small
           onclick={() => bulkToggle(false)}
           busy={toggleAction.busy && toggleAction.key === 'bulk-disable'}
-          disabled={toggleAction.busy || enabledSelected.length === 0}
+          disabled={(toggleAction.busy && toggleAction.key !== 'bulk-disable') || enabledSelected.length === 0}
         >
           Disable selected
         </Button>
