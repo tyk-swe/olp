@@ -2,6 +2,7 @@ package routing
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -185,6 +186,23 @@ func (p Predicate) validate(slug string, invalid func(string) error) error {
 	for _, effort := range p.ReasoningEffort {
 		if !effortName.MatchString(effort) {
 			return invalid("reasoning efforts are lowercase names")
+		}
+	}
+	if len(p.Attribution) > maxPredicateAttribution {
+		return invalid("attribution tests at most " + strconv.Itoa(maxPredicateAttribution) + " labels")
+	}
+	for _, key := range slices.Sorted(maps.Keys(p.Attribution)) {
+		if !attribution.ValidKey(key) {
+			return invalid("attribution keys are valid label names")
+		}
+		values := p.Attribution[key]
+		if len(values) == 0 || len(values) > maxPredicateList || !distinct(values) {
+			return invalid("each attribution label matches 1 to " + strconv.Itoa(maxPredicateList) + " distinct values")
+		}
+		for _, value := range values {
+			if !attribution.ValidValue(value) {
+				return invalid("attribution values are valid label values")
+			}
 		}
 	}
 	if c := p.Classifier; c != nil {

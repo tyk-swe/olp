@@ -5223,7 +5223,7 @@ type RouteSelector struct {
 	Route *string   `json:"route,omitempty"`
 	Tags  *[]string `json:"tags,omitempty"`
 
-	// When Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.
+	// When Conjunction of request features and resolved attribution labels the gateway computes during admission. Every stated condition must hold.
 	When SelectorPredicate `json:"when"`
 }
 
@@ -5288,8 +5288,10 @@ type RoutingPreferences struct {
 // RoutingStrategy defines model for RoutingStrategy.
 type RoutingStrategy string
 
-// SelectorPredicate Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.
+// SelectorPredicate Conjunction of request features and resolved attribution labels the gateway computes during admission. Every stated condition must hold.
 type SelectorPredicate struct {
+	// Attribution Matches when every declared attribution label is present on the resolved caller attribution and equals one of its listed values.
+	Attribution     *map[string][]string                   `json:"attribution,omitempty"`
 	Classifier      nullable.Nullable[ClassifierPredicate] `json:"classifier,omitempty"`
 	MaxInputTokens  nullable.Nullable[int64]               `json:"max_input_tokens,omitempty"`
 	MaxOutputTokens nullable.Nullable[int64]               `json:"max_output_tokens,omitempty"`

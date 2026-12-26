@@ -348,3 +348,104 @@ func TestExplainWorkflowUsesPreparedLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestExplainAttributionSelectorMatchesGatewayPlanning(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	for _, target := range route.Targets {
+		provider := snapshot.Providers[target.ProviderID]
+		provider.Capabilities = []routing.Capability{
+			{Model: target.ProviderModel, Operation: "generation", Surface: "openai", Mode: "unary"},
+		}
+		provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+		snapshot.Providers[provider.ID] = provider
+	}
+	route.Targets[0].Tags = []string{"budget"}
+	route.Targets[1].Tags = []string{"premium"}
+	route.Selectors = []routing.Selector{
+		{ID: "enterprise", When: routing.Predicate{Attribution: map[string][]string{"tier": {"enterprise"}}}, Tags: []string{"premium"}},
+		{ID: "eu_pinned", When: routing.Predicate{Attribution: map[string][]string{"env": {"eu"}}}, Tags: []string{"premium"}},
+	}
+	snapshot.Routes[route.Slug] = route
+	s := NewAPI(&access.Server{}, Config{})
+
+	for _, tc := range []struct {
+		name         string
+		attribution  map[string]string
+		pinned       map[string]string
+		wantAttempts int
+		wantTarget   string
+		wantTrace    []routing.SelectorOutcome
+	}{
+		{
+			name:         "enterprise header matches first selector",
+			attribution:  map[string]string{"tier": "enterprise"},
+			wantAttempts: 1,
+			wantTarget:   route.Targets[1].ID,
+			wantTrace:    []routing.SelectorOutcome{{ID: "enterprise", Matched: true, Outcome: "matched"}},
+		},
+		{
+			name:         "pinned env matches second selector",
+			pinned:       map[string]string{"env": "eu"},
+			wantAttempts: 1,
+			wantTarget:   route.Targets[1].ID,
+			wantTrace: []routing.SelectorOutcome{
+				{ID: "enterprise", Matched: false, Outcome: "not_matched"},
+				{ID: "eu_pinned", Matched: true, Outcome: "matched"},
+			},
+		},
+		{
+			name:         "unmatched falls through to all targets",
+			attribution:  map[string]string{"tier": "free"},
+			wantAttempts: 2,
+			wantTrace: []routing.SelectorOutcome{
+				{ID: "enterprise", Matched: false, Outcome: "not_matched"},
+				{ID: "eu_pinned", Matched: false, Outcome: "not_matched"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := testSimulationState(t)
+			if len(tc.pinned) > 0 {
+				state.authority.ID = uuid.NewString()
+				state.authority.Policy.AllowedAttributionKeys = []string{"tier"}
+				state.authority.Policy.AttributionDefaults = tc.pinned
+			}
+			input := simulationInput{
+				Operation: "generation",
+				Request:   json.RawMessage(`{"model":"review","messages":[{"role":"user","content":"hello"}]}`),
+				simulationOptions: simulationOptions{
+					Surface:     "openai",
+					Mode:        "unary",
+					Attribution: tc.attribution,
+				},
+			}
+			sim, err := s.newSimulation(state, snapshot, route, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			leg, err := sim.leg(route, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(leg.plan.Selectors, tc.wantTrace) {
+				t.Fatalf("simulation selector trace = %+v, want %+v", leg.plan.Selectors, tc.wantTrace)
+			}
+			if len(leg.plan.Attempts) != tc.wantAttempts || (tc.wantTarget != "" && leg.plan.Attempts[0].TargetID != tc.wantTarget) {
+				t.Fatalf("simulation selected %+v, want %d attempts (target %q)", leg.plan.Attempts, tc.wantAttempts, tc.wantTarget)
+			}
+
+			// Verify live gateway planning with the same resolved attribution produces the exact same trace.
+			gatewayFeatures := routing.DescribeRequest("generation", "unary", nil, nil, sim.key.Attribution)
+			gatewayPlan, err := routing.Select(snapshot, route.Slug, "generation", "openai", "unary", nil, routing.Options{
+				Features: gatewayFeatures,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(gatewayPlan.Selectors, leg.plan.Selectors) {
+				t.Fatalf("gateway selector trace %+v != simulation trace %+v", gatewayPlan.Selectors, leg.plan.Selectors)
+			}
+		})
+	}
+}

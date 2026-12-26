@@ -245,6 +245,13 @@ func clonePredicate(p Predicate) Predicate {
 	p.Modalities = slices.Clone(p.Modalities)
 	p.StructuredOutput = ptr.Clone(p.StructuredOutput)
 	p.ReasoningEffort = slices.Clone(p.ReasoningEffort)
+	if p.Attribution != nil {
+		cloned := make(map[string][]string, len(p.Attribution))
+		for key, values := range p.Attribution {
+			cloned[key] = slices.Clone(values)
+		}
+		p.Attribution = cloned
+	}
 	p.Plugin = ptr.Clone(p.Plugin)
 	p.Classifier = ptr.Clone(p.Classifier)
 	if p.Classifier != nil {

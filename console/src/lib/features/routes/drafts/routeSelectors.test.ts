@@ -24,6 +24,7 @@ describe('routeSelectors helpers', () => {
       streaming: 'true',
       tools: '',
       structuredOutput: '',
+      attribution: [],
       extraWhen: { custom_predicate: 'v2' },
       extraRoot: { priority: 5 }
     });
@@ -38,6 +39,36 @@ describe('routeSelectors helpers', () => {
         tags: ['small', 'fast']
       }
     ]);
+  });
+
+  it('round-trips attribution predicates and omits empty attribution entries', () => {
+    const raw = JSON.stringify([
+      { id: 'enterprise_eu', when: { attribution: { tier: ['enterprise', 'pro'], env: ['eu'] } }, tags: ['premium'] }
+    ]);
+
+    const rows = readSelectorRows(raw);
+    expect(rows).not.toBeNull();
+    expect(rows![0].attribution).toEqual([
+      { key: 'tier', values: 'enterprise, pro' },
+      { key: 'env', values: 'eu' }
+    ]);
+
+    const edited = serializeSelectorRows([
+      {
+        ...rows![0],
+        attribution: [
+          { key: 'tier', values: 'enterprise' },
+          { key: '', values: 'ignored' },
+          { key: 'empty_values', values: ' , ' }
+        ]
+      }
+    ]);
+    expect(JSON.parse(edited)).toEqual([
+      { id: 'enterprise_eu', when: { attribution: { tier: ['enterprise'] } }, tags: ['premium'] }
+    ]);
+
+    const cleared = serializeSelectorRows([{ ...rows![0], attribution: [] }]);
+    expect(JSON.parse(cleared)).toEqual([{ id: 'enterprise_eu', when: {}, tags: ['premium'] }]);
   });
 
   it('handles empty text and returns null for non-array JSON', () => {

@@ -903,3 +903,64 @@ func TestResponsesStreamErrorDelivery(t *testing.T) {
 		}
 	})
 }
+
+func TestAttributionSelectorRouting(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, Config{})
+	h.rt.mu.Lock()
+	key := h.rt.keys[fullKey]
+	key.Policy.AllowedAttributionKeys = []string{"tier"}
+	h.rt.keys[fullKey] = key
+
+	pinnedKey := "olp_pinned_eu_key"
+	euAuth := key
+	euAuth.ID = uuid.NewString()
+	euAuth.Policy.AllowedAttributionKeys = []string{"tier"}
+	euAuth.Policy.AttributionDefaults = map[string]string{"env": "eu"}
+	h.rt.keys[pinnedKey] = euAuth
+	h.rt.mu.Unlock()
+
+	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
+		route := s.Routes[routeSlug]
+		delegated := route
+		delegated.ID = uuid.NewString()
+		delegated.Slug = "eu-route"
+		delegated.Targets = []routing.Target{route.Targets[1]}
+		delegated.Selectors = nil
+		s.Routes[delegated.Slug] = delegated
+
+		route.Targets[0].Tags = []string{"budget"}
+		route.Targets[1].Tags = []string{"premium"}
+		route.Selectors = []routing.Selector{
+			{ID: "enterprise", When: routing.Predicate{Attribution: map[string][]string{"tier": {"enterprise"}}}, Tags: []string{"premium"}},
+			{ID: "eu_pinned", When: routing.Predicate{Attribution: map[string][]string{"env": {"eu"}}}, Route: delegated.Slug},
+		}
+		s.Routes[routeSlug] = route
+	})
+
+	// 1. Header attribution steers enterprise request to premium target (provider b).
+	resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(entryChat), map[string]string{
+		"X-OLP-Attribution": `{"tier":"enterprise"}`,
+	})
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || h.mock.count("b") != 1 || h.mock.count("a") != 0 {
+		t.Fatalf("enterprise attribution: status=%d calls a=%d b=%d, want 200 and b=1", resp.StatusCode, h.mock.count("a"), h.mock.count("b"))
+	}
+
+	// 2. Key-pinned attribution default steers without caller header to premium target (provider b).
+	resp = h.do(t.Context(), http.MethodPost, "/v1/chat/completions", pinnedKey, []byte(entryChat), nil)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || h.mock.count("b") != 2 || h.mock.count("a") != 0 {
+		t.Fatalf("pinned attribution: status=%d calls a=%d b=%d, want 200 and b=2", resp.StatusCode, h.mock.count("a"), h.mock.count("b"))
+	}
+
+	// 3. Unmatched attribution falls through to all targets (highest priority target a).
+	resp = h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(entryChat), map[string]string{
+		"X-OLP-Attribution": `{"tier":"free"}`,
+	})
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || h.mock.count("a") != 1 || h.mock.count("b") != 2 {
+		t.Fatalf("unmatched attribution: status=%d calls a=%d b=%d, want 200 and a=1", resp.StatusCode, h.mock.count("a"), h.mock.count("b"))
+	}
+}
