@@ -152,6 +152,12 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if source.AutoPublish {
+		if err := lockPricingRevisions(ctx, tx); err != nil {
+			return fmt.Errorf("lock pricing revisions for sync: %w", err)
+		}
+	}
+
 	// The advisory lock serializes workers, but an operator can edit or
 	// refresh the source during the fetch. Keep the checked row locked until
 	// publication commits so the fetched prices stay tied to this version.

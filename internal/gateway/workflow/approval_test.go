@@ -113,11 +113,12 @@ func (s *script) Call(_ context.Context, call mcp.WorkflowCall) (json.RawMessage
 	return json.Marshal(call.Tool.Definition.Alias + " result")
 }
 
-func TestWorkflowPauseEventsUseInjectedClock(t *testing.T) {
+func TestWorkflowPauseEventsUseRequestedModelAndInjectedClock(t *testing.T) {
 	t.Parallel()
 	for family, request := range map[wire.Format]string{wire.Chat: chatRequest, wire.Responses: streamRequest} {
 		host := &script{t: t}
-		run := host.prepare(family, request, nil)
+		run := host.prepare(family, strings.Replace(request, "demo", "team/demo", 1), nil)
+		run.request.Named.Slug = "team/*"
 		frames, err := run.PauseFrames(&Pause{Type: "tool_approval_required", ContinuationToken: "tok"})
 		if err != nil {
 			t.Fatal(err)
@@ -128,13 +129,14 @@ func TestWorkflowPauseEventsUseInjectedClock(t *testing.T) {
 		}
 		var event struct {
 			Created  int64
+			Model    string
 			Response Pause
 		}
 		if err := json.Unmarshal([]byte(frame.Data), &event); err != nil {
 			t.Fatal(err)
 		}
-		if family == wire.Chat && event.Created != created || family == wire.Responses && event.Response.CreatedAt != created {
-			t.Fatalf("%s pause should use timestamp %d, got %s", family, created, frames)
+		if family == wire.Chat && (event.Created != created || event.Model != "team/demo") || family == wire.Responses && (event.Response.CreatedAt != created || event.Response.Model != "team/demo") {
+			t.Fatalf("%s pause should use model team/demo and timestamp %d, got %s", family, created, frames)
 		}
 	}
 }
@@ -215,6 +217,40 @@ func TestMixedToolCallsResumeAfterApproval(t *testing.T) {
 	}
 	if len(messages) < len(want) || !slices.Equal(messages[len(messages)-len(want):], want) {
 		t.Fatalf("continued messages = %s", raw)
+	}
+}
+
+func TestWildcardApprovalRequiresOriginalModel(t *testing.T) {
+	t.Parallel()
+	host := &script{t: t, store: &approvalStore{}, replies: []string{
+		`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"update","arguments":"{}"}}]}}]}`,
+		`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`,
+	}}
+	prepare := func(model string) *Run {
+		run := host.prepare(wire.Chat, strings.Replace(chatRequest, "demo", model, 1), nil)
+		run.request.Named.Slug = "team/*"
+		return run
+	}
+	first := prepare("team/model-a")
+	if failure := first.Start(t.Context(), authority.Authority{}); failure != nil {
+		t.Fatal(failure)
+	}
+	if out := first.Execute(t.Context()); out.Err != nil || out.Approval == nil || out.Approval.ContinuationToken != "token" {
+		t.Fatalf("expected a paused workflow, got %+v", out)
+	}
+	approval := json.RawMessage(`{"approved":true,"continuation_token":"token","arguments":{"a":{}}}`)
+	other := prepare("team/model-b")
+	other.request.Approval = approval
+	if err := other.prepareResume(t.Context()); err == nil || err.Code != "tool_approval_invalid" || other.resume != nil {
+		t.Fatalf("approval accepted for a different model, error %v", err)
+	}
+	same := prepare("team/model-a")
+	same.request.Approval = approval
+	if err := same.prepareResume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if out := same.Execute(t.Context()); out.Err != nil || len(host.calls) != 1 || len(host.requests) != 2 || host.requests[1].Route != "team/model-a" {
+		t.Fatalf("resume = %+v, tool calls = %d, turns = %d", out, len(host.calls), len(host.requests))
 	}
 }
 

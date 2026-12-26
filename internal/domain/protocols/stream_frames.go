@@ -93,9 +93,19 @@ func (t *streamTranslator) chatChoiceVal(choice oif.Value) error {
 	return nil
 }
 
+type responseMessagePart struct {
+	text    strings.Builder
+	refusal bool
+}
+
+type responseMessage struct {
+	parts map[int]*responseMessagePart
+	last  int
+}
+
 type responsesStreamDecoder struct {
-	texts, refusals map[int]*strings.Builder
-	reasoning       map[responseSummaryKey]*strings.Builder
+	messages  map[int]responseMessage
+	reasoning map[responseSummaryKey]*strings.Builder
 }
 
 func (d *responsesStreamDecoder) responsesFrameVal(t *streamTranslator, root oif.Value) error {
@@ -107,7 +117,7 @@ func (d *responsesStreamDecoder) responsesFrameVal(t *streamTranslator, root oif
 			return e
 		}
 	}
-	switch wire.StringValue(wire.Field(root, "type")) {
+	switch event := fieldText(root, "type"); event {
 	case "response.function_call_arguments.done":
 		index, _ := wire.Position(wire.Field(root, "output_index"))
 		call, present := t.calls[index]
@@ -145,10 +155,10 @@ func (d *responsesStreamDecoder) responsesFrameVal(t *streamTranslator, root oif
 		outputIndex, summaryIndex := responseSummaryIndexes(root)
 		return d.responseReasoningSnapshot(t, responseSummaryKey{output: outputIndex, index: summaryIndex}, wire.StringValue(wire.Field(root, "text")))
 	case "response.reasoning_text.delta":
-		outputIndex, contentIndex := responseReasoningIndexes(root, "content_index")
+		outputIndex, contentIndex := responsePartIndexes(root, "content_index")
 		return d.responseReasoningDelta(t, responseSummaryKey{output: outputIndex, index: contentIndex, content: true}, wire.StringValue(wire.Field(root, "delta")))
 	case "response.reasoning_text.done":
-		outputIndex, contentIndex := responseReasoningIndexes(root, "content_index")
+		outputIndex, contentIndex := responsePartIndexes(root, "content_index")
 		return d.responseReasoningSnapshot(t, responseSummaryKey{output: outputIndex, index: contentIndex, content: true}, wire.StringValue(wire.Field(root, "text")))
 	case "response.reasoning_summary_part.added", "response.reasoning_summary_part.done":
 		outputIndex, summaryIndex := responseSummaryIndexes(root)
@@ -157,12 +167,18 @@ func (d *responsesStreamDecoder) responsesFrameVal(t *streamTranslator, root oif
 			return nil
 		}
 		return d.responseReasoningSnapshot(t, responseSummaryKey{output: outputIndex, index: summaryIndex}, wire.StringValue(wire.Field(part, "text")))
-	case "response.refusal.delta":
-		index, _ := wire.Position(wire.Field(root, "output_index"))
-		return d.responseRefusalDelta(t, index, wire.StringValue(wire.Field(root, "delta")))
-	case "response.output_text.delta":
-		index, _ := wire.Position(wire.Field(root, "output_index"))
-		return d.responseTextDelta(t, index, wire.StringValue(wire.Field(root, "delta")))
+	case "response.refusal.delta", "response.output_text.delta":
+		output, content := responsePartIndexes(root, "content_index")
+		return d.responseMessageText(t, output, content, event == "response.refusal.delta", fieldText(root, "delta"), false)
+	case "response.output_text.done":
+		output, content := responsePartIndexes(root, "content_index")
+		return d.responseMessageText(t, output, content, false, fieldText(root, "text"), true)
+	case "response.refusal.done":
+		output, content := responsePartIndexes(root, "content_index")
+		return d.responseMessageText(t, output, content, true, fieldText(root, "refusal"), true)
+	case "response.content_part.added", "response.content_part.done":
+		output, content := responsePartIndexes(root, "content_index")
+		return d.responsePartSnapshot(t, output, content, wire.Field(root, "part"))
 	case "response.output_item.added":
 		item := wire.Field(root, "item")
 		if item.Kind() == oif.Object && t.target != wire.Responses {
@@ -170,9 +186,9 @@ func (d *responsesStreamDecoder) responsesFrameVal(t *streamTranslator, root oif
 				return err
 			}
 		}
-		if wire.StringValue(wire.Field(item, "type")) == "reasoning" {
+		if kind := fieldText(item, "type"); kind == "reasoning" || kind == "message" {
 			index, _ := wire.Position(wire.Field(root, "output_index"))
-			return d.responseReasoningItemSnapshot(t, index, item)
+			return d.responseItemSnapshotVal(t, index, item)
 		}
 		if wire.StringValue(wire.Field(item, "type")) == "function_call" {
 			index, _ := wire.Position(wire.Field(root, "output_index"))
@@ -192,29 +208,17 @@ func (d *responsesStreamDecoder) responseItemSnapshotVal(t *streamTranslator, in
 	case "reasoning":
 		return d.responseReasoningItemSnapshot(t, index, item)
 	case "message":
-		var text, refusal strings.Builder
 		content := wire.Field(item, "content")
+		if message, ok := d.messages[index]; ok && message.last >= content.Len() {
+			return protocolError("Responses message snapshot omits streamed content")
+		}
 		for i := range content.Len() {
-			part := content.Elem(i)
-			switch wire.StringValue(wire.Field(part, "type")) {
-			case "output_text":
-				text.WriteString(wire.StringValue(wire.Field(part, "text")))
-			case "refusal":
-				refusal.WriteString(wire.StringValue(wire.Field(part, "refusal")))
+			if err := d.responsePartSnapshot(t, index, i, content.Elem(i)); err != nil {
+				return err
 			}
 		}
-		return d.responseMessageSnapshotValues(t, index, text.String(), refusal.String())
 	}
 	return nil
-}
-
-func responseBuffer(buffers map[int]*strings.Builder, index int) *strings.Builder {
-	buffer := buffers[index]
-	if buffer == nil {
-		buffer = &strings.Builder{}
-		buffers[index] = buffer
-	}
-	return buffer
 }
 
 func (d *responsesStreamDecoder) responseToolSnapshotValues(t *streamTranslator, index int, id, name, arguments string) error {
@@ -234,25 +238,60 @@ func (d *responsesStreamDecoder) responseToolSnapshotValues(t *streamTranslator,
 	return t.toolDelta(index, "", "", strings.TrimPrefix(arguments, call.arguments.String()))
 }
 
-func (d *responsesStreamDecoder) responseTextDelta(t *streamTranslator, index int, text string) error {
-	responseBuffer(d.texts, index).WriteString(text)
+func (d *responsesStreamDecoder) responsePartSnapshot(t *streamTranslator, output, content int, part oif.Value) error {
+	switch fieldText(part, "type") {
+	case "output_text":
+		return d.responseMessageText(t, output, content, false, fieldText(part, "text"), true)
+	case "refusal":
+		return d.responseMessageText(t, output, content, true, fieldText(part, "refusal"), true)
+	default:
+		if d.messages[output].parts[content] != nil {
+			return protocolError("Responses content type changed during the stream")
+		}
+		return nil
+	}
+}
+
+// Each part can end with a snapshot before the enclosing item and response
+// repeat it. Reconcile at the part boundary so later deltas cannot hide a suffix.
+func (d *responsesStreamDecoder) responseMessageText(t *streamTranslator, output, content int, refusal bool, text string, snapshot bool) error {
+	message := d.messages[output]
+	part := message.parts[content]
+	if part != nil {
+		if part.refusal != refusal {
+			return protocolError("Responses content type changed during the stream")
+		}
+		if snapshot {
+			var ok bool
+			text, ok = strings.CutPrefix(text, part.text.String())
+			if !ok {
+				return protocolError("Responses message snapshot disagrees with streamed deltas")
+			}
+		}
+	}
+	if text == "" {
+		return nil
+	}
+	if content < message.last {
+		return protocolError("Responses content changed after a later part was streamed")
+	}
+	if part == nil {
+		if err := t.reserve(32); err != nil {
+			return err
+		}
+		if message.parts == nil {
+			message.parts = map[int]*responseMessagePart{}
+		}
+		message.last = content
+		part = &responseMessagePart{refusal: refusal}
+		message.parts[content] = part
+		d.messages[output] = message
+	}
+	part.text.WriteString(text)
+	if refusal {
+		return t.refusalDelta(text)
+	}
 	return t.textDelta(text)
-}
-
-func (d *responsesStreamDecoder) responseRefusalDelta(t *streamTranslator, index int, text string) error {
-	responseBuffer(d.refusals, index).WriteString(text)
-	return t.refusalDelta(text)
-}
-
-func (d *responsesStreamDecoder) responseMessageSnapshotValues(t *streamTranslator, index int, text, refusal string) error {
-	texts, refusals := responseBuffer(d.texts, index), responseBuffer(d.refusals, index)
-	if !strings.HasPrefix(text, texts.String()) || !strings.HasPrefix(refusal, refusals.String()) {
-		return protocolError("Responses message snapshot disagrees with streamed deltas")
-	}
-	if err := d.responseTextDelta(t, index, text[texts.Len():]); err != nil {
-		return err
-	}
-	return d.responseRefusalDelta(t, index, refusal[refusals.Len():])
 }
 
 func validateResponsesOutputValue(response oif.Value) error {

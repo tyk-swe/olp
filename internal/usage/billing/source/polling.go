@@ -68,6 +68,12 @@ func window(req Polling) (time.Time, time.Time) {
 	return minTime(*req.ImportedThrough, req.Today.AddDate(0, 0, -7)), req.Today
 }
 
+// A bucket replaces the entire stored invoice for its UTC day. Never let a
+// partial or out-of-window bucket overwrite a previously imported day.
+func validPollingDay(start, from, to time.Time) bool {
+	return !start.Before(from) && start.Before(to) && start.Equal(day(start))
+}
+
 type costReport func(ctx context.Context, client *http.Client, endpoint string, from, to time.Time) (Days, error)
 
 func readPolling(ctx context.Context, req Polling, emit func(Period) error, report costReport) (*Resume, error) {

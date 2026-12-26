@@ -205,10 +205,13 @@ func TestManagementCLIErrorFormatScope(t *testing.T) {
 		}
 	})
 
-	t.Run("closed server reports transport error", func(t *testing.T) {
+	t.Run("aborted request reports transport error", func(t *testing.T) {
 		t.Parallel()
-		closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-		closed.Close()
-		requireCLIFailure(t, closed.URL, token, "json", `{"kind":"transport"}`, "keys", "list")
+		// Keep the port reserved so a parallel test cannot receive the request.
+		aborted := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic(http.ErrAbortHandler)
+		}))
+		t.Cleanup(aborted.Close)
+		requireCLIFailure(t, aborted.URL, token, "json", `{"kind":"transport"}`, "keys", "list")
 	})
 }

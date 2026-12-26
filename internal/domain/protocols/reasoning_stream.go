@@ -245,6 +245,8 @@ func (b *turnBlock) native(source wire.Format) json.RawMessage {
 		case "tool_use":
 			if b.args.Len() > 0 {
 				f["input"] = json.RawMessage(b.args.String())
+			} else if !present(f["input"]) {
+				f["input"] = json.RawMessage("{}")
 			}
 		}
 		return raw(f)

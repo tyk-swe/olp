@@ -117,7 +117,7 @@ func (run *Run) modelTurn(ctx context.Context, iteration int) (Outcome, []byte) 
 func (run *Run) readStreamedTurn(turn *wire.Completion, frames []byte) *fault.Error {
 	invalid := fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The model returned an invalid streaming response.")
 	family := run.request.Family
-	completion, err := streamCompletion(family, bytes.NewReader(frames), int(run.engine.MaxEventBytes), int(run.engine.MaxResponseBytes), run.request.Named.Slug)
+	completion, err := streamCompletion(family, bytes.NewReader(frames), int(run.engine.MaxEventBytes), int(run.engine.MaxResponseBytes), run.request.Parsed.Route)
 	if err != nil {
 		return invalid
 	}

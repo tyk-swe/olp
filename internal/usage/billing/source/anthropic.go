@@ -30,7 +30,8 @@ func parseAnthropicScope(raw json.RawMessage) (anthropicScope, error) {
 type anthropicCostPage struct {
 	pagination
 	Data []struct {
-		StartingAt string `json:"starting_at"`
+		StartingAt time.Time  `json:"starting_at"`
+		EndingAt   *time.Time `json:"ending_at"`
 		Results    []struct {
 			Amount      json.RawMessage `json:"amount"`
 			Currency    string          `json:"currency"`
@@ -66,10 +67,16 @@ func readAnthropicCosts(ctx context.Context, client *http.Client, endpoint strin
 		if err := decodeJSON(body, &page); err != nil {
 			return pagination{}, err
 		}
+		if page.Data == nil {
+			return pagination{}, fail(CodeResponse, errors.New("cost report has no data array"))
+		}
 		for _, bucket := range page.Data {
-			day, err := time.Parse(time.DateOnly, bucket.StartingAt[:min(len(bucket.StartingAt), len(time.DateOnly))])
-			if err != nil {
-				return pagination{}, fail(CodeResponse, errors.New("bucket has no starting_at day"))
+			if bucket.StartingAt.IsZero() || bucket.Results == nil {
+				return pagination{}, fail(CodeResponse, errors.New("cost bucket requires starting_at and results"))
+			}
+			day := bucket.StartingAt.UTC()
+			if !validPollingDay(day, from, to) || bucket.EndingAt != nil && !bucket.EndingAt.Equal(day.Add(24*time.Hour)) {
+				return pagination{}, fail(CodeResponse, errors.New("invalid cost bucket interval"))
 			}
 			days.include(day)
 			for _, result := range bucket.Results {

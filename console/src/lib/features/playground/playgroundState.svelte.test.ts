@@ -215,6 +215,32 @@ describe('playground composer', () => {
     expect(state.operation).toBe('generation');
   });
 
+  it('selects an exact route before the longest valid wildcard and keeps concrete model names in Compare', async () => {
+    const routes = ['team/*', 'team/models/*', 'team/models/exact'].map((slug, index) => ({
+      ...strictRouteFixture(slug),
+      id: String(index),
+      latest_revision: { operations: ['generation'], fidelity: { mode: index === 1 ? 'strict' : 'transformed' } }
+    })) as unknown as Awaited<ReturnType<typeof listRoutes>>;
+    vi.mocked(listRoutes).mockResolvedValue(routes);
+    serve(() => json({}));
+    const state = playground();
+    await eventually(() => expect(state.routes.data).toHaveLength(3));
+    state.model = 'team/models/vendor/model:v1';
+    expect(state.selectedRoute?.slug).toBe('team/models/*');
+    expect(state.plan.kind).toBe('strict');
+    state.setViewMode('compare');
+    expect(state.compare.lanes.map((lane) => lane.model)).toEqual(['team/models/vendor/model:v1', 'team/models/exact']);
+    state.setViewMode('single');
+    state.model = 'team/models/exact';
+    expect(state.selectedRoute?.slug).toBe('team/models/exact');
+    expect(state.plan.kind).toBe('composer');
+    for (const invalid of ['team/*', 'team/models/', 'team/models/-invalid', 'team/models/../x']) {
+      state.model = invalid;
+      expect(state.selectedRoute).toBeUndefined();
+    }
+    expect(orderCompareRouteSlugs(['team/*', 'team/models/exact'], 'team/*')).toEqual(['team/models/exact']);
+  });
+
   it('hydrates route, surface, and operation parameters, switching to advanced composer for non-generation operations', () => {
     serve(() => json({}));
     const anthropicGeneration = mountState(
@@ -240,6 +266,38 @@ describe('playground composer', () => {
     expect(tokenCountGemini.composer).toBe('advanced');
     expect(tokenCountGemini.operation).toBe('token_count');
     expect(tokenCountGemini.surface).toBe('gemini');
+  });
+
+  it('validates Top P and includes Basic instructions and sampling controls in the strict Chat request', async () => {
+    vi.mocked(listRoutes).mockResolvedValue([strictRouteFixture()]);
+    const bodies: unknown[] = [];
+    serve(async (request) => {
+      bodies.push(await request.json());
+      return json({ error: { code: 'target_capability' } }, 400);
+    });
+    const state = playground();
+    state.model = 'strict-tools';
+    await eventually(() => expect(state.strictSelected).toBe(true));
+    state.publicApiKey = 'olp_strict_key';
+    state.input = 'Weather in Paris?';
+    state.systemPrompt = 'Use short sentences.';
+    state.topP = '1.1';
+
+    await state.submit(submitEvent());
+    expect(state.validationField).toBe('topP');
+    expect(bodies).toHaveLength(0);
+
+    state.topP = '0';
+    await state.submit(submitEvent());
+    expect(bodies).toMatchObject([
+      {
+        top_p: 0,
+        messages: [
+          { role: 'system', content: 'Use short sentences.' },
+          { role: 'user', content: 'Weather in Paris?' }
+        ]
+      }
+    ]);
   });
 
   it('runs a strict route in Basic mode and renders continuation results in the unified result pane', async () => {
@@ -281,7 +339,11 @@ describe('playground composer', () => {
       expect(request.headers.get('Authorization')).toBe('Bearer olp_strict_key');
       expect(await request.json()).toMatchObject({
         model: 'strict-tools',
-        messages: [{ role: 'user', content: 'Weather in Paris?' }],
+        messages: [
+          { role: 'user', content: 'My trip starts tomorrow.' },
+          { role: 'assistant', content: 'Where are you going?' },
+          { role: 'user', content: 'Weather in Paris?' }
+        ],
         stream: true
       });
       return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
@@ -296,6 +358,11 @@ describe('playground composer', () => {
     expect(state.plan.submissionError).toBe('Enter an inference API key for this route.');
 
     state.publicApiKey = 'olp_strict_key';
+    state.messages = [
+      { role: 'user', content: 'My trip starts tomorrow.' },
+      { role: 'assistant', content: 'Where are you going?' },
+      { role: 'user', content: '  ' }
+    ];
     state.input = 'Weather in Paris?';
     expect(state.plan.submissionError).toBeNull();
 
@@ -408,6 +475,53 @@ describe('playground composer', () => {
     });
     expect(requests[1]).not.toHaveProperty('input');
     expect(state.messages).toHaveLength(4);
+  });
+
+  it('uses the selected compare surface even when the hidden single operation requires OpenAI', async () => {
+    const surfaces: string[] = [];
+    serve(async (request) => {
+      surfaces.push((await request.json()).surface);
+      return json(playgroundResponse('Reply'));
+    });
+    const state = playground();
+    state.composer = 'advanced';
+    state.operation = 'embeddings';
+    state.setViewMode('compare');
+    state.surface = 'gemini';
+    state.compare.streamEnabled = false;
+    state.compare.lanes[0]!.model = 'generation';
+    state.compare.followUpInput = 'Hello';
+    flushSync();
+
+    await state.compare.submit(submitEvent());
+
+    expect(surfaces).toEqual(['gemini']);
+    state.setViewMode('single');
+    flushSync();
+    expect(state.surface).toBe('openai');
+  });
+
+  it('only ranks estimated costs when priced lanes share a currency', async () => {
+    let currency = 'EUR';
+    serve(async (request) => {
+      const { model } = await request.json();
+      const estimate =
+        model === 'first' ? { estimated_cost: '0.15', currency: 'USD' } : { estimated_cost: '0.12', currency };
+      return json(playgroundResponse('Reply', estimate));
+    });
+    const state = playground();
+    state.setViewMode('compare');
+    state.compare.streamEnabled = false;
+    state.compare.lanes[0]!.model = 'first';
+    state.compare.lanes[1]!.model = 'second';
+    state.compare.followUpInput = 'Hello';
+    await state.compare.submit(submitEvent());
+    expect(state.compare.bestCost).toBeNull();
+
+    currency = 'USD';
+    state.compare.followUpInput = 'Again';
+    await state.compare.submit(submitEvent());
+    expect(state.compare.bestCost).toBe(0.12);
   });
 
   it('executes up to 3 routes concurrently in Compare mode and isolates lane errors', async () => {
@@ -551,6 +665,78 @@ describe('playground composer', () => {
 
     expect(state.messages).toEqual([]);
     expect(state.input).toBe('Draft typed while running');
+  });
+
+  it('removes only the failed turn while keeping edits made during the request', async () => {
+    const pending = Promise.withResolvers<Response>();
+    serve(() => pending.promise);
+    const state = playground();
+    state.model = 'support-chat';
+    state.appendMessage('user', 'Original question');
+    state.input = 'Follow-up';
+    const submission = state.submit(submitEvent());
+    await eventually(() => expect(state.running).toBe(true));
+    state.updateMessage(0, { content: 'Corrected question' });
+    pending.resolve(json({ title: 'Upstream failure', status: 502 }, 502));
+    await submission;
+
+    expect(state.messages).toEqual([{ role: 'user', content: 'Corrected question' }]);
+    expect(state.input).toBe('Follow-up');
+  });
+
+  it('ignores public responses that finish after cancellation', async () => {
+    const pending = Promise.withResolvers<Response>();
+    serve(() => pending.promise);
+    const state = playground();
+    state.model = 'search-route';
+    state.composer = 'advanced';
+    state.applyTemplate('tavily-search');
+    state.publicApiKey = 'olp_native_key';
+
+    const submission = state.submit(submitEvent());
+    await eventually(() => expect(state.publicBusy).toBe('native'));
+    state.cancel();
+    pending.resolve(json({ results: [] }));
+    await submission;
+
+    expect(state.running).toBe(false);
+    expect(state.nativeResult).toBeNull();
+    expect(state.publicError).toBeNull();
+  });
+
+  it('ignores frames and done events after a compare lane is canceled', async () => {
+    vi.stubGlobal('ReadableStream', new Response('').body!.constructor);
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const encoder = new TextEncoder();
+    serve(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              stream = controller;
+              stream.enqueue(encoder.encode('event: frame\ndata: {"data":"first"}\n\n'));
+            }
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } }
+        )
+    );
+    const state = playground();
+    state.setViewMode('compare');
+    const lane = state.compare.lanes[0]!;
+    lane.model = 'support-chat';
+    state.compare.followUpInput = 'Hello';
+    const submission = state.compare.submit(submitEvent());
+    await eventually(() => expect([lane.error, lane.execution.streamText]).toEqual([null, 'first']));
+    lane.cancel();
+    stream.enqueue(encoder.encode('event: frame\ndata: {"data":"late"}\n\nevent: done\ndata: {"latency_ms":30}\n\n'));
+    stream.close();
+    await submission;
+
+    expect(lane.running).toBe(false);
+    expect(lane.execution.streamText).toBe('first');
+    expect(lane.hasMetrics).toBe(false);
+    expect(isFirstRequestVerified()).toBe(false);
+    expect(state.compare.followUpInput).toBe('Hello');
   });
 
   it('discards stale unary responses that resolve after clearResult and compare.clearAll', async () => {
@@ -900,7 +1086,7 @@ describe('playground composer', () => {
     );
     const asyncState = playground();
     asyncState.model = 'route-c';
-    asyncState.viewMode = 'compare';
+    asyncState.setViewMode('compare');
     flushSync();
     expect(asyncState.compare.lanes.every((lane) => lane.model === '')).toBe(true);
 
@@ -908,6 +1094,15 @@ describe('playground composer', () => {
     await eventually(() =>
       expect(asyncState.compare.lanes.map((lane) => lane.model)).toEqual(['route-c', 'route-a', 'route-b'])
     );
+    for (const lane of asyncState.compare.lanes) lane.model = '';
+    flushSync();
+    expect(asyncState.compare.lanes.every((lane) => lane.model === '')).toBe(true);
+
+    vi.mocked(listRoutes).mockResolvedValueOnce(activeRoutes.slice(0, 1));
+    const oneRoute = playground();
+    await eventually(() => expect(oneRoute.routes.data).toHaveLength(1));
+    oneRoute.setViewMode('compare');
+    expect(oneRoute.compare.lanes.map((lane) => lane.model)).toEqual(['route-a', '']);
   });
 
   it('renders a multiline textarea in Compare mode with turn-aware copy and Cmd/Ctrl+Enter submission', async () => {
@@ -955,6 +1150,35 @@ describe('playground composer', () => {
     flushSync();
     expect(textarea?.getAttribute('aria-label')).toBe('Follow-up message');
     expect(textarea?.getAttribute('placeholder')).toBe('Send a follow-up message to all 2 routes…');
+  });
+
+  it('exports a repeated follow-up prompt in both single and compare modes', () => {
+    serve(() => json({}));
+    let state!: PlaygroundState;
+    const mounted = mountState(
+      ({ target }) => {
+        state = new PlaygroundState('support-chat');
+        state.appendMessage('assistant', 'Echo');
+        state.input = 'Echo';
+        return mount(PlaygroundExportDialog, {
+          target,
+          context: getAllContexts(),
+          props: { playground: state, onClose: vi.fn() }
+        });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(mounted.value));
+    const snippet = () => mounted.target.querySelector('[data-testid="export-code-snippet"]')?.textContent;
+    flushSync();
+    expect(snippet()?.match(/"Echo"/g)).toHaveLength(2);
+
+    state.setViewMode('compare');
+    state.compare.lanes[0]!.model = 'compare-route';
+    state.compare.lanes[0]!.messages = [{ role: 'assistant', content: 'Repeat' }];
+    state.compare.followUpInput = 'Repeat';
+    flushSync();
+    expect(snippet()?.match(/"Repeat"/g)).toHaveLength(2);
   });
 
   it('passes tools, routing, and advanced payloads into PlaygroundExportDialog and warns on invalid JSON', () => {

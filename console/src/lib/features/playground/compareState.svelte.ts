@@ -163,10 +163,12 @@ export class CompareState {
   }
 
   get bestCost(): number | null {
-    const values = this.lanes
-      .map((l) => (l.estimatedCost !== null ? Number(l.estimatedCost) : NaN))
-      .filter((v) => Number.isFinite(v));
-    return values.length >= 2 ? Math.min(...values) : null;
+    const priced = this.lanes.filter(
+      (lane) => lane.estimatedCost?.trim() && Number.isFinite(Number(lane.estimatedCost))
+    );
+    const currency = priced[0]?.currency;
+    if (priced.length < 2 || !currency || priced.some((lane) => lane.currency !== currency)) return null;
+    return Math.min(...priced.map((lane) => Number(lane.estimatedCost)));
   }
 
   seedRoutes(slugs: string[]) {
@@ -176,7 +178,7 @@ export class CompareState {
     const desired = Math.min(MAX_COMPARE_LANES, Math.max(2, slugs.length));
     this.activeIds = this.pool.slice(0, desired).map((lane) => lane.id);
     this.lanes.forEach((lane, i) => {
-      lane.model = slugs[i] ?? slugs[0] ?? '';
+      lane.model = slugs[i] ?? '';
     });
   }
 

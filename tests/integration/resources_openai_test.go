@@ -312,6 +312,78 @@ func TestStrictBatchContractRetention(t *testing.T) {
 	}
 }
 
+func TestStoredResponsesKeepWildcardModel(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ fidelity, pattern string }{
+		{routing.FidelityStrict, "responses-*"},
+		{routing.FidelityTransformed, ""},
+	} {
+		t.Run(tc.fidelity, func(t *testing.T) {
+			t.Parallel()
+			pool, _ := harness.Database(t)
+			upstream := &responseStreams{retainedUpstream: &retainedUpstream{replies: openAIReplies}}
+			g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+				slug: "team/*", model: "responses-model", pattern: tc.pattern, kind: "azure_openai", profile: "azure-v1-responses",
+				fidelity: tc.fidelity, streams: true, operations: []string{"generation"}, upstream: upstream,
+			})
+			g.key(t, "owner")
+			const model = "team/model"
+			first := g.post(t, "owner", "/v1/responses", "application/json", `{"model":"team/model","input":"hi","store":true}`, 200)
+			if first.Model != model {
+				t.Errorf("created model = %q, want %q", first.Model, model)
+			}
+			got := g.call(t, "owner", "GET", "/v1/responses/"+first.ID, 200)
+			if got.ID != first.ID || got.Model != model {
+				t.Fatalf("stored response = %+v", got)
+			}
+			upstream.answers(200, "text/event-stream", responseEvent(0, "response.created", "resp_provider-owned-1", "in_progress", ""),
+				responseEvent(1, "response.completed", "resp_provider-owned-1", "completed", `,"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}`))
+			_, raw := g.send(t, "GET", "/v1/responses/"+first.ID+"?stream=true", map[string]string{"Authorization": "Bearer owner"}, "", 200)
+			_, frames := readResponseStream(t, raw)
+			if len(frames) != 2 || frames[0].Response.Model != model || frames[1].Response.Model != model {
+				t.Fatalf("streamed response = %s", raw)
+			}
+			follow := `{"model":"team/model","input":"again","previous_response_id":"` + first.ID + `","store":true}`
+			g.post(t, "owner", "/v1/responses", "application/json", strings.Replace(follow, model, "team/other", 1), 400)
+			next := g.post(t, "owner", "/v1/responses", "application/json", follow, 200)
+			if next.Model != model || next.PreviousResponseID != first.ID || len(upstream.sent("POST /v1/responses")) != 2 {
+				t.Fatalf("continued response = %+v", next)
+			}
+		})
+	}
+}
+
+func TestStoredResponsesRejectReusedWildcardIdentity(t *testing.T) {
+	t.Parallel()
+	for _, fidelity := range []string{routing.FidelityStrict, routing.FidelityTransformed} {
+		t.Run(fidelity, func(t *testing.T) {
+			t.Parallel()
+			pool, _ := harness.Database(t)
+			// Both aliases reach the same fixed target. Simulate a provider
+			// returning its original response ID for every retry.
+			upstream := &retainedUpstream{replies: func(request string, _ int) map[string]string {
+				return openAIReplies(request, 1)
+			}}
+			g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+				slug: "team/*", model: "responses-model", kind: "azure_openai", profile: "azure-v1-responses",
+				fidelity: fidelity, operations: []string{"generation"}, upstream: upstream,
+			})
+			g.key(t, "owner")
+			const firstRequest = `{"model":"team/a","input":"hi","store":true}`
+			first := g.post(t, "owner", "/v1/responses", "application/json", firstRequest, 200)
+			_, rejected := g.send(t, "POST", "/v1/responses", map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json"},
+				strings.Replace(firstRequest, "team/a", "team/b", 1), 502)
+			if !strings.Contains(string(rejected), `"resource_affinity"`) || strings.Contains(string(rejected), first.ID) {
+				t.Fatalf("reused response identity = %s", rejected)
+			}
+			retry := g.post(t, "owner", "/v1/responses", "application/json", firstRequest, 200)
+			if retry.ID != first.ID || retry.Model != "team/a" {
+				t.Fatalf("matching retry = %+v, original = %+v", retry, first)
+			}
+		})
+	}
+}
+
 func TestStoredResponsesPinProviderAndIsolateKeys(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

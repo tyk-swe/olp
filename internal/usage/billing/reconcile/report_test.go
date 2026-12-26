@@ -39,3 +39,20 @@ func TestReportWithholdsMixedCurrencyTotal(t *testing.T) {
 		t.Errorf("mixed currency total = %+v, want null cost and currency_mismatch", total)
 	}
 }
+
+func TestCaptureRateRoundsOnce(t *testing.T) {
+	t.Parallel()
+	// At 12-place storage precision these straddle the six-place rounding
+	// boundary, even though both round to 1.0000005 at 16 places.
+	for amount, want := range map[string]string{"40000.019999999999": "1", "40000.02": "1.000001"} {
+		d := day{
+			covered: true,
+			spend:   daySpend{Attributed: decimal.RequireFromString(amount)},
+			invoice: invoicedDay{Amount: decimal.NewFromInt(40000), Currencies: []string{"USD"}},
+		}
+		rate, _ := d.captureRate("USD")
+		if got, err := rate.Get(); err != nil || got != want {
+			t.Errorf("capture rate for %s / 40000 = %s, %v, want %s", amount, got, err, want)
+		}
+	}
+}

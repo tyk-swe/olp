@@ -190,7 +190,7 @@ func (d day) captureRate(currency string) (nullable.Nullable[string], nullable.N
 	if reason, unavailable := d.unavailableReason(currency); unavailable {
 		return nullable.NewNullNullable[string](), nullable.NewNullableWithValue(reason)
 	}
-	return nullable.NewNullableWithValue(ratio(d.spend.Attributed, d.invoice.Amount)), nullable.NewNullNullable[reason]()
+	return nullable.NewNullableWithValue(ratio(d.spend.Attributed, d.invoice.Amount).String()), nullable.NewNullNullable[reason]()
 }
 
 func (d day) invoicedCost() nullable.Nullable[string] {
@@ -246,7 +246,7 @@ func (s summary) captureRate() (nullable.Nullable[string], nullable.Nullable[str
 	case s.invoiced.IsZero():
 		return nullable.NewNullNullable[string](), nullable.NewNullableWithValue(string(contract.ReconciliationReportItemsCaptureRateUnavailableReasonZeroInvoice))
 	}
-	return nullable.NewNullableWithValue(ratio(s.attributedCovered, s.invoiced)), nullable.NewNullNullable[string]()
+	return nullable.NewNullableWithValue(ratio(s.attributedCovered, s.invoiced).String()), nullable.NewNullNullable[string]()
 }
 
 func (s summary) invoicedCost() nullable.Nullable[string] {
@@ -260,11 +260,11 @@ func unpricedShare(priced, unpriced int64) nullable.Nullable[string] {
 	if priced+unpriced == 0 {
 		return nullable.NewNullNullable[string]()
 	}
-	return nullable.NewNullableWithValue(ratio(decimal.NewFromInt(unpriced), decimal.NewFromInt(priced+unpriced)))
+	return nullable.NewNullableWithValue(ratio(decimal.NewFromInt(unpriced), decimal.NewFromInt(priced+unpriced)).String())
 }
 
-func ratio(numerator, denominator decimal.Decimal) string {
-	return numerator.Div(denominator).Round(6).String()
+func ratio(numerator, denominator decimal.Decimal) decimal.Decimal {
+	return numerator.DivRound(denominator, 6)
 }
 
 func nonEmpty(value string) nullable.Nullable[string] {

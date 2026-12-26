@@ -57,7 +57,7 @@ func (s *Inference) bindGenerationReferences(ctx context.Context, x *Run) *fault
 		if err != nil {
 			return refs.GenerationTarget{}, err
 		}
-		target := refs.GenerationTarget{Provider: p.Provider, Model: p.Model}
+		target := refs.GenerationTarget{Provider: p.Provider, Model: p.Model, PublicModel: p.PublicModel}
 		if resource.Kind != "context_cache" {
 			authority := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
 			target.BudgetError = s.core.services.UnboundedPinLimits(authority, p, route)

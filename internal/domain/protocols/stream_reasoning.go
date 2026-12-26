@@ -68,14 +68,14 @@ func (d *responsesStreamDecoder) responseReasoningSnapshot(t *streamTranslator, 
 	return d.responseReasoningDelta(t, key, text[len(current):])
 }
 
-func responseReasoningIndexes(root oif.Value, indexField string) (int, int) {
+func responsePartIndexes(root oif.Value, indexField string) (int, int) {
 	outputIndex, _ := wire.Position(wire.Field(root, "output_index"))
 	index, _ := wire.Position(wire.Field(root, indexField))
 	return outputIndex, index
 }
 
 func responseSummaryIndexes(root oif.Value) (int, int) {
-	return responseReasoningIndexes(root, "summary_index")
+	return responsePartIndexes(root, "summary_index")
 }
 
 func (d *responsesStreamDecoder) responseReasoningItemSnapshot(t *streamTranslator, outputIndex int, item oif.Value) error {

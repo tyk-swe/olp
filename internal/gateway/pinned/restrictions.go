@@ -23,7 +23,7 @@ func restrictRetainedWork(current *routing.View, keyID string, historical resour
 		// Re-resolve the original public name. A more specific route or a
 		// remapped prefix must not grant access to the historical model.
 		liveRoute, _, ok = current.ResolveBoundRoute(historical.PublicModel)
-		if !ok || liveRoute.Slug != route.Slug || !live.Supports(target.ProviderModel, operation, "openai", "unary") {
+		if !ok || liveRoute.Slug != route.Slug || operation == "batch" && !live.Supports(target.ProviderModel, operation, "openai", "unary") {
 			return resources.ResolvedPin{}, PinUnavailable()
 		}
 	} else {

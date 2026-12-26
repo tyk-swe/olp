@@ -8,10 +8,53 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+func TestWildcardWorkflowModelSteps(t *testing.T) {
+	h := newHarness(t, Config{})
+	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
+		route := s.Routes[routeSlug]
+		route.Slug = "team/*"
+		route.Targets = route.Targets[:1]
+		route.Targets[0].ProviderModel = "*"
+		s.Routes[route.Slug] = route
+		delete(s.Routes, routeSlug)
+	})
+	parse := func(model string) *wire.Request {
+		t.Helper()
+		parsed, err := protocols.Parse(wire.Chat, []byte(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	parsed := parse("team/model-a")
+	key := h.rt.keys[fullKey]
+	x := newRun(h.gateway.Entry.mintedRequest("", h.rt.Release()), wire.Chat, Principal{actor: "api_key", keyID: key.ID, authority: key}, lineage{},
+		initialPlan{model: modelInput{generation: generationCall{parsed: parsed}}})
+	if failure := h.gateway.Plan.prepareInference(t.Context(), x, h.gateway.Plan.keyAuthorizer(key)); failure != nil {
+		t.Fatal(failure)
+	}
+	next, err := parsed.WithField("messages", json.RawMessage(`[{"role":"user","content":"continued"}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []*wire.Request{parsed, next} {
+		out := h.gateway.Inference.executeModelStep(t.Context(), x, turn, key)
+		if out.Err != nil || out.Completion == nil {
+			t.Fatalf("model step failed: %+v", out.Err)
+		}
+	}
+	out := h.gateway.Inference.executeModelStep(t.Context(), x, parse("team/model-b"), key)
+	if out.Err == nil || out.Err.Code != "invalid_request" || h.mock.count("a") != 2 {
+		t.Fatalf("model change: error=%v, calls=%d", out.Err, h.mock.count("a"))
+	}
+}
 
 func TestWildcardPrefixRouteInferenceAndAuthorization(t *testing.T) {
 	h := newHarness(t, Config{})

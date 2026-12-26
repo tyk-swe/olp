@@ -283,6 +283,12 @@ func (req Access) checkServing(ctx context.Context, p *Binding, slug, model, rev
 }
 
 func (p *Binding) View(current *routing.View, historical *routing.Route, keyID, operation, surface, mode string) (*routing.View, routing.Slot, *fault.Error) {
+	if p.PublicModel != "" {
+		live, ok := current.LookupProvider(p.Provider.ID)
+		if !ok || !live.Supports(p.Model, operation, surface, mode) {
+			return nil, routing.Slot{}, PinUnavailable()
+		}
+	}
 	if !p.Provider.Supports(p.Model, operation, surface, mode) {
 		return nil, routing.Slot{}, fault.ServerError(http.StatusConflict, "provider_resource_credential_unavailable", "The provider that owns this object can no longer serve this operation.")
 	}

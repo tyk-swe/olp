@@ -93,7 +93,7 @@ func (s *Service) PrepareContinuation(ctx context.Context, req ContinuationReque
 	if len(values) != 1 || values[0] != interaction.ContinuationV1 || len(submission) != 1 || len(handles) > 1 || req.Request.Family != wire.Chat {
 		return nil, fault.InvalidRequest("state_carrier", "Provide the tested chat-anthropic-tools-v1 continuation contract and one submission identity.", nil)
 	}
-	route, ok := req.Snapshot.FindRoute(req.Request.Route)
+	route, _, ok := req.Snapshot.ResolveRoute(req.Request.Route)
 	if !ok || !route.Fidelity.Strict() {
 		return nil, fault.InvalidRequest("state_carrier", "Negotiated continuation requires a strict route.", nil)
 	}
@@ -116,7 +116,7 @@ func (s *Service) PrepareContinuation(ctx context.Context, req ContinuationReque
 			return nil, ContinuationError("continuation_unavailable", "The stored continuation contract is unavailable.")
 		}
 		parentMatches := res.ParentID == nil && len(handles) == 0 || res.ParentID != nil && len(handles) == 1 && handles[0] == resources.LocalID(resources.KindContinuation, *res.ParentID)
-		if !parentMatches || !maps.EqualFunc(state.SemanticHeaders, c.headers, slices.Equal) || !maps.EqualFunc(state.Query, req.Query, slices.Equal) || !interaction.SameSource(state.Source, req.Request.OIF().Document().Bytes()) || res.RouteSlug != req.Request.Route {
+		if !parentMatches || !maps.EqualFunc(state.SemanticHeaders, c.headers, slices.Equal) || !maps.EqualFunc(state.Query, req.Query, slices.Equal) || !interaction.SameSource(state.Source, req.Request.OIF().Document().Bytes()) || res.RouteSlug != route.Slug {
 			return nil, ContinuationError("continuation_mismatch", "This submission identity belongs to a different request.")
 		}
 		if e := authorize(ctx, res, state); e != nil {
@@ -142,8 +142,12 @@ func (s *Service) PrepareContinuation(ctx context.Context, req ContinuationReque
 		return nil, ContinuationError("continuation_unavailable", "The continuation handle is expired, incomplete, or unavailable to this key.")
 	}
 	state, err := DecodeStoredContinuation(payload)
-	if err != nil || state.Interaction == nil || res.RouteSlug != req.Request.Route {
+	if err != nil || state.Interaction == nil || res.RouteSlug != route.Slug {
 		return nil, ContinuationError("continuation_mismatch", "The continuation handle does not belong to this route and contract.")
+	}
+	// Different concrete models may share both a route and a provider target.
+	if model, _ := upstreamString(state.Source, "model"); model != req.Request.Route {
+		return nil, ContinuationError("continuation_mismatch", "The continuation handle does not belong to this model.")
 	}
 	// The pinned planning boundary resolves and authorizes this historical
 	// provider once, after the owner-scoped encrypted handle has been read.
@@ -161,7 +165,11 @@ func (c *Continuation) Claim(ctx context.Context, route *routing.Route, plan *in
 	}
 	expires := c.service.now().Add(resources.ContinuationLifetime - time.Second)
 	version := interaction.ContinuationV1
-	metadata, _ := json.Marshal(map[string]string{"upstream_model": a.UpstreamModel})
+	models := map[string]string{"upstream_model": a.UpstreamModel}
+	if c.request.Route != route.Slug {
+		models["public_model"] = c.request.Route
+	}
+	metadata, _ := json.Marshal(models)
 	r := &resources.Resource{Kind: resources.KindContinuation, APIKeyID: c.owner, RouteSlug: route.Slug, ProviderID: a.ProviderID, ProviderRevisionID: a.ProviderRevisionID, RouteRevisionID: route.RevisionID, TargetID: a.TargetID, SlotID: slot.ID, CredentialID: slot.CredentialID, Metadata: metadata, ExpiresAt: &expires, ContractVersion: &version, SubmissionID: &c.submission}
 	if c.Parent != nil {
 		r.ParentID = &c.Parent.UUID

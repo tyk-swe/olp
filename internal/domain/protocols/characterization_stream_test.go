@@ -2,12 +2,15 @@ package protocols_test
 
 import (
 	"bytes"
+	"encoding/json"
+	"slices"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/tests/harness/golden"
 )
@@ -132,4 +135,76 @@ func unaryOutcome(completion *wire.Completion, err error) decoded {
 		return decoded{Error: classify(err)}
 	}
 	return decoded{Body: document(completion.Body), Error: classify(err), Completion: observe(completion)}
+}
+
+func TestWorkflowAnthropicReconstructsSparseStreamBlocks(t *testing.T) {
+	t.Parallel()
+	stream := dataFrames(
+		`{"type":"message_start","message":{"type":"message","role":"assistant","id":"m"}}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"thinking"}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"plan"}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"sig"}}`,
+		`{"type":"content_block_stop","index":1}`,
+		`{"type":"content_block_start","index":3,"content_block":{"type":"text"}}`,
+		`{"type":"content_block_delta","index":3,"delta":{"type":"text_delta","text":"checking"}}`,
+		`{"type":"content_block_stop","index":3}`,
+		`{"type":"content_block_start","index":7,"content_block":{"type":"tool_use","name":"check","id":"a"}}`,
+		`{"type":"content_block_delta","index":7,"delta":{"type":"input_json_delta","partial_json":"{\"id\":7}"}}`,
+		`{"type":"content_block_stop","index":7}`,
+		`{"type":"content_block_start","index":8,"content_block":{"type":"tool_use","name":"now","id":"b"}}`,
+		`{"type":"content_block_stop","index":8}`,
+		`{"type":"message_delta","delta":{"stop_reason":"tool_use"}}`,
+		`{"type":"message_stop"}`,
+	)
+	codec := protocols.PrepareResponse(&wire.Request{Family: wire.Anthropic}, &wire.Request{Family: wire.Responses}, routeModel, "")
+	aggregate, err := codec.Aggregate(bytes.NewReader(stream), eventLimit, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(aggregate.OutputParts) != 4 || len(aggregate.ToolCalls) != 2 || aggregate.ToolCalls[1].Arguments != "{}" {
+		t.Errorf("incomplete projected turn %+v, calls %+v", aggregate.OutputParts, aggregate.ToolCalls)
+	}
+	body, err := protocols.WorkflowStreamBody(wire.Anthropic, bytes.NewReader(stream), eventLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turn struct {
+		Content []struct {
+			Text, Thinking, Signature, ID string
+			Input                         json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(body, &turn); err != nil {
+		t.Fatal(err)
+	}
+	c := turn.Content
+	if len(c) != 4 || c[0].Thinking != "plan" || c[0].Signature != "sig" || c[1].Text != "checking" ||
+		c[2].ID != "a" || string(c[2].Input) != `{"id":7}` || c[3].ID != "b" || string(c[3].Input) != "{}" {
+		t.Fatalf("incomplete workflow turn %s", body)
+	}
+}
+
+func TestWorkflowChatReconstructsInterleavedToolIDs(t *testing.T) {
+	t.Parallel()
+	stream := dataFrames(
+		chatChunk+`{"tool_calls":[{"index":0,"id":"call_","function":{"name":"look","arguments":"{"}},{"index":1,"id":"other","function":{"name":"now","arguments":"{"}}]},"finish_reason":null}]}`,
+		chatChunk+`{"tool_calls":[{"index":1,"id":"other","function":{"arguments":"}"}},{"index":0,"id":"one","function":{"name":"up","arguments":"}"}}]},"finish_reason":"tool_calls"}]}`,
+		"[DONE]",
+	)
+	completion, err := openai.Stream(wire.Chat, bytes.NewReader(stream), eventLimit, routeModel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []wire.ToolCall{{ID: "call_one", Name: "lookup", Arguments: "{}"}, {ID: "other", Name: "now", Arguments: "{}"}}
+	if !slices.Equal(completion.ToolCalls, want) {
+		t.Errorf("collected calls = %+v, want %+v", completion.ToolCalls, want)
+	}
+	codec := protocols.PrepareResponse(&wire.Request{Family: wire.Chat}, &wire.Request{Family: wire.Responses}, routeModel, "")
+	aggregate, err := codec.Aggregate(bytes.NewReader(stream), eventLimit, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(aggregate.ToolCalls, want) {
+		t.Fatalf("translated calls = %+v, want %+v", aggregate.ToolCalls, want)
+	}
 }

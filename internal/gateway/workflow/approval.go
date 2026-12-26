@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/agents/runs"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -51,6 +52,7 @@ type resumeState struct {
 	CostKnown     bool                  `json:"cost_known"`
 	StartedAt     time.Time             `json:"started_at"`
 	Family        wire.Format           `json:"family"`
+	WildcardModel string                `json:"wildcard_model,omitempty"`
 	Transcript    json.RawMessage       `json:"transcript"`
 	Completion    *wire.Completion      `json:"completion"`
 	Iteration     int                   `json:"iteration"`
@@ -79,8 +81,17 @@ func InvalidApproval() *fault.Error {
 	return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 }
 
-func (state *resumeState) validFor(family wire.Format, continuation runs.WorkflowContinuation) bool {
-	return state.Family == family && state.Completion != nil &&
+// A route revision identifies the model on exact routes. Wildcard approvals
+// also need the concrete model because the transcript excludes it.
+func (r *Request) approvalModel() string {
+	if ids.IsWildcardRouteSlug(r.Named.Slug) {
+		return r.Parsed.Route
+	}
+	return ""
+}
+
+func (state *resumeState) validFor(request *Request, continuation runs.WorkflowContinuation) bool {
+	return state.Family == request.Family && state.WildcardModel == request.approvalModel() && state.Completion != nil &&
 		state.Iteration >= 0 && state.Iteration < 31 &&
 		continuation.StartOrdinal >= 0 && continuation.NextOrdinal >= continuation.StartOrdinal &&
 		state.Calls >= 0 && state.Calls <= 128 &&
@@ -110,7 +121,7 @@ func (run *Run) prepareResume(ctx context.Context) *fault.Error {
 		}
 	}
 	var state resumeState
-	if json.Unmarshal(continuation.State, &state) != nil || !state.validFor(run.request.Family, continuation) {
+	if json.Unmarshal(continuation.State, &state) != nil || !state.validFor(&run.request, continuation) {
 		return InvalidApproval()
 	}
 	priorCost, validCost := rates.ParseCost(state.PriorCost)
@@ -187,7 +198,8 @@ func (run *Run) pause(ctx context.Context, completion *wire.Completion, iteratio
 	priorCost := run.priorCost.Add(evidence.Cost("")).Add(run.toolCost)
 	state, err := json.Marshal(resumeState{
 		RunLimits: run.bounds, PriorCost: priorCost.String(), CostKnown: costKnown, StartedAt: run.startedAt,
-		Family: run.request.Family, Transcript: run.Parsed.Field(run.request.Family.WorkflowTranscriptField()),
+		Family: run.request.Family, WildcardModel: run.request.approvalModel(),
+		Transcript: run.Parsed.Field(run.request.Family.WorkflowTranscriptField()),
 		Completion: completion, Iteration: iteration, Calls: run.calls,
 		ResponseMCP: run.responseMCP, ResponseItems: run.responseItems, RecoveryCalls: run.recoveryCalls,
 	})
@@ -209,7 +221,7 @@ func (run *Run) pause(ctx context.Context, completion *wire.Completion, iteratio
 	for i, call := range calls {
 		output[i] = ApprovalItem{Type: "mcp_approval_request", ID: call.ID, Name: call.Name, ServerLabel: call.ServerLabel, Arguments: string(call.Arguments)}
 	}
-	return &Pause{ID: "resp_" + run.request.AccountingID, CreatedAt: run.engine.Now().Unix(), Model: run.request.Named.Slug, Object: "response", Status: "incomplete", Output: output, Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
+	return &Pause{ID: "resp_" + run.request.AccountingID, CreatedAt: run.engine.Now().Unix(), Model: run.request.Parsed.Route, Object: "response", Status: "incomplete", Output: output, Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
 }
 
 func approvalFrames(pause *Pause, maxEvent, maxResponse int) ([]byte, error) {
@@ -376,7 +388,7 @@ func (run *Run) PauseFrames(pause *Pause) ([]byte, error) {
 	if len(pause.Output) > 0 {
 		return approvalFrames(pause, maxEvent, maxResponse)
 	}
-	events, err := pauseEvents(run.request.Family, run.request.Named.Slug, run.request.AccountingID, pause, now)
+	events, err := pauseEvents(run.request.Family, run.request.Parsed.Route, run.request.AccountingID, pause, now)
 	if err != nil {
 		return nil, invoke.ErrResponseTooLarge
 	}
