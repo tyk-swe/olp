@@ -65,6 +65,7 @@ func cloneToolResult(result upstream.ToolResult) upstream.ToolResult {
 		Content:           cloneToolContent(result.Content),
 		StructuredContent: bytes.Clone(result.StructuredContent),
 		IsError:           result.IsError,
+		Meta:              bytes.Clone(result.Meta),
 	}
 }
 

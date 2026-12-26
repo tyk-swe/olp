@@ -24,12 +24,21 @@ import (
 func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString([]byte("bytes"))
 	cases := []struct {
-		name string
-		raw  string
+		name          string
+		raw           string
+		wantMediaType string
+		wantMimeType  string
+		wantTextAnn   string
+		wantTextMeta  string
+		wantMediaAnn  string
+		wantMediaMeta string
+		wantTopMeta   string
 	}{
 		{
-			name: "text_and_media",
-			raw:  `{"content":[{"type":"text","text":"hello"},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":{"ok":true}}`,
+			name:          "text_and_media",
+			raw:           `{"content":[{"type":"text","text":"hello"},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":{"ok":true}}`,
+			wantMediaType: "image",
+			wantMimeType:  "image/png",
 		},
 		{
 			name: "meta_and_annotations",
@@ -57,11 +66,64 @@ func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 					"olp.toolset_revision_id": "tsr_1"
 				}
 			}`,
+			wantMediaType: "image",
+			wantMimeType:  "image/png",
+			wantTextAnn:   `{"audience":["user"],"priority":0.5}`,
+			wantTextMeta:  `{"source":"upstream"}`,
+			wantMediaMeta: `{"trace":"abc"}`,
+			wantTopMeta:   `{"olp.attempt_id":"att_1","olp.dispatch_id":"disp_1","olp.toolset_id":"ts_1","olp.toolset_revision_id":"tsr_1"}`,
 		},
 		{
-			name: "null_top_level_meta_and_content_meta",
-			raw:  `{"content":[{"type":"text","text":"hello","_meta":null},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":null,"_meta":null}`,
+			name: "audio_meta_and_annotations",
+			raw: `{
+				"content": [
+					{
+						"type": "text",
+						"text": "hello"
+					},
+					{
+						"type": "audio",
+						"data": "` + data + `",
+						"mimeType": "audio/wav",
+						"annotations": { "audience": ["assistant"], "priority": 1 },
+						"_meta": { "codec": "pcm" }
+					}
+				],
+				"_meta": { "vendor.trace": "tr_audio" }
+			}`,
+			wantMediaType: "audio",
+			wantMimeType:  "audio/wav",
+			wantMediaAnn:  `{"audience":["assistant"],"priority":1}`,
+			wantMediaMeta: `{"codec":"pcm"}`,
+			wantTopMeta:   `{"vendor.trace":"tr_audio"}`,
 		},
+		{
+			name:          "null_top_level_meta_and_content_meta",
+			raw:           `{"content":[{"type":"text","text":"hello","_meta":null},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":null,"_meta":null}`,
+			wantMediaType: "image",
+			wantMimeType:  "image/png",
+		},
+	}
+	assertRawJSON := func(t *testing.T, label string, got json.RawMessage, want string) {
+		t.Helper()
+		if want == "" {
+			if got != nil {
+				t.Fatalf("%s = %s, want nil", label, got)
+			}
+			return
+		}
+		var gotVal, wantVal any
+		if err := json.Unmarshal(got, &gotVal); err != nil {
+			t.Fatalf("unmarshal %s (%s): %v", label, got, err)
+		}
+		if err := json.Unmarshal([]byte(want), &wantVal); err != nil {
+			t.Fatalf("unmarshal want %s (%s): %v", label, want, err)
+		}
+		gotNorm, _ := json.Marshal(gotVal)
+		wantNorm, _ := json.Marshal(wantVal)
+		if string(gotNorm) != string(wantNorm) {
+			t.Fatalf("%s = %s, want %s", label, gotNorm, wantNorm)
+		}
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,12 +131,62 @@ func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 			if err != nil {
 				t.Fatalf("decodeToolResult: %v", err)
 			}
-			if len(result.Content) != 2 || result.Content[0].Text != "hello" || result.Content[1].Data != data || result.Content[1].MimeType != "image/png" {
+			if len(result.Content) != 2 || result.Content[0].Text != "hello" || result.Content[1].Type != tc.wantMediaType || result.Content[1].Data != data || result.Content[1].MimeType != tc.wantMimeType {
 				t.Fatalf("result = %+v", result)
 			}
 			if result.IsError {
 				t.Fatal("result marked as error")
 			}
+			assertRawJSON(t, "content[0].Annotations", result.Content[0].Annotations, tc.wantTextAnn)
+			assertRawJSON(t, "content[0].Meta", result.Content[0].Meta, tc.wantTextMeta)
+			assertRawJSON(t, "content[1].Annotations", result.Content[1].Annotations, tc.wantMediaAnn)
+			assertRawJSON(t, "content[1].Meta", result.Content[1].Meta, tc.wantMediaMeta)
+			assertRawJSON(t, "result.Meta", result.Meta, tc.wantTopMeta)
+
+			marshaled, err := json.Marshal(result)
+			if err != nil {
+				t.Fatalf("json.Marshal(result): %v", err)
+			}
+			var rawTop map[string]json.RawMessage
+			if err := json.Unmarshal(marshaled, &rawTop); err != nil {
+				t.Fatalf("unmarshal marshaled result: %v", err)
+			}
+			if _, hasTopMeta := rawTop["_meta"]; hasTopMeta != (tc.wantTopMeta != "") {
+				t.Fatalf("marshaled top-level _meta present=%t, want %t (raw=%s)", hasTopMeta, tc.wantTopMeta != "", marshaled)
+			}
+			var rawContent []map[string]json.RawMessage
+			if err := json.Unmarshal(rawTop["content"], &rawContent); err != nil {
+				t.Fatalf("unmarshal marshaled content: %v", err)
+			}
+			checks := []struct {
+				idx  int
+				key  string
+				want string
+			}{
+				{0, "annotations", tc.wantTextAnn},
+				{0, "_meta", tc.wantTextMeta},
+				{1, "annotations", tc.wantMediaAnn},
+				{1, "_meta", tc.wantMediaMeta},
+			}
+			for _, check := range checks {
+				val, present := rawContent[check.idx][check.key]
+				if present != (check.want != "") {
+					t.Fatalf("content[%d].%s present=%t, want %t (raw=%s)", check.idx, check.key, present, check.want != "", marshaled)
+				}
+				if present {
+					assertRawJSON(t, fmt.Sprintf("marshaled content[%d].%s", check.idx, check.key), val, check.want)
+				}
+			}
+
+			roundTripped, err := decodeToolResult(marshaled)
+			if err != nil {
+				t.Fatalf("decodeToolResult(roundTripped): %v (raw=%s)", err, marshaled)
+			}
+			assertRawJSON(t, "roundTripped content[0].Annotations", roundTripped.Content[0].Annotations, tc.wantTextAnn)
+			assertRawJSON(t, "roundTripped content[0].Meta", roundTripped.Content[0].Meta, tc.wantTextMeta)
+			assertRawJSON(t, "roundTripped content[1].Annotations", roundTripped.Content[1].Annotations, tc.wantMediaAnn)
+			assertRawJSON(t, "roundTripped content[1].Meta", roundTripped.Content[1].Meta, tc.wantMediaMeta)
+			assertRawJSON(t, "roundTripped result.Meta", roundTripped.Meta, tc.wantTopMeta)
 		})
 	}
 }
