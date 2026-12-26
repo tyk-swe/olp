@@ -106,7 +106,10 @@ export function readForm<Form extends Record<string, string>>(
   ) as Form;
 }
 
-export function querySearch(applied: Record<string, string | number | undefined>, names: readonly string[]): string {
+export function querySearch(
+  applied: Record<string, string | number | boolean | undefined>,
+  names: readonly string[]
+): string {
   const search = new URLSearchParams();
   for (const name of names) {
     const value = applied[name];

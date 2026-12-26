@@ -2,6 +2,7 @@ package param
 
 import (
 	"encoding/hex"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -165,4 +166,33 @@ func RevisionCursor(query url.Values) (*int, error) {
 		return nil, problem.Fail(400, "invalid_cursor", "The cursor is invalid.")
 	}
 	return new(int(revision)), nil
+}
+
+// Bool parses an optional boolean query parameter ("true" or "false").
+func Bool(query url.Values, name string) (*bool, error) {
+	raw := Text(query, name)
+	if raw == nil {
+		return nil, nil
+	}
+	switch strings.ToLower(*raw) {
+	case "true":
+		return new(true), nil
+	case "false":
+		return new(false), nil
+	default:
+		return nil, problem.Fail(400, "invalid_filter", "Use true or false for "+name+".")
+	}
+}
+
+// FloatRange parses an optional finite float64 query parameter within [minVal, maxVal].
+func FloatRange(query url.Values, name string, minVal, maxVal float64) (*float64, error) {
+	raw := Text(query, name)
+	if raw == nil {
+		return nil, nil
+	}
+	value, err := strconv.ParseFloat(*raw, 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < minVal || value > maxVal {
+		return nil, problem.Fail(400, "invalid_filter", "Use a numeric value from "+strconv.FormatFloat(minVal, 'f', -1, 64)+" to "+strconv.FormatFloat(maxVal, 'f', -1, 64)+" for "+name+".")
+	}
+	return &value, nil
 }

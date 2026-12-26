@@ -8,7 +8,7 @@
 
   import { downloadBlob } from '#lib/download.js';
   import { readResult } from '#lib/editing/result.js';
-  import { exportRequestsCsv } from '#lib/features/usage/history/api.js';
+  import { exportRequestsCsv, exportRequestsJsonl, type JsonlExportFormat } from '#lib/features/usage/history/api.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
   let {
@@ -34,6 +34,7 @@
   } = $props();
 
   let exporting = $state(false);
+  let exportingJsonl = $state(false);
   let exportError = $state('');
 
   async function exportCsv() {
@@ -48,6 +49,19 @@
     }
     downloadBlob(new Blob([result.value], { type: 'text/csv' }), 'olp-requests.csv');
   }
+
+  async function exportJsonl(format: JsonlExportFormat = 'eval_record') {
+    if (exportingJsonl) return;
+    exportingJsonl = true;
+    exportError = '';
+    const result = await readResult(() => exportRequestsJsonl(listState.applied, format));
+    exportingJsonl = false;
+    if (!result.ok) {
+      exportError = errorMessage(result.error, 'The JSONL export could not be created.');
+      return;
+    }
+    downloadBlob(new Blob([result.value], { type: 'application/x-ndjson' }), 'olp-requests.jsonl');
+  }
 </script>
 
 <RequestFilters bind:listState onApply={applyFilters} onReset={resetFilters} {onStatusClassChange} />
@@ -58,8 +72,10 @@
   {listState}
   {queryProblem}
   {exporting}
+  {exportingJsonl}
   {exportError}
   {pollInterval}
   {onPollChange}
   onExport={exportCsv}
+  onExportJsonl={exportJsonl}
 />

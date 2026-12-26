@@ -32,7 +32,10 @@ const params = {
   requestId: 'request_id',
   errorClass: 'error_class',
   startedAfter: 'started_after',
-  startedBefore: 'started_before'
+  startedBefore: 'started_before',
+  hasFeedback: 'has_feedback',
+  feedbackMin: 'feedback_min',
+  feedbackMax: 'feedback_max'
 } as const satisfies Record<string, keyof RequestQuery>;
 
 const timeFields = ['startedAfter', 'startedBefore'] as const;
@@ -58,6 +61,14 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
     : undefined;
   const traceId = state.traceId.trim().toLowerCase();
   query.trace_id = traceId || undefined;
+  const hasFeedback = state.hasFeedback.trim().toLowerCase();
+  query.has_feedback = hasFeedback === 'true' ? true : hasFeedback === 'false' ? false : undefined;
+  const minRaw = state.feedbackMin.trim();
+  const minNum = minRaw ? Number(minRaw) : Number.NaN;
+  query.feedback_min = minRaw && Number.isFinite(minNum) ? minNum : undefined;
+  const maxRaw = state.feedbackMax.trim();
+  const maxNum = maxRaw ? Number(maxRaw) : Number.NaN;
+  query.feedback_max = maxRaw && Number.isFinite(maxNum) ? maxNum : undefined;
   return query;
 }
 
@@ -87,6 +98,20 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
   if (traceId && !TRACE_ID.test(traceId)) return `Trace ID must be a 32-character hexadecimal string: ${traceId}`;
   const requestId = form.requestId.trim();
   if (requestId && !UUID.test(requestId)) return `Request ID must be a valid UUID: ${requestId}`;
+  const hasFeedback = form.hasFeedback.trim().toLowerCase();
+  if (hasFeedback && hasFeedback !== 'true' && hasFeedback !== 'false')
+    return `Unknown feedback filter: ${form.hasFeedback}`;
+  const minRaw = form.feedbackMin.trim();
+  const maxRaw = form.feedbackMax.trim();
+  const minNum = minRaw ? Number(minRaw) : Number.NaN;
+  const maxNum = maxRaw ? Number(maxRaw) : Number.NaN;
+  if (minRaw && (!Number.isFinite(minNum) || minNum < -10 || minNum > 10))
+    return `Feedback min score must be a number from -10 to 10: ${minRaw}`;
+  if (maxRaw && (!Number.isFinite(maxNum) || maxNum < -10 || maxNum > 10))
+    return `Feedback max score must be a number from -10 to 10: ${maxRaw}`;
+  if (minRaw && maxRaw && minNum > maxNum) return 'Feedback min score must be less than or equal to max score.';
+  if (hasFeedback === 'false' && (minRaw || maxRaw))
+    return 'Feedback score range cannot be combined with Without feedback.';
   return timeRangeProblem(
     form.startedAfter,
     form.startedBefore,

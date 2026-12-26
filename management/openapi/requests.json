@@ -119,6 +119,36 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -159,6 +189,66 @@
         ]
       }
     },
+    "/api/v1/feedback": {
+      "post": {
+        "operationId": "create_feedback",
+        "summary": "Submit weighted feedback for a request or trace",
+        "description": "Attach a weighted feedback score (-10 to 10, weight 0 to 1) and bounded metadata to a logged request or trace within the caller's authorized projects.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestFeedbackEntry"
+                }
+              }
+            },
+            "description": "Feedback recorded"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/v1/requests/{request_id}": {
       "get": {
         "operationId": "get_request",
@@ -184,6 +274,71 @@
         },
         "security": [
           {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/feedback": {
+      "post": {
+        "operationId": "create_request_feedback",
+        "summary": "Submit weighted feedback for a request",
+        "description": "Attach a weighted feedback score (-10 to 10, weight 0 to 1) and bounded metadata to a specific request within the caller's authorized projects.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/RequestIdPath"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequestFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestFeedbackEntry"
+                }
+              }
+            },
+            "description": "Feedback recorded"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
             "sessionCookie": [
               "usage"
             ]
@@ -526,6 +681,36 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -539,6 +724,208 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Export exceeds the bounded record or byte limit."
+          }
+        }
+      }
+    },
+    "/api/v1/requests/export.jsonl": {
+      "get": {
+        "summary": "Export requests as JSONL",
+        "description": "Download the filtered request history as newline-delimited JSON in eval_record or openai_messages format. At most 10000 records and 32MiB; larger exports answer 422.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "exportRequestsJsonl",
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "eval_record",
+              "enum": [
+                "eval_record",
+                "openai_messages"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
+          },
+          {
+            "in": "query",
+            "name": "status_code",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status_class",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "2xx",
+                "4xx",
+                "5xx"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_class",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_after",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSONL export.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "422": {
             "description": "Export exceeds the bounded record or byte limit."
@@ -1184,10 +1571,18 @@
                   "$ref": "#/components/schemas/AttemptResponse"
                 },
                 "type": "array"
+              },
+              "feedback": {
+                "description": "Feedback entries recorded against this request, newest first.",
+                "items": {
+                  "$ref": "#/components/schemas/RequestFeedbackEntry"
+                },
+                "type": "array"
               }
             },
             "required": [
-              "attempts"
+              "attempts",
+              "feedback"
             ],
             "type": "object"
           }
@@ -1496,6 +1891,22 @@
               "null"
             ],
             "description": "Exact cached token-seconds."
+          },
+          "feedback_count": {
+            "description": "Number of feedback entries recorded for this request.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "feedback_score": {
+            "description": "Weighted average feedback score from -10 to 10, or null when no feedback exists.",
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1508,7 +1919,8 @@
           "started_at",
           "attempt_count",
           "origin",
-          "payload_captured"
+          "payload_captured",
+          "feedback_count"
         ],
         "type": "object"
       },
@@ -2038,6 +2450,144 @@
           "cache_write_input_tokens",
           "unpriced_count"
         ]
+      },
+      "CreateFeedbackRequest": {
+        "description": "Weighted feedback payload targeting a logged request by request_id or trace_id.",
+        "properties": {
+          "request_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[0-9a-fA-F]{32}$",
+            "type": "string"
+          },
+          "value": {
+            "description": "Feedback score from -10 to 10.",
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "weight": {
+            "default": 1,
+            "description": "Optional weight from 0 to 1 (defaults to 1).",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "source": {
+            "description": "Optional feedback source identifier (defaults to api).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Optional bounded JSON object metadata (at most 8192 bytes).",
+            "type": "object"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "CreateRequestFeedbackRequest": {
+        "description": "Weighted feedback payload targeting a specific request path parameter.",
+        "properties": {
+          "value": {
+            "description": "Feedback score from -10 to 10.",
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "weight": {
+            "default": 1,
+            "description": "Optional weight from 0 to 1 (defaults to 1).",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "source": {
+            "description": "Optional feedback source identifier (defaults to api).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Optional bounded JSON object metadata (at most 8192 bytes).",
+            "type": "object"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "RequestFeedbackEntry": {
+        "description": "One weighted feedback entry attached to a logged request.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "weight": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "request_id",
+          "value",
+          "weight",
+          "source",
+          "metadata",
+          "created_at"
+        ],
+        "type": "object"
       }
     }
   }

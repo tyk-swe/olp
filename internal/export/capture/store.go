@@ -5,6 +5,7 @@ const CapturableSink = `s.enabled AND s.project_id IS NULL AND s.format IN ('jso
 const PolicyJSON = `jsonb_build_object('id',p.id,'project_id',p.project_id,'route_slug',p.route_slug,'sink',p.sink_id,
  'sample_ratio',p.sample_ratio,'include',p.include,'redact',p.redact,'key_ids',p.key_ids,'end_user_digests',p.end_user_digests,
  'max_bytes',p.max_bytes,'enabled',p.enabled,'etag',p.etag,'expires_at',p.expires_at,
+ 'local_retention_enabled',p.local_retention_enabled,'local_retention_ttl_seconds',p.local_retention_ttl_seconds,
  'redactor_revisions',COALESCE((SELECT jsonb_agg(jsonb_build_object('name',b.name,'guardrail_id',v.guardrail_id,'revision_id',v.id,'revision',v.revision,'type',g.type) ORDER BY b.position)
  FROM olp.capture_redactors b JOIN olp.guardrail_revisions v ON v.id=b.revision_id JOIN olp.guardrails g ON g.id=v.guardrail_id WHERE b.policy_id=p.id),'[]'::jsonb))`
 
@@ -25,7 +26,21 @@ const (
 	loadDefinitionsSQL = `SELECT DISTINCT v.id::text,g.id::text,COALESCE(g.project_id::text,''),g.type,v.configuration,v.timeout_ms,v.on_error
  FROM olp.capture_redactors b JOIN olp.guardrail_revisions v ON v.id=b.revision_id JOIN olp.guardrails g ON g.id=v.guardrail_id
  WHERE b.policy_id IN (SELECT p.id FROM olp.capture_policies p JOIN olp.export_sinks s ON s.id=p.sink_id WHERE p.enabled AND ` + CapturableSink + `)`
-	routeSinkSQL = `SELECT s.id::text,s.type,s.format,s.destination,s.settings,s.credential_id::text FROM olp.capture_policies p
+	routeSinkSQL = `SELECT s.id::text,s.type,s.format,s.destination,s.settings,s.credential_id::text,p.local_retention_enabled,p.local_retention_ttl_seconds FROM olp.capture_policies p
  JOIN olp.export_sinks s ON s.id=p.sink_id WHERE p.id=$1 AND p.etag=$2 AND p.enabled AND ` + CapturableSink + `
  AND EXISTS(SELECT 1 FROM olp.capture_configuration WHERE singleton AND enabled) FOR SHARE OF p,s`
+	upsertLocalPayloadSQL = `INSERT INTO olp.request_captured_payloads(request_id,policy_id,input,output,tool_calls,byte_size,captured_at,expires_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+ ON CONFLICT (request_id) DO UPDATE SET
+  policy_id = EXCLUDED.policy_id,
+  input = EXCLUDED.input,
+  output = EXCLUDED.output,
+  tool_calls = EXCLUDED.tool_calls,
+  byte_size = EXCLUDED.byte_size,
+  captured_at = EXCLUDED.captured_at,
+  expires_at = EXCLUDED.expires_at`
+	purgeExpiredLocalPayloadsSQL = `WITH expired AS (
+  SELECT request_id FROM olp.request_captured_payloads WHERE expires_at <= $1 LIMIT $2 FOR UPDATE SKIP LOCKED
+ )
+ DELETE FROM olp.request_captured_payloads p USING expired WHERE p.request_id = expired.request_id`
 )

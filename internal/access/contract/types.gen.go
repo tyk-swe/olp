@@ -2784,12 +2784,18 @@ type CapturePolicy struct {
 	Etag           openapi_types.UUID `json:"etag"`
 
 	// ExpiresAt UTC deadline for collecting and enqueueing payloads. Null means no expiry.
-	ExpiresAt nullable.Nullable[time.Time]          `json:"expires_at"`
-	Id        openapi_types.UUID                    `json:"id"`
-	Include   []CapturePolicyInclude                `json:"include"`
-	KeyIds    []openapi_types.UUID                  `json:"key_ids"`
-	MaxBytes  int32                                 `json:"max_bytes"`
-	ProjectId nullable.Nullable[openapi_types.UUID] `json:"project_id"`
+	ExpiresAt nullable.Nullable[time.Time] `json:"expires_at"`
+	Id        openapi_types.UUID           `json:"id"`
+	Include   []CapturePolicyInclude       `json:"include"`
+	KeyIds    []openapi_types.UUID         `json:"key_ids"`
+
+	// LocalRetentionEnabled When true, store redacted payloads in PostgreSQL for filtered JSONL export until local_retention_ttl_seconds elapses.
+	LocalRetentionEnabled *bool `json:"local_retention_enabled,omitempty"`
+
+	// LocalRetentionTtlSeconds Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true; null otherwise.
+	LocalRetentionTtlSeconds nullable.Nullable[int32]              `json:"local_retention_ttl_seconds,omitempty"`
+	MaxBytes                 int32                                 `json:"max_bytes"`
+	ProjectId                nullable.Nullable[openapi_types.UUID] `json:"project_id"`
 
 	// Redact Ordered local detector names. Creation or an explicit redact update pins their active immutable revisions in the policy project (or route project). Omit on unrelated edits to preserve pins; resend to refresh. Empty means unredacted capture.
 	Redact []string `json:"redact"`

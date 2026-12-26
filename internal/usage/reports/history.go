@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -34,6 +35,9 @@ type RequestFilters struct {
 	AttributionValue *string
 	StartedAfter     *time.Time
 	StartedBefore    *time.Time
+	HasFeedback      *bool
+	FeedbackMin      *float64
+	FeedbackMax      *float64
 	Projects         ProjectScope
 	ProjectID        *string
 }
@@ -94,13 +98,15 @@ type RequestListItem struct {
 	FirstByteMS          *int64     `json:"first_byte_ms"`
 	AttemptCount         int32      `json:"attempt_count"`
 	TokenTotals
-	EstimatedCost   *string `json:"estimated_cost"`
-	Charge          *string `json:"charge"`
-	Currency        *string `json:"currency"`
-	Unpriced        *bool   `json:"unpriced"`
-	UsageComplete   *bool   `json:"usage_complete"`
-	EndUserDigest   string  `json:"end_user_digest"`
-	PayloadCaptured bool    `json:"payload_captured"`
+	EstimatedCost   *string  `json:"estimated_cost"`
+	Charge          *string  `json:"charge"`
+	Currency        *string  `json:"currency"`
+	Unpriced        *bool    `json:"unpriced"`
+	UsageComplete   *bool    `json:"usage_complete"`
+	EndUserDigest   string   `json:"end_user_digest"`
+	PayloadCaptured bool     `json:"payload_captured"`
+	FeedbackCount   int64    `json:"feedback_count"`
+	FeedbackScore   *float64 `json:"feedback_score"`
 }
 
 // RequestExportRow is one row for CSV export: the lean request fields plus the
@@ -168,6 +174,7 @@ type RequestDetail struct {
 	RequestSummary
 	CacheLookupReason *usage.CacheLookupReason `json:"cache_lookup_reason,omitempty"`
 	Attempts          []AttemptDetail          `json:"attempts"`
+	Feedback          []FeedbackEntry          `json:"feedback"`
 }
 
 // requestListSelectColumns projects the lean request metadata and scalar usage
@@ -180,7 +187,8 @@ const requestListSelectColumns = `r.id::text, encode(r.trace_id, 'hex'), r.runti
         u.audio_input_tokens, u.cached_audio_input_tokens, u.audio_output_tokens,
         u.image_input_tokens, u.cached_image_input_tokens, u.image_output_tokens,
         u.estimated_cost, u.charge, u.currency, u.unpriced, u.usage_complete, r.end_user_digest,
-        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured, r.evaluator_guardrail_id::text, r.cache_result, u.training_tokens, u.storage_byte_seconds, u.cache_token_seconds`
+        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured, r.evaluator_guardrail_id::text, r.cache_result, u.training_tokens, u.storage_byte_seconds, u.cache_token_seconds,
+        COALESCE(fb.feedback_count, 0), fb.feedback_score`
 
 const requestUsageTotalsSelect = `SUM(f.training_tokens)::bigint AS training_tokens,
              SUM(f.storage_byte_seconds)::text AS storage_byte_seconds,
@@ -204,6 +212,13 @@ const requestUsageTotalsSelect = `SUM(f.training_tokens)::bigint AS training_tok
 
 const requestUsageContainerSessionsSelect = `(SELECT jsonb_object_agg(tier,quantity) FROM (SELECT e.key AS tier,sum(e.value::bigint) AS quantity FROM jsonb_array_elements(COALESCE(jsonb_agg(f.container_sessions) FILTER (WHERE f.container_sessions IS NOT NULL AND f.container_sessions<>'{}'::jsonb),'[]'::jsonb)) cs CROSS JOIN LATERAL jsonb_each_text(cs) e GROUP BY e.key) counts) AS container_sessions`
 
+const requestFeedbackAggregateJoin = ` LEFT JOIN LATERAL (
+      SELECT COUNT(*)::bigint AS feedback_count,
+             CASE WHEN SUM(rf.weight) > 0 THEN SUM(rf.value * rf.weight) / SUM(rf.weight) ELSE AVG(rf.value) END AS feedback_score
+        FROM olp.request_feedback rf
+       WHERE rf.request_id = r.id AND rf.request_started_at = r.started_at
+    ) fb ON true`
+
 // The lateral joins are filtered by HAVING so a request with no facts yet
 // reports null totals rather than zeros it never earned.
 const requestListUsageJoin = `
@@ -212,7 +227,7 @@ const requestListUsageJoin = `
         FROM olp.attempt_usage_facts f
        WHERE f.request_id = r.id AND f.request_started_at = r.started_at
       HAVING count(*) > 0
-    ) u ON true`
+    ) u ON true` + requestFeedbackAggregateJoin
 
 const requestContainerUsageJoin = `
     FROM olp.requests r LEFT JOIN LATERAL (
@@ -221,7 +236,7 @@ const requestContainerUsageJoin = `
         FROM olp.attempt_usage_facts f
        WHERE f.request_id = r.id AND f.request_started_at = r.started_at
       HAVING count(*) > 0
-    ) u ON true`
+    ) u ON true` + requestFeedbackAggregateJoin
 
 // requestListProjection omits r.attribution, r.guardrail_decisions, and the
 // nested container_sessions lateral aggregation for list views.
@@ -246,7 +261,8 @@ func (s *RequestListItem) scanTargets() []any {
 		&s.AudioInputTokens, &s.CachedAudioInputTokens, &s.AudioOutputTokens,
 		&s.ImageInputTokens, &s.CachedImageInputTokens, &s.ImageOutputTokens,
 		&s.EstimatedCost, &s.Charge, &s.Currency, &s.Unpriced, &s.UsageComplete, &s.EndUserDigest,
-		&s.Origin, &s.ParentRequestID, &s.BudgetBoundary, &s.PayloadCaptured, &s.EvaluatorGuardrailID, &s.CacheResult, &s.TrainingTokens, &s.StorageByteSeconds, &s.CacheTokenSeconds}
+		&s.Origin, &s.ParentRequestID, &s.BudgetBoundary, &s.PayloadCaptured, &s.EvaluatorGuardrailID, &s.CacheResult, &s.TrainingTokens, &s.StorageByteSeconds, &s.CacheTokenSeconds,
+		&s.FeedbackCount, &s.FeedbackScore}
 }
 
 func (s *RequestExportRow) scanTargets() []any {
@@ -382,6 +398,22 @@ func (f RequestFilters) push(q *filterQuery) {
 	if f.StartedBefore != nil {
 		q.pushBind(" AND r.started_at < ", *f.StartedBefore)
 	}
+	if f.HasFeedback != nil {
+		if *f.HasFeedback {
+			q.push(" AND EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
+		} else {
+			q.push(" AND NOT EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
+		}
+	}
+	if f.FeedbackMin != nil || f.FeedbackMax != nil {
+		scoreExpr := "(SELECT CASE WHEN SUM(filter_fb.weight) > 0 THEN SUM(filter_fb.value * filter_fb.weight) / SUM(filter_fb.weight) ELSE AVG(filter_fb.value) END FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)"
+		if f.FeedbackMin != nil {
+			q.pushBind(" AND "+scoreExpr+" >= ", *f.FeedbackMin)
+		}
+		if f.FeedbackMax != nil {
+			q.pushBind(" AND "+scoreExpr+" <= ", *f.FeedbackMax)
+		}
+	}
 }
 
 func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestFilters) ([]RequestExportRow, error) {
@@ -490,6 +522,11 @@ func GetRequest(ctx context.Context, q database.Queryer, id string) (RequestDeta
 	if err = rows.Err(); err != nil {
 		return RequestDetail{}, fmt.Errorf("read request attempts: %w", err)
 	}
+	feedback, err := ReadRequestFeedback(ctx, q, detail.ID, detail.StartedAt)
+	if err != nil {
+		return RequestDetail{}, err
+	}
+	detail.Feedback = feedback
 	return detail, nil
 }
 
@@ -522,6 +559,18 @@ func (f RequestFilters) Validate() error {
 	}
 	if len(f.TraceID) > 0 && len(f.TraceID) != 16 {
 		return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
+	}
+	if f.FeedbackMin != nil && (math.IsNaN(*f.FeedbackMin) || math.IsInf(*f.FeedbackMin, 0) || *f.FeedbackMin < FeedbackMinValue || *f.FeedbackMin > FeedbackMaxValue) {
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use a feedback_min value from -10 to 10.")
+	}
+	if f.FeedbackMax != nil && (math.IsNaN(*f.FeedbackMax) || math.IsInf(*f.FeedbackMax, 0) || *f.FeedbackMax < FeedbackMinValue || *f.FeedbackMax > FeedbackMaxValue) {
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use a feedback_max value from -10 to 10.")
+	}
+	if f.FeedbackMin != nil && f.FeedbackMax != nil && *f.FeedbackMin > *f.FeedbackMax {
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "feedback_min must be less than or equal to feedback_max.")
+	}
+	if f.HasFeedback != nil && !*f.HasFeedback && (f.FeedbackMin != nil || f.FeedbackMax != nil) {
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "has_feedback=false cannot be combined with feedback_min or feedback_max.")
 	}
 	return validateAttributionFilter(f.AttributionKey, f.AttributionValue)
 }

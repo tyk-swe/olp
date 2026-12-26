@@ -1,7 +1,10 @@
 package admin
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/reports"
@@ -31,9 +35,12 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
 	s.Access.Route(mux, "GET /api/v1/usage/shadow-experiments", s.shadowExperiments)
 	s.Access.Stream(mux, "GET /api/v1/requests/export.csv", s.exportRequestsCSV)
+	s.Access.Stream(mux, "GET /api/v1/requests/export.jsonl", s.exportRequestsJSONL)
 	s.Access.Stream(mux, "GET /api/v1/usage/export.csv", s.exportUsageCSV)
 	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
+	s.Access.Route(mux, "POST /api/v1/feedback", s.createFeedback)
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
+	s.Access.Route(mux, "POST /api/v1/requests/{request_id}/feedback", s.createRequestFeedback)
 	s.Access.Route(mux, "GET /api/v1/traces/{trace_id}", s.getTrace)
 	s.Access.Route(mux, "GET /api/v1/sessions/{session_id}/summary", s.getSessionSummary)
 }
@@ -194,6 +201,15 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 	if filters.StartedBefore, err = param.Time(query, "started_before"); err != nil {
 		return filters, err
 	}
+	if filters.HasFeedback, err = param.Bool(query, "has_feedback"); err != nil {
+		return filters, err
+	}
+	if filters.FeedbackMin, err = param.FloatRange(query, "feedback_min", reports.FeedbackMinValue, reports.FeedbackMaxValue); err != nil {
+		return filters, err
+	}
+	if filters.FeedbackMax, err = param.FloatRange(query, "feedback_max", reports.FeedbackMinValue, reports.FeedbackMaxValue); err != nil {
+		return filters, err
+	}
 	return filters, filters.Validate()
 }
 
@@ -238,6 +254,127 @@ func (s *API) getRequest(r *http.Request, p authz.Principal) (httpkit.Reply, err
 		return httpkit.Reply{}, problem.Fail(404, "not_found", "The request does not exist.")
 	}
 	return httpkit.OK(detail), nil
+}
+
+type createFeedbackBody struct {
+	RequestID *string         `json:"request_id"`
+	TraceID   *string         `json:"trace_id"`
+	Value     *float64        `json:"value"`
+	Weight    *float64        `json:"weight"`
+	Source    *string         `json:"source"`
+	Metadata  json.RawMessage `json:"metadata"`
+}
+
+func (s *API) createFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	var body createFeedbackBody
+	if err := httpkit.Decode(r, &body); err != nil {
+		return httpkit.Reply{}, err
+	}
+	validated, err := reports.CreateFeedbackInput{
+		Value:    body.Value,
+		Weight:   body.Weight,
+		Source:   body.Source,
+		Metadata: body.Metadata,
+	}.Validate()
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	hasRequestID := body.RequestID != nil && strings.TrimSpace(*body.RequestID) != ""
+	hasTraceID := body.TraceID != nil && strings.TrimSpace(*body.TraceID) != ""
+	if !hasRequestID && !hasTraceID {
+		return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "Provide request_id or trace_id.")
+	}
+	var parsedReqID string
+	if hasRequestID {
+		parsedReqID, err = ids.Parse(strings.TrimSpace(*body.RequestID))
+		if err != nil {
+			return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "Use a valid UUID for request_id.")
+		}
+	}
+	var parsedTraceID []byte
+	if hasTraceID {
+		parsedTraceID, err = param.ParseTraceID(*body.TraceID)
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	var target reports.FeedbackTarget
+	if hasRequestID {
+		target, err = reports.LookupRequestByID(r.Context(), s.Access.Pool, parsedReqID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+			}
+			return httpkit.Reply{}, err
+		}
+		if hasTraceID && !bytes.Equal(target.TraceID, parsedTraceID) {
+			return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "request_id and trace_id do not refer to the same request.")
+		}
+	} else {
+		target, err = reports.LookupRequestByTraceID(r.Context(), s.Access.Pool, parsedTraceID, visibleProjects(p))
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+			}
+			return httpkit.Reply{}, err
+		}
+	}
+	return s.persistFeedback(r, p, target, validated)
+}
+
+func (s *API) createRequestFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "request_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	var body struct {
+		Value    *float64        `json:"value"`
+		Weight   *float64        `json:"weight"`
+		Source   *string         `json:"source"`
+		Metadata json.RawMessage `json:"metadata"`
+	}
+	if err := httpkit.Decode(r, &body); err != nil {
+		return httpkit.Reply{}, err
+	}
+	validated, err := reports.CreateFeedbackInput{
+		Value:    body.Value,
+		Weight:   body.Weight,
+		Source:   body.Source,
+		Metadata: body.Metadata,
+	}.Validate()
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	target, err := reports.LookupRequestByID(r.Context(), s.Access.Pool, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+		}
+		return httpkit.Reply{}, err
+	}
+	return s.persistFeedback(r, p, target, validated)
+}
+
+func (s *API) persistFeedback(r *http.Request, p authz.Principal, target reports.FeedbackTarget, validated reports.ValidatedFeedback) (httpkit.Reply, error) {
+	var keyProject *string
+	if target.APIKeyID != nil {
+		var err error
+		if keyProject, err = reports.ReadKeyProject(r.Context(), s.Access.Pool, *target.APIKeyID); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	if p.Project(keyProject, authz.View) != nil {
+		return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+	}
+	var createdBy *string
+	if userID := p.UserID(); userID != "" {
+		createdBy = &userID
+	}
+	entry, err := reports.InsertFeedback(r.Context(), s.Access.Pool, target, validated, createdBy)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.Reply{Status: http.StatusCreated, Body: entry}, nil
 }
 
 func (s *API) getTrace(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
