@@ -47,12 +47,14 @@ export async function removeProjectMember(project: Project, userId: string): Pro
 
 type ProjectPolicyPath =
   | '/api/v1/projects/{project_id}/end-user-policy'
+  | '/api/v1/projects/{project_id}/self-service-keys-policy'
   | '/api/v1/projects/{project_id}/attribution-policy'
   | '/api/v1/projects/{project_id}/route-groups'
   | '/api/v1/projects/{project_id}/limit-templates'
   | '/api/v1/projects/{project_id}/attribution-budgets';
 
 export type ProjectEndUserPolicy = Schemas['ProjectEndUserPolicy'];
+export type ProjectSelfServiceKeysPolicy = Schemas['ProjectSelfServiceKeysPolicy'];
 export type ProjectAttributionPolicy = Schemas['ProjectAttributionPolicy'];
 export type ProjectLimitTemplates = Schemas['ProjectLimitTemplates'];
 export type ProjectAttributionBudgets = Schemas['ProjectAttributionBudgets'];

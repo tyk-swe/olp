@@ -81,7 +81,8 @@ function projectFixtures(role: 'manager' | 'viewer' = 'manager') {
       usage: { daily: { accrued: '0' }, weekly: { accrued: '0' }, monthly: { accrued: '0' }, unpriced_attempts: 0 }
     },
     [`GET /api/v1/projects/${projectId}/limit-templates`]: { templates: [], etag: 'tmpl-etag' },
-    [`GET /api/v1/projects/${projectId}/attribution-budgets`]: { budgets: [], usage: {}, etag: 'ab-etag' }
+    [`GET /api/v1/projects/${projectId}/attribution-budgets`]: { budgets: [], usage: {}, etag: 'ab-etag' },
+    [`GET /api/v1/projects/${projectId}/self-service-keys-policy`]: { policy: null, etag: 'ss-etag' }
   };
 }
 
@@ -145,7 +146,8 @@ it('mounts only the active tab panels and switches between URL-backed tabs', asy
     ['Members', `/projects/${projectId}`, 'page'],
     ['Models and routes', `/projects/${projectId}?tab=models`, null],
     ['End users', `/projects/${projectId}?tab=end-users`, null],
-    ['Spending limits', `/projects/${projectId}?tab=limits`, null]
+    ['Spending limits', `/projects/${projectId}?tab=limits`, null],
+    ['Personal keys', `/projects/${projectId}?tab=self-service-keys`, null]
   ]);
 
   await eventually(() =>
@@ -208,7 +210,8 @@ it('omits Members tab without project detail permission and defaults to Models a
   expect(tabLinks.map((a) => [a.textContent?.trim(), a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
     ['Models and routes', `/projects/${projectId}`, 'page'],
     ['End users', `/projects/${projectId}?tab=end-users`, null],
-    ['Spending limits', `/projects/${projectId}?tab=limits`, null]
+    ['Spending limits', `/projects/${projectId}?tab=limits`, null],
+    ['Personal keys', `/projects/${projectId}?tab=self-service-keys`, null]
   ]);
   expect(requested).not.toContain(`/api/v1/projects/${projectId}`);
   expect(requested).not.toContain(`/api/v1/projects/${projectId}/members`);
@@ -312,7 +315,8 @@ it('keeps Members tab and shows retryable detail error until project detail load
     ['Members', 'page'],
     ['Models and routes', null],
     ['End users', null],
-    ['Spending limits', null]
+    ['Spending limits', null],
+    ['Personal keys', null]
   ]);
   expect(target.querySelector('section[aria-labelledby="project-access"]')).toBeNull();
   expect(target.querySelector('button[aria-label="Project actions"]')).toBeNull();
@@ -338,4 +342,48 @@ it('keeps Members tab and shows retryable detail error until project detail load
     ).not.toBeNull()
   );
   expect(target.querySelector('button[aria-label="Project actions"]')).not.toBeNull();
+});
+
+it('configures and saves project personal self-service API key guardrails', async () => {
+  const saved = vi.fn();
+  const fixtures = projectFixtures('manager');
+  serve(
+    routes({
+      ...fixtures,
+      [`PUT /api/v1/projects/${projectId}/self-service-keys-policy`]: async (request) => {
+        const body = await request.json();
+        saved(body);
+        return { policy: body, etag: 'ss-etag-2' };
+      }
+    }),
+    ['read', 'manage_projects', 'configure', 'access']
+  );
+
+  projectUrl.href = `${baseUrl}?tab=self-service-keys`;
+  const { target } = mountWithState(ProjectPoliciesPage, { projectId }, { attach: true });
+
+  const enableCheckbox = await eventually(() => {
+    const input = findControl(target, 'Enable personal self-service API keys', HTMLInputElement);
+    expect(input.disabled).toBe(false);
+    return input;
+  });
+  enableCheckbox.click();
+  flushSync();
+
+  setFieldValue(findControl(target, 'Max daily cost limit'), '15');
+  setFieldValue(findControl(target, 'Max expiry (days)'), '30');
+  setFieldValue(findControl(target, 'Max active keys per user'), '2');
+  setFieldValue(findControl(target, 'Allowed routes'), 'chat-route');
+
+  clickButton(target, 'Save personal self-service keys policy');
+  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  expect(saved.mock.calls[0][0]).toMatchObject({
+    policy: {
+      enabled: true,
+      daily_cost_limit: '15',
+      max_expiry_days: 30,
+      max_active_keys_per_user: 2,
+      allowed_routes: ['chat-route']
+    }
+  });
 });

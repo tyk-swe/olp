@@ -1974,7 +1974,8 @@
           "manage_projects",
           "local_login",
           "manage_plugins",
-          "manage_organization"
+          "manage_organization",
+          "self_keys"
         ],
         "type": "string"
       },
