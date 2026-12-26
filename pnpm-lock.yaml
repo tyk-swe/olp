@@ -186,8 +186,8 @@ importers:
   .:
     devDependencies:
       '@redocly/cli':
-        specifier: ^2.95.1
-        version: 2.95.1
+        specifier: ^2.97.0
+        version: 2.97.0
 
   console:
     dependencies:
@@ -198,8 +198,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@tanstack/svelte-query':
-        specifier: ^6.4.11
-        version: 6.4.11(svelte@5.61.1(@typescript-eslint/types@8.76.0))
+        specifier: ^6.4.12
+        version: 6.4.12(svelte@5.61.1(@typescript-eslint/types@8.76.0))
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0
@@ -394,8 +394,8 @@ packages:
   '@redocly/ajv@8.11.2':
     resolution: {integrity: sha512-io1JpnwtIcvojV7QKDUSIuMN/ikdOUd1ReEnUnMKGfDVridQZ31J0MmIuqwuRjWDZfmvr+Q0MqCcfHM2gTivOg==}
 
-  '@redocly/cli@2.95.1':
-    resolution: {integrity: sha512-X7xpC0rLHUrSwCXTN09gF03wQUaFfnp+oqu1RnKO2KI6rjz/EyX9tA1K8/Zj7gWzDbp1zgEp44CE0qyEClXE5w==}
+  '@redocly/cli@2.97.0':
+    resolution: {integrity: sha512-MGfyoK3NsVWIuerJOkQu+noM7ktUufrJgin4o59siQDHNN0kv7OHDDjMA55o6j6k2V9bCkMT+n3EwqExIH5EyA==}
     engines: {node: '>=22.13.0', npm: '>=10'}
     hasBin: true
 
@@ -550,11 +550,11 @@ packages:
       svelte: ^5.46.4
       vite: ^8.0.0-beta.7 || ^8.0.0
 
-  '@tanstack/query-core@5.108.8':
-    resolution: {integrity: sha512-oApytzRNEEVTo+dA+a0vWyhFyQ5ohCo/4en6mSbm6pAdfB1jt2UAlIndfQXdaIyiup9RC8c5kd7UoRzQqQWUkQ==}
+  '@tanstack/query-core@5.108.9':
+    resolution: {integrity: sha512-ymbA7PTXmWQPAxCnw6FyOzsQuUQih6RbA0SE3hUIVitjIbgR0uni2RBg/hmCs5TiPJlQTidtDfwK6DRUrb7zRw==}
 
-  '@tanstack/svelte-query@6.4.11':
-    resolution: {integrity: sha512-CPb0RDKtlVqFaDLdw2SLMXvyXWX+9BqKO4j3uvdosnuHNS1LiZoy17P1YE+F0Uo9r87VBNWechgR+r/kTQOQrQ==}
+  '@tanstack/svelte-query@6.4.12':
+    resolution: {integrity: sha512-xG2wKBPNo1SFkEQvr4r6DOZVPGI+M5yOf4rd3xxvUCL2KAXBj9x01yzTvPD6ru1N21cDgerURtdcmhJkirUG/A==}
     peerDependencies:
       svelte: ^5.25.0
 
@@ -1671,7 +1671,7 @@ snapshots:
       require-from-string: 2.0.2
       uri-js-replace: 1.0.3
 
-  '@redocly/cli@2.95.1': {}
+  '@redocly/cli@2.97.0': {}
 
   '@redocly/config@0.22.0': {}
 
@@ -1777,11 +1777,11 @@ snapshots:
       vite: 8.4.4(@types/node@26.6.12)
       vitefu: 1.1.4(vite@8.4.4(@types/node@26.6.12))
 
-  '@tanstack/query-core@5.108.8': {}
+  '@tanstack/query-core@5.108.9': {}
 
-  '@tanstack/svelte-query@6.4.11(svelte@5.61.1(@typescript-eslint/types@8.76.0))':
+  '@tanstack/svelte-query@6.4.12(svelte@5.61.1(@typescript-eslint/types@8.76.0))':
     dependencies:
-      '@tanstack/query-core': 5.108.8
+      '@tanstack/query-core': 5.108.9
       svelte: 5.61.1(@typescript-eslint/types@8.76.0)
 
   '@types/chai@5.2.3':
