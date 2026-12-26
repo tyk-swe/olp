@@ -1,6 +1,6 @@
 import type { BatchJobFilters } from '#lib/features/batches/api.js';
 import { BATCH_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
+import { filteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export const BATCH_JOB_STATES = [
@@ -60,17 +60,14 @@ export function batchJobProblem(): string | null {
   return null;
 }
 
-const batchJobUrlList = filteredUrlList<BatchJobForm, BatchJobQuery>({
+export const {
+  list: batchJobList,
+  search: batchJobSearch,
+  url: batchJobUrl
+} = filteredUrlList<BatchJobForm, BatchJobQuery>({
   path: 'batch-jobs',
   params,
   timeFields: [],
   toQuery: batchJobFilters,
   problem: batchJobProblem
 });
-
-export const {
-  list: batchJobList,
-  readForm: readBatchJobForm,
-  search: batchJobSearch,
-  url: batchJobUrl
-} = batchJobUrlList;

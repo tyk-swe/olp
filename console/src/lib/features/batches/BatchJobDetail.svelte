@@ -432,7 +432,7 @@
   }
   .count-tile {
     border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-sm, 0.375rem);
+    border-radius: var(--radius-field);
     padding: 0.65rem 0.85rem;
     background: var(--surface-subtle, transparent);
   }
@@ -477,7 +477,7 @@
   .tab-btn {
     background: transparent;
     border: 1px solid transparent;
-    border-radius: var(--radius-sm, 0.375rem);
+    border-radius: var(--radius-field);
     padding: 0.45rem 0.85rem;
     font: inherit;
     cursor: pointer;
@@ -514,7 +514,7 @@
   }
   .trigger-item {
     border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-sm, 0.375rem);
+    border-radius: var(--radius-field);
     padding: 0.6rem 0.8rem;
     display: grid;
     gap: 0.25rem;
