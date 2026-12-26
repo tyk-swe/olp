@@ -90,6 +90,27 @@ func ExpandWildcardModelSuffix(pattern, upstreamModel string) (string, bool) {
 	return suffix, ids.ValidWildcardModelSuffix(suffix)
 }
 
+// BindPinnedTarget verifies the concrete model recorded for a retained
+// resource against its published target. A wildcard must round-trip through
+// the same binding rules as a new request. Fixed targets have no suffix.
+func BindPinnedTarget(routeSlug, pattern, model string) (string, bool) {
+	if !IsWildcardTargetPattern(pattern) {
+		return "", model != "" && pattern == model
+	}
+	if !ids.IsWildcardRouteSlug(routeSlug) {
+		return "", false
+	}
+	suffix, ok := ExpandWildcardModelSuffix(pattern, model)
+	if !ok {
+		return "", false
+	}
+	resolved, ok := ResolveTargetModel(pattern, suffix)
+	if !ok || resolved != model {
+		return "", false
+	}
+	return suffix, true
+}
+
 func sortWildcardRoutes(wildcards []wildcardRoute) {
 	slices.SortFunc(wildcards, func(a, b wildcardRoute) int {
 		if len(a.prefix) != len(b.prefix) {
