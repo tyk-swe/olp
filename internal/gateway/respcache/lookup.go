@@ -285,7 +285,9 @@ func (s *Service) fingerprint(c *State, x *Request, candidate subject, project s
 	buf = append(buf, ',')
 	buf = appendJSONString(buf, x.Named.RevisionID)
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, x.Named.Slug)
+	// Multiple concrete names on one wildcard route may use the same
+	// upstream model. The cached response carries the caller's model name.
+	buf = appendJSONString(buf, cmp.Or(x.RequestedModel, x.Named.Slug))
 	buf = append(buf, ',')
 	buf = appendJSONString(buf, x.Mode)
 	buf = append(buf, ',')

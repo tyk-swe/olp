@@ -318,6 +318,40 @@ func TestInvokeStreamErrorFrame(t *testing.T) {
 	}
 }
 
+func TestBedrockChunkFailureRedaction(t *testing.T) {
+	t.Parallel()
+	x := &kernel.Run{}
+	x.Accounting.SensitiveRef().Add("provider-secret")
+	msg := eventstream.Message{Payload: kernel.MustJSON(map[string]any{
+		"bytes":   []byte(`{"type":"error","error":{"message":"failed provider-secret"}}`),
+		"trace":   "using provider-secret",
+		"request": "keep",
+	})}
+	msg.Headers.Set(":message-type", eventstream.StringValue("event"))
+	msg.Headers.Set(":event-type", eventstream.StringValue("chunk"))
+	msg.Headers.Set("diagnostic", eventstream.BytesValue("trace provider-secret"))
+	observed, err := protocols.ObserveBedrockEvent(&msg, 4096)
+	if err != nil || !observed.Failed {
+		t.Fatalf("failed chunk observation %+v err %v", observed, err)
+	}
+	if err := redactBedrockFailure(x, &msg, observed); err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct {
+		Bytes          []byte
+		Trace, Request string
+	}
+	if err := json.Unmarshal(msg.Payload, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if string(envelope.Bytes) != `{"type":"error","error":{"message":"failed [REDACTED]"}}` || envelope.Trace != "using [REDACTED]" || envelope.Request != "keep" {
+		t.Errorf("unexpected chunk %s, trace %q, request %q", envelope.Bytes, envelope.Trace, envelope.Request)
+	}
+	if header, ok := msg.Headers.Get("diagnostic").(eventstream.BytesValue); !ok || string(header) != "trace [REDACTED]" {
+		t.Errorf("unexpected binary header %q", header)
+	}
+}
+
 func TestBedrockExceptionRedaction(t *testing.T) {
 	t.Parallel()
 	x := &kernel.Run{}

@@ -405,7 +405,7 @@ func (t callTurn) pinCall(bg context.Context, route *routing.Route) (*kernel.Pin
 }
 
 func (t callTurn) boundSession(snapshot *routing.View, route *routing.Route, p *kernel.Pin, slug string, callReq *webrtcCallRequest) (json.RawMessage, *fault.Error) {
-	template, ok := snapshot.WebRTCTemplate(route.Slug, p.Target.ID)
+	template, ok := snapshot.WebRTCTemplate(route, p.Target.ID)
 	if !ok || !template.WebRTC() {
 		return nil, fault.PolicyUnavailable("webrtc_contract_unavailable", "The selected target has no compiled governed WebRTC contract.")
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
@@ -27,11 +28,13 @@ func inspectVertexSetup(frame []byte, maxBytes int) (Setup, error) {
 	if !ok || model == "" || len(model) > 512 {
 		return Setup{}, operations.Error("invalid_duplex_setup", "/setup/model", "route_model", "Vertex Live setup must name its route model.")
 	}
-	slug := strings.TrimPrefix(model, "models/")
-	if idx := strings.LastIndex(slug, "/models/"); idx >= 0 {
-		slug = slug[idx+len("/models/"):]
+	slug, relative := strings.CutPrefix(model, "models/")
+	if !relative && (strings.HasPrefix(model, "projects/") || strings.HasPrefix(model, "publishers/")) {
+		if _, name, ok := strings.Cut(model, "/models/"); ok {
+			slug = name
+		}
 	}
-	if slug == "" || strings.Contains(slug, "/") {
+	if !ids.ValidWildcardModelSuffix(slug) {
 		return Setup{}, operations.Error("invalid_duplex_setup", "/setup/model", "route_model", "Vertex Live setup must name its route model.")
 	}
 	for _, aliases := range [][]string{{"generationConfig", "generation_config"}, {"realtimeInputConfig", "realtime_input_config"}, {"sessionResumption", "session_resumption"}, {"inputAudioTranscription", "input_audio_transcription"}, {"outputAudioTranscription", "output_audio_transcription"}} {

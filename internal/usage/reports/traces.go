@@ -1,6 +1,7 @@
 package reports
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -379,14 +380,8 @@ func ReadTrace(ctx context.Context, q database.Queryer, traceID []byte, opts Tra
 		}
 		span.ReceivedAt = span.ReceivedAt.UTC()
 		span.DurationMS = spanDurationMS(span.StartedNanos, span.EndedNanos)
-		span.Attributes = map[string]any{}
-		if len(attrsRaw) > 0 {
-			if err = json.Unmarshal(attrsRaw, &span.Attributes); err != nil {
-				return TraceResponse{}, fmt.Errorf("read trace spans: invalid attributes: %w", err)
-			}
-			span.InputTokens = extractInt64Attr(span.Attributes, "gen_ai.usage.input_tokens")
-			span.OutputTokens = extractInt64Attr(span.Attributes, "gen_ai.usage.output_tokens")
-			span.HTTPStatus = extractInt64Attr(span.Attributes, "http.response.status_code")
+		if err = span.decodeAttributes(attrsRaw); err != nil {
+			return TraceResponse{}, fmt.Errorf("read trace spans: invalid attributes: %w", err)
 		}
 		spans = append(spans, span)
 	}
@@ -411,24 +406,32 @@ func ReadTrace(ctx context.Context, q database.Queryer, traceID []byte, opts Tra
 	}, nil
 }
 
-func extractInt64Attr(attrs map[string]any, key string) *int64 {
-	raw, ok := attrs[key]
-	if !ok || raw == nil {
+func (span *TraceSpanItem) decodeAttributes(raw []byte) error {
+	span.Attributes = map[string]any{}
+	if len(raw) == 0 {
 		return nil
 	}
-	switch v := raw.(type) {
-	case float64:
-		n := int64(v)
-		return &n
-	case int64:
-		n := v
-		return &n
-	case json.Number:
-		if n, err := v.Int64(); err == nil {
-			return &n
-		}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&span.Attributes); err != nil {
+		return err
 	}
+	span.InputTokens = extractInt64Attr(span.Attributes, "gen_ai.usage.input_tokens")
+	span.OutputTokens = extractInt64Attr(span.Attributes, "gen_ai.usage.output_tokens")
+	span.HTTPStatus = extractInt64Attr(span.Attributes, "http.response.status_code")
 	return nil
+}
+
+func extractInt64Attr(attrs map[string]any, key string) *int64 {
+	value, ok := attrs[key].(json.Number)
+	if !ok {
+		return nil
+	}
+	n, err := value.Int64()
+	if err != nil {
+		return nil
+	}
+	return &n
 }
 
 // ReadSessionSummary aggregates latency, token counts, estimated cost, charge,

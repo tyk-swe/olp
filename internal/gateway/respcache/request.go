@@ -32,16 +32,17 @@ func New(backend *cache.Store) *Service {
 }
 
 type Request struct {
-	Route        *routing.Route
-	Named        *routing.Route
-	Snapshot     *routing.View
-	Attempts     []routing.Attempt
-	Authority    authority.Authority
-	Guards       *guardrails.Engine
-	Project      string
-	KeyID        string
-	AccountingID string
-	Origin       usage.Origin
+	Route          *routing.Route
+	Named          *routing.Route
+	RequestedModel string
+	Snapshot       *routing.View
+	Attempts       []routing.Attempt
+	Authority      authority.Authority
+	Guards         *guardrails.Engine
+	Project        string
+	KeyID          string
+	AccountingID   string
+	Origin         usage.Origin
 
 	Document   oif.Document
 	Parsed     *wire.Request

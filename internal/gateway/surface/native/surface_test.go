@@ -291,14 +291,18 @@ func TestDuplexSetupBindsModelAndBodyLimit(t *testing.T) {
 	t.Parallel()
 	const setup = `{"setup":{"model":"models/local"}}`
 	for _, tc := range []struct {
-		name, frame string
-		max         int64
-		code        websocket.StatusCode
+		name, frame, route, model string
+		max                       int64
+		code                      websocket.StatusCode
 	}{
-		{"exact limit", setup, int64(len(setup)), 0},
-		{"wrong model", `{"setup":{"model":"models/other"}}`, 128, websocket.StatusPolicyViolation},
-		{"resumption", `{"setup":{"model":"local","sessionResumption":{"handle":"foreign"}}}`, 128, websocket.StatusPolicyViolation},
-		{"oversize", setup, int64(len(setup) - 1), websocket.StatusMessageTooBig},
+		{"exact limit", setup, "local", "local", int64(len(setup)), 0},
+		{"wildcard", `{"setup":{"model":"models/team/local"}}`, "team/*", "team/local", 128, 0},
+		{"qualified model", `{"setup":{"model":"projects/p/locations/us/publishers/google/models/team/local"}}`, "team/*", "team/local", 128, 0},
+		{"nested models", `{"setup":{"model":"models/team/models/local"}}`, "team/*", "team/models/local", 128, 0},
+		{"wrong wildcard model", `{"setup":{"model":"models/team/other"}}`, "team/*", "team/local", 128, websocket.StatusPolicyViolation},
+		{"wrong model", `{"setup":{"model":"models/other"}}`, "local", "local", 128, websocket.StatusPolicyViolation},
+		{"resumption", `{"setup":{"model":"local","sessionResumption":{"handle":"foreign"}}}`, "local", "local", 128, websocket.StatusPolicyViolation},
+		{"oversize", setup, "local", "local", int64(len(setup) - 1), websocket.StatusMessageTooBig},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -307,7 +311,9 @@ func TestDuplexSetupBindsModelAndBodyLimit(t *testing.T) {
 				t.Fatal("missing duplex profile")
 			}
 			k := kernel.New(kernel.Options{Getenv: func(string) string { return "" }, Egress: &egress.Policy{}, Log: slog.New(slog.DiscardHandler)}, kernel.Config{MaxEventBytes: 1024})
-			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry}}, descriptor: profile}
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.SetPathValue("route", tc.model)
+			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry}}, descriptor: profile, r: req}
 			done := make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				defer close(done)
@@ -317,7 +323,7 @@ func TestDuplexSetupBindsModelAndBodyLimit(t *testing.T) {
 					return
 				}
 				defer func() { _ = conn.CloseNow() }()
-				frame, _, failure := tr.readSetup(r.Context(), conn, &routing.Route{Slug: "local", Behavior: routing.Behavior{MaxBodyBytes: &tc.max}})
+				frame, _, failure := tr.readSetup(r.Context(), conn, &routing.Route{Slug: tc.route, Behavior: routing.Behavior{MaxBodyBytes: &tc.max}})
 				if failure != nil {
 					if tc.code == 0 || failure.Code != tc.code || len(frame) != 0 {
 						t.Errorf("refused setup %q with %+v", frame, failure)

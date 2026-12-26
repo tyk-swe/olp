@@ -28,6 +28,7 @@ const updateSyncStatusSQL = `UPDATE olp.pricing_sources
 
 type syncStatusUpdate struct {
 	SourceID           string
+	ExpectedETag       *string
 	SyncedAt           time.Time
 	Status             string
 	Error              *string
@@ -94,8 +95,11 @@ func linkRevisionSnapshot(ctx context.Context, exec database.Execer, snapshotID,
 }
 
 func updateSourceSyncStatus(ctx context.Context, exec database.Execer, u syncStatusUpdate) error {
-	_, err := exec.Exec(ctx, updateSyncStatusSQL,
-		u.SourceID, u.SyncedAt, u.Status, u.Error, u.NextSyncAt, u.CatalogPublishedAt,
+	// Failures can be recorded outside the publication transaction. Never
+	// overwrite a newer source configuration or refresh in that case.
+	_, err := exec.Exec(ctx, updateSyncStatusSQL+`
+		AND ($7::uuid IS NULL OR (etag=$7 AND (next_sync_at IS NULL OR next_sync_at<=$2)))`,
+		u.SourceID, u.SyncedAt, u.Status, u.Error, u.NextSyncAt, u.CatalogPublishedAt, u.ExpectedETag,
 	)
 	return err
 }

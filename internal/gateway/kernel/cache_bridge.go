@@ -20,11 +20,16 @@ import (
 
 func (s *Inference) admitCacheAware(ctx context.Context, x *Run, applicable keyauthority.ApplicableLimits, estimate int64, ttl time.Duration, hold quota.CostReservation) *fault.Error {
 	var dialect oif.Identity
+	var requestedModel string
 	if x.model.unary != nil {
 		dialect = x.model.unary.dialect.Identity
+		requestedModel = x.model.unary.route
+	} else if parsed := x.model.generation.parsed; parsed != nil {
+		requestedModel = parsed.Route
 	}
 	request := &respcache.Request{
-		Route: x.Plan.Leg.Route, Named: x.Plan.named(), Snapshot: x.Snapshot(), Attempts: x.Plan.Leg.attempts,
+		RequestedModel: requestedModel,
+		Route:          x.Plan.Leg.Route, Named: x.Plan.named(), Snapshot: x.Snapshot(), Attempts: x.Plan.Leg.attempts,
 		Authority: x.Caller.authority, Guards: x.Accounting.guard.Engine, Document: x.model.requestDocument(),
 		Parsed: x.model.generation.parsed, Family: x.Identity.family, Dialect: dialect, Headers: x.Input.semantics.semanticHeaders, Query: x.Input.semantics.semanticQuery,
 		Origin: x.lineage.origin, Project: x.captureProject(), KeyID: x.Caller.keyID, AccountingID: x.Identity.accountingID(),

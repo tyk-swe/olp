@@ -1,11 +1,11 @@
 import { createQuery } from '@tanstack/svelte-query';
 import { getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { listRequests } from '#lib/domain/requests/api.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { listRequests, requestQueries } from '#lib/domain/requests/api.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { accessibleName, labelContentNameMismatches, visibleLabel } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
-import { mountState } from '#test/mount.js';
+import { clickButton, findButton, mountState } from '#test/mount.js';
 import RequestResultsList from './RequestResultsList.svelte';
 import { requestUrl } from './requestListState.js';
 
@@ -58,6 +58,58 @@ const sampleRequests = [
     completed_at: '2026-01-01T12:05:01Z'
   }
 ];
+
+describe('RequestResultsList session refresh', () => {
+  it.each([undefined, 'older'])('refreshes session totals with the request page at cursor %s', async (cursor) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const listState = requestUrl.state(new URLSearchParams('session_id=sess-42&status_code=200'));
+    listState.cursor = cursor;
+    let count = 4;
+    const page = vi.fn(() => ({ items: [sampleRequests[0]], next_cursor: null }));
+    const summary = vi.fn((request: Request) => {
+      expect(new URL(request.url).searchParams.get('status_code')).toBe('200');
+      return { request_count: count };
+    });
+    serve(routes({ 'GET /api/v1/requests': page, 'GET /api/v1/sessions/sess-42/summary': summary }), ['read', 'usage']);
+    const { target, value: component } = mountState(({ target }) => {
+      const requests = createQuery(() => requestQueries.page(listState.applied, cursor, 10_000));
+      return mount(RequestResultsList, {
+        target,
+        props: {
+          requests,
+          listState,
+          queryProblem: null,
+          exporting: false,
+          exportError: '',
+          pollInterval: 10_000,
+          onPollChange: () => {},
+          onExport: () => {}
+        },
+        context: getAllContexts()
+      });
+    });
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => expect(target.textContent).toContain('Showing 1 of 4'));
+    count = 5;
+    await vi.advanceTimersByTimeAsync(10_000);
+    const expected = cursor ? 1 : 2;
+    await eventually(() => {
+      expect(target.textContent).toContain(cursor ? 'Showing 1 of 4' : 'Showing 1 of 5');
+      expect(findButton(target, 'Refresh')?.hasAttribute('aria-busy')).toBe(false);
+    });
+    expect(page).toHaveBeenCalledTimes(expected);
+    expect(summary).toHaveBeenCalledTimes(expected);
+    count = 6;
+    clickButton(target, 'Refresh');
+    await eventually(() => expect(target.textContent).toContain('Showing 1 of 6'));
+    expect(page).toHaveBeenCalledTimes(expected + 1);
+    expect(summary).toHaveBeenCalledTimes(expected + 1);
+  });
+});
 
 describe('RequestResultsList accessible names', () => {
   it('aligns mobile card and desktop table link accessible names with visible labels', async () => {

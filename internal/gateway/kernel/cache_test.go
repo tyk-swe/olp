@@ -392,3 +392,28 @@ func TestCacheHitAvoidedCostAndBudgetCharges(t *testing.T) {
 		t.Fatalf("a hit that counts against budgets recorded %#v", counted)
 	}
 }
+
+func TestWildcardCachePreservesRequestedModel(t *testing.T) {
+	t.Parallel()
+	h, _ := cacheHarness(t)
+	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
+		route := snapshot.Routes[routeSlug]
+		delete(snapshot.Routes, routeSlug)
+		route.Slug = "team/*"
+		// Aliases on a wildcard route can share a fixed upstream target.
+		route.Targets = route.Targets[:1]
+		snapshot.Routes[route.Slug] = route
+	})
+	c := cacheCallers{t: t, h: h}
+	for _, slug := range []string{"team/first", "team/second"} {
+		body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, slug)
+		stored := c.stores(slug, fullKey, body, nil)
+		var reply struct {
+			Model string `json:"model"`
+		}
+		if err := json.Unmarshal([]byte(stored.body), &reply); err != nil || reply.Model != slug {
+			t.Errorf("requested %q, response = %s", slug, stored.body)
+		}
+		c.replays(slug, fullKey, body, nil, stored)
+	}
+}

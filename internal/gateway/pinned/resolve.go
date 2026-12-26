@@ -211,6 +211,7 @@ func resolution(resolved resources.ResolvedPin) *Resolution {
 	}
 	return &Resolution{Binding: Binding{
 		Target: target, Provider: provider, Attempt: attempt, Slot: resolved.Invocation.Slot, Model: target.ProviderModel,
+		PublicModel: resolved.PublicModel,
 	}, Route: &resolved.Route}
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -98,5 +99,22 @@ func TestStrictBatchResultAndDurableProjection(t *testing.T) {
 	if err != nil || json.Unmarshal(body, &got) != nil || got.ID != "local" || got.Input != "in" || got.Output != "out" ||
 		got.Error != nil || got.Metadata.ID != "untouched" {
 		t.Fatalf("projection %s %v", body, err)
+	}
+}
+
+func TestStrictBatchUsesCatalogCapabilitiesAndDeploymentName(t *testing.T) {
+	t.Parallel()
+	provider := routing.Provider{
+		Identity:     config.Identity[string]{Kind: "azure_openai", ProfileID: "azure-v1-chat", ProfileRevision: connectors.ProfileRevision},
+		Capabilities: []routing.Capability{{Model: "gpt-4o", Operation: "generation", Surface: "openai", Mode: "unary"}},
+	}
+	provider.Bindings = map[string]connectors.Binding{"gpt-4o": {Deployment: "prod-deploy"}}
+	route := routing.Route{Operations: []string{"batch", "generation"}}
+	for _, model := range []string{"prod-deploy", "gpt-4o", "other"} {
+		s, part := stagedInput(t, `{"custom_id":"one","method":"POST","url":"/chat/completions","body":{"model":"`+model+`","messages":[]}}`)
+		_, _, err := s.validateBatchInput(part, "gpt-4o", &provider, &route)
+		if (err == nil) != (model == "prod-deploy") {
+			t.Errorf("item model %q, qualification error = %v", model, err)
+		}
 	}
 }

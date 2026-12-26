@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -236,11 +237,11 @@ func inputBatchManifest(file *resources.Resource, adapter connectors.BatchAdapte
 }
 
 func (s surface) planStrictBatch(x *kernel.Run, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin, route *routing.Route, plan batchPlan) (batchPlan, *fault.Error) {
-	template, ok := x.Snapshot().DurableTemplate(route.Slug, p.Target.ID)
+	template, ok := x.Snapshot().PinnedDurableTemplate(route, p.Target, p.Provider)
 	if !ok {
 		return batchPlan{}, fault.InvalidRequest("target_capability", "The selected target has no strict batch contract.", nil)
 	}
-	bound, err := template.BindBatch(request.source, route.Slug, request.localFile, file.UpstreamID)
+	bound, err := template.BindBatch(request.source, cmp.Or(p.PublicModel, route.Slug), request.localFile, file.UpstreamID)
 	if err != nil {
 		return batchPlan{}, fault.InvalidRequest("target_capability", "The batch source cannot satisfy this native target contract.", nil)
 	}

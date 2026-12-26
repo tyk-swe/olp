@@ -65,7 +65,13 @@ func DecodeReleasePin(source []byte, identity ReleasePinIdentity) (ReleasePin, e
 	}
 	matched := false
 	for _, target := range pin.Route.Targets {
-		if target.ProviderID == identity.ProviderID && target.ProviderModel == identity.Model {
+		if target.ProviderID != identity.ProviderID {
+			continue
+		}
+		if suffix, ok := BindPinnedTarget(pin.Route.Slug, target.ProviderModel, identity.Model); ok {
+			if suffix != "" {
+				pin.Route = BindRouteTargets(pin.Route, suffix)
+			}
 			matched = true
 			break
 		}

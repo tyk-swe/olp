@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -689,6 +690,12 @@ func TestGeminiEmbeddingsUseGeminiCapability(t *testing.T) {
 				route.Fidelity = routing.RouteFidelity{Mode: routing.FidelityStrict}
 				route.Targets = route.Targets[:1]
 				s.Routes[routeSlug] = route
+				wildcard := route
+				wildcard.ID, wildcard.RoutingID, wildcard.RevisionID = uuid.NewString(), uuid.NewString(), uuid.NewString()
+				wildcard.Slug = "embed/*"
+				wildcard.Targets = slices.Clone(route.Targets)
+				wildcard.Targets[0].ProviderModel = "model-*"
+				s.Routes[wildcard.Slug] = wildcard
 				a.Kind, a.VendorID = connectors.KindGemini, "google"
 				a.ProfileID, a.ProfileRevision = tc.profile, connectors.ProfileRevision
 				a.Capabilities = []routing.Capability{{Model: modelA, Operation: "embeddings", Surface: "gemini", Mode: "unary"}}
@@ -711,16 +718,19 @@ func TestGeminiEmbeddingsUseGeminiCapability(t *testing.T) {
 			if len(got.Envelopes) != 1 || got.Envelopes[0].Surface != "gemini" {
 				t.Fatalf("expected one Gemini envelope, got %+v", got.Envelopes)
 			}
-			detail := h.do(t.Context(), http.MethodGet, "/gemini/v1/models/"+routeSlug, readKey, nil, nil)
-			defer func() { _ = detail.Body.Close() }()
-			var model struct {
-				Methods []string `json:"supportedGenerationMethods"`
-			}
-			if err := json.NewDecoder(detail.Body).Decode(&model); err != nil {
-				t.Fatal(err)
-			}
-			if detail.StatusCode != http.StatusOK || len(model.Methods) != 1 || model.Methods[0] != tc.action {
-				t.Fatalf("catalog status %d, methods %v, want only %s", detail.StatusCode, model.Methods, tc.action)
+			for _, slug := range []string{routeSlug, "embed/a"} {
+				detail := h.do(t.Context(), http.MethodGet, "/gemini/v1/models/"+slug, readKey, nil, nil)
+				defer func() { _ = detail.Body.Close() }()
+				var model struct {
+					Methods []string `json:"supportedGenerationMethods"`
+				}
+				if err := json.NewDecoder(detail.Body).Decode(&model); err != nil {
+					t.Fatal(err)
+				}
+				<-h.returned
+				if detail.StatusCode != http.StatusOK || len(model.Methods) != 1 || model.Methods[0] != tc.action {
+					t.Fatalf("%s catalog status %d, methods %v, want only %s", slug, detail.StatusCode, model.Methods, tc.action)
+				}
 			}
 		})
 	}

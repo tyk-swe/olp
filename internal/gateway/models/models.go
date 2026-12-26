@@ -266,7 +266,7 @@ func geminiEmbeddingSupport(view *routing.View, route routing.Route) (single, ba
 		if !ok || !provider.Enabled() || !provider.Supports(target.ProviderModel, "embeddings", "gemini", "unary") {
 			continue
 		}
-		if template, ok := view.OperationTemplate(route.Slug, target.ID, "embeddings"); ok {
+		if template, ok := view.OperationTemplate(&route, target.ID, "embeddings"); ok {
 			single = single || template.SupportsSourceDialect("gemini-embeddings")
 			batch = batch || template.SupportsSourceDialect("gemini-batch-embeddings")
 		}

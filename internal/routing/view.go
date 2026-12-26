@@ -380,34 +380,70 @@ func (v *View) InteractionTemplate(slug, target string) (*interaction.Template, 
 	return ptr.Clone(template), ok
 }
 
-func (v *View) RealtimeTemplate(slug, target string) (*RealtimeTemplate, bool) {
-	template, ok := v.snapshot.contracts.realtime[slug][target]
-	return ptr.Clone(template), ok
+// targetTemplate uses the published contract for fixed models. Wildcard
+// targets have no contract until a request binds a concrete model. Compile
+// only that target and operation, leaving the shared snapshot unchanged.
+func targetTemplate[T any](route *Route, target, operation, key string, published map[string]map[string]*T, compile func(Route) (map[string]*T, error)) (*T, bool) {
+	if template, ok := published[route.Slug][key]; ok {
+		return ptr.Clone(template), true
+	}
+	if !ids.IsWildcardRouteSlug(route.Slug) || !slices.Contains(route.Operations, operation) {
+		return nil, false
+	}
+	for _, candidate := range route.Targets {
+		if candidate.ID != target || !ids.ValidWildcardModelSuffix(candidate.ProviderModel) {
+			continue
+		}
+		bound := *route
+		bound.Targets = []Target{candidate}
+		bound.Operations = []string{operation}
+		templates, err := compile(bound)
+		if err != nil {
+			return nil, false
+		}
+		template, ok := templates[key]
+		return template, ok
+	}
+	return nil, false
 }
 
-func (v *View) WebRTCTemplate(slug, target string) (*RealtimeTemplate, bool) {
-	template, ok := v.snapshot.contracts.webrtc[slug][target]
-	return ptr.Clone(template), ok
+func (v *View) RealtimeTemplate(route *Route, target string) (*RealtimeTemplate, bool) {
+	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.realtime, v.snapshot.compileRealtime)
 }
 
-func (v *View) DuplexTemplate(slug, target string) (*duplex.Template, bool) {
-	template, ok := v.snapshot.contracts.duplex[slug][target]
-	return ptr.Clone(template), ok
+func (v *View) WebRTCTemplate(route *Route, target string) (*RealtimeTemplate, bool) {
+	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.webrtc, v.snapshot.compileWebRTC)
 }
 
-func (v *View) MediaTemplate(slug, target, operation string) (*media.Template, bool) {
-	template, ok := v.snapshot.contracts.media[slug][operation+"/"+target]
-	return ptr.Clone(template), ok
+func (v *View) DuplexTemplate(route *Route, target string) (*duplex.Template, bool) {
+	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.duplex, v.snapshot.compileDuplex)
 }
 
-func (v *View) DurableTemplate(slug, target string) (*DurableTemplate, bool) {
-	template, ok := v.snapshot.contracts.durable[slug][target]
-	return ptr.Clone(template), ok
+func (v *View) MediaTemplate(route *Route, target, operation string) (*media.Template, bool) {
+	return targetTemplate(route, target, operation, operation+"/"+target, v.snapshot.contracts.media, v.snapshot.compileMedia)
 }
 
-func (v *View) OperationTemplate(slug, target, operation string) (*unary.Template, bool) {
-	template, ok := v.snapshot.contracts.operations[slug][operation+"/"+target]
-	return ptr.Clone(template), ok
+func (v *View) DurableTemplate(route *Route, target string) (*DurableTemplate, bool) {
+	return targetTemplate(route, target, "batch", target, v.snapshot.contracts.durable, v.snapshot.compileDurable)
+}
+
+// PinnedDurableTemplate binds a batch to the revision that owns its input
+// file. A later publication may have changed the provider's model mapping.
+func (v *View) PinnedDurableTemplate(route *Route, target Target, provider Provider) (*DurableTemplate, bool) {
+	if current, ok := v.snapshot.Routes[route.Slug]; ok && current.RevisionID == route.RevisionID {
+		if live, ok := v.lookupProvider(provider.ID); ok && live.RevisionID == provider.RevisionID {
+			return v.DurableTemplate(route, target.ID)
+		}
+	}
+	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "batch") || target.ProviderID != provider.ID {
+		return nil, false
+	}
+	template, ok, err := compileDurableTarget(target, provider)
+	return template, ok && err == nil
+}
+
+func (v *View) OperationTemplate(route *Route, target, operation string) (*unary.Template, bool) {
+	return targetTemplate(route, target, operation, operation+"/"+target, v.snapshot.contracts.operations, v.snapshot.compileOperations)
 }
 
 func (v *View) WithRoute(route Route) *View {

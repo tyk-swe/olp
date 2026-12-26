@@ -2,9 +2,11 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,9 +23,10 @@ var (
 )
 
 type ResolvedPin struct {
-	Invocation invoke.Target
-	Route      routing.Route
-	Target     routing.Target
+	Invocation  invoke.Target
+	Route       routing.Route
+	Target      routing.Target
+	PublicModel string
 }
 
 type ResolveRequest struct {
@@ -173,7 +176,7 @@ func resolvePinsBatch(ctx context.Context, query database.Queryer, items []Resol
 			results[i].Err = dr.err
 			continue
 		}
-		target, err := validatePinnedRoute(dr.route, res, dp.provider.ID, item.Operation)
+		pin, err := resolvePinnedTarget(dr.route, dp.provider, selected, res, item.Operation)
 		if err != nil {
 			results[i].Err = err
 			continue
@@ -187,11 +190,7 @@ func resolvePinsBatch(ctx context.Context, query database.Queryer, items []Resol
 			}
 		}
 
-		results[i].Pin = ResolvedPin{
-			Invocation: invoke.Target{Provider: dp.provider, Slot: selected, Model: target.ProviderModel},
-			Route:      dr.route,
-			Target:     target,
-		}
+		results[i].Pin = pin
 	}
 	return results, nil
 }
@@ -265,15 +264,39 @@ func loadCredentialsRevokedBatch(ctx context.Context, query database.Queryer, id
 	return out, rows.Err()
 }
 
-func validatePinnedRoute(route routing.Route, res *Resource, providerID, operation string) (routing.Target, error) {
+func resolvePinnedTarget(route routing.Route, provider routing.Provider, slot routing.Slot, res *Resource, operation string) (ResolvedPin, error) {
 	if !slices.Contains(route.Operations, operation) {
-		return routing.Target{}, fmt.Errorf("route %s revision does not allow %s: %w", route.Slug, operation, ErrNoRows)
+		return ResolvedPin{}, fmt.Errorf("route %s revision does not allow %s: %w", route.Slug, operation, ErrNoRows)
 	}
-	target, ok := matchPinnedTarget(route.Targets, res.TargetID, providerID)
+	target, ok := matchPinnedTarget(route.Targets, res.TargetID, provider.ID)
 	if !ok {
-		return routing.Target{}, fmt.Errorf("target %s is not proved by route revision %s: %w", res.TargetID, res.RouteRevisionID, ErrNoRows)
+		return ResolvedPin{}, fmt.Errorf("target %s is not proved by route revision %s: %w", res.TargetID, res.RouteRevisionID, ErrNoRows)
 	}
-	return target, nil
+	var publicModel string
+	openAI := res.Kind == KindStrictFile || res.Kind == KindStrictBatch || res.Kind == KindFile || res.Kind == KindBatch
+	if operation == "batch" && openAI && routing.IsWildcardTargetPattern(target.ProviderModel) {
+		var meta struct {
+			Model string `json:"upstream_model"`
+		}
+		if json.Unmarshal(res.Metadata, &meta) != nil {
+			return ResolvedPin{}, ErrNoRows
+		}
+		suffix, ok := routing.BindPinnedTarget(route.Slug, target.ProviderModel, meta.Model)
+		if !ok || !provider.Supports(meta.Model, operation, "openai", "unary") {
+			return ResolvedPin{}, ErrNoRows
+		}
+		// A batch of resources can share a revision but pin different models.
+		// Bind a private copy so the cached revision keeps its original pattern.
+		route = routing.BindRouteTargets(route, suffix)
+		target.ProviderModel = meta.Model
+		publicModel = strings.TrimSuffix(route.Slug, "*") + suffix
+	}
+	return ResolvedPin{
+		Invocation:  invoke.Target{Provider: provider, Slot: slot, Model: target.ProviderModel},
+		Route:       route,
+		Target:      target,
+		PublicModel: publicModel,
+	}, nil
 }
 
 func resolvePin(ctx context.Context, query database.Queryer, res *Resource, operation string) (ResolvedPin, error) {
@@ -281,18 +304,18 @@ func resolvePin(ctx context.Context, query database.Queryer, res *Resource, oper
 	if err != nil {
 		return ResolvedPin{}, err
 	}
-	route, target, err := loadPinnedRoute(ctx, query, res, provider.ID, operation)
+	route, err := loadPinnedRoute(ctx, query, res)
+	if err != nil {
+		return ResolvedPin{}, err
+	}
+	pin, err := resolvePinnedTarget(route, provider, selected, res, operation)
 	if err != nil {
 		return ResolvedPin{}, err
 	}
 	if err := verifyCredentialActive(ctx, query, res.CredentialID); err != nil {
 		return ResolvedPin{}, err
 	}
-	return ResolvedPin{
-		Invocation: invoke.Target{Provider: provider, Slot: selected, Model: target.ProviderModel},
-		Route:      route,
-		Target:     target,
-	}, nil
+	return pin, nil
 }
 
 func loadPinnedProvider(ctx context.Context, query database.Queryer, res *Resource) (routing.Provider, routing.Slot, error) {
@@ -321,7 +344,7 @@ func loadPinnedProvider(ctx context.Context, query database.Queryer, res *Resour
 	return provider, selected, nil
 }
 
-func loadPinnedRoute(ctx context.Context, query database.Queryer, res *Resource, providerID, operation string) (routing.Route, routing.Target, error) {
+func loadPinnedRoute(ctx context.Context, query database.Queryer, res *Resource) (routing.Route, error) {
 	routeRevision := routing.RouteRevision{RevisionID: res.RouteRevisionID}
 	err := query.QueryRow(ctx,
 		`SELECT v.route_id::text,v.slug,v.revision,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.activated_at,v.routing_policy,r.project_id::text,v.fidelity,v.behavior
@@ -329,27 +352,16 @@ func loadPinnedRoute(ctx context.Context, query database.Queryer, res *Resource,
 		res.RouteRevisionID).Scan(&routeRevision.ID, &routeRevision.Slug, &routeRevision.Revision, &routeRevision.Operations,
 		&routeRevision.OverallTimeout, &routeRevision.MaxAttempts, &routeRevision.Targets, &routeRevision.PublishedAt, &routeRevision.Policy, &routeRevision.ProjectID, &routeRevision.Fidelity, &routeRevision.Behavior)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return routing.Route{}, routing.Target{}, fmt.Errorf("route revision %s: %w", res.RouteRevisionID, ErrNoRows)
+		return routing.Route{}, fmt.Errorf("route revision %s: %w", res.RouteRevisionID, ErrNoRows)
 	}
 	if err != nil {
-		return routing.Route{}, routing.Target{}, err
+		return routing.Route{}, err
 	}
 	if routeRevision.Slug != res.RouteSlug {
-		return routing.Route{}, routing.Target{}, fmt.Errorf("route revision %s is slug %s, not %s: %w",
+		return routing.Route{}, fmt.Errorf("route revision %s is slug %s, not %s: %w",
 			res.RouteRevisionID, routeRevision.Slug, res.RouteSlug, ErrNoRows)
 	}
-	route, err := routing.DecodeRouteRevision(routeRevision)
-	if err != nil {
-		return routing.Route{}, routing.Target{}, err
-	}
-	if !slices.Contains(route.Operations, operation) {
-		return routing.Route{}, routing.Target{}, fmt.Errorf("route %s revision does not allow %s: %w", route.Slug, operation, ErrNoRows)
-	}
-	target, ok := matchPinnedTarget(route.Targets, res.TargetID, providerID)
-	if !ok {
-		return routing.Route{}, routing.Target{}, fmt.Errorf("target %s is not proved by route revision %s: %w", res.TargetID, res.RouteRevisionID, ErrNoRows)
-	}
-	return route, target, nil
+	return routing.DecodeRouteRevision(routeRevision)
 }
 
 func matchPinnedTarget(targets []routing.Target, targetID, providerID string) (routing.Target, bool) {

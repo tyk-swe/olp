@@ -608,3 +608,35 @@ func TestRealtimeDialConnectorRejectionParsing(t *testing.T) {
 		})
 	}
 }
+
+func TestStrictSessionEvidenceUsesTransportContract(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		family   wire.Format
+		mode     string
+		surface  string
+		provider routing.Provider
+	}{
+		{wire.Realtime, "webrtc", "openai", routing.Provider{Identity: config.Identity[string]{
+			Kind: "openai", ProfileID: "openai-responses", ProfileRevision: connectors.ProfileRevision,
+			Endpoint: "https://api.openai.com/v1", AuthMode: "api_key",
+		}}},
+		{wire.NativeDuplex, "realtime", "native", routing.Provider{VendorID: "amazon-bedrock", Identity: config.Identity[string]{
+			Kind: "bedrock", ProfileID: "bedrock-realtime", ProfileRevision: connectors.ProfileRevision,
+			Endpoint: "https://bedrock-runtime.us-east-1.amazonaws.com", AuthMode: "static", CloudRegion: "us-east-1",
+		}}},
+	} {
+		p := tc.provider
+		p.ID, p.Enabled = "p", true
+		p.Capabilities = []routing.Capability{{Model: "model-a", Operation: "realtime", Surface: tc.surface, Mode: tc.mode}}
+		route := &routing.Route{Slug: "team/*", Operations: []string{"realtime"}, Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict},
+			Targets: []routing.Target{{ID: "t", ProviderID: "p", ProviderModel: "model-a"}}}
+		x := &Run{}
+		x.Plan.historicalSnapshot = (&routing.Snapshot{Providers: map[string]routing.Provider{p.ID: p}}).ReadOnly()
+		x.Identity.family = tc.family
+		x.Input.SetMode(tc.mode)
+		if got := strictInteractionEvidenceForRoute(x, route, routing.Attempt{TargetID: "t"}, ""); got == nil || got.PlanClass != "native_identity" {
+			t.Errorf("%s/%s missing native evidence: %+v", tc.family, tc.mode, got)
+		}
+	}
+}

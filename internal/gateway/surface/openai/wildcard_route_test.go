@@ -2,6 +2,7 @@ package openai
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,11 +12,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -33,8 +39,17 @@ func (wildcardFileRuntime) Secret(context.Context, *release.Release, string) ([]
 	return []byte("secret"), 1, nil
 }
 
+func (wildcardFileRuntime) CheckRouteFidelity(context.Context, routing.Route) error { return nil }
+
 func TestOpenAIFilesWildcardPrefixBindingAndRejection(t *testing.T) {
 	t.Parallel()
+	for _, fidelity := range []string{routing.FidelityTransformed, routing.FidelityStrict} {
+		t.Run(fidelity, func(t *testing.T) { testOpenAIWildcardUpload(t, fidelity) })
+	}
+}
+
+func testOpenAIWildcardUpload(t *testing.T, fidelity string) {
+	t.Helper()
 	cred := uuid.NewString()
 	ver := 1
 	providerID := uuid.NewString()
@@ -77,7 +92,7 @@ func TestOpenAIFilesWildcardPrefixBindingAndRejection(t *testing.T) {
 				MaxAttempts:    1,
 				RoutingID:      routeID,
 				RevisionID:     uuid.NewString(),
-				Fidelity:       routing.RouteFidelity{Mode: routing.FidelityTransformed},
+				Fidelity:       routing.RouteFidelity{Mode: fidelity},
 				Targets: []routing.Target{{
 					ID:            targetID,
 					RoutingID:     targetID,
@@ -126,6 +141,34 @@ func TestOpenAIFilesWildcardPrefixBindingAndRejection(t *testing.T) {
 	}
 	if pin.Model != "gpt-4.1" || pin.Target.ProviderModel != "gpt-4.1" {
 		t.Fatalf("file upload pin model = (%q, %q), want gpt-4.1", pin.Model, pin.Target.ProviderModel)
+	}
+
+	if route.Fidelity.Strict() {
+		file := &resources.Resource{Kind: resources.KindStrictFile, RouteSlug: route.Slug, UpstreamID: "file_upstream", Metadata: pinned.DurableMetadata(pin.Model)}
+		// Simulate an upload pinned before the current provider revision.
+		provider.RevisionID = uuid.NewString()
+		stored := resources.ResolveResult{Pin: resources.ResolvedPin{
+			Route: *route, Target: pin.Target, PublicModel: req.Header.Get(kernel.StateRouteHeader),
+			Invocation: invoke.Target{Provider: provider, Slot: pin.Slot, Model: pin.Model},
+		}}
+		restored, boundRoute, e := k.Retained.ResolveResourceWithPin(t.Context(), x, auth, file, stored, "batch", pinned.RetainedNewWork)
+		if e != nil {
+			t.Fatal(e)
+		}
+		source, err := oif.ParseJSON([]byte(`{"model":"openai/gpt-4.1","input_file_id":"file_local","endpoint":"/v1/responses","completion_window":"24h"}`), oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := batchCreateRequest{source: source, localFile: "file_local"}
+		contract := &refs.DurableDocument{Asset: &refs.DurableAsset{ItemCount: 1}}
+		plan, e := (surface{}).planStrictBatch(x, request, file, contract, restored, boundRoute, batchPlan{})
+		var body struct{ Model string }
+		if e != nil || json.Unmarshal(plan.body, &body) != nil || body.Model != "gpt-4.1" {
+			t.Fatalf("bound batch body %s, err %v", plan.body, e)
+		}
+		if plan.serving.RevisionID != provider.RevisionID {
+			t.Fatalf("batch used provider revision %q, want file revision %q", plan.serving.RevisionID, provider.RevisionID)
+		}
 	}
 
 	reqBad := httptest.NewRequest(http.MethodPost, "/v1/files", nil)

@@ -38,7 +38,7 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
-	codec := protocols.PrepareResponse(responseRequest, x.model.generation.parsed, x.Plan.named().Slug, protocols.EmbeddingEncoding(x.model.generation.parsed, nil)).WithReplay(session.Replay())
+	codec := protocols.PrepareResponse(responseRequest, x.model.generation.parsed, x.model.generation.parsed.Route, protocols.EmbeddingEncoding(x.model.generation.parsed, nil)).WithReplay(session.Replay())
 	deadline, _ := run.ctx.Deadline()
 	remaining := time.Until(deadline)
 	if remaining <= 0 {

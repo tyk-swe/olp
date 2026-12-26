@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -17,11 +18,72 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	"github.com/tyk-swe/olp/internal/usage/pricebook/admin"
 	"github.com/tyk-swe/olp/tests/harness"
 )
+
+func TestPricingSyncDiscardsSupersededFetch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status  int
+		refresh bool
+	}{
+		{http.StatusOK, false},
+		{http.StatusBadGateway, false},
+		{http.StatusOK, true},
+		{http.StatusBadGateway, true},
+	} {
+		t.Run(fmt.Sprintf("%s/refresh=%t", http.StatusText(tc.status), tc.refresh), func(t *testing.T) {
+			t.Parallel()
+			pool, _ := harness.Database(t)
+			id := uuid.NewString()
+			now := time.Now().UTC().Truncate(time.Second)
+			// An edit rotates the ETag but can leave the source due. A manual
+			// refresh advances the schedule without changing the ETag.
+			next := now.Add(-time.Hour)
+			if tc.refresh {
+				next = now.Add(time.Hour)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var err error
+				if tc.refresh {
+					_, err = pool.Exec(r.Context(), `UPDATE olp.pricing_sources SET next_sync_at=$2 WHERE id=$1`, id, next)
+				} else {
+					_, err = pool.Exec(r.Context(), `UPDATE olp.pricing_sources SET url='https://example.com/new',
+						etag=gen_random_uuid(), auto_publish=true, next_sync_at=$2 WHERE id=$1`, id, next)
+				}
+				if err != nil {
+					t.Errorf("edit source: %v", err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`{"currency":"USD","prices":[{"provider_kind":"openai","model":"stale","operation":"generation","input_per_million":"1","currency":"USD"}]}`))
+			}))
+			defer server.Close()
+			mustExec(t, pool, `INSERT INTO olp.pricing_sources (id, name, url, etag, sync_interval_seconds, next_sync_at)
+				VALUES ($1, 'edited', $2, gen_random_uuid(), 60, $3)`, id, server.URL, now.Add(-time.Hour))
+			worker := admin.SyncWorker{Pool: pool, Egress: &egress.Policy{}, Normalizer: pricebook.NewNormalizer(vendors.Kind)}
+			if _, err := worker.RunOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			var untouched bool
+			var snapshots, revisions int
+			err := pool.QueryRow(t.Context(), `SELECT last_sync_at IS NULL AND next_sync_at=$2 AND auto_publish=$3,
+				(SELECT count(*) FROM olp.pricing_source_snapshots WHERE source_id=$1),
+				(SELECT count(*) FROM olp.pricing_revisions)
+				FROM olp.pricing_sources WHERE id=$1`, id, next, !tc.refresh).Scan(&untouched, &snapshots, &revisions)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !untouched || snapshots != 0 || revisions != 0 {
+				t.Fatalf("after source edit: schedule preserved=%t, snapshots=%d, revisions=%d", untouched, snapshots, revisions)
+			}
+		})
+	}
+}
 
 func TestPricingSyncPreservesManualRevisionWhenCatalogIsUnchanged(t *testing.T) {
 	t.Parallel()

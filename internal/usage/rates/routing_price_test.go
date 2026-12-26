@@ -203,6 +203,29 @@ func TestRoutingCardRevisionExplicitLookup(t *testing.T) {
 	})
 }
 
+func TestRoutingCardRetainedRatesArePinned(t *testing.T) {
+	t.Parallel()
+	price := NewRoutingPrice(RoutingPrice{Price: Price{
+		ProviderKind: "openai", Model: "m", Operation: "generation",
+		TrainingPerMillion: new("1"), StoragePerGiBDay: new("2"),
+		CacheStoragePerMillionTokenHour: new("3"), ContainerPerSession: map[string]string{"1g": "4"},
+	}})
+	card := (RoutingCardRevision{}).WithPrices([]RoutingPrice{*price})
+	*price.TrainingPerMillion = "10"
+	*price.StoragePerGiBDay = "20"
+	*price.CacheStoragePerMillionTokenHour = "30"
+	price.ContainerPerSession["1g"] = "40"
+
+	u := completeUsage()
+	u.TrainingTokens = new(int64(1_000_000))
+	u.StorageByteSeconds = new(fmt.Sprint(storageGiBDayDivisor))
+	u.CacheTokenSeconds = new(fmt.Sprint(cacheTokenHourDivisor))
+	u.ContainerSessions = map[string]int64{"1g": 1}
+	if got, ok := card.Charge(u, settledAt, true, nil, "openai", "", "m", "generation"); !ok || got.String() != "10" {
+		t.Fatalf("charge after changing source rates = %v, %t, want pinned charge 10", got, ok)
+	}
+}
+
 func BenchmarkRoutingCardRevision(b *testing.B) {
 	baseCost, ok := ParseCost("1.25")
 	if !ok {

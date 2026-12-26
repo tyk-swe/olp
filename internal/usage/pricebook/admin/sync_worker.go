@@ -152,11 +152,15 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	current, err := loadSource(ctx, tx, source.ID)
+	// The advisory lock serializes workers, but an operator can edit or
+	// refresh the source during the fetch. Keep the checked row locked until
+	// publication commits so the fetched prices stay tied to this version.
+	current, err := scanSource(tx.QueryRow(ctx, sourceColumns+" WHERE id=$1 FOR UPDATE", source.ID))
 	if err != nil {
 		return err
 	}
-	if !current.Enabled || current.SyncIntervalSeconds == nil {
+	if current.ETag != source.ETag || !current.Enabled || current.SyncIntervalSeconds == nil ||
+		current.NextSyncAt != nil && current.NextSyncAt.After(now) {
 		return nil
 	}
 	if signed := fetched.Catalog; signed != nil {
@@ -228,11 +232,12 @@ func recordSyncError(ctx context.Context, conn *pgxpool.Conn, source Source, now
 	message := syncErrorMessage(syncErr)
 	nextSync := nextSyncTime(now, source.Enabled, source.SyncIntervalSeconds)
 	if err := updateSourceSyncStatus(ctx, conn, syncStatusUpdate{
-		SourceID:   source.ID,
-		SyncedAt:   now,
-		Status:     SyncStatusError,
-		Error:      &message,
-		NextSyncAt: nextSync,
+		SourceID:     source.ID,
+		ExpectedETag: &source.ETag,
+		SyncedAt:     now,
+		Status:       SyncStatusError,
+		Error:        &message,
+		NextSyncAt:   nextSync,
 	}); err != nil {
 		return fmt.Errorf("record pricing sync error (%v): %w", syncErr, err)
 	}

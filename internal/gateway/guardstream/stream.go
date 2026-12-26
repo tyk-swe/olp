@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -191,6 +192,8 @@ func (g *Stream) Finish(ctx context.Context) ([][]byte, error) {
 	return g.stream.Finish(ctx)
 }
 
+// Terminal tells the parallel input check when it must finish before delivery.
+// Only use substring checks to skip parsing. A model can quote event names.
 func Terminal(family wire.Format, frame []byte) bool {
 	switch family {
 	case wire.Chat, wire.Completions:
@@ -201,23 +204,47 @@ func Terminal(family wire.Format, frame []byte) bool {
 		}
 		return false
 	case wire.Responses:
-		for line := range bytes.SplitSeq(frame, []byte("\n")) {
-			if kind, ok := bytes.CutPrefix(line, []byte("event:")); ok && wire.IsTerminalResponseEvent(string(bytes.TrimSpace(kind))) {
-				return true
-			}
+		return terminalSSE(frame, wire.IsTerminalResponseEvent)
+	case wire.Anthropic:
+		if !bytes.Contains(frame, []byte("message_stop")) && !bytes.Contains(frame, []byte(`\u`)) {
+			return false
+		}
+		return terminalSSE(frame, func(kind string) bool { return kind == "message_stop" })
+	case wire.Gemini, wire.GeminiStream:
+		if !bytes.Contains(frame, []byte("finishReason")) && !bytes.Contains(frame, []byte("promptFeedback")) && !bytes.Contains(frame, []byte(`\u`)) {
+			return false
 		}
 		doc, _, _, err := frameDocument(frame)
 		if err != nil || doc == nil {
 			return err != nil
 		}
-		kind, _ := wire.FieldString(doc.Root(), "type")
-		return wire.IsTerminalResponseEvent(kind)
-	case wire.Anthropic:
-		return bytes.Contains(frame, []byte("message_stop"))
-	case wire.Gemini, wire.GeminiStream:
-		return bytes.Contains(frame, []byte("finishReason"))
+		candidates := wire.Field(doc.Root(), "candidates")
+		for _, candidate := range candidates.Elements() {
+			if reason, _ := wire.FieldString(candidate, "finishReason"); reason != "" {
+				return true
+			}
+		}
+		return candidates.Len() == 0 && wire.Present(wire.Field(doc.Root(), "promptFeedback"))
 	case wire.Bedrock:
-		return bytes.Contains(frame, []byte("messageStop"))
+		if !bytes.Contains(frame, []byte("messageStop")) {
+			return false
+		}
+		envelope, _, err := openFrame(family, frame)
+		return err != nil || awsframe.Header(envelope.message, ":event-type") == "messageStop"
 	}
 	return false
+}
+
+func terminalSSE(frame []byte, terminal func(string) bool) bool {
+	for line := range bytes.SplitSeq(frame, []byte("\n")) {
+		if kind, ok := bytes.CutPrefix(line, []byte("event:")); ok && terminal(string(bytes.TrimSpace(kind))) {
+			return true
+		}
+	}
+	doc, _, _, err := frameDocument(frame)
+	if err != nil || doc == nil {
+		return err != nil
+	}
+	kind, _ := wire.FieldString(doc.Root(), "type")
+	return terminal(kind)
 }

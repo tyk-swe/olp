@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -29,6 +30,9 @@ func targetFailure(err error) batches.ErrorClass {
 
 func (w *Worker) target(ctx context.Context, settlement batches.Settlement) (upstream.Target, error) {
 	resource := settlement.Binding.Resource(settlement.ResourceID, settlement.UpstreamID)
+	// A submission can still be waiting for its resource row. The durable
+	// settlement template preserves the concrete model selected at admission.
+	resource.Metadata, _ = json.Marshal(map[string]string{"upstream_model": settlement.Model()})
 	pin, err := w.deps.Resolver.ResolveCurrent(ctx, &resource, "batch")
 	if errors.Is(err, resources.ErrUnavailable) {
 		return upstream.Target{}, errCredentialUnavailable

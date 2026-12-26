@@ -284,11 +284,11 @@ func (u batchFileUpload) contract() (strictBatchContract, *fault.Error) {
 	if !u.x.Plan.Strict() {
 		return strictBatchContract{}, nil
 	}
-	template, ok := u.x.Snapshot().DurableTemplate(u.route.Slug, u.pin.Target.ID)
+	template, ok := u.x.Snapshot().DurableTemplate(u.route, u.pin.Target.ID)
 	if !ok {
 		return strictBatchContract{}, fault.InvalidRequest("target_capability", "The selected target has no strict batch contract.", nil)
 	}
-	endpoint, items, err := u.validateBatchInput(u.fields.file, template.Model(), &u.pin.Provider, u.route)
+	endpoint, items, err := u.validateBatchInput(u.fields.file, u.pin.Model, &u.pin.Provider, u.route)
 	if err != nil {
 		return strictBatchContract{}, fault.InvalidRequest("target_capability", "The batch file has an unqualified item, duplicate identity, or mixed endpoint.", new("file"))
 	}
