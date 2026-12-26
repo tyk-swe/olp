@@ -28,7 +28,7 @@ type surface struct {
 
 func Register(k Dependencies, mux *http.ServeMux, store *resources.Store) {
 	mux.HandleFunc("OPTIONS /bedrock/", k.Entry.Preflight)
-	mux.HandleFunc("/bedrock/", k.Entry.Unknown)
+	mux.HandleFunc("/bedrock/", k.Entry.UnknownSurface)
 	if store == nil {
 		return
 	}
@@ -39,10 +39,10 @@ func Register(k Dependencies, mux *http.ServeMux, store *resources.Store) {
 		if err != nil {
 			if errors.Is(err, modelpath.ErrInvalidSlug) {
 				k.Entry.BeginRelease(w, r)
-				fault.WriteError(w, fault.InvalidRequest("invalid_value", "model must name a published route slug.", nil))
+				fault.WriteSurfaceError(w, fault.InvalidRequest("invalid_value", "model must name a published route slug.", nil), "bedrock")
 				return
 			}
-			k.Entry.Unknown(w, r)
+			k.Entry.UnknownSurface(w, r)
 			return
 		}
 		r.SetPathValue("model", model)
@@ -54,7 +54,7 @@ func Register(k Dependencies, mux *http.ServeMux, store *resources.Store) {
 		case modelpath.BedrockInvokeStream:
 			s.invokeStream(w, r)
 		default:
-			k.Entry.Unknown(w, r)
+			k.Entry.UnknownSurface(w, r)
 		}
 	})
 }

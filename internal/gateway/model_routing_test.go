@@ -182,6 +182,9 @@ func TestMultiSegmentModelCatalogAndInferenceRouting(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		<-h.returned
+		if strings.HasPrefix(tc.path, "/bedrock/") && resp.Header.Get("X-Amzn-Errortype") == "" {
+			t.Fatalf("%s %s: missing Bedrock exception header, body = %s", tc.method, tc.path, body)
+		}
 		if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), tc.substr) {
 			t.Fatalf("%s %s: status = %d, body = %s, want 404 containing %q", tc.method, tc.path, resp.StatusCode, body, tc.substr)
 		}
@@ -196,8 +199,12 @@ func TestMultiSegmentModelCatalogAndInferenceRouting(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		<-h.returned
-		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "invalid_value") {
-			t.Fatalf("POST %s: status = %d, body = %s, want 400 invalid_value", path, resp.StatusCode, body)
+		var failure struct {
+			Code string `json:"code"`
+		}
+		if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("X-Amzn-Errortype") == "" ||
+			json.Unmarshal(body, &failure) != nil || failure.Code != "invalid_value" {
+			t.Fatalf("POST %s: status = %d, headers = %v, body = %s, want Bedrock 400 invalid_value", path, resp.StatusCode, resp.Header, body)
 		}
 	}
 
