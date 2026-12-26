@@ -4,6 +4,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
   import { stripeMeterValues } from './presentation';
   import type { SinkDelivery } from './sinkSettings';
@@ -14,9 +15,18 @@
     sinkStripeAdvanced
   }: { delivery: SinkDelivery; memberships: ProjectMembership[]; sinkStripeAdvanced: boolean } = $props();
 
-  function removeCustomer(index: number) {
+  let customersFieldsetEl = $state<HTMLFieldSetElement>();
+
+  function removeCustomer(index: number, origin?: Element | null) {
     if (delivery.format !== 'stripe') return;
     delivery = { ...delivery, customers: delivery.customers.filter((_, position) => position !== index) };
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => customersFieldsetEl,
+      getItems: () => customersFieldsetEl?.querySelectorAll<HTMLButtonElement>('[data-remove-customer]'),
+      fallback: '[data-add-customer]'
+    });
   }
 
   function addCustomer() {
@@ -28,7 +38,7 @@
 {#if delivery.format === 'stripe'}
   <InputField label="Stripe event name" required placeholder="olp.charge" bind:value={delivery.stripeEvent} />
   <SelectField label="Meter value" options={stripeMeterValues} bind:value={delivery.stripeValue} />
-  <fieldset class="form-field full">
+  <fieldset class="form-field full" bind:this={customersFieldsetEl}>
     <legend>Stripe customers</legend>
     {#each delivery.customers as row, i (i)}
       <div class="customer-row">
@@ -43,15 +53,16 @@
           small
           icon
           variant="quiet"
+          data-remove-customer
           aria-label="Remove mapping"
           disabled={delivery.customers.length <= 1}
-          onclick={() => removeCustomer(i)}
+          onclick={(event) => removeCustomer(i, event.currentTarget)}
         >
           <NavIcon name="close" size={16} />
         </Button>
       </div>
     {/each}
-    <div class="self-start"><Button small onclick={addCustomer}>Add mapping</Button></div>
+    <div class="self-start"><Button small data-add-customer onclick={addCustomer}>Add mapping</Button></div>
   </fieldset>
   <div class="form-field full">
     <Advanced open={sinkStripeAdvanced}>

@@ -231,7 +231,8 @@ export default [
       'console-ux/require-repeated-button-context': 'error',
       'console-ux/no-generic-aria-label': 'error',
       'console-ux/no-bare-numeric-status-badge': 'error',
-      'console-ux/no-dangling-aria-controls': 'error'
+      'console-ux/no-dangling-aria-controls': 'error',
+      'console-ux/require-unmount-focus-handoff': 'error'
     }
   },
   {

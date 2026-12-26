@@ -8,6 +8,7 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
@@ -55,6 +56,7 @@
   };
   let evidenceID = $state('');
   let evidenceError = $state('');
+  let evidenceSectionEl = $state<HTMLFieldSetElement>();
   const saveAction = useMutation<InvestigationField>();
   const projects = createQuery(projectQueries.memberships);
   let projectID = $state(initialProject);
@@ -100,6 +102,17 @@
     evidence = [...evidence, { kind: evidenceKind, id: evidenceID.trim() }];
     evidenceID = '';
     evidenceError = '';
+  }
+
+  function removeEvidence(index: number, origin?: Element | null) {
+    evidence = evidence.filter((_, i) => i !== index);
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => evidenceSectionEl,
+      getItems: () => evidenceSectionEl?.querySelectorAll<HTMLButtonElement>('[data-remove-evidence]'),
+      fallback: '[data-add-evidence]'
+    });
   }
 
   async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
@@ -191,7 +204,7 @@
       />
     </div>
   </fieldset>
-  <fieldset>
+  <fieldset bind:this={evidenceSectionEl}>
     <legend>Evidence references ({evidence.length} of 100)</legend>
     {#if evidence.length}
       <ul>
@@ -201,8 +214,9 @@
             <Button
               variant="quiet"
               small
+              data-remove-evidence
               aria-label={`Remove ${item.kind} ${item.id}`}
-              onclick={() => (evidence = evidence.filter((_, i) => i !== index))}
+              onclick={(event) => removeEvidence(index, event.currentTarget)}
             >
               Remove
             </Button>
@@ -213,7 +227,7 @@
     <div class="add-evidence">
       <SelectField label="Evidence kind" options={evidenceKindLabels} bind:value={evidenceKind} />
       <InputField label="Evidence ID" bind:value={evidenceID} />
-      <Button onclick={addEvidence}>Add evidence</Button>
+      <Button data-add-evidence onclick={addEvidence}>Add evidence</Button>
     </div>
     {#if evidenceError}<p class="inline-problem" role="alert">
         {evidenceError}

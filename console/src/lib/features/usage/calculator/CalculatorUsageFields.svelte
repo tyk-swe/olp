@@ -6,6 +6,7 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { stateTitle } from '#lib/format.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { additionalTokenFields, primaryTokenFields, type CalculatorForm } from './calculatorUsage.js';
@@ -26,10 +27,23 @@
   } = $props();
 
   const operationOptions = OPERATION_KINDS.map((value) => ({ value, label: stateTitle(value) }));
+  let formEl = $state<HTMLFormElement>();
+
+  function removeToolCall(index: number, origin?: Element | null) {
+    form.toolCalls = form.toolCalls.filter((_, at) => at !== index);
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => formEl,
+      getItems: () => formEl?.querySelectorAll<HTMLButtonElement>('[data-remove-tool-call]'),
+      fallback: '[data-add-tool-call]'
+    });
+  }
 </script>
 
 <form
   class="usage-form stack"
+  bind:this={formEl}
   onsubmit={(event) => {
     event.preventDefault();
     onSubmit();
@@ -68,15 +82,16 @@
         <Button
           variant="quiet"
           small
+          data-remove-tool-call
           aria-label="Remove tool call"
-          onclick={() => (form.toolCalls = form.toolCalls.filter((_, at) => at !== index))}
+          onclick={(event) => removeToolCall(index, event.currentTarget)}
         >
           Remove
         </Button>
       </div>
     {/each}
     <div>
-      <Button small onclick={() => (form.toolCalls = [...form.toolCalls, { name: '', count: '1' }])}>
+      <Button small data-add-tool-call onclick={() => (form.toolCalls = [...form.toolCalls, { name: '', count: '1' }])}>
         Add tool call
       </Button>
     </div>

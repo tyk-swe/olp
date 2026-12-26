@@ -48,7 +48,11 @@ it('displays inherited installation defaults, edits overrides, and resets to def
   });
   const onChange = vi.fn();
 
-  const { target } = mountWithState(ProviderHealthPolicyEditor, { draft, idPrefix: 'test', onChange });
+  const { target } = mountWithState(
+    ProviderHealthPolicyEditor,
+    { draft, idPrefix: 'test', onChange },
+    { attach: true }
+  );
 
   const thresholdInput = () => {
     const el = target.querySelector<HTMLInputElement>('#test-health-failure_threshold');
@@ -77,8 +81,14 @@ it('displays inherited installation defaults, edits overrides, and resets to def
     expect(target.querySelector('#test-health-circuit_open_seconds-error')?.textContent).toContain('1 to 3600 seconds')
   );
 
-  // Reset clears options.health_policy completely.
+  // Reset clears options.health_policy completely and hands focus to the first threshold input.
+  const resetButton = Array.from(target.querySelectorAll<HTMLButtonElement>('button')).find(
+    (btn) => btn.textContent?.trim() === 'Reset to installation defaults'
+  );
+  if (!resetButton) throw new Error('Missing Reset to installation defaults button');
+  resetButton.focus();
   clickButton(target, 'Reset to installation defaults');
   expect(draft.at(['options', 'health_policy'])).toBeUndefined();
   expect(draft.configuration().options?.health_policy).toBeUndefined();
+  await eventually(() => expect(document.activeElement).toBe(thresholdInput()));
 });

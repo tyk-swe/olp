@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { EntityOption, EntitySource } from './entityOptions.js';
   import InlineQueryError from './InlineQueryError.svelte';
@@ -219,10 +220,16 @@
     inputEl?.focus();
   }
 
-  function removeChip(optionValue: string) {
+  function removeChip(optionValue: string, index: number, origin?: Element | null) {
     if (disabled || readonly) return;
     emitMultiple(selectedValues.filter((item) => item !== optionValue));
-    inputEl?.focus();
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => container,
+      getItems: () => container?.querySelectorAll<HTMLButtonElement>('.chip-remove'),
+      fallback: () => inputEl
+    });
   }
 
   function openDropdown() {
@@ -458,7 +465,7 @@
     <div class="combobox-shell" class:is-open={open} class:is-multiple={multiple} class:is-disabled={disabled}>
       {#if multiple && selectedValues.length > 0}
         <div class="chip-list" role="list" aria-label="Selected items">
-          {#each selectedValues as item (item)}
+          {#each selectedValues as item, index (item)}
             {@const option = optionMap.get(item)}
             <span class="chip" role="listitem">
               <span class="chip-label" class:mono={!option}>{option ? option.label : item}</span>
@@ -467,7 +474,7 @@
                   type="button"
                   class="chip-remove target-hit-area"
                   aria-label={`Remove ${option ? option.label : item}`}
-                  onclick={() => removeChip(item)}
+                  onclick={(event) => removeChip(item, index, event.currentTarget)}
                 >
                   ×
                 </button>

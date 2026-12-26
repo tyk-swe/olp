@@ -2,6 +2,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import { handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { listSettings, settingsKeys } from '#lib/features/settings/api.js';
   import { HEALTH_SETTINGS, type HealthSettingSpec } from '#lib/features/settings/validation.js';
@@ -98,13 +99,15 @@
     onChange();
   }
 
+  let containerEl = $state<HTMLDivElement>();
+
   function resetAll() {
     draft.set(['options', 'health_policy'], undefined);
     onChange();
   }
 </script>
 
-<div class="health-policy stack">
+<div class="health-policy stack" bind:this={containerEl}>
   <p class="intro">
     Leave any field blank to inherit the installation default. Set a value to override circuit-breaker or cooldown
     behavior for this provider connection.
@@ -140,7 +143,9 @@
     {/each}
   </div>
   {#if hasOverrides}
-    <Button {disabled} onclick={resetAll}>Reset to installation defaults</Button>
+    <div class="reset-action" use:handoffFocusOnUnmount={{ container: () => containerEl, target: 'input' }}>
+      <Button {disabled} onclick={resetAll}>Reset to installation defaults</Button>
+    </div>
   {/if}
 </div>
 
@@ -161,6 +166,7 @@
     max-width: 10rem;
   }
 
+  .reset-action,
   .health-policy :global(.button) {
     justify-self: start;
   }

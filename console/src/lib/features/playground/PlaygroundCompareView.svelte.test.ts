@@ -478,4 +478,33 @@ describe('PlaygroundCompareView focus handoff', () => {
     const followUpInput = target.querySelector<HTMLTextAreaElement>('.followup-input')!;
     expect(document.activeElement).toBe(followUpInput);
   });
+
+  it('moves focus to the newly added third lane route control when Add route unmounts', async () => {
+    const playground = makeFocusPlayground([makeFocusLane('l1', 'route-a'), makeFocusLane('l2', 'route-b')]);
+    playground.compare.canAddLane = true;
+    playground.compare.addLane = vi.fn((model = '') => {
+      playground.compare.lanes = [
+        ...playground.compare.lanes,
+        makeFocusLane(`l${playground.compare.lanes.length + 1}`, model)
+      ];
+      playground.compare.canAddLane = playground.compare.lanes.length < 3;
+    });
+    const { target } = mountWithState(
+      PlaygroundCompareView,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const addRouteBtn = [...target.querySelectorAll<HTMLButtonElement>('button')].find((btn) =>
+      btn.textContent?.includes('Add route')
+    )!;
+    addRouteBtn.focus();
+    addRouteBtn.click();
+    flushSync();
+    await Promise.resolve();
+
+    expect(target.querySelectorAll<HTMLInputElement>('.lane-route-input')).toHaveLength(3);
+    const thirdLaneInput = target.querySelectorAll<HTMLInputElement>('.lane-route-input')[2];
+    expect(document.activeElement).toBe(thirdLaneInput);
+  });
 });

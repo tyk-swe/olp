@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { stateTitle } from '#lib/format.js';
   import { rateFieldPairs, type PriceFieldValues } from './priceEntry.js';
 
@@ -17,6 +18,37 @@
     ['6', 'Sat'],
     ['7', 'Sun']
   ] as const;
+
+  function handoffRowRemoval(index: number, origin: Element | null, itemSelector: string, fallbackSelector: string) {
+    const group = origin?.closest('.component-rows');
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => group,
+      getItems: () => group?.querySelectorAll<HTMLButtonElement>(itemSelector),
+      fallback: fallbackSelector
+    });
+  }
+
+  function removeContainerFee(index: number, origin?: Element | null) {
+    values.containerFees = values.containerFees.filter((_, at) => at !== index);
+    handoffRowRemoval(index, origin ?? null, '[data-remove-container-fee]', '[data-add-container-fee]');
+  }
+
+  function removeToolFee(index: number, origin?: Element | null) {
+    values.toolFees = values.toolFees.filter((_, at) => at !== index);
+    handoffRowRemoval(index, origin ?? null, '[data-remove-tool-fee]', '[data-add-tool-fee]');
+  }
+
+  function removeTier(index: number, origin?: Element | null) {
+    values.tiers = values.tiers.filter((_, at) => at !== index);
+    handoffRowRemoval(index, origin ?? null, '[data-remove-tier]', '[data-add-tier]');
+  }
+
+  function removeWindowPeriod(index: number, origin?: Element | null) {
+    values.windowPeriods = values.windowPeriods.filter((_, at) => at !== index);
+    handoffRowRemoval(index, origin ?? null, '[data-remove-window-period]', '[data-add-window-period]');
+  }
 </script>
 
 <fieldset class="extra-components stack" disabled={!canEdit}>
@@ -31,9 +63,8 @@
           variant="quiet"
           small
           srContext={row.tier.trim() ? `container tier ${row.tier.trim()}` : `container tier ${index + 1}`}
-          onclick={() => {
-            values.containerFees = values.containerFees.filter((_, at) => at !== index);
-          }}
+          data-remove-container-fee
+          onclick={(event) => removeContainerFee(index, event.currentTarget)}
         >
           Remove
         </Button>
@@ -42,6 +73,7 @@
     <Button
       small
       class="self-start"
+      data-add-container-fee
       onclick={() => {
         values.containerFees = [...values.containerFees, { tier: '', fee: '' }];
       }}
@@ -58,9 +90,8 @@
           variant="quiet"
           small
           srContext={row.name.trim() ? `tool fee ${row.name.trim()}` : `tool fee ${index + 1}`}
-          onclick={() => {
-            values.toolFees = values.toolFees.filter((_, at) => at !== index);
-          }}
+          data-remove-tool-fee
+          onclick={(event) => removeToolFee(index, event.currentTarget)}
         >
           Remove
         </Button>
@@ -69,6 +100,7 @@
     <Button
       small
       class="self-start"
+      data-add-tool-fee
       onclick={() => {
         values.toolFees = [...values.toolFees, { name: '', fee: '' }];
       }}
@@ -94,9 +126,8 @@
           srContext={row.threshold.trim()
             ? `input-token tier ${row.threshold.trim()}`
             : `input-token tier ${index + 1}`}
-          onclick={() => {
-            values.tiers = values.tiers.filter((_, at) => at !== index);
-          }}
+          data-remove-tier
+          onclick={(event) => removeTier(index, event.currentTarget)}
         >
           Remove
         </Button>
@@ -105,6 +136,7 @@
     <Button
       small
       class="self-start"
+      data-add-tier
       onclick={() => {
         const rates = Object.fromEntries(
           rateFields.filter(([, value]) => value.trim() !== '').map(([field]) => [field, ''])
@@ -144,9 +176,8 @@
           variant="quiet"
           small
           srContext={`window period ${index + 1}`}
-          onclick={() => {
-            values.windowPeriods = values.windowPeriods.filter((_, at) => at !== index);
-          }}
+          data-remove-window-period
+          onclick={(event) => removeWindowPeriod(index, event.currentTarget)}
         >
           Remove
         </Button>
@@ -155,6 +186,7 @@
     <Button
       small
       class="self-start"
+      data-add-window-period
       onclick={() => {
         values.windowPeriods = [...values.windowPeriods, { days: [], start: '', end: '', multiplier: '' }];
       }}

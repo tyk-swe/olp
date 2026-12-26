@@ -14,6 +14,7 @@
   import { untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { CAPTURE_PARTS, CAPTURE_REDACTOR_TYPES } from '#lib/management/enums.js';
@@ -51,6 +52,7 @@
 
   const id = $props.id();
   const includeErrorId = `${id}-include-error`;
+  let redactorsSectionEl = $state<HTMLFieldSetElement>();
   const client = useQueryClient();
   const memberships = createQuery(projectQueries.memberships);
   const initial = capturePolicyDraft(untrack(() => editingPolicy));
@@ -91,6 +93,17 @@
           ? draft.redactors[index]
           : name
     );
+  }
+
+  function removeRedactor(index: number, origin?: Element | null) {
+    draft.redactors = draft.redactors.filter((_, position) => position !== index);
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => redactorsSectionEl,
+      getItems: () => redactorsSectionEl?.querySelectorAll<HTMLButtonElement>('[data-remove-redactor]'),
+      fallback: '#policy-redactor'
+    });
   }
 
   function toggleInclude(part: CapturePolicy['include'][number]) {
@@ -187,7 +200,7 @@
             {/each}
             <FieldError id={includeErrorId} message={action.fieldErrors.include} />
           </fieldset>
-          <fieldset class="form-field full">
+          <fieldset class="form-field full" bind:this={redactorsSectionEl}>
             <legend>Redactors in order</legend>
             <label for="policy-redactor">Local detector name</label>
             <input
@@ -218,9 +231,15 @@
                   {@render redactorButton('Down', `Move ${name} down`, index === draft.redactors.length - 1, () =>
                     moveRedactor(index, 1)
                   )}
-                  {@render redactorButton('Remove', `Remove ${name}`, false, () => {
-                    draft.redactors = draft.redactors.filter((_, position) => position !== index);
-                  })}
+                  <Button
+                    small
+                    variant="quiet"
+                    data-remove-redactor
+                    aria-label={`Remove ${name}`}
+                    onclick={(event) => removeRedactor(index, event.currentTarget)}
+                  >
+                    Remove
+                  </Button>
                 </li>
               {/each}
             </ol>
