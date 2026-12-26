@@ -703,3 +703,71 @@ func TestUpstreamProtocolErrorMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestSendPushConfigError(t *testing.T) {
+	pushConfig := &protocol.SendMessageConfig{
+		PushConfig: &protocol.PushConfig{URL: "https://callback.example/push"},
+	}
+
+	for _, tc := range []struct {
+		name      string
+		streaming bool
+		params    protocol.SendMessageRequest
+		wantErr   error
+	}{
+		{
+			name:      "unary send with PushConfig returns ErrPushNotificationNotSupported",
+			streaming: false,
+			params: protocol.SendMessageRequest{
+				Message: fixtureMessage().Message,
+				Config:  pushConfig,
+			},
+			wantErr: agents.ErrPushNotificationNotSupported,
+		},
+		{
+			name:      "streaming send with PushConfig returns ErrPushNotificationNotSupported",
+			streaming: true,
+			params: protocol.SendMessageRequest{
+				Message: fixtureMessage().Message,
+				Config:  pushConfig,
+			},
+			wantErr: agents.ErrPushNotificationNotSupported,
+		},
+		{
+			name:      "malformed send with PushConfig still returns ErrInvalidParameters",
+			streaming: false,
+			params: protocol.SendMessageRequest{
+				Config: pushConfig,
+			},
+			wantErr: agents.ErrInvalidParameters,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := taskFixture{
+				dispatch: newDispatch(),
+				intents:  make(chan tasks.SendIntent, 4),
+				states:   make(chan tasks.State, 4),
+			}
+			sends := make(chan protocol.SendMessageRequest, 4)
+			executor := agents.New(agents.Options{
+				Tasks: store,
+				Peers: peerFactory{peer: peerFixture{sends: sends}},
+			})
+			var err error
+			if tc.streaming {
+				for _, eventErr := range executor.SendStream(t.Context(), fixtureCall(), tc.params) {
+					err = eventErr
+					break
+				}
+			} else {
+				_, err = executor.Send(t.Context(), fixtureCall(), tc.params)
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tc.wantErr)
+			}
+			if len(store.intents) != 0 || len(sends) != 0 {
+				t.Fatalf("rejected send should not prepare or dispatch: intents=%d sends=%d", len(store.intents), len(sends))
+			}
+		})
+	}
+}
