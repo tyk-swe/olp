@@ -83,7 +83,7 @@ Chat target can represent. The [quickstart](../getting-started.md#make-the-first
 
 | Profile | Auth & transport | Supported inputs & key controls | Refusals & billing |
 | --- | --- | --- | --- |
-| `mistral-ocr` | `api_key`, POST `/ocr` | `https:` or `data:` `document_url`/`image_url`, `pages`, `table_format`, image/header/footer toggles | Refuses file documents, annotations, `include_blocks`; meters `pages_processed` as media units |
+| `mistral-ocr` | `api_key`, POST `/ocr` | Strict 10-field top-level allowlist: `model`, `id`, `document` (`https:` or `data:` `document_url`/`image_url`), `pages`, `image_limit`, `image_min_size`, `include_image_base64`, `extract_header`, `extract_footer`, `table_format` (`"markdown"` or `"html"`) | Any unlisted top-level field fails with `unsupported_parameter`; refuses file documents, annotations, `include_blocks`; meters `pages_processed` as media units |
 | `azure-document-intelligence-ocr` | `Ocp-Apim-Subscription-Key`, async 202 + same-origin poll | `urlSource` (`https:`) or `base64Source`, 1-based `pages` | Refuses `table_format`, image/header/footer `true`, `id`; meters result pages (cancelled polls stay billing-uncertain) |
 | `vertex-document-processing-ocr` | `adc`/`service_account`, Document AI `:process` | Inline `data:` (transformed) plus `gcsDocument` under `options.document_uri_prefixes` (native), `pages` | Refuses `https:` URLs, `table_format`, image/header/footer controls; meters result pages |
 | `perplexity-search` | `api_key`, POST `/search` | String `query`, `max_results` (1..20), `search_type`, token/locale/domain/date/recency filters | Settled at `per_request` price |
@@ -257,7 +257,7 @@ Remote audio, video, or document URLs require HTTPS and route flag `provider_fet
 
 ## Governed pass-through
 
-A pass-through route (`/native/{dialect}/routes/{route}/...`) is a separate uncertified route kind bound to one provider connection for endpoints OLP does not model. It declares explicit HTTP methods, anchored path patterns (`*` matches one segment; encoded separators, dot segments, and fragments are refused), and query/header allowlists. OLP strips caller credentials and hop-by-hop headers, injects the bound connection credential, refuses redirects and WebSocket upgrades, enforces body/response bounds, and blocks fallbacks, mirroring, translation, caching, and guardrails. Publishing requires acknowledging opaque state and unmetered work; attempts charge the `passthrough` `per_request` price if configured or record as explicitly unpriced.
+A pass-through route (`/native/{dialect}/routes/{route}/...`) is a separate uncertified route kind bound to one provider connection for endpoints OLP does not model. It declares explicit HTTP methods, anchored path patterns (`*` matches one segment; encoded separators, dot segments, and fragments are refused), and query/header allowlists. `passthrough.query` is deny-by-default: omitting or leaving `query` empty rejects all query parameters, and any unlisted or malformed query parameter returns HTTP 400 `passthrough_query_refused`. OLP strips caller credentials and hop-by-hop headers, injects the bound connection credential, refuses redirects and WebSocket upgrades, enforces body/response bounds, and blocks fallbacks, mirroring, translation, caching, and guardrails. Publishing requires acknowledging opaque state and unmetered work; attempts charge the `passthrough` `per_request` price if configured or record as explicitly unpriced.
 
 ## Product boundaries
 

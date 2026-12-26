@@ -2285,6 +2285,7 @@
             }
           },
           "query": {
+            "description": "Deny-by-default query parameter allowlist. Omitting or leaving query empty rejects all query parameters at runtime; any unlisted or malformed query parameter returns HTTP 400 passthrough_query_refused.",
             "type": "array",
             "maxItems": 32,
             "uniqueItems": true,
