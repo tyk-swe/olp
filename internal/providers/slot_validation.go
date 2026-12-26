@@ -26,7 +26,7 @@ type slotValidationSnapshot struct {
 	reference  *store.Reference
 }
 
-func (s *slotService) prepareSlotValidation(r *http.Request, id, slotID string) (slotValidationInput, []byte, error) {
+func (s *Server) prepareSlotValidation(r *http.Request, id, slotID string) (slotValidationInput, []byte, error) {
 	ctx := r.Context()
 	snapshot, err := access.Prepare(s.access, r, providerPlan(id), func(tx pgx.Tx, p authz.Principal) (slotValidationSnapshot, error) {
 		current, err := readProvider(ctx, tx, id)
@@ -63,7 +63,7 @@ func (s *slotService) prepareSlotValidation(r *http.Request, id, slotID string) 
 			if err = slot.credentialFits(cfg); err != nil {
 				return slotValidationSnapshot{}, err
 			}
-			local, ref, err = s.credentials.readLocalOrRef(ctx, tx, *slot.CredentialID)
+			local, ref, err = s.drafts.readLocalOrRef(ctx, tx, *slot.CredentialID)
 			if err != nil {
 				return slotValidationSnapshot{}, err
 			}
@@ -78,7 +78,7 @@ func (s *slotService) prepareSlotValidation(r *http.Request, id, slotID string) 
 		return slotValidationInput{}, nil, err
 	}
 	if snapshot.reference != nil {
-		credential, err := s.credentials.resolveReference(ctx, *snapshot.reference)
+		credential, err := s.resolveReference(ctx, *snapshot.reference)
 		if err != nil {
 			return slotValidationInput{}, nil, err
 		}
@@ -87,7 +87,7 @@ func (s *slotService) prepareSlotValidation(r *http.Request, id, slotID string) 
 	return snapshot.slotValidationInput, snapshot.credential, nil
 }
 
-func (s *slotService) storeSlotValidation(ctx context.Context, tx pgx.Tx, current *record, slot *slotRow, models []storedModel, succeeded bool) error {
+func storeSlotValidation(ctx context.Context, tx pgx.Tx, current *record, slot *slotRow, models []storedModel, succeeded bool) error {
 	slotID := slot.ID
 	var validatedAt *time.Time
 	var fingerprint *string

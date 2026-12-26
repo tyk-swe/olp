@@ -57,9 +57,9 @@ func checkActivationSlot(cfg connection.Configuration, slots []slotRow) (*slotRo
 	return slot, nil
 }
 
-func (s *Drafts) activateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) activateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return providerMutation(s.access, r, publishPlan, "provider.activate", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, error) {
-		activated, err := s.activateDraft(ctx, tx, p, locked)
+		activated, err := s.drafts.activateDraft(ctx, tx, p, locked)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
@@ -73,9 +73,9 @@ func (s *Drafts) activateProvider(r *http.Request, _ authz.Principal) (httpkit.R
 	})
 }
 
-func (s *Drafts) disableProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) disableProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return providerMutation(s.access, r, publishPlan, "provider.disable", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
-		disabled, err := s.disable(ctx, tx, p, current)
+		disabled, err := s.drafts.disable(ctx, tx, p, current)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}

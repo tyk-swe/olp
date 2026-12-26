@@ -77,10 +77,10 @@ func (g *MemberGeneration) execute(ctx context.Context, x *Run) *Outcome {
 	s := g.server
 	refuse := func(e *fault.Error) *Outcome {
 		x.Accounting.Failure = e
-		s.core.settle.Finish(x, nil, e.Status)
+		s.settle.Finish(x, nil, e.Status)
 		return &Outcome{Err: e}
 	}
-	if e := s.core.plan.prepareInference(ctx, x, g.member.Admit); e != nil {
+	if e := s.plan.prepareInference(ctx, x, g.member.Admit); e != nil {
 		return refuse(e)
 	}
 	x.Input.estimate = requestEstimate(x)
@@ -88,8 +88,8 @@ func (g *MemberGeneration) execute(ctx context.Context, x *Run) *Outcome {
 		return refuse(fault.Overloaded)
 	}
 	defer s.Gate.Release(ctx)
-	defer s.core.settle.SettleAdmission(ctx, x)
-	if e := s.core.entry.reserveSystemBudgets(ctx, x); e != nil {
+	defer s.settle.SettleAdmission(ctx, x)
+	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
 		return refuse(e)
 	}
 	out := s.execute(ctx, x)
@@ -97,7 +97,7 @@ func (g *MemberGeneration) execute(ctx context.Context, x *Run) *Outcome {
 	if out.Err != nil && (x.model.generation.emit == nil || out.Err.Status > 0) {
 		status = out.Err.Status
 	}
-	s.core.settle.Finish(x, out, status)
+	s.settle.Finish(x, out, status)
 	return out
 }
 
@@ -110,25 +110,25 @@ type ProbeAttempt struct {
 }
 
 func (s *Inference) ProbeGeneration(ctx context.Context, release *release.Release, route routing.Route, parsed *wire.Request) ProbeAttempt {
-	x := newRun(s.core.entry.mintedRequest("", release), parsed.Family, Principal{actor: "system"},
+	x := newRun(s.entry.mintedRequest("", release), parsed.Family, Principal{actor: "system"},
 		lineage{origin: usage.OriginProbe, priority: routing.PriorityLow},
 		initialPlan{
 			mode:  "unary",
 			plan:  RoutePlan{historicalSnapshot: release.Snapshot().WithRoute(route), Leg: RouteLeg{Route: &route}},
 			model: modelInput{generation: generationCall{parsed: parsed}},
 		})
-	x.bindPrimaryRoute(s.core.plan.planInference, nil, true)
-	defer s.core.settle.SettleAdmission(ctx, x)
-	if e := s.core.plan.planInference(ctx, x); e != nil {
+	x.bindPrimaryRoute(s.plan.planInference, nil, true)
+	defer s.settle.SettleAdmission(ctx, x)
+	if e := s.plan.planInference(ctx, x); e != nil {
 		return ProbeAttempt{Unplanned: e}
 	}
 	x.Plan.Leg.budget, x.Plan.Budget.allowance = 1, 1
-	if e := s.core.entry.reserveSystemBudgets(ctx, x); e != nil {
-		s.core.settle.Finish(x, &Outcome{Err: e}, e.Status)
+	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
+		s.settle.Finish(x, &Outcome{Err: e}, e.Status)
 		return ProbeAttempt{}
 	}
 	out := s.execute(ctx, x)
-	s.core.settle.Finish(x, out, cmp.Or(errorStatus(out.Err), 200))
+	s.settle.Finish(x, out, cmp.Or(errorStatus(out.Err), 200))
 	if !x.Accounting.dispatched || len(x.Accounting.facts) == 0 {
 		return ProbeAttempt{}
 	}

@@ -38,19 +38,19 @@ func (s *Inference) admitCacheAware(ctx context.Context, x *Run, applicable keya
 		Stateful: x.callerCredential != nil || x.Bindings.providerState || x.model.generation.resources != nil || x.model.generation.continuation != nil,
 		Unary:    x.model.unary != nil, Now: s.Now, Prepare: x.prepareCacheDocument,
 		CheckParallel: func(ctx context.Context) error {
-			return x.inspection().CheckParallel(ctx, s.core.executor.Log)
+			return x.inspection().CheckParallel(ctx, s.executor.Log)
 		},
 		Embed: func(ctx context.Context, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
 			return s.runCacheEmbedding(ctx, x, route, authority, body)
 		},
 		RateCard: x.attemptCardRevision, Committed: x.committed,
 	}
-	state, failure := s.core.settle.cache.Initialize(request)
+	state, failure := s.settle.cache.Initialize(request)
 	if failure != nil {
 		return failure
 	}
 	x.Accounting.cache = state
-	lease, failure := s.core.settle.cache.Admit(ctx, state, request, applicable, x.keyRequest(estimate, ttl, hold), s.Admission)
+	lease, failure := s.settle.cache.Admit(ctx, state, request, applicable, x.keyRequest(estimate, ttl, hold), s.Admission)
 	x.Accounting.lease = lease
 	return failure
 }
@@ -73,7 +73,7 @@ func (x *Run) prepareCacheDocument(provider *routing.Provider, attempt routing.A
 
 func (s *Inference) runCacheEmbedding(ctx context.Context, parent *Run, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
 	caller := Principal{actor: parent.Caller.actor, keyID: parent.Caller.keyID, authority: authority, attribution: parent.Caller.attribution, endUserDigest: parent.Caller.endUserDigest, budgetGroupID: parent.Caller.budgetGroupID}
-	x := newRun(s.core.entry.mintedRequest("", parent.Identity.release), wire.Embeddings, caller,
+	x := newRun(s.entry.mintedRequest("", parent.Identity.release), wire.Embeddings, caller,
 		lineage{origin: usage.OriginCacheEmbedding, parent: parent.Identity.accountingID(), priority: parent.lineage.priority},
 		initialPlan{mode: "unary", plan: RoutePlan{Leg: RouteLeg{Route: route}}})
 	var out *Outcome
@@ -85,11 +85,11 @@ func (s *Inference) runCacheEmbedding(ctx context.Context, parent *Run, route *r
 		} else if out.Err != nil {
 			status = out.Err.Status
 		}
-		s.core.settle.Finish(x, out, status)
-		s.core.settle.SettleAdmission(context.WithoutCancel(ctx), x)
+		s.settle.Finish(x, out, status)
+		s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 	}()
 	x.Input.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
-	raw, executed, err := s.executeEmbeddingCall(ctx, x, route, body, s.core.plan.keyAuthorizer(x.Caller.authority))
+	raw, executed, err := s.executeEmbeddingCall(ctx, x, route, body, s.plan.keyAuthorizer(x.Caller.authority))
 	if err != nil {
 		return nil, events.AttemptFact{}, err
 	}

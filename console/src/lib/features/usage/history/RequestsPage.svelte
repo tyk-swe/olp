@@ -14,43 +14,22 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { UUID } from '#lib/listing/filters.js';
-  import { applyListSearch } from '#lib/listing/urlSync.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { getRequest } from '#lib/features/usage/history/api.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
 
-  import {
-    requestFilters,
-    requestProblem,
-    requestSearch,
-    requestUrl,
-    readRequestForm,
-    type RequestListState
-  } from '#lib/features/usage/history/requestListState.js';
+  import { requestList, requestSearch, type RequestListState } from '#lib/features/usage/history/requestListState.js';
 
   let { requestId = '', listState = $bindable() }: { requestId?: string; listState: RequestListState } = $props();
 
   const services = useServiceCapabilities();
-  let validation = $state<string | null>(null);
+  const filters = requestList.useFilters(() => listState);
   let pollInterval = $state<RequestPollInterval>(false);
-  const urlForm = $derived(readRequestForm(page.url.searchParams));
-  const urlFilters = $derived(requestFilters(urlForm));
-  const urlProblem = $derived(requestProblem(urlForm, true));
-  $effect(() => {
-    void page.url.search;
-    validation = null;
-  });
-
-  const requests = createQuery(() => {
-    const applied = urlFilters;
-    const cursor = requestSearch(applied) === requestSearch(listState.applied) ? listState.cursor : undefined;
-    return {
-      ...requestQueries.page(applied, cursor, pollInterval),
-      placeholderData: (previous) => previous,
-      enabled: !requestId && !urlProblem && services.limitsEnforced
-    };
-  });
+  const requests = createQuery(() => ({
+    ...requestQueries.page(filters.applied, filters.cursor, pollInterval),
+    placeholderData: (previous) => previous,
+    enabled: !requestId && !filters.urlProblem && services.limitsEnforced
+  }));
 
   const detail = createQuery(() => ({
     queryKey: requestKeys.detail(requestId),
@@ -60,27 +39,12 @@
 
   function applyFilters(event: SubmitEvent) {
     event.preventDefault();
-    validation = requestProblem(listState, false, listState.applied);
-    if (validation) return;
-    const lookupId = listState.requestId.trim();
-    if (lookupId && UUID.test(lookupId)) {
-      const otherFilters = requestFilters({ ...listState, requestId: '' }, listState.applied);
-      const search = requestSearch(otherFilters);
-      void goto(resolve(`requests/${lookupId}${search ? `?${search}` : ''}`), { reset: false });
-      return;
-    }
-    applyListSearch(listState, requestUrl, requestSearch(requestFilters(listState, listState.applied)));
-  }
-
-  function applyStatusClass() {
-    validation = requestProblem(listState, false, listState.applied);
-    if (validation) return;
-    applyListSearch(listState, requestUrl, requestSearch(requestFilters(listState, listState.applied)));
-  }
-
-  function resetFilters() {
-    validation = null;
-    applyListSearch(listState, requestUrl, '');
+    const query = filters.validate();
+    if (!query) return;
+    const { request_id: lookupId, ...other } = query;
+    const search = requestSearch(other);
+    if (!lookupId) return filters.applySearch(search);
+    void goto(resolve(`requests/${lookupId}${search ? `?${search}` : ''}`), { reset: false });
   }
 </script>
 
@@ -94,9 +58,9 @@
     {#if !requestId}
       <SavedFilters
         scope="history"
-        search={`?${requestSearch(urlFilters)}`}
+        search={`?${requestSearch(filters.applied)}`}
         apply={(search) => {
-          applyListSearch(listState, requestUrl, search.replace(/^\?/, ''));
+          filters.applySearch(search.replace(/^\?/, ''));
         }}
       />
     {:else if detail.data}
@@ -126,12 +90,12 @@
     {requests}
     bind:listState
     {applyFilters}
-    {resetFilters}
-    onStatusClassChange={applyStatusClass}
+    resetFilters={filters.reset}
+    onStatusClassChange={filters.apply}
     {pollInterval}
     onPollChange={(interval) => (pollInterval = interval)}
-    problem={validation ?? urlProblem}
-    queryProblem={urlProblem}
+    problem={filters.problem}
+    queryProblem={filters.urlProblem}
   />{/if}
 
 <style>

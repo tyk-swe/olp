@@ -27,7 +27,7 @@ type boundExchange struct {
 }
 
 func (s *Services) bindExchange(x *Run, provider *routing.Provider, slot routing.Slot, model string, config connectors.Config, state *attemptState) *boundExchange {
-	return &boundExchange{egress: s.Egress, auth: s.core.auth, call: x, config: config, target: s.targetBinding(x, provider, slot, model), state: state}
+	return &boundExchange{egress: s.Egress, auth: s.auth, call: x, config: config, target: s.targetBinding(x, provider, slot, model), state: state}
 }
 
 func (e *boundExchange) validateBaseEndpoint(endpoint string) error {
@@ -110,7 +110,7 @@ func parseUpstreamRejection(resp *http.Response, cfg connectors.Config, x *Run, 
 }
 
 func (s *Services) targetResolver() invoke.Resolver {
-	return invoke.Resolver{Credentials: s.Runtime, Policy: s.Egress, Connections: s.core.connections, DefaultClient: s.core.client, HeaderTimeout: UpstreamHeaderTimeout}
+	return invoke.Resolver{Credentials: s.Runtime, Policy: s.Egress, Connections: s.connections, DefaultClient: s.client, HeaderTimeout: UpstreamHeaderTimeout}
 }
 
 func (s *Services) targetBinding(x *Run, provider *routing.Provider, slot routing.Slot, model string) invoke.Binding {

@@ -108,7 +108,7 @@ func validateSlotCredentialSource(slot slotInput, source secrets.Credential) err
 	return problem.Invalid("credential", "Choose a new credential or an existing credential version.")
 }
 
-func (s *slotService) writeSlot(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) writeSlot(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.access
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
@@ -143,7 +143,7 @@ func (s *slotService) writeSlot(r *http.Request, _ authz.Principal) (httpkit.Rep
 		if err = matchSlot(r, current, existing); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := s.saveDraftSlot(r.Context(), tx, current, slotID, slot, source, existing, len(slots)); err != nil {
+		if err := s.drafts.saveDraftSlot(r.Context(), tx, current, slotID, slot, source, existing, len(slots)); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		updated, err := readProvider(r.Context(), tx, id)
@@ -159,7 +159,7 @@ func (s *slotService) writeSlot(r *http.Request, _ authz.Principal) (httpkit.Rep
 	})
 }
 
-func (s *slotService) saveDraftSlot(ctx context.Context, tx pgx.Tx, current *record, slotID string, slot slotInput, source secrets.Credential, existing *slotRow, slotCount int) error {
+func (s *Drafts) saveDraftSlot(ctx context.Context, tx pgx.Tx, current *record, slotID string, slot slotInput, source secrets.Credential, existing *slotRow, slotCount int) error {
 	id := current.ID
 	if existing == nil && slotCount >= maxSlots {
 		return problem.Fail(422, "slot_limit", "A connection can hold at most 64 credential slots.")
@@ -191,7 +191,7 @@ func (s *slotService) saveDraftSlot(ctx context.Context, tx pgx.Tx, current *rec
 	return err
 }
 
-func (s *slotService) slotCredential(ctx context.Context, tx pgx.Tx, current *record, slot slotInput, source secrets.Credential, existing *slotRow) (*string, error) {
+func (s *Drafts) slotCredential(ctx context.Context, tx pgx.Tx, current *record, slot slotInput, source secrets.Credential, existing *slotRow) (*string, error) {
 	switch {
 	case source != nil:
 		if !current.Connection.Document().CredentialRequired() {
@@ -200,7 +200,7 @@ func (s *slotService) slotCredential(ctx context.Context, tx pgx.Tx, current *re
 		if current.Connection.Document().Grant() {
 			return nil, problem.Fail(422, "credential_forbidden", grantEnrollmentOnly)
 		}
-		stored, _, err := s.credentials.StoreCredential(ctx, tx, current.ID, source)
+		stored, _, err := s.StoreCredential(ctx, tx, current.ID, source)
 		return &stored, err
 	case slot.CredentialVersionID != nil:
 		var revoked, lapsed bool
@@ -231,7 +231,7 @@ func matchSlot(r *http.Request, current *record, slot *slotRow) error {
 	return httpkit.Match(r, slot.ETag)
 }
 
-func (s *slotService) getSlot(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) getSlot(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	providerID, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -259,7 +259,7 @@ func (s *slotService) getSlot(r *http.Request, p authz.Principal) (httpkit.Reply
 	}{slot.reply(), providerID, slot.Default, slot.ETag}, slot.ETag), nil
 }
 
-func (s *slotService) deleteSlot(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) deleteSlot(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	providerID, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -281,7 +281,7 @@ func (s *slotService) deleteSlot(r *http.Request, _ authz.Principal) (httpkit.Re
 		if err = matchSlot(r, current, slot); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		etag, err := s.deleteDraftSlot(r.Context(), tx, providerID, slotID, slot)
+		etag, err := deleteDraftSlot(r.Context(), tx, providerID, slotID, slot)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -289,7 +289,7 @@ func (s *slotService) deleteSlot(r *http.Request, _ authz.Principal) (httpkit.Re
 	})
 }
 
-func (s *slotService) deleteDraftSlot(ctx context.Context, tx pgx.Tx, providerID, slotID string, slot *slotRow) (string, error) {
+func deleteDraftSlot(ctx context.Context, tx pgx.Tx, providerID, slotID string, slot *slotRow) (string, error) {
 	if slot.Default {
 		return "", problem.Fail(409, "default_slot_required", "The default credential slot cannot be deleted.")
 	}

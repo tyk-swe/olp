@@ -1,22 +1,9 @@
-import type { MediaJobFilters } from '#lib/features/media/api.js';
+import type { MediaJobQuery } from '#lib/features/media/api.js';
 import { MEDIA_JOB_LIFECYCLES, MEDIA_JOB_STATES } from '#lib/management/enums.js';
 import { MEDIA_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
+import { filteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
 import { buildFilterQuery, timeRangeProblem } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
-
-export type MediaJobForm = {
-  route: string;
-  jobState: string;
-  lifecycle: string;
-  apiKeyId: string;
-  providerId: string;
-  createdAfter: string;
-  createdBefore: string;
-};
-
-export type MediaJobQuery = Omit<MediaJobFilters, 'cursor'>;
-export type MediaJobListState = FilteredListState<MediaJobForm, MediaJobQuery>;
 
 const params = {
   route: 'route',
@@ -26,12 +13,17 @@ const params = {
   providerId: 'provider_id',
   createdAfter: 'created_after',
   createdBefore: 'created_before'
-} as const;
+} as const satisfies Record<string, keyof MediaJobQuery>;
+
+const timeFields = ['createdAfter', 'createdBefore'] as const;
+
+export type MediaJobForm = Record<keyof typeof params, string>;
+export type MediaJobListState = FilteredListState<MediaJobForm, MediaJobQuery>;
 
 export function mediaJobFilters(state: MediaJobForm, applied?: MediaJobQuery): MediaJobQuery {
   return buildFilterQuery<MediaJobForm, MediaJobQuery>(state, params, {
     limit: MEDIA_JOB_PAGE_SIZE,
-    timeFields: ['createdAfter', 'createdBefore'],
+    timeFields,
     applied
   });
 }
@@ -72,17 +64,10 @@ export function mediaJobProblem(form: MediaJobForm, fromUrl = false, applied?: M
   );
 }
 
-const mediaJobUrlList = filteredUrlList<MediaJobForm, MediaJobQuery>({
+export const { list: mediaJobList, url: mediaJobUrl } = filteredUrlList<MediaJobForm, MediaJobQuery>({
   path: 'media-jobs',
   params,
-  timeFields: ['createdAfter', 'createdBefore'],
+  timeFields,
   toQuery: mediaJobFilters,
   problem: mediaJobProblem
 });
-
-export const {
-  list: mediaJobList,
-  readForm: readMediaJobForm,
-  search: mediaJobSearch,
-  url: mediaJobUrl
-} = mediaJobUrlList;

@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/agents"
 	a2aadmin "github.com/tyk-swe/olp/internal/agents/a2a/admin"
 	delegationadmin "github.com/tyk-swe/olp/internal/agents/delegation/admin"
 	"github.com/tyk-swe/olp/internal/agents/investigations"
@@ -31,7 +30,6 @@ import (
 	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
-	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/playground"
 	personaladmin "github.com/tyk-swe/olp/internal/grants/personal/admin"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -122,10 +120,10 @@ func (m Management) Register(mux *http.ServeMux) {
 }
 
 func (m Management) fleetHealth() observability.FleetHealth {
-	if m.stores.shared == nil {
+	if m.stores.fleet == nil {
 		return nil
 	}
-	return m.stores.shared.Fleet
+	return m.stores.fleet
 }
 
 func (f foundation) installationSecrets() secrets.SecretStore {
@@ -248,7 +246,7 @@ func guardrailsHTTPError(err error) error {
 
 func (m Management) registerAgents(mux *http.ServeMux) {
 	plane := m.serving.agents
-	a2aadmin.NewAPI(m.Access, plane.tasks, agents.NewTaskOperations(plane.tasks, plane.peers, plane.grants)).Register(mux)
+	a2aadmin.NewAPI(m.Access, plane.tasks, plane.operations).Register(mux)
 	publications.New(m.Access, m.core.policy, plane.peers.ValidateCard, m.installationSecrets(), publishRuntime).Register(mux)
 	runsadmin.NewAPI(m.Access).Register(mux)
 	tasksadmin.NewAPI(m.Access).Register(mux)
@@ -266,20 +264,16 @@ func (m Management) registerRouting(mux *http.ServeMux) {
 	(&catalog.Server{Access: m.Access, Runtime: m.core.rt, AuthenticateKey: m.catalogAuthority, Origin: m.Access.Origin}).Register(mux)
 	routeServer := &routes.Server{Access: m.Access, Catalog: m.documents.catalog}
 	routeServer.Register(mux)
-	simulate.NewAPI(m.Access, simulate.Config{
+	simulation := simulate.Config{
 		DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.inference.InlineMediaLimits(),
 		Workflows: m.serving.inference.WorkflowResolver(), Release: m.core.rt.Release,
 		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
-		Supply: m.routeSupply(), Fleet: m.fleetHealth(),
-	}).Register(mux)
-}
-
-func (m Management) routeSupply() routing.SupplyReader {
-	shared := m.stores.shared
-	if shared == nil {
-		return nil
+		Fleet: m.fleetHealth(),
 	}
-	return quota.NewAdmission(shared.Limiter, shared.Fleet, nil, m.log)
+	if admission := m.serving.gateway.Admission; admission != nil {
+		simulation.Supply = admission
+	}
+	simulate.NewAPI(m.Access, simulation).Register(mux)
 }
 
 func (m Management) catalogAuthority(r *http.Request) (keyauthority.Authority, error) {
@@ -295,8 +289,8 @@ func (m Management) catalogAuthority(r *http.Request) (keyauthority.Authority, e
 
 func (m Management) registerProviders(mux *http.ServeMux) *providers.Server {
 	var quotas providers.QuotaSource
-	if shared := m.stores.shared; shared != nil {
-		quotas = shared.Fleet
+	if m.stores.fleet != nil {
+		quotas = m.stores.fleet
 	}
 	providerServer := providers.New(providers.Deps{
 		Access: m.Access, Secrets: m.installationSecrets(), Egress: m.core.policy, Getenv: os.Getenv, ExternalSecrets: store.New(*m.core.policy, os.Getenv),
