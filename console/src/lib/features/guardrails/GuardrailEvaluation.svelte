@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -47,6 +48,7 @@
 <form class="card form-card" onsubmit={evaluate}>
   <h2>Try a policy</h2>
   <p class="section-help">External guardrails send input to their configured endpoints.</p>
+  <FormRequiredLegend />
   <SelectField
     label="Policy revision"
     required

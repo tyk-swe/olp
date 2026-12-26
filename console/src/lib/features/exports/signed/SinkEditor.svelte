@@ -10,6 +10,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { stateLabel } from '#lib/format.js';
@@ -62,6 +63,7 @@
 </script>
 
 <form class="form-card" novalidate onsubmit={submit}>
+  <FormRequiredLegend />
   <fieldset disabled={action.busy}>
     <InputField label="Name" error={action.fieldErrors.name} required bind:value={draft.name} />
     <SelectField

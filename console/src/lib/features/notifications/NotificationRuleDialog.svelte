@@ -77,7 +77,7 @@
   );
 </script>
 
-<FormDialog title="New alert rule" placement="side" {dirty} {busy} {onClose}>
+<FormDialog title="New alert rule" placement="side" requiredLegend {dirty} {busy} {onClose}>
   {#snippet children(close)}
     <form onsubmit={onSubmit}>
       <fieldset disabled={busy}>

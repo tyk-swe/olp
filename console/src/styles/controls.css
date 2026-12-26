@@ -316,6 +316,30 @@ label.form-field {
   font-weight: 500;
 }
 
+.required-marker {
+  margin-left: 0.1875rem;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.required-marker:empty::after {
+  content: '*';
+}
+
+.form-required-legend {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--text-caption);
+}
+
+.form-required-legend .required-marker {
+  margin-left: 0;
+}
+
+.form-dialog-legend {
+  margin-bottom: 0.75rem;
+}
+
 label.form-field :is(input, select, textarea, small, .field-error) {
   font-weight: 400;
 }

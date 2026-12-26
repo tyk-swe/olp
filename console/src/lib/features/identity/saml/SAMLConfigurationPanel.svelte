@@ -5,6 +5,7 @@
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
@@ -108,6 +109,7 @@
   >
     <form novalidate class="stack" bind:this={form} onsubmit={save}>
       <FormErrorSummary message={saml.error} flush />
+      <FormRequiredLegend />
       <fieldset class="stack" disabled={saml.busy || !editable}>
         <legend>Identity provider</legend><CheckField bind:checked={draft.enabled} label="Enable SAML sign-in" />
         <FormField label="Metadata URL" error={saml.fieldErrors.url}>

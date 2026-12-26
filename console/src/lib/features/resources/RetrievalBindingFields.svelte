@@ -114,27 +114,20 @@
 
 <div class="form-grid">
   <InputField label="Name" error={errors.name} bind:value={draft.name} required maxlength={100} />
-  <FormField label="Owning project" error={errors.project}>
+  <FormField label="Owning project" error={errors.project} required>
     {#snippet control(attributes)}
       <EntityPicker
         {...attributes}
         source={projectOptions}
         emptyLabel="Choose a project"
         bind:value={draft.project}
-        required
         readonly={existing}
       />
     {/snippet}
   </FormField>
-  <FormField label="Route">
+  <FormField label="Route" required>
     {#snippet control(attributes)}
-      <EntityPicker
-        {...attributes}
-        source={routeSlugOptions}
-        emptyLabel="Choose a route"
-        bind:value={draft.route}
-        required
-      />
+      <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="Choose a route" bind:value={draft.route} />
     {/snippet}
   </FormField>
   <InputField label="Target ID" error={errors.target} class="mono" bind:value={draft.target} required />

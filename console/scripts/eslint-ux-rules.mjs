@@ -528,10 +528,83 @@ function onclickMutatesList(attr, sourceCode, scriptFunctions) {
   return false;
 }
 
+/** @param {AstNode[]} attrs */
+function hasNonFalseRequiredAttr(attrs) {
+  const requiredAttr = attrs.find(
+    /** @param {AstNode} attr */
+    (attr) => getAttrName(attr) === 'required'
+  );
+  if (!requiredAttr) return false;
+  if (requiredAttr.type === 'SvelteShorthandAttribute') return true;
+  if (requiredAttr.type !== 'SvelteAttribute') return false;
+  const parts = requiredAttr.value ?? [];
+  if (parts.length === 0) return true;
+  if (parts.length === 1 && parts[0].type === 'SvelteMustacheTag') {
+    const expr = parts[0].expression;
+    if (expr?.type === 'Literal' && (expr.value === false || expr.value === null)) return false;
+    if (expr?.type === 'Identifier' && expr.name === 'undefined') return false;
+  }
+  return true;
+}
+
 /** @type {import('eslint').ESLint.Plugin} */
 export const consoleUxPlugin = {
   meta: { name: 'console-ux' },
   rules: {
+    'require-form-field-required': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Require <FormField> to pass required when a nested control sets required so the visual required marker renders.'
+        },
+        schema: [],
+        messages: {
+          missingFormFieldRequired:
+            '<FormField> wraps a required control without setting required. Pass required (or required={...}) on <FormField> so the visual required marker renders and forwards required via controlAttributes.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const filename = context.filename ?? '';
+        if (filename.endsWith('/FormField.svelte') || filename.endsWith('\\FormField.svelte')) {
+          return {};
+        }
+
+        /** @type {Array<{ node: AstNode; hasRequired: boolean }>} */
+        const formFieldStack = [];
+        /** @type {Set<AstNode>} */
+        const reported = new Set();
+
+        return {
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            const name = getElementName(node);
+            const attrs = node.startTag?.attributes ?? [];
+            if (name === 'FormField') {
+              formFieldStack.push({ node, hasRequired: hasNonFalseRequiredAttr(attrs) });
+              return;
+            }
+
+            if (formFieldStack.length === 0) return;
+            const currentFormField = formFieldStack[formFieldStack.length - 1];
+            if (currentFormField.hasRequired || reported.has(currentFormField.node)) return;
+
+            if (hasNonFalseRequiredAttr(attrs)) {
+              reported.add(currentFormField.node);
+              context.report({ node: currentFormField.node, messageId: 'missingFormFieldRequired' });
+            }
+          },
+          /** @param {AstNode} node */
+          'SvelteElement:exit'(node) {
+            if (getElementName(node) === 'FormField') {
+              formFieldStack.pop();
+            }
+          }
+        };
+      }
+    },
+
     'no-dangling-aria-controls': {
       meta: {
         type: 'problem',

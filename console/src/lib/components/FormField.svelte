@@ -2,7 +2,12 @@
   import type { Snippet } from 'svelte';
   import FieldError from '#lib/components/FieldError.svelte';
 
-  type ControlAttributes = { id: string; 'aria-invalid': 'true' | undefined; 'aria-describedby': string | undefined };
+  type ControlAttributes = {
+    id: string;
+    required: boolean | undefined;
+    'aria-invalid': 'true' | undefined;
+    'aria-describedby': string | undefined;
+  };
 
   let {
     id: explicitId,
@@ -12,6 +17,7 @@
     hint,
     unit,
     unitLabel,
+    required = false,
     hasControl = true,
     full = false,
     compact = false,
@@ -25,6 +31,7 @@
     hint?: string;
     unit?: string;
     unitLabel?: string;
+    required?: boolean;
     hasControl?: boolean;
     full?: boolean;
     compact?: boolean;
@@ -39,6 +46,7 @@
   const unitId = $derived(`${id}-unit`);
   const controlAttributes = $derived<ControlAttributes>({
     id,
+    required: required || undefined,
     'aria-invalid': error || externalErrorId ? 'true' : undefined,
     'aria-describedby':
       [error && errorId, externalErrorId, hint && hintId, unit && hasControl && unitId].filter(Boolean).join(' ') ||
@@ -48,7 +56,9 @@
 
 <div class="form-field" class:full class:compact>
   {#if hasControl}
-    <label for={id}>{label}</label>
+    <label for={id}>
+      {label}{#if required}<span class="required-marker" aria-hidden="true"></span>{/if}
+    </label>
   {:else}
     <span class="field-label">{label}</span>
   {/if}

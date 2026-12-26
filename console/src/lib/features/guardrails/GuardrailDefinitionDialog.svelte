@@ -237,6 +237,7 @@
   description={selected ? `Revision ${selected.revision}` : undefined}
   placement="side"
   size="wide"
+  requiredLegend
   {dirty}
   {busy}
   {onClose}

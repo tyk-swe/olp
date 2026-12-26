@@ -22,6 +22,7 @@
   import { setContext, untrack, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Dialog from '#lib/components/Dialog.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
 
   let {
     title,
@@ -30,9 +31,10 @@
     placement = 'center',
     size = 'normal',
     dismissOnBackdrop = false,
+    requiredLegend = false,
     busy,
     dirty,
-    children,
+    children: content,
     canClose = () => true,
     onClose = () => {}
   }: {
@@ -42,6 +44,7 @@
     placement?: 'center' | 'side';
     size?: 'normal' | 'wide';
     dismissOnBackdrop?: boolean;
+    requiredLegend?: boolean;
     busy: boolean;
     dirty: boolean;
     children: Snippet<[close: () => void]>;
@@ -75,5 +78,11 @@
   dirty={effectiveDirty}
   canClose={() => !effectiveBusy && canClose()}
   {onClose}
-  {children}
-/>
+>
+  {#snippet children(close)}
+    {#if requiredLegend}
+      <FormRequiredLegend class="form-dialog-legend" />
+    {/if}
+    {@render content(close)}
+  {/snippet}
+</Dialog>

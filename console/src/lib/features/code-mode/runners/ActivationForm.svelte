@@ -4,6 +4,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import FilterStatus from '#lib/components/FilterStatus.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -84,6 +85,7 @@
 <form class="stack" novalidate onsubmit={submit}>
   <fieldset class="stack" disabled={action.busy || disabled || activated}>
     <legend>Activate account</legend>
+    <FormRequiredLegend />
     <SelectField
       label="Protocol"
       placeholder="Choose protocol"

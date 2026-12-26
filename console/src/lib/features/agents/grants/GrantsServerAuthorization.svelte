@@ -4,6 +4,7 @@
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
@@ -50,6 +51,7 @@
         void saveConfiguration();
       }}
     >
+      <FormRequiredLegend />
       <InputField
         label="Client ID"
         required
@@ -144,13 +146,12 @@
         void startEnrollment();
       }}
     >
-      <FormField label="API key">
+      <FormField label="API key" required>
         {#snippet control(attributes)}
           <EntityPicker
             {...attributes}
             source={apiKeyOptions}
             emptyLabel="Choose an API key"
-            required
             value={pageState.fields.keyID}
             onchange={(next) => setField('keyID', next)}
           />

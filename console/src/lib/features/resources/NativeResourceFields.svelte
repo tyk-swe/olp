@@ -142,7 +142,11 @@
     />
   {/if}
   {#if multipart}
-    {#key filePickerKey}<FormField label={requiresMultipart ? 'Skill files' : 'Container file'} hint="4 MiB total.">
+    {#key filePickerKey}<FormField
+        label={requiresMultipart ? 'Skill files' : 'Container file'}
+        hint="4 MiB total."
+        required
+      >
         {#snippet control(attributes)}
           <input
             {...attributes}
@@ -151,7 +155,6 @@
             onchange={(event) => {
               files = Array.from(event.currentTarget.files ?? []);
             }}
-            required
           />
         {/snippet}
       </FormField>{/key}

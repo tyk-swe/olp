@@ -2,6 +2,7 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { stateTitle } from '#lib/format.js';
   import { oidcKeys } from '#lib/features/identity/oidc/api.js';
@@ -168,6 +169,7 @@
   <ConflictNotice notice={concurrentNotice} onReload={reload} disabled={write.busy} />
   <form class="oidc-grid" onsubmit={save} oninput={touch} onchange={touch} novalidate>
     <FormErrorSummary message={write.error} flush full />
+    <FormRequiredLegend class="full" />
     <section class="card stack-card" aria-labelledby="oidc-heading">
       <div class="heading-row">
         <h2 id="oidc-heading">OpenID Connect</h2>

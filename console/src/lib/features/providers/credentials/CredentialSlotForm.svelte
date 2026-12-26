@@ -3,6 +3,7 @@
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { apiKeyOptions, routeSlugOptions } from '#lib/domain/options.js';
@@ -52,6 +53,7 @@
 <form onsubmit={onSubmit}>
   <fieldset class="stack" disabled={!canManage || Boolean(busy)}>
     <legend class="sr-only">Credential settings</legend>
+    <FormRequiredLegend />
     <div class="form-grid">
       <InputField label="Name" error={errors.name} required bind:value={slot.name} />
       <InputField

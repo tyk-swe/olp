@@ -201,6 +201,7 @@
 <FormDialog
   title={isEdit ? 'Edit budget group' : 'New budget group'}
   placement="side"
+  requiredLegend
   {dirty}
   busy={action.busy}
   dismissOnBackdrop={false}

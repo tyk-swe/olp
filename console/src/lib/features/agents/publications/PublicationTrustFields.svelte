@@ -2,6 +2,7 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
@@ -11,12 +12,14 @@
   let {
     form = $bindable(),
     canTrust,
+    showRequiredLegend = true,
     credential = $bindable(),
     removeCredential = $bindable(),
     entraClientSecret = $bindable()
   }: {
     form: PublicationForm;
     canTrust: boolean | undefined;
+    showRequiredLegend?: boolean;
     credential: string;
     removeCredential: boolean;
     entraClientSecret: string;
@@ -25,6 +28,9 @@
   const protocolLabels: Record<PublicationForm['protocol'], string> = { 'a2a-1.0.0': 'A2A 1.0.0' };
 </script>
 
+{#if showRequiredLegend}
+  <FormRequiredLegend />
+{/if}
 <div class="form-grid">
   <SelectField label="Protocol contract" options={protocolLabels} bind:value={form.protocol} />
   <InputField label="Approved endpoint" type="url" required disabled={!canTrust} bind:value={form.endpoint} />
@@ -36,13 +42,12 @@
     disabled={!canTrust}
     bind:value={form.cardDigest}
   />
-  <FormField label={FIELDS.pricingRevisionId.label} hint={FIELDS.pricingRevisionId.hint}>
+  <FormField label={FIELDS.pricingRevisionId.label} hint={FIELDS.pricingRevisionId.hint} required>
     {#snippet control(attributes)}
       <EntityPicker
         {...attributes}
         source={pricingRevisionOptions}
         emptyLabel="Choose a pricing revision"
-        required
         bind:value={form.pricingRevision}
       />
     {/snippet}

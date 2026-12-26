@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { bundledCatalogHint } from './pricingSourcePresentation.js';
@@ -31,6 +32,7 @@
 </script>
 
 <form class="stack" onsubmit={onSubmit}>
+  <FormRequiredLegend />
   <fieldset class="form-grid" disabled={busy}>
     <InputField label="Source name" placeholder="e.g. Production mirror" required data-autofocus bind:value={name} />
     <SelectField label="Format" options={formatLabels} bind:value={format} />
