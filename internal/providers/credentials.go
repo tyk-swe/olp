@@ -83,7 +83,7 @@ func scanCredentialItem(row pgx.CollectableRow) (credentialItem, error) {
 	return item, nil
 }
 
-func (s *credentialService) credentials(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) credentials(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -120,7 +120,7 @@ type rotateRequest struct {
 }
 
 // Published revisions keep the credential version they were activated with.
-func (s *credentialService) rotate(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) rotate(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.access
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
@@ -152,7 +152,7 @@ func (s *credentialService) rotate(r *http.Request, _ authz.Principal) (httpkit.
 		if cfg.Grant() {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(422, "credential_forbidden", grantEnrollmentOnly)
 		}
-		rotated, err := s.rotateCredential(r.Context(), tx, id, source)
+		rotated, err := s.drafts.rotateCredential(r.Context(), tx, id, source)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -170,13 +170,13 @@ type credentialChange struct {
 
 // Revoking makes a version unusable in drafts, published revisions and the
 // gateways that learn it through the authority refresh, and ends its grant.
-func (s *credentialService) revoke(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) revoke(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return providerMutation(s.access, r, revokePlan, "provider.credential.revoke", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		credentialID, err := httpkit.IDParam(r, "credential_id")
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		revoked, err := s.revokeCredential(ctx, tx, current, credentialID)
+		revoked, err := revokeCredential(ctx, tx, current, credentialID)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
@@ -190,7 +190,7 @@ type credentialRotation struct {
 	ETag    string
 }
 
-func (s *credentialService) rotateCredential(ctx context.Context, tx pgx.Tx, id string, source secrets.Credential) (credentialRotation, error) {
+func (s *Drafts) rotateCredential(ctx context.Context, tx pgx.Tx, id string, source secrets.Credential) (credentialRotation, error) {
 	slots, err := loadSlots(ctx, tx, id)
 	if err != nil {
 		return credentialRotation{}, err
@@ -219,7 +219,7 @@ type revokedCredential struct {
 	ETag       string
 }
 
-func (s *credentialService) revokeCredential(ctx context.Context, tx pgx.Tx, current *record, credentialID string) (revokedCredential, error) {
+func revokeCredential(ctx context.Context, tx pgx.Tx, current *record, credentialID string) (revokedCredential, error) {
 	var version int
 	err := tx.QueryRow(ctx, "UPDATE olp.provider_credentials SET revoked_at=now() WHERE id=$1 AND provider_id=$2 AND revoked_at IS NULL RETURNING version", credentialID, current.ID).Scan(&version)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -253,7 +253,7 @@ func (s *credentialService) revokeCredential(ctx context.Context, tx pgx.Tx, cur
 	return revokedCredential{Version: version, Generation: generation, ETag: etag}, nil
 }
 
-func (s *credentialService) storePlainCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, int, error) {
+func (s *Drafts) storePlainCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, int, error) {
 	id, version, err := insertCredentialVersion(ctx, tx, providerID, nil)
 	if err != nil {
 		return "", 0, err
@@ -261,7 +261,7 @@ func (s *credentialService) storePlainCredential(ctx context.Context, tx pgx.Tx,
 	return id, version, s.secrets.Keys.Store(ctx, tx, s.secrets.Installation, id, secrets.ProviderCredential, []byte(secret), nil)
 }
 
-func (s *credentialService) resolveCredential(ctx context.Context, source secrets.Credential) ([]byte, error) {
+func (s *Server) resolveCredential(ctx context.Context, source secrets.Credential) ([]byte, error) {
 	switch src := source.(type) {
 	case nil:
 		return nil, nil
@@ -274,7 +274,7 @@ func (s *credentialService) resolveCredential(ctx context.Context, source secret
 	}
 }
 
-func (s *credentialService) resolveReference(ctx context.Context, reference store.Reference) ([]byte, error) {
+func (s *Server) resolveReference(ctx context.Context, reference store.Reference) ([]byte, error) {
 	value, err := s.external.Resolve(ctx, reference)
 	if err != nil {
 		return nil, problem.Fail(422, "external_secret_unavailable", "The external credential store could not resolve the requested version.")
@@ -286,10 +286,10 @@ func (s *credentialService) resolveReference(ctx context.Context, reference stor
 	return bytes.TrimRight(value, "\r\n"), nil
 }
 
-func (s *credentialService) StoreCredential(ctx context.Context, tx pgx.Tx, providerID string, source secrets.Credential) (string, int, error) {
+func (s *Drafts) StoreCredential(ctx context.Context, tx pgx.Tx, providerID string, source secrets.Credential) (string, int, error) {
 	switch src := source.(type) {
 	case secrets.External:
-		return s.storeExternalCredential(ctx, tx, providerID, src.Reference)
+		return storeExternalCredential(ctx, tx, providerID, src.Reference)
 	case secrets.Sealed:
 		return s.storePlainCredential(ctx, tx, providerID, src.Secret)
 	default:
@@ -297,7 +297,7 @@ func (s *credentialService) StoreCredential(ctx context.Context, tx pgx.Tx, prov
 	}
 }
 
-func (s *credentialService) storeExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference store.Reference) (string, int, error) {
+func storeExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference store.Reference) (string, int, error) {
 	data, err := json.Marshal(reference)
 	if err != nil {
 		return "", 0, err
@@ -312,7 +312,7 @@ func insertCredentialVersion(ctx context.Context, tx pgx.Tx, providerID string, 
 	return id, version, err
 }
 
-func (s *credentialService) readLocalOrRef(ctx context.Context, q database.Queryer, id string) ([]byte, *store.Reference, error) {
+func (s *Drafts) readLocalOrRef(ctx context.Context, q database.Queryer, id string) ([]byte, *store.Reference, error) {
 	var referenceJSON []byte
 	if err := q.QueryRow(ctx, "SELECT external_reference FROM olp.provider_credentials WHERE id=$1", id).Scan(&referenceJSON); err != nil {
 		return nil, nil, err
@@ -347,12 +347,12 @@ func (s *Drafts) Matches(ctx context.Context, q database.Queryer, current *strin
 	case secrets.Sealed:
 		return s.credentialEquals(ctx, q, *current, bound.Secret)
 	case secrets.External:
-		return s.externalCredentialEquals(ctx, q, *current, bound.Reference)
+		return externalCredentialEquals(ctx, q, *current, bound.Reference)
 	}
 	return false, fmt.Errorf("unsupported credential binding %T", credential)
 }
 
-func (s *credentialService) credentialEquals(ctx context.Context, q database.Queryer, credentialID, secret string) (bool, error) {
+func (s *Drafts) credentialEquals(ctx context.Context, q database.Queryer, credentialID, secret string) (bool, error) {
 	current, err := s.secrets.Keys.Read(ctx, q, s.secrets.Installation, credentialID, secrets.ProviderCredential)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -364,7 +364,7 @@ func (s *credentialService) credentialEquals(ctx context.Context, q database.Que
 	return sha256.Sum256(current) == sha256.Sum256([]byte(secret)), nil
 }
 
-func (s *credentialService) externalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference store.Reference) (bool, error) {
+func externalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference store.Reference) (bool, error) {
 	var data []byte
 	err := q.QueryRow(ctx, "SELECT external_reference FROM olp.provider_credentials WHERE id=$1 AND revoked_at IS NULL", credentialID).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {

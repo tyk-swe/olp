@@ -62,7 +62,7 @@ func draftConfigurationPlan(name string, cfg connection.Configuration) access.Wr
 	return plan
 }
 
-func (s *Drafts) createProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) createProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.access
 	var input createRequest
 	if err := httpkit.DecodeUnique(r, &input); err != nil {
@@ -78,7 +78,7 @@ func (s *Drafts) createProvider(r *http.Request, _ authz.Principal) (httpkit.Rep
 		}
 		return struct{}{}, a.RequireProject(r.Context(), tx, p, input.ProjectID)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		created, err := s.createDraft(r.Context(), tx, p, input, credential)
+		created, err := s.drafts.createDraft(r.Context(), tx, p, input, credential)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -110,7 +110,7 @@ func invalidateEvidence(ctx context.Context, tx pgx.Tx, providerID string) error
 	return err
 }
 
-func (s *Drafts) updateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) updateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -126,10 +126,10 @@ func (s *Drafts) updateProvider(r *http.Request, _ authz.Principal) (httpkit.Rep
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err := s.updateDraft(r.Context(), tx, current, input); err != nil {
+		if _, err := s.drafts.updateDraft(r.Context(), tx, current, input); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		reply, err := s.detailReply(r.Context(), tx, id)
+		reply, err := s.drafts.detailReply(r.Context(), tx, id)
 		return reply, access.Event{Action: "provider.update", Resource: "provider", ID: id}, err
 	})
 }
@@ -191,7 +191,7 @@ func (s *Drafts) restoreDraft(ctx context.Context, tx pgx.Tx, current *record, v
 	return err
 }
 
-func (s *Drafts) restoreActiveAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) restoreActiveAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return providerMutation(s.access, r, providerPlan, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		if current.ActiveRevisionID == nil {
 			return httpkit.Reply{}, problem.Fail(409, "invalid_state", "This connection has no activated revision to restore.")
@@ -200,14 +200,14 @@ func (s *Drafts) restoreActiveAsDraft(r *http.Request, _ authz.Principal) (httpk
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		if err = s.restoreDraft(ctx, tx, current, v); err != nil {
+		if err = s.drafts.restoreDraft(ctx, tx, current, v); err != nil {
 			return httpkit.Reply{}, err
 		}
-		return s.detailReply(ctx, tx, current.ID)
+		return s.drafts.detailReply(ctx, tx, current.ID)
 	})
 }
 
-func (s *Drafts) restoreRevisionAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) restoreRevisionAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	ref := r.PathValue("revision_id")
 	return providerMutation(s.access, r, providerPlan, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		v, err := loadRevision(ctx, tx, current.ID, ref)
@@ -217,10 +217,10 @@ func (s *Drafts) restoreRevisionAsDraft(r *http.Request, _ authz.Principal) (htt
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		if err = s.restoreDraft(ctx, tx, current, v); err != nil {
+		if err = s.drafts.restoreDraft(ctx, tx, current, v); err != nil {
 			return httpkit.Reply{}, err
 		}
-		d, err := s.detail(ctx, tx, current.ID)
+		d, err := s.drafts.detail(ctx, tx, current.ID)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}

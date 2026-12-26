@@ -32,11 +32,11 @@ type kindCapabilitiesReply struct {
 	Capabilities []connection.Capability `json:"capabilities"`
 }
 
-func (s *inventoryService) kinds(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func kinds(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return httpkit.OK(providerKindsReply{Items: connection.Kinds()}), nil
 }
 
-func (s *inventoryService) kindCapabilities(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func kindCapabilities(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	kind := connectors.Kind(r.PathValue("provider_kind"))
 	if _, ok := connection.LookupKind(kind); !ok {
 		return httpkit.Reply{}, problem.Fail(400, "invalid_provider_kind", "This provider kind is not available.")
@@ -44,11 +44,11 @@ func (s *inventoryService) kindCapabilities(r *http.Request, _ authz.Principal) 
 	return httpkit.OK(kindCapabilitiesReply{ProviderKind: kind, Capabilities: probe.OptionsForKind(kind)}), nil
 }
 
-func (s *inventoryService) listVendors(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func listVendors(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return httpkit.OK(connection.Vendors()), nil
 }
 
-func (s *inventoryService) inventory(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
+func (s *Server) inventory(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -154,7 +154,7 @@ type providerProfilesReply struct {
 	Items []connectors.Profile `json:"items"`
 }
 
-func (s *inventoryService) profiles(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) profiles(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	pluginProfiles, err := plugins.Profiles(r.Context(), s.access.Pool)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -180,7 +180,7 @@ type operationDialectsReply struct {
 	Items []operationDialectReply `json:"items"`
 }
 
-func (s *inventoryService) operationDialects(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func operationDialects(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	dialects := registry.Catalog().Dialects()
 	items := make([]operationDialectReply, len(dialects))
 	for i, d := range dialects {

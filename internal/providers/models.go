@@ -20,7 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/probe"
 )
 
-func (s *modelService) models(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) models(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -86,7 +86,7 @@ func lockModel(ctx context.Context, tx pgx.Tx, providerID, modelID string) (stor
 	return scanModel(tx.QueryRow(ctx, "SELECT "+modelColumns+" FROM olp.provider_models WHERE provider_id=$1 AND id=$2 FOR UPDATE", providerID, modelID))
 }
 
-func (s *modelService) setModel(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) setModel(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -99,19 +99,11 @@ func (s *modelService) setModel(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.ProjectRow("providers", id), changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
-		if err := httpkit.Match(r, current.ETag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err := s.setDraftModel(r.Context(), tx, current, modelID, input); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		reply, err := s.drafts.detailReply(r.Context(), tx, id)
-		return reply, access.Event{Action: "provider.model.update", Resource: "provider_model", ID: modelID}, err
-	})
+	event := access.Event{Action: "provider.model.update", Resource: "provider_model", ID: modelID}
+	return s.updateModels(r, id, []string{modelID}, input, event)
 }
 
-func (s *modelService) setModels(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) setModels(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -127,15 +119,21 @@ func (s *modelService) setModels(r *http.Request, _ authz.Principal) (httpkit.Re
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.ProjectRow("providers", id), changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	event := access.Event{Action: "provider.models.update", Resource: "provider", ID: id}
+	return s.updateModels(r, id, modelIDs, setModelRequest{Enabled: *input.Enabled}, event)
+}
+
+func (s *Server) updateModels(r *http.Request, id string, modelIDs []string, input setModelRequest, event access.Event) (httpkit.Reply, error) {
+	ctx := r.Context()
+	return access.Transact(s.access, r, providerPlan(id), changeable(ctx, id), func(tx pgx.Tx, _ authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := s.setDraftModels(r.Context(), tx, current, modelIDs, *input.Enabled); err != nil {
+		if err := setDraftModels(ctx, tx, current, modelIDs, input); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		reply, err := s.drafts.detailReply(r.Context(), tx, id)
-		return reply, access.Event{Action: "provider.models.update", Resource: "provider", ID: id}, err
+		reply, err := s.drafts.detailReply(ctx, tx, id)
+		return reply, event, err
 	})
 }
 
@@ -168,7 +166,7 @@ func (input setModelRequest) capabilitiesFor(transport connectors.Config, curren
 	return capabilities, nil
 }
 
-func (s *modelService) updateDraftModel(ctx context.Context, tx pgx.Tx, current *record, modelID string, input setModelRequest) error {
+func updateDraftModel(ctx context.Context, tx pgx.Tx, current *record, modelID string, input setModelRequest) error {
 	m, err := lockModel(ctx, tx, current.ID, modelID)
 	if err != nil {
 		return err
@@ -185,18 +183,9 @@ func (s *modelService) updateDraftModel(ctx context.Context, tx pgx.Tx, current 
 	return err
 }
 
-func (s *modelService) setDraftModel(ctx context.Context, tx pgx.Tx, current *record, modelID string, input setModelRequest) error {
-	if err := s.updateDraftModel(ctx, tx, current, modelID, input); err != nil {
-		return err
-	}
-	_, err := touch(ctx, tx, current.ID)
-	return err
-}
-
-func (s *modelService) setDraftModels(ctx context.Context, tx pgx.Tx, current *record, modelIDs []string, enabled bool) error {
-	input := setModelRequest{Enabled: enabled}
+func setDraftModels(ctx context.Context, tx pgx.Tx, current *record, modelIDs []string, input setModelRequest) error {
 	for _, modelID := range modelIDs {
-		if err := s.updateDraftModel(ctx, tx, current, modelID, input); err != nil {
+		if err := updateDraftModel(ctx, tx, current, modelID, input); err != nil {
 			return err
 		}
 	}
@@ -204,7 +193,7 @@ func (s *modelService) setDraftModels(ctx context.Context, tx pgx.Tx, current *r
 	return err
 }
 
-func (s *modelService) storeDiscoveredModels(ctx context.Context, tx pgx.Tx, current *record, models []probe.DiscoveredModel, upstream bool, at time.Time) error {
+func (s *Drafts) storeDiscoveredModels(ctx context.Context, tx pgx.Tx, current *record, models []probe.DiscoveredModel, upstream bool, at time.Time) error {
 	document := current.Connection.Document()
 	metadata := maps.Clone(document.Options.Models)
 	for _, m := range models {
@@ -221,7 +210,7 @@ func (s *modelService) storeDiscoveredModels(ctx context.Context, tx pgx.Tx, cur
 		}
 	}
 	document.Options.Models = metadata
-	changed, err := s.drafts.updateDraft(ctx, tx, current, updateRequest{Name: current.Name, Configuration: document})
+	changed, err := s.updateDraft(ctx, tx, current, updateRequest{Name: current.Name, Configuration: document})
 	if err != nil {
 		return err
 	}

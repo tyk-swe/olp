@@ -211,7 +211,7 @@ func (s *Drafts) summaryConnectorReady(kind connectors.Kind, authMode connectors
 	return true, nil
 }
 
-func (s *Drafts) providers(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
+func (s *Server) providers(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -227,7 +227,7 @@ func (s *Drafts) providers(r *http.Request, principal authz.Principal) (httpkit.
 	defer rows.Close()
 	var items []providerSummary
 	for rows.Next() {
-		summary, err := s.scanSummary(rows)
+		summary, err := s.drafts.scanSummary(rows)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
@@ -239,12 +239,12 @@ func (s *Drafts) providers(r *http.Request, principal authz.Principal) (httpkit.
 	return httpkit.ListReplyBy(items, page, func(item providerSummary) string { return item.ID }), nil
 }
 
-func (s *Drafts) provider(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) provider(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	d, err := s.visibleDetail(r.Context(), s.access.Pool, p, id)
+	d, err := s.drafts.visibleDetail(r.Context(), s.access.Pool, p, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -272,7 +272,7 @@ func ReadProviderNames(ctx context.Context, q database.Queryer) (map[string]stri
 
 // Deletion is deliberately separate from disable: it removes an unused draft,
 // while published revisions and retained evidence remain addressable.
-func (s *Drafts) deleteProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) deleteProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err

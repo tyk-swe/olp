@@ -28,7 +28,7 @@ type preparedProbe struct {
 
 // Project scope is checked first so a provider outside it answers 404 before
 // its precondition or credential is consulted.
-func (s *modelService) prepare(r *http.Request, id string) (*record, probe.Target, error) {
+func (s *Server) prepareProbe(r *http.Request, id string) (*record, probe.Target, error) {
 	snapshot, err := access.Prepare(s.access, r, providerPlan(id), func(tx pgx.Tx, p authz.Principal) (preparedProbe, error) {
 		current, err := readProbeProvider(r, p, tx, id)
 		if err != nil {
@@ -57,7 +57,7 @@ func (s *modelService) prepare(r *http.Request, id string) (*record, probe.Targe
 		var local []byte
 		var ref *store.Reference
 		if cfg.CredentialRequired() {
-			local, ref, err = s.credentials.readLocalOrRef(r.Context(), tx, *slot.CredentialID)
+			local, ref, err = s.drafts.readLocalOrRef(r.Context(), tx, *slot.CredentialID)
 			if err != nil {
 				return preparedProbe{}, err
 			}
@@ -68,7 +68,7 @@ func (s *modelService) prepare(r *http.Request, id string) (*record, probe.Targe
 		return nil, probe.Target{}, err
 	}
 	if snapshot.reference != nil {
-		credential, err := s.credentials.resolveReference(r.Context(), *snapshot.reference)
+		credential, err := s.resolveReference(r.Context(), *snapshot.reference)
 		if err != nil {
 			return nil, probe.Target{}, err
 		}
@@ -89,7 +89,7 @@ func readProbeProvider(r *http.Request, p authz.Principal, q database.Queryer, i
 }
 
 type probeReply struct {
-	ProviderID       string    `json:"provider_id"`
+	ProviderID       string    `json:"provider_id,omitempty"`
 	Succeeded        bool      `json:"succeeded"`
 	CheckedAt        time.Time `json:"checked_at"`
 	ProbeType        string    `json:"probe_type"`
@@ -97,11 +97,18 @@ type probeReply struct {
 	DiscoveredModels *int      `json:"discovered_models"`
 }
 
-func probeOutcome(models []probe.DiscoveredModel, err error) (bool, *int, string) {
+func (s *Server) runProbe(ctx context.Context, target probe.Target) probeReply {
+	defer clear(target.Credential)
+	reply := probeReply{ProviderID: target.ProviderID, CheckedAt: time.Now().UTC(), ProbeType: "models"}
+	models, err := s.prober.ListModelFacts(ctx, target)
 	if err != nil {
-		return false, nil, probe.Classify(err).Detail
+		reply.Detail = probe.Classify(err).Detail
+		return reply
 	}
-	return true, new(len(models)), fmt.Sprintf("Reached the upstream; %d models listed.", len(models))
+	reply.Succeeded = true
+	reply.DiscoveredModels = new(len(models))
+	reply.Detail = fmt.Sprintf("Reached the upstream; %d models listed.", len(models))
+	return reply
 }
 
 type probeDraftRequest struct {
@@ -110,14 +117,6 @@ type probeDraftRequest struct {
 	CredentialReference *store.Reference         `json:"credential_reference,omitempty"`
 	Model               *string                  `json:"model"`
 	ProjectID           *string                  `json:"project_id"`
-}
-
-type probeDraftReply struct {
-	Succeeded        bool      `json:"succeeded"`
-	CheckedAt        time.Time `json:"checked_at"`
-	ProbeType        string    `json:"probe_type"`
-	Detail           string    `json:"detail"`
-	DiscoveredModels *int      `json:"discovered_models"`
 }
 
 func checkDraftProbeConfiguration(cfg connection.Configuration, credential secrets.Credential) error {
@@ -136,7 +135,7 @@ func checkDraftProbeConfiguration(cfg connection.Configuration, credential secre
 	return nil
 }
 
-func (s *modelService) validateDraftProbe(ctx context.Context, q database.Queryer, p authz.Principal, input probeDraftRequest, credential secrets.Credential) (connection.Prepared, error) {
+func (s *Server) validateDraftProbe(ctx context.Context, q database.Queryer, p authz.Principal, input probeDraftRequest, credential secrets.Credential) (connection.Prepared, error) {
 	if err := authorizeCredential(p, credential); err != nil {
 		return connection.Prepared{}, err
 	}
@@ -150,34 +149,19 @@ func (s *modelService) validateDraftProbe(ctx context.Context, q database.Querye
 	return prepared, nil
 }
 
-func (s *modelService) runDraftProbe(ctx context.Context, prepared connection.Prepared, credential secrets.Credential, model *string) (probeDraftReply, error) {
-	raw, err := s.credentials.resolveCredential(ctx, credential)
+func (s *Server) runDraftProbe(ctx context.Context, prepared connection.Prepared, credential secrets.Credential, model *string) (probeReply, error) {
+	raw, err := s.resolveCredential(ctx, credential)
 	if err != nil {
-		return probeDraftReply{}, err
+		return probeReply{}, err
 	}
-	var probeModels []string
+	target := probe.Target{Connection: prepared, Credential: raw}
 	if model != nil && *model != "" {
-		probeModels = []string{*model}
+		target.ProbeModels = []string{*model}
 	}
-	target := probe.Target{
-		Connection:  prepared,
-		Credential:  raw,
-		ProbeModels: probeModels,
-	}
-	defer clear(target.Credential)
-	at := time.Now().UTC()
-	models, err := s.prober.ListModelFacts(ctx, target)
-	succeeded, discovered, detail := probeOutcome(models, err)
-	return probeDraftReply{
-		Succeeded:        succeeded,
-		CheckedAt:        at,
-		ProbeType:        "models",
-		Detail:           detail,
-		DiscoveredModels: discovered,
-	}, nil
+	return s.runProbe(ctx, target), nil
 }
 
-func (s *modelService) probeDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) probeDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var input probeDraftRequest
 	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
@@ -211,33 +195,23 @@ func (s *modelService) probeDraft(r *http.Request, _ authz.Principal) (httpkit.R
 	return httpkit.OK(reply), nil
 }
 
-func (s *modelService) probe(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) probe(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	current, target, err := s.prepare(r, id)
+	current, target, err := s.prepareProbe(r, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer clear(target.Credential)
-	at := time.Now().UTC()
-	models, err := s.prober.ListModelFacts(r.Context(), target)
-	succeeded, discovered, detail := probeOutcome(models, err)
-	if err = s.recordProbe(r, "provider.probe", current, at, succeeded, detail); err != nil {
+	reply := s.runProbe(r.Context(), target)
+	if err = s.recordProbe(r, "provider.probe", current, reply.CheckedAt, reply.Succeeded, reply.Detail); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.Detail(probeReply{
-		ProviderID:       id,
-		Succeeded:        succeeded,
-		CheckedAt:        at,
-		ProbeType:        "models",
-		Detail:           detail,
-		DiscoveredModels: discovered,
-	}, current.ETag), nil
+	return httpkit.Detail(reply, current.ETag), nil
 }
 
-func (s *modelService) recordProbe(r *http.Request, action string, observed *record, at time.Time, succeeded bool, detail string) error {
+func (s *Server) recordProbe(r *http.Request, action string, observed *record, at time.Time, succeeded bool, detail string) error {
 	_, err := access.Transact(s.access, r, access.ProjectRow("providers", observed.ID), unchangedSince(r.Context(), observed, "the probe"), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := storeProbe(r.Context(), tx, current.ID, at, succeeded, detail); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -261,7 +235,7 @@ type discoverRequest struct {
 	} `json:"models"`
 }
 
-func (s *modelService) discover(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) discover(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -288,7 +262,7 @@ func (s *modelService) discover(r *http.Request, _ authz.Principal) (httpkit.Rep
 			models = append(models, probe.DiscoveredModel{Name: m.UpstreamModel, Display: displayName})
 		}
 	}
-	current, target, err := s.prepare(r, id)
+	current, target, err := s.prepareProbe(r, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -307,7 +281,7 @@ func (s *modelService) discover(r *http.Request, _ authz.Principal) (httpkit.Rep
 		models = listed
 	}
 	return access.Transact(s.access, r, access.ProjectRow("providers", id), unchangedSince(r.Context(), current, "discovery"), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
-		if err := s.storeDiscoveredModels(r.Context(), tx, locked, models, upstream, at); err != nil {
+		if err := s.drafts.storeDiscoveredModels(r.Context(), tx, locked, models, upstream, at); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply, err := s.drafts.detailReply(r.Context(), tx, id)

@@ -82,7 +82,7 @@ func (row slotRow) reply() slotReply {
 	}
 }
 
-func (s *slotService) slotList(ctx context.Context, q database.Queryer, current *record) (httpkit.Reply, error) {
+func (s *Server) slotList(ctx context.Context, q database.Queryer, current *record) (httpkit.Reply, error) {
 	slots, err := loadSlots(ctx, q, current.ID)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -153,7 +153,7 @@ type sharedGroupUsage struct {
 	TokensPerMinute  int64 `json:"tokens_per_minute"`
 }
 
-func (s *slotService) sharedGroupUsage(ctx context.Context, projectID *string, quotas []routing.SharedTokenQuota) map[string]*sharedGroupUsage {
+func (s *Server) sharedGroupUsage(ctx context.Context, projectID *string, quotas []routing.SharedTokenQuota) map[string]*sharedGroupUsage {
 	groups := map[string]*sharedGroupUsage{}
 	if s.quota == nil || projectID == nil || len(quotas) == 0 {
 		return groups
@@ -210,7 +210,7 @@ type slotQuota struct {
 
 // A counter that cannot be read stays nil, so the console shows it as unknown
 // instead of an idle zero or a failed request.
-func (s *slotService) quotas(ctx context.Context, providerID string, slots []slotRow, published map[string]*string, generations map[string]int64) (map[string]slotQuota, *quotaUsage) {
+func (s *Server) quotas(ctx context.Context, providerID string, slots []slotRow, published map[string]*string, generations map[string]int64) (map[string]slotQuota, *quotaUsage) {
 	if s.quota == nil {
 		return nil, nil
 	}
@@ -245,11 +245,11 @@ func (s *slotService) quotas(ctx context.Context, providerID string, slots []slo
 	return live, usageOf(connectionUsage)
 }
 
-func (s *slotService) quotaUnavailable(err error) {
+func (s *Server) quotaUnavailable(err error) {
 	s.log.Warn("shared provider quota state is unavailable", "error", err)
 }
 
-func (s *slotService) slots(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) slots(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -261,7 +261,7 @@ func (s *slotService) slots(r *http.Request, p authz.Principal) (httpkit.Reply, 
 	return s.slotList(r.Context(), s.access.Pool, current)
 }
 
-func (s *slotService) validateSlot(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) validateSlot(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -280,7 +280,7 @@ func (s *slotService) validateSlot(r *http.Request, _ authz.Principal) (httpkit.
 	// Probes run without mutation locks. Only save evidence if its complete
 	// input (credential, transport, restrictions, and models) is still current.
 	result, err := access.Transact(s.access, r, access.ProjectRow("providers", id), unchangedSince(r.Context(), current, "validation"), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
-		if err := s.storeSlotValidation(r.Context(), tx, current, slot, models, probeErr == nil); err != nil {
+		if err := storeSlotValidation(r.Context(), tx, current, slot, models, probeErr == nil); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply, err := s.slotList(r.Context(), tx, locked)

@@ -140,7 +140,7 @@ func (v *revisionRow) summary() revisionSummary {
 	return revisionSummary{ID: v.ID, ProviderID: v.ProviderID, Revision: v.Revision, Name: v.Name, ConnectorReady: true, ActivatedBy: v.ActivatedBy, ActivatedAt: v.ActivatedAt, ModelCount: models, EnabledModelCount: models, CapabilityCount: capabilities, CertifiedCapabilityCount: certified, HistoricalCredentialVersion: v.CredentialVersion}
 }
 
-func (s *revisionService) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -169,7 +169,7 @@ func (s *revisionService) revisions(r *http.Request, p authz.Principal) (httpkit
 	return httpkit.ListReplyBy(items, page, func(item revisionListItem) string { return item.ID }), nil
 }
 
-func (s *revisionService) revision(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -184,7 +184,7 @@ func (s *revisionService) revision(r *http.Request, p authz.Principal) (httpkit.
 	return httpkit.OK(revisionDetail{revisionSummary: v.summary(), Configuration: v.Configuration, SourceETag: v.SourceETag}), nil
 }
 
-func (s *revisionService) revisionModels(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) revisionModels(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -360,7 +360,7 @@ func diffRevisions(from, to *revisionRow) (revisionDiffReply, error) {
 	}, nil
 }
 
-func (s *revisionService) revisionDiff(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) revisionDiff(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err

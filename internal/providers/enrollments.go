@@ -91,7 +91,7 @@ func enrollmentIDs(r *http.Request) (string, string, error) {
 	return providerID, enrollmentID, err
 }
 
-func (s *enrollmentService) startGrantEnrollment(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) startGrantEnrollment(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	providerID, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -138,7 +138,7 @@ func (s *enrollmentService) startGrantEnrollment(r *http.Request, p authz.Princi
 		return httpkit.Reply{}, s.failedEnrollment(r, providerID, err)
 	}
 	reply, err := access.Transact(s.access, r, access.ProjectRow("providers", providerID), unchangedSince(ctx, current, "grant enrollment"), func(tx pgx.Tx, _ authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
-		if err := enrollment.Save(ctx, tx, s.secrets); err != nil {
+		if err := enrollment.Save(ctx, tx, s.drafts.secrets); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Reply{Status: 201, Body: started(enrollment)}, access.Event{}, nil
@@ -166,7 +166,7 @@ func enrollmentSlot(slots []slotRow, requested string) (slotRow, error) {
 	return slotRow{}, problem.Invalid("slot_id", "Unknown credential slot for this connection.")
 }
 
-func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) continueGrantEnrollment(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	providerID, enrollmentID, err := enrollmentIDs(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -187,7 +187,7 @@ func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Pri
 		if err := principal.Project(current.ProjectID, authz.Change); err != nil {
 			return claimedEnrollment{}, access.Event{}, err
 		}
-		enrollment, err := grants.Claim(ctx, tx, s.secrets, providerID, enrollmentID, principal.ID)
+		enrollment, err := grants.Claim(ctx, tx, s.drafts.secrets, providerID, enrollmentID, principal.ID)
 		return claimedEnrollment{provider: current, enrollment: enrollment}, access.Event{}, err
 	})
 	if err != nil {
@@ -200,7 +200,7 @@ func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Pri
 	return httpkit.Reply{Status: 201, ETag: completed.ETag, Body: completed}, nil
 }
 
-func (s *enrollmentService) exchange(r *http.Request, current *record, enrollment grants.Enrollment, input string) (GrantCompletion, error) {
+func (s *Server) exchange(r *http.Request, current *record, enrollment grants.Enrollment, input string) (GrantCompletion, error) {
 	client, err := s.prober.Client(r.Context(), current.target(nil))
 	if err != nil {
 		return GrantCompletion{}, err
@@ -212,7 +212,7 @@ func (s *enrollmentService) exchange(r *http.Request, current *record, enrollmen
 	return s.stage(r, current, enrollment, grant)
 }
 
-func (s *enrollmentService) stage(r *http.Request, current *record, enrollment grants.Enrollment, grant abi.Grant) (GrantCompletion, error) {
+func (s *Server) stage(r *http.Request, current *record, enrollment grants.Enrollment, grant abi.Grant) (GrantCompletion, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
 	return access.Run(s.access, r.WithContext(ctx), access.ProjectRow("providers", current.ID), func(tx pgx.Tx, principal authz.Principal) (GrantCompletion, access.Event, error) {
@@ -224,7 +224,7 @@ func (s *enrollmentService) stage(r *http.Request, current *record, enrollment g
 	})
 }
 
-func (s *enrollmentService) stageGrant(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record, enrollment grants.Enrollment, grant abi.Grant) (GrantCompletion, error) {
+func (s *Server) stageGrant(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record, enrollment grants.Enrollment, grant abi.Grant) (GrantCompletion, error) {
 	locked, err := lockProvider(ctx, tx, current.ID)
 	if err != nil {
 		return GrantCompletion{}, err
@@ -240,7 +240,7 @@ func (s *enrollmentService) stageGrant(ctx context.Context, tx pgx.Tx, principal
 	if cfg := locked.Connection.Document(); !cfg.Grant() || cfg.ProfileRevision != enrollment.PluginDigest || cfg.ProfileID != enrollment.ProfileID || change.Enrollment {
 		return GrantCompletion{}, stale
 	}
-	credentialID, version, err := s.storeGrantCredential(ctx, tx, current.ID, enrollment.PluginDigest, enrollment.ProfileID, grant)
+	credentialID, version, err := s.drafts.storeGrantCredential(ctx, tx, current.ID, enrollment.PluginDigest, enrollment.ProfileID, grant)
 	if err != nil {
 		return GrantCompletion{}, err
 	}
@@ -250,7 +250,7 @@ func (s *enrollmentService) stageGrant(ctx context.Context, tx pgx.Tx, principal
 	return bindGrant(ctx, tx, grantBinding{ProviderID: current.ID, SlotID: enrollment.SlotID, ExpectedCredentialID: enrollment.ExpectedCredentialID, Credential: grants.Credential{ID: credentialID, Version: version, Principal: grant.Principal}}, stale)
 }
 
-func (s *enrollmentService) storeGrantCredential(ctx context.Context, tx pgx.Tx, providerID, digest, profileID string, grant abi.Grant) (string, int, error) {
+func (s *Drafts) storeGrantCredential(ctx context.Context, tx pgx.Tx, providerID, digest, profileID string, grant abi.Grant) (string, int, error) {
 	id := ids.New()
 	facts, err := json.Marshal(grant.Facts)
 	if err != nil {
@@ -308,7 +308,7 @@ type watchedEnrollment struct {
 	standing   grants.Standing
 }
 
-func (s *enrollmentService) pollGrantEnrollment(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) pollGrantEnrollment(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	providerID, enrollmentID, err := enrollmentIDs(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -322,7 +322,7 @@ func (s *enrollmentService) pollGrantEnrollment(r *http.Request, _ authz.Princip
 		if err := principal.Project(current.ProjectID, authz.Change); err != nil {
 			return watchedEnrollment{}, access.Event{}, err
 		}
-		enrollment, standing, err := grants.Watch(ctx, tx, s.secrets, providerID, enrollmentID, principal.ID)
+		enrollment, standing, err := grants.Watch(ctx, tx, s.drafts.secrets, providerID, enrollmentID, principal.ID)
 		if err != nil {
 			return watchedEnrollment{}, access.Event{}, err
 		}
@@ -345,7 +345,7 @@ func (s *enrollmentService) pollGrantEnrollment(r *http.Request, _ authz.Princip
 	return enrollmentStandingReply(watched.provider, settled)
 }
 
-func (s *enrollmentService) settlePollFailure(r *http.Request, providerID string, enrollment grants.Enrollment, pollErr error) (grants.Standing, error) {
+func (s *Server) settlePollFailure(r *http.Request, providerID string, enrollment grants.Enrollment, pollErr error) (grants.Standing, error) {
 	interrupted := r.Context().Err() != nil
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
@@ -372,7 +372,7 @@ func enrollmentStandingReply(current *record, standing grants.Standing) (httpkit
 	return httpkit.OK(grantStatus(current, standing)), nil
 }
 
-func (s *enrollmentService) poll(r *http.Request, current *record, enrollment grants.Enrollment) (GrantCompletion, error) {
+func (s *Server) poll(r *http.Request, current *record, enrollment grants.Enrollment) (GrantCompletion, error) {
 	client, err := s.prober.Client(r.Context(), current.target(nil))
 	if err != nil {
 		return GrantCompletion{}, err
@@ -395,14 +395,14 @@ func grantStatus(current *record, standing grants.Standing) enrollmentStatus {
 	return enrollmentStatus{Status: standing.Status}
 }
 
-func (s *enrollmentService) failedEnrollment(r *http.Request, providerID string, failure error) error {
-	if audited := s.auditFailedEnrollment(r, providerID); audited != nil {
+func (s *Server) failedEnrollment(r *http.Request, providerID string, failure error) error {
+	if audited := s.AuditFailedGrantEnrollment(r, providerID); audited != nil {
 		return audited
 	}
 	return failure
 }
 
-func (s *enrollmentService) auditFailedEnrollment(r *http.Request, providerID string) error {
+func (s *Server) AuditFailedGrantEnrollment(r *http.Request, providerID string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
 	_, err := access.Run(s.access, r.WithContext(ctx), access.ProjectRow("providers", providerID), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
@@ -411,7 +411,7 @@ func (s *enrollmentService) auditFailedEnrollment(r *http.Request, providerID st
 	return err
 }
 
-func (s *enrollmentService) cancelGrantEnrollment(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Server) cancelGrantEnrollment(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	providerID, enrollmentID, err := enrollmentIDs(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -446,7 +446,7 @@ func (s *Server) ReadGrantImportTarget(ctx context.Context, id string) (GrantImp
 }
 
 func (s *Server) GrantImportClient(ctx context.Context, target GrantImportTarget) (*http.Client, error) {
-	return s.enrollments.prober.Client(ctx, target.Target)
+	return s.prober.Client(ctx, target.Target)
 }
 
 func (s *Server) LockGrantImportETag(ctx context.Context, tx pgx.Tx, principal authz.Principal, id string) (string, error) {
@@ -459,7 +459,7 @@ func (s *Server) LockGrantImportETag(ctx context.Context, tx pgx.Tx, principal a
 
 func (s *Server) StoreImportedGrant(ctx context.Context, tx pgx.Tx, current GrantImportTarget, slotID string, expectedCredentialID *string, grant abi.Grant, stale error) (GrantCompletion, error) {
 	cfg := current.Connection.Document()
-	credentialID, version, err := s.enrollments.storeGrantCredential(ctx, tx, current.ProviderID, cfg.ProfileRevision, cfg.ProfileID, grant)
+	credentialID, version, err := s.drafts.storeGrantCredential(ctx, tx, current.ProviderID, cfg.ProfileRevision, cfg.ProfileID, grant)
 	if err != nil {
 		return GrantCompletion{}, err
 	}
@@ -467,8 +467,4 @@ func (s *Server) StoreImportedGrant(ctx context.Context, tx pgx.Tx, current Gran
 		ProviderID: current.ProviderID, SlotID: slotID, ExpectedCredentialID: expectedCredentialID,
 		Credential: grants.Credential{ID: credentialID, Version: version, Principal: grant.Principal},
 	}, stale)
-}
-
-func (s *Server) AuditFailedGrantEnrollment(r *http.Request, providerID string) error {
-	return s.enrollments.auditFailedEnrollment(r, providerID)
 }
