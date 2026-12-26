@@ -2,8 +2,10 @@ package protocols
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/aws/smithy-go/eventstream"
@@ -180,4 +182,136 @@ func TestStreamBedrockEventsErrorAndExceptionFrames(t *testing.T) {
 			}
 		})
 	}
+}
+
+// AWS Bedrock Converse ToolName pattern ^[a-zA-Z0-9_-]{1,64}$ across
+// ToolSpecification.name, SpecificToolChoice.name, and ToolUseBlock.name:
+// https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ContentBlock.html (checked 2026-12-02)
+func TestBedrockToolNameValidation(t *testing.T) {
+	t.Parallel()
+
+	assertUnsupportedParam := func(t *testing.T, err error, wantParam string) {
+		t.Helper()
+		var reqErr *wire.RequestError
+		if !errors.As(err, &reqErr) {
+			t.Fatalf("expected *wire.RequestError, got %T (%v)", err, err)
+		}
+		if reqErr.Code != "unsupported_parameter" || reqErr.Param != wantParam {
+			t.Fatalf("got RequestError{Code: %q, Param: %q}, want {Code: %q, Param: %q}", reqErr.Code, reqErr.Param, "unsupported_parameter", wantParam)
+		}
+	}
+
+	namedToolChoice := func(name string) json.RawMessage {
+		return raw(map[string]any{
+			"type":     "function",
+			"function": map[string]any{"name": name},
+		})
+	}
+
+	valid64 := strings.Repeat("a", 64)
+	invalid65 := strings.Repeat("a", 65)
+
+	validNames := []struct {
+		label string
+		name  string
+	}{
+		{"1-char", "a"},
+		{"64-char", valid64},
+		{"alphanumeric underscore hyphen", "Tool_Name-09"},
+	}
+
+	for _, tc := range validNames {
+		t.Run("valid/"+tc.label, func(t *testing.T) {
+			t.Parallel()
+			gen := &Generation{
+				Messages: []Message{
+					{Role: "user", Parts: []Part{{Kind: PartText, Text: "run tool"}}},
+					{Role: "assistant", Calls: []wire.ToolCall{{ID: "call_1", Name: tc.name, Arguments: `{"k":"v"}`}}},
+					{Role: "tool", ToolID: "call_1", Parts: []Part{{Kind: PartText, Text: "ok"}}},
+				},
+				Tools:      []Tool{{Name: tc.name, Description: "test tool"}},
+				Parameters: Object{"tool_choice": namedToolChoice(tc.name)},
+			}
+			body, err := encodeBedrock(gen, "model", "generation")
+			if err != nil {
+				t.Fatalf("encodeBedrock rejected valid tool name %q: %v", tc.name, err)
+			}
+			encoded := raw(body)
+			wantField := []byte(fmt.Sprintf(`"name":%q`, tc.name))
+			if bytes.Count(encoded, wantField) != 3 {
+				t.Fatalf("expected %q in toolSpec, toolChoice, and toolUse (3 times), got %d in %s", wantField, bytes.Count(encoded, wantField), encoded)
+			}
+		})
+	}
+
+	invalidNames := []struct {
+		label string
+		name  string
+	}{
+		{"empty", ""},
+		{"dot", "ns.tool"},
+		{"colon", "ns:tool"},
+		{"space", "my tool"},
+		{"non-ASCII latin", "café"},
+		{"non-ASCII multi-byte", "ツール"},
+		{"65-char", invalid65},
+	}
+
+	for _, tc := range invalidNames {
+		t.Run("toolSpec/"+tc.label, func(t *testing.T) {
+			t.Parallel()
+			gen := &Generation{
+				Messages: []Message{{Role: "user", Parts: []Part{{Kind: PartText, Text: "hi"}}}},
+				Tools:    []Tool{{Name: tc.name}},
+			}
+			for _, op := range []string{"generation", "token_count"} {
+				_, err := encodeBedrock(gen, "model", op)
+				assertUnsupportedParam(t, err, "tool name")
+			}
+		})
+
+		t.Run("toolChoice/"+tc.label, func(t *testing.T) {
+			t.Parallel()
+			gen := &Generation{
+				Messages:   []Message{{Role: "user", Parts: []Part{{Kind: PartText, Text: "hi"}}}},
+				Tools:      []Tool{{Name: "valid_tool"}},
+				Parameters: Object{"tool_choice": namedToolChoice(tc.name)},
+			}
+			_, err := encodeBedrock(gen, "model", "generation")
+			assertUnsupportedParam(t, err, "tool name")
+		})
+
+		t.Run("toolUse/"+tc.label, func(t *testing.T) {
+			t.Parallel()
+			gen := &Generation{
+				Messages: []Message{
+					{Role: "user", Parts: []Part{{Kind: PartText, Text: "hi"}}},
+					{Role: "assistant", Calls: []wire.ToolCall{{ID: "call_1", Name: tc.name, Arguments: `{}`}}},
+				},
+			}
+			_, err := encodeBedrock(gen, "model", "generation")
+			assertUnsupportedParam(t, err, "tool name")
+		})
+	}
+
+	t.Run("duplicate tool names refused", func(t *testing.T) {
+		t.Parallel()
+		gen := &Generation{
+			Messages: []Message{{Role: "user", Parts: []Part{{Kind: PartText, Text: "hi"}}}},
+			Tools:    []Tool{{Name: "lookup"}, {Name: "lookup"}},
+		}
+		_, err := encodeBedrock(gen, "model", "generation")
+		assertUnsupportedParam(t, err, "tool name")
+	})
+
+	t.Run("valid unknown named toolChoice refused", func(t *testing.T) {
+		t.Parallel()
+		gen := &Generation{
+			Messages:   []Message{{Role: "user", Parts: []Part{{Kind: PartText, Text: "hi"}}}},
+			Tools:      []Tool{{Name: "lookup"}},
+			Parameters: Object{"tool_choice": namedToolChoice("other_tool")},
+		}
+		_, err := encodeBedrock(gen, "model", "generation")
+		assertUnsupportedParam(t, err, "unknown named tool")
+	})
 }

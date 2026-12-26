@@ -105,10 +105,13 @@ func encodeCallBlock(call wire.ToolCall, target wire.Format, sign bool) (any, er
 		}
 		return gemFnCallPart{FunctionCall: fn}, nil
 	}
-	if call.Name == "" || call.ID == "" {
+	if call.ID == "" {
 		return nil, unsupported("tool call")
 	}
-	return bedrockToolUsePart{ToolUse: bedrockToolUse{Input: input, Name: bedrockToolName(call.Name), ToolUseID: call.ID}}, nil
+	if err := validateBedrockToolName(call.Name); err != nil {
+		return nil, err
+	}
+	return bedrockToolUsePart{ToolUse: bedrockToolUse{Input: input, Name: call.Name, ToolUseID: call.ID}}, nil
 }
 
 func (p Part) refusal(reason string) error {
