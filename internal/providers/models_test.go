@@ -4,16 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
+
+func TestSetModelsRequiresExplicitEligibility(t *testing.T) {
+	t.Parallel()
+
+	for _, suffix := range []string{"", `,"enabled":null`} {
+		body := `{"model_ids":["` + ids.New() + `"]` + suffix + `}`
+		r := httptest.NewRequest("PATCH", "/", strings.NewReader(body))
+		r.SetPathValue("provider_id", ids.New())
+		_, err := (&modelService{}).setModels(r, authz.Principal{})
+		if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != 422 || p.Field != "enabled" {
+			t.Fatalf("expected an enabled validation error for %s, got %v", body, err)
+		}
+	}
+}
 
 func TestParseBatchModelIDs(t *testing.T) {
 	t.Parallel()

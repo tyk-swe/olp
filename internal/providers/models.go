@@ -56,7 +56,7 @@ type setModelRequest struct {
 
 type setModelsRequest struct {
 	ModelIDs []string `json:"model_ids"`
-	Enabled  bool     `json:"enabled"`
+	Enabled  *bool    `json:"enabled"`
 }
 
 func parseBatchModelIDs(raw []string) ([]string, error) {
@@ -120,6 +120,9 @@ func (s *modelService) setModels(r *http.Request, _ authz.Principal) (httpkit.Re
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
+	if input.Enabled == nil {
+		return httpkit.Reply{}, problem.Invalid("enabled", "Specify whether the models should be enabled.")
+	}
 	modelIDs, err := parseBatchModelIDs(input.ModelIDs)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -128,7 +131,7 @@ func (s *modelService) setModels(r *http.Request, _ authz.Principal) (httpkit.Re
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := s.setDraftModels(r.Context(), tx, current, modelIDs, input.Enabled); err != nil {
+		if err := s.setDraftModels(r.Context(), tx, current, modelIDs, *input.Enabled); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply, err := s.drafts.detailReply(r.Context(), tx, id)
