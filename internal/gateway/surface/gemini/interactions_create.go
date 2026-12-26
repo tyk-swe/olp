@@ -120,12 +120,12 @@ func parseInteraction(body []byte, limit int, allowProviderState bool) (gemini.I
 }
 
 func (t turn) admitGeneration(input gemini.InteractionRequest) (*routing.Route, *fault.Error) {
-	found, ok := t.x.Snapshot().FindRoute(input.Model)
+	found, suffix, ok := t.x.Snapshot().ResolveBoundRoute(input.Model)
 	if !ok {
 		return nil, fault.ModelNotFound(input.Model)
 	}
 	route := &found
-	t.x.Plan.Leg.Route = route
+	t.x.Plan.Leg.BindRoute(route, suffix)
 	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, fault.ModelNotFound(input.Model)
 	}

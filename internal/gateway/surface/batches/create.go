@@ -33,7 +33,6 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, e)
 		return
 	}
-	x.Plan.Leg.Route = route
 	body, e := s.pinned.ReadResourceBody(w, r)
 	if e != nil {
 		s.fail(x, w, e)
@@ -102,13 +101,14 @@ func batchRoute(x *kernel.Run, authority keyauthority.Authority, slug string, no
 	if slug == "" {
 		return nil, fault.InvalidRequest("missing_required_parameter", "X-OLP-Route must name a batch-enabled route.", nil)
 	}
-	route, ok := x.Snapshot().FindRoute(slug)
+	route, suffix, ok := x.Snapshot().ResolveBoundRoute(slug)
 	if !ok || !slices.Contains(route.Operations, "batch") {
 		return nil, fault.NotFoundError("not_found", "No matching batch route exists.")
 	}
 	if !authority.Allows("inference", route.Slug, route.ProjectID, now) {
 		return nil, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
+	x.Plan.Leg.BindRoute(&route, suffix)
 	return &route, nil
 }
 

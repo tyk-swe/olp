@@ -101,10 +101,17 @@ func (p ProviderView) ModelsForOperations(ops []string) []string {
 	return p.provider.ModelsForOperations(ops)
 }
 
+// LookupRoute performs an exact snapshot lookup first (matching stored route
+// metadata such as wildcard RouteSlugs), then falls back to ResolveRoute.
 func (v *View) LookupRoute(slug string) (RouteView, bool) {
 	route, ok := v.lookupRoute(slug)
 	return RouteView{route}, ok
 }
+
+// FindRoute returns a cloned Route for exact non-request metadata lookups (such
+// as resource ownership re-checks by stored RouteSlug) and falls back to
+// prefix matching without binding wildcard target patterns. Request entry points
+// must use ResolveBoundRoute or ResolveRoute instead.
 func (v *View) FindRoute(slug string) (Route, bool) {
 	route, ok := v.LookupRoute(slug)
 	return route.Clone(), ok
@@ -115,6 +122,13 @@ func (v *View) ResolveRoute(slug string) (Route, string, bool) {
 		return Route{}, "", false
 	}
 	return cloneRoute(route), suffix, true
+}
+
+// ResolveBoundRoute resolves a request route slug like ResolveRoute, rejects
+// wildcard routes without a concrete model suffix, and binds any wildcard
+// target patterns on the returned cloned Route.
+func (v *View) ResolveBoundRoute(slug string) (Route, string, bool) {
+	return v.snapshot.ResolveBoundRoute(slug)
 }
 func (v *View) Route(slug string) Route { route, _ := v.FindRoute(slug); return route }
 
@@ -280,6 +294,7 @@ type selectionSource interface {
 
 // ResolveRoute resolves an exact route slug first, then falls back to the
 // longest matching wildcard prefix route and returns the captured model suffix.
+// Literal wildcard slugs (such as "gemini/*") are rejected.
 func (s *Snapshot) ResolveRoute(slug string) (Route, string, bool) {
 	route, suffix, ok := s.resolveRoute(slug)
 	if !ok {
@@ -288,12 +303,26 @@ func (s *Snapshot) ResolveRoute(slug string) (Route, string, bool) {
 	return cloneRoute(route), suffix, true
 }
 
-func (s *Snapshot) resolveRoute(slug string) (Route, string, bool) {
-	if route, ok := s.Routes[slug]; ok {
-		return route, "", true
+// ResolveBoundRoute resolves a request route slug like ResolveRoute, rejects
+// wildcard routes without a concrete model suffix, and binds any wildcard
+// target patterns on the returned cloned Route.
+func (s *Snapshot) ResolveBoundRoute(slug string) (Route, string, bool) {
+	route, suffix, ok := s.resolveRoute(slug)
+	if !ok || (ids.IsWildcardRouteSlug(route.Slug) && suffix == "") {
+		return Route{}, "", false
 	}
+	if suffix != "" {
+		return BindRouteTargets(route, suffix), suffix, true
+	}
+	return cloneRoute(route), "", true
+}
+
+func (s *Snapshot) resolveRoute(slug string) (Route, string, bool) {
 	if ids.IsWildcardRouteSlug(slug) {
 		return Route{}, "", false
+	}
+	if route, ok := s.Routes[slug]; ok {
+		return route, "", true
 	}
 	if s.artifacts.wildcardRoutes != nil {
 		for _, w := range s.artifacts.wildcardRoutes {
@@ -329,6 +358,9 @@ func (s *Snapshot) resolveRoute(slug string) (Route, string, bool) {
 }
 
 func (s *Snapshot) lookupRoute(slug string) (Route, bool) {
+	if route, ok := s.Routes[slug]; ok {
+		return route, true
+	}
 	route, _, ok := s.resolveRoute(slug)
 	return route, ok
 }

@@ -94,11 +94,11 @@ func (s *Service) NativeStateRoute(x *kernel.Run, authority authority.Authority,
 	if slug == "" {
 		return nil, fault.InvalidRequest("missing_required_parameter", wording.MissingRoute, nil)
 	}
-	route, ok := x.Snapshot().FindRoute(slug)
+	route, suffix, ok := x.Snapshot().ResolveBoundRoute(slug)
 	if !ok {
 		return nil, fault.ModelNotFound(slug)
 	}
-	x.Plan.Leg.Route = &route
+	x.Plan.Leg.BindRoute(&route, suffix)
 	if !authority.Allows("inference", route.Slug, route.ProjectID, s.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}

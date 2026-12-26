@@ -75,7 +75,6 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	x.Plan.Leg.Route = route
 	if e := s.admitUpload(x, authority, route); e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
@@ -103,10 +102,11 @@ func uploadRoute(r *http.Request, x *kernel.Run) (*routing.Route, *fault.Error) 
 	if slug == "" {
 		return nil, fault.InvalidRequest("missing_required_parameter", "X-OLP-Route is required for file uploads.", nil)
 	}
-	route, ok := x.Snapshot().FindRoute(slug)
+	route, suffix, ok := x.Snapshot().ResolveBoundRoute(slug)
 	if !ok {
 		return nil, fault.ModelNotFound(slug)
 	}
+	x.Plan.Leg.BindRoute(&route, suffix)
 	return &route, nil
 }
 

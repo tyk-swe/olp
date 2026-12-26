@@ -121,11 +121,11 @@ func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini
 	if err != nil || !ids.ValidRouteSlug(setup.Model) {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(fault.InvalidRequest("invalid_live_setup", "Gemini Live setup is malformed.", nil), "invalid setup")
 	}
-	route, ok := t.x.Snapshot().FindRoute(setup.Model)
+	route, suffix, ok := t.x.Snapshot().ResolveBoundRoute(setup.Model)
 	if !ok || !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) || !slices.Contains(route.Operations, "realtime") {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(fault.ModelNotFound(setup.Model), "route unavailable")
 	}
-	t.x.Plan.Leg.Route = &route
+	t.x.Plan.Leg.BindRoute(&route, suffix)
 	if route.MaxBodyBytes != nil && int64(len(initial)) > *route.MaxBodyBytes {
 		return gemini.LiveSetup{}, nil, limit, nil, &duplex.CloseError{Fault: ingress.BodyTooLarge(), Code: websocket.StatusMessageTooBig, Reason: "request body limit exceeded"}
 	}

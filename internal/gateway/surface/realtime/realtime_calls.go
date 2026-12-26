@@ -370,11 +370,11 @@ func (t callTurn) readCall() (*webrtcCallRequest, string, *http.ResponseControll
 
 func (t callTurn) routeForCall(slug string, callReq *webrtcCallRequest) (*routing.Route, *routing.View, *fault.Error) {
 	snapshot := t.x.Snapshot()
-	route, ok := snapshot.FindRoute(slug)
+	route, suffix, ok := snapshot.ResolveBoundRoute(slug)
 	if !ok {
 		return nil, snapshot, fault.ModelNotFound(slug)
 	}
-	t.x.Plan.Leg.Route = &route
+	t.x.Plan.Leg.BindRoute(&route, suffix)
 	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, snapshot, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
