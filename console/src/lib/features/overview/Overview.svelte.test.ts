@@ -144,6 +144,67 @@ describe('Overview setup checklist', () => {
     await eventually(() => expect(viewer.target.textContent).toContain('0 of 4 complete'));
     expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
   });
+
+  it('opens the multi-SDK Quickstart dialog from the Client endpoint bar and step 4 of the checklist', async () => {
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: true
+        },
+        'GET /api/v1/overview': { active_providers: 1, enabled_models: 1, active_routes: 1, usable_api_key: true },
+        'GET /api/v1/requests': { items: [] },
+        'GET /api/v1/routes': {
+          items: [
+            {
+              id: 'route-1',
+              slug: 'overview-chat',
+              etag: 'etag-1',
+              state: 'active',
+              project_id: null,
+              revision_count: 1,
+              latest_revision: {
+                revision: 1,
+                operations: ['generation'],
+                targets: [],
+                activated_at: '2026-01-01T00:00:00Z'
+              }
+            }
+          ]
+        },
+        'GET /api/v1/catalog': {
+          items: [
+            {
+              id: 'overview-chat',
+              samples: [
+                {
+                  sdk: 'openai',
+                  operation: 'generation',
+                  code: 'response = client.chat.completions.create(model="overview-chat", messages=[])'
+                }
+              ]
+            }
+          ]
+        }
+      }),
+      ['read', 'configure', 'keys', 'playground', 'usage']
+    );
+
+    const { target } = mountWithState(Overview, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('3 of 4 complete'));
+
+    const step4Quickstart = findButton(target.querySelector('.checklist')!, 'Quickstart');
+    expect(step4Quickstart).toBeDefined();
+    const endpointQuickstart = findButton(target.querySelector('.endpoint')!, 'Quickstart');
+    expect(endpointQuickstart).toBeDefined();
+
+    step4Quickstart!.click();
+    await eventually(() => expect(target.querySelector('dialog[open] pre')?.textContent).toContain('overview-chat'));
+    expect(target.querySelector('dialog[open] pre')?.textContent).toContain('$OLP_API_KEY');
+    expect(target.querySelector('dialog[open]')?.textContent).toContain('OpenAI TypeScript');
+    expect(target.querySelector('dialog[open]')?.textContent).toContain('Vercel AI SDK');
+  });
 });
 
 describe('Overview recent requests table', () => {

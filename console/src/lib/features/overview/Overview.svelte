@@ -17,6 +17,7 @@
   import { setupProgress } from './setupProgress.js';
   import { isFirstRequestVerified } from './setupVerification.svelte.js';
   import OverviewActivity from './OverviewActivity.svelte';
+  import OverviewQuickstartDialog from './OverviewQuickstartDialog.svelte';
   import OverviewStatusGrid from './OverviewStatusGrid.svelte';
   import OverviewTraffic from './OverviewTraffic.svelte';
   import SetupChecklist from './SetupChecklist.svelte';
@@ -40,6 +41,7 @@
     Boolean(overview.data && overview.data.active_routes > 0 && overview.data.usable_api_key)
   );
   let checklistCollapsed = $state(false);
+  let quickstartOpen = $state(false);
   let panelsEl = $state<HTMLDivElement>();
 
   function collapseChecklist() {
@@ -105,7 +107,12 @@
 <div class="card summary">
   <div class="panels" class:split={canRead && (onboarding || showTraffic)} bind:this={panelsEl}>
     {#if onboarding && progress}
-      <SetupChecklist {progress} canCollapse={canDismissChecklist} onCollapse={collapseChecklist} />
+      <SetupChecklist
+        {progress}
+        canCollapse={canDismissChecklist}
+        onCollapse={collapseChecklist}
+        onOpenQuickstart={() => (quickstartOpen = true)}
+      />
     {:else if showTraffic}
       <section class="traffic" aria-label="Request traffic">
         <QueryView
@@ -146,13 +153,22 @@
       <code>{endpoint}</code>
       <CopyButton value={endpoint} context="OpenAI-compatible base URL" class="button button-sm button-quiet" />
     </div>
-    {#if access.allows('POST /api/v1/playground')}
-      <a class="button button-secondary button-sm" href={resolve('playground')}>
-        <NavIcon name="playground" size={15} /> Playground
-      </a>
-    {/if}
+    <div class="endpoint-actions">
+      <Button variant="secondary" small onclick={() => (quickstartOpen = true)}>
+        <NavIcon name="code" size={15} /> Quickstart
+      </Button>
+      {#if access.allows('POST /api/v1/playground')}
+        <a class="button button-secondary button-sm" href={resolve('playground')}>
+          <NavIcon name="playground" size={15} /> Playground
+        </a>
+      {/if}
+    </div>
   </section>
 </div>
+
+{#if quickstartOpen}
+  <OverviewQuickstartDialog onClose={() => (quickstartOpen = false)} />
+{/if}
 
 {#if showRequests}
   <OverviewActivity {services} {recentRequests} />
@@ -209,6 +225,12 @@
     display: flex;
     min-width: 0;
     flex: 1;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .endpoint-actions {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
   }

@@ -17,11 +17,17 @@
   import { readResult } from '#lib/editing/result.js';
   import type { ApiKeySecret } from '#lib/features/access/api-keys/api.js';
   import Callout from '#lib/components/Callout.svelte';
-  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
-  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
-  import { sdkLabel, sdkSnippet, testSdkRequest, type ApiKeySdk } from '#lib/features/access/api-keys/sdkExamples.js';
+  import ConnectQuickstart from './ConnectQuickstart.svelte';
+  import {
+    sdkLabel,
+    sdkSnippet,
+    targetsForExamples,
+    testSdkRequest,
+    type SnippetOption,
+    type SnippetTarget
+  } from '#lib/features/access/api-keys/sdkExamples.js';
 
   let {
     secret,
@@ -43,13 +49,8 @@
   let closeDestination: SecretDialogDestination = 'keys';
   let closeRouteSlug: string | undefined;
 
-  const SDK_TABS: Record<ApiKeySdk, string> = {
-    openai: 'OpenAI Python',
-    anthropic: 'Anthropic TS',
-    gemini: 'Gemini TS'
-  };
-  let chosenSdk = $state<ApiKeySdk>('openai');
-  let endpoint = $state('');
+  let chosenTarget = $state<SnippetTarget | undefined>(undefined);
+  let endpoint = $state(typeof window !== 'undefined' ? window.location.origin : '');
   let testState = $state<'idle' | 'running' | 'passed' | 'failed'>('idle');
   let testMessage = $state('');
   // Each connection test claims a run number; switching SDK or starting a new
@@ -69,9 +70,14 @@
   const loadingExample = $derived(
     canTest && (routes.isPending || (groupLookup && groups.isPending) || catalog.isPending)
   );
-  const sdk = $derived(example?.sdks.find(({ sdk }) => sdk === chosenSdk) ?? example?.sdks[0]);
-  const sdkItems = $derived((example?.sdks ?? []).map(({ sdk }) => ({ value: sdk, label: SDK_TABS[sdk] })));
-  const snippet = $derived(example && sdk ? sdkSnippet(sdk, secret.secret, endpoint, example.route) : '');
+  const options = $derived(example ? targetsForExamples(example.sdks) : []);
+  const activeOption = $derived(options.find((option) => option.target === chosenTarget) ?? options[0]);
+  const sdk = $derived(activeOption?.example);
+  const snippet = $derived(
+    example && activeOption
+      ? sdkSnippet(activeOption.example, secret.secret, endpoint, example.route, activeOption.target)
+      : ''
+  );
   const currentExample = $derived(example && sdk ? `${example.route}:${sdk.sdk}:${sdk.method}` : '');
   let testedExample = $state('');
   const testingCurrent = $derived(testedExample === currentExample && testState === 'running');
@@ -83,10 +89,8 @@
     endpoint = window.location.origin;
   });
 
-  function selectSdk(value: string) {
-    const option = example?.sdks.find(({ sdk }) => sdk === value);
-    if (!option) return;
-    chosenSdk = option.sdk;
+  function selectTarget(option: SnippetOption) {
+    chosenTarget = option.target;
     testRun += 1;
     testState = 'idle';
     testMessage = '';
@@ -144,20 +148,17 @@
       {#if 'overlap_expires_at' in secret && secret.overlap_expires_at}<p class="section-help">
           The previous secret remains valid until {formatDate(secret.overlap_expires_at)}.
         </p>{/if}
-      {#if example && sdk}
-        <div class="snippet-heading">
-          <h3>Test with a vendor SDK</h3>
-        </div>
-        {#if sdkItems.length > 1}
-          <SegmentedRadioGroup
-            label="SDK language"
-            name="api-key-sdk"
-            value={sdk.sdk}
-            items={sdkItems}
-            onChange={selectSdk}
-          />
-        {/if}
-        <CodeBlock label={`${SDK_TABS[sdk.sdk]} example`} code={snippet} />
+      {#if example && activeOption}
+        <ConnectQuickstart
+          heading="Test with a vendor SDK"
+          route={example.route}
+          sdks={example.sdks}
+          secret={secret.secret}
+          {endpoint}
+          bind:target={chosenTarget}
+          showCopyButton={false}
+          onSelect={selectTarget}
+        />
         {#if testMessage && testedExample === currentExample}
           <Callout tone={testState === 'failed' ? 'danger' : 'success'}>
             {testMessage}
@@ -225,14 +226,8 @@
     flex: 1 1 16rem;
   }
 
-  h3,
   p {
     margin: 0;
-  }
-
-  h3 {
-    font-size: var(--text-body);
-    font-weight: 600;
   }
 
   .form-actions {

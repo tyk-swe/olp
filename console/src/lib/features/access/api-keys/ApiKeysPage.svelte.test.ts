@@ -747,4 +747,104 @@ describe('ApiKeyEditorPage onboarding handoffs', () => {
     clickButton(second, 'I have saved the key');
     await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys'));
   });
+
+  it('shows a collapsible Connect with this key section on existing keys with placeholder $OLP_API_KEY and guidance for unusable keys', async () => {
+    const requested: string[] = [];
+    serve(
+      (request) => {
+        const { pathname } = new URL(request.url);
+        requested.push(pathname);
+        if (pathname === '/api/v1/auth/capabilities') return json(capabilities);
+        if (pathname === `/api/v1/api-keys/${baseKey.id}`) return json(baseKey);
+        if (pathname === '/api/v1/api-keys/paused-key') {
+          return json({ ...baseKey, id: 'paused-key', paused_at: '2026-01-01T00:00:00Z' });
+        }
+        if (pathname === '/api/v1/api-keys/no-inference-key') {
+          return json({ ...baseKey, id: 'no-inference-key', scopes: [] });
+        }
+        if (pathname === '/api/v1/routes') {
+          return json({
+            items: [
+              {
+                id: 'route-1',
+                slug: 'chat-route',
+                etag: 'etag-1',
+                state: 'active',
+                project_id: null,
+                revision_count: 1,
+                latest_revision: {
+                  revision: 1,
+                  operations: ['generation'],
+                  targets: [],
+                  activated_at: '2026-01-01T00:00:00Z'
+                }
+              }
+            ]
+          });
+        }
+        if (pathname === '/api/v1/catalog') {
+          return json({
+            items: [
+              {
+                id: 'chat-route',
+                samples: [
+                  {
+                    sdk: 'openai',
+                    operation: 'generation',
+                    code: 'response = client.chat.completions.create(model="chat-route", messages=[])'
+                  }
+                ]
+              }
+            ]
+          });
+        }
+        return json({ items: [] });
+      },
+      ['read', 'keys']
+    );
+
+    const activeView = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findButton(activeView.target, 'Save and publish')).toBeDefined());
+    expect(requested).not.toContain('/api/v1/catalog');
+
+    const connectDetails = [...activeView.target.querySelectorAll('details')].find((el) =>
+      el.querySelector('summary')?.textContent?.includes('Connect with this key')
+    )!;
+    expect(connectDetails).toBeDefined();
+    connectDetails.open = true;
+    connectDetails.dispatchEvent(new Event('toggle'));
+    await eventually(() => expect(connectDetails.querySelector('pre')?.textContent).toContain('$OLP_API_KEY'));
+    expect(connectDetails.querySelector('pre')?.textContent).toContain('chat-route');
+    expect(connectDetails.textContent).toContain('LangChain');
+    expect(connectDetails.textContent).toContain('Vercel AI SDK');
+    await activeView.unmount();
+
+    const pausedView = mountWithState(ApiKeyEditorPage, { keyId: 'paused-key', RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(pausedView.target.textContent).toContain('Connect with this key'));
+    const pausedDetails = [...pausedView.target.querySelectorAll('details')].find((el) =>
+      el.querySelector('summary')?.textContent?.includes('Connect with this key')
+    )!;
+    pausedDetails.open = true;
+    pausedDetails.dispatchEvent(new Event('toggle'));
+    await eventually(() =>
+      expect(pausedDetails.textContent).toContain('Resume this key before sending gateway requests.')
+    );
+    await pausedView.unmount();
+
+    const noScopeView = mountWithState(
+      ApiKeyEditorPage,
+      { keyId: 'no-inference-key', RoutingPolicyEditor },
+      { attach: true }
+    );
+    await eventually(() => expect(noScopeView.target.textContent).toContain('Connect with this key'));
+    const noScopeDetails = [...noScopeView.target.querySelectorAll('details')].find((el) =>
+      el.querySelector('summary')?.textContent?.includes('Connect with this key')
+    )!;
+    noScopeDetails.open = true;
+    noScopeDetails.dispatchEvent(new Event('toggle'));
+    await eventually(() =>
+      expect(noScopeDetails.textContent).toContain('This key needs the inference scope to send gateway requests.')
+    );
+    await noScopeView.unmount();
+  });
 });
