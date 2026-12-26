@@ -126,8 +126,10 @@ it('renders an aria-hidden required marker on FormField and forwards required vi
   });
 
   const marker = target.querySelector<HTMLElement>('label .required-marker');
-  expect(marker?.textContent).toBe('*');
+  expect(marker).not.toBeNull();
+  expect(marker?.textContent).toBe('');
   expect(marker?.getAttribute('aria-hidden')).toBe('true');
+  expect(target.querySelector('label')?.textContent?.trim()).toBe('Project');
   expect(receivedRequired).toBe(true);
 
   const input = findControl(target, 'Project', HTMLInputElement);
@@ -150,9 +152,10 @@ it('omits the required marker when required is false or hasControl is false', ()
   expect(readonlyTarget.querySelector('span.field-label')?.textContent).toBe('Read-only field');
 });
 
-it('renders aria-hidden required markers across all shared field wrappers and preserves findControl matching', () => {
+it('renders aria-hidden required markers across all shared field wrappers and preserves exact label text', () => {
   const inputMount = mountWithState(InputField, { label: 'Sink name', required: true, value: '' });
-  expect(inputMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(inputMount.target.querySelector('label .required-marker[aria-hidden="true"]')).not.toBeNull();
+  expect(inputMount.target.querySelector('label')?.textContent?.trim()).toBe('Sink name');
   expect(findControl(inputMount.target, 'Sink name', HTMLInputElement).required).toBe(true);
 
   const selectMount = mountWithState(SelectField, {
@@ -161,23 +164,28 @@ it('renders aria-hidden required markers across all shared field wrappers and pr
     value: 'us',
     options: [{ value: 'us', label: 'US' }]
   });
-  expect(selectMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(selectMount.target.querySelector('label .required-marker[aria-hidden="true"]')).not.toBeNull();
+  expect(selectMount.target.querySelector('label')?.textContent?.trim()).toBe('Region');
   expect(findControl(selectMount.target, 'Region', HTMLSelectElement).required).toBe(true);
 
   const textareaMount = mountWithState(TextareaField, { label: 'Prompt', required: true, value: '' });
-  expect(textareaMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(textareaMount.target.querySelector('label .required-marker[aria-hidden="true"]')).not.toBeNull();
+  expect(textareaMount.target.querySelector('label')?.textContent?.trim()).toBe('Prompt');
   expect(findControl(textareaMount.target, 'Prompt', HTMLTextAreaElement).required).toBe(true);
 
   const dateTimeMount = mountWithState(DateTimeField, { label: 'Starts at', required: true, value: '' });
-  expect(dateTimeMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(dateTimeMount.target.querySelector('label .required-marker[aria-hidden="true"]')).not.toBeNull();
+  expect(dateTimeMount.target.querySelector('label')?.textContent?.trim()).toBe('Starts at');
   expect(findControl(dateTimeMount.target, 'Starts at', HTMLInputElement).required).toBe(true);
 
   const jsonMount = mountWithState(JsonField, { label: 'Configuration', required: true, value: '{}' });
-  expect(jsonMount.target.querySelector('label .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(jsonMount.target.querySelector('label .required-marker[aria-hidden="true"]')).not.toBeNull();
+  expect(jsonMount.target.querySelector('label')?.textContent?.trim()).toBe('Configuration');
   expect(findControl(jsonMount.target, 'Configuration', HTMLTextAreaElement).required).toBe(true);
 
   const kvMount = mountWithState(KeyValueField, { label: 'Headers', required: true, value: '' });
-  expect(kvMount.target.querySelector('legend.kv-heading .required-marker[aria-hidden="true"]')?.textContent).toBe('*');
+  expect(kvMount.target.querySelector('legend.kv-heading .required-marker[aria-hidden="true"]')).not.toBeNull();
+  expect(kvMount.target.querySelector('legend.kv-heading')?.textContent?.trim()).toBe('Headers');
 
   const kvOptionalMount = mountWithState(KeyValueField, { label: 'Optional headers', required: false, value: '' });
   expect(kvOptionalMount.target.querySelector('legend.kv-heading .required-marker')).toBeNull();

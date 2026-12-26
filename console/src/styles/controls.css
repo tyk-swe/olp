@@ -322,6 +322,10 @@ label.form-field {
   font-weight: 600;
 }
 
+.required-marker:empty::after {
+  content: '*';
+}
+
 .form-required-legend {
   margin: 0;
   color: var(--foreground-muted);

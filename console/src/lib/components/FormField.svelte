@@ -57,7 +57,7 @@
 <div class="form-field" class:full class:compact>
   {#if hasControl}
     <label for={id}>
-      {label}{#if required}<span class="required-marker" aria-hidden="true">*</span>{/if}
+      {label}{#if required}<span class="required-marker" aria-hidden="true"></span>{/if}
     </label>
   {:else}
     <span class="field-label">{label}</span>

@@ -128,7 +128,7 @@
 <div class="kv-field" class:full>
   <fieldset class="kv-card" {disabled} bind:this={cardEl}>
     <legend class="kv-heading">
-      {label}{#if required}<span class="required-marker" aria-hidden="true">*</span>{/if}
+      {label}{#if required}<span class="required-marker" aria-hidden="true"></span>{/if}
     </legend>
     {#if hint}<p class="kv-hint">{hint}</p>{/if}
     {#if invalidJson}
