@@ -143,6 +143,9 @@ func validateChat(r *wire.Request, fields map[string]json.RawMessage, doc oif.Va
 			return err
 		}
 	}
+	if hasNonNullField(fields, "max_tokens") && hasNonNullField(fields, "max_completion_tokens") {
+		return invalid("max_completion_tokens", "max_tokens and max_completion_tokens cannot both be set.")
+	}
 	for _, name := range []string{"temperature", "top_p", "presence_penalty", "frequency_penalty"} {
 		if err := numberField(fields, name); err != nil {
 			return err
@@ -264,9 +267,11 @@ func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]jso
 	fields := r.Document()
 	out := withProviderDefaults(fields, defaults)
 	if r.Family == wire.Chat {
-		_, hasMax := fields["max_tokens"]
+		maxTokens, hasMax := fields["max_tokens"]
 		maxCompletion, hasMaxCompletion := fields["max_completion_tokens"]
 		switch {
+		case hasMax && !isNull(maxTokens) && hasMaxCompletion && !isNull(maxCompletion):
+			return nil, invalid("max_completion_tokens", "max_tokens and max_completion_tokens cannot both be set.")
 		case hasMaxCompletion && (!hasMax || !isNull(maxCompletion)):
 			delete(out, "max_tokens")
 		case hasMax:
@@ -363,6 +368,11 @@ func explainedObject(data []byte) (map[string]json.RawMessage, error) {
 }
 
 func isNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
+
+func hasNonNullField(fields map[string]json.RawMessage, name string) bool {
+	raw, present := fields[name]
+	return present && !isNull(raw)
+}
 
 func stringField(fields map[string]json.RawMessage, name string) (string, bool) {
 	raw, present := fields[name]
