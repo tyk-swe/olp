@@ -20,12 +20,14 @@ const (
 var errUnroutable = errors.New("capture policy no longer routes to a capture sink")
 
 type route struct {
-	sinkID       string
-	sinkType     destination.Type
-	format       destination.Format
-	url          string
-	settings     json.RawMessage
-	credentialID *string
+	sinkID                   string
+	sinkType                 destination.Type
+	format                   destination.Format
+	url                      string
+	settings                 json.RawMessage
+	credentialID             *string
+	localRetentionEnabled    bool
+	localRetentionTTLSeconds *int
 }
 
 func (m *Manager) deliverLoop(ctx context.Context) {
@@ -70,6 +72,11 @@ func (m *Manager) deliver(ctx context.Context, item queued) {
 		m.log.Warn("capture delivery failed", "request_id", item.requestID, "code", "database")
 		return
 	}
+	if r.localRetentionEnabled && r.localRetentionTTLSeconds != nil && item.local != nil {
+		if err := m.storeLocal(ctx, item, *r.localRetentionTTLSeconds); err != nil {
+			m.log.Warn("local capture payload retention failed", "request_id", item.requestID, "code", "database")
+		}
+	}
 	if err := m.send(ctx, r, credential, item); err != nil {
 		m.audit(ctx, item, "capture.failed", "failure")
 		m.failed.Add(1)
@@ -87,7 +94,10 @@ func (m *Manager) route(ctx context.Context, item queued) (route, []byte, error)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var r route
-	err = tx.QueryRow(ctx, routeSinkSQL, item.policyID, item.etag).Scan(&r.sinkID, &r.sinkType, &r.format, &r.url, &r.settings, &r.credentialID)
+	err = tx.QueryRow(ctx, routeSinkSQL, item.policyID, item.etag).Scan(
+		&r.sinkID, &r.sinkType, &r.format, &r.url, &r.settings, &r.credentialID,
+		&r.localRetentionEnabled, &r.localRetentionTTLSeconds,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return route{}, nil, errUnroutable
 	}
@@ -115,6 +125,35 @@ func (m *Manager) send(ctx context.Context, r route, credential []byte, item que
 	return m.sender.Send(ctx, target, destination.Record{
 		ID: item.requestID, Stream: "captures", At: item.at, Data: item.record, ObjectKey: objectKey(item.requestID),
 	})
+}
+
+func (m *Manager) storeLocal(ctx context.Context, item queued, ttlSeconds int) error {
+	if item.local == nil || ttlSeconds < MinLocalRetentionTTLSeconds {
+		return nil
+	}
+	var inputJSON []byte
+	if len(item.local.Input) > 0 {
+		encoded, err := json.Marshal(item.local.Input)
+		if err != nil {
+			return err
+		}
+		inputJSON = encoded
+	}
+	var toolCallsJSON []byte
+	if len(item.local.ToolCalls) > 0 {
+		encoded, err := json.Marshal(item.local.ToolCalls)
+		if err != nil {
+			return err
+		}
+		toolCallsJSON = encoded
+	}
+	capturedAt := item.at.UTC()
+	expiresAt := capturedAt.Add(time.Duration(ttlSeconds) * time.Second)
+	_, err := m.pool.Exec(ctx, upsertLocalPayloadSQL,
+		item.requestID, item.policyID, inputJSON, item.local.Output, toolCallsJSON,
+		item.local.ByteSize, capturedAt, expiresAt,
+	)
+	return err
 }
 
 func (m *Manager) audit(ctx context.Context, item queued, action, outcome string) {

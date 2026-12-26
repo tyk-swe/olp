@@ -120,4 +120,27 @@ describe('request history filters', () => {
 
     expect(requestProblem({ ...blank, cacheResult: 'unknown' })).toBe('Unknown cache status: unknown');
   });
+
+  it('round trips has_feedback, feedback_min, and feedback_max in URL search parameters', () => {
+    const source = new URLSearchParams({ has_feedback: 'true', feedback_min: '-1.5', feedback_max: '4.5' });
+    const state = requestUrl.state(source);
+
+    expect(state.applied).toMatchObject({ has_feedback: true, feedback_min: -1.5, feedback_max: 4.5 });
+    expect(requestProblem(state, true)).toBeNull();
+    const serialized = requestSearch(state.applied);
+    expect(serialized).toContain('has_feedback=true');
+    expect(serialized).toContain('feedback_min=-1.5');
+    expect(serialized).toContain('feedback_max=4.5');
+    expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
+  });
+
+  it.each([
+    [{ hasFeedback: 'maybe' }, 'Unknown feedback filter: maybe'],
+    [{ feedbackMin: '-11' }, 'Feedback min score must be a number from -10 to 10: -11'],
+    [{ feedbackMax: '11' }, 'Feedback max score must be a number from -10 to 10: 11'],
+    [{ feedbackMin: '5', feedbackMax: '2' }, 'Feedback min score must be less than or equal to max score.'],
+    [{ hasFeedback: 'false', feedbackMin: '0' }, 'Feedback score range cannot be combined with Without feedback.']
+  ] satisfies [Partial<RequestForm>, string][])('rejects invalid feedback filter %o', (fields, error) => {
+    expect(requestProblem({ ...blank, ...fields })).toBe(error);
+  });
 });

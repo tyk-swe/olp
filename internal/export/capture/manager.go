@@ -28,6 +28,8 @@ const (
 	cacheRefresh       = 5 * time.Second
 	cacheTimeout       = 3 * time.Second
 	cacheTTL           = 15 * time.Second
+	localPurgeInterval = 5 * time.Minute
+	localPurgeBatch    = 1000
 )
 
 type Manager struct {
@@ -214,7 +216,7 @@ func (m *Manager) Resolve(project, route, key, endUser, requestID string) *Colle
 		m.drop(dropCollectorLimit)
 		return nil
 	}
-	return &Collector{manager: m, policyID: policy.ID, etag: policy.ETag, requestID: requestID, maxBytes: policy.MaxBytes, include: policy.Include, redactor: engine, expiresAt: policy.ExpiresAt}
+	return &Collector{manager: m, policyID: policy.ID, etag: policy.ETag, requestID: requestID, maxBytes: policy.MaxBytes, include: policy.Include, redactor: engine, expiresAt: policy.ExpiresAt, localRetention: policy.LocalRetentionEnabled}
 }
 
 func (m *Manager) drop(reason dropReason) {
@@ -226,7 +228,45 @@ func (m *Manager) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.reloadLoop(ctx) })
 	wg.Go(func() { m.deliverLoop(ctx) })
+	wg.Go(func() { m.purgeLocalLoop(ctx) })
 	wg.Wait()
+}
+
+func (m *Manager) purgeLocalLoop(ctx context.Context) {
+	ticker := time.NewTicker(localPurgeInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.purgeExpiredLocal(ctx)
+		}
+	}
+}
+
+func (m *Manager) purgeExpiredLocal(ctx context.Context) {
+	if m.pool == nil {
+		return
+	}
+	purgeCtx, cancel := context.WithTimeout(ctx, cacheTimeout)
+	defer cancel()
+	if err := pgx.BeginFunc(purgeCtx, m.pool, func(tx pgx.Tx) error {
+		_, err := PurgeExpiredLocalPayloads(purgeCtx, tx, time.Now(), localPurgeBatch)
+		return err
+	}); err != nil && ctx.Err() == nil {
+		m.log.Warn("local capture payload purge failed", "code", "database", "error", err)
+	}
+}
+
+// PurgeExpiredLocalPayloads deletes up to limit locally retained capture payloads
+// whose expires_at timestamp is at or before now.
+func PurgeExpiredLocalPayloads(ctx context.Context, tx pgx.Tx, now time.Time, limit int) (int64, error) {
+	tag, err := tx.Exec(ctx, purgeExpiredLocalPayloadsSQL, now.UTC(), limit)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 func (m *Manager) reloadLoop(ctx context.Context) {
@@ -331,6 +371,7 @@ type queued struct {
 	projectID      string
 	at             time.Time
 	record         []byte
+	local          *LocalPayload
 }
 
 func (m *Manager) enqueue(item queued, expiresAt *time.Time) bool {

@@ -12,6 +12,7 @@
   import { cursorPaginationProps } from '#lib/listing/pagination.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import type { JsonlExportFormat } from '#lib/features/usage/history/api.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
 
@@ -26,19 +27,23 @@
     listState,
     queryProblem,
     exporting,
+    exportingJsonl = false,
     exportError,
     pollInterval,
     onPollChange,
-    onExport
+    onExport,
+    onExportJsonl
   }: {
     requests: CreateQueryResult<CursorPage<RequestListItem>>;
     listState: RequestListState;
     queryProblem: string | null;
     exporting: boolean;
+    exportingJsonl?: boolean;
     exportError: string;
     pollInterval: RequestPollInterval;
     onPollChange: (interval: RequestPollInterval) => void;
     onExport: () => void;
+    onExportJsonl?: (format?: JsonlExportFormat) => void;
   } = $props();
 
   const empty = $derived(requests.data?.items.length === 0 && listState.history.length === 0);
@@ -69,6 +74,17 @@
       default:
         return 'neutral';
     }
+  }
+
+  function feedbackTone(score: number): StatusTone {
+    if (score > 0) return 'success';
+    if (score < 0) return 'danger';
+    return 'neutral';
+  }
+
+  function formatFeedbackScore(score: number): string {
+    const rounded = Number(score.toFixed(2));
+    return rounded > 0 ? `+${rounded}` : `${rounded}`;
   }
 </script>
 
@@ -102,6 +118,11 @@
         onChange={handlePollChange}
       />
       <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
+      {#if onExportJsonl}
+        <Button small onclick={() => onExportJsonl('eval_record')} busy={exportingJsonl}>
+          {exportingJsonl ? 'Exporting JSONL…' : 'Export JSONL'}
+        </Button>
+      {/if}
       <Button small onclick={refresh} busy={requests.isFetching}>Refresh</Button>
     </div>
   </div>
@@ -124,6 +145,7 @@
         { label: 'TTFT / latency', num: true },
         { label: 'Tokens', num: true },
         { label: 'Cost', num: true },
+        { label: 'Feedback', num: true },
         { label: 'Details', hidden: true }
       ]}
       caption="Request metadata, newest first"
@@ -182,6 +204,18 @@
           <span class:unpriced={request.unpriced}>
             {formatCost(request.estimated_cost, request.currency)}
           </span>{#if request.usage_complete === false}<small class="warning-text"> Incomplete usage </small>{/if}
+        </td>
+        <td class="num">
+          {#if (request.feedback_count ?? 0) > 0 && request.feedback_score != null}
+            <StatusBadge
+              tone={feedbackTone(request.feedback_score)}
+              label={formatFeedbackScore(request.feedback_score)}
+              title={`Weighted average score across ${request.feedback_count} feedback entries`}
+            />
+            <small>{request.feedback_count} {request.feedback_count === 1 ? 'score' : 'scores'}</small>
+          {:else}
+            —
+          {/if}
         </td>
         <td>
           <a
@@ -257,6 +291,20 @@
               <dt>Cost</dt>
               <dd class:unpriced={request.unpriced}>
                 {formatCost(request.estimated_cost, request.currency)}
+              </dd>
+            </div>
+            <div>
+              <dt>Feedback</dt>
+              <dd>
+                {#if (request.feedback_count ?? 0) > 0 && request.feedback_score != null}
+                  <StatusBadge
+                    tone={feedbackTone(request.feedback_score)}
+                    label={formatFeedbackScore(request.feedback_score)}
+                  />
+                  ({request.feedback_count})
+                {:else}
+                  —
+                {/if}
               </dd>
             </div>
           </dl>

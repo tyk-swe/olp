@@ -5,7 +5,7 @@ import { emptyCursorHistory, type FilteredListState } from './pagination.js';
 import type { ListUrlSpec } from './urlSync.svelte.js';
 
 type StringForm = Record<string, string>;
-type QueryValues = Record<string, string | number | undefined>;
+type QueryValues = Record<string, string | number | boolean | undefined>;
 
 type FilteredUrlListSpec<Form extends StringForm, Query> = {
   path: ListUrlSpec<FilteredListState<Form, Query>>['path'];
