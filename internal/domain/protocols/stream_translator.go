@@ -42,7 +42,7 @@ func newStreamTranslatorWithEmitter(source, target wire.Format, limit int, showR
 		calls: map[int]*streamCall{},
 	}
 	if source == wire.Responses {
-		t.responses = responsesStreamDecoder{texts: map[int]*strings.Builder{}, refusals: map[int]*strings.Builder{}}
+		t.responses.messages = map[int]responseMessage{}
 	}
 	return t
 }
@@ -106,6 +106,10 @@ func (t *streamTranslator) toolDelta(index int, id, name, args string) error {
 		}
 		call = &streamCall{}
 		t.calls[index] = call
+	}
+	// Repeating a complete Chat ID adds no retained bytes or new fragment.
+	if id == call.id {
+		id = ""
 	}
 	if id != "" {
 		if call.id == "" {

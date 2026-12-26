@@ -234,7 +234,7 @@ type workflowAnthropicBlock struct {
 
 // Anthropic sends indexed block deltas, which must be accumulated to preserve signed content.
 func workflowAnthropicStreamBody(frames io.Reader, maxEvent int) (json.RawMessage, error) {
-	blocks := []*workflowAnthropicBlock{}
+	blocks := map[int64]*workflowAnthropicBlock{}
 	err := sse.Decode(frames, maxEvent, func(frame sse.Frame) error {
 		event, err := object([]byte(frame.Data))
 		if err != nil {
@@ -242,6 +242,10 @@ func workflowAnthropicStreamBody(frames io.Reader, maxEvent int) (json.RawMessag
 		}
 		switch str(event["type"]) {
 		case "content_block_start":
+			index, valid := count(event["index"])
+			if !valid || blocks[index] != nil {
+				return unsupported("workflow stream block")
+			}
 			fields, err := object(event["content_block"])
 			if err != nil {
 				return err
@@ -250,10 +254,10 @@ func workflowAnthropicStreamBody(frames io.Reader, maxEvent int) (json.RawMessag
 			block.text.WriteString(str(fields["text"]))
 			block.thinking.WriteString(str(fields["thinking"]))
 			block.signature.WriteString(str(fields["signature"]))
-			blocks = append(blocks, block)
+			blocks[index] = block
 		case "content_block_delta":
 			index, valid := count(event["index"])
-			if !valid || index < 0 || index >= int64(len(blocks)) {
+			if !valid || blocks[index] == nil {
 				return unsupported("workflow stream block")
 			}
 			delta, err := object(event["delta"])
@@ -282,11 +286,12 @@ func workflowAnthropicStreamBody(frames io.Reader, maxEvent int) (json.RawMessag
 		return nil, err
 	}
 	content := make([]Object, len(blocks))
-	for i, block := range blocks {
-		if present(block.fields["text"]) {
+	for i, index := range slices.Sorted(maps.Keys(blocks)) {
+		block := blocks[index]
+		if present(block.fields["text"]) || block.text.Len() > 0 {
 			block.fields["text"] = raw(block.text.String())
 		}
-		if present(block.fields["thinking"]) {
+		if present(block.fields["thinking"]) || block.thinking.Len() > 0 {
 			block.fields["thinking"] = raw(block.thinking.String())
 		}
 		if present(block.fields["signature"]) || block.signature.Len() > 0 {
@@ -297,6 +302,8 @@ func workflowAnthropicStreamBody(frames io.Reader, maxEvent int) (json.RawMessag
 				return nil, err
 			}
 			block.fields["input"] = json.RawMessage(block.input.String())
+		} else if str(block.fields["type"]) == "tool_use" && !present(block.fields["input"]) {
+			block.fields["input"] = json.RawMessage("{}")
 		}
 		if block.citations != nil {
 			block.fields["citations"] = raw(block.citations)
