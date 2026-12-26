@@ -16,6 +16,10 @@ const configurationPanelSvelte = readFileSync(
   new URL('../lib/features/settings/configuration/ConfigurationPanel.svelte', import.meta.url),
   'utf8'
 );
+const accountEnrollmentSvelte = readFileSync(
+  new URL('../lib/features/code-mode/accounts/AccountEnrollment.svelte', import.meta.url),
+  'utf8'
+);
 const modelTagInputSvelte = readFileSync(
   new URL('../lib/features/code-mode/ModelTagInput.svelte', import.meta.url),
   'utf8'
@@ -175,6 +179,15 @@ describe('semantic border token contrast', () => {
     expect(segmentedSvelte).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border:\s*2px solid Highlight;/);
     expect(switchSvelte).toMatch(
       /@media \(forced-colors: active\)\s*\{[\s\S]*\.switch-track\.checked\s*\{[^}]*border-color:\s*Highlight;/
+    );
+    expect(accountEnrollmentSvelte).toMatch(
+      /\.file-trigger:has\(input:focus-visible\)\s*\{[^}]*outline:\s*2px solid var\(--focus\);[^}]*outline-offset:\s*2px;/
+    );
+    expect(accountEnrollmentSvelte).toMatch(
+      /@supports not selector\(:has\(\*\)\)\s*\{[\s\S]*\.file-trigger:focus-within\s*\{[^}]*outline:\s*2px solid var\(--focus\);[^}]*outline-offset:\s*2px;/
+    );
+    expect(accountEnrollmentSvelte).toMatch(
+      /@media \(forced-colors: active\)\s*\{[\s\S]*\.file-trigger:has\(input:focus-visible\),[\s\S]*\.file-trigger:focus-within\s*\{[^}]*outline:\s*2px solid Highlight;/
     );
   });
 });
