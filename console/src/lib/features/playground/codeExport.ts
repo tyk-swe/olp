@@ -16,6 +16,13 @@ export type AudioTranslationExportInput = {
   format?: TranslationFormat;
 };
 
+export type PromptReferenceExport = {
+  id: string;
+  label?: 'staging' | 'production';
+  revisionId?: string;
+  variables?: Record<string, string>;
+};
+
 export type CodeExportInput = {
   model: string;
   surface: PlaygroundSurface;
@@ -34,6 +41,7 @@ export type CodeExportInput = {
   nativeDialect?: string;
   rawJson?: string;
   audio?: AudioTranslationExportInput;
+  promptReference?: PromptReferenceExport;
 };
 
 type HttpAuthKind = 'bearer' | 'anthropic' | 'gemini';
@@ -653,6 +661,52 @@ function generateTypeScript(input: CodeExportInput, baseUrl: string, routingHead
   ].join('\n');
 }
 
+function buildOlpPromptObject(reference: PromptReferenceExport): Record<string, unknown> {
+  const variables = reference.variables
+    ? Object.fromEntries(Object.entries(reference.variables).filter(([, value]) => value !== ''))
+    : undefined;
+  return {
+    id: reference.id,
+    ...(reference.label ? { label: reference.label } : { revision_id: reference.revisionId ?? '' }),
+    ...(variables && Object.keys(variables).length > 0 ? { variables } : {})
+  };
+}
+
+function resolvePromptReferenceRequest(input: CodeExportInput, route: string): AdvancedRequestSpec {
+  const olpPrompt = buildOlpPromptObject(input.promptReference!);
+  if (input.surface === 'anthropic') {
+    const payload = anthropicPayload(input);
+    delete payload.system;
+    delete payload.messages;
+    return {
+      path: '/v1/messages',
+      auth: 'anthropic',
+      headers: {},
+      payload: { ...payload, model: route, olp_prompt: olpPrompt }
+    };
+  }
+  if (input.surface === 'gemini') {
+    const payload = geminiPayload(input);
+    delete payload.systemInstruction;
+    delete payload.contents;
+    const method = input.stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+    return {
+      path: `/v1beta/models/${encodeURIComponent(route)}:${method}`,
+      auth: 'gemini',
+      headers: {},
+      payload: { olp_prompt: olpPrompt, ...payload }
+    };
+  }
+  const payload = openaiPayload(input);
+  delete payload.messages;
+  return {
+    path: '/v1/chat/completions',
+    auth: 'bearer',
+    headers: {},
+    payload: { ...payload, model: route, olp_prompt: olpPrompt }
+  };
+}
+
 export function generateCodeSnippet(language: ExportLanguage, input: CodeExportInput): string {
   const baseUrl = (
     input.baseUrl || (typeof window !== 'undefined' ? window.location.origin : 'https://gateway.example.com')
@@ -665,6 +719,11 @@ export function generateCodeSnippet(language: ExportLanguage, input: CodeExportI
       return generateAudioSnippet(language, input, baseUrl, route, routingHeader);
     }
     const spec = resolveAdvancedRequest(input, route);
+    return generateHttpJsonSnippet(language, spec, baseUrl, routingHeader);
+  }
+
+  if (input.promptReference) {
+    const spec = resolvePromptReferenceRequest(input, route);
     return generateHttpJsonSnippet(language, spec, baseUrl, routingHeader);
   }
 

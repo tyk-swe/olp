@@ -14,6 +14,9 @@ export type CompareSharedSettings = {
   topP: string;
   maxOutputTokens: string;
   stream: boolean;
+  validateVariables?: () => string | null;
+  renderText?: (text: string) => string;
+  renderMessages?: (messages: readonly PlaygroundMessage[]) => PlaygroundMessage[];
 };
 
 export class CompareLane {
@@ -225,6 +228,11 @@ export class CompareState {
 
   private parseSharedParams() {
     const shared = this.readShared();
+    const variableError = shared.validateVariables?.();
+    if (variableError) {
+      this.validationError = variableError;
+      return null;
+    }
     const temperature = parseTemperature(shared.temperature);
     if (!temperature.ok) {
       this.validationError = temperature.error;
@@ -240,7 +248,8 @@ export class CompareState {
       this.validationError = maxOutputTokens.error;
       return null;
     }
-    const system = shared.systemPrompt.trim() ? shared.systemPrompt.trim() : undefined;
+    const renderedSystem = shared.renderText ? shared.renderText(shared.systemPrompt) : shared.systemPrompt;
+    const system = renderedSystem.trim() ? renderedSystem.trim() : undefined;
     return { shared, system, temperature: temperature.value, topP: topP.value, maxOutputTokens: maxOutputTokens.value };
   }
 
@@ -253,10 +262,11 @@ export class CompareState {
     const previousMessages = [...lane.messages];
     const nextMessages: PlaygroundMessage[] = [...previousMessages, { role: 'user', content: prompt }];
     lane.messages = nextMessages;
+    const renderedMessages = params.shared.renderMessages ? params.shared.renderMessages(nextMessages) : nextMessages;
     const req: PlaygroundRequest = {
       model: lane.model.trim(),
       surface: params.shared.surface,
-      messages: nextMessages,
+      messages: renderedMessages,
       ...(params.system !== undefined ? { system: params.system } : {}),
       ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
       ...(params.topP !== undefined ? { top_p: params.topP } : {}),

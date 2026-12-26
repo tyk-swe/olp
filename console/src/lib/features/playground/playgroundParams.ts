@@ -17,7 +17,13 @@ export const PLAYGROUND_COMPOSER_OPERATIONS: readonly PlaygroundOperation[] = [
 
 const COMPOSER_OPERATION_SET: ReadonlySet<string> = new Set(PLAYGROUND_COMPOSER_OPERATIONS);
 
-export type PlaygroundInitialParams = { route?: string | null; surface?: string | null; operation?: string | null };
+export type PlaygroundInitialParams = {
+  route?: string | null;
+  surface?: string | null;
+  operation?: string | null;
+  prompt?: string | null;
+  revision?: string | null;
+};
 
 export type ResolvedPlaygroundInitialParams = {
   route: string;
@@ -25,6 +31,8 @@ export type ResolvedPlaygroundInitialParams = {
   operation: PlaygroundOperation;
   surface: PlaygroundSurface;
   templateKey: string | null;
+  prompt?: string;
+  revision?: string;
 };
 
 export function normalizePlaygroundSurface(raw?: string | null): PlaygroundSurface | null {
@@ -73,8 +81,18 @@ export function resolvePlaygroundInitialParams(params: PlaygroundInitialParams):
     ? requestedSurface
     : 'openai';
   const templateKey = composer === 'advanced' ? findTemplateForOperation(operation, surface) : null;
+  const prompt = params.prompt?.trim() ?? '';
+  const revision = prompt ? (params.revision?.trim() ?? '') : '';
 
-  return { route, composer, operation, surface, templateKey };
+  return {
+    route,
+    composer,
+    operation,
+    surface,
+    templateKey,
+    ...(prompt ? { prompt } : {}),
+    ...(revision ? { revision } : {})
+  };
 }
 
 export function buildPlaygroundReplayHref(baseHref: string, input: PlaygroundInitialParams): string {
@@ -82,6 +100,8 @@ export function buildPlaygroundReplayHref(baseHref: string, input: PlaygroundIni
   const route = input.route?.trim() ?? '';
   const rawSurface = input.surface?.trim() ?? '';
   const rawOperation = input.operation?.trim() ?? '';
+  const prompt = input.prompt?.trim() ?? '';
+  const revision = prompt ? (input.revision?.trim() ?? '') : '';
 
   if (route) params.set('route', route);
   if (rawSurface) {
@@ -90,6 +110,8 @@ export function buildPlaygroundReplayHref(baseHref: string, input: PlaygroundIni
   if (rawOperation) {
     params.set('operation', normalizePlaygroundOperation(rawOperation) ?? rawOperation);
   }
+  if (prompt) params.set('prompt', prompt);
+  if (revision) params.set('revision', revision);
 
   const query = params.toString();
   return query ? `${baseHref}?${query}` : baseHref;
