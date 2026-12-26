@@ -14,8 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
 
-const bootstrapLockKey = "olp:pricing-catalog-bootstrap"
-
 // BootstrapCatalog seeds the bundled signed reference catalog as a system-attributed
 // pricing source, snapshot, and Revision 1 in a single transaction when the
 // installation has no pricing revisions and no reserved pricing currency.
@@ -55,7 +53,7 @@ func BootstrapCatalog(ctx context.Context, pool *pgxpool.Pool, signed *catalog.S
 }
 
 func bootstrapCatalogTx(ctx context.Context, tx pgx.Tx, signed *catalog.Signed, normalizer pricebook.Normalizer, now time.Time) (bool, pricebook.Revision, error) {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", bootstrapLockKey); err != nil {
+	if err := lockPricingRevisions(ctx, tx); err != nil {
 		return false, pricebook.Revision{}, fmt.Errorf("acquire pricing bootstrap lock: %w", err)
 	}
 	var initialized bool

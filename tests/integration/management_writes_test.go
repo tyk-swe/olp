@@ -16,9 +16,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/projects/settings"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/usage/pricebook"
+	"github.com/tyk-swe/olp/internal/usage/pricebook/admin"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -87,6 +93,67 @@ func TestConcurrentCreationReplaysOnce(t *testing.T) {
 		(SELECT count(*) FROM olp.audit WHERE action='project.create'),(SELECT count(*) FROM olp.replays WHERE actor=$1 AND key=$2)`, owner, key).Scan(&rows, &audits, &replays)
 	if err != nil || rows != 1 || audits != 1 || replays != 1 {
 		t.Fatalf("projects=%d audits=%d replays=%d, %v", rows, audits, replays, err)
+	}
+}
+
+func TestPricingWorkersWaitForManualPublication(t *testing.T) {
+	t.Parallel()
+	for _, job := range []string{"bootstrap", "sync"} {
+		t.Run(job, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			pool, _ := harness.Database(t)
+			owner, _ := keyOwner(t, pool)
+			signed, err := catalog.Embedded()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 1
+			if job == "sync" {
+				// On an initialized installation only the revision number races.
+				mustExec(t, pool, "INSERT INTO olp.pricing_currency(singleton,currency) VALUES(true,'USD')")
+				mustExec(t, pool, `INSERT INTO olp.pricing_sources(id,name,format,etag,sync_interval_seconds,auto_publish)
+					VALUES(gen_random_uuid(),'test','catalog',gen_random_uuid(),60,true)`)
+				want = 2
+			}
+			// Hold the same transaction lock as POST /pricing/revisions and
+			// leave its first revision invisible until the worker is waiting.
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if err := database.Acquire(ctx, tx, database.Root("pricing_revisions", "", database.Exclusive)); err != nil {
+				t.Fatal(err)
+			}
+			normalizer := pricebook.NewNormalizer(vendors.Kind)
+			prices := []rates.Price{{ProviderKind: "openai", Model: "manual", Operation: "generation", Currency: "USD", PerRequest: new("1")}}
+			if _, err := pricebook.CreateRevision(ctx, tx, owner, time.Now(), prices, normalizer); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				if job == "bootstrap" {
+					_, err := admin.BootstrapCatalog(ctx, pool, signed, normalizer, nil)
+					done <- err
+					return
+				}
+				worker := admin.SyncWorker{Pool: pool, Catalog: signed, Normalizer: normalizer}
+				_, err := worker.RunOnce(ctx)
+				done <- err
+			}()
+			waitForWriters(t, pool, tx, 1)
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			var got int
+			if err := pool.QueryRow(ctx, "SELECT max(revision) FROM olp.pricing_revisions").Scan(&got); err != nil || got != want {
+				t.Fatalf("latest revision = %d, %v, want %d", got, err, want)
+			}
+		})
 	}
 }
 

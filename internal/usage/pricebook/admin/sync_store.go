@@ -36,6 +36,12 @@ type syncStatusUpdate struct {
 	CatalogPublishedAt *time.Time
 }
 
+// Match the management write scope before checking the installation currency
+// or allocating the next revision. Per-source locks cannot serialize either.
+func lockPricingRevisions(ctx context.Context, tx pgx.Tx) error {
+	return database.Acquire(ctx, tx, database.Root("pricing_revisions", "", database.Exclusive))
+}
+
 func hashSourceDocument(encoded []byte) string {
 	digest := sha256.Sum256(encoded)
 	return hex.EncodeToString(digest[:])
