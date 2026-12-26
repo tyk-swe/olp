@@ -164,19 +164,26 @@ func applyToolResult(result upstream.ToolResult, surface toolResultSurface, segm
 				}
 				continue
 			}
-			if !yield(upstream.ToolContent{Type: block.Type, Text: texts["content"+strconv.Itoa(index)], Data: block.Data, MimeType: block.MimeType}) {
+			if !yield(upstream.ToolContent{
+				Type:        block.Type,
+				Text:        texts["content"+strconv.Itoa(index)],
+				Data:        block.Data,
+				MimeType:    block.MimeType,
+				Annotations: block.Annotations,
+				Meta:        block.Meta,
+			}) {
 				return
 			}
 		}
 	})
 	if surface.structured == nil {
-		return upstream.ToolResult{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError}, nil
+		return upstream.ToolResult{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError, Meta: result.Meta}, nil
 	}
 	document, err := surface.structured.Apply(segments)
 	if err != nil {
 		return result, err
 	}
-	return upstream.ToolResult{Content: content, StructuredContent: document.Bytes(), IsError: result.IsError}, nil
+	return upstream.ToolResult{Content: content, StructuredContent: document.Bytes(), IsError: result.IsError, Meta: result.Meta}, nil
 }
 
 func (s *Executor) guardResult(ctx context.Context, in CallRequest, reservation *accounting.Reservation, state *toolGuardrailState, result upstream.ToolResult) (upstream.ToolResult, []guardrail.Evidence, error) {

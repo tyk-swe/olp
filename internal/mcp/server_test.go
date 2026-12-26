@@ -209,6 +209,116 @@ func TestToolResultResponses(t *testing.T) {
 	}
 }
 
+func TestSessionToolResultMergesUpstreamMetaAndPreservesBlockMetadata(t *testing.T) {
+	resolved := resolvedToolset{id: "toolset", revisionID: "revision"}
+	mediaData := base64.StdEncoding.EncodeToString([]byte("bytes"))
+	result := upstream.ToolResult{
+		Content: []upstream.ToolContent{
+			{
+				Type:        "text",
+				Text:        "hello",
+				Annotations: json.RawMessage(`{"audience":["user"],"priority":0.5}`),
+				Meta:        json.RawMessage(`{"source":"upstream"}`),
+			},
+			{
+				Type:     "image",
+				Data:     mediaData,
+				MimeType: "image/png",
+				Meta:     json.RawMessage(`{"trace":"img-1"}`),
+			},
+			{
+				Type:        "audio",
+				Data:        mediaData,
+				MimeType:    "audio/wav",
+				Annotations: json.RawMessage(`{"audience":["assistant"]}`),
+			},
+		},
+		Meta: json.RawMessage(`{
+			"upstream.trace": "tr_123",
+			"upstream.count": 42,
+			"upstream.nested": {"ok": true},
+			"olp.attempt_id": "spoofed_attempt",
+			"olp.dispatch_id": "spoofed_dispatch",
+			"olp.toolset_id": "spoofed_toolset",
+			"olp.toolset_revision_id": "spoofed_revision"
+		}`),
+	}
+
+	outcome := Execution{Outcome: Replayed{Receipt: Receipt{AttemptID: "attempt", DispatchID: "dispatch"}, Result: result}}
+	rpcFresh, rpcRepeated := httptest.NewRecorder(), httptest.NewRecorder()
+	writeSessionToolResult(rpcFresh, json.RawMessage(`9`), resolved, result, "attempt", "dispatch")
+	writeSessionExecution(rpcRepeated, json.RawMessage(`9`), resolved, outcome)
+	if rpcFresh.Code != http.StatusOK || rpcRepeated.Code != rpcFresh.Code || rpcRepeated.Body.String() != rpcFresh.Body.String() {
+		t.Fatalf("RPC replay differs from fresh result: %s / %s", rpcFresh.Body, rpcRepeated.Body)
+	}
+
+	var rpc struct {
+		JSONRPC string                     `json:"jsonrpc"`
+		ID      int                        `json:"id"`
+		Result  map[string]json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal(rpcFresh.Body.Bytes(), &rpc); err != nil {
+		t.Fatal(err)
+	}
+
+	var meta map[string]any
+	if err := json.Unmarshal(rpc.Result["_meta"], &meta); err != nil {
+		t.Fatal(err)
+	}
+	wantMeta := map[string]any{
+		"upstream.trace":          "tr_123",
+		"upstream.count":          float64(42),
+		"upstream.nested":         map[string]any{"ok": true},
+		"olp.attempt_id":          "attempt",
+		"olp.dispatch_id":         "dispatch",
+		"olp.toolset_id":          "toolset",
+		"olp.toolset_revision_id": "revision",
+	}
+	if !reflect.DeepEqual(meta, wantMeta) {
+		t.Fatalf("merged _meta = %#v, want %#v", meta, wantMeta)
+	}
+
+	var content []map[string]json.RawMessage
+	if err := json.Unmarshal(rpc.Result["content"], &content); err != nil {
+		t.Fatal(err)
+	}
+	if len(content) != 3 {
+		t.Fatalf("len(content) = %d, want 3", len(content))
+	}
+	if string(content[0]["annotations"]) != `{"audience":["user"],"priority":0.5}` || string(content[0]["_meta"]) != `{"source":"upstream"}` {
+		t.Fatalf("text block lost metadata: %s", rpc.Result["content"])
+	}
+	if _, hasAnn := content[1]["annotations"]; hasAnn || string(content[1]["_meta"]) != `{"trace":"img-1"}` {
+		t.Fatalf("image block metadata mismatch: %s", rpc.Result["content"])
+	}
+	if string(content[2]["annotations"]) != `{"audience":["assistant"]}` {
+		t.Fatalf("audio block lost annotations: %s", rpc.Result["content"])
+	}
+	if _, hasMeta := content[2]["_meta"]; hasMeta {
+		t.Fatalf("audio block unexpectedly included _meta: %s", rpc.Result["content"])
+	}
+
+	nullMetaRec := httptest.NewRecorder()
+	writeSessionToolResult(nullMetaRec, json.RawMessage(`10`), resolved, upstream.ToolResult{Meta: json.RawMessage(`null`)}, "attempt", "dispatch")
+	var nullRPC struct {
+		Result struct {
+			Meta map[string]string `json:"_meta"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(nullMetaRec.Body.Bytes(), &nullRPC); err != nil {
+		t.Fatal(err)
+	}
+	wantOnlyOLP := map[string]string{
+		"olp.attempt_id":          "attempt",
+		"olp.dispatch_id":         "dispatch",
+		"olp.toolset_id":          "toolset",
+		"olp.toolset_revision_id": "revision",
+	}
+	if !reflect.DeepEqual(nullRPC.Result.Meta, wantOnlyOLP) {
+		t.Fatalf("null upstream _meta produced %+v, want %+v", nullRPC.Result.Meta, wantOnlyOLP)
+	}
+}
+
 func TestUpstreamFailedResponses(t *testing.T) {
 	resolved := resolvedToolset{id: "toolset", revisionID: "revision"}
 	tool := routing.MCPToolsetTool{Alias: "lookup"}

@@ -373,6 +373,7 @@ func TestCloneToolResultDeepClonesResourceBlocks(t *testing.T) {
 			},
 		},
 		StructuredContent: json.RawMessage(`{"ok":true}`),
+		Meta:              json.RawMessage(`{"trace":"top"}`),
 	}
 	cloned := cloneToolResult(original)
 	*cloned.Content[0].Resource.Text = "mutated"
@@ -382,6 +383,7 @@ func TestCloneToolResultDeepClonesResourceBlocks(t *testing.T) {
 	*cloned.Content[1].Size = 99
 	cloned.Content[1].Icons[0].Sizes[0] = "96x96"
 	cloned.StructuredContent[0] = '['
+	cloned.Meta[0] = '['
 
 	if *original.Content[0].Resource.Text != "original" ||
 		string(original.Content[0].Resource.Meta) != `{"k":"v"}` ||
@@ -389,8 +391,93 @@ func TestCloneToolResultDeepClonesResourceBlocks(t *testing.T) {
 		string(original.Content[0].Meta) != `{"m":1}` ||
 		*original.Content[1].Size != 42 ||
 		original.Content[1].Icons[0].Sizes[0] != "48x48" ||
-		string(original.StructuredContent) != `{"ok":true}` {
+		string(original.StructuredContent) != `{"ok":true}` ||
+		string(original.Meta) != `{"trace":"top"}` {
 		t.Fatalf("mutating clone aliased original: %+v", original)
+	}
+}
+
+func TestExecuteGuardrailRewriteAndReplayPreserveMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		structured json.RawMessage
+	}{
+		{name: "without_structured_content"},
+		{name: "with_structured_content", structured: json.RawMessage(`{"value":42}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstreamResult := upstream.ToolResult{
+				Content: []upstream.ToolContent{
+					{
+						Type:        "text",
+						Text:        "original secret",
+						Annotations: json.RawMessage(`{"audience":["user"],"priority":0.5}`),
+						Meta:        json.RawMessage(`{"source":"upstream"}`),
+					},
+				},
+				StructuredContent: tc.structured,
+				Meta:              json.RawMessage(`{"trace":"top-1"}`),
+			}
+			fixture := newExecutionFixture(t, executionScenario{
+				result: &upstreamResult,
+				guard: func(_ context.Context, evaluation GuardrailEvaluation) (guardrails.Result, error) {
+					if evaluation.Phase == guardrail.Input {
+						return guardrails.Result{Segments: evaluation.Segments}, nil
+					}
+					return guardrails.Result{
+						Changed: true,
+						Segments: slices.Collect(func(yield func(guardrails.Segment) bool) {
+							for _, segment := range evaluation.Segments {
+								if segment.ID == "content0" {
+									if !yield(guardrails.Segment{ID: segment.ID, Text: "redacted"}) {
+										return
+									}
+									continue
+								}
+								if !yield(segment) {
+									return
+								}
+							}
+						}),
+					}, nil
+				},
+			})
+
+			execution := fixture.executor.Execute(t.Context(), fixture.request)
+			completed, ok := execution.Outcome.(Completed)
+			if !ok {
+				t.Fatalf("expected Completed outcome, got %+v", execution)
+			}
+			want := upstream.ToolResult{
+				Content: []upstream.ToolContent{
+					{
+						Type:        "text",
+						Text:        "redacted",
+						Annotations: json.RawMessage(`{"audience":["user"],"priority":0.5}`),
+						Meta:        json.RawMessage(`{"source":"upstream"}`),
+					},
+				},
+				StructuredContent: tc.structured,
+				Meta:              json.RawMessage(`{"trace":"top-1"}`),
+			}
+			if !reflect.DeepEqual(completed.Result, want) {
+				t.Fatalf("completed result = %+v, want %+v", completed.Result, want)
+			}
+
+			// Mutate returned slices to verify replay cache holds an isolated deep clone.
+			completed.Result.Content[0].Annotations[0] = '['
+			completed.Result.Content[0].Meta[0] = '['
+			completed.Result.Meta[0] = '['
+
+			repeated := fixture.executor.Execute(t.Context(), fixture.request)
+			replayed, ok := repeated.Outcome.(Replayed)
+			if !ok {
+				t.Fatalf("expected Replayed outcome, got %+v", repeated)
+			}
+			if !reflect.DeepEqual(replayed.Result, want) {
+				t.Fatalf("replayed result = %+v, want %+v", replayed.Result, want)
+			}
+		})
 	}
 }
 
@@ -413,6 +500,7 @@ func TestProjectToolResultTreatsResourceBlocksAsOpaque(t *testing.T) {
 type executionScenario struct {
 	isError, settlementFails, drift, denySecondCheck, revokedGrant, dispatchFails, callFails bool
 	rpcErr                                                                                   *upstream.RPCError
+	result                                                                                   *upstream.ToolResult
 	cancel                                                                                   context.CancelFunc
 	guard                                                                                    func(context.Context, GuardrailEvaluation) (guardrails.Result, error)
 }
@@ -553,6 +641,9 @@ func (p *executionPeer) CallTool(_ context.Context, name string, arguments json.
 	}
 	if p.scenario.callFails {
 		return upstream.ToolResult{}, errors.New("response lost")
+	}
+	if p.scenario.result != nil {
+		return cloneToolResult(*p.scenario.result), nil
 	}
 	return upstream.ToolResult{Content: []upstream.ToolContent{{Type: "text", Text: "original"}}, StructuredContent: json.RawMessage(`{"value":42}`), IsError: p.scenario.isError}, nil
 }

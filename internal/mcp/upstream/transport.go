@@ -113,6 +113,7 @@ type ToolResult struct {
 	Content           []ToolContent   `json:"content"`
 	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
 	IsError           bool            `json:"isError,omitempty"`
+	Meta              json.RawMessage `json:"_meta,omitempty"`
 }
 
 type toolListParams struct {
@@ -396,7 +397,8 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 	if _, ok := optionalJSONObject(result.StructuredContent); !ok {
 		return ToolResult{}, ErrTransport
 	}
-	if _, ok := optionalJSONObject(result.Meta); !ok {
+	resultMeta, ok := optionalJSONObject(result.Meta)
+	if !ok {
 		return ToolResult{}, ErrTransport
 	}
 	content := make([]ToolContent, 0, len(result.Content))
@@ -415,7 +417,7 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 			if part.Text == nil || part.Data != nil || part.MimeType != nil || part.Resource != nil || hasResourceLinkFields {
 				return ToolResult{}, ErrTransport
 			}
-			content = append(content, ToolContent{Type: part.Type, Text: *part.Text})
+			content = append(content, ToolContent{Type: part.Type, Text: *part.Text, Annotations: annotations, Meta: meta})
 		case "image", "audio":
 			if part.Text != nil || part.Data == nil || part.MimeType == nil || *part.MimeType == "" || part.Resource != nil || hasResourceLinkFields {
 				return ToolResult{}, ErrTransport
@@ -423,7 +425,7 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 			if _, err := base64.StdEncoding.DecodeString(*part.Data); err != nil {
 				return ToolResult{}, ErrTransport
 			}
-			content = append(content, ToolContent{Type: part.Type, Data: *part.Data, MimeType: *part.MimeType})
+			content = append(content, ToolContent{Type: part.Type, Data: *part.Data, MimeType: *part.MimeType, Annotations: annotations, Meta: meta})
 		case "resource":
 			if part.Text != nil || part.Data != nil || part.MimeType != nil || hasResourceLinkFields {
 				return ToolResult{}, ErrTransport
@@ -460,16 +462,18 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 			return ToolResult{}, ErrTransport
 		}
 	}
-	return ToolResult{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError}, nil
+	return ToolResult{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError, Meta: resultMeta}, nil
 }
 
 func (c ToolContent) MarshalJSON() ([]byte, error) {
 	switch c.Type {
 	case "text":
 		return json.Marshal(struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}{c.Type, c.Text})
+			Type        string          `json:"type"`
+			Text        string          `json:"text"`
+			Annotations json.RawMessage `json:"annotations,omitempty"`
+			Meta        json.RawMessage `json:"_meta,omitempty"`
+		}{c.Type, c.Text, c.Annotations, c.Meta})
 	case "resource":
 		return json.Marshal(struct {
 			Type        string            `json:"type"`
@@ -503,9 +507,11 @@ func (c ToolContent) MarshalJSON() ([]byte, error) {
 		})
 	default:
 		return json.Marshal(struct {
-			Type     string `json:"type"`
-			Data     string `json:"data"`
-			MimeType string `json:"mimeType"`
-		}{c.Type, c.Data, c.MimeType})
+			Type        string          `json:"type"`
+			Data        string          `json:"data"`
+			MimeType    string          `json:"mimeType"`
+			Annotations json.RawMessage `json:"annotations,omitempty"`
+			Meta        json.RawMessage `json:"_meta,omitempty"`
+		}{c.Type, c.Data, c.MimeType, c.Annotations, c.Meta})
 	}
 }
