@@ -14,7 +14,7 @@ import (
 
 const jsonlMaxBytes = 32 << 20
 
-// JSONLFormat selects the per-line JSON object structure emitted by RequestJSONL.
+// JSONLFormat selects the per-line JSON object structure emitted by the JSONL export.
 type JSONLFormat string
 
 const (
@@ -48,6 +48,7 @@ type RequestJSONLRow struct {
 
 type jsonlBuffer struct {
 	bytes.Buffer
+	count int
 }
 
 func (b *jsonlBuffer) Write(data []byte) (int, error) {
@@ -76,9 +77,9 @@ const requestJSONLExportColumns = `SELECT ` + requestListSelectColumns + `,
  (cp.request_id IS NOT NULL), cp.input, cp.output, cp.tool_calls` + requestContainerUsageJoin + `
  LEFT JOIN olp.request_captured_payloads cp ON cp.request_id = r.id AND cp.expires_at > now()`
 
-// ReadRequestJSONLExport loads up to 10000 filtered requests along with feedback
-// summaries and non-expired locally retained redacted payloads.
-func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters RequestFilters) ([]RequestJSONLRow, error) {
+// ReadRequestJSONLExport encodes each request as it is read so the byte limit
+// applies before retaining thousands of potentially large payloads in memory.
+func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters RequestFilters, format JSONLFormat) ([]byte, error) {
 	var query filterQuery
 	query.push(requestJSONLExportColumns + " WHERE true")
 	filters.push(&query)
@@ -88,11 +89,8 @@ func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters Req
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RequestJSONLRow{}
+	var buffer jsonlBuffer
 	for rows.Next() {
-		if len(items) == 10000 {
-			return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
-		}
 		var item RequestJSONLRow
 		var feedbackRaw []byte
 		var inputRaw []byte
@@ -121,9 +119,14 @@ func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters Req
 		if len(toolCallsRaw) > 0 {
 			item.ToolCalls = json.RawMessage(toolCallsRaw)
 		}
-		items = append(items, item)
+		if err := buffer.appendRow(item, format); err != nil {
+			return nil, err
+		}
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
 }
 
 type evalFeedbackSummary struct {
@@ -181,33 +184,16 @@ type openAIMessagesLine struct {
 	Messages         []openAIMessage `json:"messages"`
 }
 
-// RequestJSONL serializes filtered request rows into newline-delimited JSON in
-// the requested format while enforcing the 10000-row and 32 MiB limits.
-func RequestJSONL(items []RequestJSONLRow, format JSONLFormat) ([]byte, error) {
-	if len(items) > 10000 {
-		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
+func (b *jsonlBuffer) appendRow(item RequestJSONLRow, format JSONLFormat) error {
+	if b.count >= 10000 {
+		return problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
 	}
-	var buffer jsonlBuffer
-	for _, item := range items {
-		var line any
-		switch format {
-		case JSONLFormatOpenAIMessages:
-			line = buildOpenAIMessagesLine(item)
-		default:
-			line = buildEvalRecordLine(item)
-		}
-		encoded, err := json.Marshal(line)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := buffer.Write(encoded); err != nil {
-			return nil, err
-		}
-		if _, err := buffer.Write([]byte("\n")); err != nil {
-			return nil, err
-		}
+	b.count++
+	enc := json.NewEncoder(b)
+	if format == JSONLFormatOpenAIMessages {
+		return enc.Encode(buildOpenAIMessagesLine(item))
 	}
-	return buffer.Bytes(), nil
+	return enc.Encode(buildEvalRecordLine(item))
 }
 
 func buildEvalRecordLine(item RequestJSONLRow) evalRecordLine {

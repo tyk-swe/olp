@@ -371,9 +371,6 @@ func (s *API) createFeedback(r *http.Request, p authz.Principal) (httpkit.Reply,
 			}
 			return httpkit.Reply{}, err
 		}
-		if hasTraceID && !bytes.Equal(target.TraceID, parsedTraceID) {
-			return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "request_id and trace_id do not refer to the same request.")
-		}
 	} else {
 		target, err = reports.LookupRequestByTraceID(r.Context(), s.Access.Pool, parsedTraceID, visibleProjects(p))
 		if err != nil {
@@ -383,7 +380,7 @@ func (s *API) createFeedback(r *http.Request, p authz.Principal) (httpkit.Reply,
 			return httpkit.Reply{}, err
 		}
 	}
-	return s.persistFeedback(r, p, target, validated)
+	return s.persistFeedback(r, p, target, validated, parsedTraceID)
 }
 
 func (s *API) createRequestFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -416,10 +413,10 @@ func (s *API) createRequestFeedback(r *http.Request, p authz.Principal) (httpkit
 		}
 		return httpkit.Reply{}, err
 	}
-	return s.persistFeedback(r, p, target, validated)
+	return s.persistFeedback(r, p, target, validated, nil)
 }
 
-func (s *API) persistFeedback(r *http.Request, p authz.Principal, target reports.FeedbackTarget, validated reports.ValidatedFeedback) (httpkit.Reply, error) {
+func (s *API) persistFeedback(r *http.Request, p authz.Principal, target reports.FeedbackTarget, validated reports.ValidatedFeedback, expectedTraceID []byte) (httpkit.Reply, error) {
 	var keyProject *string
 	if target.APIKeyID != nil {
 		var err error
@@ -429,6 +426,9 @@ func (s *API) persistFeedback(r *http.Request, p authz.Principal, target reports
 	}
 	if p.Project(keyProject, authz.View) != nil {
 		return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+	}
+	if expectedTraceID != nil && !bytes.Equal(target.TraceID, expectedTraceID) {
+		return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "request_id and trace_id do not refer to the same request.")
 	}
 	var createdBy *string
 	if userID := p.UserID(); userID != "" {
