@@ -355,6 +355,7 @@
     "POST /api/v1/mcp-servers/{server_id}/catalog-approval": "YYYY----YYYY--",
     "POST /api/v1/mcp-servers/{server_id}/catalog-preview": "YYYY----YYYY--",
     "POST /api/v1/mcp-servers/{server_id}/grant-enrollments": "YYYYYY--------",
+    "POST /api/v1/mcp-servers/{server_id}/tool-tests": "YYYY----YYYY--",
     "POST /api/v1/mcp-tool-calls/{call_id}/resolve": "YYYY----YYYY--",
     "POST /api/v1/media-jobs/{job_id}/refresh": "YYYY----YYYY--",
     "POST /api/v1/notifications/destinations": "YYYYYY--YYY---",

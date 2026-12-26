@@ -1,6 +1,5 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -17,6 +16,7 @@
   import MCPServerEditor from './MCPServerEditor.svelte';
   import MCPCatalogReview from './MCPCatalogReview.svelte';
   import MCPExecutables from './MCPExecutables.svelte';
+  import MCPToolTester from './MCPToolTester.svelte';
   import { getServer, retireServer, type MCPServer } from './serverApi.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
@@ -131,10 +131,9 @@
     {#if selected}
       <QueryView query={detail} loading="Loading server…" errorTitle="Server didn’t load" keepOnRefreshError>
         {#if current}
-          <details class="stack-card">
-            <summary>Certified tool catalog</summary>
-            <CodeBlock label="Certified tool catalog">{JSON.stringify(current.catalog, null, 2)}</CodeBlock>
-          </details>
+          {#key `${current.id}:${current.revision_id}`}
+            <MCPToolTester {current} canTest={access.allows('POST /api/v1/mcp-servers/{server_id}/tool-tests')} />
+          {/key}
           {#if !current.retired_at && current.transport !== 'stdio' && access.allows('POST /api/v1/mcp-servers/{server_id}/catalog-preview')}
             {#key current.id}
               <MCPCatalogReview
