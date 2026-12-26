@@ -4,6 +4,7 @@ import {
   applyConfiguration,
   exportConfiguration,
   importLiteLLMConfiguration,
+  importPortkeyConfiguration,
   isCodeBindings,
   missingSecretBindings,
   pinningProviders,
@@ -12,7 +13,8 @@ import {
   type ConfigurationDocument,
   type ConfigurationPlan,
   type ExternalCredentialReference,
-  type LiteLLMImportResponse
+  type LiteLLMImportResponse,
+  type PortkeyImportResponse
 } from './api';
 import type { ProblemDetails } from '#lib/management/http.js';
 
@@ -121,9 +123,15 @@ const litellmResponse: LiteLLMImportResponse = {
     }
   ]
 };
+const portkeyResponse: PortkeyImportResponse = {
+  document,
+  required_credentials: [{ credential_ref: 'Metered/default', provider: 'Metered', inline_secret_stripped: true }],
+  warnings: [{ path: 'cache', code: 'unsupported_key', message: 'cache is not imported by OpenLLMProxy.' }]
+};
 const operations = [
   { name: 'export', execute: (signal?: AbortSignal) => exportConfiguration(signal) },
   { name: 'import litellm', execute: (signal?: AbortSignal) => importLiteLLMConfiguration('model_list: []', signal) },
+  { name: 'import portkey', execute: (signal?: AbortSignal) => importPortkeyConfiguration('{}', signal) },
   {
     name: 'plan',
     execute: (signal?: AbortSignal) =>
@@ -144,6 +152,14 @@ describe('configuration API', () => {
       return json(litellmResponse);
     });
     expect(await importLiteLLMConfiguration('model_list:\n  - model_name: gpt-4o\n')).toEqual(litellmResponse);
+  });
+  it('translates Portkey config.json via the import endpoint', async () => {
+    serve(async (request) => {
+      route(request, 'POST', '/api/v1/configuration/import/portkey');
+      expect(await request.json()).toEqual({ json: '{"provider":"openai"}' });
+      return json(portkeyResponse);
+    });
+    expect(await importPortkeyConfiguration('{"provider":"openai"}')).toEqual(portkeyResponse);
   });
   it('applies the reviewed bindings with the caller idempotency key', async () => {
     serve(async (request) => {

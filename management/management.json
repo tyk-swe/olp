@@ -6743,6 +6743,62 @@
         "description": "Translates a LiteLLM config.yaml document into a secret-free OpenLLMProxy configuration document validated against destination egress rules. Raw secrets are stripped and returned only as named credential slots."
       }
     },
+    "/api/v1/configuration/import/portkey": {
+      "post": {
+        "operationId": "import_portkey_configuration",
+        "x-olp-read-only": true,
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortkeyImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortkeyImportResponse"
+                }
+              }
+            },
+            "description": "Secret-free native configuration document translated from a Portkey JSON config, required credential slots, and warnings for unsupported directives"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "configuration"
+        ],
+        "description": "Translates a Portkey AI Gateway JSON config document into a secret-free OpenLLMProxy configuration document validated against destination egress rules. Raw secrets are stripped and returned only as named credential slots."
+      }
+    },
     "/api/v1/configuration/plan": {
       "post": {
         "operationId": "plan_configuration",
@@ -53253,6 +53309,95 @@
             "workspace_ids"
           ]
         }
+      },
+      "PortkeyCredentialSlot": {
+        "description": "Named credential slot required by a translated Portkey provider. Never carries raw secret material.",
+        "properties": {
+          "credential_ref": {
+            "description": "Logical credential binding reference (e.g. openai/primary).",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Translated provider name owning this slot.",
+            "type": "string"
+          },
+          "source_env": {
+            "description": "Environment variable name referenced by the source config, if any.",
+            "type": "string"
+          },
+          "inline_secret_stripped": {
+            "description": "True when an inline secret value was stripped during translation.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "credential_ref",
+          "provider",
+          "inline_secret_stripped"
+        ],
+        "type": "object"
+      },
+      "PortkeyImportRequest": {
+        "description": "Portkey JSON config payload to translate into a native OpenLLMProxy configuration document.",
+        "properties": {
+          "json": {
+            "description": "Raw Portkey JSON config content.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "type": "object"
+      },
+      "PortkeyImportResponse": {
+        "description": "Translated secret-free native configuration document, required credential slots, and warnings.",
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/ConfigurationDocument"
+          },
+          "required_credentials": {
+            "items": {
+              "$ref": "#/components/schemas/PortkeyCredentialSlot"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PortkeyImportWarning"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "document",
+          "required_credentials",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "PortkeyImportWarning": {
+        "description": "Structured warning for an unsupported Portkey directive or translation adjustment.",
+        "properties": {
+          "path": {
+            "description": "JSON path of the affected directive (e.g. cache or targets[0].api_key).",
+            "type": "string"
+          },
+          "code": {
+            "description": "Machine-readable warning category.",
+            "type": "string"
+          },
+          "message": {
+            "description": "Human-readable explanation without echoing secret values.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "type": "object"
       },
       "PriceCeiling": {
         "properties": {

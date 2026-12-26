@@ -18,6 +18,7 @@
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
   const canImportLiteLLM = $derived(access.allows('POST /api/v1/configuration/import/litellm'));
+  const canImportPortkey = $derived(access.allows('POST /api/v1/configuration/import/portkey'));
   function applySearch() {
     if (listState.search === listState.applied) return;
     listState.applied = listState.search;
@@ -90,6 +91,11 @@
         {#if canImportLiteLLM}
           <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=litellm`}>
             Import LiteLLM config
+          </a>
+        {/if}
+        {#if canImportPortkey}
+          <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=portkey`}>
+            Import Portkey config
           </a>
         {/if}
       {/if}

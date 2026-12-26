@@ -60,6 +60,13 @@ const CREATE_ACTIONS: readonly (PaletteEntry & NavigationLeaf)[] = [
     'POST /api/v1/configuration/import/litellm',
     'format=litellm'
   ),
+  createAction(
+    'Import Portkey config',
+    'settings/configuration',
+    'export',
+    'POST /api/v1/configuration/import/portkey',
+    'format=portkey'
+  ),
   createAction('Invite a member', 'members/invitations', 'access', 'POST /api/v1/invitations'),
   createAction('Start an investigation', 'investigations/new', 'search', 'POST /api/v1/investigations')
 ];

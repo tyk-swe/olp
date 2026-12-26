@@ -25,6 +25,7 @@
     exportConfiguration,
     grantEnrollments,
     importLiteLLMConfiguration,
+    importPortkeyConfiguration,
     missingSecretBindings,
     pinningProviders,
     planConfiguration,
@@ -32,17 +33,27 @@
     type ConfigurationPlan,
     type ConfigurationPlanItem,
     type LiteLLMImportResponse,
-    type LiteLLMImportWarning
+    type LiteLLMImportWarning,
+    type PortkeyImportResponse,
+    type PortkeyImportWarning
   } from '#lib/features/settings/configuration/api.js';
   import { parseBindingInputs, type BindingField } from './bindings.js';
   import { invalidatePostApplyQueries } from './cacheInvalidation.js';
 
-  type ImportFormat = 'json' | 'litellm';
+  type ImportFormat = 'json' | 'litellm' | 'portkey';
+  type TranslationResponse = LiteLLMImportResponse | PortkeyImportResponse;
+  type TranslationWarning = LiteLLMImportWarning | PortkeyImportWarning;
   const importFormatItems = [
     { value: 'json', label: 'Native JSON' },
-    { value: 'litellm', label: 'LiteLLM config.yaml' }
+    { value: 'litellm', label: 'LiteLLM config.yaml' },
+    { value: 'portkey', label: 'Portkey config.json' }
   ] as const;
   type ConfigField = 'artifact' | BindingField;
+
+  function formatFromQuery(value: string | null): ImportFormat {
+    if (value === 'litellm' || value === 'portkey') return value;
+    return 'json';
+  }
 
   const queryClient = useQueryClient();
   const exportAction = useAction();
@@ -50,12 +61,12 @@
   const planAction = useAction<ConfigField>();
   let exportDigest = $state('');
   let exportedJSON = $state('');
-  let importFormat = $state<ImportFormat>(page.url.searchParams.get('format') === 'litellm' ? 'litellm' : 'json');
+  let importFormat = $state<ImportFormat>(formatFromQuery(page.url.searchParams.get('format')));
   let lastRequestedFormat = page.url.searchParams.get('format');
   let uploadedFileName = $state('');
   let artifact = $state('');
   let artifactDocument = $state.raw<ConfigurationDocument | null>(null);
-  let translation = $state.raw<LiteLLMImportResponse | null>(null);
+  let translation = $state.raw<TranslationResponse | null>(null);
   let plan = $state<ConfigurationPlan | null>(null);
   let secrets = $state<Record<string, string>>({});
   let externalBindingsJSON = $state('');
@@ -93,8 +104,8 @@
     const next = page.url.searchParams.get('format');
     if (next === lastRequestedFormat) return;
     lastRequestedFormat = next;
-    if (next === 'litellm' && !busy && importFormat !== 'litellm') {
-      importFormat = 'litellm';
+    if ((next === 'litellm' || next === 'portkey') && !busy && importFormat !== next) {
+      importFormat = next;
       retireArtifact();
     }
   });
@@ -158,7 +169,7 @@
 
   function parseArtifact() {
     retireArtifact();
-    if (importFormat === 'litellm') return;
+    if (importFormat !== 'json') return;
     const parsed = captureResult(() => parseNativeJSON(artifact) as ConfigurationDocument);
     if (parsed.ok) artifactDocument = parsed.value;
     else {
@@ -171,7 +182,10 @@
     }
   }
 
-  async function translateLiteLLM(yaml: string): Promise<ConfigurationDocument | null> {
+  async function translateArtifact(
+    raw: string,
+    format: Exclude<ImportFormat, 'json'>
+  ): Promise<ConfigurationDocument | null> {
     const isCurrent = captureOwner();
     const revision = artifactRevision;
     exportAction.dismiss();
@@ -180,7 +194,7 @@
     applyResult = '';
     let translatedDoc: ConfigurationDocument | null = null;
     const ok = await translateAction.run(
-      () => importLiteLLMConfiguration(yaml),
+      () => (format === 'portkey' ? importPortkeyConfiguration(raw) : importLiteLLMConfiguration(raw)),
       (value) => {
         if (!isCurrent() || artifactRevision !== revision) return;
         translation = value;
@@ -205,12 +219,12 @@
     const lowerName = file.name.toLowerCase();
     if (lowerName.endsWith('.yaml') || lowerName.endsWith('.yml')) {
       importFormat = 'litellm';
-    } else if (lowerName.endsWith('.json')) {
+    } else if (lowerName.endsWith('.json') && importFormat !== 'portkey') {
       importFormat = 'json';
     }
     retireArtifact();
     artifact = '';
-    uploadedFileName = file.name;
+    uploadedFileName = '';
     const revision = artifactRevision;
     const result = await readResult(() => file.text());
     input.value = '';
@@ -219,9 +233,10 @@
       planAction.check(formProblem(errorMessage(result.error)));
       return;
     }
+    uploadedFileName = file.name;
     artifact = result.value;
-    if (importFormat === 'litellm') {
-      await translateLiteLLM(artifact);
+    if (importFormat === 'litellm' || importFormat === 'portkey') {
+      await translateArtifact(artifact, importFormat);
     } else {
       parseArtifact();
     }
@@ -230,9 +245,9 @@
   async function runPlan() {
     if (busy) return;
     let planned = artifactDocument;
-    if (importFormat === 'litellm' && !planned) {
+    if ((importFormat === 'litellm' || importFormat === 'portkey') && !planned) {
       if (!artifact.trim()) return;
-      planned = await translateLiteLLM(artifact);
+      planned = await translateArtifact(artifact, importFormat);
       if (!planned) return;
     }
     if (!planned) return;
@@ -318,7 +333,7 @@
   );
   const enrollments = $derived(plan ? grantEnrollments(plan) : []);
   const actions = $derived(plan?.actions.filter((item) => item.action !== 'enroll') ?? []);
-  const canPlan = $derived(Boolean(artifactDocument) || (importFormat === 'litellm' && artifact.trim().length > 0));
+  const canPlan = $derived(Boolean(artifactDocument) || (importFormat !== 'json' && artifact.trim().length > 0));
   const hasAdvancedBindings = $derived(externalBindingsJSON.trim().length > 0 || codeBindingsJSON.trim().length > 0);
   const hasInvalidAdvancedBindings = $derived.by(() => {
     if (!hasAdvancedBindings) return false;
@@ -346,7 +361,7 @@
     return `Translation summary · ${parts[0]}, ${parts.slice(1).join(' · ')}`;
   });
 
-  function warningDetail(warning: LiteLLMImportWarning): string {
+  function warningDetail(warning: TranslationWarning): string {
     if (warning.message.startsWith(warning.path)) {
       return warning.message.slice(warning.path.length).trimStart();
     }
@@ -402,7 +417,9 @@
       error={artifactError}
       placeholder={importFormat === 'litellm'
         ? SECTION_COPY.configurationImportExport.filePlaceholderLiteLLM
-        : FIELDS.configurationFile.placeholder}
+        : importFormat === 'portkey'
+          ? SECTION_COPY.configurationImportExport.filePlaceholderPortkey
+          : FIELDS.configurationFile.placeholder}
       spellcheck="false"
       readonly={busy}
       oninput={parseArtifact}

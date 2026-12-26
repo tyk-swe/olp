@@ -74,6 +74,14 @@
                   Import LiteLLM config
                 </a>
               {/if}
+              {#if index === 0 && !step.complete && progress.canImportPortkey}
+                <a
+                  class="button button-secondary button-sm"
+                  href={`${resolve('settings/configuration')}?format=portkey`}
+                >
+                  Import Portkey config
+                </a>
+              {/if}
             </div>
             {#if step.current && step.permissionNote}
               <p>{step.permissionNote}</p>
