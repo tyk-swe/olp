@@ -46,7 +46,7 @@ func CaptureRates(ctx context.Context, q database.Queryer, now time.Time) ([]pro
 	}
 	samples := make([]prometheus.Metric, len(invoices))
 	for i, invoice := range invoices {
-		rate := attributed[invoice.ProviderID].Div(invoice.Amount).Round(6).InexactFloat64()
+		rate := ratio(attributed[invoice.ProviderID], invoice.Amount).InexactFloat64()
 		samples[i] = captureRate.Sample(rate, invoice.ProviderID.String())
 	}
 	return samples, nil
