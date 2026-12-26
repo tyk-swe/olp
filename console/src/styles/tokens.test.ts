@@ -214,6 +214,10 @@ describe('minimum target size token and hit-area utilities', () => {
   const switchSvelte = readFileSync(new URL('../lib/components/Switch.svelte', import.meta.url), 'utf8');
   const appShellSvelte = readFileSync(new URL('../lib/shell/AppShell.svelte', import.meta.url), 'utf8');
   const toasterSvelte = readFileSync(new URL('../lib/components/Toaster.svelte', import.meta.url), 'utf8');
+  const requestFactsSvelte = readFileSync(
+    new URL('../lib/features/usage/history/RequestFacts.svelte', import.meta.url),
+    'utf8'
+  );
 
   it('defines --target-min as 1.5rem (24px) in :root', () => {
     expect(tokens.get('--target-min')).toBe('1.5rem');
@@ -249,6 +253,10 @@ describe('minimum target size token and hit-area utilities', () => {
     );
     expect(toasterSvelte).toMatch(
       /\.toast-action\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(requestFactsSvelte).toMatch(/\.id-meta\s*\{[^}]*gap:\s*var\(--space-tight\);/);
+    expect(requestFactsSvelte).toMatch(
+      /\.id-meta a\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
     );
   });
 });

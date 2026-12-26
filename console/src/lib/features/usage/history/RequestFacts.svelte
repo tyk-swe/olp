@@ -296,9 +296,15 @@
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.375rem;
+    gap: var(--space-tight);
     margin-top: 0.2rem;
     font-size: var(--text-caption);
+  }
+  .id-meta a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
   }
   @media (max-width: 64rem) {
     dl {
