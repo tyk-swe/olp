@@ -22,6 +22,10 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 		return "", 0, err
 	}
 	defer func() { _ = opened.File.Close() }()
+	// Capabilities are keyed by the catalog model. The native file goes
+	// upstream unchanged and must name its bound deployment.
+	connector := provider.Connector()
+	wireModel := connector.Model(model)
 	scanner := bufio.NewScanner(opened.File)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	seen := map[string]struct{}{}
@@ -56,7 +60,7 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 			return "", 0, resources.ErrContract
 		}
 		path, ok := get(doc.Root(), "url")
-		classificationPath := provider.Connector().BatchLineEndpoint(path)
+		classificationPath := connector.BatchLineEndpoint(path)
 		if !ok ||
 			classificationPath != "/v1/chat/completions" &&
 				classificationPath != "/v1/responses" &&
@@ -73,9 +77,9 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 		case "/v1/moderations":
 			operation = "moderation"
 		}
-		profile, err := provider.Connector().Profile()
+		profile, err := connector.Profile()
 		if err != nil || !slices.Contains(route.Operations, operation) || !provider.Supports(model, operation, "openai", "unary") ||
-			!provider.Connector().Supports(operation, "openai", "unary") ||
+			!connector.Supports(operation, "openai", "unary") ||
 			classificationPath == "/v1/chat/completions" && profile.Dialect != "openai-chat" ||
 			classificationPath == "/v1/responses" && profile.Dialect != "openai-responses" ||
 			classificationPath == "/v1/completions" && profile.Dialect != "openai-chat" && profile.Dialect != "openai-completions" ||
@@ -89,7 +93,7 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 			return "", 0, resources.ErrContract
 		}
 		itemModel, ok := get(body, "model")
-		if !ok || itemModel != model {
+		if !ok || itemModel != wireModel {
 			return "", 0, resources.ErrContract
 		}
 	}
