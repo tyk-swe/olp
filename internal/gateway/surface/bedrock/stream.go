@@ -2,7 +2,6 @@ package bedrock
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -248,35 +247,38 @@ func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc
 func redactBedrockFailure(x *kernel.Run, message *eventstream.Message, observation protocols.BedrockObservation) error {
 	sensitive := x.Accounting.Sensitive()
 	source := observation.Source
-	if observation.Native.Valid() {
-		redacted, err := fault.RedactNativeFailureDocument(observation.Native, sensitive)
-		if err != nil {
-			return err
-		}
-		if redacted != observation.Native {
-			encoded, _ := json.Marshal(base64.StdEncoding.EncodeToString(redacted.Bytes()))
-			source, err = oif.Apply(source, []oif.Change{{Pointer: "/bytes", Value: string(encoded), Origin: oif.ExplicitTransform, Reason: "provider error credential redaction"}})
-			if err != nil {
-				return err
-			}
-		}
-		message.Payload = source.Bytes()
-	} else if source.Valid() {
+	if source.Valid() {
 		var err error
 		source, err = fault.RedactNativeFailureDocument(source, sensitive)
 		if err != nil {
 			return err
 		}
-		message.Payload = source.Bytes()
-	} else {
-		message.Payload = nil
 	}
+	if observation.Native.Valid() {
+		redacted, err := fault.RedactNativeFailureDocument(observation.Native, sensitive)
+		if err != nil {
+			return err
+		}
+		// Rebuild the base64 field from the decoded chunk whenever either
+		// layer changed. The envelope may contain other provider diagnostics.
+		if redacted != observation.Native || source != observation.Source {
+			encoded, _ := json.Marshal(redacted.Bytes())
+			source, err = oif.Apply(source, []oif.Change{{Pointer: "/bytes", Value: string(encoded), Origin: oif.ExplicitTransform, Reason: "provider error credential redaction"}})
+			if err != nil {
+				return err
+			}
+		}
+	}
+	message.Payload = source.Bytes()
 	for index, header := range message.Headers {
 		if sensitive.Contains(header.Name) {
 			return errors.New("native error has a credential-bearing header name")
 		}
-		if value, ok := header.Value.(eventstream.StringValue); ok {
+		switch value := header.Value.(type) {
+		case eventstream.StringValue:
 			message.Headers[index].Value = eventstream.StringValue(sensitive.Redact(string(value)))
+		case eventstream.BytesValue:
+			message.Headers[index].Value = eventstream.BytesValue(sensitive.Redact(string(value)))
 		}
 	}
 	return nil

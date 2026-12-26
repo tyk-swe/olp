@@ -121,6 +121,29 @@ func TestResponsesTerminalEvents(t *testing.T) {
 	}
 }
 
+func TestNativeTerminalEvents(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		family   wire.Format
+		frame    []byte
+		terminal bool
+	}{
+		{wire.Anthropic, sse(`{"type":"content_block_delta","delta":{"text":"message_stop"}}`), false},
+		{wire.Anthropic, sse(`{"type":"message_stop"}`), true},
+		{wire.Gemini, sse(`{"candidates":[{"content":{"parts":[{"text":"finishReason"}]}}]}`), false},
+		{wire.GeminiStream, sse(`{"candidates":[{"finishReason":""}]}`), false},
+		{wire.GeminiStream, sse(`{"candidates":[{},{"finishReason":"STOP"}]}`), true},
+		{wire.GeminiStream, sse(`{"candidates":[{"finish\u0052eason":"STOP"}]}`), true},
+		{wire.GeminiStream, sse(`{"promptFeedback":{"blockReason":"SAFETY"}}`), true},
+		{wire.Bedrock, bedrock(t, "contentBlockDelta", `{"delta":{"text":"messageStop"}}`), false},
+		{wire.Bedrock, bedrock(t, "messageStop", `{"stopReason":"end_turn"}`), true},
+	} {
+		if got := Terminal(tc.family, tc.frame); got != tc.terminal {
+			t.Errorf("Terminal(%s, %q) = %t, want %t", tc.family, tc.frame, got, tc.terminal)
+		}
+	}
+}
+
 func checkBlocked(t *testing.T, e exchange) run {
 	t.Helper()
 	got := play(t, guardrail.Block, false, e)
