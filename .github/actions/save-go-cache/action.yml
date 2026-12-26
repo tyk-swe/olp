@@ -1,0 +1,28 @@
+name: Save trimmed Go build cache
+description: Trim GOCACHE for CI and save the rolling per-job build cache.
+inputs:
+  key:
+    description: Cache key to save the build cache under.
+    required: true
+  path:
+    description: Newline-separated paths to include in the build cache.
+    required: true
+  max-size:
+    description: Maximum allocated GOCACHE size to retain before saving.
+    default: 512MiB
+  min-age:
+    description: Minimum entry age protected from trimming.
+    default: 5m
+runs:
+  using: composite
+  steps:
+    - name: Trim Go build cache
+      shell: bash
+      env:
+        MAX_SIZE: ${{ inputs.max-size }}
+        MIN_AGE: ${{ inputs.min-age }}
+      run: ./scripts/trim-go-cache.sh --ci "$(go env GOCACHE)" "$MAX_SIZE" "$MIN_AGE"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ inputs.key }}
+        path: ${{ inputs.path }}
