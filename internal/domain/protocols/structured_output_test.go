@@ -122,3 +122,159 @@ func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 		t.Fatalf("expected unsupported seed, got %v", err)
 	}
 }
+
+func TestGeminiSchemaLoweringStripsNullableFalse(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "top-level nullable false with lowercase type",
+			in:   `{"type":"string","nullable":false}`,
+			want: `{"type":"string"}`,
+		},
+		{
+			name: "nested nullable false with lowercase types",
+			in:   `{"type":"object","nullable":false,"properties":{"name":{"type":"string","nullable":false},"tags":{"type":"array","nullable":false,"items":{"type":"string","nullable":false}}}}`,
+			want: `{"type":"object","properties":{"name":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}}}`,
+		},
+		{
+			name: "nullable true wraps in anyOf",
+			in:   `{"type":"STRING","nullable":true}`,
+			want: `{"anyOf":[{"type":"string"},{"type":"null"}]}`,
+		},
+		{
+			name: "mixed nullable true and false fields",
+			in:   `{"type":"OBJECT","nullable":false,"properties":{"required_field":{"type":"STRING","nullable":false},"optional_field":{"type":"INTEGER","nullable":true}}}`,
+			want: `{"type":"object","properties":{"required_field":{"type":"string"},"optional_field":{"anyOf":[{"type":"integer"},{"type":"null"}]}}}`,
+		},
+		{
+			name: "property named nullable is preserved",
+			in:   `{"type":"object","properties":{"nullable":{"type":"boolean"}}}`,
+			want: `{"type":"object","properties":{"nullable":{"type":"boolean"}}}`,
+		},
+		{
+			name: "property named nullable with inner nullable false strips only keyword",
+			in:   `{"type":"object","properties":{"nullable":{"type":"boolean","nullable":false}}}`,
+			want: `{"type":"object","properties":{"nullable":{"type":"boolean"}}}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := jsonSchemaTypes(json.RawMessage(tc.in))
+			if string(got) != tc.want {
+				t.Fatalf("jsonSchemaTypes(%s) = %s, want %s", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGeminiDecodeLowersResponseSchemaAndToolParametersNullableFalse(t *testing.T) {
+	t.Parallel()
+	const body = `{
+		"contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+		"generationConfig": {
+			"responseMimeType": "application/json",
+			"responseSchema": {
+				"type": "object",
+				"nullable": false,
+				"properties": {
+					"answer": {"type": "string", "nullable": false},
+					"note": {"type": "string", "nullable": true},
+					"nullable": {"type": "boolean"}
+				}
+			}
+		},
+		"tools": [{
+			"functionDeclarations": [{
+				"name": "lookup",
+				"description": "look up data",
+				"parameters": {
+					"type": "object",
+					"nullable": false,
+					"properties": {
+						"query": {"type": "string", "nullable": false}
+					}
+				}
+			}]
+		}]
+	}`
+	req, err := Parse(wire.Gemini, []byte(body), "route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, _, err := EncodeTarget(req, wire.Chat, "openai", "openai", "wire-model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFormat := jsonValue(t, `{"type":"json_schema","json_schema":{"name":"response","schema":{"type":"object","properties":{"answer":{"type":"string"},"note":{"anyOf":[{"type":"string"},{"type":"null"}]},"nullable":{"type":"boolean"}}}}}`)
+	if got := jsonField(t, chat, "response_format"); !reflect.DeepEqual(got, wantFormat) {
+		t.Fatalf("response_format = %v, want %v", got, wantFormat)
+	}
+	var payload struct {
+		Tools []struct {
+			Function struct {
+				Parameters any `json:"parameters"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(chat, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Tools) != 1 {
+		t.Fatalf("tools count = %d, want 1", len(payload.Tools))
+	}
+	wantParams := jsonValue(t, `{"type":"object","properties":{"query":{"type":"string"}}}`)
+	if !reflect.DeepEqual(payload.Tools[0].Function.Parameters, wantParams) {
+		t.Fatalf("tool parameters = %v, want %v", payload.Tools[0].Function.Parameters, wantParams)
+	}
+}
+
+func TestGeminiDecodePreservesJsonSchemaFields(t *testing.T) {
+	t.Parallel()
+	const body = `{
+		"contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+		"generationConfig": {
+			"responseMimeType": "application/json",
+			"responseJsonSchema": {"type": "object", "nullable": false, "properties": {"a": {"type": "string"}}}
+		},
+		"tools": [{
+			"functionDeclarations": [{
+				"name": "lookup",
+				"parametersJsonSchema": {"type": "object", "nullable": false, "properties": {"q": {"type": "string"}}}
+			}]
+		}]
+	}`
+	req, err := Parse(wire.Gemini, []byte(body), "route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, _, err := EncodeTarget(req, wire.Chat, "openai", "openai", "wire-model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFormat := jsonValue(t, `{"type":"json_schema","json_schema":{"name":"response","schema":{"type":"object","nullable":false,"properties":{"a":{"type":"string"}}}}}`)
+	if got := jsonField(t, chat, "response_format"); !reflect.DeepEqual(got, wantFormat) {
+		t.Fatalf("response_format = %v, want %v", got, wantFormat)
+	}
+	var payload struct {
+		Tools []struct {
+			Function struct {
+				Parameters any `json:"parameters"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(chat, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Tools) != 1 {
+		t.Fatalf("tools count = %d, want 1", len(payload.Tools))
+	}
+	wantParams := jsonValue(t, `{"type":"object","nullable":false,"properties":{"q":{"type":"string"}}}`)
+	if !reflect.DeepEqual(payload.Tools[0].Function.Parameters, wantParams) {
+		t.Fatalf("tool parameters = %v, want %v", payload.Tools[0].Function.Parameters, wantParams)
+	}
+}
