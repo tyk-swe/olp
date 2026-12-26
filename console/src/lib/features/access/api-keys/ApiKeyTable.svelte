@@ -45,6 +45,7 @@
     if (canManage) return true;
     return (
       canSelfServe &&
+      key.personal === true &&
       Boolean(currentUserId) &&
       key.created_by === currentUserId &&
       Boolean(key.project_id) &&

@@ -276,7 +276,9 @@
   }
 
   function usePersonalEndpoint(key: ApiKey): boolean {
-    return !canManage && canSelfServe && Boolean(currentUserId) && key.created_by === currentUserId;
+    return (
+      !canManage && canSelfServe && key.personal === true && Boolean(currentUserId) && key.created_by === currentUserId
+    );
   }
 
   async function rotate(key: ApiKey) {
