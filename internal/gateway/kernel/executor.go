@@ -348,7 +348,9 @@ func (s *Inference) executeModelStep(ctx context.Context, x *Run, source *wire.R
 		x.Accounting.firstStep = &modelStepAccounting{factEnd: len(x.Accounting.facts), estimate: x.Input.estimate}
 		return out
 	}
-	if source.Route != x.Plan.named().Slug || source.Family != x.model.generation.parsed.Family || !x.Accounting.cache.Bypassed() {
+	// A wildcard route serves multiple concrete models. Each tool turn must
+	// retain the caller's original model, including its suffix.
+	if source.Route != x.model.generation.parsed.Route || source.Family != x.model.generation.parsed.Family || !x.Accounting.cache.Bypassed() {
 		return &Outcome{Err: fault.InvalidRequest("invalid_request", "The model step must use the original route and format without response caching.", nil)}
 	}
 	stepCtx, cancel := x.RouteContext(ctx)

@@ -113,11 +113,12 @@ func (s *script) Call(_ context.Context, call mcp.WorkflowCall) (json.RawMessage
 	return json.Marshal(call.Tool.Definition.Alias + " result")
 }
 
-func TestWorkflowPauseEventsUseInjectedClock(t *testing.T) {
+func TestWorkflowPauseEventsUseRequestedModelAndInjectedClock(t *testing.T) {
 	t.Parallel()
 	for family, request := range map[wire.Format]string{wire.Chat: chatRequest, wire.Responses: streamRequest} {
 		host := &script{t: t}
-		run := host.prepare(family, request, nil)
+		run := host.prepare(family, strings.Replace(request, "demo", "team/demo", 1), nil)
+		run.request.Named.Slug = "team/*"
 		frames, err := run.PauseFrames(&Pause{Type: "tool_approval_required", ContinuationToken: "tok"})
 		if err != nil {
 			t.Fatal(err)
@@ -128,13 +129,14 @@ func TestWorkflowPauseEventsUseInjectedClock(t *testing.T) {
 		}
 		var event struct {
 			Created  int64
+			Model    string
 			Response Pause
 		}
 		if err := json.Unmarshal([]byte(frame.Data), &event); err != nil {
 			t.Fatal(err)
 		}
-		if family == wire.Chat && event.Created != created || family == wire.Responses && event.Response.CreatedAt != created {
-			t.Fatalf("%s pause should use timestamp %d, got %s", family, created, frames)
+		if family == wire.Chat && (event.Created != created || event.Model != "team/demo") || family == wire.Responses && (event.Response.CreatedAt != created || event.Response.Model != "team/demo") {
+			t.Fatalf("%s pause should use model team/demo and timestamp %d, got %s", family, created, frames)
 		}
 	}
 }

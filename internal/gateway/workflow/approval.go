@@ -209,7 +209,7 @@ func (run *Run) pause(ctx context.Context, completion *wire.Completion, iteratio
 	for i, call := range calls {
 		output[i] = ApprovalItem{Type: "mcp_approval_request", ID: call.ID, Name: call.Name, ServerLabel: call.ServerLabel, Arguments: string(call.Arguments)}
 	}
-	return &Pause{ID: "resp_" + run.request.AccountingID, CreatedAt: run.engine.Now().Unix(), Model: run.request.Named.Slug, Object: "response", Status: "incomplete", Output: output, Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
+	return &Pause{ID: "resp_" + run.request.AccountingID, CreatedAt: run.engine.Now().Unix(), Model: run.request.Parsed.Route, Object: "response", Status: "incomplete", Output: output, Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
 }
 
 func approvalFrames(pause *Pause, maxEvent, maxResponse int) ([]byte, error) {
@@ -376,7 +376,7 @@ func (run *Run) PauseFrames(pause *Pause) ([]byte, error) {
 	if len(pause.Output) > 0 {
 		return approvalFrames(pause, maxEvent, maxResponse)
 	}
-	events, err := pauseEvents(run.request.Family, run.request.Named.Slug, run.request.AccountingID, pause, now)
+	events, err := pauseEvents(run.request.Family, run.request.Parsed.Route, run.request.AccountingID, pause, now)
 	if err != nil {
 		return nil, invoke.ErrResponseTooLarge
 	}
