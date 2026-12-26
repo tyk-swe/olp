@@ -140,7 +140,14 @@
         {/each}
       </div>
       {#if canManage}
-        <Button busy={false} small variant="quiet" disabled={busy || updating} onclick={() => onEdit(entry)}>
+        <Button
+          busy={false}
+          small
+          variant="quiet"
+          disabled={busy || updating}
+          srContext={`for ${entry.model.display_name}`}
+          onclick={() => onEdit(entry)}
+        >
           Edit capabilities
         </Button>
       {/if}
@@ -161,7 +168,7 @@
     <td>
       {#if entry.model.enabled && entry.available}
         <a class="table-link" href={`${resolve('routes/new')}?model=${encodeURIComponent(entry.model.id)}`}>
-          Create route
+          Create route <span class="sr-only">for {entry.model.display_name}</span>
         </a>
       {/if}
     </td>

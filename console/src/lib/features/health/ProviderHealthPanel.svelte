@@ -303,7 +303,9 @@
               <div class="provider-feedback {feedback.tone}" role={feedback.tone === 'danger' ? 'alert' : 'status'}>
                 <p>{feedback.message}</p>
                 {#if feedback.conflict}
-                  <a class="provider-link" href={providerHref}>Open provider settings</a>
+                  <a class="provider-link" href={providerHref}>
+                    Open provider settings <span class="sr-only">for {provider.provider_name}</span>
+                  </a>
                 {/if}
               </div>
             {/if}
@@ -316,6 +318,7 @@
                   variant="secondary"
                   busy={busy === 'probe'}
                   disabled={Boolean(busy)}
+                  srContext={`for ${provider.provider_name}`}
                   onclick={() => void testConnection(provider)}
                 >
                   {busy === 'probe' ? 'Testing…' : 'Test connection'}
@@ -324,6 +327,7 @@
               <a
                 class="requests-link"
                 href={providerRequestsHref(provider.provider_id, activeWindowMinutes, providers.dataUpdatedAt)}
+                aria-label={`View requests for ${provider.provider_name}`}
               >
                 View requests
               </a>
@@ -345,6 +349,7 @@
                 variant="primary"
                 busy={busy === 'activate'}
                 disabled={Boolean(busy)}
+                srContext={provider.provider_name}
                 onclick={() => void reactivate(provider)}
               >
                 {busy === 'activate' ? 'Reactivating…' : 'Reactivate'}

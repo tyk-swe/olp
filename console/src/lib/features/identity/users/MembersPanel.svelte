@@ -278,7 +278,9 @@
           </button>
           <hr />
         {/if}
-        <a href={`${resolve('keys')}?created_by=${user.id}`}> API keys they created </a>
+        <a href={`${resolve('keys')}?created_by=${user.id}`}>
+          API keys they created <span class="sr-only">for {user.display_name}</span>
+        </a>
       </Menu>
     </td>
   {/snippet}

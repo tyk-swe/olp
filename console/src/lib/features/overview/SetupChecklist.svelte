@@ -70,6 +70,7 @@
                 <a
                   class="button button-secondary button-sm"
                   href={`${resolve('settings/configuration')}?format=litellm`}
+                  aria-label="Import LiteLLM config"
                 >
                   Import LiteLLM config
                 </a>

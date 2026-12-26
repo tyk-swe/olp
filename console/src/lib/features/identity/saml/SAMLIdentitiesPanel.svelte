@@ -86,6 +86,7 @@
           type="submit"
           busy={saml.key === `unlink-${identity.id}`}
           disabled={saml.busy}
+          srContext={identity.email_at_link ?? identity.issuer}
           onclick={() => act('saml_unlink', identity.id)}
         >
           Unlink SAML identity

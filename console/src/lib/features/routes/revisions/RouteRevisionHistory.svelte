@@ -176,6 +176,7 @@
           {#if canManage}<Button
               small
               busy={busy === `restore-${revision.id}`}
+              srContext={`revision ${revision.revision}`}
               onclick={() => restore(revision)}
               disabled={Boolean(busy)}
             >

@@ -343,7 +343,11 @@
       </td>
       {#if canViewRequests}
         <td class="num">
-          <a class="requests-link" href={usageRowRequestsHref(applied.dimension, item.dimension, applied)}>
+          <a
+            class="requests-link"
+            href={usageRowRequestsHref(applied.dimension, item.dimension, applied)}
+            aria-label={`View requests for ${item.dimension}`}
+          >
             View requests
           </a>
         </td>

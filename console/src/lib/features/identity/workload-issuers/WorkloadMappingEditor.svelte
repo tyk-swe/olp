@@ -396,7 +396,15 @@
                   <p class="section-hint">No claim pointers set — matches all verified subjects.</p>
                 {/if}
                 <div class="match-actions">
-                  <Button small data-add-match {disabled} onclick={() => addMatchRow(card.id)}>Add claim match</Button>
+                  <Button
+                    small
+                    data-add-match
+                    {disabled}
+                    srContext={`for rule ${index + 1}`}
+                    onclick={() => addMatchRow(card.id)}
+                  >
+                    Add claim match
+                  </Button>
                 </div>
               </div>
 

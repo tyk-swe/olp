@@ -59,6 +59,7 @@
       <Button
         small
         disabled={stale}
+        srContext={`for ${attempt.operation} ${attempt.model}`}
         onclick={() => onShowConversation((attempt.paid_binding_id ?? attempt.binding_id)!)}
       >
         Conversation attempts

@@ -54,7 +54,13 @@
       <div class="page-actions">
         <code>{item.method} {item.origin}</code> <small>{formatDate(item.occurred_at)}</small>
         {#if canAllow && build?.egress_mode === 'allowlist' && !build.allowed_origins.includes(item.origin)}
-          <Button small disabled={action.busy} busy={action.key === item.origin} onclick={() => allow(item.origin)}>
+          <Button
+            small
+            disabled={action.busy}
+            busy={action.key === item.origin}
+            srContext={item.origin}
+            onclick={() => allow(item.origin)}
+          >
             Allow origin & retry
           </Button>
         {/if}

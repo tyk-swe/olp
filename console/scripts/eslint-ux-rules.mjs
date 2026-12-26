@@ -30,7 +30,6 @@ const GENERIC_ELEMENTS = new Set(['div', 'span']);
 const INVALID_GENERIC_ROLES = new Set(['', 'generic', 'presentation', 'none']);
 const NUMERIC_ONLY_RE = /^\s*[+-]?\d+(?:[.,]\d+)?%?\s*$/;
 const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
-const GENERIC_ACTION_LABEL_RE = /^(edit|delete|remove|disable|enable|retry|import \.pem)$/i;
 const REMOVE_ACTION_RE = /\b(?:remove|delete)\b/i;
 const LIST_MUTATION_RE = /\.(?:filter|splice)\s*\(/;
 const FOCUS_HANDOFF_IMPORT_RE = /(?:^|\/)focusHandoff(?:\.[cm]?[jt]s)?$/;
@@ -245,8 +244,39 @@ function hasSrOnlyDescendant(node, sourceCode) {
   return false;
 }
 
+/** @param {AstNode | null | undefined} expr */
+function getStaticStringExprValue(expr) {
+  if (!expr) return null;
+  if (expr.type === 'Literal' && typeof expr.value === 'string') {
+    return expr.value.replace(/\s+/g, ' ').trim();
+  }
+  if (expr.type === 'TemplateLiteral' && (expr.expressions ?? []).length === 0) {
+    return (expr.quasis ?? [])
+      .map(/** @param {AstNode} q */ (q) => q.value?.cooked ?? q.value?.raw ?? '')
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return null;
+}
+
+/** @param {AstNode | null | undefined} expr */
+function getStaticMustacheLabel(expr) {
+  const staticValue = getStaticStringExprValue(expr);
+  if (staticValue !== null) return staticValue;
+  if (expr?.type === 'ConditionalExpression') {
+    const left = getStaticStringExprValue(expr.consequent);
+    const right = getStaticStringExprValue(expr.alternate);
+    if (left !== null && right !== null) {
+      if (left && right) return `${left}/${right}`;
+      return left || right;
+    }
+  }
+  return null;
+}
+
 /** @param {AstNode} node */
-function getGenericActionLabel(node) {
+function getStaticActionLabel(node) {
   const meaningful = (node.children ?? []).filter(
     /** @param {AstNode} child */
     (child) => {
@@ -258,37 +288,25 @@ function getGenericActionLabel(node) {
   );
   if (meaningful.length === 0) return null;
 
-  if (meaningful.every(/** @param {AstNode} child */ (child) => child.type === 'SvelteText')) {
-    const label = meaningful
-      .map(/** @param {AstNode} child */ (child) => child.value)
-      .join('')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return GENERIC_ACTION_LABEL_RE.test(label) ? label : null;
+  /** @type {string[]} */
+  const parts = [];
+  for (const child of meaningful) {
+    if (child.type === 'SvelteText') {
+      const text = child.value.replace(/\s+/g, ' ').trim();
+      if (text) parts.push(text);
+      continue;
+    }
+    if (child.type === 'SvelteMustacheTag') {
+      const staticLabel = getStaticMustacheLabel(child.expression);
+      if (staticLabel === null) return null;
+      if (staticLabel) parts.push(staticLabel);
+      continue;
+    }
+    return null;
   }
 
-  if (meaningful.length === 1 && meaningful[0].type === 'SvelteMustacheTag') {
-    const expr = meaningful[0].expression;
-    if (expr?.type === 'Literal' && typeof expr.value === 'string') {
-      const label = expr.value.replace(/\s+/g, ' ').trim();
-      return GENERIC_ACTION_LABEL_RE.test(label) ? label : null;
-    }
-    if (
-      expr?.type === 'ConditionalExpression' &&
-      expr.consequent?.type === 'Literal' &&
-      typeof expr.consequent.value === 'string' &&
-      expr.alternate?.type === 'Literal' &&
-      typeof expr.alternate.value === 'string'
-    ) {
-      const left = expr.consequent.value.replace(/\s+/g, ' ').trim();
-      const right = expr.alternate.value.replace(/\s+/g, ' ').trim();
-      if (GENERIC_ACTION_LABEL_RE.test(left) || GENERIC_ACTION_LABEL_RE.test(right)) {
-        return `${left}/${right}`;
-      }
-    }
-  }
-
-  return null;
+  const combined = parts.join(' ').replace(/\s+/g, ' ').trim();
+  return combined || null;
 }
 
 /**
@@ -972,12 +990,14 @@ export const consoleUxPlugin = {
         type: 'problem',
         docs: {
           description:
-            'Require srContext, aria-label, aria-labelledby, or an .sr-only child on generic action Buttons inside repeated containers.'
+            'Require srContext, aria-label, aria-labelledby, or an .sr-only child on static-label Buttons and links inside repeated containers.'
         },
         schema: [],
         messages: {
           missingRepeatedButtonContext:
-            'Repeated "{{label}}" <Button> must include contextual labeling via srContext (preferred), aria-label, aria-labelledby, or an .sr-only child so screen reader users can tell which item it controls.'
+            'Repeated "{{label}}" <Button> must include contextual labeling via srContext (preferred), aria-label, aria-labelledby, or an .sr-only child so screen reader users can tell which item it controls.',
+          missingRepeatedLinkContext:
+            'Repeated "{{label}}" <a> link must include contextual labeling via an .sr-only child (preferred), aria-label, or aria-labelledby so screen reader users can tell which item it targets.'
         }
       },
       /** @param {RuleContextLike} context */
@@ -1000,6 +1020,12 @@ export const consoleUxPlugin = {
           'SvelteEachBlock:exit'() {
             eachDepth -= 1;
           },
+          'SvelteEachBlock > SvelteElseBlock'() {
+            eachDepth -= 1;
+          },
+          'SvelteEachBlock > SvelteElseBlock:exit'() {
+            eachDepth += 1;
+          },
           /** @param {AstNode} node */
           SvelteSnippetBlock(node) {
             const isQueryTableRow = queryTableDepth > 0 && node.id?.name === 'row';
@@ -1016,11 +1042,11 @@ export const consoleUxPlugin = {
               queryTableDepth += 1;
               return;
             }
-            if (name !== 'Button') return;
+            if (name !== 'Button' && name !== 'a') return;
             if (eachDepth === 0 && queryTableRowDepth === 0) return;
 
-            const genericLabel = getGenericActionLabel(node);
-            if (!genericLabel) return;
+            const staticLabel = getStaticActionLabel(node);
+            if (!staticLabel) return;
 
             const attrs = node.startTag?.attributes ?? [];
             const hasContextAttr = attrs.some(
@@ -1028,7 +1054,9 @@ export const consoleUxPlugin = {
               (attr) => {
                 const attrName = getAttrName(attr);
                 return (
-                  (attrName === 'srContext' || attrName === 'aria-label' || attrName === 'aria-labelledby') &&
+                  ((name === 'Button' && attrName === 'srContext') ||
+                    attrName === 'aria-label' ||
+                    attrName === 'aria-labelledby') &&
                   isNonEmptyAttr(attr)
                 );
               }
@@ -1043,7 +1071,11 @@ export const consoleUxPlugin = {
               return;
             }
 
-            context.report({ node, messageId: 'missingRepeatedButtonContext', data: { label: genericLabel } });
+            context.report({
+              node,
+              messageId: name === 'Button' ? 'missingRepeatedButtonContext' : 'missingRepeatedLinkContext',
+              data: { label: staticLabel }
+            });
           },
           /** @param {AstNode} node */
           'SvelteElement:exit'(node) {
