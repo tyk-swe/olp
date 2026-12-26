@@ -13,10 +13,12 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
@@ -783,5 +785,123 @@ func TestNotificationRetryPreservesBudgetSubject(t *testing.T) {
 				t.Fatal("original failed alert was not retried")
 			}
 		})
+	}
+}
+
+type signalSQLTracer struct {
+	stateReads      atomic.Int64
+	stateWrites     atomic.Int64
+	deliveryInserts atomic.Int64
+}
+
+func (s *signalSQLTracer) reset() {
+	s.stateReads.Store(0)
+	s.stateWrites.Store(0)
+	s.deliveryInserts.Store(0)
+}
+
+func (s *signalSQLTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	sql := data.SQL
+	switch {
+	case strings.Contains(sql, "INSERT INTO olp.notification_signal_states"),
+		strings.Contains(sql, "UPDATE olp.notification_signal_states"):
+		s.stateWrites.Add(1)
+	case strings.Contains(sql, "FROM olp.notification_signal_states") && !strings.Contains(sql, "SELECT EXISTS"):
+		s.stateReads.Add(1)
+	case strings.Contains(sql, "INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key"):
+		s.deliveryInserts.Add(1)
+	}
+	return ctx
+}
+
+func (s *signalSQLTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestBatchSignalClaimsConstantQueriesAndTransitions(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer receiver.Close()
+
+	destination, rule := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+	 VALUES($1,'batch-signal',$2,$3,$1,$4)`, destination, receiver.URL, f.projectID, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,etag,created_by,configuration)
+	 VALUES($1,'batch-budget-exhausted',$2,'budget.exhausted',$3,$1,$4,'{"cooldown_seconds":3600}')`,
+		rule, f.projectID, destination, f.ownerID)
+
+	const numKeys = 50
+	keyIDs := make([]string, numKeys)
+	for i := range numKeys {
+		keyID := uuid.NewString()
+		keyIDs[i] = keyID
+		mustExec(t, pool, `INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag,project_id)
+		 VALUES($1::uuid,$1::text,decode(repeat('00',32),'hex'),$2,$3,'{"daily_cost_limit":"100"}',$1::uuid,$4)`,
+			keyID, fmt.Sprintf("batch-key-%02d", i), f.ownerID, f.projectID)
+		mustExec(t, pool, `INSERT INTO olp.api_key_cost_windows(api_key_id,window_kind,window_id,accrued,charged,unpriced_attempts)
+		 SELECT $1::uuid,'day',window_id,50,50,0 FROM olp.budget_window('day',now())`, keyID)
+	}
+
+	tracer := &signalSQLTracer{}
+	cfg := pool.Config().Copy()
+	cfg.ConnConfig.Tracer = tracer
+	tracedPool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tracedPool.Close()
+
+	// Pass 1: 50 quiet subjects -> 1 state read, 0 state writes, 0 delivery inserts.
+	tracer.reset()
+	deliverNotifications(t, tracedPool, nil)
+	if r, w, d := tracer.stateReads.Load(), tracer.stateWrites.Load(), tracer.deliveryInserts.Load(); r != 1 || w != 0 || d != 0 {
+		t.Fatalf("quiet pass queries=(reads=%d, stateWrites=%d, deliveryInserts=%d), want (1, 0, 0)", r, w, d)
+	}
+	var stateRows int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM olp.notification_signal_states WHERE rule_id=$1`, rule).Scan(&stateRows); err != nil || stateRows != 0 {
+		t.Fatalf("quiet pass state rows=%d (%v), want 0", stateRows, err)
+	}
+
+	// Pass 2: 10 subjects breach -> 1 state read, 1 bulk state upsert, 1 bulk delivery insert.
+	mustExec(t, pool, `UPDATE olp.api_key_cost_windows SET accrued=100 WHERE api_key_id=ANY($1::uuid[])`, keyIDs[:10])
+	tracer.reset()
+	deliverNotifications(t, tracedPool, nil)
+	if r, w, d := tracer.stateReads.Load(), tracer.stateWrites.Load(), tracer.deliveryInserts.Load(); r != 1 || w != 1 || d != 1 {
+		t.Fatalf("trigger pass queries=(reads=%d, stateWrites=%d, deliveryInserts=%d), want (1, 1, 1)", r, w, d)
+	}
+
+	// Pass 3: steady state with 10 active (within cooldown) + 40 healthy -> 1 read, 0 writes.
+	tracer.reset()
+	deliverNotifications(t, tracedPool, nil)
+	if r, w, d := tracer.stateReads.Load(), tracer.stateWrites.Load(), tracer.deliveryInserts.Load(); r != 1 || w != 0 || d != 0 {
+		t.Fatalf("steady active pass queries=(reads=%d, stateWrites=%d, deliveryInserts=%d), want (1, 0, 0)", r, w, d)
+	}
+
+	// Pass 4: 3 recover in-scope (0..2), 2 recover via recoversMissing (3..4 revoked), 5 newly breach (10..14).
+	mustExec(t, pool, `UPDATE olp.api_key_cost_windows SET accrued=50 WHERE api_key_id=ANY($1::uuid[])`, keyIDs[:3])
+	mustExec(t, pool, `UPDATE olp.api_keys SET revoked_at=now() WHERE id=ANY($1::uuid[])`, keyIDs[3:5])
+	mustExec(t, pool, `UPDATE olp.api_key_cost_windows SET accrued=100 WHERE api_key_id=ANY($1::uuid[])`, keyIDs[10:15])
+	tracer.reset()
+	deliverNotifications(t, tracedPool, nil)
+	if r, w, d := tracer.stateReads.Load(), tracer.stateWrites.Load(), tracer.deliveryInserts.Load(); r != 1 || w != 1 || d != 1 {
+		t.Fatalf("mixed pass queries=(reads=%d, stateWrites=%d, deliveryInserts=%d), want (1, 1, 1)", r, w, d)
+	}
+
+	var activeCount, inactiveCount, unresolvedDeliveries, resolvedDeliveries int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE active), count(*) FILTER (WHERE NOT active)
+	 FROM olp.notification_signal_states WHERE rule_id=$1`, rule).Scan(&activeCount, &inactiveCount); err != nil {
+		t.Fatal(err)
+	}
+	if activeCount != 10 || inactiveCount != 5 {
+		t.Fatalf("signal states active=%d inactive=%d, want active=10 inactive=5", activeCount, inactiveCount)
+	}
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE NOT resolved), count(*) FILTER (WHERE resolved)
+	 FROM olp.notification_deliveries WHERE rule_id=$1`, rule).Scan(&unresolvedDeliveries, &resolvedDeliveries); err != nil {
+		t.Fatal(err)
+	}
+	if unresolvedDeliveries != 15 || resolvedDeliveries != 5 {
+		t.Fatalf("deliveries unresolved=%d resolved=%d, want unresolved=15 resolved=5", unresolvedDeliveries, resolvedDeliveries)
 	}
 }
