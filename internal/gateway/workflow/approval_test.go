@@ -220,6 +220,40 @@ func TestMixedToolCallsResumeAfterApproval(t *testing.T) {
 	}
 }
 
+func TestWildcardApprovalRequiresOriginalModel(t *testing.T) {
+	t.Parallel()
+	host := &script{t: t, store: &approvalStore{}, replies: []string{
+		`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"update","arguments":"{}"}}]}}]}`,
+		`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`,
+	}}
+	prepare := func(model string) *Run {
+		run := host.prepare(wire.Chat, strings.Replace(chatRequest, "demo", model, 1), nil)
+		run.request.Named.Slug = "team/*"
+		return run
+	}
+	first := prepare("team/model-a")
+	if failure := first.Start(t.Context(), authority.Authority{}); failure != nil {
+		t.Fatal(failure)
+	}
+	if out := first.Execute(t.Context()); out.Err != nil || out.Approval == nil || out.Approval.ContinuationToken != "token" {
+		t.Fatalf("expected a paused workflow, got %+v", out)
+	}
+	approval := json.RawMessage(`{"approved":true,"continuation_token":"token","arguments":{"a":{}}}`)
+	other := prepare("team/model-b")
+	other.request.Approval = approval
+	if err := other.prepareResume(t.Context()); err == nil || err.Code != "tool_approval_invalid" || other.resume != nil {
+		t.Fatalf("approval accepted for a different model, error %v", err)
+	}
+	same := prepare("team/model-a")
+	same.request.Approval = approval
+	if err := same.prepareResume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if out := same.Execute(t.Context()); out.Err != nil || len(host.calls) != 1 || len(host.requests) != 2 || host.requests[1].Route != "team/model-a" {
+		t.Fatalf("resume = %+v, tool calls = %d, turns = %d", out, len(host.calls), len(host.requests))
+	}
+}
+
 func TestCallerControlsStayLocal(t *testing.T) {
 	t.Parallel()
 	route := (&script{}).CurrentRoute()
