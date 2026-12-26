@@ -10,33 +10,62 @@
     error,
     externalErrorId,
     hint,
+    unit,
+    unitLabel,
+    hasControl = true,
     full = false,
     compact = false,
-    control
+    control,
+    children
   }: {
     id?: string;
     label: string;
     error?: string;
     externalErrorId?: string;
     hint?: string;
+    unit?: string;
+    unitLabel?: string;
+    hasControl?: boolean;
     full?: boolean;
     compact?: boolean;
-    control: Snippet<[ControlAttributes]>;
+    control?: Snippet<[ControlAttributes]>;
+    children?: Snippet;
   } = $props();
 
   const generatedId = $props.id();
   const id = $derived(explicitId ?? generatedId);
   const errorId = $derived(`${id}-error`);
   const hintId = $derived(`${id}-hint`);
+  const unitId = $derived(`${id}-unit`);
+  const controlAttributes = $derived<ControlAttributes>({
+    id,
+    'aria-invalid': error || externalErrorId ? 'true' : undefined,
+    'aria-describedby':
+      [error && errorId, externalErrorId, hint && hintId, unit && hasControl && unitId].filter(Boolean).join(' ') ||
+      undefined
+  });
 </script>
 
 <div class="form-field" class:full class:compact>
-  <label for={id}>{label}</label>
-  {@render control({
-    id,
-    'aria-invalid': error || externalErrorId ? 'true' : undefined,
-    'aria-describedby': [error && errorId, externalErrorId, hint && hintId].filter(Boolean).join(' ') || undefined
-  })}
+  {#if hasControl}
+    <label for={id}>{label}</label>
+  {:else}
+    <span class="field-label">{label}</span>
+  {/if}
+  {#if unit && hasControl}
+    <div class="form-field-control has-unit">
+      {@render control?.(controlAttributes)}
+      {#if unitLabel}
+        <span class="form-field-unit">{unit}</span>
+        <span id={unitId} class="sr-only">{unitLabel}</span>
+      {:else}
+        <span id={unitId} class="form-field-unit">{unit}</span>
+      {/if}
+    </div>
+  {:else}
+    {@render control?.(controlAttributes)}
+    {@render children?.()}
+  {/if}
   {#if hint}<small id={hintId}>{hint}</small>{/if}
   <FieldError id={errorId} message={error} />
 </div>

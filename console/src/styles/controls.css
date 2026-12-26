@@ -299,7 +299,8 @@ input[type='file']::file-selector-button {
   gap: 0.25rem;
 }
 
-.form-field.compact > label {
+.form-field.compact > label,
+.form-field.compact > .field-label {
   color: var(--foreground-muted);
   font-size: var(--text-caption);
   line-height: 1.25;
@@ -310,12 +311,31 @@ input[type='file']::file-selector-button {
 }
 
 .form-field label,
+.form-field .field-label,
 label.form-field {
   font-weight: 500;
 }
 
 label.form-field :is(input, select, textarea, small, .field-error) {
   font-weight: 400;
+}
+
+.form-field-control.has-unit {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.form-field-control.has-unit > input {
+  padding-right: 1.75rem;
+}
+
+.form-field-unit {
+  position: absolute;
+  right: 0.6rem;
+  color: var(--foreground-muted);
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 
 .form-field small {
