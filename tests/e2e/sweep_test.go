@@ -3,6 +3,7 @@
 package e2e_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -181,6 +182,25 @@ func TestManagementReadsAnswerWithoutServerErrors(t *testing.T) {
 			continue
 		}
 		switch pattern {
+		case "GET /api/v1/code/plugin-registry":
+			// The pinned registry is fetched from GitHub. Validate both
+			// documented outcomes without depending on external availability.
+			var registry struct {
+				Packages []string
+				Items    []json.RawMessage
+				Type     string
+				Status   int
+			}
+			if json.Unmarshal(raw, &registry) == nil {
+				if status == http.StatusOK && registry.Packages != nil && registry.Items != nil && len(registry.Packages) == len(registry.Items) {
+					continue
+				}
+				if status == http.StatusServiceUnavailable && registry.Status == status && registry.Type == "https://openllmproxy.dev/problems/registry_unavailable" {
+					continue
+				}
+			}
+			t.Errorf("%s: %s", pattern, describe(status, raw))
+			continue
 		case "GET /api/v1/code/attempts", "GET /api/v1/code/decisions", "GET /api/v1/code/refusals", "GET /api/v1/code/token-windows":
 			if status != http.StatusOK {
 				t.Errorf("%s: %s", pattern, describe(status, raw))
