@@ -200,7 +200,7 @@
           class="duration-trigger"
         >
           {#snippet trigger()}
-            <span class="sr-only">Duration:</span>{' '}{formatDurationMs(node.durationMs)}
+            <span class="sr-only">Duration:</span> {formatDurationMs(node.durationMs)}
           {/snippet}
         </InfoPopover>
       </div>
