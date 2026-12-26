@@ -12,6 +12,7 @@ describe('route selector input', () => {
           operations: ['generation'],
           streaming: true,
           min_input_tokens: 10,
+          attribution: { tier: ['enterprise', 'pro'], env: ['eu'] },
           classifier: { route: 'classifier', labels: ['technical'], timeout_ms: 1000, min_score: 0.8 }
         },
         tags: ['large']
@@ -30,6 +31,7 @@ describe('route selector input', () => {
           streaming: null,
           min_input_tokens: null,
           max_input_tokens: null,
+          attribution: null,
           plugin: null,
           classifier: null
         },
@@ -47,6 +49,10 @@ describe('route selector input', () => {
     ['[{"id":"one","when":{"streaming":"yes"}}]', /when\.streaming/i],
     ['[{"id":"one","when":{"min_input_tokens":1.5}}]', /when\.min_input_tokens/i],
     ['[{"id":"one","when":{"operations":[1]}}]', /when\.operations/i],
+    ['[{"id":"one","when":{"attribution":"tier"}}]', /when\.attribution/i],
+    ['[{"id":"one","when":{"attribution":{"tier":[]}}}]', /when\.attribution/i],
+    ['[{"id":"one","when":{"attribution":{"tier":[1]}}}]', /when\.attribution/i],
+    ['[{"id":"one","when":{"attribution":{"":["enterprise"]}}}]', /when\.attribution/i],
     ['[{"id":"one","when":{"unknown":true}}]', /unsupported condition "unknown"/i],
     ['[{"id":"one","when":{"plugin":{"digest":"x","other":1}}}]', /when\.plugin/i],
     ['[{"id":"one","when":{"classifier":{"route":"x","labels":["ok"]}}}]', /when\.classifier/i],

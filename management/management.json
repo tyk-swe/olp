@@ -61998,7 +61998,7 @@
         }
       },
       "SelectorPredicate": {
-        "description": "Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.",
+        "description": "Conjunction of request features and resolved attribution labels the gateway computes during admission. Every stated condition must hold.",
         "properties": {
           "operations": {
             "items": {
@@ -62007,6 +62007,25 @@
             "maxItems": 16,
             "type": "array",
             "uniqueItems": true
+          },
+          "attribution": {
+            "additionalProperties": {
+              "items": {
+                "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$",
+                "type": "string"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "description": "Matches when every declared attribution label is present on the resolved caller attribution and equals one of its listed values.",
+            "maxProperties": 8,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$",
+              "type": "string"
+            },
+            "type": "object"
           },
           "min_input_tokens": {
             "format": "int64",

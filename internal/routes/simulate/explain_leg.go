@@ -106,7 +106,7 @@ func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routin
 		options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(p.parsed) })
 	}
 	if len(p.route.Selectors) > 0 {
-		options.Features = routing.DescribeRequest(p.input.Operation, p.input.Mode, p.parsed, p.counted.request())
+		options.Features = routing.DescribeRequest(p.input.Operation, p.input.Mode, p.parsed, p.counted.request(), p.key.Attribution)
 		options.Evaluate, options.Permitted = p.evaluate, p.permitted
 	}
 	if p.route.Shadowed() {

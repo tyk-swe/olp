@@ -394,6 +394,43 @@ it('moves focus when removing fallbacks and selectors in RouteResilienceEditor',
   expect(document.activeElement).toBe(findButton(target, 'Add selector'));
 });
 
+it('adds, edits, and removes attribution predicates in RouteResilienceEditor', async () => {
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/provider-models': { items: [] } }), [
+    'read',
+    'configure'
+  ]);
+
+  const { value: state } = mountState(() => new RouteDraftEditorState(), { attach: true });
+  state.selectorsText = JSON.stringify([{ id: 'enterprise', when: {}, tags: ['premium'] }]);
+  const { target } = mountWithState(RouteResilienceEditor, { editor: state }, { attach: true });
+
+  const addAttribution = target.querySelector<HTMLButtonElement>('[data-add-attribution]')!;
+  addAttribution.click();
+  await tick();
+
+  const keyInput = target.querySelector<HTMLInputElement>('input[placeholder="tier"]')!;
+  const valuesInput = target.querySelector<HTMLInputElement>('input[placeholder="enterprise, pro"]')!;
+  keyInput.value = 'tier';
+  keyInput.dispatchEvent(new Event('input', { bubbles: true }));
+  valuesInput.value = 'enterprise, pro';
+  valuesInput.dispatchEvent(new Event('input', { bubbles: true }));
+  await tick();
+
+  expect(JSON.parse(state.selectorsText)).toEqual([
+    { id: 'enterprise', when: { attribution: { tier: ['enterprise', 'pro'] } }, tags: ['premium'] }
+  ]);
+
+  const removeAttribution = target.querySelector<HTMLButtonElement>(
+    'button[aria-label="Remove attribution label 1 for selector 1"]'
+  )!;
+  removeAttribution.focus();
+  removeAttribution.click();
+  await tick();
+
+  expect(JSON.parse(state.selectorsText)).toEqual([{ id: 'enterprise', when: {}, tags: ['premium'] }]);
+  expect(document.activeElement).toBe(target.querySelector('[data-add-attribution]'));
+});
+
 it('moves focus to an adjacent remove button and then to the remaining model select in RouteTargets', async () => {
   serve(
     routes({

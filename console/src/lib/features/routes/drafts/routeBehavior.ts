@@ -81,6 +81,16 @@ function selectorProblem(value: unknown, index: number): string | null {
       case 'structured_output':
         if (field !== null && typeof field !== 'boolean') return `${label} when.${key} must be a boolean.`;
         break;
+      case 'attribution':
+        if (
+          field !== null &&
+          (!isJsonObject(field) ||
+            Object.entries(field).some(
+              ([attrKey, attrValues]) => !attrKey.trim() || !isStringArray(attrValues) || attrValues.length === 0
+            ))
+        )
+          return `${label} when.attribution must map label names to non-empty arrays of strings.`;
+        break;
       case 'classifier':
         if (
           field !== null &&

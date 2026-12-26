@@ -15,6 +15,7 @@
     readSelectorRows,
     ROUTE_SELECTORS_TEMPLATE,
     serializeSelectorRows,
+    type EditableAttributionEntry,
     type EditableSelectorRow,
     type SelectorTriState
   } from './routeSelectors.js';
@@ -30,7 +31,8 @@
   const fallbackSuggestions = $derived([
     ...new Set((activeRoutes.data ?? []).map((route) => route.slug).filter((slug) => slug !== editor.slug.trim()))
   ]);
-  const selectorRows = $derived(readSelectorRows(editor.selectorsText));
+  let selectorRows = $state<EditableSelectorRow[] | null>([]);
+  let lastSyncedSelectorsText: string | null = null;
   const selectorsJsonInvalid = $derived(Boolean(editor.selectorsText.trim()) && selectorRows === null);
   const triStateOptions = [
     { value: '', label: 'Any' },
@@ -41,8 +43,18 @@
   let fallbacksFieldsetEl = $state<HTMLFieldSetElement>();
   let selectorsFieldsetEl = $state<HTMLFieldSetElement>();
 
+  $effect(() => {
+    if (editor.selectorsText !== lastSyncedSelectorsText) {
+      lastSyncedSelectorsText = editor.selectorsText;
+      selectorRows = readSelectorRows(editor.selectorsText);
+    }
+  });
+
   function updateSelectorRows(next: EditableSelectorRow[]) {
-    editor.selectorsText = serializeSelectorRows(next);
+    selectorRows = next;
+    const serialized = serializeSelectorRows(next);
+    lastSyncedSelectorsText = serialized;
+    editor.selectorsText = serialized;
     editor.touch();
   }
 
@@ -54,6 +66,41 @@
   function updateSelectorRow(index: number, patch: Partial<EditableSelectorRow>) {
     if (!selectorRows) return;
     updateSelectorRows(selectorRows.map((row, idx) => (idx === index ? { ...row, ...patch } : row)));
+  }
+
+  function addAttributionEntry(selectorIndex: number) {
+    if (!selectorRows) return;
+    const row = selectorRows[selectorIndex];
+    if (!row) return;
+    updateSelectorRow(selectorIndex, { attribution: [...row.attribution, { key: '', values: '' }] });
+  }
+
+  function updateAttributionEntry(selectorIndex: number, entryIndex: number, patch: Partial<EditableAttributionEntry>) {
+    if (!selectorRows) return;
+    const row = selectorRows[selectorIndex];
+    if (!row) return;
+    updateSelectorRow(selectorIndex, {
+      attribution: row.attribution.map((entry, idx) => (idx === entryIndex ? { ...entry, ...patch } : entry))
+    });
+  }
+
+  function removeAttributionEntry(selectorIndex: number, entryIndex: number, origin?: Element | null) {
+    if (!selectorRows) return;
+    const row = selectorRows[selectorIndex];
+    if (!row) return;
+    updateSelectorRow(selectorIndex, { attribution: row.attribution.filter((_, idx) => idx !== entryIndex) });
+    void focusAfterRemoval({
+      index: entryIndex,
+      origin,
+      getItems: () =>
+        selectorsFieldsetEl?.querySelectorAll<HTMLButtonElement>(
+          `[data-selector-index="${selectorIndex}"] [data-attribution-remove]`
+        ),
+      fallback: () =>
+        selectorsFieldsetEl?.querySelector<HTMLButtonElement>(
+          `[data-selector-index="${selectorIndex}"] [data-add-attribution]`
+        )
+    });
   }
 
   function removeSelector(index: number, origin?: Element | null) {
@@ -299,7 +346,7 @@
       <p class="selector-hint">Fix the JSON in Edit as JSON to resume editing selectors here.</p>
     {:else if selectorRows && selectorRows.length > 0}
       {#each selectorRows as row, index (index)}
-        <div class="selector-card">
+        <div class="selector-card" data-selector-index={index}>
           <div class="selector-grid">
             <InputField
               label="Selector ID"
@@ -366,6 +413,55 @@
               onchange={(event) =>
                 updateSelectorRow(index, { structuredOutput: event.currentTarget.value as SelectorTriState })}
             />
+          </div>
+          <div class="selector-attribution">
+            <div class="selector-attribution-header">
+              <span class="selector-attribution-title">Attribution labels</span>
+              <Button
+                variant="quiet"
+                small
+                data-add-attribution
+                onclick={() => addAttributionEntry(index)}
+                disabled={locked || row.attribution.length >= 8}
+              >
+                Add attribution label
+              </Button>
+            </div>
+            {#if row.attribution.length > 0}
+              <div class="selector-attribution-rows">
+                {#each row.attribution as entry, entryIndex (entryIndex)}
+                  <div class="selector-attribution-row">
+                    <InputField
+                      label={`Attribution key ${entryIndex + 1}`}
+                      class="mono"
+                      placeholder="tier"
+                      value={entry.key}
+                      disabled={locked}
+                      oninput={(event) => updateAttributionEntry(index, entryIndex, { key: event.currentTarget.value })}
+                    />
+                    <InputField
+                      label={`Attribution values ${entryIndex + 1}`}
+                      class="mono"
+                      placeholder="enterprise, pro"
+                      value={entry.values}
+                      disabled={locked}
+                      oninput={(event) =>
+                        updateAttributionEntry(index, entryIndex, { values: event.currentTarget.value })}
+                    />
+                    <Button
+                      variant="quiet"
+                      small
+                      data-attribution-remove
+                      aria-label={`Remove attribution label ${entryIndex + 1} for selector ${index + 1}`}
+                      onclick={(event) => removeAttributionEntry(index, entryIndex, event.currentTarget)}
+                      disabled={locked}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                {/each}
+              </div>
+            {/if}
           </div>
           <div class="selector-actions">
             <Button
@@ -441,12 +537,40 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
     gap: 0.625rem;
   }
+  .selector-attribution {
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .selector-attribution-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .selector-attribution-title {
+    font-size: var(--text-caption);
+    font-weight: 600;
+    color: var(--foreground-muted);
+  }
+  .selector-attribution-rows {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .selector-attribution-row {
+    display: grid;
+    grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 1.5fr) auto;
+    gap: 0.5rem;
+    align-items: end;
+  }
   .selector-actions {
     display: flex;
     justify-content: flex-end;
   }
   @media (max-width: 64rem) {
-    .fallback {
+    .fallback,
+    .selector-attribution-row {
       grid-template-columns: minmax(0, 1fr);
     }
   }

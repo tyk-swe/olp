@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -105,11 +106,14 @@ func (t Target) MatchesTags(tags []string) bool {
 }
 
 // DescribeRequest gives the features selectors test: the operation, the
-// request's input estimate and reply bound, streaming and what the request
-// asks for. Gateway planning and route simulation share it, so a selector
-// sees the same request in both. Attribution labels never take part.
-func DescribeRequest(operation, mode string, request *wire.Request, demand *TokenDemand) *Features {
+// request's input estimate and reply bound, streaming, what the request
+// asks for, and policy-resolved caller attribution labels. Gateway planning
+// and route simulation share it, so a selector sees the same request in both.
+func DescribeRequest(operation, mode string, request *wire.Request, demand *TokenDemand, attribution map[string]string) *Features {
 	features := &Features{Operation: operation}
+	if len(attribution) > 0 {
+		features.Attribution = maps.Clone(attribution)
+	}
 	if demand != nil {
 		features.InputTokens, features.OutputTokens = demand.EstimatedInputTokens, demand.MaxOutputTokens
 	}
