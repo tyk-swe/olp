@@ -423,6 +423,9 @@ func evaluateDecodedPricingInputs(in pricingInputs, price, explicit *rates.Price
 	}
 	if charge != nil {
 		pricing.Charge = new(pricingAmount(*charge, forStorage))
+		if pricing.Currency == nil && explicit != nil && explicit.Currency != "" {
+			pricing.Currency = new(explicit.Currency)
+		}
 	}
 	pricing.ChargeLines = chargeLinesKept(chargeLines, pricing.Charge)
 	return pricing, nil

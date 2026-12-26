@@ -40,6 +40,8 @@ func TestParseBudgetDuration(t *testing.T) {
 		"0h",
 		"01d",
 		"-5d",
+		"+1h",
+		"+01d",
 		"1s",
 		"1y",
 		"10",

@@ -25,7 +25,9 @@ func ParseBudgetDuration(raw string) (time.Duration, bool) {
 	}
 	unit := s[len(s)-1]
 	numStr := s[:len(s)-1]
-	if numStr == "" || numStr[0] == '0' {
+	// Match olp.parse_budget_duration_secs so admission and the ledger use
+	// the same calendar. ParseInt alone also accepts a leading plus sign.
+	if numStr[0] < '1' || numStr[0] > '9' {
 		return 0, false
 	}
 	n, err := strconv.ParseInt(numStr, 10, 64)

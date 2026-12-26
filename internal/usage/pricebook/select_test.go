@@ -9,6 +9,32 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
+func TestExplicitChargeWithoutProviderPriceKeepsCurrency(t *testing.T) {
+	t.Parallel()
+	in := pricingInputs{
+		rateCardRevisionID: new("card-revision"),
+		explicitDoc:        []byte(`{"input_per_million":2.50,"currency":"EUR"}`),
+	}
+	u := usage.AttemptUsage{
+		Evidence:        usage.EvidenceObservedComplete,
+		UsageQuantities: usage.UsageQuantities{InputTokens: new(int64(1_000_000))},
+	}
+	for _, forStorage := range []bool{false, true} {
+		got, err := evaluatePricingInputs(in, u, time.Time{}, true, forStorage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Complete || got.EstimatedCost != nil || got.PricingRevisionID != nil {
+			t.Fatalf("forStorage=%t: operator cost must stay unpriced", forStorage)
+		}
+		if got.Charge == nil || got.Currency == nil {
+			t.Errorf("forStorage=%t: expected both charge and currency", forStorage)
+		} else if *got.Charge != "2.5" || *got.Currency != "EUR" {
+			t.Errorf("forStorage=%t: got charge %s %s, want 2.5 EUR", forStorage, *got.Charge, *got.Currency)
+		}
+	}
+}
+
 func TestAttemptRoutingReadsThePricingPin(t *testing.T) {
 	t.Parallel()
 	revision := "018f3a5c-0000-7000-8000-00000000000a"

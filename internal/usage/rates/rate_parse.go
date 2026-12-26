@@ -1,11 +1,13 @@
 package rates
 
 import (
+	"maps"
 	"math/big"
 	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/pricing"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 // rateSet is the per-million rates of a price, or of one of its tiers: a tier
@@ -116,7 +118,14 @@ func parseRateSet(dst *rateSet, rates TokenRates) bool {
 }
 
 func parseRates(p *Price) *priceRates {
-	r := &priceRates{valid: true, retained: *p}
+	// Routing price clones share this snapshot. Retained rates are read at
+	// settlement, so they must not alias the source price's pointers or map.
+	r := &priceRates{valid: true, retained: Price{
+		TrainingPerMillion:              ptr.Clone(p.TrainingPerMillion),
+		StoragePerGiBDay:                ptr.Clone(p.StoragePerGiBDay),
+		CacheStoragePerMillionTokenHour: ptr.Clone(p.CacheStoragePerMillionTokenHour),
+		ContainerPerSession:             maps.Clone(p.ContainerPerSession),
+	}}
 	fail := func() *priceRates { return &priceRates{} }
 	for _, rate := range []*string{p.TrainingPerMillion, p.StoragePerGiBDay, p.CacheStoragePerMillionTokenHour} {
 		if rate != nil {

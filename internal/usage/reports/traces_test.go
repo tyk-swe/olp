@@ -70,6 +70,25 @@ func TestSpanDurationMSAndWallDuration(t *testing.T) {
 	}
 }
 
+func TestTraceSpanPreservesIntegerAttributes(t *testing.T) {
+	t.Parallel()
+	var span TraceSpanItem
+	err := span.decodeAttributes([]byte(`{"gen_ai.usage.input_tokens":9007199254740993,"gen_ai.usage.output_tokens":9223372036854775807,"http.response.status_code":200}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(span.Attributes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if span.InputTokens == nil || *span.InputTokens != 9007199254740993 ||
+		span.OutputTokens == nil || *span.OutputTokens != 9223372036854775807 ||
+		span.HTTPStatus == nil || *span.HTTPStatus != 200 ||
+		!strings.Contains(string(got), "9007199254740993") || !strings.Contains(string(got), "9223372036854775807") {
+		t.Fatalf("trace span lost integer precision: %s", got)
+	}
+}
+
 func TestBuildTraceSpanFilterScopesProjects(t *testing.T) {
 	traceID := make([]byte, 16)
 	projA := "11111111-1111-1111-1111-111111111111"
