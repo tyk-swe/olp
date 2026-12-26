@@ -3,8 +3,10 @@ package retained
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -64,9 +66,12 @@ func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e ret
 }
 
 func agentQuery(query url.Values, pages bool) *fault.Error {
-	for name := range query {
+	for _, name := range slices.Sorted(maps.Keys(query)) {
 		if name == "key" || pages && (name == "page_size" || name == "page_token") {
 			continue
+		}
+		if pages {
+			return unsupportedRetainedListQueryParam(name)
 		}
 		return fault.InvalidRequest("unsupported_parameter", "This resource method does not accept that query parameter.", nil)
 	}
