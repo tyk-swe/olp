@@ -6,6 +6,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/modelpath"
 	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -33,7 +34,15 @@ func Register(k Dependencies, service *resourcehttp.Service, mux *http.ServeMux,
 	mux.HandleFunc("POST /anthropic/v1/messages", k.Infer(wire.Anthropic, kernel.InferenceOptions{}))
 	mux.HandleFunc("POST /anthropic/v1/messages/count_tokens", k.Infer(wire.AnthropicCount, kernel.InferenceOptions{}))
 	mux.HandleFunc("GET /anthropic/v1/models", catalog.Native)
-	mux.HandleFunc("GET /anthropic/v1/models/{model}", catalog.Native)
+	mux.HandleFunc("GET /anthropic/v1/models/{model...}", func(w http.ResponseWriter, r *http.Request) {
+		slug, ok := modelpath.ParseSlug(r.PathValue("model"))
+		if !ok {
+			k.Entry.UnknownSurface(w, r)
+			return
+		}
+		r.SetPathValue("model", slug)
+		catalog.Native(w, r)
+	})
 	mux.HandleFunc("OPTIONS /anthropic/v1/", k.Entry.Preflight)
 	mux.HandleFunc("/anthropic/v1/", k.Entry.UnknownSurface)
 
