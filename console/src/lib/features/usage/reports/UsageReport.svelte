@@ -16,11 +16,11 @@
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
   import { isUsageDimensionSentinel, usageRowRequestsHref } from './usageLinks.js';
-  import { formatCompact, formatCost } from '#lib/format.js';
-  import type { UsagePoint, UsageSummary } from '#lib/domain/usage/api.js';
+  import { formatCompact, formatCost, formatLatency, formatPercent } from '#lib/format.js';
+  import type { UsagePoint, UsageSummary, UsageTelemetry } from '#lib/domain/usage/api.js';
   import type { CacheStatistics, usageBreakdown } from '#lib/features/usage/usage.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { dimensionLabels, type UsageState } from './usageState.js';
+  import { dimensionLabels, type UsageChartMetric, type UsageState } from './usageState.js';
 
   type Report = {
     summary: UsageSummary;
@@ -31,11 +31,15 @@
   let {
     report,
     applied,
-    cacheStats
+    cacheStats,
+    telemetry,
+    onMetricChange
   }: {
     report: Pick<Report, 'summary' | 'points' | 'breakdown'>;
     applied: UsageState;
     cacheStats?: CreateQueryResult<CacheStatistics>;
+    telemetry?: CreateQueryResult<UsageTelemetry>;
+    onMetricChange?: (metric: UsageChartMetric) => void;
   } = $props();
 
   const role = useRole();
@@ -195,6 +199,40 @@
   </article>
 </section>
 
+{#if telemetry}
+  {@const telemetrySummary = telemetry.data?.summary}
+  <section class="metric-grid usage-metrics telemetry-metrics" aria-label="Latency and reliability summary">
+    <article class="card metric-card">
+      <p>p95 latency</p>
+      <strong>{telemetrySummary ? formatLatency(telemetrySummary.p95_latency_ms) : '—'}</strong>
+      {#if telemetrySummary}
+        <small>
+          p50 {formatLatency(telemetrySummary.p50_latency_ms)} · mean {formatLatency(telemetrySummary.mean_latency_ms)}
+        </small>
+      {/if}
+    </article>
+    <article class="card metric-card">
+      <p>p95 TTFT</p>
+      <strong>{telemetrySummary ? formatLatency(telemetrySummary.p95_ttft_ms) : '—'}</strong>
+      {#if telemetrySummary}
+        <small>Time to first token across retained requests</small>
+      {/if}
+    </article>
+    <article class="card metric-card">
+      <p>Error rate</p>
+      <strong>
+        {telemetrySummary && telemetrySummary.request_count > 0 ? formatPercent(telemetrySummary.error_rate) : '—'}
+      </strong>
+      {#if telemetrySummary}
+        <small>
+          {formatCompact(telemetrySummary.error_count)} errors of {formatCompact(telemetrySummary.request_count)}
+          requests
+        </small>
+      {/if}
+    </article>
+  </section>
+{/if}
+
 <div class="secondary-disclosure">
   <Advanced label="Additional metrics and diagnostics">
     {#snippet badge()}
@@ -256,8 +294,11 @@
 
 <UsageChart
   points={report.points}
+  {telemetry}
+  metric={applied.metric ?? 'requests'}
   granularity={applied.granularity}
-  title={applied.granularity === 'day' ? 'Requests per day' : 'Requests per hour'}
+  {applied}
+  {onMetricChange}
 />
 
 <UnpricedBreakdown filters={applied.filters} />
@@ -400,8 +441,13 @@
     margin-top: 0;
   }
 
+  .metric-grid.telemetry-metrics {
+    margin-top: 0.75rem;
+  }
+
   @media (min-width: 64.0625rem) {
-    .metric-grid.secondary-metrics {
+    .metric-grid.secondary-metrics,
+    .metric-grid.telemetry-metrics {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }

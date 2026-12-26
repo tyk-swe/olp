@@ -1,15 +1,112 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
-  import type { UsagePoint } from '#lib/domain/usage/api.js';
-  import { buildUsageChart, nearestCoordinateIndex, stepBucketIndex } from './usageChart.js';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import type { UsagePoint, UsageTelemetry, UsageTelemetryPoint } from '#lib/domain/usage/api.js';
+  import {
+    buildMetricChart,
+    nearestCoordinateIndex,
+    stepBucketIndex,
+    usagePointCost,
+    usagePointTokens,
+    type ChartScale,
+    type MetricChartPoint
+  } from './usageChart.js';
   import UsageChartTable from './UsageChartTable.svelte';
-  import { formatCompact, formatCost, formatDate, formatDay } from '#lib/format.js';
+  import { usageBucketRequestsHref } from './usageLinks.js';
+  import { formatCompact, formatCost, formatDate, formatDay, formatLatency, formatPercent } from '#lib/format.js';
+  import { errorMessage } from '#lib/management/http.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import type { CreateQueryResult } from '@tanstack/svelte-query';
+  import type { UsageChartMetric, UsageState } from './usageState.js';
+
+  const METRIC_ITEMS = [
+    { value: 'requests', label: 'Requests' },
+    { value: 'cost', label: 'Estimated cost' },
+    { value: 'tokens', label: 'Tokens' },
+    { value: 'latency', label: 'Latency' },
+    { value: 'error_rate', label: 'Error rate' }
+  ] as const;
 
   let {
     points,
+    telemetry,
+    metric = 'requests',
     granularity = 'hour',
-    title = 'Requests over time'
-  }: { points: UsagePoint[]; granularity?: 'hour' | 'day'; title?: string } = $props();
+    title,
+    applied,
+    onMetricChange
+  }: {
+    points: UsagePoint[];
+    telemetry?: CreateQueryResult<UsageTelemetry>;
+    metric?: UsageChartMetric;
+    granularity?: 'hour' | 'day';
+    title?: string;
+    applied?: UsageState;
+    onMetricChange?: (metric: UsageChartMetric) => void;
+  } = $props();
+
+  const role = useRole();
+  const canViewRequests = $derived(role.allows('GET /api/v1/requests'));
+
+  let localMetric = $derived<UsageChartMetric>(metric);
+
+  const activeMetric = $derived(onMetricChange ? metric : localMetric);
+  const isTelemetryMetric = $derived(activeMetric === 'latency' || activeMetric === 'error_rate');
+  const telemetryPoints = $derived<UsageTelemetryPoint[]>(telemetry?.data?.items ?? []);
+  const currency = $derived(points.find((point) => point.currency)?.currency ?? undefined);
+
+  const chartTitle = $derived.by(() => {
+    if (title) return title;
+    const period = granularity === 'day' ? 'day' : 'hour';
+    switch (activeMetric) {
+      case 'cost':
+        return `Estimated cost per ${period}`;
+      case 'tokens':
+        return `Tokens per ${period}`;
+      case 'latency':
+        return `p95 latency per ${period}`;
+      case 'error_rate':
+        return `Error rate per ${period}`;
+      default:
+        return `Requests per ${period}`;
+    }
+  });
+
+  const chartScale = $derived<ChartScale>(
+    activeMetric === 'cost'
+      ? 'currency'
+      : activeMetric === 'latency'
+        ? 'latency'
+        : activeMetric === 'error_rate'
+          ? 'rate'
+          : 'count'
+  );
+
+  const seriesPoints = $derived.by<MetricChartPoint[]>(() => {
+    if (isTelemetryMetric) {
+      return telemetryPoints.map((point) => ({
+        bucket: point.bucket,
+        value:
+          activeMetric === 'latency'
+            ? (point.p95_latency_ms ?? null)
+            : point.request_count > 0
+              ? point.error_rate
+              : null
+      }));
+    }
+    return points.map((point) => ({
+      bucket: point.bucket,
+      value:
+        activeMetric === 'cost'
+          ? usagePointCost(point)
+          : activeMetric === 'tokens'
+            ? usagePointTokens(point)
+            : point.request_count
+    }));
+  });
 
   let chartContainer = $state<HTMLDivElement>();
   let chartScrubber = $state<HTMLInputElement>();
@@ -18,7 +115,8 @@
   let activeIndex = $state<number | null>(null);
 
   $effect(() => {
-    void points;
+    void seriesPoints;
+    void activeMetric;
     activeIndex = null;
   });
 
@@ -34,18 +132,74 @@
     return () => observer.disconnect();
   });
 
-  const bounds = $derived({ width: chartWidth, height: chartHeight, left: 52, right: 16, top: 12, bottom: 36 });
+  const leftMargin = $derived(activeMetric === 'cost' || activeMetric === 'latency' ? 72 : 56);
+  const bounds = $derived({ width: chartWidth, height: chartHeight, left: leftMargin, right: 16, top: 12, bottom: 36 });
   const bucketLabel = $derived(granularity === 'day' ? formatDay : formatDate);
-  const chart = $derived(buildUsageChart(points, bounds));
+  const chart = $derived(buildMetricChart(seriesPoints, bounds, chartScale));
 
-  const activePoint = $derived(
-    activeIndex !== null && activeIndex >= 0 && activeIndex < points.length ? points[activeIndex] : null
+  const activeUsagePoint = $derived(
+    !isTelemetryMetric && activeIndex !== null && activeIndex >= 0 && activeIndex < points.length
+      ? points[activeIndex]
+      : null
+  );
+  const activeTelemetryPoint = $derived(
+    isTelemetryMetric && activeIndex !== null && activeIndex >= 0 && activeIndex < telemetryPoints.length
+      ? telemetryPoints[activeIndex]
+      : null
   );
   const activeCoord = $derived(
     activeIndex !== null && activeIndex >= 0 && activeIndex < chart.coordinates.length
       ? chart.coordinates[activeIndex]
       : null
   );
+
+  function formatTick(value: number): string {
+    switch (activeMetric) {
+      case 'cost':
+        return formatCost(String(value), currency);
+      case 'latency':
+        return formatLatency(value);
+      case 'error_rate':
+        return formatPercent(value);
+      default:
+        return formatCompact(value);
+    }
+  }
+
+  const scrubberValueText = $derived.by(() => {
+    if (activeTelemetryPoint) {
+      const when = bucketLabel(activeTelemetryPoint.bucket);
+      if (activeMetric === 'latency') {
+        return `${when}, p95 latency ${formatLatency(activeTelemetryPoint.p95_latency_ms)}, p50 ${formatLatency(activeTelemetryPoint.p50_latency_ms)}`;
+      }
+      return `${when}, error rate ${activeTelemetryPoint.request_count > 0 ? formatPercent(activeTelemetryPoint.error_rate) : '—'} (${activeTelemetryPoint.error_count} of ${activeTelemetryPoint.request_count} requests)`;
+    }
+    if (activeUsagePoint) {
+      const when = bucketLabel(activeUsagePoint.bucket);
+      switch (activeMetric) {
+        case 'cost':
+          return `${when}, estimated cost ${formatCost(activeUsagePoint.estimated_cost, activeUsagePoint.currency)}`;
+        case 'tokens':
+          return `${when}, ${formatCompact(usagePointTokens(activeUsagePoint))} tokens`;
+        default:
+          return `${when}, ${formatCompact(activeUsagePoint.request_count)} requests`;
+      }
+    }
+    return 'No bucket selected';
+  });
+
+  const showRetentionNotice = $derived(
+    isTelemetryMetric && Boolean(telemetry?.data) && telemetry?.data?.coverage.range_complete === false
+  );
+
+  function handleMetricSelect(value: string) {
+    const next = value as UsageChartMetric;
+    if (onMetricChange) {
+      onMetricChange(next);
+    } else {
+      localMetric = next;
+    }
+  }
 
   function handlePointer(event: PointerEvent) {
     if (!chart.coordinates.length) return;
@@ -56,7 +210,7 @@
   }
 
   function handleKey(event: KeyboardEvent) {
-    const step = stepBucketIndex(activeIndex, points.length, event.key);
+    const step = stepBucketIndex(activeIndex, seriesPoints.length, event.key);
     if (!step.handled) return;
     if (event.key !== 'Escape') event.preventDefault();
     activeIndex = step.next;
@@ -64,26 +218,89 @@
 </script>
 
 <figure class="card usage-chart" aria-labelledby="usage-chart-title">
-  <figcaption>
-    <h2 id="usage-chart-title">{title}</h2>
+  <figcaption class="chart-header">
+    <h2 id="usage-chart-title">{chartTitle}</h2>
+    <SegmentedRadioGroup
+      label="Chart metric"
+      name="usage-chart-metric"
+      value={activeMetric}
+      items={METRIC_ITEMS}
+      hideLabel
+      onChange={handleMetricSelect}
+    />
   </figcaption>
-  {#if points.length === 0}
+
+  {#if showRetentionNotice && telemetry?.data}
+    <div class="coverage-notice">
+      <Callout tone="info">
+        Telemetry covers the last {telemetry.data.coverage.retention_days} days of retained raw request history (since
+        {formatDate(telemetry.data.coverage.retained_since)}). Earlier buckets in this range may be incomplete or empty;
+        switch to Requests, Estimated cost, or Tokens for the full billing window.
+      </Callout>
+    </div>
+  {/if}
+
+  {#if isTelemetryMetric && telemetry?.isPending}
     <div class="chart-empty">
-      <EmptyState title="No usage recorded">
-        Adjust the time range or filters to inspect request volume and spend.
+      <Skeleton label="Loading latency and error telemetry…" />
+    </div>
+  {:else if isTelemetryMetric && telemetry?.isError}
+    <div class="chart-empty">
+      <Callout tone="danger">
+        {errorMessage(telemetry.error, 'Telemetry could not be loaded.')}
+        {#snippet actions()}
+          <Button small onclick={() => telemetry.refetch()}>Try again</Button>
+        {/snippet}
+      </Callout>
+    </div>
+  {:else if seriesPoints.length === 0}
+    <div class="chart-empty">
+      <EmptyState title={isTelemetryMetric ? 'No telemetry recorded' : 'No usage recorded'}>
+        {#if isTelemetryMetric}
+          Adjust the time range or filters to inspect latency and error-rate trends.
+        {:else}
+          Adjust the time range or filters to inspect request volume and spend.
+        {/if}
       </EmptyState>
     </div>
   {:else}
     <div class="readout" aria-live="polite">
-      {#if activePoint}
-        <span class="readout-time">{bucketLabel(activePoint.bucket)}</span>
-        <span>{formatCompact(activePoint.request_count)} req</span>
+      {#if activeTelemetryPoint}
+        <span class="readout-time">{bucketLabel(activeTelemetryPoint.bucket)}</span>
+        <span>p95 {formatLatency(activeTelemetryPoint.p95_latency_ms)}</span>
+        <span>p50 {formatLatency(activeTelemetryPoint.p50_latency_ms)}</span>
+        <span>mean {formatLatency(activeTelemetryPoint.mean_latency_ms)}</span>
+        <span>TTFT {formatLatency(activeTelemetryPoint.p95_ttft_ms)}</span>
         <span>
-          {formatCompact(activePoint.input_tokens)} in / {formatCompact(activePoint.output_tokens)} out
+          {activeTelemetryPoint.request_count > 0 ? formatPercent(activeTelemetryPoint.error_rate) : '—'} errors ({formatCompact(
+            activeTelemetryPoint.error_count
+          )} / {formatCompact(activeTelemetryPoint.request_count)})
+        </span>
+        {#if applied && canViewRequests}
+          <a
+            class="readout-link"
+            href={usageBucketRequestsHref(activeTelemetryPoint.bucket, granularity, applied, {
+              errorsOnly: activeMetric === 'error_rate'
+            })}
+          >
+            {activeMetric === 'error_rate' ? 'View errors' : 'View requests'}
+          </a>
+        {/if}
+      {:else if activeUsagePoint}
+        <span class="readout-time">{bucketLabel(activeUsagePoint.bucket)}</span>
+        <span>{formatCompact(activeUsagePoint.request_count)} req</span>
+        <span>
+          {formatCompact(usagePointTokens(activeUsagePoint))} tokens ({formatCompact(activeUsagePoint.input_tokens)} in /
+          {formatCompact(activeUsagePoint.output_tokens)} out)
         </span>
         <span>
-          {formatCost(activePoint.estimated_cost, activePoint.currency)}
+          {formatCost(activeUsagePoint.estimated_cost, activeUsagePoint.currency)}
         </span>
+        {#if applied && canViewRequests}
+          <a class="readout-link" href={usageBucketRequestsHref(activeUsagePoint.bucket, granularity, applied)}>
+            View requests
+          </a>
+        {/if}
       {:else}
         <span class="muted">Hover or focus chart to inspect buckets</span>
       {/if}
@@ -103,12 +320,10 @@
         class="chart-scrubber"
         type="range"
         min="0"
-        max={Math.max(0, points.length - 1)}
+        max={Math.max(0, seriesPoints.length - 1)}
         value={activeIndex ?? 0}
         aria-label="Inspect usage bucket"
-        aria-valuetext={activePoint
-          ? `${bucketLabel(activePoint.bucket)}, ${formatCompact(activePoint.request_count)} requests`
-          : 'No bucket selected'}
+        aria-valuetext={scrubberValueText}
         oninput={(event) => (activeIndex = Number(event.currentTarget.value))}
         onblur={() => (activeIndex = null)}
         onkeydown={handleKey}
@@ -117,7 +332,7 @@
         {#each chart.ticks as tick (tick.y)}
           <line class="grid" x1={bounds.left} x2={bounds.width - bounds.right} y1={tick.y} y2={tick.y} />
           <text class="axis-label" x={bounds.left - 8} y={tick.y + 4} text-anchor="end">
-            {formatCompact(tick.value)}
+            {formatTick(tick.value)}
           </text>
         {/each}
         {#if activeCoord}
@@ -129,28 +344,44 @@
             y2={bounds.height - bounds.bottom}
           />
         {/if}
-        <polygon class="area" points={chart.area} />
-        <polyline class="series" points={chart.polyline} />
-        {#each chart.coordinates as point, index (points[index].bucket)}
-          <circle
-            class="point"
-            class:active={index === activeIndex}
-            cx={point.x}
-            cy={point.y}
-            r={index === activeIndex ? 4.5 : 2.5}
-          />
+        {#each chart.segments as segment, segIndex (segIndex)}
+          {#if segment.area}
+            <polygon class="area" points={segment.area} />
+          {/if}
+          {#if segment.polyline}
+            <polyline class="series" points={segment.polyline} />
+          {/if}
+        {/each}
+        {#each chart.coordinates as point, index (seriesPoints[index].bucket)}
+          {#if point.y !== null}
+            <circle
+              class="point"
+              class:active={index === activeIndex}
+              cx={point.x}
+              cy={point.y}
+              r={index === activeIndex ? 4.5 : 2.5}
+            />
+          {/if}
         {/each}
         <text class="axis-label" x={bounds.left} y={bounds.height - 8}>
-          {bucketLabel(points[0].bucket)}
+          {bucketLabel(seriesPoints[0].bucket)}
         </text>
-        {#if points.length > 1}
+        {#if seriesPoints.length > 1}
           <text class="axis-label" x={bounds.width - bounds.right} y={bounds.height - 8} text-anchor="end">
-            {bucketLabel(points.at(-1)?.bucket)}
+            {bucketLabel(seriesPoints.at(-1)?.bucket)}
           </text>
         {/if}
       </svg>
     </div>
-    <UsageChartTable {points} {bucketLabel} />
+    <UsageChartTable
+      {points}
+      {telemetryPoints}
+      metric={activeMetric}
+      {granularity}
+      {applied}
+      {canViewRequests}
+      {bucketLabel}
+    />
   {/if}
 </figure>
 
@@ -158,6 +389,19 @@
   .usage-chart {
     margin: 1rem 0 0;
     padding: var(--pad-card);
+  }
+  .chart-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+  }
+  .chart-header h2 {
+    margin: 0;
+  }
+  .coverage-notice {
+    margin-top: 0.75rem;
   }
   .chart-empty {
     margin-top: 1rem;
@@ -175,6 +419,19 @@
   }
   .readout-time {
     color: var(--foreground);
+  }
+  .readout-link {
+    color: var(--foreground-muted);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+  }
+  @media (hover: hover) {
+    .readout-link:hover {
+      color: var(--foreground);
+      text-decoration-color: currentColor;
+    }
   }
   .chart {
     position: relative;
