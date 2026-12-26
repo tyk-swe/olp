@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/modelpath"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/consumer"
 )
@@ -127,16 +128,12 @@ func taskCapabilityEndpoint(r *http.Request) bool {
 	case "/v1/chat/completions", "/v1/responses", "/anthropic/v1/messages":
 		return true
 	}
-	model, ok := strings.CutPrefix(r.URL.Path, "/gemini/v1beta/models/")
-	if !ok || strings.Contains(model, "/") {
+	raw, ok := strings.CutPrefix(r.URL.Path, "/gemini/v1beta/models/")
+	if !ok {
 		return false
 	}
-	for _, suffix := range []string{":generateContent", ":streamGenerateContent"} {
-		if name, found := strings.CutSuffix(model, suffix); found && name != "" {
-			return true
-		}
-	}
-	return false
+	_, action, ok := modelpath.ParseGeminiAction(raw)
+	return ok && (action == "generateContent" || action == "streamGenerateContent")
 }
 
 func (g *Gate) CheckKeyAddress(r *http.Request, authority keyauthority.Authority) *fault.Error {

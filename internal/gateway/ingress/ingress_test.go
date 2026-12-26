@@ -34,14 +34,27 @@ func TestGeminiClientKeyPrecedence(t *testing.T) {
 
 func TestTaskCapabilityEndpointAllowlist(t *testing.T) {
 	t.Parallel()
-	allowed := []string{"/v1/chat/completions", "/v1/responses", "/anthropic/v1/messages", "/gemini/v1beta/models/g:generateContent", "/gemini/v1beta/models/g:streamGenerateContent"}
+	allowed := []string{
+		"/v1/chat/completions", "/v1/responses", "/anthropic/v1/messages",
+		"/gemini/v1beta/models/g:generateContent",
+		"/gemini/v1beta/models/g:streamGenerateContent",
+		"/gemini/v1beta/models/team/gemini/pro:generateContent",
+		"/gemini/v1beta/models/team%2Fmodel:1:streamGenerateContent?alt=sse",
+	}
 	for _, path := range allowed {
 		r := httptest.NewRequest(http.MethodPost, path, nil)
 		if !taskCapabilityEndpoint(r) {
 			t.Errorf("taskCapabilityEndpoint rejected allowed path %s", path)
 		}
 	}
-	denied := []string{"/v1/files", "/gemini/v1beta/models/g:countTokens", "/v1/chat/completions/extra"}
+	denied := []string{
+		"/v1/files", "/gemini/v1beta/models/g:countTokens", "/v1/chat/completions/extra",
+		"/gemini/v1beta/models/team/g:batchGenerateContent",
+		"/gemini/v1beta/models/team/g:generateContent/extra",
+		"/gemini/v1beta/models/team%2F..%2Fg:generateContent",
+		"/gemini/v1beta/models/team//g:streamGenerateContent",
+		"/gemini/v1/models/team/g:generateContent",
+	}
 	for _, path := range denied {
 		r := httptest.NewRequest(http.MethodPost, path, nil)
 		if taskCapabilityEndpoint(r) {
