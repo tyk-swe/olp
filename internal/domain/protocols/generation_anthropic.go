@@ -119,7 +119,14 @@ func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 		}
 		switch kind {
 		case "tool_use":
-			base.appendCall(wire.ToolCall{ID: str(f.take("id")), Name: str(f.take("name")), Arguments: string(f.take("input"))})
+			input := f.take("input")
+			if !present(input) {
+				return requestError(path+"/input", "tool_use input must be a JSON object")
+			}
+			if _, err := object(input); err != nil {
+				return requestError(path+"/input", "tool_use input must be a JSON object")
+			}
+			base.appendCall(wire.ToolCall{ID: str(f.take("id")), Name: str(f.take("name")), Arguments: string(input)})
 		case "tool_result":
 			if len(base.Parts) > 0 || len(base.Calls) > 0 {
 				c.Messages = append(c.Messages, base)

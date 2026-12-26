@@ -87,14 +87,11 @@ func encodeCallBlock(call wire.ToolCall, target wire.Format, sign bool) (any, er
 		trimmed = "{}"
 	}
 	input := json.RawMessage(trimmed)
-	if target == wire.Anthropic {
-		if !json.Valid(input) {
-			return nil, unsupported("tool arguments")
-		}
-		return anthToolUse{ID: call.ID, Name: call.Name, Input: input, Type: "tool_use"}, nil
-	}
 	if _, err := object(input); err != nil {
 		return nil, unsupported("tool arguments")
+	}
+	if target == wire.Anthropic {
+		return anthToolUse{ID: call.ID, Name: call.Name, Input: input, Type: "tool_use"}, nil
 	}
 	if target == wire.Gemini {
 		fn := gemFnCallVal{Args: input, ID: call.ID, Name: call.Name}
