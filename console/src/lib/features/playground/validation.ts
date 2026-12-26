@@ -17,13 +17,8 @@ export type PlaygroundResponseSchema = {
   schema: Record<string, unknown>;
 };
 
-type SubmitRequestInput = {
-  advanced: boolean;
+type BasicRequestInput = {
   model: string;
-  surface: PlaygroundSurface;
-  operation: PlaygroundOperation;
-  routing: string;
-  rawJson: string;
   input: string;
   system?: string;
   messages?: PlaygroundMessage[];
@@ -33,6 +28,14 @@ type SubmitRequestInput = {
   maxOutputTokens: string;
   toolsJson: string;
   schemaJson: string;
+};
+
+type SubmitRequestInput = BasicRequestInput & {
+  advanced: boolean;
+  surface: PlaygroundSurface;
+  operation: PlaygroundOperation;
+  routing: string;
+  rawJson: string;
   stream: boolean;
 };
 
@@ -197,14 +200,17 @@ export function buildInspectionInput(input: InspectionRequestInput): Outcome<Ins
   return { ok: true, value: { ...base, request: request.value, dialect } };
 }
 
-export function buildStrictBasicRequest(
-  input: Pick<
-    SubmitRequestInput,
-    'model' | 'input' | 'mode' | 'temperature' | 'maxOutputTokens' | 'toolsJson' | 'schemaJson'
-  >
-): Outcome<NativeObject> {
+export function composeMessages(history: PlaygroundMessage[], prompt: string): PlaygroundMessage[] {
+  const messages = history.filter((message) => message.content.trim() !== '');
+  if (prompt.trim()) messages.push({ role: 'user', content: prompt });
+  return messages;
+}
+
+export function buildStrictBasicRequest(input: BasicRequestInput): Outcome<NativeObject> {
   const model = input.model.trim();
-  if (!input.input.trim()) return fail('Enter a prompt.');
+  if (!input.messages?.length && !input.input.trim()) return fail('Enter a prompt.');
+  const system = input.system?.trim();
+  const messages = input.messages?.length ? input.messages : [{ role: 'user', content: input.input }];
   const controls = parseRequestControls(input);
   if (!controls.ok) return controls;
   const responseFormat =
@@ -220,8 +226,9 @@ export function buildStrictBasicRequest(
       : undefined;
   const payload = {
     model,
-    messages: [{ role: 'user', content: input.input }],
+    messages: system ? [{ role: 'system', content: system }, ...messages] : messages,
     ...(controls.value.temperature === undefined ? {} : { temperature: controls.value.temperature }),
+    ...(controls.value.top_p === undefined ? {} : { top_p: controls.value.top_p }),
     ...(controls.value.max_output_tokens === undefined ? {} : { max_tokens: controls.value.max_output_tokens }),
     ...(controls.value.tools?.length
       ? {

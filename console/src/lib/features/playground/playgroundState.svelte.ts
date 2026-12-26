@@ -1,9 +1,10 @@
 import { page } from '$app/state';
 import { createQuery } from '@tanstack/svelte-query';
-import { onDestroy } from 'svelte';
+import { onDestroy, untrack } from 'svelte';
 import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
+import { isWildcardRouteSlug, resolveRequestRoute } from '#lib/routeIdentity.js';
 import type { PlaygroundMessage } from './api';
 import type { TranslationFormat } from './audioTranslation';
 import { nativeChatRequest } from './browserContinuation';
@@ -16,6 +17,7 @@ import { StreamCapabilityCheck } from './streamCapability.svelte';
 import {
   buildPlaygroundRequest,
   buildStrictBasicRequest,
+  composeMessages,
   parseMaxOutputTokens,
   parseResponseSchema,
   parseRoutingPreferences,
@@ -44,12 +46,12 @@ export type PlaygroundViewMode = 'single' | 'compare';
 export function orderCompareRouteSlugs(routes: readonly string[], activeModel: string): string[] {
   const ordered: string[] = [];
   const active = activeModel.trim();
-  if (active) {
+  if (active && !isWildcardRouteSlug(active)) {
     ordered.push(active);
   }
   for (const slug of routes) {
     const trimmed = slug.trim();
-    if (!trimmed || ordered.includes(trimmed)) continue;
+    if (!trimmed || isWildcardRouteSlug(trimmed) || ordered.includes(trimmed)) continue;
     ordered.push(trimmed);
   }
   return ordered;
@@ -100,7 +102,7 @@ export class PlaygroundState {
   validationField = $state<PlaygroundValidationField | null>(null);
 
   routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
-  selectedRoute = $derived((this.routes.data ?? []).find((route) => route.slug === this.model.trim()));
+  selectedRoute = $derived(resolveRequestRoute(this.routes.data ?? [], this.model));
   strictSelected = $derived(this.selectedRoute?.latest_revision?.fidelity?.mode === 'strict');
   routeOperations = $derived(this.selectedRoute?.latest_revision?.operations ?? null);
   activeOperation = $derived<PlaygroundOperation>(this.composer === 'advanced' ? this.operation : 'generation');
@@ -298,14 +300,17 @@ export class PlaygroundState {
 
   setViewMode = (mode: PlaygroundViewMode) => {
     this.viewMode = mode;
-    if (mode === 'compare') {
-      const slugs = orderCompareRouteSlugs(
-        (this.routes.data ?? []).map((route) => route.slug),
-        this.model
-      );
-      this.compare.seedRoutes(slugs);
-    }
+    if (mode === 'compare') this.seedCompareRoutes();
   };
+
+  private seedCompareRoutes() {
+    if (this.routes.isPending) return;
+    const slugs = orderCompareRouteSlugs(
+      (this.routes.data ?? []).map((route) => route.slug),
+      this.model
+    );
+    untrack(() => this.compare.seedRoutes(slugs));
+  }
 
   appendMessage = (role: PlaygroundMessage['role'] = 'user', content = '') => {
     this.messages = [...this.messages, { role, content }];
@@ -429,21 +434,25 @@ export class PlaygroundState {
       );
       return;
     }
+    const isAdvanced = this.composer === 'advanced';
+    const messages = composeMessages(this.messages, this.input);
+    const basic = {
+      model: route,
+      input: this.input,
+      system: this.systemPrompt,
+      messages: this.messages.length ? messages : undefined,
+      mode: this.mode,
+      temperature: this.temperature,
+      topP: this.topP,
+      maxOutputTokens: this.maxOutputTokens,
+      toolsJson: this.toolsJson,
+      schemaJson: this.schemaJson
+    };
+
     if (plan.kind === 'strict') {
-      const built =
-        this.composer === 'advanced'
-          ? nativeChatRequest(this.rawJson, route)
-          : buildStrictBasicRequest({
-              model: route,
-              input: this.input,
-              mode: this.mode,
-              temperature: this.temperature,
-              maxOutputTokens: this.maxOutputTokens,
-              toolsJson: this.toolsJson,
-              schemaJson: this.schemaJson
-            });
+      const built = isAdvanced ? nativeChatRequest(this.rawJson, route) : buildStrictBasicRequest(basic);
       if (!built.ok) {
-        this.failValidation(built.error, this.composer === 'advanced' ? 'rawJson' : this.basicValidationField());
+        this.failValidation(built.error, isAdvanced ? 'rawJson' : this.basicValidationField());
         return;
       }
       await this.execution.runStrictFirst(route, this.publicApiKey, built.value);
@@ -454,32 +463,13 @@ export class PlaygroundState {
       return;
     }
 
-    const isAdvanced = plan.kind === 'composer' && plan.advanced;
-    const trimmedInput = this.input.trim();
-    const cleanedHistory = this.messages.filter((m) => m.content.trim() !== '');
-    const useMessages = !isAdvanced && cleanedHistory.length > 0;
-    const outboundMessages: PlaygroundMessage[] | undefined = useMessages
-      ? trimmedInput
-        ? [...cleanedHistory, { role: 'user', content: this.input }]
-        : cleanedHistory
-      : undefined;
-
     const built = buildPlaygroundRequest({
+      ...basic,
       advanced: isAdvanced,
-      model: route,
       surface: this.surface,
       operation: this.activeOperation,
       routing: this.routing,
       rawJson: this.rawJson,
-      input: this.input,
-      system: this.systemPrompt,
-      messages: outboundMessages,
-      mode: this.mode,
-      temperature: this.temperature,
-      topP: this.topP,
-      maxOutputTokens: this.maxOutputTokens,
-      toolsJson: this.toolsJson,
-      schemaJson: this.schemaJson,
       stream: this.streamEnabled
     });
     if (!built.ok) {
@@ -493,27 +483,19 @@ export class PlaygroundState {
     }
 
     const epoch = ++this.submitEpoch;
-    const userTurnContent = !isAdvanced && trimmedInput ? this.input : null;
-    if (!isAdvanced && userTurnContent !== null) {
-      this.messages = [...cleanedHistory, { role: 'user', content: userTurnContent }];
+    let pendingTurn: PlaygroundMessage | undefined;
+    if (!isAdvanced && this.input.trim()) {
+      this.messages = messages;
+      pendingTurn = this.messages.at(-1);
       this.input = '';
     }
 
     const result = await this.execution.run(built.value, this.streamEnabled);
     if (epoch !== this.submitEpoch) return;
     if (!isAdvanced && !result.ok) {
-      if (userTurnContent !== null) {
-        const last = this.messages.at(-1);
-        if (
-          this.messages.length === cleanedHistory.length + 1 &&
-          last?.role === 'user' &&
-          last.content === userTurnContent
-        ) {
-          this.messages = cleanedHistory;
-        }
-        if (!this.input) {
-          this.input = userTurnContent;
-        }
+      if (pendingTurn && this.messages.includes(pendingTurn)) {
+        this.messages = this.messages.filter((message) => message !== pendingTurn);
+        if (!this.input) this.input = pendingTurn.content;
       }
       return;
     }
@@ -550,6 +532,7 @@ export class PlaygroundState {
 
     $effect(() => {
       if (
+        this.viewMode === 'single' &&
         ((this.activeOperation !== 'generation' && this.activeOperation !== 'token_count') ||
           (this.strictSelected && this.activeOperation === 'generation')) &&
         this.surface !== 'openai'
@@ -559,14 +542,7 @@ export class PlaygroundState {
     });
 
     $effect(() => {
-      if (this.viewMode === 'compare' && this.routes.data?.length) {
-        this.compare.seedRoutes(
-          orderCompareRouteSlugs(
-            this.routes.data.map((route) => route.slug),
-            this.model
-          )
-        );
-      }
+      if (this.viewMode === 'compare') this.seedCompareRoutes();
     });
 
     onDestroy(() => {

@@ -11,6 +11,7 @@
   import type { PlaygroundState } from './playgroundState.svelte';
   import { parseNativeValue } from './publicGateway';
   import {
+    composeMessages,
     parseMaxOutputTokens,
     parseResponseSchema,
     parseRoutingPreferences,
@@ -60,12 +61,7 @@
 
     if (isCompare) {
       const model = activeLane?.model.trim() ?? '';
-      const baseMessages = activeLane?.messages ?? [];
-      const draftPrompt = playground.compare.followUpInput.trim();
-      const messages =
-        draftPrompt && (baseMessages.length === 0 || baseMessages.at(-1)?.content !== draftPrompt)
-          ? [...baseMessages, { role: 'user' as const, content: draftPrompt }]
-          : baseMessages;
+      const messages = composeMessages(activeLane?.messages ?? [], playground.compare.followUpInput.trim());
 
       return {
         warnings,
@@ -162,12 +158,7 @@
       warnings.push(`JSON Schema: ${responseSchema.error}`);
     }
 
-    const baseMessages = playground.messages;
-    const draftPrompt = playground.input.trim();
-    const messages =
-      draftPrompt && (baseMessages.length === 0 || baseMessages.at(-1)?.content !== draftPrompt)
-        ? [...baseMessages, { role: 'user' as const, content: draftPrompt }]
-        : baseMessages;
+    const messages = composeMessages(playground.messages, playground.input);
 
     return {
       warnings,

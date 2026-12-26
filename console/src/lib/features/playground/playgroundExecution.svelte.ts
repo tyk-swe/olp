@@ -333,6 +333,7 @@ export class PlaygroundExecution {
     if (this.publicAbort === abort) this.publicAbort = null;
     if (owner !== this.publicEpoch || !isCurrent()) return;
     this.publicBusy = null;
+    if (abort.signal.aborted) return;
     if (!result.ok) {
       if (!abortError(result.error)) {
         this.publicError = errorMessage(result.error, fallback);
@@ -348,6 +349,7 @@ export class PlaygroundExecution {
     const abort = new AbortController();
     this.streamAbort = abort;
     this.streaming = true;
+    const canReceive = () => !abort.signal.aborted && owner === this.runEpoch && isCurrent();
     let terminal = false;
     let failed = false;
     const result = await readResult(() =>
@@ -355,19 +357,19 @@ export class PlaygroundExecution {
         request,
         {
           frame: (frame) => {
-            if (owner !== this.runEpoch || !isCurrent()) return;
+            if (!canReceive()) return;
             this.streamText += frame;
             const delta = extractStreamText(frame);
             if (delta) this.streamAssistantText += delta;
           },
           done: (meta) => {
-            if (owner !== this.runEpoch || !isCurrent()) return;
+            if (!canReceive()) return;
             terminal = true;
             this.streamDone = meta;
             markFirstRequestVerified();
           },
           error: (problem) => {
-            if (owner !== this.runEpoch || !isCurrent()) return;
+            if (!canReceive()) return;
             terminal = true;
             failed = true;
             this.streamProblem = problem.message ?? 'The playground stream failed.';
