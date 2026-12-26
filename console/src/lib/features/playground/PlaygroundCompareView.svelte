@@ -294,7 +294,9 @@
                 <Callout tone="danger">
                   {lane.error}
                   {#snippet actions()}
-                    <Button small onclick={() => compare.retryLane(lane.id)}>Retry</Button>
+                    <Button small srContext={`lane ${index + 1}`} onclick={() => compare.retryLane(lane.id)}>
+                      Retry
+                    </Button>
                   {/snippet}
                 </Callout>
               {:else}

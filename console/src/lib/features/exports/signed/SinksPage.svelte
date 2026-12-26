@@ -111,7 +111,9 @@
           <SinkTestAction sinkName={value.name} disabled={saveAction.busy} runTest={() => testSink(value.id)} />
         {/if}
         {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
-          <Button small disabled={saveAction.busy} busy={false} onclick={() => select(value.id)}>Edit</Button>
+          <Button small disabled={saveAction.busy} busy={false} srContext={value.name} onclick={() => select(value.id)}>
+            Edit
+          </Button>
         {/if}
         {#if !value.retired_at && access.allows('DELETE /api/v1/sinks/{sink_id}')}
           <ConfirmAction

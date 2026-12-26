@@ -14,6 +14,7 @@ const linter = new ESLint({
         'console-ux/no-bare-empty-state': 'error',
         'console-ux/no-raw-loading-text': 'error',
         'console-ux/require-button-busy': 'error',
+        'console-ux/require-repeated-button-context': 'error',
         'console-ux/require-form-dialog': 'error',
         'console-ux/no-generic-aria-label': 'error',
         'console-ux/no-bare-numeric-status-badge': 'error'
@@ -165,5 +166,71 @@ describe('console-ux ESLint rules', () => {
     expect(await lintSvelte(`<StatusBadge tone="neutral" label="3" />`)).toEqual([]);
     expect(await lintSvelte(`<StatusBadge label="3" />`)).toEqual([]);
     expect(await lintSvelte(`<StatusBadge tone="warning" label={status.label} />`)).toEqual([]);
+  });
+
+  it('flags generic action Buttons in repeated containers without contextual labels', async () => {
+    expect(await lintSvelte(`{#each items as item (item.id)}<Button onclick={edit}>Edit</Button>{/each}`)).toContain(
+      'console-ux/require-repeated-button-context'
+    );
+    expect(await lintSvelte(`{#each items as item (item.id)}<Button onclick={del}>Delete</Button>{/each}`)).toContain(
+      'console-ux/require-repeated-button-context'
+    );
+    expect(await lintSvelte(`{#each items as item (item.id)}<Button onclick={rem}>Remove</Button>{/each}`)).toContain(
+      'console-ux/require-repeated-button-context'
+    );
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button onclick={toggle}>{item.enabled ? 'Disable' : 'Enable'}</Button>{/each}`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(await lintSvelte(`{#each items as item (item.id)}<Button onclick={retry}>Retry</Button>{/each}`)).toContain(
+      'console-ux/require-repeated-button-context'
+    );
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<Button onclick={imp}>Import .pem</Button>{/each}`)
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(item)}<td><Button onclick={edit}>Edit</Button></td>{/snippet}</QueryTable>`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<Button srContext="" onclick={edit}>Edit</Button>{/each}`)
+    ).toContain('console-ux/require-repeated-button-context');
+
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button srContext={item.name} onclick={edit}>Edit</Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button aria-label={\`Edit \${item.name}\`} onclick={edit}>Edit</Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button aria-labelledby={item.id} onclick={edit}>Edit</Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button onclick={edit}>Edit<span class="sr-only"> {item.name}</span></Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(item)}<td><Button srContext={item.name} onclick={edit}>Edit</Button></td>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<Button onclick={edit}>Edit {item.name}</Button>{/each}`)
+    ).toEqual([]);
+    expect(await lintSvelte(`<Button onclick={edit}>Edit</Button>`)).toEqual([]);
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet emptyAction()}<Button onclick={retry}>Retry</Button>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
   });
 });

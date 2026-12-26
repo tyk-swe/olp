@@ -316,13 +316,21 @@
         {rule.enabled ? 'Yes' : 'No'}
       </td>{#if canManage || installationWide}<td>
           {#if canChange(rule)}<div class="row-actions">
-              <Button busy={false} variant="quiet" small disabled={edit.busy} onclick={() => startRuleEdit(rule)}>
+              <Button
+                busy={false}
+                variant="quiet"
+                small
+                disabled={edit.busy}
+                srContext={rule.name}
+                onclick={() => startRuleEdit(rule)}
+              >
                 Edit
               </Button><Button
                 busy={toggle.key === rule.id}
                 variant="quiet"
                 small
                 disabled={toggle.busy}
+                srContext={rule.name}
                 onclick={() => toggleRule(rule)}
               >
                 {rule.enabled ? 'Disable' : 'Enable'}

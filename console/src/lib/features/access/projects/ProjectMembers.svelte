@@ -119,6 +119,7 @@
         small
         disabled={locked}
         busy={action.key === `remove:${member.user_id}`}
+        srContext={member.email}
         onclick={() => remove(member)}
       >
         {action.key === `remove:${member.user_id}` ? 'Removing…' : 'Remove'}

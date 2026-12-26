@@ -201,6 +201,7 @@
         <Button
           small
           variant="quiet"
+          srContext={`for ${sink.name}`}
           aria-expanded={expanded?.sinkId === sink.export_sink_id && expanded.panel === 'gaps'}
           onclick={() => togglePanel(sink, 'gaps')}
         >
@@ -210,6 +211,7 @@
           <Button
             small
             variant="quiet"
+            srContext={`for ${sink.name}`}
             aria-expanded={expanded?.sinkId === sink.export_sink_id && expanded.panel === 'delivery'}
             onclick={() => togglePanel(sink, 'delivery')}
           >
@@ -220,6 +222,7 @@
           <Button
             small
             variant="quiet"
+            srContext={`for ${sink.name}`}
             aria-expanded={expanded?.sinkId === sink.export_sink_id && expanded.panel === 'datasets'}
             onclick={() => togglePanel(sink, 'datasets')}
           >
@@ -232,12 +235,22 @@
             disabled={rowsBusy}
             runTest={() => testExportSink(sink.export_sink_id)}
           />
-          <Button busy={false} small variant="quiet" disabled={rowsBusy} onclick={() => openEditor(sink)}>Edit</Button>
+          <Button
+            busy={false}
+            small
+            variant="quiet"
+            disabled={rowsBusy}
+            srContext={sink.name}
+            onclick={() => openEditor(sink)}
+          >
+            Edit
+          </Button>
           <Button
             busy={rowAction.key === `toggle:${sink.export_sink_id}`}
             small
             variant="quiet"
             disabled={rowsBusy}
+            srContext={sink.name}
             onclick={() => toggleSink(sink)}
           >
             {sink.enabled ? 'Disable' : 'Enable'}
@@ -247,6 +260,7 @@
             small
             variant="quiet"
             disabled={rowsBusy}
+            srContext={sink.name}
             onclick={() => removeSink(sink)}
           >
             Delete

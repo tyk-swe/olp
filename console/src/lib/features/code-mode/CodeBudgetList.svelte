@@ -78,7 +78,19 @@
     <td>
       {#if allowed}
         <div class="row-actions">
-          <Button small disabled={busy} busy={false} onclick={() => onEdit(budget)}>Edit</Button>
+          <Button
+            small
+            disabled={busy}
+            busy={false}
+            srContext={budget.route_id
+              ? route
+                ? `/code/${route.slug}`
+                : shortId(budget.route_id)
+              : 'All project routes'}
+            onclick={() => onEdit(budget)}
+          >
+            Edit
+          </Button>
         </div>
       {/if}
     </td>

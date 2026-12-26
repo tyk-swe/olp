@@ -235,7 +235,14 @@
     <td>
       {#if canMutate(policy.project_id)}
         <div class="page-actions">
-          <Button small variant="quiet" disabled={rowsBusy} busy={false} onclick={() => openEditor(policy)}>
+          <Button
+            small
+            variant="quiet"
+            disabled={rowsBusy}
+            busy={false}
+            srContext={`capture policy for ${sinkOptionLabel(policy.sink)}`}
+            onclick={() => openEditor(policy)}
+          >
             Edit
           </Button>
           <Button
@@ -243,6 +250,7 @@
             variant="quiet"
             disabled={rowsBusy}
             busy={rowAction.key === `toggle:${policy.id}`}
+            srContext={`capture policy for ${sinkOptionLabel(policy.sink)}`}
             onclick={() => togglePolicy(policy)}
           >
             {policy.enabled ? 'Disable' : 'Enable'}
@@ -252,6 +260,7 @@
             variant="quiet"
             disabled={rowsBusy}
             busy={rowAction.key === `delete:${policy.id}`}
+            srContext={`capture policy for ${sinkOptionLabel(policy.sink)}`}
             onclick={() => removePolicy(policy)}
           >
             Delete

@@ -1,5 +1,6 @@
 import { createRawSnippet, flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
+import { accessibleName, visibleLabel } from '#test/a11y.js';
 import { mountWithState } from '#test/mount.js';
 import Button from './Button.svelte';
 
@@ -75,4 +76,34 @@ it('a busy submit button blocks form submission while staying focusable', () => 
   button.click();
   expect(onsubmit).toHaveBeenCalledOnce();
   form.remove();
+});
+
+it('omits .sr-only when srContext is absent or blank and appends a leading-space .sr-only span when provided', () => {
+  const props = $state<{ srContext?: string; children: typeof children }>({ children });
+  const { target } = mountWithState(Button, props);
+  const button = target.querySelector('button')!;
+
+  expect(button.querySelector('.sr-only')).toBeNull();
+  expect(visibleLabel(button)).toBe('Save');
+  expect(accessibleName(button)).toBe('Save');
+
+  props.srContext = '   ';
+  flushSync();
+  expect(button.querySelector('.sr-only')).toBeNull();
+
+  props.srContext = 'production-events';
+  flushSync();
+  const srOnly = button.querySelector('.sr-only');
+  expect(srOnly).not.toBeNull();
+  expect(srOnly?.textContent).toBe(' production-events');
+  expect(visibleLabel(button)).toBe('Save');
+  expect(accessibleName(button)).toBe('Save production-events');
+});
+
+it('lets aria-label override child text including srContext in the accessibility tree', () => {
+  const { target } = mountWithState(Button, { 'aria-label': 'Explicit label', srContext: 'ignored suffix', children });
+  const button = target.querySelector('button')!;
+
+  expect(button.getAttribute('aria-label')).toBe('Explicit label');
+  expect(accessibleName(button)).toBe('Explicit label');
 });

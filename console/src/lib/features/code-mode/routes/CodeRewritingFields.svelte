@@ -171,7 +171,7 @@
         <Button small disabled={!models.length} onclick={addAlias}>Add alias</Button>
       </div>
       <FieldError id={aliasErrorId} message={aliasError} />
-      {#each aliases as row (row.id)}
+      {#each aliases as row, index (row.id)}
         <div class="alias-row">
           <InputField
             compact
@@ -190,7 +190,14 @@
             options={modelOptions}
             bind:value={() => row.target, (target) => updateAlias(row.id, { target })}
           />
-          <Button variant="quiet" small aria-label="Remove alias" onclick={() => removeAlias(row.id)}>Remove</Button>
+          <Button
+            variant="quiet"
+            small
+            srContext={row.alias.trim() ? `alias ${row.alias.trim()}` : `alias ${index + 1}`}
+            onclick={() => removeAlias(row.id)}
+          >
+            Remove
+          </Button>
         </div>
       {:else}
         <small class="muted">No aliases yet.</small>
@@ -208,7 +215,7 @@
         <Button small disabled={models.length < 2} onclick={addModelPool}>Add recovery pool</Button>
       </div>
       <FieldError id={poolErrorId} message={poolError} />
-      {#each modelPools as row (row.id)}
+      {#each modelPools as row, index (row.id)}
         <div class="pool-card">
           <div class="pool-head">
             <SelectField
@@ -218,7 +225,16 @@
               options={publicModelOptions}
               bind:value={() => row.publicModel, (nextPublic) => setPoolPublic(row, nextPublic)}
             />
-            <Button variant="quiet" small onclick={() => removeModelPool(row.id)}>Remove</Button>
+            <Button
+              variant="quiet"
+              small
+              srContext={row.publicModel.trim()
+                ? `recovery pool ${row.publicModel.trim()}`
+                : `recovery pool ${index + 1}`}
+              onclick={() => removeModelPool(row.id)}
+            >
+              Remove
+            </Button>
           </div>
           <div class="targets">
             {#each row.targets as target, index (index)}

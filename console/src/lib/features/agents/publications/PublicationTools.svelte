@@ -94,6 +94,7 @@
         <Button
           variant="quiet"
           small
+          srContext={tool.name}
           onclick={() => (form.tools = form.tools.filter((value) => value.alias !== tool.alias))}
         >
           Remove

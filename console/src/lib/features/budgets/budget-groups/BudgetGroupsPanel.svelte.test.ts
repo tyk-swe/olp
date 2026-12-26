@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, problem, serve } from '#lib/session/test/transport.js';
+import { accessibleName, labelContentNameMismatches, visibleLabel } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import BudgetGroupsPanel from './BudgetGroupsPanel.svelte';
@@ -649,4 +650,25 @@ it('shows alert query error and retries when editing a budget group', async () =
     expect([...target.querySelectorAll('button')].some((b) => b.textContent?.includes('Add alert'))).toBe(true)
   );
   expect(target.textContent).not.toContain('Destinations service unreachable.');
+});
+
+it('gives per-row Edit buttons unique accessible names starting with Edit', async () => {
+  const groups = [
+    budgetGroup({ id: 'grp-a', name: 'Platform Core', etag: 'a' }),
+    budgetGroup({ id: 'grp-b', name: 'Support Tier-1', etag: 'b' })
+  ];
+  serve(
+    (request) => {
+      if (new URL(request.url).pathname === '/api/v1/budget-groups') return json({ items: groups });
+      return json({ items: [] });
+    },
+    ['read', 'keys', 'configure']
+  );
+
+  const { target } = mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('tbody tr')).toHaveLength(2));
+
+  const editButtons = [...target.querySelectorAll('tbody button')].filter((el) => visibleLabel(el) === 'Edit');
+  expect(editButtons.map(accessibleName)).toEqual(['Edit Platform Core', 'Edit Support Tier-1']);
+  expect(labelContentNameMismatches(target)).toEqual([]);
 });

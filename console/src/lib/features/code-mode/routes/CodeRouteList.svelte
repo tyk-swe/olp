@@ -192,7 +192,9 @@
             Connect
           </Button>
         {/if}
-        {#if allowed}<Button small disabled={busy} busy={false} onclick={() => onEdit(route)}>Edit</Button>{/if}
+        {#if allowed}<Button small disabled={busy} busy={false} srContext={route.slug} onclick={() => onEdit(route)}>
+            Edit
+          </Button>{/if}
         {#if allowed && !requiresTranslation && needsPublish}
           <Button
             variant="primary"
