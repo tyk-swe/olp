@@ -52,6 +52,27 @@ func makeRefsPayload(size int, extra string) []byte {
 	return fmt.Appendf(nil, `{"id":"resp_up_1","object":"response","status":"completed","model":"team-route",%s"output":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":%q}]}]}`, extra, padding)
 }
 
+func TestResponseReuseRequiresBothModels(t *testing.T) {
+	t.Parallel()
+	r := Response{requestedModel: "team/a", spec: ResponseSpec{Model: "gpt-a"}}
+	for _, tc := range []struct {
+		slug, pattern, metadata string
+		match                   bool
+	}{
+		{"team/a", "gpt-a", `{"upstream_model":"gpt-a"}`, true},
+		{"team/*", "gpt-a", `{"upstream_model":"gpt-a","public_model":"team/a"}`, true},
+		{"team/*", "gpt-a", `{"upstream_model":"gpt-a","public_model":"team/b"}`, false},
+		{"team/*", "gpt-*", `{"upstream_model":"gpt-b","public_model":"team/a"}`, false},
+		{"team/*", "gpt-*", `{"upstream_model":"gpt-a"}`, true},
+		{"team/*", "gpt-a", `{"upstream_model":"gpt-a"}`, false},
+	} {
+		r.spec.TargetPattern = tc.pattern
+		if got := r.matchesModel(&resources.Resource{RouteSlug: tc.slug, Metadata: []byte(tc.metadata)}); got != tc.match {
+			t.Errorf("route %q target %q metadata %s: matched=%v", tc.slug, tc.pattern, tc.metadata, got)
+		}
+	}
+}
+
 func TestResponseStoreReusesDocumentAndFallsBack(t *testing.T) {
 	t.Parallel()
 	svc := &Service{maxResponseBytes: 1 << 20}

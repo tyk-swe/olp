@@ -15,14 +15,18 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
+var errResponseModel = errors.New("the provider reused a response identifier for another model")
+
 type ResponseSpec struct {
-	Identity resources.NativeIdentity
-	Model    string
-	Previous *resources.Resource
-	Receipt  *oif.Receipt
-	Pending  func(*events.AttemptFact) (*events.Deferred, json.RawMessage, error)
+	Identity      resources.NativeIdentity
+	Model         string
+	TargetPattern string
+	Previous      *resources.Resource
+	Receipt       *oif.Receipt
+	Pending       func(*events.AttemptFact) (*events.Deferred, json.RawMessage, error)
 }
 
 type Response struct {
@@ -93,6 +97,11 @@ func (r *Response) Store(ctx context.Context, body []byte, doc oif.Document, fac
 		bind = r.bindFn
 	}
 	if err := bind(commitCtx, upstream, state, doc.Root(), fact); err != nil {
+		if errors.Is(err, errResponseModel) {
+			failure := fault.ServerError(http.StatusBadGateway, "resource_affinity", "The provider returned a response bound to a different model.")
+			failure.NoRetry = true
+			return nil, oif.Document{}, failure
+		}
 		if r.strict() {
 			return nil, oif.Document{}, fault.ServerError(http.StatusInternalServerError, "continuation_unavailable", "The strict response contract could not be committed.")
 		}
@@ -142,6 +151,8 @@ func (r *Response) bind(ctx context.Context, upstream, state string, source oif.
 	res, err := r.service.store.GetByUpstream(ctx, identity)
 	if errors.Is(err, resources.ErrNotFound) {
 		res, err = r.put(ctx, identity, state, source, pending)
+	} else if err == nil && !r.matchesModel(res) {
+		return errResponseModel
 	}
 	if err != nil {
 		return err
@@ -153,6 +164,27 @@ func (r *Response) bind(ctx context.Context, upstream, state string, source oif.
 	}
 	r.upstreamID, r.localID, r.deferred = upstream, res.ID, owner
 	return nil
+}
+
+// The native identity index includes the target and route revision, but
+// wildcard routes can serve multiple model pairs through that same target.
+func (r *Response) matchesModel(res *resources.Resource) bool {
+	var meta struct {
+		Upstream string `json:"upstream_model"`
+		Public   string `json:"public_model"`
+	}
+	if json.Unmarshal(res.Metadata, &meta) != nil || meta.Upstream != r.spec.Model {
+		return false
+	}
+	if meta.Public != "" {
+		return meta.Public == r.requestedModel
+	}
+	if res.RouteSlug == r.requestedModel {
+		return true
+	}
+	// Legacy entries can prove their public name only for reversible targets.
+	suffix, ok := routing.BindPinnedTarget(res.RouteSlug, r.spec.TargetPattern, meta.Upstream)
+	return ok && suffix != "" && strings.TrimSuffix(res.RouteSlug, "*")+suffix == r.requestedModel
 }
 
 func (r *Response) put(ctx context.Context, id resources.NativeIdentity, state string, source oif.Value, pending json.RawMessage) (*resources.Resource, error) {

@@ -132,6 +132,10 @@ func (s *Settlement) responseBinding(x *Run, fact *events.AttemptFact) *refs.Res
 	spec := refs.ResponseSpec{
 		Identity: x.responseIdentity(fact), Model: fact.UpstreamModel, Previous: refs.PreviousResponse(x.Bindings.pin),
 	}
+	if x.model.generation.parsed.Route != spec.Identity.RouteSlug {
+		target, _ := routeTarget(x.Plan.Leg.Route, fact.TargetID)
+		spec.TargetPattern = target.ProviderModel
+	}
 	if x.Plan.Strict() {
 		spec.Receipt = x.preparation().factEvidence(fact).receipt
 	}
