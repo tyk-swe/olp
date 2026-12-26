@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -27,7 +28,8 @@ func parseOpenAIScope(raw json.RawMessage) (openAIScope, error) {
 type openAICostsPage struct {
 	pagination
 	Data []struct {
-		StartTime int64 `json:"start_time"`
+		StartTime *int64 `json:"start_time"`
+		EndTime   *int64 `json:"end_time"`
 		Results   []struct {
 			Amount struct {
 				Value    json.RawMessage `json:"value"`
@@ -64,8 +66,17 @@ func readOpenAICosts(ctx context.Context, client *http.Client, endpoint string, 
 		if err := decodeJSON(body, &page); err != nil {
 			return pagination{}, err
 		}
+		if page.Data == nil {
+			return pagination{}, fail(CodeResponse, errors.New("cost report has no data array"))
+		}
 		for _, bucket := range page.Data {
-			day := time.Unix(bucket.StartTime, 0)
+			if bucket.StartTime == nil || bucket.Results == nil {
+				return pagination{}, fail(CodeResponse, errors.New("cost bucket requires start_time and results"))
+			}
+			day := time.Unix(*bucket.StartTime, 0).UTC()
+			if !validPollingDay(day, from, to) || bucket.EndTime != nil && *bucket.EndTime != day.Add(24*time.Hour).Unix() {
+				return pagination{}, fail(CodeResponse, errors.New("invalid cost bucket interval"))
+			}
 			days.include(day)
 			for _, result := range bucket.Results {
 				amount, err := decimalValue(result.Amount.Value)

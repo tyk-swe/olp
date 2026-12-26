@@ -6,7 +6,8 @@ endpoint and the Anthropic
 [cost report](https://platform.claude.com/docs/en/api/beta/organization/cost_report/retrieve)
 endpoint. Both sets of fixtures are synthetic examples for the
 [OpenAI](../openai.go) and [Anthropic](../anthropic.go) importers.
-The unit suite does not currently replay these pages.
+The [polling tests](../source_test.go) replay both pages and check that an
+invalid second page prevents the entire window from being written.
 
 Each source has two pages linked by `has_more` and `next_page`. The pages hold
 an empty bucket, which records an invoiced zero for its day, and null line
