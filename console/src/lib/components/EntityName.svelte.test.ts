@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import type { EntityLookup } from '#lib/domain/entityLookup.svelte.js';
 import { mountWithState } from '#test/mount.js';
@@ -17,28 +18,44 @@ function makeLookup(
 }
 
 describe('EntityName', () => {
-  it('renders the resolved entity name with the raw UUID as muted secondary detail and tooltip', () => {
+  it('renders the resolved entity name with the raw UUID as visible secondary detail without a title tooltip', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const { target } = mountWithState(EntityName, { id, lookup: makeLookup({ [id]: 'Billing Automation' }) });
 
     const wrapper = target.querySelector('.entity-name');
-    expect(wrapper?.getAttribute('title')).toBe(id);
+    expect(wrapper?.getAttribute('title')).toBeNull();
     expect(target.querySelector('.entity-name-label')?.textContent).toBe('Billing Automation');
     expect(target.querySelector('code.entity-name-id')?.textContent).toBe(id);
   });
 
-  it('renders inline mode as a single label with the raw UUID in the title tooltip', () => {
+  it('renders inline mode with an accessible TruncatedValue trigger that reveals the raw UUID and dismisses on Escape', () => {
     const id = '22222222-2222-4222-8222-222222222222';
-    const { target } = mountWithState(EntityName, {
-      id,
-      lookup: makeLookup({ [id]: 'Anthropic Primary' }),
-      inline: true
-    });
+    const { target } = mountWithState(
+      EntityName,
+      { id, lookup: makeLookup({ [id]: 'Anthropic Primary' }), inline: true },
+      { attach: true }
+    );
 
     const wrapper = target.querySelector('.entity-name.is-inline');
-    expect(wrapper?.getAttribute('title')).toBe(id);
-    expect(target.querySelector('.entity-name-label')?.textContent).toBe('Anthropic Primary');
+    expect(wrapper?.getAttribute('title')).toBeNull();
     expect(target.querySelector('code.entity-name-id')).toBeNull();
+
+    const trigger = target.querySelector<HTMLButtonElement>('button[type="button"]')!;
+    expect(trigger.textContent?.trim()).toBe('Anthropic Primary');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    const panel = target.querySelector<HTMLDivElement>(`#${trigger.getAttribute('aria-controls')}`)!;
+    trigger.focus();
+    flushSync(() => trigger.click());
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.textContent).toContain(id);
+
+    flushSync(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('falls back to monospace UUID when the entity is missing, pending, errored, or permission-disabled', () => {

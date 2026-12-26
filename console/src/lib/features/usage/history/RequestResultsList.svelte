@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
+  import InfoPopover from '#lib/components/InfoPopover.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
@@ -159,12 +160,16 @@
               />
             {/if}
           </div>
-          {#if request.payload_captured}<small
-              class="capture-note"
-              title="Queued for capture, so delivery is not guaranteed"
-            >
-              Capture queued
-            </small>{/if}
+          {#if request.payload_captured}
+            <small class="capture-note">
+              <span>Capture queued</span>
+              <InfoPopover
+                label="About capture delivery"
+                text="Queued for capture, so delivery is not guaranteed"
+                tone="warning"
+              />
+            </small>
+          {/if}
         </td>
         <td class="num">{request.attempt_count}</td>
         <td class="num">
@@ -217,12 +222,16 @@
                   title={`Response cache: ${request.cache_result}`}
                 />
               {/if}
-              {#if request.payload_captured}<small
-                  class="capture-note"
-                  title="Queued for capture, so delivery is not guaranteed"
-                >
-                  Capture queued
-                </small>{/if}
+              {#if request.payload_captured}
+                <small class="capture-note">
+                  <span>Capture queued</span>
+                  <InfoPopover
+                    label="About capture delivery"
+                    text="Queued for capture, so delivery is not guaranteed"
+                    tone="warning"
+                  />
+                </small>
+              {/if}
             </div>
           </div>
           <dl class="stack">
@@ -284,9 +293,13 @@
   .poll-paused {
     font-size: var(--text-caption);
   }
-  .capture-note {
+  .capture-note.capture-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
     color: var(--warning);
     font-size: var(--text-caption);
+    white-space: nowrap;
   }
   .status-badges {
     display: flex;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import type { EntityLookup } from '#lib/domain/entityLookup.svelte.js';
 
   let {
@@ -24,9 +25,17 @@
 {#if !id}
   {fallback}
 {:else if resolvedName && resolvedName !== id}
-  <span class="entity-name" class:is-inline={inline} title={id}>
-    <span class="entity-name-label">{resolvedName}</span>
-    {#if !inline}
+  <span class="entity-name" class:is-inline={inline}>
+    {#if inline}
+      <TruncatedValue
+        value={id}
+        display={resolvedName}
+        label={`${resolvedName} ID`}
+        valueMono
+        class="entity-name-label"
+      />
+    {:else}
+      <span class="entity-name-label">{resolvedName}</span>
       <code class="entity-name-id">{id}</code>
     {/if}
   </span>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
   import { shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
@@ -44,9 +45,12 @@
         {#if refusal.end_user_digest}
           <dt>End user</dt>
           <dd class="id-cell">
-            <code title={refusal.end_user_digest}>
-              {shortId(refusal.end_user_digest)}
-            </code>
+            <TruncatedValue
+              value={refusal.end_user_digest}
+              display={shortId(refusal.end_user_digest)}
+              label="End-user hash"
+              mono
+            />
             <CopyButton
               value={refusal.end_user_digest}
               label="Copy"

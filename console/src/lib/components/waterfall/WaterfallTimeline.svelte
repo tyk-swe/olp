@@ -1,6 +1,7 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import InfoPopover from '#lib/components/InfoPopover.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { formatDurationMs, type WaterfallNode, type WaterfallStatus } from './waterfallTree.js';
@@ -130,10 +131,19 @@
                   <small class="node-sublabel mono">{node.sublabel}</small>
                 {/if}
               </span>
-              {#if node.isOrphan}
-                <span class="orphan-tag" title="Parent span not found in this trace">orphan</span>
-              {/if}
             </button>
+            {#if node.isOrphan}
+              <InfoPopover
+                label={`Orphan span details for ${node.label}`}
+                text="Parent span not found in this trace"
+                tone="warning"
+                class="orphan-trigger"
+              >
+                {#snippet trigger()}
+                  <span class="orphan-tag">orphan</span>
+                {/snippet}
+              </InfoPopover>
+            {/if}
           </div>
 
           <div class="col-status">
@@ -148,13 +158,23 @@
                 class:bar-warning={node.status === 'warning'}
                 class:bar-request={node.kind === 'request' && node.status !== 'error' && node.status !== 'warning'}
                 style={`left: ${node.offsetPct}%; width: ${node.widthPct}%`}
-                title={`${node.label}: +${formatDurationMs(node.offsetMs)}, duration ${formatDurationMs(node.durationMs)}`}
               ></div>
             </div>
+            <span class="sr-only">
+              {`Starts at +${formatDurationMs(node.offsetMs)}, duration ${formatDurationMs(node.durationMs)}`}
+            </span>
           </div>
 
           <div class="col-duration mono">
-            {formatDurationMs(node.durationMs)}
+            <InfoPopover
+              label={`Timing for ${node.label}`}
+              text={`${node.label}: +${formatDurationMs(node.offsetMs)}, duration ${formatDurationMs(node.durationMs)}`}
+              class="duration-trigger"
+            >
+              {#snippet trigger()}
+                <span>{formatDurationMs(node.durationMs)}</span>
+              {/snippet}
+            </InfoPopover>
           </div>
         </li>
       {/each}
@@ -298,6 +318,13 @@
     background: var(--warning-soft);
     color: var(--warning);
     font-size: 0.6875rem;
+  }
+  .col-label :global(.orphan-trigger) {
+    flex: 0 0 auto;
+  }
+  .col-duration :global(.duration-trigger) {
+    text-decoration: underline dotted var(--border-selected);
+    text-underline-offset: 0.18em;
   }
   .col-status {
     display: flex;

@@ -69,6 +69,12 @@ describe('CRUD primitive ESLint guardrails', () => {
     expect(await ruleIds('<p class:field-error={true}>Required</p>', filePath)).toContain(
       'primitives/no-raw-field-error'
     );
+    expect(await ruleIds('<span title="Full identifier">Short</span>', filePath)).toContain(
+      'console-ux/no-noninteractive-title'
+    );
+    expect(await ruleIds('<code title={digest}>{short}</code>', filePath)).toContain(
+      'console-ux/no-noninteractive-title'
+    );
   });
 
   it('rejects raw tables, badges, text-buttons, textareas, selects, switches, and field errors in domain components', async () => {
@@ -90,6 +96,9 @@ describe('CRUD primitive ESLint guardrails', () => {
     );
     expect(await ruleIds('<span class="field-error">Required</span>', filePath)).toContain(
       'primitives/no-raw-field-error'
+    );
+    expect(await ruleIds('<p title={description}>{description}</p>', filePath)).toContain(
+      'console-ux/no-noninteractive-title'
     );
   });
 

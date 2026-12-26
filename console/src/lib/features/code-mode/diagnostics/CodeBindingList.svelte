@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { formatDate } from '#lib/format.js';
   import type { CodeBinding } from '#lib/features/code-mode/api.js';
   import { shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
@@ -86,12 +87,12 @@
       </dd>
       <dt>Binding ID</dt>
       <dd class="id-cell">
-        <code title={item.id}>{shortId(item.id)}</code>
+        <TruncatedValue value={item.id} display={shortId(item.id)} label="Binding ID" mono />
         <CopyButton value={item.id} label="Copy" context="binding ID" class="button button-quiet button-sm" />
       </dd>
       <dt>Root ID</dt>
       <dd class="id-cell">
-        <code title={item.root_id}>{shortId(item.root_id)}</code>
+        <TruncatedValue value={item.root_id} display={shortId(item.root_id)} label="Root ID" mono />
         <CopyButton value={item.root_id} label="Copy" context="root ID" class="button button-quiet button-sm" />
       </dd>
     </dl>

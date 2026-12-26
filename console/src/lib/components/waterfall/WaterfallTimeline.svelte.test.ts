@@ -70,4 +70,50 @@ describe('WaterfallTimeline', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect.mock.calls[0][0].id).toBe('child');
   });
+
+  it('exposes orphan span explanation via InfoPopover and span timing outside aria-hidden', () => {
+    const tree = buildWaterfallTree([
+      {
+        id: 'orphan-span',
+        nodeKey: 'span:orphan',
+        parentKey: 'span:missing-parent',
+        kind: 'span',
+        label: 'Detached tool call',
+        startMs: 1000,
+        endMs: 1250,
+        durationMs: 250,
+        status: 'warning',
+        statusText: 'Warning'
+      }
+    ]);
+
+    const { target, value: component } = mountState(
+      ({ target }) =>
+        mount(WaterfallTimeline, { target, props: { nodes: tree.flatNodes, totalDurationMs: tree.totalDurationMs } }),
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    const row = target.querySelector('[data-node-id="orphan-span"]')!;
+    expect(row.querySelector('.bar-fill')?.getAttribute('title')).toBeNull();
+
+    // Timing text is exposed outside aria-hidden="true".
+    const timingSr = row.querySelector('.col-timeline > .sr-only');
+    expect(timingSr?.textContent).toContain('duration 250 ms');
+    expect(timingSr?.closest('[aria-hidden="true"]')).toBeNull();
+
+    // Orphan tag is an InfoPopover trigger outside .row-select.
+    const orphanTrigger = row.querySelector<HTMLButtonElement>('.orphan-trigger')!;
+    expect(orphanTrigger.closest('.row-select')).toBeNull();
+    expect(orphanTrigger.getAttribute('aria-expanded')).toBe('false');
+    flushSync(() => orphanTrigger.click());
+    const orphanPanel = row.querySelector<HTMLDivElement>(`#${orphanTrigger.getAttribute('aria-controls')}`)!;
+    expect(orphanPanel.textContent).toContain('Parent span not found in this trace');
+
+    // Duration trigger also exposes offset and duration details via InfoPopover.
+    const durationTrigger = row.querySelector<HTMLButtonElement>('.duration-trigger')!;
+    flushSync(() => durationTrigger.click());
+    const durationPanel = row.querySelector<HTMLDivElement>(`#${durationTrigger.getAttribute('aria-controls')}`)!;
+    expect(durationPanel.textContent).toContain('Detached tool call: +<1 ms, duration 250 ms');
+  });
 });
