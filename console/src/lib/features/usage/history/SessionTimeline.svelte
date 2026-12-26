@@ -10,6 +10,7 @@
     requestQueries,
     type RequestFilters,
     type RequestListItem,
+    type RequestPollInterval,
     type SessionSummaryFilters
   } from '#lib/domain/requests/api.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
@@ -19,8 +20,14 @@
   let {
     items,
     sessionId,
-    applied = {}
-  }: { items: RequestListItem[]; sessionId: string; applied?: Omit<RequestFilters, 'cursor'> } = $props();
+    applied = {},
+    pollInterval = false
+  }: {
+    items: RequestListItem[];
+    sessionId: string;
+    applied?: Omit<RequestFilters, 'cursor'>;
+    pollInterval?: RequestPollInterval;
+  } = $props();
 
   const summaryFilters = $derived<SessionSummaryFilters>({
     route: applied.route,
@@ -39,8 +46,14 @@
 
   const summary = createQuery(() => ({
     ...requestQueries.sessionSummary(sessionId, summaryFilters),
+    refetchInterval: pollInterval,
+    refetchIntervalInBackground: false,
     enabled: Boolean(sessionId)
   }));
+
+  export function refresh() {
+    void summary.refetch();
+  }
 
   const sessionItems = $derived(
     [...items].sort((a, b) =>

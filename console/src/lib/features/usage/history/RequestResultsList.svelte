@@ -45,6 +45,12 @@
   const resultsShown = $derived(!requests.isPending && !requests.isError && !empty);
   const pollValue = $derived(pollInterval === false ? 'off' : String(pollInterval));
   const pollPaused = $derived(pollInterval !== false && Boolean(listState.cursor));
+  let timeline = $state<ReturnType<typeof SessionTimeline>>();
+
+  function refresh() {
+    void requests.refetch();
+    timeline?.refresh();
+  }
 
   function handlePollChange(value: string) {
     if (value === '10000') onPollChange(10_000);
@@ -67,7 +73,13 @@
 </script>
 
 {#if !queryProblem && listState.applied.session_id && requests.data && !requests.isPending && !requests.isError && !requests.isPlaceholderData}
-  <SessionTimeline items={requests.data.items} sessionId={listState.applied.session_id} applied={listState.applied} />
+  <SessionTimeline
+    bind:this={timeline}
+    items={requests.data.items}
+    sessionId={listState.applied.session_id}
+    applied={listState.applied}
+    pollInterval={pollPaused ? false : pollInterval}
+  />
 {/if}
 
 {#if !queryProblem}
@@ -90,7 +102,7 @@
         onChange={handlePollChange}
       />
       <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
-      <Button small onclick={() => requests.refetch()} busy={requests.isFetching}>Refresh</Button>
+      <Button small onclick={refresh} busy={requests.isFetching}>Refresh</Button>
     </div>
   </div>
   {#if exportError}<div class="export-problem">
