@@ -107,7 +107,7 @@ Non-streaming requests return HTTP 200 with `{"type":"tool_approval_required","c
 
 ## Agent-to-agent (A2A) proxying and tasks
 
-Callers holding the `agents` scope with the agent UUID in their allowlist reach published agents at `GET /a2a/{agent}/.well-known/agent-card.json` (verified against `card_digest`, rewritten to `{public_origin}/a2a/{agent}`) and `POST /a2a/{agent}` (JSON-RPC 2.0, A2A `1.0.0`, 1 MiB body/response/SSE event cap, optional `A2A-Version` `1.0` or `1.0.0`). Supported methods are `SendMessage`, `SendStreamingMessage` (SSE), `GetTask`, `CancelTask`, and `SubscribeToTask` (SSE). Sends must omit `pushNotificationConfig`, `referenceTasks`, and `tenant` (`-32602`).
+Callers holding the `agents` scope with the agent UUID in their allowlist reach published agents at `GET /a2a/{agent}/.well-known/agent-card.json` (verified against `card_digest`, rewritten to `{public_origin}/a2a/{agent}`) and `POST /a2a/{agent}` (JSON-RPC 2.0, A2A `1.0.0`, 1 MiB body/response/SSE event cap, optional `A2A-Version` `1.0` or `1.0.0`). Supported methods are `SendMessage`, `SendStreamingMessage` (SSE), `GetTask`, `CancelTask`, and `SubscribeToTask` (SSE). Sends must omit `pushNotificationConfig` (`-32003`), `referenceTasks`, and `tenant` (`-32602`).
 
 Every key has a built-in cap of 60 A2A sends/minute and at most 4 active or `outcome_unknown` tasks (`-32000`). Budgeted callers require `remote_work_bound_seconds` (missing bounds also return `-32000`). Each send reserves `message_price` as a durable `agent` execution debit and mints a short-lived callback capability token (`olpt_`, sent in `X-OLP-Task-Capability`, bounded by `task_deadline_seconds`, task `deadline_at`, and caller expiry). Remote peers present `olpt_` as Bearer auth only for `inference` or `tools` against the agent's pinned `route_revisions` and `toolset_revisions`, counted against `max_task_continuations` and rechecking live principal/pause/revocation authority on every callback.
 
@@ -118,12 +118,12 @@ When a remote peer returns `ErrTaskNotCancelable` on `CancelTask`, OLP calls `pe
 | `-32000` | Send rate limit (`60` sends/minute: `Agent send rate exceeded`), active/`outcome_unknown` task cap (`4` tasks: `Agent task limit reached`), or budgeted caller without `remote_work_bound_seconds` (`A finite budget requires a declared remote work bound`). |
 | `-32001` | Task not found, not owned by the caller, or pinned revision unauthorized (`Task not found`). |
 | `-32002` | Remote peer rejected `CancelTask` as non-cancelable (`Task not cancelable`). |
-| `-32003` | The remote agent does not support push notifications. |
+| `-32003` | Push notifications are not supported, including sends with `pushNotificationConfig` or when the remote agent rejects push notifications (`Push notification not supported`). |
 | `-32004` | Streaming unavailable for `SendStreamingMessage` or `SubscribeToTask`, or the remote agent does not support the requested operation. |
 | `-32005` | The remote agent does not support the requested content type. |
 | `-32008` | The remote agent requires extension support. |
 | `-32009` | The remote agent does not support the requested protocol version. |
-| `-32602` | Invalid method parameters, including disallowed `pushNotificationConfig`, `referenceTasks`, or `tenant` (`Invalid parameters`). |
+| `-32602` | Invalid method parameters, including disallowed `referenceTasks` or `tenant` (`Invalid parameters`). |
 | `-32603` | Internal, upstream transport, credential (`Agent credential unavailable`), revocation (`Authorization revoked`), or stream failure, including unrecognized `CancelTask` errors (`Internal error`). |
 
 A background `TaskMonitor` scans active tasks every 5 seconds (up to 16 workers) to remotely cancel expired or deauthorized tasks (transitioning unconfirmed cancels to `outcome_unknown`). Operators inspect and control tasks through `GET /api/v1/a2a-tasks`, `GET /api/v1/a2a-tasks/{task_id}`, `GET /api/v1/a2a-tasks/{task_id}/remote`, and `POST /api/v1/a2a-tasks/{task_id}/cancel` (`configure` + project change authority).
