@@ -220,7 +220,7 @@ func lowerSchemaTypes(node any) (any, bool) {
 	if !ok {
 		return node, false
 	}
-	changed, nullable := false, false
+	changed, hasNullable, nullable := false, false, false
 	update := func(slot *any) {
 		normalized, modified := lowerSchemaTypes(*slot)
 		if modified {
@@ -230,6 +230,7 @@ func lowerSchemaTypes(node any) (any, bool) {
 	for i, member := range schema {
 		switch member.name {
 		case "nullable":
+			hasNullable = true
 			value, _ := member.value.(json.RawMessage)
 			nullable = string(value) == "true"
 		case "type":
@@ -259,9 +260,12 @@ func lowerSchemaTypes(node any) (any, bool) {
 			}
 		}
 	}
-	if nullable {
+	if hasNullable {
 		nonNull := slices.DeleteFunc(schema, func(m schemaMember) bool { return m.name == "nullable" })
-		return schemaObject{{name: "anyOf", written: raw("anyOf"), value: []any{nonNull, json.RawMessage(`{"type":"null"}`)}}}, true
+		if nullable {
+			return schemaObject{{name: "anyOf", written: raw("anyOf"), value: []any{nonNull, json.RawMessage(`{"type":"null"}`)}}}, true
+		}
+		return nonNull, true
 	}
 	return schema, changed
 }
