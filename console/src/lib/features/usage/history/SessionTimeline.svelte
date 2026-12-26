@@ -41,7 +41,14 @@
     started_after: applied.started_after,
     started_before: applied.started_before,
     project_id: applied.project_id,
-    cache_result: applied.cache_result
+    cache_result: applied.cache_result,
+    attribution_key: applied.attribution_key,
+    attribution_value: applied.attribution_value,
+    attribution: applied.attribution,
+    attribution_match: applied.attribution_match,
+    has_feedback: applied.has_feedback,
+    feedback_min: applied.feedback_min,
+    feedback_max: applied.feedback_max
   });
 
   const summary = createQuery(() => ({

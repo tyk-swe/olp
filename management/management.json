@@ -25471,6 +25471,36 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -63264,6 +63294,31 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "requests",
+              "cost",
+              "tokens",
+              "latency",
+              "error_rate"
+            ]
+          },
+          "has_feedback": {
+            "type": "boolean"
+          },
+          "feedback_min": {
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "feedback_max": {
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
           }
         }
       },

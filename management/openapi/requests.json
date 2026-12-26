@@ -529,6 +529,36 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
           }
         ],
         "responses": {

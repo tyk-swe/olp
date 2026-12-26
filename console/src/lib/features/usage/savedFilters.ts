@@ -53,7 +53,7 @@ const SHARED_SCALAR_FIELDS = [
   'attribution_value'
 ] as const;
 
-const USAGE_SCALAR_FIELDS = ['start', 'end', 'dimension', 'granularity'] as const;
+const USAGE_SCALAR_FIELDS = ['start', 'end', 'dimension', 'granularity', 'metric'] as const;
 const HISTORY_SCALAR_FIELDS = [
   'status_class',
   'cache_result',
@@ -98,6 +98,12 @@ export function searchToSavedViewFilters(scope: FilterScope, search: string): Sa
       const val = source.get(field)?.trim();
       if (val) filters[field] = val;
     }
+    const feedback = source.get('has_feedback');
+    if (feedback === 'true' || feedback === 'false') filters.has_feedback = feedback === 'true';
+    for (const field of ['feedback_min', 'feedback_max'] as const) {
+      const raw = source.get(field)?.trim();
+      if (raw && Number.isFinite(Number(raw))) filters[field] = Number(raw);
+    }
     const rawCode = source.get('status_code')?.trim();
     if (rawCode && /^\d+$/.test(rawCode)) {
       const code = Number(rawCode);
@@ -126,8 +132,11 @@ export function savedViewFiltersToSearch(scope: FilterScope, filters: SavedViewF
     }
   }
 
-  if (scope === 'history' && typeof filters.status_code === 'number') {
-    target.set('status_code', String(filters.status_code));
+  if (scope === 'history') {
+    for (const field of ['status_code', 'has_feedback', 'feedback_min', 'feedback_max'] as const) {
+      const value = filters[field];
+      if (value !== undefined) target.set(field, String(value));
+    }
   }
 
   if (Array.isArray(filters.attributions)) {

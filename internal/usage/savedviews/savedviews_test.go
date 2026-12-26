@@ -94,3 +94,27 @@ func TestFiltersNormalizeAndValidate(t *testing.T) {
 		t.Fatalf("conflicting session gave %d, want 422", p.Status)
 	}
 }
+
+func TestMetricAndFeedbackFiltersRespectScope(t *testing.T) {
+	usage := Filters{Metric: new("latency")}
+	history := Filters{HasFeedback: new(true), FeedbackMin: new(0.0), FeedbackMax: new(4.5)}
+	if got, err := usage.NormalizeAndValidate(ScopeUsage); err != nil || got.Metric == nil || *got.Metric != "latency" {
+		t.Fatalf("usage metric = %+v, %v", got, err)
+	}
+	if got, err := history.NormalizeAndValidate(ScopeHistory); err != nil || got.FeedbackMin == nil || *got.FeedbackMin != 0 {
+		t.Fatalf("history feedback = %+v, %v", got, err)
+	}
+	for _, tc := range []struct {
+		scope   Scope
+		filters Filters
+	}{
+		{ScopeHistory, usage},
+		{ScopeUsage, history},
+		{ScopeUsage, Filters{Metric: new("unknown")}},
+		{ScopeHistory, Filters{HasFeedback: new(false), FeedbackMax: new(0.0)}},
+	} {
+		if _, err := tc.filters.NormalizeAndValidate(tc.scope); err == nil {
+			t.Errorf("%s accepted %+v", tc.scope, tc.filters)
+		}
+	}
+}

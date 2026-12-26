@@ -219,11 +219,6 @@ func recordDropReason(err error) dropReason {
 	}
 }
 
-func (c *Collector) record(ctx context.Context, identity Identity, at time.Time) ([]byte, error) {
-	record, _, err := c.recordWithLocal(ctx, identity, at)
-	return record, err
-}
-
 func (c *Collector) recordWithLocal(ctx context.Context, identity Identity, at time.Time) ([]byte, *LocalPayload, error) {
 	sealed, err := c.seal(identity)
 	if err != nil {
