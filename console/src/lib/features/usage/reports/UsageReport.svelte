@@ -300,7 +300,7 @@
             icon
             class="row-expand-toggle"
             aria-expanded={expanded}
-            aria-controls={detailId}
+            aria-controls={expanded ? detailId : undefined}
             aria-label={`${expanded ? 'Hide' : 'Show'} details for ${item.dimension}`}
             onclick={() => toggleRow(item.dimension)}
           >

@@ -155,6 +155,7 @@ error-level rules in `eslint.config.mjs`:
   `Button` elements disabled on a busy flag).
   `console-ux/no-generic-aria-label` requires a semantic role on labelled generic elements.
   `console-ux/no-bare-numeric-status-badge` requires descriptive text or a screen reader label on colored numeric badges.
+  `console-ux/no-dangling-aria-controls` requires `aria-controls` to be conditionally guarded when its target renders inside a Svelte `{#if}` block.
   The `console-ux/require-form-dialog` rule requires forms in dialogs to use `FormDialog` so busy and dirty state guard dismissal.
 - Across feature Svelte files (`src/lib/features/**/*.svelte`), `primitives`
   enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`

@@ -223,10 +223,287 @@ function hasBusyReference(node, sourceCode) {
   return BUSY_IDENTIFIER_RE.test(sourceCode.getText(node));
 }
 
+/**
+ * @param {AstNode} node
+ * @returns {Set<AstNode>}
+ */
+function getConditionalBranchAncestors(node) {
+  /** @type {Set<AstNode>} */
+  const branches = new Set();
+  /** @type {AstNode | null | undefined} */
+  let current = node;
+  while (current?.parent) {
+    /** @type {AstNode} */
+    const parent = current.parent;
+    if (parent.type === 'SvelteIfBlock' && current !== parent.else) {
+      branches.add(parent);
+    } else if (parent.type === 'SvelteElseBlock') {
+      branches.add(parent);
+    }
+    current = parent;
+  }
+  return branches;
+}
+
+/**
+ * @param {AstNode | null | undefined} expr
+ * @param {SourceCodeLike} sourceCode
+ * @returns {string | null}
+ */
+function normalizeStaticOrTemplateExpression(expr, sourceCode) {
+  if (!expr) return null;
+  if (expr.type === 'Literal' && typeof expr.value === 'string') {
+    const trimmed = expr.value.trim();
+    return trimmed ? `lit:${trimmed}` : null;
+  }
+  if (expr.type === 'TemplateLiteral') {
+    const quasis = expr.quasis ?? [];
+    const expressions = expr.expressions ?? [];
+    if (expressions.length === 0) {
+      const text = quasis
+        .map(/** @param {AstNode} q */ (q) => q.value?.cooked ?? q.value?.raw ?? '')
+        .join('')
+        .trim();
+      return text ? `lit:${text}` : null;
+    }
+    let out = '';
+    for (let i = 0; i < quasis.length; i += 1) {
+      out += quasis[i].value?.cooked ?? quasis[i].value?.raw ?? '';
+      if (i < expressions.length) {
+        out += `\${${sourceCode.getText(expressions[i]).replace(/\s+/g, '')}}`;
+      }
+    }
+    return `tmpl:${out}`;
+  }
+  return null;
+}
+
+/**
+ * @param {AstNode} attr
+ * @param {SourceCodeLike} sourceCode
+ * @param {{ splitStaticTokens?: boolean; allowConditional?: boolean }} [options]
+ * @returns {string[]}
+ */
+function extractIdKeysFromAttr(attr, sourceCode, options = {}) {
+  const { splitStaticTokens = false, allowConditional = false } = options;
+  if (attr.type === 'SvelteShorthandAttribute') {
+    const name = attr.key?.name;
+    return name ? [`id:${name}`] : [];
+  }
+  if (attr.type !== 'SvelteAttribute') return [];
+  const parts = attr.value ?? [];
+  if (parts.length === 0) return [];
+
+  const staticValue = getStaticStringAttrValue(attr);
+  if (staticValue !== null) {
+    const trimmed = staticValue.trim();
+    if (!trimmed) return [];
+    if (splitStaticTokens) {
+      return trimmed
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(/** @param {string} token */ (token) => `lit:${token}`);
+    }
+    return [`lit:${trimmed}`];
+  }
+
+  if (parts.length === 1 && parts[0].type === 'SvelteMustacheTag') {
+    const expr = parts[0].expression;
+    if (!expr) return [];
+    if (allowConditional && expr.type === 'ConditionalExpression') {
+      return [];
+    }
+    if (expr.type === 'Identifier') {
+      if (expr.name === 'undefined' || expr.name === 'null') return [];
+      return [`id:${expr.name}`];
+    }
+    const normalized = normalizeStaticOrTemplateExpression(expr, sourceCode);
+    return normalized ? [normalized] : [];
+  }
+
+  let out = '';
+  for (const part of parts) {
+    if (part.type === 'SvelteLiteral') {
+      out += part.value;
+    } else if (part.type === 'SvelteMustacheTag' && part.expression) {
+      if (allowConditional && part.expression.type === 'ConditionalExpression') {
+        return [];
+      }
+      out += `\${${sourceCode.getText(part.expression).replace(/\s+/g, '')}}`;
+    } else {
+      return [];
+    }
+  }
+  return out ? [`tmpl:${out}`] : [];
+}
+
+/**
+ * @param {string[]} keys
+ * @param {Map<string, Set<string>>} constBindings
+ * @returns {string[]}
+ */
+function expandKeysWithConstBindings(keys, constBindings) {
+  /** @type {Set<string>} */
+  const expanded = new Set();
+  /** @type {string[]} */
+  const queue = [...keys];
+  while (queue.length > 0) {
+    const key = queue.shift();
+    if (!key || expanded.has(key)) continue;
+    expanded.add(key);
+    if (key.startsWith('id:')) {
+      const bound = constBindings.get(key.slice(3));
+      if (bound) {
+        for (const nextKey of bound) {
+          if (!expanded.has(nextKey)) queue.push(nextKey);
+        }
+      }
+    }
+  }
+  return [...expanded];
+}
+
+/**
+ * @param {Set<AstNode>} targetBranches
+ * @param {Set<AstNode>} controlBranches
+ */
+function isConditionallyRenderedRelativeTo(targetBranches, controlBranches) {
+  for (const branch of targetBranches) {
+    if (!controlBranches.has(branch)) return true;
+  }
+  return false;
+}
+
 /** @type {import('eslint').ESLint.Plugin} */
 export const consoleUxPlugin = {
   meta: { name: 'console-ux' },
   rules: {
+    'no-dangling-aria-controls': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow unconditional aria-controls attributes pointing to elements conditionally rendered inside Svelte {#if} blocks.'
+        },
+        schema: [],
+        messages: {
+          danglingAriaControls:
+            'aria-controls references a target inside a Svelte {#if} block unconditionally. Guard it (e.g. aria-controls={open ? panelId : undefined}) or keep the target mounted with hidden.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const sourceCode = context.sourceCode;
+        /** @type {Map<string, Set<string>>} */
+        const constBindings = new Map();
+        /** @type {Array<{ node: AstNode; rawKeys: string[]; branches: Set<AstNode> }>} */
+        const targets = [];
+        /** @type {Array<{ node: AstNode; rawKeys: string[]; branches: Set<AstNode> }>} */
+        const controls = [];
+
+        /**
+         * @param {string} name
+         * @param {AstNode | null | undefined} init
+         */
+        function recordConstBinding(name, init) {
+          if (!init) return;
+          const key =
+            init.type === 'Identifier' && init.name !== 'undefined' && init.name !== 'null'
+              ? `id:${init.name}`
+              : normalizeStaticOrTemplateExpression(init, sourceCode);
+          if (!key) return;
+          let existing = constBindings.get(name);
+          if (!existing) {
+            existing = new Set();
+            constBindings.set(name, existing);
+          }
+          existing.add(key);
+        }
+
+        return {
+          /** @param {AstNode} node */
+          SvelteConstTag(node) {
+            const decl = node.declaration;
+            if (decl?.type === 'VariableDeclarator' && decl.id?.type === 'Identifier') {
+              recordConstBinding(decl.id.name, decl.init);
+            }
+          },
+          /** @param {AstNode} node */
+          VariableDeclarator(node) {
+            if (node.parent?.type === 'VariableDeclaration' && node.parent.kind === 'const') {
+              if (node.id?.type === 'Identifier') {
+                recordConstBinding(node.id.name, node.init);
+              }
+            }
+          },
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            const attrs = node.startTag?.attributes ?? [];
+            /** @type {Set<AstNode> | null} */
+            let branches = null;
+
+            for (const attr of attrs) {
+              const attrName = getAttrName(attr);
+              if (attrName === 'id') {
+                const rawKeys = extractIdKeysFromAttr(attr, sourceCode);
+                if (rawKeys.length > 0) {
+                  branches ??= getConditionalBranchAncestors(node);
+                  targets.push({ node, rawKeys, branches });
+                }
+              } else if (attrName === 'aria-controls') {
+                const rawKeys = extractIdKeysFromAttr(attr, sourceCode, {
+                  splitStaticTokens: true,
+                  allowConditional: true
+                });
+                if (rawKeys.length > 0) {
+                  branches ??= getConditionalBranchAncestors(node);
+                  controls.push({ node: attr, rawKeys, branches });
+                }
+              }
+            }
+          },
+          'Program:exit'() {
+            if (controls.length === 0 || targets.length === 0) return;
+
+            /** @type {Map<string, Array<{ node: AstNode; branches: Set<AstNode> }>>} */
+            const targetsByKey = new Map();
+            for (const target of targets) {
+              const keys = expandKeysWithConstBindings(target.rawKeys, constBindings);
+              for (const key of keys) {
+                let list = targetsByKey.get(key);
+                if (!list) {
+                  list = [];
+                  targetsByKey.set(key, list);
+                }
+                list.push({ node: target.node, branches: target.branches });
+              }
+            }
+
+            for (const control of controls) {
+              const keys = expandKeysWithConstBindings(control.rawKeys, constBindings);
+              /** @type {Set<{ node: AstNode; branches: Set<AstNode> }>} */
+              const matchedTargets = new Set();
+              for (const key of keys) {
+                const list = targetsByKey.get(key);
+                if (!list) continue;
+                for (const entry of list) {
+                  matchedTargets.add(entry);
+                }
+              }
+              if (matchedTargets.size === 0) continue;
+
+              const hasAlwaysMountedTarget = [...matchedTargets].some(
+                (entry) => !isConditionallyRenderedRelativeTo(entry.branches, control.branches)
+              );
+              if (!hasAlwaysMountedTarget) {
+                context.report({ node: control.node, messageId: 'danglingAriaControls' });
+              }
+            }
+          }
+        };
+      }
+    },
+
     'no-bare-empty-state': {
       meta: {
         type: 'problem',
