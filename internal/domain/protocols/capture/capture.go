@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -16,11 +17,11 @@ type responseCapturer struct {
 	err    error
 }
 
-func (c *responseCapturer) add(raw json.RawMessage) {
-	if !c.output || !present(raw) {
+func (c *responseCapturer) add(value oif.Value) {
+	if !c.output || !wire.Present(value) {
 		return
 	}
-	values, e := captureResponseText(raw)
+	values, e := captureResponseTextValue(value)
 	if e != nil {
 		c.err = e
 		return
@@ -32,11 +33,11 @@ func (c *responseCapturer) add(raw json.RawMessage) {
 // serving rewrites it is read-only, including on strict native routes.
 func Response(family wire.Format, body []byte, output, tools bool) (string, []json.RawMessage, error) {
 	c := &responseCapturer{r: &captureReader{}, output: output, tools: tools}
-	f, err := c.r.object(body)
-	if err != nil || !validCaptureJSON(body) {
+	doc, err := captureDocument(body)
+	if err != nil || doc.Root().Kind() != oif.Object {
 		return "", nil, errCaptureStream
 	}
-	c.captureFamily(family, f)
+	c.captureFamily(family, doc.Root())
 	if c.r.invalid {
 		c.err = errCaptureStream
 	}
@@ -48,49 +49,54 @@ func Response(family wire.Format, body []byte, output, tools bool) (string, []js
 	return strings.Join(c.texts, "\n"), c.calls, c.err
 }
 
-func (c *responseCapturer) captureFamily(family wire.Format, f map[string]json.RawMessage) {
+func (c *responseCapturer) captureFamily(family wire.Format, root oif.Value) {
 	switch family {
 	case wire.Completions:
-		c.captureCompletions(family, f)
+		c.captureCompletions(family, root)
 	case wire.Chat, wire.MistralFIM:
-		c.captureChat(family, f)
+		c.captureChat(family, root)
 	case wire.Responses:
-		c.captureResponses(f)
+		c.captureResponses(root)
 	case wire.Anthropic:
-		c.captureAnthropic(family, f)
+		c.captureAnthropic(family, root)
 	case wire.Gemini, wire.GeminiStream:
-		c.captureGemini(family, f)
+		c.captureGemini(family, root)
 	case wire.Bedrock:
-		c.captureBedrock(family, f)
+		c.captureBedrock(family, root)
 	case wire.CohereChat:
-		if !captureCompleteReason(family, c.r.str(f["finish_reason"])) {
+		if !captureCompleteReason(family, c.r.captureText(wire.Field(root, "finish_reason"))) {
 			c.err = errCaptureStream
 		}
-		m, _ := c.r.object(f["message"])
+		m := c.r.captureObject(wire.Field(root, "message"))
 		if c.tools {
-			c.calls = append(c.calls, c.r.array(m["tool_calls"])...)
+			toolCalls := c.r.captureArray(wire.Field(m, "tool_calls"))
+			for i := range toolCalls.Len() {
+				c.calls = append(c.calls, toolCalls.Elem(i).Bytes())
+			}
 		}
-		if m == nil {
+		if m.Kind() != oif.Object {
 			c.err = errCaptureStream
 		}
-		c.add(m["content"])
+		c.add(wire.Field(m, "content"))
 	default:
 		c.err = errCaptureStream
 	}
 }
 
-func (c *responseCapturer) captureCompletions(family wire.Format, f map[string]json.RawMessage) {
-	choices := c.r.array(f["choices"])
-	if len(choices) == 0 {
+func (c *responseCapturer) captureCompletions(family wire.Format, root oif.Value) {
+	choices := c.r.captureArray(wire.Field(root, "choices"))
+	if choices.Kind() != oif.Array || choices.Len() == 0 {
 		c.err = errCaptureStream
+		return
 	}
-	for _, raw := range choices {
-		choice, _ := c.r.object(raw)
-		if !captureCompleteReason(family, c.r.str(choice["finish_reason"])) {
+	for i := range choices.Len() {
+		choice := c.r.captureObject(choices.Elem(i))
+		if !captureCompleteReason(family, c.r.captureText(wire.Field(choice, "finish_reason"))) {
 			c.err = errCaptureStream
 		}
-		text := c.r.str(choice["text"])
-		if !present(choice["text"]) {
+		textVal := wire.Field(choice, "text")
+		text := c.r.captureText(textVal)
+		if !wire.Present(textVal) {
 			c.err = errCaptureStream
 		}
 		if c.output {
@@ -99,45 +105,57 @@ func (c *responseCapturer) captureCompletions(family wire.Format, f map[string]j
 	}
 }
 
-func (c *responseCapturer) captureChat(family wire.Format, f map[string]json.RawMessage) {
-	if len(c.r.array(f["choices"])) == 0 {
+func (c *responseCapturer) captureChat(family wire.Format, root oif.Value) {
+	choices := c.r.captureArray(wire.Field(root, "choices"))
+	if choices.Kind() != oif.Array || choices.Len() == 0 {
 		c.err = errCaptureStream
+		return
 	}
-	for _, raw := range c.r.array(f["choices"]) {
-		choice, _ := c.r.object(raw)
-		if !captureCompleteReason(family, c.r.str(choice["finish_reason"])) {
+	for i := range choices.Len() {
+		choice := c.r.captureObject(choices.Elem(i))
+		if !captureCompleteReason(family, c.r.captureText(wire.Field(choice, "finish_reason"))) {
 			c.err = errCaptureStream
 		}
-		m, _ := c.r.object(choice["message"])
-		if m == nil {
+		m := c.r.captureObject(wire.Field(choice, "message"))
+		if m.Kind() != oif.Object {
 			c.err = errCaptureStream
 		}
 		if c.tools {
-			c.calls = append(c.calls, c.r.array(m["tool_calls"])...)
-			if present(m["function_call"]) {
-				c.calls = append(c.calls, rawJSONFunction(m["function_call"]))
+			toolCalls := c.r.captureArray(wire.Field(m, "tool_calls"))
+			for j := range toolCalls.Len() {
+				c.calls = append(c.calls, toolCalls.Elem(j).Bytes())
+			}
+			if fn := wire.Field(m, "function_call"); wire.Present(fn) {
+				c.calls = append(c.calls, rawJSONFunction(fn.Bytes()))
 			}
 		}
-		c.add(m["content"])
-		c.add(m["refusal"])
-		if c.output && present(m["audio"]) {
+		c.add(wire.Field(m, "content"))
+		c.add(wire.Field(m, "refusal"))
+		if c.output && wire.Present(wire.Field(m, "audio")) {
 			c.err = errCaptureStream
 		}
 	}
 }
 
-func (c *responseCapturer) captureResponses(f map[string]json.RawMessage) {
-	if !present(f["output"]) || (present(f["status"]) && c.r.str(f["status"]) != "completed") {
+func (c *responseCapturer) captureResponses(root oif.Value) {
+	output := wire.Field(root, "output")
+	status := wire.Field(root, "status")
+	if !wire.Present(output) || (wire.Present(status) && c.r.captureText(status) != "completed") {
 		c.err = errCaptureStream
 	}
-	for _, raw := range c.r.array(f["output"]) {
-		item, _ := c.r.object(raw)
-		switch c.r.str(item["type"]) {
+	items := c.r.captureArray(output)
+	if items.Kind() != oif.Array {
+		return
+	}
+	for i := range items.Len() {
+		raw := items.Elem(i)
+		item := c.r.captureObject(raw)
+		switch c.r.captureText(wire.Field(item, "type")) {
 		case "message":
-			c.add(item["content"])
+			c.add(wire.Field(item, "content"))
 		case "function_call":
 			if c.tools {
-				c.calls = append(c.calls, raw)
+				c.calls = append(c.calls, raw.Bytes())
 			}
 		case "reasoning":
 		default:
@@ -146,65 +164,82 @@ func (c *responseCapturer) captureResponses(f map[string]json.RawMessage) {
 	}
 }
 
-func (c *responseCapturer) captureAnthropic(family wire.Format, f map[string]json.RawMessage) {
-	if !present(f["content"]) || !captureCompleteReason(family, c.r.str(f["stop_reason"])) {
+func (c *responseCapturer) captureAnthropic(family wire.Format, root oif.Value) {
+	content := wire.Field(root, "content")
+	if !wire.Present(content) || !captureCompleteReason(family, c.r.captureText(wire.Field(root, "stop_reason"))) {
 		c.err = errCaptureStream
 	}
-	c.add(f["content"])
+	c.add(content)
 	if c.tools {
-		for _, raw := range c.r.array(f["content"]) {
-			block, _ := c.r.object(raw)
-			if c.r.str(block["type"]) == "tool_use" {
-				c.calls = append(c.calls, raw)
+		blocks := c.r.captureArray(content)
+		if blocks.Kind() == oif.Array {
+			for i := range blocks.Len() {
+				raw := blocks.Elem(i)
+				block := c.r.captureObject(raw)
+				if c.r.captureText(wire.Field(block, "type")) == "tool_use" {
+					c.calls = append(c.calls, raw.Bytes())
+				}
 			}
 		}
 	}
 }
 
-func (c *responseCapturer) captureGemini(family wire.Format, f map[string]json.RawMessage) {
-	if len(c.r.array(f["candidates"])) == 0 {
+func (c *responseCapturer) captureGemini(family wire.Format, root oif.Value) {
+	candidates := c.r.captureArray(wire.Field(root, "candidates"))
+	if candidates.Kind() != oif.Array || candidates.Len() == 0 {
 		c.err = errCaptureStream
+		return
 	}
-	for _, raw := range c.r.array(f["candidates"]) {
-		cand, _ := c.r.object(raw)
-		if !captureCompleteReason(family, c.r.str(cand["finishReason"])) {
+	for i := range candidates.Len() {
+		cand := c.r.captureObject(candidates.Elem(i))
+		if !captureCompleteReason(family, c.r.captureText(wire.Field(cand, "finishReason"))) {
 			c.err = errCaptureStream
 		}
-		content, _ := c.r.object(cand["content"])
-		for _, raw := range c.r.array(content["parts"]) {
-			p, _ := c.r.object(raw)
-			if c.tools && present(p["functionCall"]) {
-				c.calls = append(c.calls, p["functionCall"])
+		content := c.r.captureObject(wire.Field(cand, "content"))
+		parts := c.r.captureArray(wire.Field(content, "parts"))
+		if parts.Kind() != oif.Array {
+			continue
+		}
+		for j := range parts.Len() {
+			p := c.r.captureObject(parts.Elem(j))
+			fnCall := wire.Field(p, "functionCall")
+			if c.tools && wire.Present(fnCall) {
+				c.calls = append(c.calls, fnCall.Bytes())
 			}
-			if string(p["thought"]) == "true" {
+			if wire.Field(p, "thought").Raw() == "true" {
 				continue
 			}
-			if present(p["text"]) {
-				c.add(p["text"])
-			} else if !present(p["functionCall"]) && c.output {
+			if text := wire.Field(p, "text"); wire.Present(text) {
+				c.add(text)
+			} else if !wire.Present(fnCall) && c.output {
 				c.err = errCaptureStream
 			}
 		}
 	}
 }
 
-func (c *responseCapturer) captureBedrock(family wire.Format, f map[string]json.RawMessage) {
-	if !captureCompleteReason(family, c.r.str(f["stopReason"])) {
+func (c *responseCapturer) captureBedrock(family wire.Format, root oif.Value) {
+	if !captureCompleteReason(family, c.r.captureText(wire.Field(root, "stopReason"))) {
 		c.err = errCaptureStream
 	}
-	out, _ := c.r.object(f["output"])
-	m, _ := c.r.object(out["message"])
-	if m == nil {
+	out := c.r.captureObject(wire.Field(root, "output"))
+	m := c.r.captureObject(wire.Field(out, "message"))
+	if m.Kind() != oif.Object {
 		c.err = errCaptureStream
 	}
-	for _, raw := range c.r.array(m["content"]) {
-		p, _ := c.r.object(raw)
-		if c.tools && present(p["toolUse"]) {
-			c.calls = append(c.calls, p["toolUse"])
+	blocks := c.r.captureArray(wire.Field(m, "content"))
+	if blocks.Kind() != oif.Array {
+		return
+	}
+	for i := range blocks.Len() {
+		p := c.r.captureObject(blocks.Elem(i))
+		toolUse := wire.Field(p, "toolUse")
+		if c.tools && wire.Present(toolUse) {
+			c.calls = append(c.calls, toolUse.Bytes())
 		}
-		if present(p["text"]) {
-			c.add(p["text"])
-		} else if !present(p["toolUse"]) && !present(p["reasoningContent"]) && c.output {
+		if text := wire.Field(p, "text"); wire.Present(text) {
+			c.add(text)
+		} else if !wire.Present(toolUse) && !wire.Present(wire.Field(p, "reasoningContent")) && c.output {
 			c.err = errCaptureStream
 		}
 	}
@@ -227,39 +262,41 @@ func captureCompleteReason(family wire.Format, reason string) bool {
 	}
 }
 
-func captureResponseText(raw json.RawMessage) ([]string, error) {
-	var value any
-	if json.Unmarshal(raw, &value) != nil {
-		return nil, errCaptureStream
-	}
-	if value == nil {
+func captureResponseTextValue(value oif.Value) ([]string, error) {
+	if !wire.Present(value) {
 		return nil, nil
 	}
-	if text, ok := value.(string); ok {
+	if value.Kind() == oif.String {
+		text, _ := value.Text()
 		return []string{text}, nil
 	}
-	parts, ok := value.([]any)
-	if !ok {
+	if value.Kind() != oif.Array {
 		return nil, errCaptureStream
 	}
 	var texts []string
-	for _, part := range parts {
-		p, ok := part.(map[string]any)
+	for i := range value.Len() {
+		p := value.Elem(i)
+		if p.Kind() != oif.Object {
+			return nil, errCaptureStream
+		}
+		typ, ok := wire.Field(p, "type").Chars()
 		if !ok {
 			return nil, errCaptureStream
 		}
-		switch p["type"] {
+		switch typ {
 		case "text", "output_text":
-			text, ok := p["text"].(string)
-			if !ok {
+			tv := wire.Field(p, "text")
+			if tv.Kind() != oif.String {
 				return nil, errCaptureStream
 			}
+			text, _ := tv.Text()
 			texts = append(texts, text)
 		case "refusal":
-			text, ok := p["refusal"].(string)
-			if !ok {
+			rv := wire.Field(p, "refusal")
+			if rv.Kind() != oif.String {
 				return nil, errCaptureStream
 			}
+			text, _ := rv.Text()
 			texts = append(texts, text)
 		case "tool_use", "thinking", "redacted_thinking":
 		default:

@@ -132,6 +132,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/discovery", s.models.discover, access.MaxBody(1<<20), access.Deadline(probeTimeout))
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/restore-as-draft", s.drafts.restoreActiveAsDraft)
 	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/models", s.models.models)
+	s.access.Route(mux, "PATCH /api/v1/providers/{provider_id}/models", s.models.setModels)
 	s.access.Route(mux, "PATCH /api/v1/providers/{provider_id}/models/{model_id}", s.models.setModel)
 	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/network-credentials", s.credentials.networkCredentials)
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/network-credentials", s.credentials.createNetworkCredential, access.MaxBody(256<<10))

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -90,6 +91,64 @@ func generationFamily(dialect string) (wire.Format, bool) {
 		return wire.CohereChat, true
 	}
 	return "", false
+}
+
+func (c Config) WrapDocument(doc oif.Document, encodedWire wire.Format) (oif.Document, bool, error) {
+	hosting := c.Hosting()
+	if !envelopsMessages(hosting) {
+		return doc, false, nil
+	}
+	if encodedWire != wire.Anthropic {
+		return oif.Document{}, false, errors.New("Anthropic cloud profile requires the Messages dialect")
+	}
+	if !doc.Valid() || doc.Root().Kind() != oif.Object {
+		return oif.Document{}, false, errors.New("cloud request must be a JSON object")
+	}
+	p, _ := c.profile()
+	versionBytes, _ := json.Marshal(p.DialectRevision)
+	version := string(versionBytes)
+	root := doc.Root()
+	prior, found := root.Lookup("anthropic_version")
+	if found && prior.Raw() != version {
+		return oif.Document{}, false, errors.New("native cloud version collides with the configured profile")
+	}
+	origin := oif.Origin("hosting_wrapper")
+	reason := "model URL binding and required native API revision for " + hosting
+	var changes []oif.Change
+	if !found {
+		changes = append(changes, oif.Change{
+			Pointer: "/anthropic_version",
+			Value:   version,
+			Origin:  origin,
+			Reason:  reason,
+		})
+	}
+	if _, hasModel := root.Lookup("model"); hasModel {
+		changes = append(changes, oif.Change{
+			Pointer: "/model",
+			Remove:  true,
+			Origin:  origin,
+			Reason:  reason,
+		})
+	}
+	if hosting == "bedrock-anthropic-invoke" {
+		if _, hasStream := root.Lookup("stream"); hasStream {
+			changes = append(changes, oif.Change{
+				Pointer: "/stream",
+				Remove:  true,
+				Origin:  origin,
+				Reason:  reason,
+			})
+		}
+	}
+	if len(changes) == 0 {
+		return doc, false, nil
+	}
+	wrapped, err := oif.Apply(doc, changes)
+	if err != nil {
+		return oif.Document{}, false, err
+	}
+	return wrapped, true, nil
 }
 
 func (c Config) WrapBody(body []byte, encodedWire wire.Format) ([]byte, error) {

@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/url"
 	"slices"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
@@ -47,22 +46,6 @@ func prepareSourceFields(r *wire.Request, vendor, model string, shape vendors.Re
 		return nil, err
 	}
 	return fields, nil
-}
-
-func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.RequestShape, f Object) (string, error) {
-	if family.Surface() != "gemini" {
-		f["model"] = raw(model)
-	} else if present(f["generateContentRequest"]) {
-		nested, _ := object(f["generateContentRequest"])
-		nested["model"] = raw("models/" + strings.TrimPrefix(model, "models/"))
-		f["generateContentRequest"] = raw(nested)
-	}
-	if family == wire.Rerank {
-		body, err := encodeRerank(vendor, f)
-		return string(body), err
-	}
-	conform(shape, f)
-	return encodeObject(f)
 }
 
 func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool, policy ReasoningPolicy) (string, wire.Format, error) {

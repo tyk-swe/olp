@@ -9,22 +9,37 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 const (
-	cancelSupersededSQL = `UPDATE olp.notification_deliveries SET status='cancelled',last_error_code='superseded' WHERE id=$1`
-	claimAttemptSQL     = `UPDATE olp.notification_deliveries SET attempts=attempts+1,last_attempt_at=now(),
+	cancelSupersededSQL = `UPDATE olp.notification_deliveries SET status='cancelled',last_error_code='superseded',lease_until=NULL
+ WHERE id=$1 AND status IN ('pending','failed') AND (lease_until IS NULL OR lease_until<=now())`
+	claimIncidentLeaseSQL = `INSERT INTO olp.notification_incident_leases(incident_key,delivery_id,leased_until)
+ VALUES($1,$2,now()+make_interval(secs=>$3))
+ ON CONFLICT (incident_key) DO UPDATE
+ SET delivery_id=excluded.delivery_id,leased_until=excluded.leased_until
+ WHERE olp.notification_incident_leases.leased_until<=now()`
+	claimAttemptSQL = `UPDATE olp.notification_deliveries SET attempts=attempts+1,last_attempt_at=now(),
+ lease_until=now()+make_interval(secs=>$5),
  status=CASE WHEN attempts+1=$3 THEN 'failed' ELSE status END,
  last_error_code=CASE WHEN attempts+1=$3 THEN $4 ELSE last_error_code END
- WHERE id=$1 AND attempts=$2 AND attempts<$3 AND status IN ('pending','failed')`
+ WHERE id=$1 AND attempts=$2 AND attempts<$3 AND status IN ('pending','failed')
+ AND (lease_until IS NULL OR lease_until<=now())
+ AND EXISTS(SELECT 1 FROM olp.notification_rules r JOIN olp.notification_destinations d ON d.id=r.destination_id
+ WHERE r.id=olp.notification_deliveries.rule_id AND r.enabled AND d.enabled
+ AND r.etag=$6 AND d.etag=$7 FOR SHARE OF r,d)`
 	recordAttemptSQL = `UPDATE olp.notification_deliveries
- SET status=$2,last_error_code=$3,delivered_at=CASE WHEN $4 THEN now() ELSE delivered_at END WHERE id=$1 AND attempts=$5`
+ SET status=$2,last_error_code=$3,delivered_at=CASE WHEN $4 THEN now() ELSE delivered_at END,lease_until=NULL
+ WHERE id=$1 AND attempts=$5`
+	recordAttemptWithLeaseSQL = `WITH recorded AS (
+ UPDATE olp.notification_deliveries
+ SET status=$2,last_error_code=$3,delivered_at=CASE WHEN $4 THEN now() ELSE delivered_at END,lease_until=NULL
+ WHERE id=$1 AND attempts=$5 RETURNING id
+)
+DELETE FROM olp.notification_incident_leases WHERE incident_key=$6 AND delivery_id IN (SELECT id FROM recorded)`
 	connectionCloseTimeout = 5 * time.Second
 )
 
@@ -181,57 +196,72 @@ func (w *deliveryWorker) pending(ctx context.Context) ([]delivery, error) {
 	})
 }
 
-type deliveryDB interface {
-	Begin(context.Context) (pgx.Tx, error)
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+type prefetchedDestination struct {
+	ruleETag, destinationETag string
+	destination               Destination
+	secret                    []byte
 }
 
-func (w *deliveryWorker) deliver(ctx context.Context, d delivery) bool {
-	if d.incidentKey == "" {
-		return w.attempt(ctx, w.Pool, d)
+func (w *deliveryWorker) prefetchDestinations(ctx context.Context, deliveries []delivery) (map[string]prefetchedDestination, error) {
+	ruleIDs := make([]string, 0, len(deliveries))
+	seenRules := make(map[string]struct{}, len(deliveries))
+	for _, d := range deliveries {
+		if _, ok := seenRules[d.ruleID]; ok {
+			continue
+		}
+		seenRules[d.ruleID] = struct{}{}
+		ruleIDs = append(ruleIDs, d.ruleID)
 	}
-	conn, locked := w.lockIncident(ctx, d.id, d.incidentKey)
-	if !locked {
-		return false
+	if len(ruleIDs) == 0 {
+		return map[string]prefetchedDestination{}, nil
 	}
-	defer w.unlockIncident(ctx, conn, d.id, d.incidentKey)
-	return w.attempt(ctx, conn, d)
-}
-
-func (w *deliveryWorker) lockIncident(ctx context.Context, id, key string) (*pgxpool.Conn, bool) {
-	conn, err := w.Pool.Acquire(ctx)
+	rows, err := w.Pool.Query(ctx, readChannelDestinationsSQL, ruleIDs)
 	if err != nil {
-		w.Log.Warn("notification incident connection failed", "delivery", id, "error", err)
-		return nil, false
+		return nil, err
 	}
-	var locked bool
-	if err := conn.QueryRow(ctx, tryIncidentLockSQL, key, incidentLockSeed).Scan(&locked); err != nil {
-		w.Log.Warn("notification incident lock failed", "delivery", id, "error", err)
-		discard(ctx, conn)
-		return nil, false
+	type destinationRow struct {
+		ruleID   string
+		target   prefetchedDestination
+		secretID *string
 	}
-	if !locked {
-		conn.Release()
-		return nil, false
+	fetched, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (destinationRow, error) {
+		var r destinationRow
+		err := row.Scan(&r.ruleID, &r.target.destination.URL, &r.secretID, &r.target.destination.Type, &r.target.destination.Configuration, &r.target.ruleETag, &r.target.destinationETag)
+		return r, err
+	})
+	if err != nil {
+		return nil, err
 	}
-	return conn, true
-}
-
-func (w *deliveryWorker) unlockIncident(ctx context.Context, conn *pgxpool.Conn, id, key string) {
-	unlock, done := context.WithTimeout(context.WithoutCancel(ctx), connectionCloseTimeout)
-	defer done()
-	if _, err := conn.Exec(unlock, unlockIncidentSQL, key, incidentLockSeed); err != nil {
-		w.Log.Warn("notification incident unlock failed", "delivery", id, "error", err)
-		discard(ctx, conn)
-		return
+	var secretIDs []string
+	for _, r := range fetched {
+		if r.secretID != nil && *r.secretID != "" {
+			secretIDs = append(secretIDs, *r.secretID)
+		}
 	}
-	conn.Release()
-}
-
-func discard(ctx context.Context, conn *pgxpool.Conn) {
-	closing, done := context.WithTimeout(context.WithoutCancel(ctx), connectionCloseTimeout)
-	defer done()
-	database.Detach(conn, database.NotificationDiscard).Close(closing)
+	var secretsByID map[string][]byte
+	if len(secretIDs) > 0 {
+		if w.Keys == nil {
+			w.Log.Warn("notification secret store unavailable")
+		} else {
+			secretsByID, err = w.Keys.ReadBatch(ctx, w.Pool, w.Installation, secretIDs, secrets.NotificationSecret)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	targets := make(map[string]prefetchedDestination, len(fetched))
+	for _, r := range fetched {
+		if r.secretID != nil && *r.secretID != "" {
+			secret, ok := secretsByID[*r.secretID]
+			if !ok {
+				w.Log.Warn("notification destination unavailable", "rule", r.ruleID)
+				continue
+			}
+			r.target.secret = secret
+		}
+		targets[r.ruleID] = r.target
+	}
+	return targets, nil
 }
 
 func (d delivery) current(ctx context.Context, tx pgx.Tx) (bool, error) {
@@ -249,8 +279,12 @@ func (d delivery) current(ctx context.Context, tx pgx.Tx) (bool, error) {
 	return true, nil
 }
 
-func (w *deliveryWorker) attempt(ctx context.Context, db deliveryDB, d delivery) bool {
-	tx, err := db.Begin(ctx)
+func (w *deliveryWorker) attempt(ctx context.Context, d delivery, targets map[string]prefetchedDestination) bool {
+	target, ok := targets[d.ruleID]
+	if !ok {
+		return false
+	}
+	tx, err := w.Pool.Begin(ctx)
 	if err != nil {
 		w.Log.Warn("notification delivery claim failed", "delivery", d.id, "error", err)
 		return false
@@ -267,7 +301,20 @@ func (w *deliveryWorker) attempt(ctx context.Context, db deliveryDB, d delivery)
 		}
 		return false
 	}
-	claimed, err := tx.Exec(ctx, claimAttemptSQL, d.id, d.attempts, maxDeliveryAttempts, outcomeUnknownCode)
+	leaseSecs := w.leaseDuration().Seconds()
+	if d.incidentKey != "" {
+		leased, err := tx.Exec(ctx, claimIncidentLeaseSQL, d.incidentKey, d.id, leaseSecs)
+		if err != nil {
+			w.Log.Warn("notification incident lease failed", "delivery", d.id, "error", err)
+			return false
+		}
+		if leased.RowsAffected() == 0 {
+			return false
+		}
+	}
+	// Leave the delivery pending for a fresh prefetch if an administrator
+	// changed the rule or destination while the worker waited for its turn.
+	claimed, err := tx.Exec(ctx, claimAttemptSQL, d.id, d.attempts, maxDeliveryAttempts, outcomeUnknownCode, leaseSecs, target.ruleETag, target.destinationETag)
 	if err != nil {
 		w.Log.Warn("notification delivery claim failed", "delivery", d.id, "error", err)
 		return false
@@ -275,23 +322,20 @@ func (w *deliveryWorker) attempt(ctx context.Context, db deliveryDB, d delivery)
 	if claimed.RowsAffected() == 0 {
 		return false
 	}
-	target, secret, err := w.notificationDestination(ctx, tx, d.ruleID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false
-	}
-	if err != nil {
-		w.Log.Warn("notification destination unavailable", "delivery", d.id, "error", err)
-		return false
-	}
 	if err := tx.Commit(ctx); err != nil {
 		w.Log.Warn("notification delivery claim failed", "delivery", d.id, "error", err)
 		return false
 	}
-	code := w.send(ctx, d, target, secret)
+	code := w.send(ctx, d, target.destination, target.secret)
 	status, lastError := attemptOutcome(code)
 	recording, cancel := context.WithTimeout(context.WithoutCancel(ctx), connectionCloseTimeout)
 	defer cancel()
-	if _, err := db.Exec(recording, recordAttemptSQL, d.id, status, lastError, code == "", d.attempts+1); err != nil {
+	if d.incidentKey == "" {
+		_, err = w.Pool.Exec(recording, recordAttemptSQL, d.id, status, lastError, code == "", d.attempts+1)
+	} else {
+		_, err = w.Pool.Exec(recording, recordAttemptWithLeaseSQL, d.id, status, lastError, code == "", d.attempts+1, d.incidentKey)
+	}
+	if err != nil {
 		w.Log.Warn("notification delivery update failed", "delivery", d.id, "error", err)
 	}
 	return true
@@ -323,19 +367,6 @@ func cancelSuperseded(ctx context.Context, tx pgx.Tx, id string) error {
 	return tx.Commit(ctx)
 }
 
-func (w *deliveryWorker) notificationDestination(ctx context.Context, tx pgx.Tx, ruleID string) (Destination, []byte, error) {
-	var d Destination
-	var secretID *string
-	if err := tx.QueryRow(ctx, readChannelDestinationSQL, ruleID).Scan(&d.URL, &secretID, &d.Type, &d.Configuration); err != nil {
-		return d, nil, err
-	}
-	if secretID == nil {
-		return d, nil, nil
-	}
-	secret, err := w.Keys.Read(ctx, tx, w.Installation, *secretID, secrets.NotificationSecret)
-	return d, secret, err
-}
-
 const pendingChannelDeliverySQL = `SELECT v.id::text,v.rule_id::text,COALESCE(v.event,r.event),v.attempts,
  r.name,v.budget_subject_kind,v.budget_subject_id::text,v.budget_window_kind,v.window_id,v.threshold_percent,
  v.accrued::text,v.limit_amount::text,COALESCE(v.currency::text,''),v.payload,v.api_key_id IS NOT NULL,
@@ -344,16 +375,23 @@ const pendingChannelDeliverySQL = `SELECT v.id::text,v.rule_id::text,COALESCE(v.
  JOIN olp.notification_destinations d ON d.id=r.destination_id
  CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(v.payload->>'incident_key',''),v.dedup_key) AS incident_key) k
  WHERE v.status IN ('pending','failed') AND v.attempts<$1 AND r.enabled AND d.enabled
+ AND (v.lease_until IS NULL OR v.lease_until<=now())
+ AND (k.incident_key IS NULL OR NOT EXISTS(
+ SELECT 1 FROM olp.notification_incident_leases l
+ WHERE l.incident_key=k.incident_key AND l.leased_until>now()))
  AND (v.last_attempt_at IS NULL OR v.attempts<1 OR v.last_attempt_at+make_interval(mins=>1<<GREATEST(v.attempts-1,0))<=now())
  AND (k.incident_key IS NULL OR NOT EXISTS(
  SELECT 1 FROM olp.notification_deliveries earlier JOIN olp.notification_rules er ON er.id=earlier.rule_id
- WHERE er.destination_id=r.destination_id AND er.enabled AND earlier.status IN ('pending','failed') AND earlier.attempts<$1
+ WHERE er.destination_id=r.destination_id AND er.enabled
+ AND ((earlier.status IN ('pending','failed') AND earlier.attempts<$1) OR earlier.lease_until>now())
  AND COALESCE(NULLIF(earlier.payload->>'incident_key',''),earlier.dedup_key)=k.incident_key
  AND (earlier.created_at,earlier.id)<(v.created_at,v.id)))
  ORDER BY v.created_at,v.id LIMIT $2`
 
-const readChannelDestinationSQL = `SELECT d.url,d.secret_id::text,d.type,d.configuration FROM olp.notification_rules r
- JOIN olp.notification_destinations d ON d.id=r.destination_id WHERE r.id=$1 AND r.enabled AND d.enabled FOR SHARE OF r,d`
+const readChannelDestinationsSQL = `SELECT r.id::text,d.url,d.secret_id::text,d.type,d.configuration,r.etag::text,d.etag::text
+ FROM olp.notification_rules r
+ JOIN olp.notification_destinations d ON d.id=r.destination_id
+ WHERE r.id=ANY($1::uuid[]) AND r.enabled AND d.enabled`
 
 const signalDeliveryCurrentSQL = `SELECT EXISTS(SELECT 1 FROM olp.notification_signal_states
  WHERE rule_id=$1 AND subject=$2 AND active AND incident=$3)`

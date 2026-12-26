@@ -149,6 +149,61 @@ func (s *Signed) Lifecycle(vendorID string, names ...string) *LifecycleView {
 	return nil
 }
 
+type ReferencePriceView struct {
+	Currency              string  `json:"currency"`
+	Operation             string  `json:"operation"`
+	InputPerMillion       *string `json:"input_per_million"`
+	OutputPerMillion      *string `json:"output_per_million"`
+	CachedInputPerMillion *string `json:"cached_input_per_million"`
+}
+
+func (s *Signed) ReferencePrice(vendorID string, names ...string) *ReferencePriceView {
+	if s == nil || s.Catalog == nil {
+		return nil
+	}
+	if model, _, ok := s.Lookup(vendorID, names...); ok {
+		return model.ReferencePriceView(s.Catalog.Currency)
+	}
+	return nil
+}
+
+func (m *Model) ReferencePriceView(currency string) *ReferencePriceView {
+	if m == nil {
+		return nil
+	}
+	var selected *Price
+	for i := range m.Prices {
+		p := &m.Prices[i]
+		if p.InputPerMillion == nil && p.OutputPerMillion == nil {
+			continue
+		}
+		if p.Operation == "generation" {
+			selected = p
+			break
+		}
+		if selected == nil {
+			selected = p
+		}
+	}
+	if selected == nil {
+		return nil
+	}
+	view := &ReferencePriceView{
+		Currency:  currency,
+		Operation: selected.Operation,
+	}
+	if selected.InputPerMillion != nil {
+		view.InputPerMillion = new(string(*selected.InputPerMillion))
+	}
+	if selected.OutputPerMillion != nil {
+		view.OutputPerMillion = new(string(*selected.OutputPerMillion))
+	}
+	if selected.CachedInputPerMillion != nil {
+		view.CachedInputPerMillion = new(string(*selected.CachedInputPerMillion))
+	}
+	return view
+}
+
 type LifecycleView struct {
 	DeprecatedAt *string `json:"deprecated_at"`
 	RetiresAt    *string `json:"retires_at"`

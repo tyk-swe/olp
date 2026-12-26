@@ -50,6 +50,13 @@ func (r *captureReader) captureObject(value oif.Value) oif.Value {
 	return value
 }
 
+func (r *captureReader) captureArray(value oif.Value) oif.Value {
+	if wire.Present(value) && value.Kind() != oif.Array {
+		r.invalid = true
+	}
+	return value
+}
+
 func (r *captureReader) captureText(value oif.Value) string {
 	text, ok := value.Chars()
 	if !ok && wire.Present(value) {
@@ -64,13 +71,6 @@ func (r *captureReader) object(raw json.RawMessage) (objectMap, error) {
 		r.invalid = true
 	}
 	return value, err
-}
-func (r *captureReader) array(raw json.RawMessage) []json.RawMessage {
-	var value []json.RawMessage
-	if present(raw) && json.Unmarshal(raw, &value) != nil {
-		r.invalid = true
-	}
-	return value
 }
 func (r *captureReader) str(raw json.RawMessage) string {
 	var value string

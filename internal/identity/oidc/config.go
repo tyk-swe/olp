@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
@@ -23,7 +26,20 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 )
+
+const (
+	oidcProviderCacheTTL      = 5 * time.Minute
+	oidcDiscoveryFetchTimeout = 15 * time.Second
+)
+
+type cachedOIDCProvider struct {
+	etag      string
+	provider  *oidc.Provider
+	endpoint  oauth2.Endpoint
+	expiresAt time.Time
+}
 
 // Persist only the verified inputs needed to assess future sign-in eligibility.
 // These facts are private to authorization and are excluded from API responses.
@@ -93,11 +109,29 @@ func loadOIDC(ctx context.Context, q database.Queryer) (oidcConfiguration, error
 }
 
 type API struct {
-	access   *access.Server
-	sessions *identity.Sessions
-	store    secrets.SecretStore
-	auth     *secrets.AuthKey
-	checks   identity.SignInChecks
+	access           *access.Server
+	sessions         *identity.Sessions
+	store            secrets.SecretStore
+	auth             *secrets.AuthKey
+	checks           identity.SignInChecks
+	cachedProvider   atomic.Pointer[cachedOIDCProvider]
+	providerFetches  singleflight.Group
+	now              func() time.Time
+	resolveAddresses func(context.Context, string) ([]netip.Addr, error)
+}
+
+func (s *API) nowTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func (s *API) resolveHost(ctx context.Context, host string) ([]netip.Addr, error) {
+	if s.resolveAddresses != nil {
+		return s.resolveAddresses(ctx, host)
+	}
+	return egress.IdentityAddresses(ctx, host)
 }
 
 func NewAPI(server *access.Server, store secrets.SecretStore, auth *secrets.AuthKey, sessions *identity.Sessions, checks identity.SignInChecks) *API {
@@ -146,7 +180,8 @@ func (s *API) fetchOIDCMetadata(ctx context.Context, discoveryURL string) (oidcD
 	return metadata, nil
 }
 
-func validateOIDCEndpoints(ctx context.Context, metadata oidcDiscoveryMetadata) error {
+func (s *API) validateOIDCEndpoints(ctx context.Context, metadata oidcDiscoveryMetadata) error {
+	checked := make(map[string]struct{}, 4)
 	for _, endpoint := range []string{metadata.IssuerURL, metadata.AuthURL, metadata.TokenURL, metadata.JWKSURL} {
 		if egress.CheckIdentityURL(endpoint) != nil {
 			return problem.Invalid("discovery_url", "The issuer advertises an unsafe endpoint.")
@@ -155,9 +190,14 @@ func validateOIDCEndpoints(ctx context.Context, metadata oidcDiscoveryMetadata) 
 		if err != nil {
 			return problem.Invalid("discovery_url", "The issuer advertises an unsafe endpoint.")
 		}
-		if _, err := egress.IdentityAddresses(ctx, parsed.Hostname()); err != nil {
+		host := strings.ToLower(parsed.Hostname())
+		if _, ok := checked[host]; ok {
+			continue
+		}
+		if _, err := s.resolveHost(ctx, host); err != nil {
 			return problem.Invalid("discovery_url", "The issuer advertises an unsafe endpoint.")
 		}
+		checked[host] = struct{}{}
 	}
 	return nil
 }
@@ -181,33 +221,85 @@ func (s *API) metadata(ctx context.Context, c oidcConfiguration) (oidcDiscoveryM
 	return oidcDiscoveryMetadata{ProviderConfig: oidc.ProviderConfig{IssuerURL: c.Issuer, AuthURL: c.AuthURL, TokenURL: c.TokenURL, JWKSURL: c.JWKSURL}}, nil
 }
 
-func (s *API) discover(ctx context.Context, c oidcConfiguration) (*oidc.Provider, *oauth2.Config, error) {
+func (s *API) oauthConfig(c oidcConfiguration, endpoint oauth2.Endpoint) *oauth2.Config {
+	return &oauth2.Config{
+		ClientID:    c.ClientID,
+		Endpoint:    endpoint,
+		RedirectURL: s.access.Origin + "/api/v1/oidc/callback",
+		Scopes:      slices.Clone(c.Scopes),
+	}
+}
+
+func (s *API) resolveProvider(ctx context.Context, c oidcConfiguration) (*cachedOIDCProvider, error) {
 	metadata, err := s.metadata(ctx, c)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if metadata.IssuerURL != c.Issuer {
-		return nil, nil, problem.Invalid("issuer", "The issuer must exactly match discovery.")
+		return nil, problem.Invalid("issuer", "The issuer must exactly match discovery.")
 	}
-	if err := validateOIDCEndpoints(ctx, metadata); err != nil {
-		return nil, nil, err
+	if err := s.validateOIDCEndpoints(ctx, metadata); err != nil {
+		return nil, err
 	}
 	authStyle, err := selectOIDCAuthStyle(metadata.AuthMethods)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	// Keep the verifier's refresh context independent of this request's
 	// cancellation; every fetch still uses the bounded identity HTTP client.
 	provider := metadata.NewProvider(oidc.ClientContext(context.Background(), s.access.IdentityClient()))
 	endpoint := provider.Endpoint()
 	endpoint.AuthStyle = authStyle
-	oauth := &oauth2.Config{
-		ClientID:    c.ClientID,
-		Endpoint:    endpoint,
-		RedirectURL: s.access.Origin + "/api/v1/oidc/callback",
-		Scopes:      c.Scopes,
+	return &cachedOIDCProvider{
+		etag:      c.ETag,
+		provider:  provider,
+		endpoint:  endpoint,
+		expiresAt: s.nowTime().Add(oidcProviderCacheTTL),
+	}, nil
+}
+
+func (s *API) discover(ctx context.Context, c oidcConfiguration) (*oidc.Provider, *oauth2.Config, error) {
+	if c.ETag == "" {
+		resolved, err := s.resolveProvider(ctx, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		return resolved.provider, s.oauthConfig(c, resolved.endpoint), nil
 	}
-	return provider, oauth, nil
+	now := s.nowTime()
+	if cached := s.cachedProvider.Load(); cached != nil && cached.etag == c.ETag && now.Before(cached.expiresAt) {
+		return cached.provider, s.oauthConfig(c, cached.endpoint), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	ch := s.providerFetches.DoChan(c.ETag, func() (any, error) {
+		now := s.nowTime()
+		if cached := s.cachedProvider.Load(); cached != nil && cached.etag == c.ETag && now.Before(cached.expiresAt) {
+			return cached, nil
+		}
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), oidcDiscoveryFetchTimeout)
+		defer cancel()
+		resolved, err := s.resolveProvider(fetchCtx, c)
+		if err != nil {
+			return nil, err
+		}
+		s.cachedProvider.Store(resolved)
+		return resolved, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, nil, res.Err
+		}
+		cached, ok := res.Val.(*cachedOIDCProvider)
+		if !ok {
+			return nil, nil, errors.New("unexpected OIDC provider cache entry")
+		}
+		return cached.provider, s.oauthConfig(c, cached.endpoint), nil
+	}
 }
 
 type oidcConfigInput struct {

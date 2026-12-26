@@ -4,7 +4,6 @@
 package invoke
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 
@@ -77,17 +76,12 @@ func Prepare(request *wire.Request, config connectors.Config, model string, prov
 	if err := config.ValidateCompletionRequest(prepared.Document()); err != nil {
 		return Invocation{}, err
 	}
-	body := prepared.Document().Bytes()
-	wrapped, err := config.WrapBody(body, encodedWire)
+	wrapped, changed, err := config.WrapDocument(prepared.Document(), encodedWire)
 	if err != nil {
 		return Invocation{}, profileError(err)
 	}
-	if !bytes.Equal(body, wrapped) {
-		document, err := oif.ParseJSON(wrapped, prepared.Document().Limits())
-		if err != nil {
-			return Invocation{}, err
-		}
-		hosted, err := oif.PrepareDestination(prepared.Request(), prepared.Descriptor(), document, oif.Origin("hosting_wrapper"), "model URL binding and required native API revision for "+config.Hosting())
+	if changed {
+		hosted, err := oif.PrepareDestination(prepared.Request(), prepared.Descriptor(), wrapped, oif.Origin("hosting_wrapper"), "model URL binding and required native API revision for "+config.Hosting())
 		if err != nil {
 			return Invocation{}, err
 		}

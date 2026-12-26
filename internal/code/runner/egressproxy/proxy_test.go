@@ -3,6 +3,7 @@ package egressproxy
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -13,10 +14,12 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -114,16 +117,21 @@ func TestStageOrigins(t *testing.T) {
 	for _, target := range []string{"repo.test:443", "github.com.evil.test:443", "github.com:8443", "http://github.com/path"} {
 		checkStatus(t, s, request("stage", target), 403)
 	}
+	stageHash := protocol.Digest([]byte("stage-token"))
 	for _, prefix := range []string{"https://", "git+https://"} {
 		a.source = prefix + "repo.test/project#main"
+		s.InvalidateStage(stageHash)
 		checkPublicTarget(t, s, "stage", "REPO.test:443")
 		checkStatus(t, s, request("stage", "sub.repo.test:443"), 403)
 	}
 	a.source = "http://repo.test/project"
+	s.InvalidateStage(stageHash)
 	checkStatus(t, s, request("stage", "repo.test:443"), 403)
 	a.source = "https://10.1.2.3/repo#main"
+	s.InvalidateStage(stageHash)
 	checkStatus(t, s, request("stage", "10.1.2.3:443"), 403)
 	a.source = ""
+	s.InvalidateStage(stageHash)
 	checkStatus(t, s, request("stage", "github.com:443"), 407)
 }
 
@@ -301,4 +309,367 @@ func TestConcurrentDenials(t *testing.T) {
 	if len(seen) != 32 {
 		t.Fatalf("recorded %d of 32 origins", len(seen))
 	}
+}
+
+type funcAuthorizer struct {
+	stage  func(context.Context, string) (string, error)
+	runner func(context.Context, string) (Runner, error)
+}
+
+func (f funcAuthorizer) StageSource(ctx context.Context, hash string) (string, error) {
+	return f.stage(ctx, hash)
+}
+
+func (f funcAuthorizer) Runner(ctx context.Context, hash string) (Runner, error) {
+	return f.runner(ctx, hash)
+}
+
+func TestRunnerCoalescingAfterExpiry(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		started := make(chan struct{}, 2)
+		release := make(chan struct{})
+		s, err := NewServer(Config{Authorizer: funcAuthorizer{
+			runner: func(_ context.Context, _ string) (Runner, error) {
+				n := calls.Add(1)
+				if n == 2 {
+					started <- struct{}{}
+					<-release
+				}
+				return Runner{RunnerID: "r", BuildID: "b", EgressMode: protocol.EgressAllowlist}, nil
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Populate cache initially.
+		checkStatus(t, s, request("runner", "blocked.test:443"), 403)
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("initial calls = %d, want 1", got)
+		}
+
+		// Advance past 5-second TTL so the entry expires.
+		time.Sleep(6 * time.Second)
+
+		var wg sync.WaitGroup
+		for range 32 {
+			wg.Go(func() {
+				checkStatus(t, s, request("runner", "blocked.test:443"), 403)
+			})
+		}
+		<-started
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("total Runner calls = %d, want 2 (1 initial + 1 coalesced after expiry)", got)
+		}
+	})
+}
+
+func TestStageCoalescingAndCache(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		started := make(chan struct{}, 2)
+		release := make(chan struct{})
+		s, err := NewServer(Config{Authorizer: funcAuthorizer{
+			stage: func(_ context.Context, _ string) (string, error) {
+				n := calls.Add(1)
+				if n == 1 {
+					started <- struct{}{}
+					<-release
+				}
+				return "https://repo.test/project#main", nil
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var wg sync.WaitGroup
+		for range 32 {
+			wg.Go(func() {
+				checkPublicTarget(t, s, "stage", "repo.test:443")
+			})
+		}
+		<-started
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		// Subsequent request within 5s TTL should hit cache.
+		checkPublicTarget(t, s, "stage", "registry.npmjs.org:443")
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("StageSource calls within TTL = %d, want 1", got)
+		}
+
+		// Advance past 5s TTL; next request should refresh.
+		time.Sleep(6 * time.Second)
+		checkPublicTarget(t, s, "stage", "github.com:443")
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("StageSource calls after expiry = %d, want 2", got)
+		}
+
+		// Explicit InvalidateStage evicts cached grant immediately.
+		s.InvalidateStage(protocol.Digest([]byte("stage-token")))
+		checkPublicTarget(t, s, "stage", "github.com:443")
+		if got := calls.Load(); got != 3 {
+			t.Fatalf("StageSource calls after InvalidateStage = %d, want 3", got)
+		}
+	})
+}
+
+func TestNegativeCachingAndTransientErrors(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var runnerCalls, stageCalls atomic.Int32
+		var runnerErr, stageErr error
+		var runnerVal Runner
+		var stageVal string
+		var mu sync.Mutex
+
+		s, err := NewServer(Config{Authorizer: funcAuthorizer{
+			runner: func(_ context.Context, _ string) (Runner, error) {
+				runnerCalls.Add(1)
+				mu.Lock()
+				defer mu.Unlock()
+				return runnerVal, runnerErr
+			},
+			stage: func(_ context.Context, _ string) (string, error) {
+				stageCalls.Add(1)
+				mu.Lock()
+				defer mu.Unlock()
+				return stageVal, stageErr
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Definitive denial (pgx.ErrNoRows) is cached for 1 second.
+		mu.Lock()
+		runnerErr = pgx.ErrNoRows
+		stageErr = sql.ErrNoRows
+		mu.Unlock()
+
+		for range 5 {
+			checkStatus(t, s, request("runner", "blocked.test:443"), 407)
+			checkStatus(t, s, request("stage", "github.com:443"), 407)
+		}
+		if got := runnerCalls.Load(); got != 1 {
+			t.Fatalf("runner calls during negative cache window = %d, want 1", got)
+		}
+		if got := stageCalls.Load(); got != 1 {
+			t.Fatalf("stage calls during negative cache window = %d, want 1", got)
+		}
+
+		// After 1 second, negative cache expires and queries again.
+		time.Sleep(1100 * time.Millisecond)
+
+		// Transient database/timeout errors are NOT cached.
+		mu.Lock()
+		runnerErr = context.DeadlineExceeded
+		stageErr = errors.New("connection reset by peer")
+		mu.Unlock()
+
+		checkStatus(t, s, request("runner", "blocked.test:443"), 407)
+		checkStatus(t, s, request("stage", "github.com:443"), 407)
+		if got := runnerCalls.Load(); got != 2 {
+			t.Fatalf("runner calls after first transient error = %d, want 2", got)
+		}
+		if got := stageCalls.Load(); got != 2 {
+			t.Fatalf("stage calls after first transient error = %d, want 2", got)
+		}
+
+		// Recover immediately: because transient errors were not cached, next call succeeds.
+		mu.Lock()
+		runnerErr = nil
+		runnerVal = Runner{RunnerID: "r", BuildID: "b", EgressMode: protocol.EgressAllowlist}
+		stageErr = nil
+		stageVal = "npm:pkg"
+		mu.Unlock()
+
+		checkStatus(t, s, request("runner", "blocked.test:443"), 403)
+		checkPublicTarget(t, s, "stage", "github.com:443")
+		if got := runnerCalls.Load(); got != 3 {
+			t.Fatalf("runner calls after recovery = %d, want 3", got)
+		}
+		if got := stageCalls.Load(); got != 3 {
+			t.Fatalf("stage calls after recovery = %d, want 3", got)
+		}
+	})
+}
+
+func TestInFlightInvalidationPreventsStaleCache(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"build", "runner", "stage"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var calls atomic.Int32
+				started := make(chan struct{}, 1)
+				release := make(chan struct{})
+				s, err := NewServer(Config{Authorizer: funcAuthorizer{
+					runner: func(_ context.Context, _ string) (Runner, error) {
+						if calls.Add(1) == 1 {
+							started <- struct{}{}
+							<-release
+							return Runner{RunnerID: "r", BuildID: "b", EgressMode: protocol.EgressAllowlist}, nil
+						}
+						return Runner{}, pgx.ErrNoRows
+					},
+					stage: func(_ context.Context, _ string) (string, error) {
+						if calls.Add(1) == 1 {
+							started <- struct{}{}
+							<-release
+							return "npm:pkg", nil
+						}
+						return "", pgx.ErrNoRows
+					},
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				role := "runner"
+				target := "blocked.test:443"
+				if kind == "stage" {
+					role = "stage"
+					target = "github.com:443"
+				}
+
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					r := request(role, target)
+					if _, ok := s.authenticate(t.Context(), r.Header); !ok {
+						t.Error("expected initial in-flight lookup to return its result")
+					}
+				}()
+
+				<-started
+				switch kind {
+				case "build":
+					s.InvalidateBuild("b")
+				case "runner":
+					s.InvalidateRunner("r")
+				case "stage":
+					s.InvalidateStage(protocol.Digest([]byte("stage-token")))
+				}
+				// A caller arriving after revocation must not join the old lookup.
+				denied := make(chan bool, 1)
+				go func() {
+					_, ok := s.authenticate(t.Context(), request(role, target).Header)
+					denied <- !ok
+				}()
+				synctest.Wait()
+				close(release)
+				<-done
+				if !<-denied {
+					t.Error("request after invalidation used a stale grant")
+				}
+
+				// The original lookup must not overwrite the fresh denial.
+				checkStatus(t, s, request(role, target), 407)
+				if got := calls.Load(); got != 2 {
+					t.Fatalf("%s lookup calls = %d, want 2", kind, got)
+				}
+			})
+		})
+	}
+}
+
+func TestCallerCancelDoesNotFailCoalescedWaiters(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		s, err := NewServer(Config{Authorizer: funcAuthorizer{
+			runner: func(ctx context.Context, _ string) (Runner, error) {
+				calls.Add(1)
+				started <- struct{}{}
+				select {
+				case <-release:
+					return Runner{RunnerID: "r", BuildID: "b", EgressMode: protocol.EgressAllowlist}, nil
+				case <-ctx.Done():
+					return Runner{}, ctx.Err()
+				}
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		ctx1, cancel1 := context.WithCancel(t.Context())
+		defer cancel1()
+
+		res1 := make(chan bool, 1)
+		go func() {
+			_, ok := s.authenticate(ctx1, request("runner", "blocked.test:443").Header)
+			res1 <- ok
+		}()
+		<-started
+
+		res2 := make(chan bool, 1)
+		go func() {
+			_, ok := s.authenticate(t.Context(), request("runner", "blocked.test:443").Header)
+			res2 <- ok
+		}()
+		synctest.Wait()
+
+		// Cancel caller 1 while the lookup is in flight.
+		cancel1()
+		if ok := <-res1; ok {
+			t.Fatal("expected canceled caller to fail authentication")
+		}
+
+		// Release the shared lookup; caller 2 must still succeed.
+		close(release)
+		if ok := <-res2; !ok {
+			t.Fatal("expected waiting caller to succeed after first caller canceled")
+		}
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("Runner calls = %d, want 1", got)
+		}
+	})
+}
+
+func TestCacheLimitEvictsExpiredEntries(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s, err := NewServer(Config{Authorizer: funcAuthorizer{
+			stage: func(_ context.Context, _ string) (string, error) {
+				return "npm:pkg", nil
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		s.cache.Lock()
+		for i := range cacheLimit {
+			s.cache.entries[fmt.Sprintf("stage:expired-%d", i)] = cacheEntry{
+				role:    "stage",
+				grant:   grant{source: "npm:pkg"},
+				allowed: true,
+				expires: now.Add(-time.Second),
+			}
+		}
+		s.cache.Unlock()
+
+		// New lookup should evict expired entries and insert the new entry.
+		checkPublicTarget(t, s, "stage", "github.com:443")
+
+		s.cache.Lock()
+		n := len(s.cache.entries)
+		s.cache.Unlock()
+		if n != 1 {
+			t.Fatalf("cache entries after expired eviction = %d, want 1", n)
+		}
+	})
 }

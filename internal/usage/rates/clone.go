@@ -48,9 +48,14 @@ func (d RoutingDiscount) Clone() RoutingDiscount {
 }
 
 func (r RoutingCardRevision) WithPrices(prices []RoutingPrice) RoutingCardRevision {
-	owned := make([]RoutingPrice, len(prices))
-	for i, p := range prices {
-		owned[i] = p.Clone()
+	var index map[explicitPriceKey][]*RoutingPrice
+	if len(prices) > 0 {
+		index = make(map[explicitPriceKey][]*RoutingPrice, len(prices))
+		for i := range prices {
+			cloned := prices[i].Clone()
+			key := explicitPriceKey{cloned.ProviderKind, cloned.Model, cloned.Operation}
+			index[key] = append(index[key], &cloned)
+		}
 	}
-	return RoutingCardRevision{ID: r.ID, Revision: r.Revision, Markup: r.Markup, EffectiveAt: r.EffectiveAt, prices: owned, markupUnits: r.markupUnits}
+	return RoutingCardRevision{ID: r.ID, Revision: r.Revision, Markup: r.Markup, EffectiveAt: r.EffectiveAt, priceIndex: index, markupUnits: r.markupUnits}
 }

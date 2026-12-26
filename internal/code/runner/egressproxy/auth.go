@@ -2,13 +2,17 @@ package egressproxy
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
+	"errors"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
@@ -47,30 +51,90 @@ type grant struct {
 	runnerID, buildID, source string
 	mode                      protocol.EgressMode
 	origins                   map[string]protocol.Origin
-	expires                   time.Time
 }
 
-const cacheLimit = 4096
+type cacheEntry struct {
+	role    string
+	grant   grant
+	allowed bool
+	expires time.Time
+}
 
-type runnerCache struct {
+type authResult struct {
+	grant     grant
+	allowed   bool
+	cacheable bool
+}
+
+const (
+	cacheLimit        = 4096
+	positiveCacheTTL  = 5 * time.Second
+	negativeCacheTTL  = 1 * time.Second
+	authLookupTimeout = 5 * time.Second
+)
+
+type authCache struct {
 	sync.Mutex
-	entries    map[string]grant
+	entries    map[string]cacheEntry
 	generation uint64
 }
 
+func cacheKey(role, hash string) string {
+	return role + ":" + hash
+}
+
 func (s *Server) InvalidateBuild(id string) {
-	s.cache.invalidate(func(_ string, g grant) bool { return g.buildID == id })
+	s.cache.invalidate(func(_ string, e cacheEntry) bool {
+		return e.role == "runner" && (!e.allowed || e.grant.buildID == id)
+	})
 }
 
 func (s *Server) InvalidateRunner(id string) {
-	s.cache.invalidate(func(_ string, g grant) bool { return g.runnerID == id })
+	s.cache.invalidate(func(_ string, e cacheEntry) bool {
+		return e.role == "runner" && (!e.allowed || e.grant.runnerID == id)
+	})
 }
 
-func (c *runnerCache) invalidate(matches func(string, grant) bool) {
+func (s *Server) InvalidateStage(tokenHash string) {
+	key := cacheKey("stage", tokenHash)
+	s.cache.invalidate(func(k string, e cacheEntry) bool {
+		return e.role == "stage" && (tokenHash == "" || k == key)
+	})
+}
+
+func (c *authCache) invalidate(matches func(string, cacheEntry) bool) {
 	c.Lock()
 	defer c.Unlock()
 	c.generation++
 	maps.DeleteFunc(c.entries, matches)
+}
+
+func (c *authCache) getOrGeneration(key string, now time.Time) (cacheEntry, bool, uint64) {
+	c.Lock()
+	defer c.Unlock()
+	entry, ok := c.entries[key]
+	if ok && now.Before(entry.expires) {
+		return entry, true, c.generation
+	}
+	return cacheEntry{}, false, c.generation
+}
+
+func (c *authCache) put(key string, entry cacheEntry, generation uint64, now time.Time) {
+	c.Lock()
+	defer c.Unlock()
+	if generation != c.generation {
+		return
+	}
+	if len(c.entries) >= cacheLimit {
+		maps.DeleteFunc(c.entries, func(_ string, v cacheEntry) bool { return !now.Before(v.expires) })
+	}
+	if _, exists := c.entries[key]; exists || len(c.entries) < cacheLimit {
+		c.entries[key] = entry
+	}
+}
+
+func isDefinitiveDenial(err error) bool {
+	return errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows)
 }
 
 func (s *Server) authenticate(ctx context.Context, h http.Header) (grant, bool) {
@@ -90,8 +154,7 @@ func (s *Server) authenticate(ctx context.Context, h http.Header) (grant, bool) 
 	hash := protocol.Digest([]byte(token))
 	switch role {
 	case "stage":
-		source, err := s.auth.StageSource(ctx, hash)
-		return grant{source: source}, err == nil && source != ""
+		return s.stage(ctx, hash)
 	case "runner":
 		return s.runner(ctx, hash)
 	default:
@@ -99,40 +162,89 @@ func (s *Server) authenticate(ctx context.Context, h http.Header) (grant, bool) 
 	}
 }
 
-func (s *Server) runner(ctx context.Context, hash string) (grant, bool) {
-	c := &s.cache
-	c.Lock()
-	cached, generation := c.entries[hash], c.generation
-	c.Unlock()
-	now := time.Now()
-	if now.Before(cached.expires) {
-		return cached, true
-	}
-	r, err := s.auth.Runner(ctx, hash)
-	if err != nil || r.RunnerID == "" || r.BuildID == "" || r.EgressMode.Validate() != nil {
-		return grant{}, false
-	}
-	origins := make(map[string]protocol.Origin)
-	if r.EgressMode == protocol.EgressAllowlist {
-		for _, raw := range r.AllowedOrigins {
-			o, err := protocol.ParseOrigin(raw)
-			if err != nil {
-				return grant{}, false
-			}
-			origins[o.Scheme+"://"+o.Address] = o
+func (s *Server) stage(ctx context.Context, hash string) (grant, bool) {
+	return s.lookup(ctx, "stage", hash, func(lookupCtx context.Context) authResult {
+		source, err := s.auth.StageSource(lookupCtx, hash)
+		if err != nil {
+			return authResult{cacheable: isDefinitiveDenial(err)}
 		}
+		if source == "" {
+			return authResult{cacheable: true}
+		}
+		return authResult{grant: grant{source: source}, allowed: true, cacheable: true}
+	})
+}
+
+func (s *Server) runner(ctx context.Context, hash string) (grant, bool) {
+	return s.lookup(ctx, "runner", hash, func(lookupCtx context.Context) authResult {
+		r, err := s.auth.Runner(lookupCtx, hash)
+		if err != nil {
+			return authResult{cacheable: isDefinitiveDenial(err)}
+		}
+		if r.RunnerID == "" || r.BuildID == "" || r.EgressMode.Validate() != nil {
+			return authResult{cacheable: true}
+		}
+		origins := make(map[string]protocol.Origin)
+		if r.EgressMode == protocol.EgressAllowlist {
+			for _, raw := range r.AllowedOrigins {
+				o, err := protocol.ParseOrigin(raw)
+				if err != nil {
+					return authResult{cacheable: true}
+				}
+				origins[o.Scheme+"://"+o.Address] = o
+			}
+		}
+		return authResult{
+			grant:     grant{runnerID: r.RunnerID, buildID: r.BuildID, mode: r.EgressMode, origins: origins},
+			allowed:   true,
+			cacheable: true,
+		}
+	})
+}
+
+func (s *Server) lookup(ctx context.Context, role, hash string, load func(context.Context) authResult) (grant, bool) {
+	key := cacheKey(role, hash)
+	entry, ok, generation := s.cache.getOrGeneration(key, time.Now())
+	if ok {
+		return entry.grant, entry.allowed
 	}
-	g := grant{runnerID: r.RunnerID, buildID: r.BuildID, mode: r.EgressMode, origins: origins, expires: now.Add(5 * time.Second)}
-	c.Lock()
-	defer c.Unlock()
-	if generation != c.generation {
-		return g, true
+	// Invalidation must separate new callers from still-running lookups as
+	// well as prevent those lookups from writing to the cache.
+	flightKey := key + ":" + strconv.FormatUint(generation, 10)
+	ch := s.flight.DoChan(flightKey, func() (any, error) {
+		entry, ok, generation := s.cache.getOrGeneration(key, time.Now())
+		if ok {
+			return authResult{grant: entry.grant, allowed: entry.allowed}, nil
+		}
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), authLookupTimeout)
+		defer cancel()
+		res := load(lookupCtx)
+		if res.cacheable {
+			ttl := negativeCacheTTL
+			if res.allowed {
+				ttl = positiveCacheTTL
+			}
+			now := time.Now()
+			s.cache.put(key, cacheEntry{
+				role:    role,
+				grant:   res.grant,
+				allowed: res.allowed,
+				expires: now.Add(ttl),
+			}, generation, now)
+		}
+		return res, nil
+	})
+	select {
+	case <-ctx.Done():
+		return grant{}, false
+	case res := <-ch:
+		if res.Err != nil {
+			return grant{}, false
+		}
+		r, ok := res.Val.(authResult)
+		if !ok {
+			return grant{}, false
+		}
+		return r.grant, r.allowed
 	}
-	if len(c.entries) >= cacheLimit {
-		maps.DeleteFunc(c.entries, func(_ string, v grant) bool { return !now.Before(v.expires) })
-	}
-	if len(c.entries) < cacheLimit {
-		c.entries[hash] = g
-	}
-	return g, true
 }

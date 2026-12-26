@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -14,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
-	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -44,6 +42,7 @@ type retainedWorkRequest struct {
 	work      retainedWork
 	body      []byte
 	source    oif.Document
+	refCache  *requestRefCache
 }
 
 type retainedWorkTarget struct {
@@ -121,7 +120,7 @@ func (s surface) readRetainedWork(r *http.Request, x *kernel.Run, authority keya
 	if len(r.URL.Query()) != 0 {
 		return retainedWorkRequest{}, fault.InvalidRequest("invalid_parameter", "This operation does not support query parameters.", nil)
 	}
-	return retainedWorkRequest{server: s, r: r, x: x, authority: authority, reply: reply, work: work, body: body, source: source}, nil
+	return retainedWorkRequest{server: s, r: r, x: x, authority: authority, reply: reply, work: work, body: body, source: source, refCache: newRequestRefCache()}, nil
 }
 
 func (q retainedWorkRequest) target() (retainedWorkTarget, *fault.Error) {
@@ -198,40 +197,45 @@ func (q retainedWorkRequest) boundReference() (*resources.Resource, *fault.Error
 }
 
 func (q retainedWorkRequest) referenced() ([]*resources.Resource, *fault.Error) {
-	previous, err := q.previousResponse()
-	if err != nil {
-		return nil, err
+	cache := q.refCache
+	if cache == nil {
+		cache = newRequestRefCache()
 	}
+	prevID := q.previousResponseID()
 	fileIDs := retainedFileIDs(q.source.Root())
-	files := make([]*resources.Resource, 0, len(fileIDs))
+	keys := make([]refCacheKey, 0, len(fileIDs)+1)
+	if prevID != "" {
+		keys = append(keys, refCacheKey{kind: resources.KindResponse, id: prevID})
+	}
 	for _, fileID := range fileIDs {
-		resolved, _, readErr := q.server.kernel.Refs.ReadDurable(q.r.Context(), refs.DurableKind(resources.KindFile, fileID), q.x.Caller.KeyID(), fileID)
-		if readErr != nil {
+		keys = append(keys, refCacheKey{kind: resources.KindFile, id: fileID})
+	}
+	q.server.prefetchReferencedResources(q.r.Context(), q.x.Caller.KeyID(), cache, keys)
+	out := make([]*resources.Resource, 0, len(keys))
+	for _, key := range keys {
+		entry := cache.entries[key]
+		if entry.err != nil || entry.ref.resource == nil {
 			return nil, retainedReferenceUnavailable()
 		}
-		files = append(files, resolved)
+		out = append(out, entry.ref.resource)
 	}
-	return slices.Concat(previous, files), nil
+	return out, nil
 }
 
-func (q retainedWorkRequest) previousResponse() ([]*resources.Resource, *fault.Error) {
+func (q retainedWorkRequest) previousResponseID() string {
 	value, present := q.source.Root().Lookup("previous_response_id")
 	if !present {
-		return nil, nil
+		return ""
 	}
 	id, isText := value.Text()
-	if !isText || id == "" {
-		return nil, nil
+	if !isText {
+		return ""
 	}
-	resolved, _, readErr := q.server.kernel.Refs.ReadResponseResource(q.r.Context(), q.x.Caller.KeyID(), id)
-	if readErr != nil {
-		return nil, retainedReferenceUnavailable()
-	}
-	return []*resources.Resource{resolved}, nil
+	return id
 }
 
 func (q retainedWorkRequest) rewrite(target retainedWorkTarget) ([]byte, *fault.Error) {
-	rewritten, err := q.server.rewriteRetainedRequest(q.r.Context(), q.x, q.authority, target.pin, target.route, q.source, q.work.codec())
+	rewritten, err := q.server.rewriteRetainedRequest(q.r.Context(), q.x, q.authority, target.pin, target.route, q.source, q.work.codec(), q.refCache)
 	if err != nil {
 		return nil, retainedReferenceUnavailable()
 	}

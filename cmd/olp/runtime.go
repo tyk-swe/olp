@@ -78,6 +78,7 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 		if err != nil {
 			return runtimeCore{}, err
 		}
+		orchestrator.OnStageInvalidate = proxy.InvalidateStage
 		core.proxy = proxy
 	}
 	if c.Valkey.CacheURL != "" {

@@ -6,6 +6,7 @@
   import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { metadataFacts } from '#lib/features/providers/provider-models/modelMetadata.js';
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
+  import { formatReferencePrice } from '#lib/features/providers/provider-models/referencePrice.js';
   import type { ProviderModelInventory } from '#lib/domain/providers/api.js';
 
   let {
@@ -34,24 +35,26 @@
     onSelectAll?: (entries: ProviderModelInventory[], selected: boolean) => void;
   } = $props();
 
+  const canSelect = $derived(canManage || canPublish);
   const isEligible = (entry: ProviderModelInventory) =>
     entry.model.enabled && entry.available && entry.model.capabilities.length > 0;
+  const isSelectable = (entry: ProviderModelInventory) => canManage || isEligible(entry);
 
-  const eligibleEntries = $derived(inventory.filter(isEligible));
-  const selectedEligibleCount = $derived(eligibleEntries.filter((entry) => selectedIds.has(entry.model.id)).length);
-  const allEligibleSelected = $derived(eligibleEntries.length > 0 && selectedEligibleCount === eligibleEntries.length);
-  const someEligibleSelected = $derived(selectedEligibleCount > 0 && selectedEligibleCount < eligibleEntries.length);
+  const selectableEntries = $derived(inventory.filter(isSelectable));
+  const selectedCount = $derived(selectableEntries.filter((entry) => selectedIds.has(entry.model.id)).length);
+  const allSelected = $derived(selectableEntries.length > 0 && selectedCount === selectableEntries.length);
+  const someSelected = $derived(selectedCount > 0 && selectedCount < selectableEntries.length);
 </script>
 
 {#snippet selectionHeader()}
   <input
     type="checkbox"
     data-select-all
-    aria-label="Select all eligible models on this page"
-    checked={allEligibleSelected}
-    indeterminate={someEligibleSelected}
-    disabled={busy || updating || eligibleEntries.length === 0}
-    onchange={(event) => onSelectAll?.(eligibleEntries, event.currentTarget.checked)}
+    aria-label={canManage ? 'Select all models on this page' : 'Select all eligible models on this page'}
+    checked={allSelected}
+    indeterminate={someSelected}
+    disabled={busy || updating || selectableEntries.length === 0}
+    onchange={(event) => onSelectAll?.(selectableEntries, event.currentTarget.checked)}
   />
 {/snippet}
 
@@ -62,11 +65,12 @@
   label="Provider models"
   busy={updating}
   columns={[
-    ...(canPublish ? [{ label: 'Select', class: 'select-col', header: selectionHeader }] : []),
+    ...(canSelect ? [{ label: 'Select', class: 'select-col', header: selectionHeader }] : []),
     'Model',
     'Provider',
     'Context',
     'Max output',
+    'Price (in / out / 1M)',
     'Capabilities and source',
     'Route eligibility',
     'Route'
@@ -75,14 +79,17 @@
   {#snippet row(entry)}
     {@const facts = metadataFacts(entry.metadata)}
     {@const lifecycle = lifecycleNotice(entry.lifecycle)}
-    {@const eligible = isEligible(entry)}
-    {#if canPublish}
+    {@const price = formatReferencePrice(entry.reference_price)}
+    {@const selectable = isSelectable(entry)}
+    {#if canSelect}
       <td class="select-col">
         <input
           type="checkbox"
-          aria-label={`Select ${entry.model.upstream_model} for bulk route publishing`}
-          checked={eligible && selectedIds.has(entry.model.id)}
-          disabled={busy || updating || !eligible}
+          aria-label={canManage
+            ? `Select ${entry.model.upstream_model}`
+            : `Select ${entry.model.upstream_model} for bulk route publishing`}
+          checked={selectable && selectedIds.has(entry.model.id)}
+          disabled={busy || updating || !selectable}
           onchange={(event) => onSelect?.(entry, event.currentTarget.checked)}
         />
       </td>
@@ -112,6 +119,16 @@
     </td>
     <td>{formatInteger(entry.metadata.context_length)}</td>
     <td>{formatInteger(entry.metadata.max_output_tokens)}</td>
+    <td class="price-cell">
+      {#if price.listed}
+        <span class="price-rates">{price.summary}</span>
+        {#if price.cached}
+          <small class="price-cached">{price.cached}</small>
+        {/if}
+      {:else}
+        <span class="price-unlisted">{price.summary}</span>
+      {/if}
+    </td>
     <td>
       <div class="capabilities">
         {#each entry.model.capabilities as capability (`${capability.operation}-${capability.surface}-${capability.mode}`)}
@@ -155,6 +172,22 @@
   .select-col {
     width: 2.25rem;
     text-align: center;
+  }
+  .price-cell {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .price-rates {
+    display: block;
+  }
+  .price-cached {
+    display: block;
+    margin-top: 0.15rem;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+  .price-unlisted {
+    color: var(--foreground-muted);
   }
   code {
     font-size: var(--text-caption);

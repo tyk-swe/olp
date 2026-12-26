@@ -241,6 +241,46 @@ func TestSnapshotsInstallOnTheirOwnBasis(t *testing.T) {
 	}
 }
 
+func TestInstallSnapshotDecodesStaleDurableVersion(t *testing.T) {
+	t.Parallel()
+	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	snapshot := limits.Snapshot{
+		Basis: limits.BasisCost, OwnerID: owner,
+		Windows: limits.Windows{
+			DailyID: 1, DailyStart: day, DailyEnd: day.Add(24 * time.Hour),
+			WeeklyID: 1, WeeklyStart: day, WeeklyEnd: day.Add(7 * 24 * time.Hour),
+			MonthlyID: 2, MonthlyStart: day, MonthlyEnd: day.AddDate(0, 1, 0),
+		},
+		DailyAccrued: "0.5", WeeklyAccrued: "0.5", MonthlyAccrued: "0.6",
+	}
+	durable := &Durable{Version: 3, Open: "1.0"}
+
+	for _, tc := range []struct {
+		name   string
+		detail string
+		want   error
+	}{
+		{name: "stale durable version", detail: "stale_durable_version", want: ErrStaleDurableVersion},
+		{name: "invalid arguments", detail: "invalid_arguments", want: limits.ErrUnexpectedResponse},
+		{name: "malformed durable state", detail: "malformed_durable_cost_state", want: limits.ErrMalformedState},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := &scripted{answer: func([]string) (any, error) {
+				return []any{int64(1), int64(-1), tc.detail, int64(0), int64(0)}, nil
+			}}
+			runner, err := NewRunner(server, "olp:test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = runner.InstallSnapshot(t.Context(), snapshot, durable)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("InstallSnapshot(%s) error = %v, want %v", tc.detail, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestScriptComposition(t *testing.T) {
 	t.Parallel()
 

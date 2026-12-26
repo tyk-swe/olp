@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"golang.org/x/sync/singleflight"
 )
 
 type Config struct {
@@ -28,7 +29,8 @@ type Config struct {
 
 type Server struct {
 	auth    Authorizer
-	cache   runnerCache
+	cache   authCache
+	flight  singleflight.Group
 	blocked blockedStore
 }
 
@@ -42,7 +44,7 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 	return &Server{
 		auth:  auth,
-		cache: runnerCache{entries: make(map[string]grant)},
+		cache: authCache{entries: make(map[string]cacheEntry)},
 		blocked: blockedStore{
 			shared: cfg.Shared, notify: cfg.OnBlocked,
 			prefix:  coordination.Namespace(cfg.InstallationID) + "runner:blocked:",

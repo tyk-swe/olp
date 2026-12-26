@@ -112,7 +112,7 @@ func (t *Terminal) captureTerminal(ctx context.Context, env Envelope) bool {
 	}
 	var document map[string]json.RawMessage
 	if t.Input.Valid() {
-		_ = json.Unmarshal(t.Input.Bytes(), &document)
+		document = t.Input.Fields()
 	}
 	t.Capture.CaptureDocument(document)
 	streaming := t.Streaming

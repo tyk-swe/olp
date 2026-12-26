@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
+	"golang.org/x/sync/singleflight"
 )
 
 type Session struct {
@@ -23,9 +24,10 @@ func NewSession(store *Store, syncer *Syncer) *Session {
 }
 
 const (
-	versionCacheSize = 8192
-	reconcileBatch   = 128
-	firstOwner       = "00000000-0000-0000-0000-000000000000"
+	versionCacheSize  = 8192
+	reconcileBatch    = 128
+	firstOwner        = "00000000-0000-0000-0000-000000000000"
+	syncFlightTimeout = 10 * time.Second
 )
 
 type versionCache struct {
@@ -39,7 +41,7 @@ func (c *versionCache) current(owner string, version int64) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.seen[owner] == version
+	return c.seen[owner] >= version
 }
 
 func (c *versionCache) record(owner string, version int64) {
@@ -48,7 +50,17 @@ func (c *versionCache) record(owner string, version int64) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.seen[owner]; !ok && len(c.seen) >= versionCacheSize {
+	if c.seen == nil {
+		c.seen = map[string]int64{}
+	}
+	if cur, ok := c.seen[owner]; ok {
+		if version <= cur {
+			return
+		}
+		c.seen[owner] = version
+		return
+	}
+	if len(c.seen) >= versionCacheSize {
 		for evicted := range c.seen {
 			delete(c.seen, evicted)
 			break
@@ -57,10 +69,25 @@ func (c *versionCache) record(owner string, version int64) {
 	c.seen[owner] = version
 }
 
+type basisProjection struct {
+	snapshot limits.Snapshot
+	durable  scripts.Durable
+}
+
+type ownerProjection struct {
+	version int64
+	bases   [2]basisProjection
+}
+
 type Syncer struct {
-	store    *Store
-	scripts  scripts.Runner
-	versions versionCache
+	store      *Store
+	scripts    scripts.Runner
+	versions   versionCache
+	syncFlight singleflight.Group
+
+	flightTimeout   time.Duration
+	readProjection  func(context.Context, string) (ownerProjection, error)
+	installSnapshot func(context.Context, limits.Snapshot, *scripts.Durable) (limits.Installed, error)
 
 	reconcileMu    sync.Mutex
 	reconcileAfter string
@@ -71,43 +98,116 @@ func NewSyncer(store *Store, runner scripts.Runner) *Syncer {
 }
 
 func (y *Syncer) SyncOwner(ctx context.Context, owner string) error {
-	if !ids.Valid(owner) {
-		return ErrAuthority
-	}
-	return y.store.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockOwners(ctx, tx, []limits.Owner{{ID: owner}}); err != nil {
-			return err
-		}
-		return y.syncOwnerTx(ctx, tx, owner)
-	})
+	_, err := y.syncOwnerVersion(ctx, owner)
+	return err
 }
 
-func (y *Syncer) syncOwnerTx(ctx context.Context, tx pgx.Tx, owner string) error {
+func (y *Syncer) syncOwnerVersion(ctx context.Context, owner string) (int64, error) {
+	if !ids.Valid(owner) {
+		return 0, ErrAuthority
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	timeout := y.flightTimeout
+	if timeout <= 0 {
+		timeout = syncFlightTimeout
+	}
+	ch := y.syncFlight.DoChan(owner, func() (any, error) {
+		flightCtx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		return y.syncOwnerOnce(flightCtx, owner)
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return 0, res.Err
+		}
+		version, _ := res.Val.(int64)
+		return version, nil
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
+}
+
+func (y *Syncer) syncOwnerOnce(ctx context.Context, owner string) (int64, error) {
+	proj, err := y.loadOwnerProjection(ctx, owner)
+	if err != nil {
+		return 0, err
+	}
+	if err := y.installOwnerProjection(ctx, owner, proj); err != nil {
+		return 0, err
+	}
+	return proj.version, nil
+}
+
+func (y *Syncer) loadOwnerProjection(ctx context.Context, owner string) (ownerProjection, error) {
+	if y.readProjection != nil {
+		return y.readProjection(ctx, owner)
+	}
+	var proj ownerProjection
+	err := y.store.inReadSnapshotTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		proj, err = readOwnerProjectionTx(ctx, tx, owner)
+		return err
+	})
+	return proj, err
+}
+
+func readOwnerProjectionTx(ctx context.Context, tx pgx.Tx, owner string) (ownerProjection, error) {
 	w, err := ledger.CurrentBudgetWindows(ctx, tx, time.Now())
 	if err != nil {
-		return err
+		return ownerProjection{}, err
 	}
 	var version int64
 	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT version FROM olp.execution_debit_versions WHERE owner_id=$1),0)`, owner).Scan(&version); err != nil {
-		return err
+		return ownerProjection{}, err
 	}
-	for _, basis := range [...]limits.Basis{limits.BasisCost, limits.BasisCharge} {
+	proj := ownerProjection{version: version}
+	for i, basis := range [...]limits.Basis{limits.BasisCost, limits.BasisCharge} {
 		durable := scripts.Durable{Version: version}
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(GREATEST(0,o.bound-CASE WHEN o.basis='charge' THEN d.observed_charge ELSE d.observed_cost END)),0)::text,COALESCE(bool_or(d.bound_violation OR d.state='conflict'),false)
  FROM olp.execution_debit_owners o JOIN olp.execution_debits d ON d.id=o.dispatch_id
  WHERE o.owner_id=$1 AND o.basis=$2 AND d.closed_at IS NULL`, owner, basis).Scan(&durable.Open, &durable.Blocked); err != nil {
-			return err
+			return ownerProjection{}, err
 		}
 		snapshot, err := spendTx(ctx, tx, limits.Owner{ID: owner, Basis: basis}, w)
 		if err != nil {
-			return err
+			return ownerProjection{}, err
 		}
-		if _, err := y.scripts.InstallSnapshot(ctx, snapshot, &durable); err != nil {
+		proj.bases[i] = basisProjection{snapshot: snapshot, durable: durable}
+	}
+	return proj, nil
+}
+
+func (y *Syncer) installOwnerProjection(ctx context.Context, owner string, proj ownerProjection) error {
+	install := y.installSnapshot
+	if install == nil {
+		install = y.scripts.InstallSnapshot
+	}
+	stale := false
+	for _, b := range proj.bases {
+		durable := b.durable
+		if _, err := install(ctx, b.snapshot, &durable); err != nil {
+			if errors.Is(err, scripts.ErrStaleDurableVersion) {
+				stale = true
+				continue
+			}
 			return err
 		}
 	}
-	y.versions.record(owner, version)
+	if !stale {
+		y.versions.record(owner, proj.version)
+	}
 	return nil
+}
+
+func (y *Syncer) syncOwnerTx(ctx context.Context, tx pgx.Tx, owner string) error {
+	proj, err := readOwnerProjectionTx(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	return y.installOwnerProjection(ctx, owner, proj)
 }
 
 type windowSpend struct {
@@ -162,10 +262,23 @@ func (y *Syncer) CheckOwnerAccounting(ctx context.Context, owner string) error {
 	if pending {
 		return limits.ErrUninitializedCost
 	}
-	if y.versions.current(owner, version) {
+	return ensureOwnerVersion(ctx, owner, version, &y.versions, y.syncOwnerVersion)
+}
+
+func ensureOwnerVersion(ctx context.Context, owner string, version int64, versions *versionCache, syncOwner func(context.Context, string) (int64, error)) error {
+	if versions.current(owner, version) {
 		return nil
 	}
-	return y.SyncOwner(ctx, owner)
+	synced, err := syncOwner(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if synced < version && !versions.current(owner, version) {
+		if _, err := syncOwner(ctx, owner); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (y *Syncer) CheckOwnersAccounting(ctx context.Context, owners []string) error {
@@ -176,10 +289,10 @@ func (y *Syncer) CheckOwnersAccounting(ctx context.Context, owners []string) err
 	if len(unique) == 1 {
 		return y.CheckOwnerAccounting(ctx, unique[0])
 	}
-	return checkOwnersAccounting(ctx, y.store.pool, unique, &y.versions, y.SyncOwner)
+	return checkOwnersAccounting(ctx, y.store.pool, unique, &y.versions, y.syncOwnerVersion)
 }
 
-func checkOwnersAccounting(ctx context.Context, q ownerAccountingQuerier, owners []string, versions *versionCache, syncOwner func(context.Context, string) error) error {
+func checkOwnersAccounting(ctx context.Context, q ownerAccountingQuerier, owners []string, versions *versionCache, syncOwner func(context.Context, string) (int64, error)) error {
 	rows, err := q.Query(ctx, `SELECT u.owner::text,olp.has_pending_resource_usage(u.owner),COALESCE(v.version,0)
  FROM unnest($1::uuid[]) AS u(owner)
  LEFT JOIN olp.execution_debit_versions v ON v.owner_id=u.owner`, owners)
@@ -205,10 +318,8 @@ func checkOwnersAccounting(ctx context.Context, q ownerAccountingQuerier, owners
 		}
 	}
 	for _, s := range statuses {
-		if !versions.current(s.owner, s.version) {
-			if err := syncOwner(ctx, s.owner); err != nil {
-				return err
-			}
+		if err := ensureOwnerVersion(ctx, s.owner, s.version, versions, syncOwner); err != nil {
+			return err
 		}
 	}
 	return nil

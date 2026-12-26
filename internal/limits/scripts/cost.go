@@ -2,6 +2,7 @@ package scripts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -10,7 +11,10 @@ import (
 	"github.com/tyk-swe/olp/internal/limits"
 )
 
-var ErrDurableMissing = fmt.Errorf("durable debit projection is missing: %w", limits.ErrUninitializedCost)
+var (
+	ErrDurableMissing      = fmt.Errorf("durable debit projection is missing: %w", limits.ErrUninitializedCost)
+	ErrStaleDurableVersion = errors.New("durable debit projection version is stale")
+)
 
 type CostCaps struct {
 	Owner     limits.Owner
@@ -198,6 +202,8 @@ func decodeInstalled(value any) (limits.Installed, error) {
 	switch {
 	case ok && f.status == 1 && f.detail == "ok" && (f.first == 0 || f.first == 1) && (f.second == 0 || f.second == 1):
 		return limits.Installed{Daily: f.first == 1, Monthly: f.second == 1}, nil
+	case ok && f.status == -1 && f.first == 0 && f.second == 0 && f.detail == "stale_durable_version":
+		return limits.Installed{}, ErrStaleDurableVersion
 	case ok && f.status == -1 && f.first == 0 && f.second == 0 && malformedCost(f.detail):
 		return limits.Installed{}, limits.ErrMalformedState
 	default:

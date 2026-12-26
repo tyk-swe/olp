@@ -98,11 +98,15 @@
       <div>
         <dt>Trace ID</dt>
         <dd class="mono">
-          {#if data.trace_url}
-            <a href={data.trace_url} target="_blank" rel="noreferrer">
-              {data.trace_id}
-            </a>
-          {:else}{data.trace_id}{/if}
+          <a href={resolve(`traces/${encodeURIComponent(data.trace_id)}`)}>
+            {data.trace_id}
+          </a>
+          <small class="id-meta">
+            <CopyButton value={data.trace_id} label="Copy ID" context={`trace ${data.trace_id}`} />
+            {#if data.trace_url}
+              <a href={data.trace_url} target="_blank" rel="noreferrer">External trace</a>
+            {/if}
+          </small>
         </dd>
       </div>
     {/if}

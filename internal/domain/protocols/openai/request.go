@@ -215,19 +215,18 @@ func toolsField(fields map[string]json.RawMessage, doc oif.Value) error {
 }
 
 func lookupValue(fields map[string]json.RawMessage, doc oif.Value, name string) (oif.Value, bool) {
+	if raw, present := fields[name]; present {
+		parsed, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true})
+		if err != nil {
+			return oif.Value{}, false
+		}
+		return parsed.Root(), true
+	}
 	if doc.Kind() == oif.Object {
 		value, _ := doc.Lookup(name)
 		return value, true
 	}
-	raw, present := fields[name]
-	if !present {
-		return oif.Value{}, true
-	}
-	parsed, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true})
-	if err != nil {
-		return oif.Value{}, false
-	}
-	return parsed.Root(), true
+	return oif.Value{}, true
 }
 
 func integerField(fields map[string]json.RawMessage, name string, positive bool) error {
@@ -251,6 +250,27 @@ func numberField(fields map[string]json.RawMessage, name string) error {
 		return invalid(name, name+" must be a number.")
 	}
 	return nil
+}
+
+func ValidateWithChanges(r *wire.Request, set map[string]json.RawMessage, remove map[string]bool) error {
+	doc := r.OIF().Document()
+	var read []string
+	switch r.Family {
+	case wire.Chat:
+		read = []string{"messages", "tools", "stream_options", "response_format"}
+	case wire.Responses, wire.InputTokens:
+		read = []string{"input", "tools"}
+	}
+	fields := doc.FieldsWithout(read...)
+	if fields == nil {
+		return &wire.RequestError{Code: "invalid_json", Message: "The request body must be one JSON object."}
+	}
+	for name := range remove {
+		delete(fields, name)
+	}
+	maps.Copy(fields, set)
+	validation := *r
+	return validateFields(&validation, fields, doc.Root(), "")
 }
 
 func EncodeFieldsWithProvenance(r *wire.Request, upstreamModel string, defaults map[string]json.RawMessage) (map[string]json.RawMessage, []oif.Provenance, error) {

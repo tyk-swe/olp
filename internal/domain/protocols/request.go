@@ -287,35 +287,47 @@ func countDefaults(encodedWire wire.Format, defaults Object) Object {
 	return out
 }
 
-func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool, policy ReasoningPolicy) (string, wire.Format, error) {
+func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool, policy ReasoningPolicy) (oif.Document, wire.Format, error) {
 	if r.Family == wire.Completions && encodedWire != wire.Completions {
 		return encodeCompletionChat(r, encodedWire, kind, vendor, model, defaults, applied)
 	}
 	if encodedWire == wire.Completions && r.Family != wire.Completions {
-		return "", encodedWire, unsupported("completions_mapping")
+		return oif.Document{}, encodedWire, unsupported("completions_mapping")
 	}
 	if r.Family.Operation() == "token_count" {
 		defaults = countDefaults(encodedWire, defaults)
 	}
 	native := encodedWire == r.Family || (encodedWire == wire.Gemini && r.Family == wire.GeminiStream)
 	_, shape, _ := vendors.Shape(vendor, r.Family.Operation())
-	f, err := prepareSourceFields(r, vendor, model, shape, defaults, native, applied)
-	if err != nil {
-		return "", encodedWire, err
-	}
 	if native {
-		encoded, err := encodeNativeTarget(r.Family, vendor, model, shape, f)
-		return encoded, encodedWire, err
+		doc, err := patchNativeTarget(r, vendor, model, shape, defaults, applied)
+		return doc, encodedWire, err
 	}
+	f, err := prepareSourceFields(r, vendor, model, shape, defaults, false, applied)
+	if err != nil {
+		return oif.Document{}, encodedWire, err
+	}
+	var body string
 	if r.Family == wire.Embeddings {
 		encoded, family, err := encodeNativeEmbeddings(encodedWire, f, model)
-		return string(encoded), family, err
-	}
-	if r.Family == wire.Rerank && encodedWire == wire.BedrockRerank {
+		if err != nil {
+			return oif.Document{}, family, err
+		}
+		body, encodedWire = string(encoded), family
+	} else if r.Family == wire.Rerank && encodedWire == wire.BedrockRerank {
 		encoded, err := encodeBedrockRerank(f, model)
-		return string(encoded), encodedWire, err
+		if err != nil {
+			return oif.Document{}, encodedWire, err
+		}
+		body = string(encoded)
+	} else {
+		body, encodedWire, err = encodeTranslatedTarget(r, encodedWire, vendor, model, shape, f, defaults, applied, providerFetchedDocuments, policy)
+		if err != nil {
+			return oif.Document{}, encodedWire, err
+		}
 	}
-	return encodeTranslatedTarget(r, encodedWire, vendor, model, shape, f, defaults, applied, providerFetchedDocuments, policy)
+	doc, err := oif.ParseJSONString(body, r.OIF().Document().Limits())
+	return doc, encodedWire, err
 }
 
 // ParameterNames is used by strict routing policies. Delivery fields never

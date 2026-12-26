@@ -1,7 +1,7 @@
 package interaction
 
 import (
-	"bytes"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -162,18 +162,20 @@ func (t *Template) wrapHostedBody(request *wire.Request, config connectors.Confi
 	if t.profile.Hosting != "vertex-anthropic" && t.profile.Hosting != "bedrock-anthropic-invoke" {
 		return prepared, nil, nil
 	}
-	wrapped, err := config.WrapBody(effective.Bytes(), t.wire)
+	wrapped, changed, err := config.WrapDocument(effective, t.wire)
 	if err != nil {
+		if _, ok := errors.AsType[*oif.SourceError](err); ok {
+			return oif.Prepared{}, nil, incompatible("target_capability", "/request", "bounded_buffering", "The hosted invocation exceeds its compiled bounds.")
+		}
 		return oif.Prepared{}, nil, incompatible("target_capability", "/profile", "hosting_wrapper", "The hosting wrapper conflicts with native request requirements.")
 	}
-	if bytes.Equal(wrapped, effective.Bytes()) {
+	if !changed {
 		return prepared, nil, nil
 	}
-	document, err := oif.ParseJSON(wrapped, oif.Limits{MaxBytes: t.config.MaxBodyBytes})
-	if err != nil {
+	if wrapped.Len() > t.config.MaxBodyBytes {
 		return oif.Prepared{}, nil, incompatible("target_capability", "/request", "bounded_buffering", "The hosted invocation exceeds its compiled bounds.")
 	}
-	hosted, err := oif.PrepareDestination(request.OIF(), prepared.Descriptor(), document, oif.IdentityBinding, "qualified hosting model and native API revision binding")
+	hosted, err := oif.PrepareDestination(request.OIF(), prepared.Descriptor(), wrapped, oif.IdentityBinding, "qualified hosting model and native API revision binding")
 	if err != nil {
 		return oif.Prepared{}, nil, err
 	}

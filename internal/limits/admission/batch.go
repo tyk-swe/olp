@@ -111,10 +111,17 @@ func (l *Limiter) repairCostBatch(ctx context.Context, entries []costBatchEntry,
 	if len(missing) == 0 {
 		return errs
 	}
+	syncResults := make(map[string]error, len(missing))
 	var retryIdx []int
 	var retryCalls []scripts.Call
 	for _, idx := range missing {
-		if syncErr := l.durable.SyncOwner(ctx, entries[idx].budget.Owner.ID); syncErr != nil {
+		ownerID := entries[idx].budget.Owner.ID
+		syncErr, synced := syncResults[ownerID]
+		if !synced {
+			syncErr = l.durable.SyncOwner(ctx, ownerID)
+			syncResults[ownerID] = syncErr
+		}
+		if syncErr != nil {
 			errs[idx] = syncErr
 			continue
 		}

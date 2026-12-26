@@ -8,23 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
-
-// encodeRerank conforms a rerank request to the vendor's reviewed rerank
-// shape. Rerank has no common wire, so a vendor without one is refused.
-func encodeRerank(vendor string, f Object) ([]byte, error) {
-	delete(f, "stream")
-	if docs := arr(f["documents"]); len(docs) > 0 && present(f["top_n"]) {
-		if topN, ok := count(f["top_n"]); ok && topN > int64(len(docs)) {
-			f["top_n"] = raw(len(docs))
-		}
-	}
-	if _, shape, reviewed := vendors.Shape(vendor, "rerank"); reviewed {
-		conform(shape, f)
-	}
-	return json.Marshal(f)
-}
 
 func rerankLimit(r *wire.Request) (int64, bool) {
 	if r == nil {
