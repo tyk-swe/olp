@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
-	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,7 +112,6 @@ func fanoutRetained[T any](ctx context.Context, total, workers int, fn func(cont
 }
 
 type retainedListQuery struct {
-	upstream  url.Values
 	limit     int
 	cursor    string
 	ascending bool
@@ -189,9 +189,19 @@ func retainedListParameters(e retained.Endpoint) (size, cursor string) {
 	return "limit", "after"
 }
 
+func unsupportedRetainedListQueryParam(name string) *fault.Error {
+	return fault.InvalidRequest("invalid_parameter", "Unsupported query parameter: "+name+".", &name)
+}
+
 func readRetainedListQuery(r *http.Request, e retained.Endpoint) (retainedListQuery, *fault.Error) {
 	sizeParam, cursorParam := retainedListParameters(e)
 	asked := r.URL.Query()
+	for _, name := range slices.Sorted(maps.Keys(asked)) {
+		if name == sizeParam || name == cursorParam || name == "order" || (e.Surface == "gemini" && name == "key") {
+			continue
+		}
+		return retainedListQuery{}, unsupportedRetainedListQueryParam(name)
+	}
 	order := asked.Get("order")
 	if order != "" && order != "asc" && order != "desc" {
 		return retainedListQuery{}, fault.InvalidRequest("invalid_parameter", "order must be asc or desc.", nil)
@@ -201,13 +211,7 @@ func readRetainedListQuery(r *http.Request, e retained.Endpoint) (retainedListQu
 		return retainedListQuery{}, refusal
 	}
 	cursor := asked.Get(cursorParam)
-	asked.Del(sizeParam)
-	asked.Del(cursorParam)
-	asked.Del("order")
-	if e.Surface == "gemini" {
-		asked.Del("key")
-	}
-	return retainedListQuery{upstream: asked, limit: limit, cursor: cursor, ascending: order == "asc", route: strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))}, nil
+	return retainedListQuery{limit: limit, cursor: cursor, ascending: order == "asc", route: strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))}, nil
 }
 
 func retainedPageSize(raw string) (int, *fault.Error) {
@@ -467,15 +471,18 @@ func (l retainedListing) fetchItem(waveCtx, parentCtx context.Context, ledger *k
 	}
 }
 
-func (l retainedListing) ask(ctx context.Context, entry kernel.RetainedListEntry) (*kernel.PinnedResponse, *kernel.PinnedExchange, bool, *fault.Error) {
-	e, p := l.endpoint, entry.Pin
+func retainedObjectURL(e retained.Endpoint, p *kernel.Pin, upstreamID string) (string, error) {
 	object := retained.Endpoint{Family: e.Family, Action: "get", Method: "GET", Pattern: e.Path + "/{id}"}
-	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, retainedUpstreamPath(object, map[string]string{"id": entry.Resource.UpstreamID}), l.query.upstream)
+	return p.Provider.Connector().ResourceURL(p.Model, retainedUpstreamPath(object, map[string]string{"id": upstreamID}), nil)
+}
+
+func (l retainedListing) ask(ctx context.Context, entry kernel.RetainedListEntry) (*kernel.PinnedResponse, *kernel.PinnedExchange, bool, *fault.Error) {
+	endpoint, urlErr := retainedObjectURL(l.endpoint, entry.Pin, entry.Resource.UpstreamID)
 	if urlErr != nil {
 		return nil, nil, false, pinned.PinUnavailable()
 	}
 	admission := entry.Admission
-	native, exchange, callErr := l.server.kernel.Retained.PinnedDoDetached(ctx, l.x, p, entry.Route, &admission, http.MethodGet, endpoint, nil, "")
+	native, exchange, callErr := l.server.kernel.Retained.PinnedDoDetached(ctx, l.x, entry.Pin, entry.Route, &admission, http.MethodGet, endpoint, nil, "")
 	if callErr == nil {
 		return native, exchange, false, nil
 	}

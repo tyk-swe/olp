@@ -145,6 +145,8 @@ AWS Bedrock Runtime SDK clients target `{gateway}/bedrock` with the published OL
 
 Every retained provider resource (files, batches, stored Responses, fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini context caches and agents, Vertex tuning jobs) gets a gateway-owned ID pinned to its creation route revision, target, slot, and credential version. Follow-up calls route directly to that pinned credential with no failover (`provider_resource_credential_unavailable` if revoked), and foreign IDs appear as missing. Creation without a `model` field requires `X-OLP-Route`, and stateful APIs (`store: true`, `background: true`, `previous_response_id`, `/v1/responses/compact`, non-batch files, native Anthropic/Gemini/cloud batch and resource APIs) require key policy `allow_provider_state`.
 
+Top-level retained resource list endpoints paginate locally over owned resources and fan out clean per-resource `GET /{id}` reads with no list query parameters attached. Each surface accepts only its supported pagination parameters: `limit`, `after`, and `order` on OpenAI; `limit`, `page` (skills) or `after_id`, and `order` on Anthropic; `pageSize`, `pageToken`, `order`, and `key` on Gemini context caches (`page_size`, `page_token`, and `key` on Gemini agents); and `pageSize`, `pageToken`, and `order` on native Vertex tuning jobs. Any other query parameter (such as `before`, `before_id`, `purpose`, `source`, `filter`, or unknown keys) is refused at ingress with HTTP 400 (`invalid_parameter`) before reserving leases or issuing upstream requests.
+
 ### Batch styles
 
 | Provider and surface | Mode | Scope |
