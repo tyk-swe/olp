@@ -168,7 +168,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, auth := keyRing(t, "01"), secrets.NewAuthKey([]byte(strings.Repeat("k", 32)), installation)
+	keys, auth := keyRing(t, "01"), secrets.NewAuthKey(make([]byte, 32), installation)
 	if err := access.PrepareInstallation(ctx, pool, installation, auth, keys); err != nil {
 		t.Fatal(err)
 	}

@@ -19,22 +19,22 @@ import (
 
 // Cancel invokes the upstream provider cancellation endpoint for the given
 // batch adapter and returns the raw provider response body.
-func (r Readers) Cancel(ctx context.Context, adapter connectors.BatchAdapter, settlement batches.Settlement, target Target) ([]byte, error) {
-	if settlement.UpstreamID == "" {
+func (r Readers) Cancel(ctx context.Context, adapter connectors.BatchAdapter, upstreamID string, target Target) ([]byte, error) {
+	if upstreamID == "" {
 		return nil, errors.New("batch upstream identity is unavailable")
 	}
 	var path string
 	switch adapter {
 	case connectors.BatchOpenAI, connectors.BatchTogether, connectors.BatchMistral, connectors.BatchGeminiManaged:
-		path = JobsPath(adapter, settlement.UpstreamID, true)
+		path = JobsPath(adapter, upstreamID, true)
 	case connectors.BatchAnthropic:
-		path = "messages/batches/" + url.PathEscape(settlement.UpstreamID) + "/cancel"
+		path = "messages/batches/" + url.PathEscape(upstreamID) + "/cancel"
 	case connectors.BatchGemini:
-		path = "batches/" + url.PathEscape(settlement.UpstreamID) + ":cancel"
+		path = "batches/" + url.PathEscape(upstreamID) + ":cancel"
 	case connectors.BatchVertex:
-		path = "batchPredictionJobs/" + url.PathEscape(settlement.UpstreamID) + ":cancel"
+		path = "batchPredictionJobs/" + url.PathEscape(upstreamID) + ":cancel"
 	case connectors.BatchBedrock:
-		path = "model-invocation-job/" + url.PathEscape(settlement.UpstreamID) + "/stop"
+		path = "model-invocation-job/" + url.PathEscape(upstreamID) + "/stop"
 	default:
 		return nil, fmt.Errorf("batch adapter %q does not support cancellation", adapter)
 	}

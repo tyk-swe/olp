@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -18,12 +19,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
+	batchesadmin "github.com/tyk-swe/olp/internal/resources/batches/admin"
+	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -886,6 +893,69 @@ func TestStoredResponseStreamResumeAndSettlement(t *testing.T) {
 		if got, asked := attempts(envelope), native.asked(); strings.Join(kinds, " ") != tc.kinds || len(asked) != 1 || asked[0] != tc.asked || envelope.Outcome != tc.outcome || envelope.ErrorClass != tc.class || got != tc.attempt {
 			t.Errorf("%s delivered %q after asking the provider %q and was recorded as %s %q with %q, want %q after %q recorded as %s %q with %q",
 				tc.name, kinds, asked, envelope.Outcome, envelope.ErrorClass, got, tc.kinds, tc.asked, tc.outcome, tc.class, tc.attempt)
+		}
+	}
+}
+
+func TestBatchManagementRefreshAndRetry(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	const slug, model = "batch-ops", "batch-model"
+	provider := &retainedUpstream{replies: func(request string, nth int) map[string]string {
+		replies := openAIReplies(request, nth)
+		replies["GET /batches/batch_provider-owned"] = `{"id":"batch_provider-owned","status":"completed","endpoint":"/v1/chat/completions","input_file_id":"file-provider-owned","error_file_id":"file-failed"}`
+		replies["GET /files/file-failed/content"] = `{"custom_id":"one","error":{"code":"failed"}}`
+		replies["GET /files/file-provider-owned/content"] = batchLine(model)
+		if nth > 1 {
+			replies["POST /files"] = `{"id":"file-retry"}`
+			replies["POST /batches"] = `{"id":"batch_retry","status":"validating","endpoint":"/v1/chat/completions","input_file_id":"file-retry"}`
+		}
+		return replies
+	}}
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: slug, model: model, kind: "azure_openai", operations: []string{"generation", "batch"}, upstream: provider,
+	})
+	g.key(t, "owner")
+	file := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", batchFileForm(batchLine(slug)), 200)
+	g.post(t, "owner", "/v1/batches", "application/json", `{"input_file_id":"`+file.ID+`","endpoint":"/v1/chat/completions","completion_window":"24h"}`, 200)
+	client := managementHTTPAs(t, pool, g.fixture.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+		(&batchesadmin.API{
+			Access: server, Resolver: resources.NewResolver(pool), Credentials: g.runtime, Egress: policy,
+			Client: policy.Client(time.Minute), Readers: upstream.New(transport.NewAuth(policy, func(string) string { return "" }), policy), Release: g.runtime.Release,
+		}).Register(mux)
+	})
+	const jobs = "/api/v1/batch-jobs"
+	listed := client.call(t, "GET", jobs, "", "")
+	var list contract.BatchJobListResponse
+	if json.Unmarshal(listed.body, &list) != nil || listed.status != 200 || len(list.Items) != 1 {
+		t.Fatalf("list jobs = %d %s", listed.status, listed.body)
+	}
+	path := jobs + "/" + list.Items[0].Id.String()
+	act := func(action, key string, want int) contract.BatchJobItem {
+		t.Helper()
+		response := client.call(t, "POST", path+"/"+action, "", "", key)
+		var item contract.BatchJobItem
+		if response.status != want || json.Unmarshal(response.body, &item) != nil {
+			t.Fatalf("%s = %d %s, want %d", action, response.status, response.body, want)
+		}
+		return item
+	}
+	if item := act("refresh", uuid.NewString(), 200); !item.Retryable {
+		t.Fatalf("refreshed job with failed lines is not retryable: %+v", item)
+	}
+	key := uuid.NewString()
+	retry := act("retry", key, 201)
+	if replay := act("retry", key, 200); replay.Id != retry.Id || len(provider.sent("POST /batches")) != 2 {
+		t.Fatalf("retry replay created a duplicate batch: %v vs %v", replay.Id, retry.Id)
+	}
+	settlements, err := batches.NewStore(pool).Claim(t.Context(), time.Now().Add(time.Minute), 10)
+	if err != nil || len(settlements) != 2 {
+		t.Fatalf("expected two claimable settlements: %+v, %v", settlements, err)
+	}
+	for _, settlement := range settlements {
+		if settlement.ResourceID == retry.Id && settlement.Submission.Source() != "file-retry" {
+			t.Fatalf("retry lost its input file: %+v", settlement.Submission)
 		}
 	}
 }
