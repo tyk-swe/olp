@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -112,6 +114,7 @@ type CreateParams struct {
 }
 
 type UpdateParams struct {
+	ETag       string
 	ID         string
 	Name       string
 	Visibility Visibility
@@ -478,22 +481,30 @@ func Update(ctx context.Context, q database.Queryer, p UpdateParams) (SavedView,
 	if err != nil {
 		return SavedView{}, err
 	}
-	return scanView(q.QueryRow(ctx,
+	updated, err := scanView(q.QueryRow(ctx,
 		`UPDATE olp.saved_views
 		 SET name = $2, visibility = $3, project_id = $4::uuid, filters = $5::jsonb, etag = $6::uuid, updated_at = now()
-		 WHERE id = $1::uuid
+		 WHERE id = $1::uuid AND etag = $7::uuid
 		 RETURNING `+selectColumns,
-		p.ID, p.Name, string(p.Visibility), p.ProjectID, encoded, etag.String(),
+		p.ID, p.Name, string(p.Visibility), p.ProjectID, encoded, etag.String(), p.ETag,
 	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SavedView{}, staleView()
+	}
+	return updated, err
 }
 
-func Delete(ctx context.Context, q database.Execer, id string) error {
-	tag, err := q.Exec(ctx, "DELETE FROM olp.saved_views WHERE id = $1::uuid", id)
+func Delete(ctx context.Context, q database.Execer, id, etag string) error {
+	tag, err := q.Exec(ctx, "DELETE FROM olp.saved_views WHERE id = $1::uuid AND etag = $2::uuid", id, etag)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return problem.NotFound
+		return staleView()
 	}
 	return nil
+}
+
+func staleView() error {
+	return problem.Fail(http.StatusPreconditionFailed, "etag_mismatch", "This saved view changed. Reload it and try again.")
 }

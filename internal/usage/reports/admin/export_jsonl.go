@@ -30,14 +30,10 @@ func (s *API) exportRequestsJSONL(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return err
 	}
-	items, err := reports.ReadRequestJSONLExport(r.Context(), tx, filters)
+	data, err := reports.ReadRequestJSONLExport(r.Context(), tx, filters, format)
 	if rollbackErr := tx.Rollback(r.Context()); rollbackErr != nil && err == nil {
 		err = rollbackErr
 	}
-	if err != nil {
-		return err
-	}
-	data, err := reports.RequestJSONL(items, format)
 	if err != nil {
 		return err
 	}

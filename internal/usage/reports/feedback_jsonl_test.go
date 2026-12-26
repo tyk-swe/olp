@@ -192,7 +192,7 @@ func TestRequestJSONLFormatsAndBounds(t *testing.T) {
 		},
 	}
 
-	evalBytes, err := RequestJSONL(rows, JSONLFormatEvalRecord)
+	evalBytes, err := encodeJSONLRows(rows, JSONLFormatEvalRecord)
 	if err != nil {
 		t.Fatalf("RequestJSONL eval_record: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestRequestJSONLFormatsAndBounds(t *testing.T) {
 		t.Fatalf("expected input omitted when payload_available=false")
 	}
 
-	msgBytes, err := RequestJSONL(rows, JSONLFormatOpenAIMessages)
+	msgBytes, err := encodeJSONLRows(rows, JSONLFormatOpenAIMessages)
 	if err != nil {
 		t.Fatalf("RequestJSONL openai_messages: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestRequestJSONLFormatsAndBounds(t *testing.T) {
 	}
 
 	// Row limit: 10001 rows must return 422 export_too_large.
-	_, err = RequestJSONL(make([]RequestJSONLRow, 10001), JSONLFormatEvalRecord)
+	_, err = encodeJSONLRows(make([]RequestJSONLRow, 10001), JSONLFormatEvalRecord)
 	if p := usageProblem(t, err); p.Status != 422 || p.Code != "export_too_large" {
 		t.Fatalf("oversized row count gave %d %s, want 422 export_too_large", p.Status, p.Code)
 	}
@@ -263,8 +263,18 @@ func TestRequestJSONLFormatsAndBounds(t *testing.T) {
 			Output:           &hugeOutput,
 		}
 	}
-	_, err = RequestJSONL(hugeRows, JSONLFormatEvalRecord)
+	_, err = encodeJSONLRows(hugeRows, JSONLFormatEvalRecord)
 	if p := usageProblem(t, err); p.Status != 422 || p.Code != "export_too_large" {
 		t.Fatalf("oversized byte export gave %d %s, want 422 export_too_large", p.Status, p.Code)
 	}
+}
+
+func encodeJSONLRows(items []RequestJSONLRow, format JSONLFormat) ([]byte, error) {
+	var buffer jsonlBuffer
+	for _, item := range items {
+		if err := buffer.appendRow(item, format); err != nil {
+			return nil, err
+		}
+	}
+	return buffer.Bytes(), nil
 }

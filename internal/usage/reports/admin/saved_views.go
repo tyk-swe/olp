@@ -250,6 +250,7 @@ func (s *API) updateSavedView(r *http.Request, p authz.Principal) (httpkit.Reply
 
 	updated, err := savedviews.Update(r.Context(), s.Access.Pool, savedviews.UpdateParams{
 		ID:         existing.ID,
+		ETag:       existing.ETag,
 		Name:       name,
 		Visibility: vis,
 		ProjectID:  projectID,
@@ -280,7 +281,7 @@ func (s *API) deleteSavedView(r *http.Request, p authz.Principal) (httpkit.Reply
 	if err := httpkit.Match(r, existing.ETag); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := savedviews.Delete(r.Context(), s.Access.Pool, existing.ID); err != nil {
+	if err := savedviews.Delete(r.Context(), s.Access.Pool, existing.ID, existing.ETag); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{Status: http.StatusNoContent}, nil
