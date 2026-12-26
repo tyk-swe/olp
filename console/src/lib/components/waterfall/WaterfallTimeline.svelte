@@ -34,21 +34,69 @@
     }
   }
 
-  const visibleNodes = $derived.by(() => {
-    const result: WaterfallNode[] = [];
-    const hiddenDepthStack: number[] = [];
-    for (const node of nodes) {
-      while (hiddenDepthStack.length > 0 && node.depth <= hiddenDepthStack[hiddenDepthStack.length - 1]) {
-        hiddenDepthStack.pop();
+  interface TimelineTreeNode {
+    node: WaterfallNode;
+    children: TimelineTreeNode[];
+  }
+
+  const treeNodes = $derived.by((): TimelineTreeNode[] => {
+    const hasNestedChildren = nodes.some((node) => node.children.length > 0);
+    if (hasNestedChildren) {
+      const nestedIds: Record<string, true> = {};
+      for (const node of nodes) {
+        for (const child of node.children) {
+          nestedIds[child.id] = true;
+        }
       }
-      if (hiddenDepthStack.length > 0) continue;
-      result.push(node);
-      if (node.hasChildren && collapsed.has(node.nodeKey)) {
-        hiddenDepthStack.push(node.depth);
+
+      const toTreeNode = (node: WaterfallNode, ancestors: Record<string, true>): TimelineTreeNode => {
+        const nextAncestors = { ...ancestors, [node.id]: true as const };
+        const children: TimelineTreeNode[] = [];
+        for (const child of node.children) {
+          if (nextAncestors[child.id]) continue;
+          children.push(toTreeNode(child, nextAncestors));
+        }
+        return { node, children };
+      };
+
+      const roots: TimelineTreeNode[] = [];
+      for (const node of nodes) {
+        if (nestedIds[node.id]) continue;
+        roots.push(toTreeNode(node, {}));
       }
+      return roots;
     }
-    return result;
+
+    const roots: TimelineTreeNode[] = [];
+    const stack: TimelineTreeNode[] = [];
+    for (const node of nodes) {
+      const item: TimelineTreeNode = { node, children: [] };
+      while (stack.length > 0 && node.depth <= stack[stack.length - 1].node.depth) {
+        stack.pop();
+      }
+      if (stack.length > 0) {
+        stack[stack.length - 1].children.push(item);
+      } else {
+        roots.push(item);
+      }
+      stack.push(item);
+    }
+    return roots;
   });
+
+  function toggleLabel(node: WaterfallNode, isCollapsed: boolean): string {
+    const action = isCollapsed ? 'Expand' : 'Collapse';
+    const parts = [node.label];
+    if (node.sublabel) {
+      parts.push(node.sublabel);
+    }
+    parts.push(`+${formatDurationMs(node.offsetMs)}`);
+    return `${action} ${parts.join(', ')}`;
+  }
+
+  function childrenListId(nodeId: string): string {
+    return `waterfall-children-${nodeId}`;
+  }
 
   function badgeTone(status: WaterfallStatus): StatusTone {
     switch (status) {
@@ -72,6 +120,85 @@
   ]);
 </script>
 
+{#snippet renderItem(item: TimelineTreeNode)}
+  {@const node = item.node}
+  {@const isSelected = selectedId === node.id}
+  {@const isCollapsed = collapsed.has(node.nodeKey)}
+  {@const hasChildren = item.children.length > 0 || node.hasChildren}
+  {@const showChildren = item.children.length > 0 && !isCollapsed}
+  <li class="waterfall-item">
+    <div
+      class="waterfall-row"
+      class:selected={isSelected}
+      class:error-row={node.status === 'error'}
+      data-node-id={node.id}
+      data-depth={node.depth}
+    >
+      <div class="col-label" style={`padding-left: ${node.depth * 1.1}rem`}>
+        {#if hasChildren}
+          <button
+            type="button"
+            class="toggle-btn"
+            aria-expanded={!isCollapsed}
+            aria-controls={showChildren ? childrenListId(node.id) : undefined}
+            aria-label={toggleLabel(node, isCollapsed)}
+            onclick={(event) => toggleCollapse(node.nodeKey, event)}
+          >
+            <span aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
+          </button>
+        {:else}
+          <span class="leaf-spacer" aria-hidden="true"></span>
+        {/if}
+        <button type="button" class="row-select" aria-pressed={isSelected} onclick={() => onSelect?.(node)}>
+          <span class="kind-tag" class:request-tag={node.kind === 'request'}>
+            {node.kind === 'request' ? 'REQ' : 'SPAN'}
+          </span>
+          <span class="node-titles">
+            <strong class="node-label">{node.label}</strong>
+            {#if node.sublabel}
+              <small class="node-sublabel mono">{node.sublabel}</small>
+            {/if}
+          </span>
+          {#if node.isOrphan}
+            <span class="orphan-tag" title="Parent span not found in this trace">orphan</span>
+          {/if}
+        </button>
+      </div>
+
+      <div class="col-status">
+        <span class="sr-only">Status: </span>
+        <StatusBadge tone={badgeTone(node.status)} label={node.statusText} />
+      </div>
+
+      <div class="col-timeline">
+        <span class="sr-only">Starts at +{formatDurationMs(node.offsetMs)}</span>
+        <div class="bar-track" aria-hidden="true">
+          <div
+            class="bar-fill"
+            class:bar-error={node.status === 'error'}
+            class:bar-warning={node.status === 'warning'}
+            class:bar-request={node.kind === 'request' && node.status !== 'error' && node.status !== 'warning'}
+            style={`left: ${node.offsetPct}%; width: ${node.widthPct}%`}
+            title={`${node.label}: +${formatDurationMs(node.offsetMs)}, duration ${formatDurationMs(node.durationMs)}`}
+          ></div>
+        </div>
+      </div>
+
+      <div class="col-duration mono">
+        <span class="sr-only">Duration: </span>{formatDurationMs(node.durationMs)}
+      </div>
+    </div>
+
+    {#if showChildren}
+      <ul class="waterfall-children" id={childrenListId(node.id)}>
+        {#each item.children as child (child.node.id)}
+          {@render renderItem(child)}
+        {/each}
+      </ul>
+    {/if}
+  </li>
+{/snippet}
+
 {#if truncationNotice}
   <div class="truncation-banner">
     <Callout tone="warning">{truncationNotice}</Callout>
@@ -81,12 +208,14 @@
 {#if nodes.length === 0}
   <EmptyState title={emptyTitle}>{emptyText}</EmptyState>
 {:else}
-  <div class="card waterfall" role="region" aria-label="Trace waterfall timeline">
-    <div class="waterfall-header" aria-hidden="true">
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables horizontal scrolling of the waterfall timeline.) -->
+  <div class="card waterfall" tabindex="0" role="region" aria-label="Trace waterfall timeline">
+    <div class="waterfall-header">
       <div class="col-label">Operation / span</div>
       <div class="col-status">Status</div>
       <div class="col-timeline">
-        <div class="ruler">
+        <span class="sr-only">Timeline (0 ms to {formatDurationMs(totalDurationMs)})</span>
+        <div class="ruler" aria-hidden="true">
           {#each rulerTicks as tick (tick.pct)}
             <span class="tick" style={`left: ${tick.pct}%`}>{tick.label}</span>
           {/each}
@@ -96,67 +225,8 @@
     </div>
 
     <ul class="waterfall-rows" aria-label="Timeline rows">
-      {#each visibleNodes as node (node.id)}
-        {@const isSelected = selectedId === node.id}
-        {@const isCollapsed = collapsed.has(node.nodeKey)}
-        <li
-          class="waterfall-row"
-          class:selected={isSelected}
-          class:error-row={node.status === 'error'}
-          data-node-id={node.id}
-          data-depth={node.depth}
-        >
-          <div class="col-label" style={`padding-left: ${node.depth * 1.1}rem`}>
-            {#if node.hasChildren}
-              <button
-                type="button"
-                class="toggle-btn"
-                aria-expanded={!isCollapsed}
-                aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${node.label}`}
-                onclick={(event) => toggleCollapse(node.nodeKey, event)}
-              >
-                {isCollapsed ? '▸' : '▾'}
-              </button>
-            {:else}
-              <span class="leaf-spacer" aria-hidden="true"></span>
-            {/if}
-            <button type="button" class="row-select" aria-pressed={isSelected} onclick={() => onSelect?.(node)}>
-              <span class="kind-tag" class:request-tag={node.kind === 'request'}>
-                {node.kind === 'request' ? 'REQ' : 'SPAN'}
-              </span>
-              <span class="node-titles">
-                <strong class="node-label">{node.label}</strong>
-                {#if node.sublabel}
-                  <small class="node-sublabel mono">{node.sublabel}</small>
-                {/if}
-              </span>
-              {#if node.isOrphan}
-                <span class="orphan-tag" title="Parent span not found in this trace">orphan</span>
-              {/if}
-            </button>
-          </div>
-
-          <div class="col-status">
-            <StatusBadge tone={badgeTone(node.status)} label={node.statusText} />
-          </div>
-
-          <div class="col-timeline">
-            <div class="bar-track" aria-hidden="true">
-              <div
-                class="bar-fill"
-                class:bar-error={node.status === 'error'}
-                class:bar-warning={node.status === 'warning'}
-                class:bar-request={node.kind === 'request' && node.status !== 'error' && node.status !== 'warning'}
-                style={`left: ${node.offsetPct}%; width: ${node.widthPct}%`}
-                title={`${node.label}: +${formatDurationMs(node.offsetMs)}, duration ${formatDurationMs(node.durationMs)}`}
-              ></div>
-            </div>
-          </div>
-
-          <div class="col-duration mono">
-            {formatDurationMs(node.durationMs)}
-          </div>
-        </li>
+      {#each treeNodes as item (item.node.id)}
+        {@render renderItem(item)}
       {/each}
     </ul>
   </div>
@@ -168,7 +238,12 @@
   }
   .waterfall {
     overflow-x: auto;
+    overscroll-behavior-inline: contain;
     padding: 0;
+  }
+  .waterfall:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .waterfall-header,
   .waterfall-row {
@@ -185,17 +260,18 @@
     font-size: var(--text-caption);
     font-weight: 500;
   }
-  .waterfall-rows {
+  .waterfall-rows,
+  .waterfall-children {
     list-style: none;
     margin: 0;
     padding: 0;
   }
   .waterfall-row {
-    border-bottom: 1px solid var(--border-hairline);
+    border-top: 1px solid var(--border-hairline);
     transition: background var(--duration-press) var(--ease-out);
   }
-  .waterfall-row:last-child {
-    border-bottom: none;
+  .waterfall-rows > .waterfall-item:first-child > .waterfall-row {
+    border-top: none;
   }
   .waterfall-row:hover {
     background: var(--surface-hover);
