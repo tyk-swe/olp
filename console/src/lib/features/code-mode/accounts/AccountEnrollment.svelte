@@ -199,17 +199,17 @@
         <Advanced label={`Or import ${importProfile.file} once`}>
           <div class="import-box">
             <div class="file-row">
-              <label class="button button-secondary button-sm" for="subscription-credential-file">
+              <label class="button button-secondary button-sm file-trigger" for="subscription-credential-file">
                 Load {importProfile.file}
+                <input
+                  id="subscription-credential-file"
+                  class="sr-only"
+                  type="file"
+                  accept=".json,application/json"
+                  disabled={!enrollmentAllowed || !!grant.busy || importAction.busy}
+                  onchange={(event) => void loadFile(event)}
+                />
               </label>
-              <input
-                id="subscription-credential-file"
-                class="sr-only"
-                type="file"
-                accept=".json,application/json"
-                disabled={!enrollmentAllowed || !!grant.busy || importAction.busy}
-                onchange={(event) => void loadFile(event)}
-              />
               <small class="muted">
                 Usually at <code>{importProfile.pathHint}</code>
               </small>
@@ -281,6 +281,35 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.625rem;
+  }
+
+  .file-trigger {
+    cursor: pointer;
+  }
+
+  .file-trigger:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  .file-trigger:has(input:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  @supports not selector(:has(*)) {
+    .file-trigger:focus-within {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .file-trigger:has(input:focus-visible),
+    .file-trigger:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 
   .muted {
