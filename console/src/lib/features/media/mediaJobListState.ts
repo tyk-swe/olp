@@ -64,7 +64,11 @@ export function mediaJobProblem(form: MediaJobForm, fromUrl = false, applied?: M
   );
 }
 
-export const { list: mediaJobList, url: mediaJobUrl } = filteredUrlList<MediaJobForm, MediaJobQuery>({
+export const {
+  list: mediaJobList,
+  search: mediaJobSearch,
+  url: mediaJobUrl
+} = filteredUrlList<MediaJobForm, MediaJobQuery>({
   path: 'media-jobs',
   params,
   timeFields,
