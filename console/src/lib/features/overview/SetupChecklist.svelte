@@ -81,7 +81,7 @@
                 <a
                   class="button button-secondary button-sm"
                   href={`${resolve('settings/configuration')}?format=portkey`}
-                  aria-label={`Import Portkey config for ${step.label}`}
+                  aria-label="Import Portkey config"
                 >
                   Import Portkey config
                 </a>

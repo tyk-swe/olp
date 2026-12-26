@@ -354,11 +354,13 @@ credentials such as chat webhook URLs, PagerDuty routing keys, SMTP credentials
 and signing secrets are write-only, sealed under `notification_secret`, and
 never returned by any read.
 
-Payload capture is opt-in, owner-enabled and memory-only. Empty redactor lists
-capture unredacted content, while configured local redactors fail closed for
-capture. See [payload capture](../operate/observability.md#payload-capture).
-Captured content never enters the database, Valkey, logs or spans and is
-delivered only to the operator-configured sink.
+An installation owner must enable [payload capture](../operate/observability.md#payload-capture).
+Delivery to the configured sink uses a bounded memory queue. Empty redactor
+lists allow unredacted delivery. Configured redactors fail closed.
+A policy can separately opt in to storing redacted payloads in PostgreSQL
+for up to 30 days. This makes the retained content available through JSONL
+exports to callers with usage access to the corresponding requests.
+Capture excludes payloads from Valkey, logs and spans.
 
 Provider authentication may reach cloud metadata endpoints to obtain workload
 identity for AWS, Azure and Google providers. The [Google credential source](../../internal/connectors/cloud/google.go)
