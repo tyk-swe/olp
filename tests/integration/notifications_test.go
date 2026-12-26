@@ -1092,6 +1092,52 @@ func TestNotificationWorkerPrefetchesDestinationsAndSecretsOnce(t *testing.T) {
 	}
 }
 
+func TestNotificationWorkerRechecksPrefetchedDestination(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	dest, rule := uuid.NewString(), uuid.NewString()
+
+	var oldCalls, newCalls atomic.Int32
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		newCalls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer next.Close()
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if oldCalls.Add(1) == 1 {
+			// Change the destination between two claims in the same pass.
+			if _, err := pool.Exec(r.Context(), "UPDATE olp.notification_destinations SET url=$2,etag=$3 WHERE id=$1", dest, next.URL, uuid.NewString()); err != nil {
+				t.Error(err)
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer old.Close()
+
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+ VALUES($1,'target',$2,$3,$1,$4)`, dest, old.URL, f.projectID, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,etag,created_by)
+ VALUES($1,'alert',$2,'budget.exhausted',$3,$1,$4)`, rule, f.projectID, dest, f.ownerID)
+	for range 2 {
+		mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
+ VALUES($1,$2,'budget.exhausted',$3,false,'{}','pending')`, uuid.NewString(), rule, uuid.NewString())
+	}
+	cfg := notifications.DeliveryConfig{
+		Pool: pool, Concurrency: 1, NewID: uuid.NewString, Now: time.Now,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sender: notifications.NewSender(egress.Policy{
+			AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+			PlainHTTPHosts:  []string{"127.0.0.1"},
+		}),
+	}
+	runSingleNotificationPass(t, pool, cfg)
+	runSingleNotificationPass(t, pool, cfg)
+	if oldCalls.Load() != 1 || newCalls.Load() != 1 {
+		t.Fatalf("old/new destination calls = %d/%d, want 1/1", oldCalls.Load(), newCalls.Load())
+	}
+}
+
 func TestNotificationIncidentKeyOrderingAndLeaseLocking(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

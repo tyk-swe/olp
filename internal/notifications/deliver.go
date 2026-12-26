@@ -29,16 +29,17 @@ const (
  WHERE id=$1 AND attempts=$2 AND attempts<$3 AND status IN ('pending','failed')
  AND (lease_until IS NULL OR lease_until<=now())
  AND EXISTS(SELECT 1 FROM olp.notification_rules r JOIN olp.notification_destinations d ON d.id=r.destination_id
- WHERE r.id=olp.notification_deliveries.rule_id AND r.enabled AND d.enabled)`
+ WHERE r.id=olp.notification_deliveries.rule_id AND r.enabled AND d.enabled
+ AND r.etag=$6 AND d.etag=$7 FOR SHARE OF r,d)`
 	recordAttemptSQL = `UPDATE olp.notification_deliveries
  SET status=$2,last_error_code=$3,delivered_at=CASE WHEN $4 THEN now() ELSE delivered_at END,lease_until=NULL
  WHERE id=$1 AND attempts=$5`
 	recordAttemptWithLeaseSQL = `WITH recorded AS (
  UPDATE olp.notification_deliveries
  SET status=$2,last_error_code=$3,delivered_at=CASE WHEN $4 THEN now() ELSE delivered_at END,lease_until=NULL
- WHERE id=$1 AND attempts=$5
+ WHERE id=$1 AND attempts=$5 RETURNING id
 )
-DELETE FROM olp.notification_incident_leases WHERE incident_key=$6 AND delivery_id=$1`
+DELETE FROM olp.notification_incident_leases WHERE incident_key=$6 AND delivery_id IN (SELECT id FROM recorded)`
 	connectionCloseTimeout = 5 * time.Second
 )
 
@@ -196,8 +197,9 @@ func (w *deliveryWorker) pending(ctx context.Context) ([]delivery, error) {
 }
 
 type prefetchedDestination struct {
-	destination Destination
-	secret      []byte
+	ruleETag, destinationETag string
+	destination               Destination
+	secret                    []byte
 }
 
 func (w *deliveryWorker) prefetchDestinations(ctx context.Context, deliveries []delivery) (map[string]prefetchedDestination, error) {
@@ -219,12 +221,12 @@ func (w *deliveryWorker) prefetchDestinations(ctx context.Context, deliveries []
 	}
 	type destinationRow struct {
 		ruleID   string
-		dest     Destination
+		target   prefetchedDestination
 		secretID *string
 	}
 	fetched, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (destinationRow, error) {
 		var r destinationRow
-		err := row.Scan(&r.ruleID, &r.dest.URL, &r.secretID, &r.dest.Type, &r.dest.Configuration)
+		err := row.Scan(&r.ruleID, &r.target.destination.URL, &r.secretID, &r.target.destination.Type, &r.target.destination.Configuration, &r.target.ruleETag, &r.target.destinationETag)
 		return r, err
 	})
 	if err != nil {
@@ -255,10 +257,9 @@ func (w *deliveryWorker) prefetchDestinations(ctx context.Context, deliveries []
 				w.Log.Warn("notification destination unavailable", "rule", r.ruleID)
 				continue
 			}
-			targets[r.ruleID] = prefetchedDestination{destination: r.dest, secret: secret}
-			continue
+			r.target.secret = secret
 		}
-		targets[r.ruleID] = prefetchedDestination{destination: r.dest}
+		targets[r.ruleID] = r.target
 	}
 	return targets, nil
 }
@@ -311,7 +312,9 @@ func (w *deliveryWorker) attempt(ctx context.Context, d delivery, targets map[st
 			return false
 		}
 	}
-	claimed, err := tx.Exec(ctx, claimAttemptSQL, d.id, d.attempts, maxDeliveryAttempts, outcomeUnknownCode, leaseSecs)
+	// Leave the delivery pending for a fresh prefetch if an administrator
+	// changed the rule or destination while the worker waited for its turn.
+	claimed, err := tx.Exec(ctx, claimAttemptSQL, d.id, d.attempts, maxDeliveryAttempts, outcomeUnknownCode, leaseSecs, target.ruleETag, target.destinationETag)
 	if err != nil {
 		w.Log.Warn("notification delivery claim failed", "delivery", d.id, "error", err)
 		return false
@@ -385,7 +388,7 @@ const pendingChannelDeliverySQL = `SELECT v.id::text,v.rule_id::text,COALESCE(v.
  AND (earlier.created_at,earlier.id)<(v.created_at,v.id)))
  ORDER BY v.created_at,v.id LIMIT $2`
 
-const readChannelDestinationsSQL = `SELECT r.id::text,d.url,d.secret_id::text,d.type,d.configuration
+const readChannelDestinationsSQL = `SELECT r.id::text,d.url,d.secret_id::text,d.type,d.configuration,r.etag::text,d.etag::text
  FROM olp.notification_rules r
  JOIN olp.notification_destinations d ON d.id=r.destination_id
  WHERE r.id=ANY($1::uuid[]) AND r.enabled AND d.enabled`
