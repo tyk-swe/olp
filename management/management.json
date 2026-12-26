@@ -10559,6 +10559,79 @@
         }
       }
     },
+    "/api/v1/mcp-servers/{server_id}/tool-tests": {
+      "post": {
+        "operationId": "test_mcp_server_tool",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "test mcp server tool",
+        "description": "Project-scoped upstream MCP tool test. Validates arguments against the certified tool input schema and optionally executes a live tool call upstream using the saved static server credential.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServerIdPath"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestMCPServerToolRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool validation or live execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerToolTestResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Server or certified tool not found"
+          },
+          "409": {
+            "description": "Server retired, disabled, or requires personal user grant"
+          },
+          "422": {
+            "description": "Invalid request or stored credential unavailable"
+          },
+          "503": {
+            "description": "Provider egress policy unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/mcp-tool-calls": {
       "get": {
         "operationId": "list_mcp_tool_calls",
@@ -49334,6 +49407,92 @@
           "delegation"
         ]
       },
+      "MCPServerToolTestResponse": {
+        "type": "object",
+        "properties": {
+          "server_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tool_name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "validate",
+              "live"
+            ]
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "validation_errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "executed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid_arguments",
+              "succeeded",
+              "tool_error",
+              "upstream_error"
+            ]
+          },
+          "latency_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "is_error": {
+            "type": "boolean"
+          },
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPToolTestContent"
+            }
+          },
+          "structured_content": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "error_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_id",
+          "revision_id",
+          "revision",
+          "tool_name",
+          "mode",
+          "valid",
+          "validation_errors",
+          "executed",
+          "status",
+          "latency_ms",
+          "is_error",
+          "content"
+        ]
+      },
       "MCPStdioBinding": {
         "type": "object",
         "required": [
@@ -49592,6 +49751,114 @@
           "currency",
           "guardrail_decisions",
           "identity_decisions"
+        ]
+      },
+      "MCPToolTestContent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/MCPToolTestResourceContents"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "icons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPToolTestResourceIcon"
+            }
+          },
+          "annotations": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "_meta": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "MCPToolTestResourceContents": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blob": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_meta": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "uri"
+        ]
+      },
+      "MCPToolTestResourceIcon": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "theme": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src"
         ]
       },
       "MCPUserGrantList": {
@@ -64108,6 +64375,30 @@
           "native"
         ],
         "type": "string"
+      },
+      "TestMCPServerToolRequest": {
+        "type": "object",
+        "properties": {
+          "tool_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "validate",
+              "live"
+            ]
+          }
+        },
+        "required": [
+          "tool_name"
+        ]
       },
       "ToolsetDefinition": {
         "type": "object",
