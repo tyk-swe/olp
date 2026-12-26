@@ -33,6 +33,9 @@ type RequestFilters struct {
 	// AttributionValue, which requires the key, also matches its value.
 	AttributionKey   *string
 	AttributionValue *string
+	Attributions     []AttributionFilter
+	AttributionMatch string
+	SessionID        *string
 	StartedAfter     *time.Time
 	StartedBefore    *time.Time
 	HasFeedback      *bool
@@ -386,12 +389,7 @@ func (f RequestFilters) push(q *filterQuery) {
 			q.pushBind(" AND r.cache_result = ", *f.CacheResult)
 		}
 	}
-	if f.AttributionKey != nil {
-		q.pushBind(" AND r.attribution ? ", *f.AttributionKey)
-	}
-	if f.AttributionValue != nil {
-		q.push(" AND r.attribution->>" + q.bind(*f.AttributionKey) + " = " + q.bind(*f.AttributionValue))
-	}
+	appendAttributionFilters(q, "r.attribution", f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
 	if f.StartedAfter != nil {
 		q.pushBind(" AND r.started_at >= ", *f.StartedAfter)
 	}
@@ -572,7 +570,7 @@ func (f RequestFilters) Validate() error {
 	if f.HasFeedback != nil && !*f.HasFeedback && (f.FeedbackMin != nil || f.FeedbackMax != nil) {
 		return problem.Fail(http.StatusBadRequest, "invalid_filter", "has_feedback=false cannot be combined with feedback_min or feedback_max.")
 	}
-	return validateAttributionFilter(f.AttributionKey, f.AttributionValue)
+	return validateAttributionFilters(f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
 }
 
 func ReadKeyProject(ctx context.Context, q database.Queryer, apiKeyID string) (*string, error) {

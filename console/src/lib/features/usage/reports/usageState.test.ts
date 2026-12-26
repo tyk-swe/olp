@@ -31,21 +31,45 @@ describe('usage report filters', () => {
     { fields: { start: defaultState.filters.end }, error: 'End must be after start.' },
     { fields: { attribution_value: 'team' }, error: 'An attribution value needs its attribution key.' },
     {
-      fields: { session_id: 'one', attribution_key: 'team' },
-      error: 'The session filter conflicts with the attribution key.'
-    },
-    {
-      fields: { session_id: 'one', attribution_value: 'two' },
+      fields: { session_id: 'one', attribution_key: 'session', attribution_value: 'two' },
       error: 'The session filter conflicts with the attribution value.'
     }
   ])('rejects invalid filters: $error', ({ fields, error }) => {
     expect(usageProblem({ ...defaultState, filters: { ...defaultState.filters, ...fields } })).toBe(error);
   });
 
-  it('requires an attribution key for an attribution breakdown', () => {
+  it('allows combining session_id with non-session attribution filters', () => {
+    expect(
+      usageProblem({
+        ...defaultState,
+        filters: {
+          ...defaultState.filters,
+          session_id: 'sess-1',
+          attribution: ['team=core', 'env=prod'],
+          attribution_match: 'any'
+        }
+      })
+    ).toBeNull();
+  });
+
+  it('requires an explicit attribution key when multiple attribution tags are active for an attribution breakdown', () => {
     expect(usageProblem({ ...defaultState, dimension: 'attribution' })).toBe(
       'The attribution breakdown needs an attribution key.'
     );
+    expect(
+      usageProblem({
+        ...defaultState,
+        dimension: 'attribution',
+        filters: { ...defaultState.filters, attribution: ['team=core', 'env=prod'] }
+      })
+    ).toBe('The attribution breakdown needs an attribution key.');
+    expect(
+      usageProblem({
+        ...defaultState,
+        dimension: 'attribution',
+        filters: { ...defaultState.filters, attribution_key: 'team', attribution: ['team=core', 'env=prod'] }
+      })
+    ).toBeNull();
     expect(
       usageProblem({
         ...defaultState,

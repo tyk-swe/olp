@@ -32,6 +32,7 @@
     applyUsageDraft,
     clearedUsageState,
     defaultUsageState,
+    draftToSearchParams,
     readUsageState,
     usageDraft,
     usageProblem,
@@ -47,7 +48,9 @@
   const applied = $derived(readUsageState(page.url.searchParams, defaultUsageState()));
   const urlProblem = $derived(usageProblem(applied));
   const hasNarrowingFilters = $derived(
-    Object.entries(applied.filters).some(([key, value]) => key !== 'start' && key !== 'end' && Boolean(value))
+    Object.entries(applied.filters).some(
+      ([key, value]) => key !== 'start' && key !== 'end' && (Array.isArray(value) ? value.length > 0 : Boolean(value))
+    )
   );
   let draft = $state(usageDraft(defaultUsageState()));
   let validation = $state<string | null>(null);
@@ -124,9 +127,7 @@
   }
 
   function apply(range?: Pick<UsageState['filters'], 'start' | 'end'>) {
-    const state = range
-      ? readUsageState(new URLSearchParams({ ...draft, ...range }), applied)
-      : applyUsageDraft(draft, applied);
+    const state = range ? readUsageState(draftToSearchParams(draft, range), applied) : applyUsageDraft(draft, applied);
     validation = usageProblem(state);
     if (!validation) void showUsage(state);
   }

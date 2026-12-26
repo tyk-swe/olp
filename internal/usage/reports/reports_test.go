@@ -99,6 +99,97 @@ func TestRequestFiltersApplyAttribution(t *testing.T) {
 	}
 }
 
+func TestMultiTagAttributionFiltersSQLAndValidation(t *testing.T) {
+	core, prod, sess := "core", "prod", "sess-9"
+	// AND mode (default) with session_id
+	andFilters := RequestFilters{
+		Attributions: []AttributionFilter{
+			{Key: "team", Value: &core},
+			{Key: "env", Value: &prod},
+		},
+		AttributionMatch: AttributionMatchAll,
+		SessionID:        &sess,
+		Projects:         AllProjects(),
+	}
+	if err := andFilters.Validate(); err != nil {
+		t.Fatalf("valid AND multi-tag filter rejected: %v", err)
+	}
+	var qAnd filterQuery
+	andFilters.push(&qAnd)
+	wantAnd := " AND r.attribution ? $1 AND r.attribution->>$2 = $3 AND r.attribution ? $4 AND r.attribution->>$5 = $6 AND r.attribution ? $7 AND r.attribution->>$8 = $9"
+	if qAnd.sql() != wantAnd {
+		t.Fatalf("AND sql = %q, want %q", qAnd.sql(), wantAnd)
+	}
+	if len(qAnd.args) != 9 || qAnd.args[0] != "team" || qAnd.args[2] != "core" || qAnd.args[3] != "env" || qAnd.args[5] != "prod" || qAnd.args[6] != "session" || qAnd.args[8] != "sess-9" {
+		t.Fatalf("AND args = %v", qAnd.args)
+	}
+
+	// OR mode with key-only tag + value tag + session_id (session_id stays ANDed)
+	orFilters := RequestFilters{
+		Attributions: []AttributionFilter{
+			{Key: "team", Value: &core},
+			{Key: "tier"},
+		},
+		AttributionMatch: AttributionMatchAny,
+		SessionID:        &sess,
+		Projects:         AllProjects(),
+	}
+	if err := orFilters.Validate(); err != nil {
+		t.Fatalf("valid OR multi-tag filter rejected: %v", err)
+	}
+	var qOr filterQuery
+	orFilters.push(&qOr)
+	wantOr := " AND ((r.attribution ? $1 AND r.attribution->>$2 = $3) OR r.attribution ? $4) AND r.attribution ? $5 AND r.attribution->>$6 = $7"
+	if qOr.sql() != wantOr {
+		t.Fatalf("OR sql = %q, want %q", qOr.sql(), wantOr)
+	}
+
+	// Reject invalid match mode
+	if p := usageProblem(t, RequestFilters{AttributionMatch: "xor"}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("invalid match gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+	// Reject more than MaxAttributionFilters
+	tooMany := make([]AttributionFilter, MaxAttributionFilters+1)
+	for i := range tooMany {
+		tooMany[i] = AttributionFilter{Key: "team"}
+	}
+	if p := usageProblem(t, RequestFilters{Attributions: tooMany}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("too many attributions gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+	// Reject invalid key or empty value
+	empty := ""
+	if p := usageProblem(t, RequestFilters{Attributions: []AttributionFilter{{Key: "team", Value: &empty}}}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("empty value gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+}
+
+func TestAttributionBreakdownDeterminismWithMultiTagFilters(t *testing.T) {
+	base := usageFilterRange(t, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")
+	core, prod := "core", "prod"
+
+	// Single attribution tag without explicit attribution_key works
+	single := base
+	single.Attributions = []AttributionFilter{{Key: "team", Value: &core}}
+	if dim, err := ParseDimension(string(DimensionAttribution), single); err != nil || dim != DimensionAttribution {
+		t.Fatalf("single attribution tag breakdown = %q, %v", dim, err)
+	}
+
+	// Multiple attribution tags without explicit attribution_key is rejected
+	multi := base
+	multi.Attributions = []AttributionFilter{{Key: "team", Value: &core}, {Key: "env", Value: &prod}}
+	_, err := ParseDimension(string(DimensionAttribution), multi)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("multi attribution without attribution_key gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	// Multiple attribution tags WITH explicit attribution_key succeeds
+	key := "team"
+	multi.AttributionKey = &key
+	if dim, err := ParseDimension(string(DimensionAttribution), multi); err != nil || dim != DimensionAttribution {
+		t.Fatalf("multi attribution with explicit attribution_key = %q, %v", dim, err)
+	}
+}
+
 func TestRequestFiltersStatusClassAndIDs(t *testing.T) {
 	statusCode := 502
 	errorsClass := "errors"

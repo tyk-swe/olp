@@ -20,7 +20,12 @@
   import type { UsagePoint, UsageSummary, UsageTelemetry } from '#lib/domain/usage/api.js';
   import type { CacheStatistics, usageBreakdown } from '#lib/features/usage/usage.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { dimensionLabels, type UsageChartMetric, type UsageState } from './usageState.js';
+  import {
+    dimensionLabels,
+    effectiveAttributionBreakdownKey,
+    type UsageChartMetric,
+    type UsageState
+  } from './usageState.js';
 
   type Report = {
     summary: UsageSummary;
@@ -307,7 +312,7 @@
   <div class="section-heading">
     <h2 id="breakdown-title">
       {dimensionLabel} breakdown{applied.dimension === 'attribution'
-        ? ` (${applied.filters.attribution_key ?? ''})`
+        ? ` (${effectiveAttributionBreakdownKey(applied.filters)})`
         : ''}
     </h2>
     <StatusBadge label={`Top ${report.breakdown.length}`} />

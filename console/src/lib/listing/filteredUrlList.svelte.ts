@@ -9,28 +9,39 @@ import { emptyCursorHistory, type FilteredListState } from './pagination.js';
 type StringForm = Record<string, string>;
 type QueryValues = Record<string, string | number | boolean | undefined>;
 
-type FilteredUrlListSpec<Form extends StringForm, Query> = {
+type FilteredUrlListSpec<Form, Query> = {
   path: Path;
-  params: { readonly [Key in keyof Form]: string };
   timeFields: readonly (keyof Form)[];
   toQuery: (form: Form, applied?: Query) => Query;
   problem: (form: Form, fromUrl: boolean, applied?: Query) => string | null;
 };
 
 export function filteredUrlList<Form extends StringForm, Query extends QueryValues>(
-  spec: FilteredUrlListSpec<Form, Query>
+  spec: FilteredUrlListSpec<Form, Query> & { params: { readonly [Key in keyof Form]: string } }
+) {
+  return customFilteredUrlList<Form, Query>({
+    ...spec,
+    read: (search) => readForm<Form>(search, spec.params),
+    search: (applied) => querySearch(applied, Object.values(spec.params))
+  });
+}
+
+export function customFilteredUrlList<Form extends object, Query>(
+  spec: FilteredUrlListSpec<Form, Query> & {
+    read: (search: ReadonlyURLSearchParams) => Form;
+    search: (applied: Query) => string;
+  }
 ) {
   type State = FilteredListState<Form, Query>;
   const [get, set] = createContext<State>();
-  const read = (search: ReadonlyURLSearchParams): Form => readForm<Form>(search, spec.params);
+  const { read, search } = spec;
   const fromUrl = (search: ReadonlyURLSearchParams): State => {
     const form = read(search);
     const times = Object.fromEntries(
-      spec.timeFields.map((field) => [field, formTimeValue(form[field])])
+      spec.timeFields.map((field) => [field, formTimeValue(String(form[field]))])
     ) as Partial<Form>;
     return { ...emptyCursorHistory(), ...form, applied: spec.toQuery(form), ...times };
   };
-  const search = (applied: Query): string => querySearch(applied, Object.values(spec.params));
   const url = {
     path: spec.path,
     state: fromUrl,

@@ -107,13 +107,15 @@ export function readForm<Form extends Record<string, string>>(
 }
 
 export function querySearch(
-  applied: Record<string, string | number | boolean | undefined>,
+  applied: Record<string, string | number | boolean | readonly string[] | undefined>,
   names: readonly string[]
 ): string {
   const search = new URLSearchParams();
   for (const name of names) {
     const value = applied[name];
-    if (value !== undefined && value !== '') search.set(name, String(value));
+    if (Array.isArray(value)) {
+      for (const item of value) if (item) search.append(name, item);
+    } else if (value !== undefined && value !== '') search.set(name, String(value));
   }
   return search.toString();
 }

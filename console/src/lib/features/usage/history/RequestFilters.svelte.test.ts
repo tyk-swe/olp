@@ -292,7 +292,9 @@ describe('RequestFilters', () => {
       session_id: '',
       operation: '',
       attribution_key: '',
-      attribution_value: ''
+      attribution_value: '',
+      attributions: [],
+      attribution_match: 'all'
     });
     mountWithState(
       UsageFilterForm,

@@ -100,6 +100,12 @@
             "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           },
           {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
+          },
+          {
             "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
@@ -498,6 +504,18 @@
             "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
+          },
+          {
             "in": "query",
             "name": "cache_result",
             "required": false,
@@ -660,6 +678,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           },
           {
             "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
@@ -853,6 +877,12 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
           },
           {
             "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
