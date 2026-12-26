@@ -94,13 +94,13 @@
     </td>
     <td>
       <div class="row-actions">
-        <Button small onclick={() => onInspect(account)}>Details</Button>
+        <Button small srContext={`for ${account.name}`} onclick={() => onInspect(account)}>Details</Button>
         {#if canViewActivity}
           <a
             class="button button-quiet button-sm"
             href={resolve(`code-mode/activity?project_id=${account.project_id}&account_id=${account.id}`)}
           >
-            View activity
+            View activity <span class="sr-only">for {account.name}</span>
           </a>
         {/if}
         {#if allowed}

@@ -298,13 +298,26 @@
     <td>
       <div class="row-actions">
         {#if isActive && canManage}
-          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}`)}>Edit</a>
+          <a
+            class="button button-secondary button-sm"
+            href={resolve(`routes/${item.id}`)}
+            aria-label={`Edit ${item.slug}`}
+          >
+            Edit
+          </a>
           <Menu label={`Actions for ${item.slug}`}>
             {#if canTestPlayground}
-              <a href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}>Test in Playground</a>
+              <a
+                href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}
+                aria-label={`Test in Playground ${item.slug}`}
+              >
+                Test in Playground
+              </a>
             {/if}
-            <a href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)}>Clone</a>
-            <a href={resolve(`routes/${item.id}/revisions`)}>History</a>
+            <a href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)} aria-label={`Clone ${item.slug}`}>
+              Clone
+            </a>
+            <a href={resolve(`routes/${item.id}/revisions`)} aria-label={`History for ${item.slug}`}>History</a>
             <hr />
             <button
               type="button"
@@ -319,14 +332,21 @@
           <a
             class="button button-secondary button-sm"
             href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}
+            aria-label={`Test in Playground ${item.slug}`}
           >
             Test in Playground
           </a>
           <Menu label={`Actions for ${item.slug}`}>
-            <a href={resolve(`routes/${item.id}/revisions`)}>History</a>
+            <a href={resolve(`routes/${item.id}/revisions`)} aria-label={`History for ${item.slug}`}>History</a>
           </Menu>
         {:else}
-          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}/revisions`)}>History</a>
+          <a
+            class="button button-secondary button-sm"
+            href={resolve(`routes/${item.id}/revisions`)}
+            aria-label={`History for ${item.slug}`}
+          >
+            History
+          </a>
         {/if}
       </div>
     </td>
@@ -353,7 +373,11 @@
         <td><code>{item.slug}</code><br /><small>{item.project_name ?? 'Installation-wide'}</small></td>
         <td>{formatDate(item.updated_at)}</td>
         <td>
-          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}?draft=1`)}>
+          <a
+            class="button button-secondary button-sm"
+            href={resolve(`routes/${item.id}?draft=1`)}
+            aria-label={`${canManage ? 'Edit draft' : 'View draft'} ${item.slug}`}
+          >
             {canManage ? 'Edit draft' : 'View draft'}
           </a>
         </td>

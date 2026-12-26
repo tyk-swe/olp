@@ -43,7 +43,7 @@
         <StatusBadge label={`Installed ${installed.manifest.version}`.trim()} tone="success" />
         {@render account(installed)}
       {:else if install}
-        <Button small disabled={!!installing} onclick={() => install?.(item)}>
+        <Button small disabled={!!installing} srContext={item.name} onclick={() => install?.(item)}>
           {installing === item.source ? 'Installing…' : 'Install'}
         </Button>
       {:else}

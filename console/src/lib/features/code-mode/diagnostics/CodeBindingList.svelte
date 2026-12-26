@@ -36,7 +36,9 @@
   {@const keyName = directory?.keys.get(item.api_key_id)}
   {#snippet actions()}
     {#if onShowAttempts}
-      <Button small disabled={stale} onclick={() => onShowAttempts(item.id)}>View attempts</Button>
+      <Button small disabled={stale} srContext={`for ${item.conversation}`} onclick={() => onShowAttempts(item.id)}>
+        View attempts
+      </Button>
     {/if}
     {#if allowed && !item.retired_at}
       <Button
@@ -44,6 +46,7 @@
         small
         busy={retiringKey === item.id}
         disabled={stale || !!retiringKey}
+        srContext={item.conversation}
         onclick={() => onRetire(item)}
       >
         {retiringKey === item.id ? 'Retiring…' : 'Retire tree'}

@@ -109,6 +109,7 @@
           small
           data-remove-price
           disabled={!canEdit}
+          srContext={row.model.trim() || `row ${index + 1}`}
           onclick={(event) => removePrice(index, event.currentTarget)}
         >
           Remove price

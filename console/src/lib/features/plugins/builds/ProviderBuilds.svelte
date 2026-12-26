@@ -69,17 +69,31 @@
         {:else if build.egress_mode === 'public_https'}<strong>Public HTTPS</strong>
         {:else}Strict allowlist · {count} {count === 1 ? 'origin' : 'origins'}{/if}
       </ProviderSummary>
-      {#if !onAddAccount}<Button small onclick={() => (editing = build)}>Permissions</Button>{/if}
+      {#if !onAddAccount}<Button
+          small
+          srContext={`for ${item?.name ?? manifest.name}`}
+          onclick={() => (editing = build)}
+        >
+          Permissions
+        </Button>{/if}
       {#if !onAddAccount || build.bundle_digest}<AddAccount {build} {onAddAccount} />{/if}
     </header>
     <Advanced label="Build details" defer={false}>
-      {#if onAddAccount}<Button small class="self-start" onclick={() => (editing = build)}>Permissions</Button>{/if}
+      {#if onAddAccount}<Button
+          small
+          class="self-start"
+          srContext={`for ${item?.name ?? manifest.name}`}
+          onclick={() => (editing = build)}
+        >
+          Permissions
+        </Button>{/if}
       <p>Approved {formatDate(build.approved_at)}</p>
       <p>Build SHA-256 <code>{build.digest}</code></p>
       {#if build.bundle_digest}<p>Bundle SHA-256 <code>{build.bundle_digest}</code></p>{/if}
       <ManifestTable {manifest} />
       <div class="form-actions">
         {#if upgrade}<Button
+            srContext={item?.name ?? manifest.name}
             onclick={() =>
               upgrade?.(
                 source === 'local' ? { kind: 'upload', pi: manifest.pi } : { kind: 'source', source, pi: manifest.pi }
@@ -87,7 +101,13 @@
           >
             Upgrade
           </Button>{/if}
-        <Button variant="danger" disabled={action.busy} busy={action.key === build.id} onclick={() => revoke(build)}>
+        <Button
+          variant="danger"
+          disabled={action.busy}
+          busy={action.key === build.id}
+          srContext={item?.name ?? manifest.name}
+          onclick={() => revoke(build)}
+        >
           Revoke
         </Button>
       </div>

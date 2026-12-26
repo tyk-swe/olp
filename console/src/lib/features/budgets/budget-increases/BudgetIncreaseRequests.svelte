@@ -228,6 +228,7 @@
               variant="quiet"
               small
               disabled={decide.busy || query.isPlaceholderData}
+              srContext={`budget increase for ${item.project_id}`}
               onclick={() => decideRequest(item, 'approve')}
             >
               Approve
@@ -237,6 +238,7 @@
             variant="danger"
             small
             disabled={decide.busy || query.isPlaceholderData}
+            srContext={`budget increase for ${item.project_id}`}
             onclick={() => decideRequest(item, 'decline')}
           >
             Decline

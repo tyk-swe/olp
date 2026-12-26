@@ -236,6 +236,70 @@ describe('console-ux ESLint rules', () => {
     ).toEqual([]);
   });
 
+  it('flags multi-word static Buttons and repeated anchor links without contextual labels', async () => {
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(entry)}<td><Button onclick={edit}>Edit capabilities</Button></td>{/snippet}</QueryTable>`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<Button onclick={pub}>{item.published ? 'Publish changes' : 'Publish'}</Button>{/each}`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(`{#each requests as request (request.id)}<a href="/requests/{request.id}">View</a>{/each}`)
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(entry)}<td><a href="/routes/new">Create route</a></td>{/snippet}</QueryTable>`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<a href="/keys/{item.id}">{canManage ? 'Edit' : 'View'}</a>{/each}`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<a srContext={item.name} href="/items/{item.id}">View</a>{/each}`
+      )
+    ).toContain('console-ux/require-repeated-button-context');
+
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(entry)}<td><Button srContext={\`for \${entry.name}\`} onclick={edit}>Edit capabilities</Button></td>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each requests as request (request.id)}<a href="/requests/{request.id}" aria-label={\`View request \${request.id}\`}>View</a>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each requests as request (request.id)}<a href="/requests/{request.id}" aria-labelledby={request.id}>View</a>{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `<QueryTable {query} emptyTitle="None" emptyText="Add one.">{#snippet row(entry)}<td><a href="/routes/new">Create route <span class="sr-only">for {entry.name}</span></a></td>{/snippet}</QueryTable>`
+      )
+    ).toEqual([]);
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<a href="/items/{item.id}">{item.name}</a>{/each}`)
+    ).toEqual([]);
+    expect(
+      await lintSvelte(`{#each items as item (item.id)}<a href="/items/{item.id}">View {item.name}</a>{/each}`)
+    ).toEqual([]);
+    expect(
+      await lintSvelte(
+        `{#each items as item (item.id)}<span>{item.name}</span>{:else}<Button onclick={add}>Add item</Button>{/each}`
+      )
+    ).toEqual([]);
+    expect(await lintSvelte(`<a href="/routes/new">Create route</a>`)).toEqual([]);
+  });
+
   it('flags unconditional aria-controls pointing to {#if} targets while allowing guarded ternaries and hidden panels', async () => {
     expect(
       await lintSvelte(

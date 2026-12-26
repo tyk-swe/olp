@@ -87,7 +87,9 @@
       <code>{value.tool_alias}</code>
       <details>
         <summary>Attempt {value.id}</summary>
-        <a class="table-link" href={resolve(`activity/tool-calls/${value.id}`)}> Inspect and resolve </a>
+        <a class="table-link" href={resolve(`activity/tool-calls/${value.id}`)}>
+          Inspect and resolve <span class="sr-only">attempt {value.id}</span>
+        </a>
         <dl class="detail-list">
           <dt>Dispatch</dt>
           <dd><code>{value.dispatch_id}</code></dd>

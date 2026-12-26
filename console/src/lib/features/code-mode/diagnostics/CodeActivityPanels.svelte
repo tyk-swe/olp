@@ -54,7 +54,14 @@
               class="button button-quiet button-sm"
             />
             {#if onFilterEndUser}
-              <Button variant="quiet" small onclick={() => onFilterEndUser(refusal.end_user_digest!)}>Filter</Button>
+              <Button
+                variant="quiet"
+                small
+                srContext={`by end user ${shortId(refusal.end_user_digest)}`}
+                onclick={() => onFilterEndUser(refusal.end_user_digest!)}
+              >
+                Filter
+              </Button>
             {/if}
           </dd>
         {/if}

@@ -198,7 +198,13 @@
             <td><code>{file.name}</code></td><td>
               <code title={file.digest}>{shortDigest(file.digest)}</code>
             </td><td>{formatBytes(file.size_bytes)}</td><td>
-              <Button busy={mcpAction.key === 'inspect'} small disabled={busy} onclick={() => inspect(file.name)}>
+              <Button
+                busy={mcpAction.key === 'inspect'}
+                small
+                disabled={busy}
+                srContext={file.name}
+                onclick={() => inspect(file.name)}
+              >
                 Review MCP executable
               </Button>
             </td>

@@ -243,7 +243,7 @@
               </span>
               <div class="lane-controls">
                 {#if lane.running}
-                  <Button small onclick={lane.cancel}>Cancel</Button>
+                  <Button small aria-label={`Cancel lane ${index + 1}`} onclick={lane.cancel}>Cancel</Button>
                 {/if}
                 <label class="raw-switch">
                   <input type="checkbox" bind:checked={lane.showRawFrames} />

@@ -153,6 +153,7 @@
         </small><Button
           small
           disabled={resources.isPlaceholderData}
+          srContext={`for ${item.id}`}
           onclick={() => {
             selectedId = item.id;
           }}

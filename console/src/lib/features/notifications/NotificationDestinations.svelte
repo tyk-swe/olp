@@ -244,12 +244,19 @@
           </div>{/if}
       </td><td>{destination.enabled ? 'Yes' : 'No'}</td><td>
         <div class="row-actions">
-          <Button variant="primary" small busy={edit.busy} onclick={() => saveDestination(destination)}>
+          <Button
+            variant="primary"
+            small
+            busy={edit.busy}
+            srContext={destination.name}
+            onclick={() => saveDestination(destination)}
+          >
             {edit.busy ? 'Saving…' : 'Save'}
           </Button><Button
             variant="quiet"
             small
             disabled={edit.busy}
+            srContext={`editing ${destination.name}`}
             onclick={() => {
               editDestination = null;
               editDestSecret = '';

@@ -244,7 +244,14 @@
                       <div class="overrides-header">
                         <strong>Price overrides</strong>
                         {#if !overridesInvalid}
-                          <Button small data-add-override onclick={addOverride}>Add override</Button>
+                          <Button
+                            small
+                            data-add-override
+                            srContext={`for snapshot ${snapshot.id}`}
+                            onclick={addOverride}
+                          >
+                            Add override
+                          </Button>
                         {/if}
                       </div>
                       {#if overridesInvalid}
@@ -333,6 +340,7 @@
                         variant="primary"
                         small
                         busy={busy === snapshot.id}
+                        srContext={`snapshot ${snapshot.id}`}
                         onclick={(event) => handleSubmitPublish(snapshot, event.currentTarget)}
                       >
                         {busy === snapshot.id ? 'Publishing…' : 'Publish'}
@@ -341,6 +349,7 @@
                         variant="quiet"
                         small
                         disabled={Boolean(busy)}
+                        srContext={`publishing snapshot ${snapshot.id}`}
                         onclick={(event) => handleCancelPublish(snapshot.id, event.currentTarget)}
                       >
                         Cancel
@@ -353,6 +362,7 @@
                     busy={false}
                     data-publish-trigger
                     disabled={Boolean(busy)}
+                    srContext={`snapshot ${snapshot.id}`}
                     onclick={(event) => handleStartPublish(snapshot, event.currentTarget)}
                   >
                     Publish…

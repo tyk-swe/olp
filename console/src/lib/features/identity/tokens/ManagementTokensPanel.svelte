@@ -239,6 +239,7 @@
             variant="danger"
             small
             busy={revokeMutation.key === `revoke-${token.id}`}
+            srContext={token.name}
             onclick={() => revoke(token)}
             disabled={busy || tokens.isPlaceholderData}
           >
