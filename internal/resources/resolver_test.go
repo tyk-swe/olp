@@ -372,3 +372,49 @@ func BenchmarkResolvePin(b *testing.B) {
 		})
 	}
 }
+
+func TestWildcardBatchPinRestoresEachStoredModel(t *testing.T) {
+	t.Parallel()
+	q, base := fixturePinData()
+	base.RouteSlug, base.Kind = "team/*", KindStrictFile
+	revision := q.routeRevs[base.RouteRevisionID]
+	revision[2], revision[4] = base.RouteSlug, []byte(`["batch"]`)
+	revision[7] = []byte(fmt.Sprintf(`[{"id":%q,"provider_id":%q,"provider_model":"gpt-*","timeout_ms":5000}]`, base.TargetID, base.ProviderID))
+	revision[11] = []byte(`{"mode":"strict"}`)
+	q.providerRevs[base.ProviderRevisionID][3] = []byte(`[
+		{"upstream_model":"gpt-a","capabilities":[{"operation":"batch","surface":"openai","mode":"unary","source":"declared"}]},
+		{"upstream_model":"gpt-b","capabilities":[{"operation":"batch","surface":"openai","mode":"unary","source":"certified"}]}
+	]`)
+	models := []string{"gpt-a", "gpt-b", "", "gpt-*", "gpt-../a", "other", "gpt-unknown"}
+	var items []*Resource
+	for _, model := range models {
+		r := *base
+		r.Metadata = []byte(fmt.Sprintf(`{"upstream_model":%q}`, model))
+		items = append(items, &r)
+	}
+	items[1].Kind = KindStrictBatch
+	results, err := resolvePinBatch(t.Context(), q, items, "batch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, result := range results {
+		single, err := resolvePin(t.Context(), q, items[i], "batch")
+		if i >= 2 {
+			if !errors.Is(err, ErrNoRows) || !errors.Is(result.Err, ErrNoRows) {
+				t.Errorf("accepted invalid model %q, errors = %v / %v", models[i], err, result.Err)
+			}
+			continue
+		}
+		if err != nil || result.Err != nil {
+			t.Fatalf("model %q, errors = %v / %v", models[i], err, result.Err)
+		}
+		for _, pin := range []ResolvedPin{single, result.Pin} {
+			if pin.PublicModel != "team/"+strings.TrimPrefix(models[i], "gpt-") {
+				t.Errorf("model %q public name %q", models[i], pin.PublicModel)
+			}
+			if pin.Target.ProviderModel != models[i] || pin.Invocation.Model != models[i] || pin.Route.Targets[0].ProviderModel != models[i] || pin.Route.Slug != base.RouteSlug {
+				t.Errorf("model %q restored as %q / %q / %q", models[i], pin.Target.ProviderModel, pin.Invocation.Model, pin.Route.Targets[0].ProviderModel)
+			}
+		}
+	}
+}

@@ -15,11 +15,12 @@ import (
 )
 
 type Binding struct {
-	Target   routing.Target
-	Provider routing.Provider
-	Attempt  routing.Attempt
-	Slot     routing.Slot
-	Model    string
+	Target      routing.Target
+	Provider    routing.Provider
+	Attempt     routing.Attempt
+	Slot        routing.Slot
+	Model       string
+	PublicModel string
 }
 
 type Digester interface {

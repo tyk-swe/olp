@@ -205,3 +205,42 @@ func TestDurableExpiryUsesEarlierDeadline(t *testing.T) {
 		t.Fatal(local)
 	}
 }
+
+func TestRetainedWildcardBatchRequiresSameLiveModel(t *testing.T) {
+	t.Parallel()
+	slot := routing.Slot{ID: "slot", Enabled: true, AllowedModels: []string{"gpt-a"}}
+	historical := resources.ResolvedPin{
+		Invocation:  invoke.Target{Provider: routing.Provider{ID: "provider"}, Slot: slot, Model: "gpt-a"},
+		Route:       routing.Route{ID: "route", Slug: "team/*"},
+		Target:      routing.Target{ProviderID: "provider", ProviderModel: "gpt-a"},
+		PublicModel: "team/a",
+	}
+	for _, tc := range []struct {
+		name, pattern, enabled, allowed string
+		shadowed, want                  bool
+	}{
+		{"match", "gpt-*", "gpt-a", "gpt-a", false, true},
+		{"different mapping", "other-*", "gpt-a", "gpt-a", false, false},
+		{"disabled model", "gpt-*", "gpt-b", "gpt-a", false, false},
+		{"slot restriction", "gpt-*", "gpt-a", "gpt-b", false, false},
+		{"exact route takes precedence", "gpt-*", "gpt-a", "gpt-a", true, false},
+	} {
+		current := &routing.Snapshot{
+			Providers: map[string]routing.Provider{"provider": {
+				ID: "provider", Enabled: true, Capabilities: []routing.Capability{{Model: tc.enabled, Operation: "batch", Surface: "openai", Mode: "unary"}},
+				Slots: []routing.Slot{{ID: "slot", Enabled: true, AllowedModels: []string{tc.allowed}}},
+			}},
+			Routes: map[string]routing.Route{"team/*": {
+				ID: "route", Slug: "team/*", Operations: []string{"batch"},
+				Targets: []routing.Target{{ProviderID: "provider", ProviderModel: tc.pattern}},
+			}},
+		}
+		if tc.shadowed {
+			current.Routes["team/a"] = routing.Route{ID: "another", Slug: "team/a"}
+		}
+		_, err := restrictRetainedWork(current.ReadOnly(), "key", historical, "batch")
+		if (err == nil) != tc.want {
+			t.Errorf("%s returned %v", tc.name, err)
+		}
+	}
+}

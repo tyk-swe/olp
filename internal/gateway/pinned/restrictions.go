@@ -18,7 +18,17 @@ func restrictRetainedWork(current *routing.View, keyID string, historical resour
 	if !ok || !live.Enabled {
 		return resources.ResolvedPin{}, PinUnavailable()
 	}
-	liveRoute, ok := current.FindRoute(route.Slug)
+	var liveRoute routing.Route
+	if historical.PublicModel != "" {
+		// Re-resolve the original public name. A more specific route or a
+		// remapped prefix must not grant access to the historical model.
+		liveRoute, _, ok = current.ResolveBoundRoute(historical.PublicModel)
+		if !ok || liveRoute.Slug != route.Slug || !live.Supports(target.ProviderModel, operation, "openai", "unary") {
+			return resources.ResolvedPin{}, PinUnavailable()
+		}
+	} else {
+		liveRoute, ok = current.FindRoute(route.Slug)
+	}
 	if !ok || liveRoute.ID != route.ID || !slices.Contains(liveRoute.Operations, operation) {
 		return resources.ResolvedPin{}, PinUnavailable()
 	}
