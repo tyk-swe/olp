@@ -10,6 +10,7 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
@@ -509,9 +510,13 @@
                   {#each msg.attachments as att, attIndex (`${att.url}-${attIndex}`)}
                     <div class="attachment-chip">
                       <img class="attachment-thumb" src={att.url} alt={formatAttachmentLabel(att)} />
-                      <span class="attachment-name" title={formatAttachmentLabel(att)}>
-                        {formatAttachmentLabel(att)}
-                      </span>
+                      <TruncatedValue
+                        class="attachment-name"
+                        value={formatAttachmentLabel(att)}
+                        label="Image name"
+                        ellipsis
+                        copyable={false}
+                      />
                       <Button
                         variant="quiet"
                         icon
@@ -626,9 +631,13 @@
           {#each playground.inputAttachments as att, attIndex (`${att.url}-${attIndex}`)}
             <div class="attachment-chip" data-testid={`prompt-attachment-${attIndex}`}>
               <img class="attachment-thumb" src={att.url} alt={formatAttachmentLabel(att)} />
-              <span class="attachment-name" title={formatAttachmentLabel(att)}>
-                {formatAttachmentLabel(att)}
-              </span>
+              <TruncatedValue
+                class="attachment-name"
+                value={formatAttachmentLabel(att)}
+                label="Image name"
+                ellipsis
+                copyable={false}
+              />
               <Button
                 variant="quiet"
                 icon
@@ -862,7 +871,7 @@
     background: var(--surface);
     flex-shrink: 0;
   }
-  .attachment-name {
+  .attachment-chip :global(.attachment-name) {
     font-size: var(--text-caption);
     color: var(--foreground);
     overflow: hidden;
