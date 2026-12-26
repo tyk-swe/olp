@@ -158,3 +158,36 @@ func TestRequestFiltersParseCacheResult(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageTelemetryValidatesGranularityAndProjectAccess(t *testing.T) {
+	api := &API{}
+	projectA := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	projectB := "bbbbbbbb-cccc-7ddd-8eee-ffffffffffff"
+	principal := authz.Principal{
+		Projects: map[string]string{projectA: authz.RoleViewer},
+	}
+
+	// Unauthorized project_id is rejected before touching the database.
+	unauthReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectB, nil)
+	_, err := api.usageTelemetry(unauthReq, principal)
+	if p := usageProblem(t, err); p.Status != 404 || p.Code != "not_found" {
+		t.Fatalf("unauthorized project_id gave %d %s, want 404 not_found", p.Status, p.Code)
+	}
+
+	// Invalid granularity is rejected with 400 invalid_granularity.
+	badGranularityReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectA+"&granularity=week", nil)
+	_, err = api.usageTelemetry(badGranularityReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_granularity" {
+		t.Fatalf("bad granularity gave %d %s, want 400 invalid_granularity", p.Status, p.Code)
+	}
+
+	// Range longer than 366 days is rejected with 400 invalid_range.
+	longRangeReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry?start=2025-01-01T00:00:00Z&end=2026-06-01T00:00:00Z&project_id="+projectA, nil)
+	_, err = api.usageTelemetry(longRangeReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_range" {
+		t.Fatalf("overlong range gave %d %s, want 400 invalid_range", p.Status, p.Code)
+	}
+}

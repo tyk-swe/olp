@@ -97,3 +97,48 @@ export function usageCacheRequestsHref(cacheResult: CacheResultFilter, applied: 
   const search = requestUrl.search(params);
   return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
 }
+
+/**
+ * Builds a `/requests` URL pre-filtered to a single time-series bucket clamped
+ * to the active usage range, plus active usage filters and optional error-only scope.
+ */
+export function usageBucketRequestsHref(
+  bucket: string,
+  granularity: 'hour' | 'day',
+  applied: UsageState,
+  options: { errorsOnly?: boolean } = {}
+): string {
+  const params = new URLSearchParams();
+  const { filters } = applied;
+
+  const bucketStartMs = Date.parse(bucket);
+  const stepMs = granularity === 'day' ? 24 * 60 * 60 * 1000 : 60 * 60 * 1000;
+  const filterStartMs = Date.parse(filters.start);
+  const filterEndMs = Date.parse(filters.end);
+
+  if (Number.isFinite(bucketStartMs)) {
+    const clampedStart = Number.isFinite(filterStartMs) ? Math.max(bucketStartMs, filterStartMs) : bucketStartMs;
+    const clampedEnd = Number.isFinite(filterEndMs)
+      ? Math.min(bucketStartMs + stepMs, filterEndMs)
+      : bucketStartMs + stepMs;
+    params.set('started_after', new Date(clampedStart).toISOString());
+    params.set('started_before', new Date(Math.max(clampedStart + 1000, clampedEnd)).toISOString());
+  } else {
+    if (filters.start) params.set('started_after', filters.start);
+    if (filters.end) params.set('started_before', filters.end);
+  }
+
+  if (filters.route) params.set('route', filters.route);
+  if (filters.provider_id) params.set('provider_id', filters.provider_id);
+  if (filters.model) params.set('model', filters.model);
+  if (filters.api_key_id) params.set('api_key_id', filters.api_key_id);
+  if (filters.project_id) params.set('project_id', filters.project_id);
+  if (filters.session_id) params.set('session_id', filters.session_id);
+  if (filters.operation) params.set('operation', filters.operation);
+  if (filters.attribution_key) params.set('attribution_key', filters.attribution_key);
+  if (filters.attribution_value) params.set('attribution_value', filters.attribution_value);
+  if (options.errorsOnly) params.set('status_class', 'errors');
+
+  const search = requestUrl.search(params);
+  return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
+}

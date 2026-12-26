@@ -567,6 +567,91 @@
         ]
       }
     },
+    "/api/v1/usage/telemetry": {
+      "get": {
+        "description": "Compute summary and bucketed error-rate, latency, and TTFT telemetry from retained request history.",
+        "operationId": "usage_telemetry",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
+          },
+          {
+            "description": "Bucket size: hour or day",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "default": "hour"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageTelemetryResponse"
+                }
+              }
+            },
+            "description": "Usage latency and error telemetry"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
     "/api/v1/usage/export.csv": {
       "get": {
         "summary": "Export breakdown as CSV",
@@ -2270,6 +2355,114 @@
           "items",
           "totals"
         ]
+      },
+      "TelemetryCoverageResponse": {
+        "properties": {
+          "range_complete": {
+            "type": "boolean"
+          },
+          "retention_days": {
+            "type": "integer"
+          },
+          "retained_since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range_complete",
+          "retention_days",
+          "retained_since"
+        ],
+        "type": "object"
+      },
+      "TelemetryMetrics": {
+        "properties": {
+          "request_count": {
+            "type": "integer"
+          },
+          "error_count": {
+            "type": "integer"
+          },
+          "error_rate": {
+            "type": "number"
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_ttft_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "request_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms",
+          "p95_ttft_ms"
+        ],
+        "type": "object"
+      },
+      "TelemetryPointResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryMetrics"
+          },
+          {
+            "properties": {
+              "bucket": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "bucket"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "UsageTelemetryResponse": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/TelemetryMetrics"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryPointResponse"
+            },
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/TelemetryCoverageResponse"
+          }
+        },
+        "required": [
+          "summary",
+          "items",
+          "coverage"
+        ],
+        "type": "object"
       }
     }
   }

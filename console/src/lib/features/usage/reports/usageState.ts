@@ -19,7 +19,15 @@ const resources = [
   'attribution_value'
 ] as const;
 
-export type UsageState = { filters: UsageFilters; dimension: UsageDimension; granularity: 'hour' | 'day' };
+export const USAGE_CHART_METRICS = ['requests', 'cost', 'tokens', 'latency', 'error_rate'] as const;
+export type UsageChartMetric = (typeof USAGE_CHART_METRICS)[number];
+
+export type UsageState = {
+  filters: UsageFilters;
+  dimension: UsageDimension;
+  granularity: 'hour' | 'day';
+  metric?: UsageChartMetric;
+};
 
 export type UsageDraft = Required<UsageFilters> & Pick<UsageState, 'dimension' | 'granularity'>;
 
@@ -55,18 +63,24 @@ export function defaultUsageState(now = new Date()): UsageState {
   return {
     filters: { start: new Date(now.valueOf() - 24 * 60 * 60 * 1000).toISOString(), end: now.toISOString() },
     dimension: 'route',
-    granularity: 'hour'
+    granularity: 'hour',
+    metric: 'requests'
   };
 }
 
 /** The report Clear returns to: the default window and filters, keeping the
  * chosen axes. Clearing drops the attribution key, which the attribution
  * breakdown requires, so that breakdown falls back to routes. */
-export function clearedUsageState(draft: Pick<UsageDraft, 'dimension' | 'granularity'>, now = new Date()): UsageState {
+export function clearedUsageState(
+  draft: Pick<UsageDraft, 'dimension' | 'granularity'>,
+  now = new Date(),
+  metric: UsageChartMetric = 'requests'
+): UsageState {
   return {
     ...defaultUsageState(now),
     dimension: draft.dimension === 'attribution' ? 'route' : draft.dimension,
-    granularity: draft.granularity
+    granularity: draft.granularity,
+    metric
   };
 }
 
@@ -103,7 +117,8 @@ export function readUsageState(search: ReadonlyURLSearchParams, defaults: UsageS
   return {
     filters,
     dimension: USAGE_DIMENSIONS.find((value) => value === search.get('dimension')) ?? 'route',
-    granularity: search.get('granularity') === 'day' ? 'day' : 'hour'
+    granularity: search.get('granularity') === 'day' ? 'day' : 'hour',
+    metric: USAGE_CHART_METRICS.find((value) => value === search.get('metric')) ?? defaults.metric ?? 'requests'
   };
 }
 
@@ -115,6 +130,9 @@ export function usageSearch(state: UsageState): string {
   }
   search.set('dimension', state.dimension);
   search.set('granularity', state.granularity);
+  if (state.metric && state.metric !== 'requests') {
+    search.set('metric', state.metric);
+  }
   return search.toString();
 }
 

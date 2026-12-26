@@ -10,7 +10,7 @@
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { usageActivity } from '#lib/domain/usage/api.js';
+  import { usageActivity, usageTelemetry } from '#lib/domain/usage/api.js';
   import {
     cacheStatistics,
     cacheStatisticsFilters,
@@ -36,6 +36,7 @@
     usageDraft,
     usageProblem,
     usageSearch,
+    type UsageChartMetric,
     type UsageState
   } from './usageState.js';
 
@@ -63,10 +64,11 @@
 
   const role = useRole();
   const canViewCacheStats = $derived(role.allows('GET /api/v1/cache/statistics'));
+  const canViewTelemetry = $derived(role.allows('GET /api/v1/usage/telemetry'));
 
   const queryClient = useQueryClient();
   const usage = createQuery(() => {
-    const snapshot = applied;
+    const snapshot = { filters: applied.filters, dimension: applied.dimension, granularity: applied.granularity };
     return {
       queryKey: usageKeys.report(JSON.stringify(snapshot)),
       enabled: !urlProblem,
@@ -85,6 +87,16 @@
     };
   });
 
+  const telemetry = createQuery(() => {
+    const snapshot = { filters: applied.filters, granularity: applied.granularity };
+    return {
+      queryKey: usageKeys.telemetry(JSON.stringify(snapshot)),
+      enabled: !urlProblem && canViewTelemetry,
+      notifyOnChangeProps: 'all',
+      queryFn: ({ signal }) => usageTelemetry(snapshot.filters, snapshot.granularity, signal)
+    };
+  });
+
   const cacheStats = createQuery(() => {
     const filters = cacheStatisticsFilters(applied.filters);
     return {
@@ -97,12 +109,18 @@
 
   function refreshUsage() {
     void usage.refetch();
+    if (canViewTelemetry) void telemetry.refetch();
     if (canViewCacheStats) void cacheStats.refetch();
     void queryClient.invalidateQueries({ queryKey: usageKeys.unpriced(applied.filters) });
   }
 
   function showUsage(state: UsageState, replace = false) {
     return goto(resolve(`usage?${usageSearch(state)}`), { replace, reset: false });
+  }
+
+  function changeMetric(metric: UsageChartMetric) {
+    if ((applied.metric ?? 'requests') === metric) return;
+    void showUsage({ ...applied, metric });
   }
 
   function apply(range?: Pick<UsageState['filters'], 'start' | 'end'>) {
@@ -114,7 +132,7 @@
   }
 
   function clear() {
-    void showUsage(clearedUsageState(draft));
+    void showUsage(clearedUsageState(draft, new Date(), applied.metric ?? 'requests'));
   }
 
   let exporting = $state(false);
@@ -177,6 +195,8 @@
           report={{ summary: usage.data.summary, points: usage.data.points, breakdown: usage.data.breakdown }}
           {applied}
           cacheStats={canViewCacheStats ? cacheStats : undefined}
+          telemetry={canViewTelemetry ? telemetry : undefined}
+          onMetricChange={changeMetric}
         />
       {/if}
     </QueryView>

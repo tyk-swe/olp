@@ -25,6 +25,7 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/usage/breakdown", s.usageBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/unpriced-breakdown", s.unpricedBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/time-series", s.usageTimeSeries)
+	s.Access.Route(mux, "GET /api/v1/usage/telemetry", s.usageTelemetry)
 	s.Access.Route(mux, "GET /api/v1/usage/completeness", s.usageCompleteness)
 	s.Access.Route(mux, "GET /api/v1/usage/comparison", s.usageComparison)
 	s.Access.Route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
@@ -99,6 +100,26 @@ func (s *API) usageTimeSeries(r *http.Request, p authz.Principal) (httpkit.Reply
 		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(series), nil
+}
+
+func (s *API) usageTelemetry(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("granularity"))
+	if raw == "" {
+		raw = string(reports.GranularityHour)
+	}
+	granularity, err := reports.ParseGranularity(raw)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadTelemetry(r.Context(), s.Access.Pool, filters, granularity, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
 }
 
 type commonReportFilters struct {
