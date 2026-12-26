@@ -198,6 +198,75 @@ func (s *Store) Get(ctx context.Context, kind, apiKeyID, localID string) (*Resou
 	return getResource(ctx, s.pool, kind, apiKeyID, localID)
 }
 
+type LocalLookup struct {
+	Kind    string
+	LocalID string
+}
+
+type resourceRowsQuerier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+// GetMany fetches multiple local IDs for one owner in a single PostgreSQL
+// round trip. Per-item results and errors match Get semantics, including
+// ErrNotFound for malformed, mismatched-kind, missing, deleted, expired, or
+// wrong-owner IDs.
+func (s *Store) GetMany(ctx context.Context, apiKeyID string, lookups []LocalLookup) ([]*Resource, []error, error) {
+	return getManyResources(ctx, s.pool, apiKeyID, lookups)
+}
+
+func getManyResources(ctx context.Context, q resourceRowsQuerier, apiKeyID string, lookups []LocalLookup) ([]*Resource, []error, error) {
+	if len(lookups) == 0 {
+		return nil, nil, nil
+	}
+	out := make([]*Resource, len(lookups))
+	errs := make([]error, len(lookups))
+	parsedIDs := make([]uuid.UUID, len(lookups))
+	uuids := make([]uuid.UUID, 0, len(lookups))
+	seen := make(map[uuid.UUID]struct{}, len(lookups))
+	for i, lookup := range lookups {
+		parsedKind, id, err := ParseLocalID(lookup.LocalID)
+		if err != nil || parsedKind != lookup.Kind {
+			errs[i] = ErrNotFound
+			continue
+		}
+		parsedIDs[i] = id
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			uuids = append(uuids, id)
+		}
+	}
+	if len(uuids) == 0 {
+		return out, errs, nil
+	}
+	rows, err := q.Query(ctx, `SELECT `+columns+` FROM olp.provider_resources
+		WHERE id=ANY($1::uuid[]) AND api_key_id=$2 AND state<>$3 AND (expires_at IS NULL OR expires_at>now())`,
+		uuids, apiKeyID, StateDeleted)
+	if err != nil {
+		return nil, nil, fmt.Errorf("provider resource get many: %w", err)
+	}
+	found, err := scanResourceRows(rows, "provider resource get many")
+	if err != nil {
+		return nil, nil, err
+	}
+	byUUID := make(map[uuid.UUID]*Resource, len(found))
+	for _, r := range found {
+		byUUID[r.UUID] = r
+	}
+	for i, lookup := range lookups {
+		if errs[i] != nil {
+			continue
+		}
+		r, ok := byUUID[parsedIDs[i]]
+		if !ok || r.Kind != lookup.Kind {
+			errs[i] = ErrNotFound
+			continue
+		}
+		out[i] = r
+	}
+	return out, errs, nil
+}
+
 func getResource(ctx context.Context, q resourceRowQuerier, kind, apiKeyID, localID string) (*Resource, error) {
 	parsedKind, id, err := ParseLocalID(localID)
 	if err != nil || parsedKind != kind {

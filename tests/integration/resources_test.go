@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -327,4 +328,74 @@ func TestListedResourcesSkipStaleRowsAndRefillPages(t *testing.T) {
 		expect(t, secret, tuningPath, http.StatusBadGateway, "provider_protocol_error")
 		expect(t, secret, tuningPath, http.StatusTooManyRequests, "budget_exhausted")
 	})
+}
+
+func TestStoreGetManyMatchesGetSemantics(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	store := resources.New(pool)
+
+	ownerA := fixture.keyID
+	ownerB := uuid.NewString()
+	fixture.addKey(t, ownerB)
+
+	put := func(r *resources.Resource) *resources.Resource {
+		t.Helper()
+		saved, err := store.Put(ctx, r)
+		if err != nil {
+			t.Fatalf("Put(%s): %v", r.Kind, err)
+		}
+		return saved
+	}
+
+	validFile := put(fixture.resource(resources.KindFile, ownerA, "up-valid-file"))
+	validStore := put(fixture.resource("vector_store", ownerA, "up-valid-vs"))
+
+	expiredRes := fixture.resource(resources.KindFile, ownerA, "up-expired-file")
+	past := time.Now().Add(-time.Hour)
+	expiredRes.ExpiresAt = &past
+	expiredFile := put(expiredRes)
+
+	deletedFile := put(fixture.resource(resources.KindFile, ownerA, "up-deleted-file"))
+	if err := store.Tombstone(ctx, deletedFile.ID); err != nil {
+		t.Fatalf("Tombstone: %v", err)
+	}
+
+	otherOwnerFile := put(fixture.resource(resources.KindFile, ownerB, "up-other-owner"))
+	missingID := resources.LocalID(resources.KindFile, uuid.MustParse("0195b6e8-4f20-7c10-a91b-ffffffffffff"))
+
+	lookups := []resources.LocalLookup{
+		{Kind: resources.KindFile, LocalID: validFile.ID},
+		{Kind: "vector_store", LocalID: validStore.ID},
+		{Kind: resources.KindFile, LocalID: validFile.ID}, // duplicate
+		{Kind: resources.KindFile, LocalID: missingID},
+		{Kind: resources.KindFile, LocalID: expiredFile.ID},
+		{Kind: resources.KindFile, LocalID: deletedFile.ID},
+		{Kind: resources.KindFile, LocalID: otherOwnerFile.ID},
+		{Kind: resources.KindFile, LocalID: "not_a_valid_local_id"},
+		{Kind: resources.KindBatch, LocalID: validFile.ID}, // kind mismatch
+	}
+
+	got, errs, err := store.GetMany(ctx, ownerA, lookups)
+	if err != nil {
+		t.Fatalf("GetMany failed: %v", err)
+	}
+	if len(got) != len(lookups) || len(errs) != len(lookups) {
+		t.Fatalf("GetMany len = (%d, %d), want %d", len(got), len(errs), len(lookups))
+	}
+
+	for i, l := range lookups {
+		wantRes, wantErr := store.Get(ctx, l.Kind, ownerA, l.LocalID)
+		if wantErr != nil {
+			if got[i] != nil || !errors.Is(errs[i], wantErr) {
+				t.Errorf("lookup[%d] (%s, %s): GetMany = (%+v, %v), Get = (%+v, %v)", i, l.Kind, l.LocalID, got[i], errs[i], wantRes, wantErr)
+			}
+			continue
+		}
+		if errs[i] != nil || got[i] == nil || got[i].ID != wantRes.ID || got[i].UpstreamID != wantRes.UpstreamID || got[i].Kind != wantRes.Kind {
+			t.Errorf("lookup[%d] (%s, %s): GetMany = (%+v, %v), Get = (%+v, %v)", i, l.Kind, l.LocalID, got[i], errs[i], wantRes, wantErr)
+		}
+	}
 }

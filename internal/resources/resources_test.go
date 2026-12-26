@@ -753,3 +753,189 @@ func TestSendUpstreamBatch(t *testing.T) {
 		_, _, _ = sendUpstreamBatch(t.Context(), &fakeBatchSender{results: results}, &batch)
 	})
 }
+
+type fakeRowsQuerier struct {
+	rows       *fakeResourceRows
+	err        error
+	queryCalls int
+	lastSQL    string
+	lastArgs   []any
+}
+
+func (f *fakeRowsQuerier) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	f.queryCalls++
+	f.lastSQL = sql
+	f.lastArgs = args
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.rows, nil
+}
+
+type fakeResourceRows struct {
+	pgx.Rows
+	items   []fakeResourceRow
+	index   int
+	rowsErr error
+	closed  bool
+}
+
+func (f *fakeResourceRows) Next() bool {
+	if f.index >= len(f.items) {
+		return false
+	}
+	f.index++
+	return true
+}
+
+func (f *fakeResourceRows) Scan(dest ...any) error {
+	return f.items[f.index-1].Scan(dest...)
+}
+
+func (f *fakeResourceRows) Err() error {
+	return f.rowsErr
+}
+
+func (f *fakeResourceRows) Close() {
+	f.closed = true
+}
+
+func TestGetManyResources(t *testing.T) {
+	t.Parallel()
+
+	id0 := uuid.MustParse("0195b6e8-4f20-7c10-a91b-123456789ab0")
+	id1 := uuid.MustParse("0195b6e8-4f20-7c10-a91b-123456789ab1")
+	id2 := uuid.MustParse("0195b6e8-4f20-7c10-a91b-123456789ab2")
+	local0 := LocalID(KindFile, id0)
+	local1 := LocalID("vector_store", id1)
+	local2 := LocalID(KindFile, id2)
+
+	t.Run("empty lookups skips query", func(t *testing.T) {
+		t.Parallel()
+		q := &fakeRowsQuerier{}
+		for _, input := range [][]LocalLookup{nil, {}} {
+			out, errs, err := getManyResources(t.Context(), q, "owner-1", input)
+			if out != nil || errs != nil || err != nil {
+				t.Fatalf("getManyResources(%v) = (%v, %v, %v), want (nil, nil, nil)", input, out, errs, err)
+			}
+		}
+		if q.queryCalls != 0 {
+			t.Fatalf("queryCalls = %d, want 0", q.queryCalls)
+		}
+	})
+
+	t.Run("all malformed or kind-mismatched skips query", func(t *testing.T) {
+		t.Parallel()
+		q := &fakeRowsQuerier{}
+		out, errs, err := getManyResources(t.Context(), q, "owner-1", []LocalLookup{
+			{Kind: KindFile, LocalID: "not-a-local-id"},
+			{Kind: KindBatch, LocalID: local0},
+			{Kind: KindFile, LocalID: ""},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if q.queryCalls != 0 {
+			t.Fatalf("queryCalls = %d, want 0", q.queryCalls)
+		}
+		if len(out) != 3 || len(errs) != 3 {
+			t.Fatalf("got len (%d, %d), want (3, 3)", len(out), len(errs))
+		}
+		for i := range 3 {
+			if out[i] != nil || !errors.Is(errs[i], ErrNotFound) {
+				t.Fatalf("item %d = (%v, %v), want (nil, ErrNotFound)", i, out[i], errs[i])
+			}
+		}
+	})
+
+	t.Run("batches mixed valid missing duplicate malformed and kind-mismatched IDs in one query", func(t *testing.T) {
+		t.Parallel()
+		res0 := Resource{
+			UUID:       id0,
+			Kind:       KindFile,
+			APIKeyID:   "owner-1",
+			UpstreamID: "up-file-0",
+			TargetID:   "target-1",
+			State:      "ready",
+			Metadata:   json.RawMessage(`{}`),
+		}
+		res1 := Resource{
+			UUID:       id1,
+			Kind:       "vector_store",
+			APIKeyID:   "owner-1",
+			UpstreamID: "up-vs-1",
+			TargetID:   "target-1",
+			State:      "ready",
+			Metadata:   json.RawMessage(`{}`),
+		}
+		rows := &fakeResourceRows{
+			items: []fakeResourceRow{
+				{resource: res0},
+				{resource: res1},
+			},
+		}
+		q := &fakeRowsQuerier{rows: rows}
+		out, errs, err := getManyResources(t.Context(), q, "owner-1", []LocalLookup{
+			{Kind: KindFile, LocalID: local0},
+			{Kind: KindFile, LocalID: "bad_id"},
+			{Kind: "vector_store", LocalID: local1},
+			{Kind: KindFile, LocalID: local2},  // missing from DB
+			{Kind: KindFile, LocalID: local0},  // duplicate of index 0
+			{Kind: KindBatch, LocalID: local0}, // kind mismatch
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if q.queryCalls != 1 {
+			t.Fatalf("queryCalls = %d, want 1", q.queryCalls)
+		}
+		if !rows.closed {
+			t.Fatalf("expected rows.Close to be called")
+		}
+		if !strings.Contains(q.lastSQL, "id=ANY($1::uuid[])") || !strings.Contains(q.lastSQL, "api_key_id=$2") || !strings.Contains(q.lastSQL, "state<>$3") || !strings.Contains(q.lastSQL, "expires_at IS NULL OR expires_at>now()") {
+			t.Fatalf("unexpected SQL: %s", q.lastSQL)
+		}
+		gotUUIDs, ok := q.lastArgs[0].([]uuid.UUID)
+		if !ok || len(gotUUIDs) != 3 || gotUUIDs[0] != id0 || gotUUIDs[1] != id1 || gotUUIDs[2] != id2 {
+			t.Fatalf("uuids arg = %#v, want [%v %v %v]", q.lastArgs[0], id0, id1, id2)
+		}
+		if q.lastArgs[1] != "owner-1" || q.lastArgs[2] != StateDeleted {
+			t.Fatalf("args[1:] = %#v, want [owner-1 %q]", q.lastArgs[1:], StateDeleted)
+		}
+		if errs[0] != nil || out[0] == nil || out[0].ID != local0 || out[0].UpstreamID != "up-file-0" {
+			t.Fatalf("item 0 = (%+v, %v), want %s", out[0], errs[0], local0)
+		}
+		if out[1] != nil || !errors.Is(errs[1], ErrNotFound) {
+			t.Fatalf("item 1 = (%+v, %v), want (nil, ErrNotFound)", out[1], errs[1])
+		}
+		if errs[2] != nil || out[2] == nil || out[2].ID != local1 || out[2].UpstreamID != "up-vs-1" {
+			t.Fatalf("item 2 = (%+v, %v), want %s", out[2], errs[2], local1)
+		}
+		if out[3] != nil || !errors.Is(errs[3], ErrNotFound) {
+			t.Fatalf("item 3 = (%+v, %v), want (nil, ErrNotFound)", out[3], errs[3])
+		}
+		if errs[4] != nil || out[4] == nil || out[4].ID != local0 {
+			t.Fatalf("item 4 = (%+v, %v), want duplicate %s", out[4], errs[4], local0)
+		}
+		if out[5] != nil || !errors.Is(errs[5], ErrNotFound) {
+			t.Fatalf("item 5 = (%+v, %v), want (nil, ErrNotFound)", out[5], errs[5])
+		}
+	})
+
+	t.Run("propagates query and scan errors", func(t *testing.T) {
+		t.Parallel()
+		queryErr := errors.New("connection refused")
+		q := &fakeRowsQuerier{err: queryErr}
+		out, errs, err := getManyResources(t.Context(), q, "owner-1", []LocalLookup{{Kind: KindFile, LocalID: local0}})
+		if out != nil || errs != nil || !errors.Is(err, queryErr) {
+			t.Fatalf("got (%v, %v, %v), want (nil, nil, queryErr)", out, errs, err)
+		}
+
+		scanErr := errors.New("scan boom")
+		q2 := &fakeRowsQuerier{rows: &fakeResourceRows{items: []fakeResourceRow{{err: scanErr}}}}
+		out, errs, err = getManyResources(t.Context(), q2, "owner-1", []LocalLookup{{Kind: KindFile, LocalID: local0}})
+		if out != nil || errs != nil || !errors.Is(err, scanErr) {
+			t.Fatalf("got (%v, %v, %v), want (nil, nil, scanErr)", out, errs, err)
+		}
+	})
+}

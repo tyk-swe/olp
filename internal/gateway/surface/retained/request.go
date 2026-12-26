@@ -60,6 +60,7 @@ type retainedRequest struct {
 	input     retainedInput
 	parent    *resources.Resource
 	ancestors map[string]string
+	refCache  *requestRefCache
 }
 
 type retainedAdmission struct {
@@ -155,6 +156,7 @@ func (s surface) readRetainedRequest(r *http.Request, x *kernel.Run, authority k
 	return retainedRequest{
 		server: s, r: r, x: x, authority: authority, reply: reply, endpoint: e,
 		input: retainedInput{body: body, source: source, contentType: contentType}, parent: parent, ancestors: ancestors,
+		refCache: newRequestRefCache(),
 	}, nil
 }
 

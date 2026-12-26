@@ -62,7 +62,7 @@ func (s *Service) Bind(ctx context.Context, req GenerationRequest, authorize fun
 	if len(positions) == 0 && PreviousResponse(req.Pin) == nil {
 		return nil, nil
 	}
-	if s.store == nil {
+	if s.store == nil && s.getManyFn == nil {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider resource authority is unavailable.")
 	}
 	if len(positions) > 0 && !req.AllowProviderState {
@@ -78,9 +78,11 @@ func (s *Service) Bind(ctx context.Context, req GenerationRequest, authorize fun
 			return nil, failure
 		}
 	}
+	preloaded := s.prefetchReferences(ctx, positions, req.KeyID)
 	changes := make([]oif.Change, 0, len(positions))
 	for _, ref := range positions {
-		resource, durable, err := s.readReference(ctx, ref, req.KeyID)
+		item := preloaded[refLookupKey{kind: ref.Kind, id: ref.ID}]
+		resource, durable, err := item.resource, item.durable, item.err
 		if err != nil || resource == nil || resource.RouteSlug != parsed.Route || RetainedUnsettled(resource.State) || resource.State == resources.StateDeleted || resource.ExpiresAt != nil && !resource.ExpiresAt.After(s.now()) {
 			return nil, fault.InvalidRequest("invalid_resource_reference", "The resource is unavailable to this key and model.", &ref.Pointer)
 		}
@@ -104,16 +106,89 @@ func (s *Service) Bind(ctx context.Context, req GenerationRequest, authorize fun
 	return bindings, nil
 }
 
-func (s *Service) readReference(ctx context.Context, ref Reference, key string) (*resources.Resource, *DurableDocument, error) {
-	if ref.Kind == resources.KindFile {
-		return s.ReadDurable(ctx, DurableKind(ref.Kind, ref.ID), key, ref.ID)
+type refLookupKey struct {
+	kind string
+	id   string
+}
+
+type prefetchedRef struct {
+	resource *resources.Resource
+	durable  *DurableDocument
+	err      error
+}
+
+func (s *Service) getMany(ctx context.Context, key string, lookups []resources.LocalLookup) ([]*resources.Resource, []error, error) {
+	if s.getManyFn != nil {
+		return s.getManyFn(ctx, key, lookups)
 	}
-	localID := ref.ID
-	if ref.Kind == "context_cache" {
-		localID = strings.TrimPrefix(ref.ID, "cachedContents/")
+	return s.store.GetMany(ctx, key, lookups)
+}
+
+func (s *Service) readDurableBatch(ctx context.Context, kind, owner string, ids []string) (map[string]DurableRead, error) {
+	if s.readDurableBatchFn != nil {
+		return s.readDurableBatchFn(ctx, kind, owner, ids)
 	}
-	resource, err := s.store.Get(ctx, ref.Kind, key, localID)
-	return resource, nil, err
+	return s.ReadDurableBatch(ctx, kind, owner, ids)
+}
+
+func (s *Service) prefetchReferences(ctx context.Context, positions []Reference, key string) map[refLookupKey]prefetchedRef {
+	preloaded := make(map[refLookupKey]prefetchedRef, len(positions))
+	if len(positions) == 0 {
+		return preloaded
+	}
+	seen := make(map[refLookupKey]struct{}, len(positions))
+	var standardKeys []refLookupKey
+	var standardLookups []resources.LocalLookup
+	var strictFileKeys []refLookupKey
+	var strictFileIDs []string
+	for _, ref := range positions {
+		k := refLookupKey{kind: ref.Kind, id: ref.ID}
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		if ref.Kind == resources.KindFile && DurableKind(ref.Kind, ref.ID) == resources.KindStrictFile {
+			strictFileKeys = append(strictFileKeys, k)
+			strictFileIDs = append(strictFileIDs, ref.ID)
+			continue
+		}
+		localID := ref.ID
+		if ref.Kind == "context_cache" {
+			localID = strings.TrimPrefix(ref.ID, "cachedContents/")
+		}
+		standardKeys = append(standardKeys, k)
+		standardLookups = append(standardLookups, resources.LocalLookup{Kind: ref.Kind, LocalID: localID})
+	}
+	if len(standardLookups) > 0 {
+		found, errs, batchErr := s.getMany(ctx, key, standardLookups)
+		if batchErr != nil {
+			for _, k := range standardKeys {
+				preloaded[k] = prefetchedRef{err: batchErr}
+			}
+		} else {
+			for i, k := range standardKeys {
+				preloaded[k] = prefetchedRef{resource: found[i], err: errs[i]}
+			}
+		}
+	}
+	if len(strictFileIDs) > 0 {
+		reads, batchErr := s.readDurableBatch(ctx, resources.KindStrictFile, key, strictFileIDs)
+		if batchErr != nil {
+			for _, k := range strictFileKeys {
+				preloaded[k] = prefetchedRef{err: batchErr}
+			}
+		} else {
+			for _, k := range strictFileKeys {
+				item, ok := reads[k.id]
+				if !ok {
+					preloaded[k] = prefetchedRef{err: resources.ErrNotFound}
+					continue
+				}
+				preloaded[k] = prefetchedRef{resource: item.Resource, durable: item.Document, err: item.Err}
+			}
+		}
+	}
+	return preloaded
 }
 
 func (b *Bindings) bind(kind, pointer string, resource *resources.Resource, target GenerationTarget) *fault.Error {
