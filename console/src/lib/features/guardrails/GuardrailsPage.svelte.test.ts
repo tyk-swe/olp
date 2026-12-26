@@ -473,3 +473,160 @@ it('renders plain-language check types in the table and grouped optgroup options
     expect(writes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'PII guard', type: 'builtin.pii' }))
   );
 });
+
+it('loads checks and policies in the Try tab and compares selected targets side by side with error isolation', async () => {
+  const compares = vi.fn();
+  const checkOne = {
+    ...original,
+    id: 'check-1',
+    name: 'Keyword blocker',
+    type: 'builtin.keywords',
+    revision: 2,
+    revision_id: '00000000-0000-0000-0000-000000000011'
+  };
+  const checkTwo = {
+    ...original,
+    id: 'check-2',
+    name: 'Lakera external',
+    type: 'lakera',
+    revision: 1,
+    revision_id: '00000000-0000-0000-0000-000000000012'
+  };
+  const savedPolicy = {
+    ...original,
+    id: 'policy-1',
+    policy_id: 'policy-1',
+    name: 'Production input policy',
+    revision: 3,
+    revision_id: '00000000-0000-0000-0000-000000000021'
+  };
+
+  serve(
+    routes({
+      'GET /api/v1/guardrails': () => ({ items: [checkOne, checkTwo] }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [savedPolicy] }),
+      'POST /api/v1/guardrails/compare': async (request) => {
+        const body = await request.json();
+        compares(body);
+        return {
+          results: [
+            {
+              guardrail_revision_id: checkOne.revision_id,
+              action: 'redact',
+              blocked: false,
+              decisions: [
+                {
+                  guardrail_id: checkOne.id,
+                  revision: checkOne.revision_id,
+                  phase: 'input',
+                  action: 'redact',
+                  outcome: 'redacted',
+                  categories: ['keywords'],
+                  latency_ms: 3
+                }
+              ],
+              segments: [{ id: 'text', role: 'user', text: 'hello [REDACTED]' }]
+            },
+            {
+              guardrail_revision_id: checkTwo.revision_id,
+              action: 'block',
+              blocked: true,
+              decisions: [
+                {
+                  guardrail_id: checkTwo.id,
+                  revision: checkTwo.revision_id,
+                  phase: 'input',
+                  action: 'block',
+                  outcome: 'failed_closed',
+                  latency_ms: 502
+                }
+              ],
+              segments: [{ id: 'text', role: 'user', text: 'hello restricted' }],
+              error: 'Guardrail evaluation failed closed.'
+            },
+            {
+              policy_revision_id: savedPolicy.revision_id,
+              blocked: true,
+              decisions: [
+                {
+                  guardrail_id: checkOne.id,
+                  revision: checkOne.revision_id,
+                  phase: 'input',
+                  action: 'block',
+                  outcome: 'blocked',
+                  categories: ['policy.restricted'],
+                  latency_ms: 5
+                }
+              ],
+              segments: [{ id: 'text', role: 'user', text: 'hello restricted' }]
+            }
+          ]
+        };
+      }
+    }),
+    ['read', 'playground']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'try' }, { attach: true });
+  await eventually(() => {
+    expect(target.textContent).toContain('Keyword blocker');
+    expect(target.textContent).toContain('Production input policy');
+  });
+
+  // External endpoint warning is visible
+  expect(target.textContent).toContain('External guardrails transmit sample text to their configured endpoints');
+
+  // Select both standalone checks and the saved policy
+  const checkboxes = [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  expect(checkboxes).toHaveLength(3);
+  for (const checkbox of checkboxes) {
+    checkbox.click();
+  }
+  await tick();
+
+  expect(target.textContent).toContain('3 / 8 selected');
+
+  // Change the first standalone check's action to redact
+  const actionSelect =
+    target.querySelector<HTMLSelectElement>('select[aria-label="Action for Keyword blocker"]') ??
+    [...target.querySelectorAll<HTMLSelectElement>('select')].find((select) =>
+      select.closest('.target-row')?.textContent?.includes('Keyword blocker')
+    );
+  expect(actionSelect).toBeDefined();
+  setFieldValue(actionSelect!, 'redact');
+
+  const textarea = target.querySelector<HTMLTextAreaElement>('textarea')!;
+  setFieldValue(textarea, 'hello restricted');
+  submitForm(target);
+
+  await eventually(() =>
+    expect(compares).toHaveBeenCalledExactlyOnceWith({
+      phase: 'input',
+      segments: [{ id: 'text', role: 'user', text: 'hello restricted' }],
+      targets: [
+        { guardrail_revision_id: checkOne.revision_id, action: 'redact' },
+        { guardrail_revision_id: checkTwo.revision_id, action: 'block' },
+        { policy_revision_id: savedPolicy.revision_id }
+      ]
+    })
+  );
+
+  await eventually(() => {
+    const cards = [...target.querySelectorAll('.compare-card')];
+    expect(cards).toHaveLength(3);
+    expect(cards[0].textContent).toContain('Keyword blocker');
+    expect(cards[0].textContent).toContain('Redacted');
+    expect(cards[0].textContent).toContain('3 ms');
+    expect(cards[0].textContent).toContain('keywords');
+    expect(cards[0].textContent).toContain('hello [REDACTED]');
+
+    expect(cards[1].textContent).toContain('Lakera external');
+    expect(cards[1].textContent).toContain('502 ms');
+    expect(cards[1].textContent).toContain('Guardrail evaluation failed closed.');
+
+    expect(cards[2].textContent).toContain('Production input policy');
+    expect(cards[2].textContent).toContain('Blocked');
+    expect(cards[2].textContent).toContain('5 ms');
+    expect(cards[2].textContent).toContain('policy.restricted');
+  });
+});

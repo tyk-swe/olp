@@ -211,6 +211,11 @@ func (m Management) registerGuardrails(mux *http.ServeMux) {
 		return result, guardrailsHTTPError(err)
 	}, func(r *http.Request, p authz.Principal, batch []guardrails.PinnedApplication) ([]guardrails.Result, error) {
 		results, err := m.serving.guardrails.EvaluateGuardrailsBatch(r, guardrailsMember(p), batch)
+		for i := range results {
+			if results[i].Err != nil {
+				results[i].Err = guardrailsHTTPError(results[i].Err)
+			}
+		}
 		return results, guardrailsHTTPError(err)
 	}).Register(mux)
 	attachment.NewAPI(m.Access, publishRuntime).Register(mux)

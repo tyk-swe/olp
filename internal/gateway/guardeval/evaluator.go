@@ -56,7 +56,7 @@ func (e Evaluator) EvaluateGuardrailsBatch(r *http.Request, member Member, batch
 	for i, item := range batch {
 		result, err := e.evaluatePinned(r.Context(), member, item.Pinned, item.Application, item.Engine)
 		if err != nil && !errors.Is(err, guardrails.ErrBlocked) {
-			return nil, err
+			result.Err = err
 		}
 		results[i] = result
 	}
