@@ -60,7 +60,7 @@ func (a *API) resetAPIKeySpend(r *http.Request, _ authz.Principal) (httpkit.Repl
 	resetAt := time.Now().UTC()
 	var snapshots []limits.Snapshot
 	reply, err := access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), resetSpendRequest{Model: nonEmptyPtr(model)}, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
-		return lockKey(r, tx, p, id)
+		return lockKey(r, tx, p, id, false)
 	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
 		if err := key.live(r, "A revoked key's spend cannot be reset."); err != nil {
 			return httpkit.Reply{}, access.Event{}, err

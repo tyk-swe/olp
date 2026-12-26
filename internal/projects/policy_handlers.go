@@ -144,3 +144,61 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 		detailPolicyReply("policy", normalized),
 	)
 }
+
+func (s *Server) projectSelfServiceKeysPolicy(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	var policy json.RawMessage
+	return s.readProjectPolicyColumn(r, p, "COALESCE(self_service_keys_policy,'null'::jsonb)", "policy", &policy)
+}
+
+func (s *Server) putProjectSelfServiceKeysPolicy(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "project_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	var body struct {
+		Policy json.RawMessage `json:"policy"`
+	}
+	if err = httpkit.Decode(r, &body); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if len(body.Policy) == 0 {
+		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
+	}
+	var policy *authority.SelfServiceKeysPolicy
+	if err = oif.DecodeStrict(body.Policy, &policy); err != nil {
+		return httpkit.Reply{}, problem.Invalid("policy", "The self-service keys policy is invalid.")
+	}
+	normalized, err := policy.Normalized()
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return UpdateProjectPolicy(s.access, r, id, "project.self_service_keys_policy.update",
+		func(tx pgx.Tx, cur Policies) (Policies, error) {
+			if normalized != nil {
+				if err := CheckLimitTemplates(r.Context(), tx, &id, normalized.DefaultLimitTemplate); err != nil {
+					return Policies{}, err
+				}
+				for _, group := range normalized.AllowedRouteGroups {
+					if _, ok := cur.RouteGroups[group]; !ok {
+						return Policies{}, problem.Invalid("allowed_route_groups", "Every referenced route group must exist in the project.")
+					}
+				}
+				if err := ValidateRouteReferences(r.Context(), tx, normalized.AllowedRoutes, &id); err != nil {
+					return Policies{}, err
+				}
+				if normalized.DefaultBudgetGroupID != nil {
+					var groupProject *string
+					if err := tx.QueryRow(r.Context(), "SELECT project_id::text FROM olp.budget_groups WHERE id=$1 AND retired_at IS NULL", *normalized.DefaultBudgetGroupID).Scan(&groupProject); err != nil {
+						return Policies{}, problem.Invalid("default_budget_group_id", "Default budget group must exist in this project.")
+					}
+					if groupProject == nil || *groupProject != id {
+						return Policies{}, problem.Invalid("default_budget_group_id", "Default budget group must belong to this project.")
+					}
+				}
+			}
+			cur.SelfServiceKeys = normalized
+			return cur, nil
+		},
+		detailPolicyReply("policy", normalized),
+	)
+}

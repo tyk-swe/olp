@@ -68,20 +68,20 @@ func resumeDecision(key storedKey, now time.Time) error {
 }
 
 func (a *API) pauseAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return a.changePause(r, pauseKey)
+	return a.changePause(r, pauseKey, false)
 }
 
 func (a *API) resumeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return a.changePause(r, resumeKey)
+	return a.changePause(r, resumeKey, false)
 }
 
-func (a *API) changePause(r *http.Request, change pauseChange) (httpkit.Reply, error) {
+func (a *API) changePause(r *http.Request, change pauseChange, personal bool) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "api_key_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
-		return lockKey(r, tx, p, id)
+		return lockKey(r, tx, p, id, personal)
 	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, key.etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -104,7 +104,15 @@ func (a *API) changePause(r *http.Request, change pauseChange) (httpkit.Reply, e
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply := pauseReply{ETag: etag, RuntimeGeneration: generation, Paused: change.paused, PausedAt: pausedAt}
-		return httpkit.Detail(reply, etag), keyEvent(change.event, id), nil
+		eventAction := change.event
+		if personal {
+			if change.paused {
+				eventAction = "api_key.personal.pause"
+			} else {
+				eventAction = "api_key.personal.resume"
+			}
+		}
+		return httpkit.Detail(reply, etag), keyEvent(eventAction, id), nil
 	})
 }
 
