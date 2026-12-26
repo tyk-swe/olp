@@ -4,6 +4,7 @@ import type { components } from '#lib/management/schema.js';
 import { requestNative } from '#lib/management/transport.js';
 import { apiClient } from '#lib/session/client.js';
 
+export type PlaygroundImageAttachment = components['schemas']['PlaygroundImageAttachment'];
 export type PlaygroundMessage = components['schemas']['PlaygroundMessage'];
 
 export type PlaygroundRequest = Omit<components['schemas']['PlaygroundRequest'], 'surface'> & {

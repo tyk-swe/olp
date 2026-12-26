@@ -1,7 +1,8 @@
 import { isJsonObject, parseJson as parseJsonValue } from '#lib/editing/json.js';
 import { nativeObject, replaceNative, type NativeObject } from '#lib/nativeJson.js';
 import type { PlaygroundOperation } from '#lib/requestTemplates.js';
-import type { InspectRoutingInput, PlaygroundMessage, PlaygroundRequest } from './api';
+import type { InspectRoutingInput, PlaygroundImageAttachment, PlaygroundMessage, PlaygroundRequest } from './api';
+import { MAX_PLAYGROUND_PAYLOAD_BYTES, estimateJsonBytes, validateAttachmentList } from './imageAttachments';
 import { nativeOperationRequest } from './nativeOperation';
 import type { Composer, Mode, PlaygroundPlan, PlaygroundSurface } from './playgroundPlan';
 import { fail, parseNativeValue, type Outcome } from './publicGateway';
@@ -20,6 +21,7 @@ export type PlaygroundResponseSchema = {
 type BasicRequestInput = {
   model: string;
   input: string;
+  inputAttachments?: PlaygroundImageAttachment[];
   system?: string;
   messages?: PlaygroundMessage[];
   mode: Mode;
@@ -200,17 +202,68 @@ export function buildInspectionInput(input: InspectionRequestInput): Outcome<Ins
   return { ok: true, value: { ...base, request: request.value, dialect } };
 }
 
-export function composeMessages(history: PlaygroundMessage[], prompt: string): PlaygroundMessage[] {
-  const messages = history.filter((message) => message.content.trim() !== '');
-  if (prompt.trim()) messages.push({ role: 'user', content: prompt });
+export function composeMessages(
+  history: PlaygroundMessage[],
+  prompt: string,
+  promptAttachments: PlaygroundImageAttachment[] = []
+): PlaygroundMessage[] {
+  const messages = history.filter((message) => message.content.trim() !== '' || (message.attachments?.length ?? 0) > 0);
+  if (prompt.trim() || promptAttachments.length > 0) {
+    messages.push({
+      role: 'user',
+      content: prompt,
+      ...(promptAttachments.length > 0 ? { attachments: promptAttachments.map((att) => ({ ...att })) } : {})
+    });
+  }
   return messages;
+}
+
+function validateBasicAttachments(
+  messages: PlaygroundMessage[] | undefined,
+  inputAttachments: PlaygroundImageAttachment[] | undefined
+): Outcome<void> {
+  if (messages?.length) {
+    for (const msg of messages) {
+      if (msg.attachments?.length) {
+        if (msg.role !== 'user') return fail('Image attachments are supported on user turns only.');
+        const checked = validateAttachmentList(msg.attachments);
+        if (!checked.ok) return checked;
+      }
+    }
+    return { ok: true, value: undefined };
+  }
+  if (inputAttachments?.length) {
+    return validateAttachmentList(inputAttachments);
+  }
+  return { ok: true, value: undefined };
+}
+
+function toOpenAIMessageContent(message: PlaygroundMessage): string | Array<Record<string, unknown>> {
+  if (!message.attachments?.length) return message.content;
+  const parts: Array<Record<string, unknown>> = [];
+  if (message.content !== '') {
+    parts.push({ type: 'text', text: message.content });
+  }
+  for (const att of message.attachments) {
+    parts.push({
+      type: 'image_url',
+      image_url: { url: att.url.trim(), ...(att.detail ? { detail: att.detail } : {}) }
+    });
+  }
+  return parts;
 }
 
 export function buildStrictBasicRequest(input: BasicRequestInput): Outcome<NativeObject> {
   const model = input.model.trim();
-  if (!input.messages?.length && !input.input.trim()) return fail('Enter a prompt.');
+  const hasAttachments = Boolean(input.inputAttachments?.length);
+  if (!input.messages?.length && !input.input.trim() && !hasAttachments) return fail('Enter a prompt.');
+  const attachmentCheck = validateBasicAttachments(input.messages, input.inputAttachments);
+  if (!attachmentCheck.ok) return attachmentCheck;
   const system = input.system?.trim();
-  const messages = input.messages?.length ? input.messages : [{ role: 'user', content: input.input }];
+  const rawMessages: PlaygroundMessage[] = input.messages?.length
+    ? input.messages
+    : [{ role: 'user', content: input.input, ...(hasAttachments ? { attachments: input.inputAttachments } : {}) }];
+  const messages = rawMessages.map((msg) => ({ role: msg.role, content: toOpenAIMessageContent(msg) }));
   const controls = parseRequestControls(input);
   if (!controls.ok) return controls;
   const responseFormat =
@@ -244,7 +297,11 @@ export function buildStrictBasicRequest(input: BasicRequestInput): Outcome<Nativ
       : {}),
     ...(responseFormat ? { response_format: responseFormat } : {})
   };
-  const parsed = parseNativeValue(JSON.stringify(payload), 'The Chat request must be valid JSON.');
+  const serialized = JSON.stringify(payload);
+  if (new TextEncoder().encode(serialized).byteLength >= MAX_PLAYGROUND_PAYLOAD_BYTES) {
+    return fail('Total request size with attached images must stay under 10 MiB.');
+  }
+  const parsed = parseNativeValue(serialized, 'The Chat request must be valid JSON.');
   if (!parsed.ok) return parsed;
   return nativeObject(parsed.value)
     ? { ok: true, value: parsed.value }
@@ -271,20 +328,26 @@ export function buildPlaygroundRequest(input: SubmitRequestInput): Outcome<Playg
     };
   }
   const hasMessages = Boolean(input.messages && input.messages.length > 0);
-  if (!hasMessages && !input.input.trim()) return fail('Enter a prompt.');
+  const hasInputAttachments = Boolean(input.inputAttachments && input.inputAttachments.length > 0);
+  if (!hasMessages && !input.input.trim() && !hasInputAttachments) return fail('Enter a prompt.');
+  const attachmentCheck = validateBasicAttachments(input.messages, input.inputAttachments);
+  if (!attachmentCheck.ok) return attachmentCheck;
   const controls = parseRequestControls(input);
   if (!controls.ok) return controls;
   const system = input.system?.trim() ? input.system.trim() : undefined;
-  return {
-    ok: true,
-    value: {
-      routing: routing.value,
-      model,
-      ...(hasMessages ? { messages: input.messages } : { input: input.input }),
-      ...(system !== undefined ? { system } : {}),
-      surface: input.surface,
-      stream: input.stream ? true : undefined,
-      ...controls.value
-    }
+  const payload: PlaygroundRequest = {
+    routing: routing.value,
+    model,
+    ...(hasMessages
+      ? { messages: input.messages }
+      : { input: input.input, ...(hasInputAttachments ? { attachments: input.inputAttachments } : {}) }),
+    ...(system !== undefined ? { system } : {}),
+    surface: input.surface,
+    stream: input.stream ? true : undefined,
+    ...controls.value
   };
+  if (estimateJsonBytes(payload) >= MAX_PLAYGROUND_PAYLOAD_BYTES) {
+    return fail('Total request size with attached images must stay under 10 MiB.');
+  }
+  return { ok: true, value: payload };
 }

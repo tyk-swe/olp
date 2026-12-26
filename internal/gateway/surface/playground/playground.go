@@ -14,7 +14,7 @@ import (
 
 const Timeout = 2 * time.Minute
 
-const BodyLimit = 1 << 20
+const BodyLimit = 10 << 20
 
 type Caller struct {
 	UserID string

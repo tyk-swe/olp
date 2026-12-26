@@ -1,10 +1,12 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState } from '#test/mount.js';
+import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
 import PlaygroundComposer from './PlaygroundComposer.svelte';
 import type { PlaygroundState } from './playgroundState.svelte';
 
-function makePlayground(messages: { role: 'user' | 'assistant'; content: string }[]) {
+function makePlayground(messages: PlaygroundMessage[], options: { bedrockSelected?: boolean } = {}) {
   const state = $state({
     composer: 'basic' as const,
     mode: 'text' as const,
@@ -12,6 +14,7 @@ function makePlayground(messages: { role: 'user' | 'assistant'; content: string 
     activeOperation: 'generation' as const,
     operationKnown: true,
     strictSelected: false,
+    bedrockSelected: options.bedrockSelected ?? false,
     surface: 'openai' as const,
     model: 'support-chat',
     templateKey: '',
@@ -20,6 +23,8 @@ function makePlayground(messages: { role: 'user' | 'assistant'; content: string 
     topP: '',
     maxOutputTokens: '',
     input: '',
+    inputAttachments: [] as PlaygroundImageAttachment[],
+    attachmentError: '',
     toolsJson: '',
     schemaJson: '',
     rawJson: '',
@@ -60,6 +65,12 @@ function makePlayground(messages: { role: 'user' | 'assistant'; content: string 
       inspection: { surface: 'openai' as const, registeredNative: false, dialect: '', dialects: [] },
       submissionError: null
     },
+    get hasExternalImageAttachments() {
+      return (
+        state.inputAttachments.some((att) => !att.url.startsWith('data:')) ||
+        state.messages.some((msg) => (msg.attachments ?? []).some((att) => !att.url.startsWith('data:')))
+      );
+    },
     submit: vi.fn(),
     cancel: vi.fn(),
     clearResult: vi.fn(),
@@ -68,8 +79,32 @@ function makePlayground(messages: { role: 'user' | 'assistant'; content: string 
     appendMessage(role: 'user' | 'assistant', content: string) {
       state.messages = [...state.messages, { role, content }];
     },
-    updateMessage(index: number, patch: Partial<{ role: 'user' | 'assistant'; content: string }>) {
+    updateMessage(index: number, patch: Partial<PlaygroundMessage>) {
       state.messages = state.messages.map((msg, i) => (i === index ? { ...msg, ...patch } : msg));
+    },
+    addInputAttachments(attachments: readonly PlaygroundImageAttachment[]) {
+      state.attachmentError = '';
+      state.inputAttachments = [...state.inputAttachments, ...attachments];
+      return true;
+    },
+    removeInputAttachment(index: number) {
+      state.attachmentError = '';
+      state.inputAttachments = state.inputAttachments.filter((_, i) => i !== index);
+    },
+    addMessageAttachments(messageIndex: number, attachments: readonly PlaygroundImageAttachment[]) {
+      state.attachmentError = '';
+      state.messages = state.messages.map((msg, i) =>
+        i === messageIndex ? { ...msg, attachments: [...(msg.attachments ?? []), ...attachments] } : msg
+      );
+      return true;
+    },
+    removeMessageAttachment(messageIndex: number, attachmentIndex: number) {
+      state.attachmentError = '';
+      state.messages = state.messages.map((msg, i) =>
+        i === messageIndex
+          ? { ...msg, attachments: (msg.attachments ?? []).filter((_, idx) => idx !== attachmentIndex) }
+          : msg
+      );
     },
     removeMessage(index: number) {
       state.messages = state.messages.filter((_, i) => i !== index);
@@ -135,5 +170,67 @@ describe('PlaygroundComposer focus handoff', () => {
 
     const promptTextarea = target.querySelector<HTMLTextAreaElement>('textarea[data-prompt-input]')!;
     expect(document.activeElement).toBe(promptTextarea);
+  });
+});
+
+describe('PlaygroundComposer image attachments', () => {
+  it('attaches an https:// image URL, renders a removable thumbnail, and shows Bedrock guidance', () => {
+    const playground = makePlayground([], { bedrockSelected: true });
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    findButton(target, 'Add image URL')!.click();
+    flushSync();
+
+    const urlInput = target.querySelector<HTMLInputElement>('[data-testid="image-url-entry"] input[type="url"]')!;
+    urlInput.value = 'https://example.com/chart.png';
+    urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+
+    findButton(target, 'Add')!.click();
+    flushSync();
+
+    expect(playground.inputAttachments).toHaveLength(1);
+    const thumb = target.querySelector<HTMLImageElement>('[data-testid="prompt-attachment-0"] img')!;
+    expect(thumb.src).toBe('https://example.com/chart.png');
+    expect(target.querySelector('[data-testid="bedrock-url-guidance"]')?.textContent).toContain('Bedrock');
+
+    const removeBtn = target.querySelector<HTMLButtonElement>('button[aria-label="Remove image 1"]')!;
+    removeBtn.click();
+    flushSync();
+
+    expect(playground.inputAttachments).toHaveLength(0);
+    expect(target.querySelector('[data-testid="prompt-attachments"]')).toBeNull();
+  });
+
+  it('validates uploaded file MIME types inline and attaches supported PNG files', async () => {
+    const playground = makePlayground([]);
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const fileInput = target.querySelector<HTMLInputElement>('[data-testid="prompt-image-file-input"]')!;
+    const badFile = new File(['<svg/>'], 'bad.svg', { type: 'image/svg+xml' });
+    Object.defineProperty(fileInput, 'files', { value: [badFile], configurable: true });
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await eventually(() => {
+      flushSync();
+      expect(playground.attachmentError).toContain('Unsupported image type');
+    });
+
+    const goodFile = new File([new Uint8Array([137, 80, 78, 71])], 'ok.png', { type: 'image/png' });
+    Object.defineProperty(fileInput, 'files', { value: [goodFile], configurable: true });
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await eventually(() => {
+      flushSync();
+      expect(playground.inputAttachments).toHaveLength(1);
+    });
+    expect(playground.attachmentError).toBe('');
+    expect(target.querySelector('[data-testid="prompt-attachment-0"]')).not.toBeNull();
   });
 });

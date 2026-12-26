@@ -5,10 +5,11 @@ import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
 import { isWildcardRouteSlug, resolveRequestRoute } from '#lib/routeIdentity.js';
-import type { PlaygroundMessage } from './api';
+import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
 import type { TranslationFormat } from './audioTranslation';
 import { nativeChatRequest } from './browserContinuation';
 import { CompareState } from './compareState.svelte';
+import { hasExternalImageUrls, routeHasBedrockTarget, validateMultimodalPayloadBudget } from './imageAttachments';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
 import { PlaygroundInspection } from './playgroundInspection.svelte';
 import { PromptLibraryState } from './promptLibraryState.svelte';
@@ -84,6 +85,8 @@ export class PlaygroundState {
   surface = $state<PlaygroundSurface>('openai');
   model = $state('');
   input = $state('');
+  inputAttachments = $state<PlaygroundImageAttachment[]>([]);
+  attachmentError = $state('');
   systemPrompt = $state('');
   messages = $state<PlaygroundMessage[]>([]);
   rawJson = $state(JSON.stringify(playgroundTemplates[0].request, null, 2));
@@ -106,6 +109,8 @@ export class PlaygroundState {
   routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   selectedRoute = $derived(resolveRequestRoute(this.routes.data ?? [], this.model));
   strictSelected = $derived(this.selectedRoute?.latest_revision?.fidelity?.mode === 'strict');
+  bedrockSelected = $derived(routeHasBedrockTarget(this.selectedRoute));
+  hasExternalImageAttachments = $derived(hasExternalImageUrls(this.messages, this.inputAttachments));
   routeOperations = $derived(this.selectedRoute?.latest_revision?.operations ?? null);
   activeOperation = $derived<PlaygroundOperation>(this.composer === 'advanced' ? this.operation : 'generation');
   operationKnown = $derived(this.routeOperations == null || this.routeOperations.includes(this.activeOperation));
@@ -120,6 +125,8 @@ export class PlaygroundState {
     this.compare.resetForPrincipalChange();
     this.promptLibrary.resetForPrincipalChange();
     this.messages = [];
+    this.inputAttachments = [];
+    this.attachmentError = '';
     this.validationError = '';
     this.validationField = null;
     this.inspection.reset();
@@ -351,7 +358,68 @@ export class PlaygroundState {
   };
 
   updateMessage = (index: number, patch: Partial<PlaygroundMessage>) => {
-    this.messages = this.messages.map((msg, i) => (i === index ? { ...msg, ...patch } : msg));
+    this.messages = this.messages.map((msg, i) => {
+      if (i !== index) return msg;
+      const updated = { ...msg, ...patch };
+      if (updated.role !== 'user' && updated.attachments?.length) {
+        const rest = { ...updated };
+        delete rest.attachments;
+        return rest;
+      }
+      return updated;
+    });
+  };
+
+  addInputAttachments = (attachments: readonly PlaygroundImageAttachment[]): boolean => {
+    if (attachments.length === 0) return true;
+    this.attachmentError = '';
+    const next = [...this.inputAttachments, ...attachments];
+    const check = validateMultimodalPayloadBudget(this.messages, this.input, next);
+    if (!check.ok) {
+      this.attachmentError = check.error;
+      return false;
+    }
+    this.inputAttachments = next;
+    return true;
+  };
+
+  removeInputAttachment = (index: number) => {
+    this.attachmentError = '';
+    this.inputAttachments = this.inputAttachments.filter((_, i) => i !== index);
+  };
+
+  addMessageAttachments = (messageIndex: number, attachments: readonly PlaygroundImageAttachment[]): boolean => {
+    if (attachments.length === 0) return true;
+    const target = this.messages[messageIndex];
+    if (!target || target.role !== 'user') {
+      this.attachmentError = 'Image attachments are supported on user turns only.';
+      return false;
+    }
+    this.attachmentError = '';
+    const nextMessages = this.messages.map((msg, i) =>
+      i === messageIndex ? { ...msg, attachments: [...(msg.attachments ?? []), ...attachments] } : msg
+    );
+    const check = validateMultimodalPayloadBudget(nextMessages, this.input, this.inputAttachments);
+    if (!check.ok) {
+      this.attachmentError = check.error;
+      return false;
+    }
+    this.messages = nextMessages;
+    return true;
+  };
+
+  removeMessageAttachment = (messageIndex: number, attachmentIndex: number) => {
+    this.attachmentError = '';
+    this.messages = this.messages.map((msg, i) => {
+      if (i !== messageIndex || !msg.attachments?.length) return msg;
+      const next = msg.attachments.filter((_, idx) => idx !== attachmentIndex);
+      if (next.length === 0) {
+        const rest = { ...msg };
+        delete rest.attachments;
+        return rest;
+      }
+      return { ...msg, attachments: next };
+    });
   };
 
   removeMessage = (index: number) => {
@@ -413,8 +481,8 @@ export class PlaygroundState {
   }
 
   private basicValidationField(): PlaygroundValidationField | null {
-    const hasMessages = this.messages.some((m) => m.content.trim() !== '');
-    if (!hasMessages && !this.input.trim()) return 'input';
+    const hasMessages = this.messages.some((m) => m.content.trim() !== '' || (m.attachments?.length ?? 0) > 0);
+    if (!hasMessages && !this.input.trim() && this.inputAttachments.length === 0) return 'input';
     if (!parseTemperature(this.temperature).ok) return 'temperature';
     if (!parseTopP(this.topP).ok) return 'topP';
     if (!parseMaxOutputTokens(this.maxOutputTokens).ok) return 'maxOutputTokens';
@@ -476,13 +544,14 @@ export class PlaygroundState {
         return;
       }
     }
-    const messages = composeMessages(this.messages, this.input);
+    const messages = composeMessages(this.messages, this.input, this.inputAttachments);
     const renderedMessages = isAdvanced ? messages : this.promptLibrary.renderMessages(messages);
     const renderedSystem = isAdvanced ? this.systemPrompt : this.promptLibrary.renderText(this.systemPrompt);
     const renderedInput = isAdvanced ? this.input : this.promptLibrary.renderText(this.input);
     const basic = {
       model: route,
       input: renderedInput,
+      inputAttachments: this.inputAttachments.length > 0 ? this.inputAttachments : undefined,
       system: renderedSystem,
       messages: this.messages.length ? renderedMessages : undefined,
       mode: this.mode,
@@ -528,10 +597,12 @@ export class PlaygroundState {
 
     const epoch = ++this.submitEpoch;
     let pendingTurn: PlaygroundMessage | undefined;
-    if (!isAdvanced && this.input.trim()) {
+    if (!isAdvanced && (this.input.trim() || this.inputAttachments.length > 0)) {
       this.messages = messages;
       pendingTurn = this.messages.at(-1);
       this.input = '';
+      this.inputAttachments = [];
+      this.attachmentError = '';
     }
 
     const result = await this.execution.run(built.value, this.streamEnabled);
@@ -539,7 +610,10 @@ export class PlaygroundState {
     if (!isAdvanced && !result.ok) {
       if (pendingTurn && this.messages.includes(pendingTurn)) {
         this.messages = this.messages.filter((message) => message !== pendingTurn);
-        if (!this.input) this.input = pendingTurn.content;
+        if (!this.input && this.inputAttachments.length === 0) {
+          this.input = pendingTurn.content;
+          this.inputAttachments = pendingTurn.attachments ? [...pendingTurn.attachments] : [];
+        }
       }
       return;
     }

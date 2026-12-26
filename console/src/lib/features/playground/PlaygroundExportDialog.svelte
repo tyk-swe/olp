@@ -198,7 +198,7 @@
       warnings.push(`JSON Schema: ${responseSchema.error}`);
     }
 
-    const rawMessages = composeMessages(playground.messages, playground.input);
+    const rawMessages = composeMessages(playground.messages, playground.input, playground.inputAttachments);
     const messages = playground.promptLibrary ? playground.promptLibrary.renderMessages(rawMessages) : rawMessages;
     const system = playground.promptLibrary
       ? playground.promptLibrary.renderText(playground.systemPrompt)
