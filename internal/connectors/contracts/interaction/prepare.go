@@ -164,8 +164,7 @@ func (t *Template) wrapHostedBody(request *wire.Request, config connectors.Confi
 	}
 	wrapped, changed, err := config.WrapDocument(effective, t.wire)
 	if err != nil {
-		var sourceErr *oif.SourceError
-		if errors.As(err, &sourceErr) {
+		if _, ok := errors.AsType[*oif.SourceError](err); ok {
 			return oif.Prepared{}, nil, incompatible("target_capability", "/request", "bounded_buffering", "The hosted invocation exceeds its compiled bounds.")
 		}
 		return oif.Prepared{}, nil, incompatible("target_capability", "/profile", "hosting_wrapper", "The hosting wrapper conflicts with native request requirements.")

@@ -268,9 +268,7 @@ func ValidateWithChanges(r *wire.Request, set map[string]json.RawMessage, remove
 	for name := range remove {
 		delete(fields, name)
 	}
-	for name, value := range set {
-		fields[name] = value
-	}
+	maps.Copy(fields, set)
 	validation := *r
 	return validateFields(&validation, fields, doc.Root(), "")
 }
