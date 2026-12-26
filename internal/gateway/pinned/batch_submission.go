@@ -23,18 +23,21 @@ import (
 const DefaultBatchCompletionWindow = 24 * time.Hour
 
 type BatchIntent struct {
-	ResourceID uuid.UUID
-	Kind       string
-	Adapter    connectors.BatchAdapter
-	Surface    batches.Surface
-	Operation  wire.LineOperation
-	Window     time.Duration
-	Expected   *int64
-	Submission batches.Submission
-	Source     oif.Document
-	Body       []byte
-	Effective  []byte
-	Serving    oif.ServingIdentity
+	ResourceID          uuid.UUID
+	Kind                string
+	Adapter             connectors.BatchAdapter
+	Surface             batches.Surface
+	Operation           wire.LineOperation
+	Window              time.Duration
+	Expected            *int64
+	Submission          batches.Submission
+	Source              oif.Document
+	Body                []byte
+	Effective           []byte
+	Serving             oif.ServingIdentity
+	ParentResourceID    *uuid.UUID
+	RetryIdempotencyKey string
+	GuardrailSummary    json.RawMessage
 }
 
 type batchSubmission struct {
@@ -81,6 +84,7 @@ func (s *Service) BeginBatch(ctx context.Context, x BatchAccount, intent BatchIn
 		SubmissionDigest: digester.Digest(secrets.BatchSubmissionDigest, string(identity)), LineOperation: intent.Operation,
 		Template: template, ExpectedResults: intent.Expected, Submission: intent.Submission,
 		CreatorDeadline: creatorDeadline(ctx, now, x.Route.OverallTimeout), CloseAfter: now.Add(intent.Window + 48*time.Hour),
+		ParentResourceID: intent.ParentResourceID, RetryIdempotencyKey: intent.RetryIdempotencyKey, GuardrailSummary: intent.GuardrailSummary,
 	})
 	if errors.Is(err, batches.ErrSubmissionInFlight) {
 		return batchSubmission{}, fault.ServerError(http.StatusConflict, "submission_unknown",

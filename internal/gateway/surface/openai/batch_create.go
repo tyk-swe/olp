@@ -35,17 +35,18 @@ type batchCreateRequest struct {
 }
 
 type batchPlan struct {
-	id             uuid.UUID
-	adapter        connectors.BatchAdapter
-	kind           string
-	endpoint       string
-	body           []byte
-	window         managedbatch.Window
-	expected       *int64
-	serving        oif.ServingIdentity
-	submission     batches.Submission
-	manifest       managedbatch.Manifest
-	clientMetadata json.RawMessage
+	id               uuid.UUID
+	adapter          connectors.BatchAdapter
+	kind             string
+	endpoint         string
+	body             []byte
+	window           managedbatch.Window
+	expected         *int64
+	serving          oif.ServingIdentity
+	submission       batches.Submission
+	manifest         managedbatch.Manifest
+	clientMetadata   json.RawMessage
+	guardrailSummary json.RawMessage
 }
 
 func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
@@ -164,12 +165,10 @@ func (s surface) planBatch(ctx context.Context, x *kernel.Run, authority keyauth
 	if e := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
 		return batchPlan{}, e
 	}
-	if e := x.GuardrailSurfaceGate(route); e != nil {
-		return batchPlan{}, e
-	}
+	guardrailSummary := storedGuardrailSummary(file)
 	plan := batchPlan{
 		id: uuid.New(), adapter: adapter, kind: resources.KindBatch, window: window, manifest: manifest,
-		clientMetadata: request.source.Fields()["metadata"],
+		clientMetadata: request.source.Fields()["metadata"], guardrailSummary: guardrailSummary,
 	}
 	if x.Plan.Strict() {
 		return s.planStrictBatch(x, request, file, contract, p, route, plan)
@@ -215,7 +214,19 @@ func (s surface) authorizeDurable(ctx context.Context, x *kernel.Run, authority 
 
 type storedFileManifest struct {
 	managedbatch.Manifest
-	Qualified *managedbatch.Manifest `json:"batch_manifest"`
+	Qualified        *managedbatch.Manifest `json:"batch_manifest"`
+	GuardrailSummary json.RawMessage        `json:"guardrail_summary"`
+}
+
+func storedGuardrailSummary(file *resources.Resource) json.RawMessage {
+	if file == nil || len(file.Metadata) == 0 {
+		return nil
+	}
+	var stored storedFileManifest
+	if json.Unmarshal(file.Metadata, &stored) != nil || len(stored.GuardrailSummary) == 0 || string(stored.GuardrailSummary) == "null" {
+		return nil
+	}
+	return stored.GuardrailSummary
 }
 
 func inputBatchManifest(file *resources.Resource, adapter connectors.BatchAdapter, endpoint string, strict bool) (managedbatch.Manifest, *fault.Error) {
@@ -326,6 +337,7 @@ func (s surface) submitBatch(ctx context.Context, x *kernel.Run, authority keyau
 		ResourceID: plan.id, Kind: plan.kind, Adapter: plan.adapter, Surface: batches.SurfaceOpenAI,
 		Operation: request.operation, Window: plan.window.Length, Expected: plan.expected, Submission: plan.submission,
 		Source: request.source, Body: request.source.Bytes(), Effective: plan.body, Serving: plan.serving,
+		GuardrailSummary: plan.guardrailSummary,
 	})
 	if e != nil {
 		return nil, nil, e

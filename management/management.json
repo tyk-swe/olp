@@ -1973,6 +1973,436 @@
         }
       }
     },
+    "/api/v1/batch-jobs": {
+      "get": {
+        "operationId": "list_batch_jobs",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "#/components/parameters/StateQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobListResponse"
+                }
+              }
+            },
+            "description": "Batch jobs page with live progress counts and guardrail summaries"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}": {
+      "get": {
+        "operationId": "get_batch_job",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Batch job details including item counts, file links, guardrail summary, and retry linkage"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_batch_job",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Batch job after upstream cancellation request"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/content": {
+      "get": {
+        "operationId": "download_batch_job_content",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          },
+          {
+            "description": "Batch JSONL stream to download",
+            "in": "query",
+            "name": "stream",
+            "required": true,
+            "schema": {
+              "enum": [
+                "output",
+                "error"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Full JSONL output or error stream evaluated through active route output guardrails"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/preview": {
+      "get": {
+        "operationId": "preview_batch_job_stream",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          },
+          {
+            "description": "Batch JSONL stream to preview",
+            "in": "query",
+            "name": "stream",
+            "required": true,
+            "schema": {
+              "enum": [
+                "output",
+                "error"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of bounded lines to return (1-100)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobPreviewResponse"
+                }
+              }
+            },
+            "description": "Bounded, redacted preview of output or error JSONL lines"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/refresh": {
+      "post": {
+        "operationId": "refresh_batch_job",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Batch job after synchronous upstream status refresh"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
+    "/api/v1/batch-jobs/{job_id}/retry": {
+      "post": {
+        "operationId": "retry_batch_job_failed_lines",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Existing linked retry batch job returned for an idempotent replay"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchJobItem"
+                }
+              }
+            },
+            "description": "Newly submitted linked batch job containing only the failed input lines"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "batch-jobs"
+        ]
+      }
+    },
     "/api/v1/branding": {
       "get": {
         "operationId": "get_installation_branding",
@@ -33857,6 +34287,403 @@
           "created",
           "skipped",
           "runtime_generation"
+        ],
+        "type": "object"
+      },
+      "BatchJobCounts": {
+        "properties": {
+          "cancelled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "errored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expected": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expired": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "settled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "succeeded": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "uncertain": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "succeeded",
+          "errored",
+          "cancelled",
+          "expired",
+          "settled",
+          "uncertain"
+        ],
+        "type": "object"
+      },
+      "BatchJobGuardrailSummary": {
+        "properties": {
+          "action": {
+            "enum": [
+              "block_batch",
+              "drop_line",
+              "redact_line",
+              "monitor"
+            ],
+            "type": "string"
+          },
+          "blocked_lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dropped_lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "flagged_lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "redacted_lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sample_triggers": {
+            "items": {
+              "$ref": "#/components/schemas/BatchJobGuardrailTrigger"
+            },
+            "type": "array"
+          },
+          "scanned_lines": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "phase",
+          "scanned_lines",
+          "flagged_lines",
+          "blocked_lines",
+          "dropped_lines",
+          "redacted_lines"
+        ],
+        "type": "object"
+      },
+      "BatchJobGuardrailTrigger": {
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "custom_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardrail_id": {
+            "type": "string"
+          },
+          "line_number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "revision_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_number",
+          "guardrail_id",
+          "revision_id",
+          "phase",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "BatchJobItem": {
+        "properties": {
+          "adapter": {
+            "type": "string"
+          },
+          "api_key_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "api_key_name": {
+            "type": "string"
+          },
+          "cancellable": {
+            "type": "boolean"
+          },
+          "close_after": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/BatchJobCounts"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error_file_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardrail_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatchJobGuardrailSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "input_file_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_error_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_operation": {
+            "type": "string"
+          },
+          "output_file_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_job_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider_name": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry_job_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "route": {
+            "type": "string"
+          },
+          "settlement_state": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "surface": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "upstream_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "upstream_model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "resource_id",
+          "kind",
+          "adapter",
+          "surface",
+          "line_operation",
+          "api_key_id",
+          "api_key_name",
+          "route",
+          "provider_id",
+          "provider_name",
+          "upstream_model",
+          "state",
+          "settlement_state",
+          "counts",
+          "cancellable",
+          "retryable",
+          "close_after",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "BatchJobListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchJobItem"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "BatchJobPreviewLine": {
+        "properties": {
+          "custom_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "line_number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "redacted": {
+            "type": "boolean"
+          },
+          "status_code": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "line_number",
+          "excerpt",
+          "redacted"
+        ],
+        "type": "object"
+      },
+      "BatchJobPreviewResponse": {
+        "properties": {
+          "guardrail_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatchJobGuardrailSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/BatchJobPreviewLine"
+            },
+            "type": "array"
+          },
+          "stream": {
+            "enum": [
+              "output",
+              "error"
+            ],
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stream",
+          "lines",
+          "truncated"
         ],
         "type": "object"
       },

@@ -35,6 +35,10 @@ func TestPreviewExplainsStaticSurfaceLimits(t *testing.T) {
 		{"image_edit", "openai", "streaming", guardrails.SurfaceUninspected, guardrails.SurfaceUninspected},
 		{"speech", "openai", "streaming", guardrails.SurfaceUninspected, guardrails.SurfaceUninspected},
 		{"transcription", "openai", "streaming", guardrails.SurfaceUninspected, guardrails.SurfaceUninspected},
+		{"batch", "openai-batch", "unary", "", ""},
+		{"batch", "anthropic-batch", "unary", "", ""},
+		{"batch", "gemini-batch", "unary", "", ""},
+		{"batch", "cloud-batch", "unary", "", ""},
 	} {
 		t.Run(tt.operation+"/"+tt.surface+"/"+tt.mode, func(t *testing.T) {
 			route := routing.Route{
