@@ -269,3 +269,146 @@ func TestPlaygroundResponseAndStreamMetadata(t *testing.T) {
 		}
 	})
 }
+
+func TestPlaygroundImageAttachmentValidation(t *testing.T) {
+	t.Parallel()
+	const samplePNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	for _, tc := range []struct {
+		name, fields string
+		field        string
+	}{
+		{"inline image with empty input", `"input":"","attachments":[{"url":"` + samplePNG + `","mime_type":"image/png","filename":"pixel.png"}]`, ""},
+		{"https image url with text", `"input":"describe","attachments":[{"url":"https://example.com/cat.jpg"}]`, ""},
+		{"message with image and empty content", `"messages":[{"role":"user","content":"","attachments":[{"url":"` + samplePNG + `"}]}]`, ""},
+		{"five images allowed", `"input":"compare","attachments":[{"url":"https://example.com/1.png"},{"url":"https://example.com/2.png"},{"url":"https://example.com/3.png"},{"url":"https://example.com/4.png"},{"url":"https://example.com/5.png"}]`, ""},
+		{"six images rejected", `"input":"compare","attachments":[{"url":"https://example.com/1.png"},{"url":"https://example.com/2.png"},{"url":"https://example.com/3.png"},{"url":"https://example.com/4.png"},{"url":"https://example.com/5.png"},{"url":"https://example.com/6.png"}]`, "attachments"},
+		{"unsupported inline mime", `"input":"hi","attachments":[{"url":"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="}]`, "attachments"},
+		{"non-https url rejected", `"input":"hi","attachments":[{"url":"http://example.com/cat.png"}]`, "attachments"},
+		{"invalid base64 rejected", `"input":"hi","attachments":[{"url":"data:image/png;base64,%%%invalid%%%"}]`, "attachments"},
+		{"mismatched mime_type rejected", `"input":"hi","attachments":[{"url":"` + samplePNG + `","mime_type":"image/jpeg"}]`, "attachments"},
+		{"invalid detail rejected", `"input":"hi","attachments":[{"url":"` + samplePNG + `","detail":"ultra"}]`, "attachments"},
+		{"assistant message attachments rejected", `"messages":[{"role":"assistant","content":"hi","attachments":[{"url":"` + samplePNG + `"}]}]`, "messages"},
+		{"raw request with attachments rejected", `"request":{},"attachments":[{"url":"` + samplePNG + `"}]`, "request"},
+		{"messages with top-level attachments rejected", `"attachments":[{"url":"` + samplePNG + `"}],"messages":[{"role":"user","content":"hi"}]`, "messages"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var in request
+			if err := json.Unmarshal([]byte(`{"model":"vision-route",`+tc.fields+`}`), &in); err != nil {
+				t.Fatal(err)
+			}
+			err := in.validate(false)
+			if tc.field == "" && err == nil {
+				return
+			}
+			if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != 422 || p.Field != tc.field || tc.field == "" {
+				t.Fatalf("validation %v want field %q", err, tc.field)
+			}
+		})
+	}
+
+	t.Run("oversized payload rejected", func(t *testing.T) {
+		t.Parallel()
+		oversized := "data:image/png;base64," + strings.Repeat("A", BodyLimit)
+		in := request{
+			Model:       "vision-route",
+			Attachments: []attachment{{URL: oversized}},
+		}
+		err := in.validate(false)
+		if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != 422 || p.Field != "attachments" {
+			t.Fatalf("expected 422 on attachments for oversized payload, got %v", err)
+		}
+	})
+
+	t.Run("body limit is 10 MiB", func(t *testing.T) {
+		t.Parallel()
+		if BodyLimit != 10<<20 {
+			t.Fatalf("BodyLimit = %d, want %d", BodyLimit, 10<<20)
+		}
+	})
+}
+
+func TestPlaygroundMultimodalSurfaceEncoding(t *testing.T) {
+	t.Parallel()
+	const samplePNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+	for _, tc := range []struct {
+		surface      string
+		wantContains []string
+	}{
+		{"openai", []string{`"type":"image_url"`, `"data:image/png;base64,`, `"What is in this image?"`}},
+		{"anthropic", []string{`"type":"image"`, `"media_type":"image/png"`, `"type":"base64"`, `"What is in this image?"`}},
+		{"gemini", []string{`"inlineData"`, `"mimeType":"image/png"`, `"What is in this image?"`}},
+	} {
+		t.Run("inline/"+tc.surface, func(t *testing.T) {
+			t.Parallel()
+			surf := tc.surface
+			in := request{
+				Model:   "vision-route",
+				Surface: &surf,
+				Input:   "What is in this image?",
+				Attachments: []attachment{
+					{URL: samplePNG, MIMEType: "image/png", Filename: "pixel.png"},
+				},
+			}
+			if err := in.validate(false); err != nil {
+				t.Fatalf("validate: %v", err)
+			}
+			parsed, err := in.parse("generation", "unary", nil)
+			if err != nil {
+				t.Fatalf("parse(%s): %v", tc.surface, err)
+			}
+			raw, err := json.Marshal(parsed.Request.Document())
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := string(raw)
+			for _, want := range tc.wantContains {
+				if !strings.Contains(doc, want) {
+					t.Fatalf("%s encoded doc missing %q: %s", tc.surface, want, doc)
+				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		surface      string
+		wantContains []string
+	}{
+		{"openai", []string{`"type":"image_url"`, `"https://example.com/photo.png"`}},
+		{"anthropic", []string{`"type":"image"`, `"type":"url"`, `"https://example.com/photo.png"`}},
+	} {
+		t.Run("url/"+tc.surface, func(t *testing.T) {
+			t.Parallel()
+			surf := tc.surface
+			in := request{
+				Model:   "vision-route",
+				Surface: &surf,
+				Messages: []message{
+					{
+						Role:        "user",
+						Content:     "",
+						Attachments: []attachment{{URL: "https://example.com/photo.png"}},
+					},
+				},
+			}
+			if err := in.validate(false); err != nil {
+				t.Fatalf("validate: %v", err)
+			}
+			parsed, err := in.parse("generation", "unary", nil)
+			if err != nil {
+				t.Fatalf("parse(%s): %v", tc.surface, err)
+			}
+			raw, err := json.Marshal(parsed.Request.Document())
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := string(raw)
+			for _, want := range tc.wantContains {
+				if !strings.Contains(doc, want) {
+					t.Fatalf("%s encoded doc missing %q: %s", tc.surface, want, doc)
+				}
+			}
+		})
+	}
+}

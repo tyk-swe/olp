@@ -51604,8 +51604,51 @@
         ],
         "type": "object"
       },
+      "PlaygroundImageAttachment": {
+        "properties": {
+          "detail": {
+            "description": "Optional OpenAI image detail level.",
+            "enum": [
+              "auto",
+              "low",
+              "high"
+            ],
+            "type": "string"
+          },
+          "filename": {
+            "description": "Optional display filename for the attached image.",
+            "type": "string"
+          },
+          "mime_type": {
+            "description": "Optional image MIME type from the cross-provider allowlist.",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/gif",
+              "image/webp"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "External https:// image URL or base64 data:image/<mime>;base64,... URL.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "PlaygroundMessage": {
         "properties": {
+          "attachments": {
+            "description": "Optional image attachments for user messages (up to 5 per message).",
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundImageAttachment"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
           "content": {
             "type": "string"
           },
@@ -51626,6 +51669,14 @@
       },
       "PlaygroundRequest": {
         "properties": {
+          "attachments": {
+            "description": "Optional image attachments for the single-turn input prompt (up to 5 per message).",
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundImageAttachment"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
           "input": {
             "type": "string"
           },
@@ -51658,7 +51709,7 @@
           },
           "request": {
             "additionalProperties": true,
-            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, messages, system, top_p, tools, response_format, temperature or max_output_tokens.",
+            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, attachments, messages, system, top_p, tools, response_format, temperature or max_output_tokens.",
             "type": "object"
           },
           "stream": {

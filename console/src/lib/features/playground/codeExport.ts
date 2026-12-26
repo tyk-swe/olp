@@ -1,8 +1,14 @@
 import { isJsonObject, parseJson } from '#lib/editing/json.js';
 import { stringifyNativeJSON } from '#lib/nativeJson.js';
 import type { PlaygroundOperation } from '#lib/requestTemplates.js';
-import type { PlaygroundMessage } from './api';
+import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
 import type { TranslationFormat } from './audioTranslation';
+import {
+  EXPORT_BASE64_PLACEHOLDER,
+  inferImageMimeFromUrl,
+  isDataImageUrl,
+  parseDataImageUrl
+} from './imageAttachments';
 import { nativeDialects, nativeOperationRequest, resolveNativeOperationEndpoint } from './nativeOperation';
 import type { Composer, PlaygroundSurface } from './playgroundPlan';
 import type { PlaygroundResponseSchema, PlaygroundTool } from './validation';
@@ -118,13 +124,64 @@ export function compactRoutingOverrides(routing?: Record<string, unknown>): stri
   return Object.keys(compacted).length > 0 ? JSON.stringify(compacted) : undefined;
 }
 
+function describeExportImage(att: PlaygroundImageAttachment): { isInline: boolean; mimeType: string; url: string } {
+  const trimmed = att.url.trim();
+  if (isDataImageUrl(trimmed)) {
+    const parsed = parseDataImageUrl(trimmed);
+    const mimeType = parsed?.mimeType || att.mime_type || 'image/png';
+    return { isInline: true, mimeType, url: `data:${mimeType};base64,${EXPORT_BASE64_PLACEHOLDER}` };
+  }
+  return { isInline: false, mimeType: att.mime_type || inferImageMimeFromUrl(trimmed), url: trimmed };
+}
+
+function openaiMessageContent(msg: PlaygroundMessage): string | Array<Record<string, unknown>> {
+  if (!msg.attachments?.length) return msg.content;
+  const parts: Array<Record<string, unknown>> = [];
+  if (msg.content) parts.push({ type: 'text', text: msg.content });
+  for (const att of msg.attachments) {
+    const image = describeExportImage(att);
+    parts.push({ type: 'image_url', image_url: { url: image.url, ...(att.detail ? { detail: att.detail } : {}) } });
+  }
+  return parts;
+}
+
+function anthropicMessageContent(msg: PlaygroundMessage): string | Array<Record<string, unknown>> {
+  if (!msg.attachments?.length) return msg.content;
+  const blocks: Array<Record<string, unknown>> = [];
+  if (msg.content) blocks.push({ type: 'text', text: msg.content });
+  for (const att of msg.attachments) {
+    const image = describeExportImage(att);
+    blocks.push(
+      image.isInline
+        ? { type: 'image', source: { type: 'base64', media_type: image.mimeType, data: EXPORT_BASE64_PLACEHOLDER } }
+        : { type: 'image', source: { type: 'url', url: image.url } }
+    );
+  }
+  return blocks;
+}
+
+function geminiMessageParts(msg: PlaygroundMessage): Array<Record<string, unknown>> {
+  if (!msg.attachments?.length) return [{ text: msg.content }];
+  const parts: Array<Record<string, unknown>> = [];
+  if (msg.content) parts.push({ text: msg.content });
+  for (const att of msg.attachments) {
+    const image = describeExportImage(att);
+    parts.push(
+      image.isInline
+        ? { inlineData: { mimeType: image.mimeType, data: EXPORT_BASE64_PLACEHOLDER } }
+        : { fileData: { mimeType: image.mimeType, fileUri: image.url } }
+    );
+  }
+  return parts;
+}
+
 function openaiPayload(input: CodeExportInput): Record<string, unknown> {
-  const messages: Array<{ role: string; content: string }> = [];
+  const messages: Array<{ role: string; content: string | Array<Record<string, unknown>> }> = [];
   if (input.system?.trim()) {
     messages.push({ role: 'system', content: input.system.trim() });
   }
   for (const msg of effectiveMessages(input)) {
-    messages.push({ role: msg.role, content: msg.content });
+    messages.push({ role: msg.role, content: openaiMessageContent(msg) });
   }
   return {
     model: input.model || 'your-route-slug',
@@ -163,7 +220,7 @@ function openaiPayload(input: CodeExportInput): Record<string, unknown> {
 function anthropicPayload(input: CodeExportInput): Record<string, unknown> {
   const messages = effectiveMessages(input)
     .filter((m) => m.role !== 'system')
-    .map((m) => ({ role: m.role, content: m.content }));
+    .map((m) => ({ role: m.role, content: anthropicMessageContent(m) }));
   const systemParts = [
     ...(input.system?.trim() ? [input.system.trim()] : []),
     ...effectiveMessages(input)
@@ -202,7 +259,7 @@ function geminiPayload(input: CodeExportInput): Record<string, unknown> {
   ];
   const contents = effectiveMessages(input)
     .filter((m) => m.role !== 'system')
-    .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+    .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiMessageParts(m) }));
   const generationConfig: Record<string, unknown> = {
     ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
     ...(input.topP !== undefined ? { topP: input.topP } : {}),

@@ -158,7 +158,7 @@
       warnings.push(`JSON Schema: ${responseSchema.error}`);
     }
 
-    const messages = composeMessages(playground.messages, playground.input);
+    const messages = composeMessages(playground.messages, playground.input, playground.inputAttachments);
 
     return {
       warnings,
