@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -107,60 +108,76 @@
           {@const errorId = `${id}-error-${row.key}`}
           <div class="alert-row" data-alert-row={index}>
             <div class="alert-field alert-period">
-              <label for={`${id}-period-${row.key}`}>Period</label>
-              {#if editable}
-                <SelectField
-                  inline
-                  id={`${id}-period-${row.key}`}
-                  label="Period"
-                  disabled={busy}
-                  options={alertPeriodLabels}
-                  bind:value={row.window_kind}
-                />
-              {:else}
-                <span class="readonly-value">{alertPeriodLabels[row.window_kind]}</span>
-              {/if}
+              <FormField id={`${id}-period-${row.key}`} label="Period" compact hasControl={editable}>
+                {#snippet control(attributes)}
+                  {#if editable}
+                    <SelectField
+                      inline
+                      {...attributes}
+                      label="Period"
+                      disabled={busy}
+                      options={alertPeriodLabels}
+                      bind:value={row.window_kind}
+                    />
+                  {:else}
+                    <span class="readonly-value">{alertPeriodLabels[row.window_kind]}</span>
+                  {/if}
+                {/snippet}
+              </FormField>
             </div>
 
             <div class="alert-field alert-threshold">
-              <label for={`${id}-threshold-${row.key}`}>Threshold</label>
-              {#if editable}
-                <div class="percent-input">
-                  <input
-                    id={`${id}-threshold-${row.key}`}
-                    inputmode="numeric"
-                    placeholder="80"
-                    disabled={busy}
-                    aria-invalid={err?.threshold_percent || err?.duplicate || err?.save ? 'true' : undefined}
-                    aria-describedby={err?.threshold_percent || err?.duplicate || err?.save ? errorId : undefined}
-                    bind:value={row.threshold_percent}
-                  />
-                  <span class="percent-suffix" aria-hidden="true">%</span>
-                </div>
-              {:else}
-                <span class="readonly-value">{row.threshold_percent}%</span>
-              {/if}
+              <FormField
+                id={`${id}-threshold-${row.key}`}
+                label="Threshold"
+                compact
+                hasControl={editable}
+                unit={editable ? '%' : undefined}
+                unitLabel={editable ? 'percent' : undefined}
+                externalErrorId={err?.threshold_percent || err?.duplicate || err?.save ? errorId : undefined}
+              >
+                {#snippet control(attributes)}
+                  {#if editable}
+                    <input
+                      {...attributes}
+                      inputmode="numeric"
+                      placeholder="80"
+                      disabled={busy}
+                      bind:value={row.threshold_percent}
+                    />
+                  {:else}
+                    <span class="readonly-value">{row.threshold_percent}%</span>
+                  {/if}
+                {/snippet}
+              </FormField>
             </div>
 
             <div class="alert-field alert-destination">
-              <label for={`${id}-destination-${row.key}`}>Destination</label>
-              {#if editable}
-                <SelectField
-                  inline
-                  id={`${id}-destination-${row.key}`}
-                  label="Destination"
-                  disabled={busy}
-                  aria-invalid={err?.destination_id || err?.duplicate ? 'true' : undefined}
-                  options={[
-                    { value: '', label: 'Choose a destination', disabled: true },
-                    ...destinations.map((destination) => ({ value: destination.id, label: destination.name }))
-                  ]}
-                  aria-describedby={err?.destination_id || err?.duplicate ? errorId : undefined}
-                  bind:value={row.destination_id}
-                />
-              {:else}
-                <span class="readonly-value">{destinationName(row.destination_id)}</span>
-              {/if}
+              <FormField
+                id={`${id}-destination-${row.key}`}
+                label="Destination"
+                compact
+                hasControl={editable}
+                externalErrorId={err?.destination_id || err?.duplicate ? errorId : undefined}
+              >
+                {#snippet control(attributes)}
+                  {#if editable}
+                    <SelectField
+                      inline
+                      {...attributes}
+                      label="Destination"
+                      disabled={busy}
+                      options={[
+                        { value: '', label: 'Choose a destination', disabled: true },
+                        ...destinations.map((destination) => ({ value: destination.id, label: destination.name }))
+                      ]}
+                      bind:value={row.destination_id}
+                    />
+                  {:else}
+                    <span class="readonly-value">{destinationName(row.destination_id)}</span>
+                  {/if}
+                {/snippet}
+              </FormField>
             </div>
 
             {#if editable}
@@ -237,35 +254,7 @@
   }
 
   .alert-field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
     min-width: 0;
-  }
-
-  .alert-field label {
-    font-size: 0.78rem;
-    font-weight: 500;
-    color: var(--foreground-muted);
-  }
-
-  .percent-input {
-    display: flex;
-    align-items: center;
-    position: relative;
-  }
-
-  .percent-input input {
-    width: 100%;
-    padding-right: 1.75rem;
-  }
-
-  .percent-suffix {
-    position: absolute;
-    right: 0.6rem;
-    color: var(--foreground-muted);
-    font-size: 0.85rem;
-    pointer-events: none;
   }
 
   .readonly-value {
