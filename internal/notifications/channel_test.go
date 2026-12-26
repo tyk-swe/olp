@@ -338,10 +338,12 @@ func TestSendMapsFailuresToCodes(t *testing.T) {
 			t.Fatalf("send() failure code %q, want %q", code, TimeoutCode)
 		}
 	})
-	t.Run("connection refused", func(t *testing.T) {
+	t.Run("connection closed without response", func(t *testing.T) {
 		t.Parallel()
-		server := httptest.NewServer(http.NotFoundHandler())
-		server.Close()
+		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic(http.ErrAbortHandler)
+		}))
+		t.Cleanup(server.Close)
 		if code := sendDestination(t.Context(), t, DestinationTypeWebhook, server.URL+"/olp", ""); code != NetworkCode {
 			t.Fatalf("send() failure code %q, want %q", code, NetworkCode)
 		}
