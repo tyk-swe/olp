@@ -78,7 +78,7 @@
                 </a>
               {/if}
               {#if index === 3 && !step.complete && onOpenQuickstart}
-                <Button variant="secondary" small onclick={onOpenQuickstart}>
+                <Button variant="secondary" small srContext={step.label} onclick={onOpenQuickstart}>
                   <NavIcon name="code" size={14} /> Quickstart
                 </Button>
               {/if}
