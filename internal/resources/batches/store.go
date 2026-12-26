@@ -75,15 +75,21 @@ func (s *Store) BeginSubmission(ctx context.Context, intent Intent) error {
 		return err
 	}
 	b := intent.Binding
+	var guardrailSummary any
+	if len(intent.GuardrailSummary) > 0 {
+		guardrailSummary = intent.GuardrailSummary
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO olp.batch_settlements
 		(resource_id,kind,adapter,api_key_id,route_slug,route_revision_id,provider_id,provider_revision_id,
 		 target_id,slot_id,credential_id,surface,submission_digest,line_operation,template,state,
-		 expected_results,settled_results,uncertain_results,submission,submission_source,creator_deadline,close_after)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,0,0,$18,NULLIF($19,''),$20,$21)`,
+		 expected_results,settled_results,uncertain_results,submission,submission_source,creator_deadline,close_after,
+		 parent_resource_id,retry_idempotency_key,guardrail_summary)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,0,0,$18,NULLIF($19,''),$20,$21,$22,NULLIF($23,''),$24)`,
 		intent.ResourceID, b.Kind, intent.Adapter, b.APIKeyID, b.RouteSlug, b.RouteRevisionID, b.ProviderID,
 		b.ProviderRevisionID, b.TargetID, b.SlotID, b.CredentialID, intent.Surface, intent.SubmissionDigest,
 		intent.LineOperation, template, StateSubmitting, intent.ExpectedResults, submission,
-		intent.Submission.Source(), intent.CreatorDeadline, intent.CloseAfter)
+		intent.Submission.Source(), intent.CreatorDeadline, intent.CloseAfter,
+		intent.ParentResourceID, intent.RetryIdempotencyKey, guardrailSummary)
 	if database.IsUniqueViolation(err, "batch_settlements_submission_identity") {
 		return ErrSubmissionInFlight
 	}

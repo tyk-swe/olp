@@ -10,6 +10,7 @@ import (
 	"net/url"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -17,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -110,11 +112,44 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
+		var transform func(context.Context, *staging.Artifact, *kernel.PinnedExchange) (*staging.Artifact, *fault.Error)
+		if engine := x.Snapshot().GuardrailEngine(route.Slug, authority.ID); engine != nil && engine.HasPhase(guardrail.Output) {
+			action := batch.DefaultGuardrailAction(engine, guardrail.Output)
+			if raw := r.Header.Get(batch.HeaderBatchGuardrailAction); raw != "" {
+				if parsed, ok := batch.ParseGuardrailAction(raw); ok {
+					action = parsed
+				}
+			}
+			transform = func(tctx context.Context, raw *staging.Artifact, _ *kernel.PinnedExchange) (*staging.Artifact, *fault.Error) {
+				part := &staging.Part{
+					Handle: raw.Handle, Filename: "file-content", ContentType: raw.ContentType,
+					Size: raw.ContentLength, Limit: s.kernel.Entry.Config.MaxResponseBytes,
+				}
+				scanned, openFailed, spoolErr, scanErr := s.transformSpool(tctx, part, part.Limit, "batch output guardrail scan", nil, func(in io.Reader, out *io.PipeWriter) error {
+					_, err := batch.ScanJSONLOutput(tctx, in, out, engine, batch.ScanOptions{
+						Route:  route.Slug,
+						Action: action,
+					})
+					return err
+				})
+				if openFailed {
+					return nil, fault.ServerError(http.StatusInternalServerError, "media_content_unavailable", "The batch output file could not be read.")
+				}
+				if errors.Is(scanErr, guardrails.ErrBlocked) {
+					return nil, fault.Guardrail(guardrails.ErrBlocked)
+				}
+				if spoolErr != nil || scanErr != nil {
+					return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The batch output file could not be scanned.")
+				}
+				return scanned, nil
+			}
+		}
 		return s.pinned.FetchAndDeliverStaged(ctx, w, x, p, endpoint, resourcehttp.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "file-content",
 			DefaultContentType: "application/octet-stream",
 			Label:              "file",
+			Transform:          transform,
 			NotFound: func() *fault.Error {
 				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
 			},
@@ -176,18 +211,29 @@ func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Reso
 	return false, nil
 }
 
-func uploadedFileMetadata(metadata json.RawMessage, body []byte, adapter connectors.BatchAdapter, manifest batch.Manifest) (json.RawMessage, error) {
+func uploadedFileMetadata(metadata json.RawMessage, body []byte, adapter connectors.BatchAdapter, manifest batch.Manifest, guardrailSummary *batch.GuardrailSummary) (json.RawMessage, error) {
+	var encoded json.RawMessage
+	var err error
 	switch {
 	case adapter.Managed():
-		return batch.FileMetadata(metadata, body, adapter, manifest, "input")
+		encoded, err = batch.FileMetadata(metadata, body, adapter, manifest, "input")
 	case manifest.Adapter == connectors.BatchOpenAI:
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(metadata, &fields); err != nil {
 			return nil, err
 		}
 		fields["batch_manifest"] = kernel.MustJSON(manifest)
-		return json.Marshal(fields)
+		encoded, err = json.Marshal(fields)
 	default:
-		return metadata, nil
+		encoded = metadata
 	}
+	if err != nil || guardrailSummary == nil {
+		return encoded, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil || fields == nil {
+		return encoded, nil
+	}
+	fields["guardrail_summary"] = kernel.MustJSON(guardrailSummary)
+	return json.Marshal(fields)
 }

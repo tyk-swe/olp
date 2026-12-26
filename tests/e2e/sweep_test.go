@@ -70,6 +70,8 @@ func sweepPath(pattern string, known map[string]string) string {
 		return resolved + "?" + url.Values{"from": {uuid.NewString()}, "to": {uuid.NewString()}}.Encode()
 	case path == "/api/v1/media-jobs/{job_id}/content":
 		return resolved + "?variant=video"
+	case path == "/api/v1/batch-jobs/{job_id}/preview", path == "/api/v1/batch-jobs/{job_id}/content":
+		return resolved + "?stream=output"
 	case path == "/api/v1/code/routes/{id}/client-config":
 		return resolved + "?" + url.Values{"gateway_url": {"https://gateway.example.com"}}.Encode()
 	case path == "/api/v1/delegation-options":

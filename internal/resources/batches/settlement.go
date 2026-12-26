@@ -1,6 +1,7 @@
 package batches
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,17 +60,20 @@ func (b Binding) Resource(id uuid.UUID, upstreamID string) resources.Resource {
 }
 
 type Intent struct {
-	ResourceID       uuid.UUID
-	Adapter          connectors.BatchAdapter
-	Binding          Binding
-	Surface          Surface
-	SubmissionDigest []byte
-	LineOperation    wire.LineOperation
-	Template         *usage.Event
-	ExpectedResults  *int64
-	Submission       Submission
-	CreatorDeadline  time.Time
-	CloseAfter       time.Time
+	ResourceID          uuid.UUID
+	Adapter             connectors.BatchAdapter
+	Binding             Binding
+	Surface             Surface
+	SubmissionDigest    []byte
+	LineOperation       wire.LineOperation
+	Template            *usage.Event
+	ExpectedResults     *int64
+	Submission          Submission
+	CreatorDeadline     time.Time
+	CloseAfter          time.Time
+	ParentResourceID    *uuid.UUID
+	RetryIdempotencyKey string
+	GuardrailSummary    json.RawMessage
 }
 
 type Settlement struct {

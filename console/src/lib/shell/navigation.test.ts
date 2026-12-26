@@ -128,6 +128,7 @@ describe('navigation', () => {
       'Audit log',
       'Notifications',
       'Exports',
+      'Batch jobs',
       'Media jobs',
       'Provider resources'
     ]);

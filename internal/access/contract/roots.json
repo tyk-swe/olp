@@ -1,4 +1,7 @@
 [
+  "BatchJobItem",
+  "BatchJobListResponse",
+  "BatchJobPreviewResponse",
   "BillingImport",
   "BillingScope",
   "BudgetPolicy",
