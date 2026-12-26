@@ -421,6 +421,7 @@
                 variant="quiet"
                 small
                 data-add-attribution
+                srContext={`for selector ${index + 1}`}
                 onclick={() => addAttributionEntry(index)}
                 disabled={locked || row.attribution.length >= 8}
               >

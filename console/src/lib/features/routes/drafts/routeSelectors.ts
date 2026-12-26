@@ -2,7 +2,7 @@ import { isJsonObject, parseJsonArray } from '#lib/editing/json.js';
 
 export type SelectorTriState = '' | 'true' | 'false';
 
-export type EditableAttributionEntry = { key: string; values: string };
+export type EditableAttributionEntry = { key: string; values: string; originalValues?: string[] };
 
 export type EditableSelectorRow = {
   id: string;
@@ -70,7 +70,10 @@ function readAttributionEntries(value: unknown): EditableAttributionEntry[] | nu
     if (!Array.isArray(rawValues) || !rawValues.every((item): item is string => typeof item === 'string')) {
       return null;
     }
-    entries.push({ key, values: rawValues.join(', ') });
+    // A comma or surrounding whitespace can be part of a literal JSON label.
+    const entry: EditableAttributionEntry = { key, values: rawValues.join(', ') };
+    if (rawValues.some((value) => value.includes(',') || value.trim() !== value)) entry.originalValues = rawValues;
+    entries.push(entry);
   }
   return entries;
 }
@@ -126,9 +129,13 @@ export function serializeSelectorRows(rows: EditableSelectorRow[]): string {
     const structured = fromTriState(row.structuredOutput);
     if (structured !== undefined) when.structured_output = structured;
 
-    const attribution: Record<string, string[]> = {};
+    const attribution: Record<string, string[]> = Object.create(null);
     for (const entry of row.attribution) {
       const key = entry.key.trim();
+      if (key && entry.originalValues && entry.values === entry.originalValues.join(', ')) {
+        attribution[key] = entry.originalValues;
+        continue;
+      }
       const values = entry.values
         .split(',')
         .map((item) => item.trim())

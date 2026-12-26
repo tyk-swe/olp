@@ -71,6 +71,13 @@ describe('routeSelectors helpers', () => {
     expect(JSON.parse(cleared)).toEqual([{ id: 'enterprise_eu', when: {}, tags: ['premium'] }]);
   });
 
+  it('preserves literal label values when another selector field changes', () => {
+    const attribution = { ['__proto__']: ['red, blue'], team: [' support ', 'sales'] };
+    const rows = readSelectorRows(JSON.stringify([{ id: 'team', when: { attribution }, tags: ['small'] }]));
+    const updated = serializeSelectorRows([{ ...rows![0], tags: 'large' }]);
+    expect(JSON.parse(updated)).toEqual([{ id: 'team', when: { attribution }, tags: ['large'] }]);
+  });
+
   it('handles empty text and returns null for non-array JSON', () => {
     expect(readSelectorRows('')).toEqual([]);
     expect(readSelectorRows('{}')).toBeNull();

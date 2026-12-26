@@ -58,10 +58,11 @@ olp api simulate_routing --body-file request.json
 ```
 
 Path values are positional in contract order, or passed with `--path NAME=VALUE`.
-Queries use repeatable `--query NAME=VALUE` for distinct names. Current
-generated query parameters are scalar strings, integers or booleans, and
-repeated values for one name are refused. Optional null values are omitted by
-the Go client, while zero and false remain explicit values. Supply a JSON
+Use `--query NAME=VALUE` once per scalar string, integer, number or boolean.
+Repeat the flag for each entry in an array. For example, `olp api list_requests
+--query attribution=team=search --query attribution=env=prod --query feedback_min=0.5`
+filters requests by two labels and a minimum feedback score. The Go client accepts
+`[]string` for repeated filters and omits optional nulls while preserving zero and false. Supply a JSON
 body of up to 4 MiB with `--body-file FILE`, `--body-file -` for standard
 input, or `--body JSON`. Output goes to stdout or `--output FILE`.
 Output files are replaced atomically with owner-only permissions. The server

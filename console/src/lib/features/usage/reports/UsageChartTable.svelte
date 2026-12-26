@@ -62,6 +62,7 @@
           <td class="num">
             <a
               class="requests-link"
+              aria-label={`${metric === 'error_rate' ? 'View errors' : 'View requests'} for ${bucketLabel(point.bucket)}`}
               href={usageBucketRequestsHref(point.bucket, granularity, applied, {
                 errorsOnly: metric === 'error_rate'
               })}
@@ -112,7 +113,11 @@
         </td>
         {#if showActions && applied}
           <td class="num">
-            <a class="requests-link" href={usageBucketRequestsHref(point.bucket, granularity, applied)}>
+            <a
+              class="requests-link"
+              aria-label={`View requests for ${bucketLabel(point.bucket)}`}
+              href={usageBucketRequestsHref(point.bucket, granularity, applied)}
+            >
               View requests
             </a>
           </td>
