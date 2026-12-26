@@ -209,6 +209,7 @@ type Result struct {
 	Decisions    []guardrail.Evidence
 	Changed      bool
 	Recovery     []Segment
+	Err          error
 	pendingWords map[string]bool
 }
 

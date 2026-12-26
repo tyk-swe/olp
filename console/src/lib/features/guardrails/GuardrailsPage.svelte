@@ -24,7 +24,7 @@
   const client = useQueryClient();
   const definitions = createQuery(() => ({
     ...guardrailQueries.definitions(),
-    enabled: tab === 'checks' || tab === 'policies'
+    enabled: tab === 'checks' || tab === 'policies' || tab === 'try'
   }));
   const policies = createQuery(() => ({
     queryKey: guardrailKeys.policies(),
@@ -52,11 +52,17 @@
     policies: 'Loading policies…',
     attachments: 'Loading attachments…',
     credentials: 'Loading credentials…',
-    try: 'Loading policies…'
+    try: 'Loading checks and policies…'
   };
   const inventory = $derived(
     combinedQuery(
-      { checks: [definitions], policies: [policies], attachments: [attachments], credentials: [], try: [policies] }[tab]
+      {
+        checks: [definitions],
+        policies: [policies],
+        attachments: [attachments],
+        credentials: [],
+        try: [definitions, policies]
+      }[tab]
     )
   );
   const choices = $derived(tab === 'policies' ? definitions : tab === 'attachments' ? policies : null);
@@ -172,8 +178,9 @@
       <CredentialsPanel projects={projects.data ?? []} />
     {:else}
       <GuardrailEvaluation
+        definitions={definitions.data ?? []}
         policies={policies.data?.items ?? []}
-        canEvaluate={access.allows('POST /api/v1/guardrails/evaluate')}
+        canEvaluate={access.allows('POST /api/v1/guardrails/compare')}
       />
     {/if}
   </QueryView>

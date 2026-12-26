@@ -37,6 +37,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "DELETE /api/v1/guardrail-policies/{policy_id}", a.retire)
 	a.server.Route(mux, "POST /api/v1/guardrail-policies/{policy_id}/activate", activation.Handler(a.server, a.publish, lineage{}, "policy_id", "guardrail_policies"))
 	a.server.Route(mux, "GET /api/v1/guardrail-policies/{policy_id}/revisions/{revision_id}", a.revision)
+	a.server.Route(mux, "POST /api/v1/guardrails/compare", a.compare, access.MaxBody(guardrails.MaxContentBytes))
 	a.server.Route(mux, "POST /api/v1/guardrails/evaluate", a.apply, access.MaxBody(guardrails.MaxContentBytes))
 	a.server.Route(mux, "POST /api/v1/guardrails/run-fixtures", a.runFixtures, access.MaxBody(maxFixtureRunBytes))
 }

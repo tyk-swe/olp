@@ -8184,6 +8184,58 @@
         }
       }
     },
+    "/api/v1/guardrails/compare": {
+      "post": {
+        "operationId": "compare_guardrails",
+        "description": "Evaluate 1 to 8 guardrail check revisions or policy revisions side by side on the same input in a single admission pass. Per-target evaluation failures are isolated on the failed result.",
+        "x-olp-read-only": true,
+        "tags": [
+          "guardrails"
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "playground"
+            ],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Comparison completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardrailCompareResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient authority"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Invalid or incompatible guardrail"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardrailCompareInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/guardrails/evaluate": {
       "post": {
         "operationId": "evaluate_guardrails",
@@ -46315,6 +46367,125 @@
           "policy_revision_id",
           "order"
         ]
+      },
+      "GuardrailCompareInput": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": [
+              "input",
+              "input_parallel",
+              "output",
+              "output_stream"
+            ]
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailSegment"
+            },
+            "maxItems": 2048
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailCompareTarget"
+            },
+            "minItems": 1,
+            "maxItems": 8
+          }
+        },
+        "required": [
+          "phase",
+          "segments",
+          "targets"
+        ]
+      },
+      "GuardrailCompareItemResult": {
+        "type": "object",
+        "properties": {
+          "policy_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "guardrail_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "redact",
+              "mask",
+              "annotate"
+            ]
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailEvidence"
+            },
+            "maxItems": 512
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailSegment"
+            },
+            "maxItems": 2048
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocked",
+          "decisions",
+          "segments"
+        ]
+      },
+      "GuardrailCompareResult": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardrailCompareItemResult"
+            },
+            "maxItems": 8
+          }
+        },
+        "required": [
+          "results"
+        ]
+      },
+      "GuardrailCompareTarget": {
+        "type": "object",
+        "description": "Specify either policy_revision_id or guardrail_revision_id, not both. Action applies only to standalone guardrail_revision_id targets and defaults to block.",
+        "properties": {
+          "policy_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "guardrail_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "redact",
+              "mask",
+              "annotate"
+            ]
+          }
+        }
       },
       "GuardrailCredential": {
         "type": "object",
