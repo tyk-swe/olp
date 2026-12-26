@@ -545,12 +545,27 @@ func TestPersonalKeyQuotaAndReplay(t *testing.T) {
 	const path = "/api/v1/personal-api-keys"
 	body := fmt.Sprintf(`{"name":"mine","project_id":%q,"allow_all_routes":true}`, project)
 	expectStatus(t, "viewer cannot mint an admin key", client.call(t, "POST", "/api/v1/api-keys", "", body), http.StatusForbidden)
+	// Ordinary keys issued before a role change remain under admin control.
+	ordinary := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag,project_id)
+		VALUES($1::uuid,$1::text,decode(repeat('00',32),'hex'),'managed',$2,'{"scopes":["inference"],"allowed_routes":[]}',$1::uuid,$3)`, ordinary, viewer, project)
+	expectStatus(t, "personal endpoint denies creator of ordinary key", client.call(t, "POST", path+"/"+ordinary+"/rotate", fmt.Sprintf("%q", ordinary), ""), http.StatusForbidden)
 	created := expectStatus(t, "create personal key", client.call(t, "POST", path, "", body, "first"), http.StatusCreated)
 	var key struct{ ID string }
 	if err := json.Unmarshal(created.body, &key); err != nil || key.ID == "" {
 		t.Fatalf("missing key identity: %v", err)
 	}
-	expectStatus(t, "viewer lists personal keys", client.call(t, "GET", path, "", ""), http.StatusOK)
+	listed := expectStatus(t, "viewer lists personal keys", client.call(t, "GET", path, "", ""), http.StatusOK)
+	var page struct {
+		Items []struct {
+			ID       string
+			Personal bool
+		}
+	}
+	if err := json.Unmarshal(listed.body, &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != key.ID || !page.Items[0].Personal {
+		t.Fatalf("personal key list = %s, want only the self-service key", listed.body)
+	}
+	expectStatus(t, "owner can still manage ordinary keys", client.as(t, owner).call(t, "POST", "/api/v1/api-keys/"+ordinary+"/pause", fmt.Sprintf("%q", ordinary), ""), http.StatusOK)
 	expectStatus(t, "owner cannot rotate someone else's key on personal endpoint", client.as(t, owner).call(t, "POST", path+"/"+key.ID+"/rotate", created.etag, ""), http.StatusForbidden)
 	replay := client.call(t, "POST", path, "", body, "first")
 	if replay.status != http.StatusCreated || replay.location != created.location || string(replay.body) != string(created.body) {

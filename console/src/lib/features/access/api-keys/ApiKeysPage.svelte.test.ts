@@ -654,6 +654,7 @@ describe('ApiKeysPage inventory', () => {
       id: 'key-own',
       lookup_id: 'lookup-own',
       name: 'my-personal-key',
+      personal: true,
       project_id: 'proj-1',
       created_by: 'owner',
       etag: 'etag-own',
@@ -663,10 +664,18 @@ describe('ApiKeysPage inventory', () => {
       id: 'key-other',
       lookup_id: 'lookup-other',
       name: 'teammate-key',
+      personal: true,
       project_id: 'proj-1',
       created_by: 'user-teammate',
       etag: 'etag-other',
       expires_at: originalExpiry
+    });
+    const regularKey = apiKey({
+      id: 'key-regular',
+      name: 'ordinary-key',
+      project_id: 'proj-1',
+      created_by: 'owner',
+      personal: false
     });
     const personalCreates = vi.fn();
     const personalPauses = vi.fn();
@@ -687,7 +696,7 @@ describe('ApiKeysPage inventory', () => {
           },
           etag: 'ss-etag-1'
         },
-        'GET /api/v1/api-keys': { items: [ownKey, otherKey] },
+        'GET /api/v1/api-keys': { items: [ownKey, otherKey, regularKey] },
         'POST /api/v1/personal-api-keys': async (request) => {
           personalCreates(await request.json());
           return {
@@ -732,6 +741,9 @@ describe('ApiKeysPage inventory', () => {
     expect(findButton(otherRow, 'Pause')).toBeUndefined();
     expect(findButton(otherRow, 'Rotate')).toBeUndefined();
     expect(findButton(otherRow, 'Revoke')).toBeUndefined();
+    const regularRow = rows.find((row) => row.textContent?.includes('ordinary-key'))!;
+    expect(findButton(regularRow, 'Rotate')).toBeUndefined();
+    expect(findButton(regularRow, 'Revoke')).toBeUndefined();
 
     // Pause own key calls personal endpoint.
     clickButton(ownRow, 'Pause');

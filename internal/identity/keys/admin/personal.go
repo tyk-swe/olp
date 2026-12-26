@@ -54,7 +54,7 @@ func (a *API) personalAPIKeys(r *http.Request, principal authz.Principal) (httpk
 		return httpkit.Reply{}, err
 	}
 	const whereClause = ` WHERE k.id<$1
- AND k.created_by=$2
+ AND k.created_by=$2 AND k.personal
  AND k.project_id IS NOT NULL
  AND k.workload_issuer_id IS NULL
  AND ($3 OR k.project_id=ANY($4::uuid[]))
@@ -77,7 +77,7 @@ func (a *API) personalAPIKeys(r *http.Request, principal authz.Principal) (httpk
 	COALESCE(k.policy->>'enforcement_mode','hard'),k.etag::text,to_json(k.expires_at)#>>'{}',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),
 	k.id::text,k.policy->'limit_template',k.lookup_id,
 	k.policy->'max_concurrency',k.policy->'max_priority',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),k.name,
-	to_json(k.paused_at)#>>'{}',k.policy->'priority',k.project_id::text,
+	to_json(k.paused_at)#>>'{}',k.personal,k.policy->'priority',k.project_id::text,
 	pr.name,COALESCE(NULLIF(k.policy->'regional_limits','null'::jsonb),'{}'::jsonb),k.policy->'requests_per_minute',
 	COALESCE(NULLIF(k.policy->'required_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(k.policy->'response_metadata','false'::jsonb),to_json(k.revoked_at)#>>'{}',
 	to_json(k.rotated_at)#>>'{}',to_json(CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END)#>>'{}',k.policy->'rotation_interval_days',
@@ -107,7 +107,7 @@ func checkPersonalKeyQuota(ctx context.Context, q database.Queryer, projectID, u
 	}
 	var count int
 	err := q.QueryRow(ctx, `SELECT count(*) FROM olp.api_keys
- WHERE project_id=$1 AND created_by=$2 AND workload_issuer_id IS NULL
+ WHERE project_id=$1 AND created_by=$2 AND personal AND workload_issuer_id IS NULL
    AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())`, projectID, userID).Scan(&count)
 	if err != nil {
 		return err
@@ -262,7 +262,7 @@ func (a *API) createPersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		reply, _, err := a.insertKey(r, tx, p, enforced, lookup)
+		reply, _, err := a.insertKey(r, tx, p, enforced, lookup, true)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

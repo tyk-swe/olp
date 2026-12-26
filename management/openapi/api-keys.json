@@ -1250,6 +1250,10 @@
           "created_by_email": {
             "type": "string"
           },
+          "personal": {
+            "description": "True for a self-service key its creator can manage through the personal key endpoints.",
+            "type": "boolean"
+          },
           "etag": {
             "format": "uuid",
             "type": "string"
