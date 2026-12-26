@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { json, routes, serve, validationProblem as fieldProblem } from '#lib/session/test/transport.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
+import { visibleLabel } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import NotificationDeliveries from './NotificationDeliveries.svelte';
@@ -261,7 +262,7 @@ describe.each([
       expect(row).toBeDefined();
       return [...(row?.querySelectorAll('button') ?? [])];
     };
-    const rowActions = (name: string) => rowButtons(name).map((button) => button.textContent?.trim());
+    const rowActions = (name: string) => rowButtons(name).map((button) => visibleLabel(button));
     const actions = ['Edit', 'Disable', deletion];
     const [globalRow, projectRow] = view === 'destinations' ? [destination, projectDestination] : [rule, projectRule];
 
@@ -271,7 +272,7 @@ describe.each([
       expect(actions.filter((action) => globalActions.includes(action))).toEqual(installation ? actions : []);
     });
     if (installation) {
-      const disable = (name: string) => rowButtons(name).find((button) => button.textContent?.trim() === 'Disable');
+      const disable = (name: string) => rowButtons(name).find((button) => visibleLabel(button) === 'Disable');
       disable(globalRow.name)?.click();
       await eventually(() => expect(disable(projectRow.name)?.disabled).toBe(true));
       toggle.resolve(json({ ...globalRow, enabled: false }));

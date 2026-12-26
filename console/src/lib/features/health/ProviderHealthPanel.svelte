@@ -334,6 +334,7 @@
                 variant="danger"
                 busy={busy === 'disable'}
                 disabled={Boolean(busy)}
+                srContext={provider.provider_name}
                 onclick={() => void disable(provider)}
               >
                 {busy === 'disable' ? 'Disabling…' : 'Disable'}

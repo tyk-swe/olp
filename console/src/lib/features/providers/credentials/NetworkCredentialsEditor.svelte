@@ -188,7 +188,9 @@
       <div class="pem-field">
         <div class="pem-header">
           <label for={certId}>Client certificate (PEM)</label>
-          <Button small {disabled} onclick={() => certFileInput?.click()}>Import .pem</Button>
+          <Button small {disabled} srContext="for client certificate" onclick={() => certFileInput?.click()}>
+            Import .pem
+          </Button>
           <input
             bind:this={certFileInput}
             type="file"
@@ -216,7 +218,9 @@
       <div class="pem-field">
         <div class="pem-header">
           <label for={keyId}>Client private key (PEM)</label>
-          <Button small {disabled} onclick={() => keyFileInput?.click()}>Import .pem</Button>
+          <Button small {disabled} srContext="for client private key" onclick={() => keyFileInput?.click()}>
+            Import .pem
+          </Button>
           <input
             bind:this={keyFileInput}
             type="file"

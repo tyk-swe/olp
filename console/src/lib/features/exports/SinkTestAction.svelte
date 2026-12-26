@@ -67,7 +67,14 @@
   const hint = $derived(result?.error_code ? (remediationHints[result.error_code] ?? '') : '');
 </script>
 
-<Button {variant} {small} busy={action.busy} disabled={disabled || action.busy} onclick={show}>
+<Button
+  {variant}
+  {small}
+  busy={action.busy}
+  disabled={disabled || action.busy}
+  srContext={`to ${sinkName}`}
+  onclick={show}
+>
   {label}
 </Button>
 

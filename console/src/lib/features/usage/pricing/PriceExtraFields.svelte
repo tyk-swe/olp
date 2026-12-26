@@ -30,6 +30,7 @@
         <Button
           variant="quiet"
           small
+          srContext={row.tier.trim() ? `container tier ${row.tier.trim()}` : `container tier ${index + 1}`}
           onclick={() => {
             values.containerFees = values.containerFees.filter((_, at) => at !== index);
           }}
@@ -56,6 +57,7 @@
         <Button
           variant="quiet"
           small
+          srContext={row.name.trim() ? `tool fee ${row.name.trim()}` : `tool fee ${index + 1}`}
           onclick={() => {
             values.toolFees = values.toolFees.filter((_, at) => at !== index);
           }}
@@ -89,6 +91,9 @@
         <Button
           variant="quiet"
           small
+          srContext={row.threshold.trim()
+            ? `input-token tier ${row.threshold.trim()}`
+            : `input-token tier ${index + 1}`}
           onclick={() => {
             values.tiers = values.tiers.filter((_, at) => at !== index);
           }}
@@ -138,6 +143,7 @@
         <Button
           variant="quiet"
           small
+          srContext={`window period ${index + 1}`}
           onclick={() => {
             values.windowPeriods = values.windowPeriods.filter((_, at) => at !== index);
           }}

@@ -30,6 +30,7 @@ const GENERIC_ELEMENTS = new Set(['div', 'span']);
 const INVALID_GENERIC_ROLES = new Set(['', 'generic', 'presentation', 'none']);
 const NUMERIC_ONLY_RE = /^\s*[+-]?\d+(?:[.,]\d+)?%?\s*$/;
 const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
+const GENERIC_ACTION_LABEL_RE = /^(edit|delete|remove|disable|enable|retry|import \.pem)$/i;
 
 /** @param {AstNode} attr */
 function getAttrName(attr) {
@@ -221,6 +222,70 @@ function getButtonLabel(node, sourceCode) {
 function hasBusyReference(node, sourceCode) {
   if (!node) return false;
   return BUSY_IDENTIFIER_RE.test(sourceCode.getText(node));
+}
+
+/**
+ * @param {AstNode} node
+ * @param {SourceCodeLike} sourceCode
+ */
+function hasSrOnlyDescendant(node, sourceCode) {
+  if (!node) return false;
+  if (node.type === 'SvelteElement' && isSrOnlyElement(node, sourceCode)) return true;
+  for (const child of node.children ?? []) {
+    if (hasSrOnlyDescendant(child, sourceCode)) return true;
+  }
+  for (const child of node.body ?? []) {
+    if (hasSrOnlyDescendant(child, sourceCode)) return true;
+  }
+  if (node.consequent && hasSrOnlyDescendant(node.consequent, sourceCode)) return true;
+  if (node.alternate && hasSrOnlyDescendant(node.alternate, sourceCode)) return true;
+  return false;
+}
+
+/** @param {AstNode} node */
+function getGenericActionLabel(node) {
+  const meaningful = (node.children ?? []).filter(
+    /** @param {AstNode} child */
+    (child) => {
+      if (child.type === 'SvelteHTMLComment') return false;
+      if (child.type === 'SvelteText' && child.value.trim() === '') return false;
+      if (child.type === 'SvelteElement' && getElementName(child) === 'NavIcon') return false;
+      return true;
+    }
+  );
+  if (meaningful.length === 0) return null;
+
+  if (meaningful.every(/** @param {AstNode} child */ (child) => child.type === 'SvelteText')) {
+    const label = meaningful
+      .map(/** @param {AstNode} child */ (child) => child.value)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return GENERIC_ACTION_LABEL_RE.test(label) ? label : null;
+  }
+
+  if (meaningful.length === 1 && meaningful[0].type === 'SvelteMustacheTag') {
+    const expr = meaningful[0].expression;
+    if (expr?.type === 'Literal' && typeof expr.value === 'string') {
+      const label = expr.value.replace(/\s+/g, ' ').trim();
+      return GENERIC_ACTION_LABEL_RE.test(label) ? label : null;
+    }
+    if (
+      expr?.type === 'ConditionalExpression' &&
+      expr.consequent?.type === 'Literal' &&
+      typeof expr.consequent.value === 'string' &&
+      expr.alternate?.type === 'Literal' &&
+      typeof expr.alternate.value === 'string'
+    ) {
+      const left = expr.consequent.value.replace(/\s+/g, ' ').trim();
+      const right = expr.alternate.value.replace(/\s+/g, ' ').trim();
+      if (GENERIC_ACTION_LABEL_RE.test(left) || GENERIC_ACTION_LABEL_RE.test(right)) {
+        return `${left}/${right}`;
+      }
+    }
+  }
+
+  return null;
 }
 
 /** @type {import('eslint').ESLint.Plugin} */
@@ -549,6 +614,94 @@ export const consoleUxPlugin = {
 
             if (hasBareNumericChildren(node)) {
               context.report({ node, messageId: 'bareNumericStatusBadge' });
+            }
+          }
+        };
+      }
+    },
+
+    'require-repeated-button-context': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Require srContext, aria-label, aria-labelledby, or an .sr-only child on generic action Buttons inside repeated containers.'
+        },
+        schema: [],
+        messages: {
+          missingRepeatedButtonContext:
+            'Repeated "{{label}}" <Button> must include contextual labeling via srContext (preferred), aria-label, aria-labelledby, or an .sr-only child so screen reader users can tell which item it controls.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const filename = context.filename ?? '';
+        if (filename.endsWith('/Button.svelte') || filename.endsWith('\\Button.svelte')) {
+          return {};
+        }
+        const sourceCode = context.sourceCode;
+        let eachDepth = 0;
+        let queryTableDepth = 0;
+        /** @type {boolean[]} */
+        const snippetIsRowStack = [];
+        let queryTableRowDepth = 0;
+
+        return {
+          SvelteEachBlock() {
+            eachDepth += 1;
+          },
+          'SvelteEachBlock:exit'() {
+            eachDepth -= 1;
+          },
+          /** @param {AstNode} node */
+          SvelteSnippetBlock(node) {
+            const isQueryTableRow = queryTableDepth > 0 && node.id?.name === 'row';
+            snippetIsRowStack.push(isQueryTableRow);
+            if (isQueryTableRow) queryTableRowDepth += 1;
+          },
+          'SvelteSnippetBlock:exit'() {
+            if (snippetIsRowStack.pop()) queryTableRowDepth -= 1;
+          },
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            const name = getElementName(node);
+            if (name === 'QueryTable') {
+              queryTableDepth += 1;
+              return;
+            }
+            if (name !== 'Button') return;
+            if (eachDepth === 0 && queryTableRowDepth === 0) return;
+
+            const genericLabel = getGenericActionLabel(node);
+            if (!genericLabel) return;
+
+            const attrs = node.startTag?.attributes ?? [];
+            const hasContextAttr = attrs.some(
+              /** @param {AstNode} attr */
+              (attr) => {
+                const attrName = getAttrName(attr);
+                return (
+                  (attrName === 'srContext' || attrName === 'aria-label' || attrName === 'aria-labelledby') &&
+                  isNonEmptyAttr(attr)
+                );
+              }
+            );
+            if (hasContextAttr) return;
+
+            if (
+              (node.children ?? []).some(
+                /** @param {AstNode} child */ (child) => hasSrOnlyDescendant(child, sourceCode)
+              )
+            ) {
+              return;
+            }
+
+            context.report({ node, messageId: 'missingRepeatedButtonContext', data: { label: genericLabel } });
+          },
+          /** @param {AstNode} node */
+          'SvelteElement:exit'(node) {
+            if (getElementName(node) === 'QueryTable') {
+              queryTableDepth -= 1;
             }
           }
         };

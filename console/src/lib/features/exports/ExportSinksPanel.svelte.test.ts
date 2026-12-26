@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
+import { accessibleName, labelContentNameMismatches, visibleLabel } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
 import {
   clickButton,
@@ -134,4 +135,43 @@ it('sends a synchronous test from the sink row and edit dialog and renders outco
   expect(target.textContent).toContain('118 ms');
   expect(target.textContent).toContain('OTLP collector rejected');
   expect(tested).toHaveBeenCalledTimes(2);
+});
+
+it('gives repeated per-row sink action buttons unique accessible names starting with their visible labels', async () => {
+  const cloudEventsSink = exportSink({
+    export_sink_id: 'sink-ce',
+    name: 'production-events',
+    format: 'cloudevents',
+    enabled: true
+  });
+  const csvSink = exportSink({
+    export_sink_id: 'sink-csv',
+    name: 'billing-archive',
+    format: 'csv_gzip',
+    enabled: false
+  });
+  serve(routes({ 'GET /api/v1/observability/sinks': { items: [cloudEventsSink, csvSink] } }), ['read', 'settings']);
+  const target = renderPanel();
+
+  await eventually(() => expect(target.querySelectorAll('tbody tr')).toHaveLength(2));
+
+  const rowButtons = [...target.querySelectorAll('tbody button')];
+  expect(rowButtons.map(accessibleName)).toEqual([
+    'Gaps for production-events',
+    'Delivery lookup for production-events',
+    'Send test to production-events',
+    'Edit production-events',
+    'Disable production-events',
+    'Delete production-events',
+    'Gaps for billing-archive',
+    'Datasets for billing-archive',
+    'Send test to billing-archive',
+    'Edit billing-archive',
+    'Enable billing-archive',
+    'Delete billing-archive'
+  ]);
+  for (const el of rowButtons) {
+    expect(accessibleName(el).startsWith(visibleLabel(el))).toBe(true);
+  }
+  expect(labelContentNameMismatches(target)).toEqual([]);
 });

@@ -97,7 +97,7 @@
     <td>{server.revision}</td>
     <td>
       <div class="page-actions">
-        <Button small onclick={() => select(server.id)}>{canEdit ? 'Edit' : 'View'}</Button>
+        <Button small srContext={server.name} onclick={() => select(server.id)}>{canEdit ? 'Edit' : 'View'}</Button>
         {#if !server.retired_at && access.allows('DELETE /api/v1/mcp-servers/{server_id}')}
           <ConfirmAction
             small

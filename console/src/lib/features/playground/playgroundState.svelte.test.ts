@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, getAllContexts, mount, unmount, type Component } from 'svelte';
 import { json, route, serve } from '#lib/session/test/transport.js';
+import { visibleLabel } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountState, setFieldValue } from '#test/mount.js';
 import { clickButton, mountWithState } from '#test/mount.js';
@@ -688,7 +689,7 @@ describe('playground composer', () => {
     expect(state.compare.followUpInput).toBe('');
 
     const lane2 = mounted.target.querySelector<HTMLElement>('[data-testid="compare-lane-1"]')!;
-    const retryButton = Array.from(lane2.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Retry');
+    const retryButton = Array.from(lane2.querySelectorAll('button')).find((b) => visibleLabel(b) === 'Retry');
     expect(retryButton).toBeTruthy();
 
     requestedModels.length = 0;

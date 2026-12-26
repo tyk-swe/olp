@@ -325,7 +325,14 @@
         {formatInteger(group.budget.unpriced_attempts)}
       </td>{#if canManage}<td>
           <div class="page-actions">
-            <Button busy={false} small variant="secondary" disabled={drawerAction.busy} onclick={() => openEdit(group)}>
+            <Button
+              busy={false}
+              small
+              variant="secondary"
+              disabled={drawerAction.busy}
+              srContext={group.name}
+              onclick={() => openEdit(group)}
+            >
               Edit
             </Button>
             {#if access.allows('DELETE /api/v1/budget-groups/{budget_group_id}')}<ConfirmAction

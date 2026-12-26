@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/svelte-query';
 import { flushSync, getAllContexts, mount, unmount, type Component } from 'svelte';
 import { onTestFinished } from 'vitest';
+import { visibleLabel } from './a11y.js';
 import StateHarness from './StateHarness.svelte';
 
 export type MountOptions = { readonly attach?: boolean; readonly configureClient?: (client: QueryClient) => void };
@@ -83,7 +84,11 @@ export function mountWithState<Props extends Record<string, unknown>, Exports ex
 }
 
 export function findButton(target: ParentNode, label: string): HTMLButtonElement | undefined {
-  return [...target.querySelectorAll('button')].find((item) => item.textContent?.trim() === label);
+  const buttons = [...target.querySelectorAll('button')];
+  return (
+    buttons.find((item) => item.textContent?.replace(/\s+/g, ' ').trim() === label) ??
+    buttons.find((item) => visibleLabel(item) === label)
+  );
 }
 
 export function clickButton(target: ParentNode, label: string): void {

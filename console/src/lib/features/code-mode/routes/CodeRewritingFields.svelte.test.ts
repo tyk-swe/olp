@@ -1,5 +1,6 @@
 import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
+import { accessibleName, labelContentNameMismatches, visibleLabel } from '#test/a11y.js';
 import { findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import CodeRewritingFields from './CodeRewritingFields.svelte';
 
@@ -38,4 +39,29 @@ it('associates visible labels with alias and pool controls and names fallback re
   removeFallback2?.click();
   flushSync();
   expect(target.querySelector('button[aria-label="Remove fallback 2 model"]')).toBeNull();
+});
+
+it('gives alias and model recovery pool Remove buttons unique accessible names with 1-based fallback indices', () => {
+  const { target } = mountWithState(CodeRewritingFields, {
+    modelRewriting: true,
+    aliases: [
+      { id: 'alias-1', alias: 'team-code', target: 'gpt-5' },
+      { id: 'alias-2', alias: '', target: 'gpt-5-mini' }
+    ],
+    modelPools: [
+      { id: 'pool-1', publicModel: 'gpt-5', targets: ['gpt-5', 'gpt-5-mini'] },
+      { id: 'pool-2', publicModel: '', targets: ['gpt-4.1'] }
+    ],
+    recoveryAttempts: 1,
+    models: ['gpt-5', 'gpt-5-mini', 'gpt-4.1']
+  });
+
+  const removeButtons = [...target.querySelectorAll('button')].filter((el) => visibleLabel(el) === 'Remove');
+  expect(removeButtons.map(accessibleName)).toEqual([
+    'Remove alias team-code',
+    'Remove alias 2',
+    'Remove recovery pool gpt-5',
+    'Remove recovery pool 2'
+  ]);
+  expect(labelContentNameMismatches(target)).toEqual([]);
 });

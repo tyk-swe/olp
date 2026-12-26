@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { beforeNavigate } from '$app/navigation';
 import { unsavedChangesPrompt } from '#lib/editing/unsavedChangesPrompt.svelte.js';
 import { json, serve } from '#lib/session/test/transport.js';
+import { visibleLabel } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 
@@ -427,8 +428,7 @@ it('asks before replacing an active dirty edit target with another pricing sourc
   const { target } = mountWithState(PricingSourcesPanel, {}, { attach: true });
   await eventually(() => expect(target.textContent).toContain('Secondary price list'));
 
-  const editButtons = () =>
-    Array.from(target.querySelectorAll('button')).filter((btn) => btn.textContent?.trim() === 'Edit');
+  const editButtons = () => Array.from(target.querySelectorAll('button')).filter((btn) => visibleLabel(btn) === 'Edit');
   editButtons()[0]!.click();
   const nameInput = await eventually(() => findControl(target, 'Name'));
   expect(nameInput.value).toBe('Example price list');
