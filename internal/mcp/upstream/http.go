@@ -73,7 +73,7 @@ func (c *httpConnection) exchange(ctx context.Context, protocol string, id int, 
 		return nil, nil
 	}
 	if resp.StatusCode != 200 {
-		return nil, ErrTransport
+		return nil, decodeNonOKError(resp, id)
 	}
 	if method == "initialize" {
 		c.session = resp.Header.Get("Mcp-Session-Id")
@@ -109,6 +109,23 @@ func (c *httpConnection) exchange(ctx context.Context, protocol string, id int, 
 		c.observeNotification(data)
 	}
 }
+func decodeNonOKError(resp *http.Response, id int) error {
+	media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		return ErrTransport
+	}
+	reader := &io.LimitedReader{R: resp.Body, N: (1 << 20) + 1}
+	raw, err := io.ReadAll(reader)
+	if err != nil || len(raw) > 1<<20 {
+		return ErrTransport
+	}
+	reply, ok := matchingReply(raw, id)
+	if !ok || len(reply.Error) == 0 {
+		return ErrTransport
+	}
+	return decodeRPCError(reply.Error)
+}
+
 func sseEventLimit(method string) int {
 	if method == "tools/call" || method == "tools/list" {
 		return 1 << 20

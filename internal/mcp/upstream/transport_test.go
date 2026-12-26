@@ -331,30 +331,188 @@ func TestStreamableRPCErrorPropagationAndInitializeFallback(t *testing.T) {
 		}
 	})
 
-	t.Run("tools/call rpc error returns *RPCError", func(t *testing.T) {
+	t.Run("initialize non-200 rpc error returns ErrTransport without recording session", func(t *testing.T) {
+		var sawDelete bool
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				sawDelete = true
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			var request messages.Request
 			_ = json.NewDecoder(r.Body).Decode(&request)
 			w.Header().Set("Content-Type", "application/json")
-			switch request.Method {
-			case "initialize":
-				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
-			case "notifications/initialized":
-				w.WriteHeader(http.StatusAccepted)
-			case "tools/call":
-				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"missing field","data":{"field":"query"}}}`, request.ID)
-			}
+			w.Header().Set("Mcp-Session-Id", "session-should-not-stick")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"bad init"}}`, request.ID)
 		}))
 		defer server.Close()
-		peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
-		if err != nil {
-			t.Fatal(err)
+		if _, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second}); !errors.Is(err, ErrTransport) {
+			t.Fatalf("NewDialer err = %v, want ErrTransport", err)
 		}
-		defer peer.Close(t.Context())
-		_, err = peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
-		rpcErr, ok := errors.AsType[*RPCError](err)
-		if !ok || rpcErr.Code != -32602 || rpcErr.Message != "missing field" || string(rpcErr.Data) != `{"field":"query"}` {
-			t.Fatalf("CallTool err = %v, want *RPCError(-32602)", err)
+		if sawDelete {
+			t.Fatal("non-200 initialize recorded Mcp-Session-Id and triggered DELETE")
+		}
+	})
+
+	t.Run("tools/call rpc error returns *RPCError", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			status      int
+			contentType string
+			code        int
+			message     string
+			data        string
+		}{
+			{
+				name:        "http_200",
+				status:      http.StatusOK,
+				contentType: "application/json",
+				code:        -32602,
+				message:     "missing field",
+				data:        `{"field":"query"}`,
+			},
+			{
+				name:        "http_400",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				code:        -32602,
+				message:     "invalid arguments",
+				data:        `{"field":"query"}`,
+			},
+			{
+				name:        "http_404",
+				status:      http.StatusNotFound,
+				contentType: "application/json; charset=utf-8",
+				code:        -32601,
+				message:     "tool not found",
+			},
+			{
+				name:        "http_429",
+				status:      http.StatusTooManyRequests,
+				contentType: "application/json",
+				code:        -32001,
+				message:     "rate limited",
+				data:        `{"retry_after":5}`,
+			},
+			{
+				name:        "http_500",
+				status:      http.StatusInternalServerError,
+				contentType: "application/json",
+				code:        -32603,
+				message:     "internal error",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var request messages.Request
+					_ = json.NewDecoder(r.Body).Decode(&request)
+					switch request.Method {
+					case "initialize":
+						w.Header().Set("Content-Type", "application/json")
+						_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+					case "notifications/initialized":
+						w.WriteHeader(http.StatusAccepted)
+					case "tools/call":
+						w.Header().Set("Content-Type", tc.contentType)
+						w.WriteHeader(tc.status)
+						if tc.data != "" {
+							_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q,"data":%s}}`, request.ID, tc.code, tc.message, tc.data)
+						} else {
+							_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q}}`, request.ID, tc.code, tc.message)
+						}
+					}
+				}))
+				defer server.Close()
+				peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer peer.Close(t.Context())
+				_, err = peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
+				rpcErr, ok := errors.AsType[*RPCError](err)
+				if !ok || errors.Is(err, ErrTransport) || rpcErr.Code != tc.code || rpcErr.Message != tc.message || string(rpcErr.Data) != tc.data {
+					t.Fatalf("CallTool err = %v, want *RPCError(code=%d message=%q data=%q)", err, tc.code, tc.message, tc.data)
+				}
+			})
+		}
+	})
+
+	t.Run("tools/call non-200 invalid or non-error bodies return ErrTransport", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			status      int
+			contentType string
+			body        func(requestID json.RawMessage) string
+		}{
+			{
+				name:        "plain_text",
+				status:      http.StatusBadRequest,
+				contentType: "text/plain",
+				body:        func(json.RawMessage) string { return "bad request" },
+			},
+			{
+				name:        "wrong_id",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				body: func(json.RawMessage) string {
+					return `{"jsonrpc":"2.0","id":999,"error":{"code":-32602,"message":"wrong id"}}`
+				},
+			},
+			{
+				name:        "result_payload_on_non_200",
+				status:      http.StatusInternalServerError,
+				contentType: "application/json",
+				body: func(id json.RawMessage) string {
+					return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"unexpected"}]}}`, id)
+				},
+			},
+			{
+				name:        "malformed_error_object",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				body: func(id json.RawMessage) string {
+					return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":"bad","message":"not an int"}}`, id)
+				},
+			},
+			{
+				name:        "oversized_body",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				body: func(id json.RawMessage) string {
+					return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":%q}}`, id, strings.Repeat("a", (1<<20)+1))
+				},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var request messages.Request
+					_ = json.NewDecoder(r.Body).Decode(&request)
+					switch request.Method {
+					case "initialize":
+						w.Header().Set("Content-Type", "application/json")
+						_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+					case "notifications/initialized":
+						w.WriteHeader(http.StatusAccepted)
+					case "tools/call":
+						w.Header().Set("Content-Type", tc.contentType)
+						w.WriteHeader(tc.status)
+						_, _ = io.WriteString(w, tc.body(request.ID))
+					}
+				}))
+				defer server.Close()
+				peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer peer.Close(t.Context())
+				_, err = peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
+				if !errors.Is(err, ErrTransport) {
+					t.Fatalf("CallTool err = %v, want ErrTransport", err)
+				}
+			})
 		}
 	})
 }
