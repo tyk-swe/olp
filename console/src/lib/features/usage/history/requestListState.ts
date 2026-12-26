@@ -105,11 +105,6 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
     query.attribution_match = activeRows.length > 1 && state.attributionMatch === 'any' ? 'any' : undefined;
     query.attribution_key = undefined;
     query.attribution_value = undefined;
-  } else if (legacyKey || legacyValue) {
-    query.attribution_key = legacyKey || undefined;
-    query.attribution_value = legacyValue || undefined;
-    query.attribution = undefined;
-    query.attribution_match = undefined;
   } else {
     query.attribution = undefined;
     query.attribution_match = undefined;

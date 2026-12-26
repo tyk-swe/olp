@@ -53,6 +53,17 @@ describe('saved usage and history views', () => {
     );
   });
 
+  it('retains chart metrics and feedback constraints only for their scope', () => {
+    const search = '?metric=latency&has_feedback=true&feedback_min=0&feedback_max=2.5';
+    const usage = searchToSavedViewFilters('usage', search);
+    const history = searchToSavedViewFilters('history', search);
+    expect(usage).toEqual({ metric: 'latency' });
+    expect(savedViewFiltersToSearch('usage', usage)).toBe('?metric=latency');
+    expect(history).toEqual({ has_feedback: true, feedback_min: 0, feedback_max: 2.5 });
+    expect(savedViewFiltersToSearch('history', history)).toBe('?has_feedback=true&feedback_min=0&feedback_max=2.5');
+    expect(savedViewFiltersToSearch('history', { has_feedback: false })).toBe('?has_feedback=false');
+  });
+
   it('groups views into Personal and Shared option groups', () => {
     const base = {
       scope: 'usage' as const,

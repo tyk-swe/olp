@@ -441,9 +441,8 @@ func ReadSessionSummary(ctx context.Context, q database.Queryer, sessionID strin
 	if sessionID == "" || !attribution.ValidValue(sessionID) {
 		return SessionSummary{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "The session_id filter is invalid.")
 	}
-	sessionKey := "session"
-	filters.AttributionKey = &sessionKey
-	filters.AttributionValue = &sessionID
+	// The path always scopes the summary, even when any attribution predicate matches.
+	filters.SessionID = &sessionID
 	if err := filters.Validate(); err != nil {
 		return SessionSummary{}, err
 	}

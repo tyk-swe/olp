@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultUsageState } from './usageState.js';
-import { usageRowRequestsHref } from './usageLinks.js';
+import { usageBucketRequestsHref, usageRowRequestsHref } from './usageLinks.js';
 
 describe('usageRowRequestsHref multi-tag drill-down', () => {
   const base = defaultUsageState(new Date('2026-04-02T12:00:00Z'));
@@ -22,6 +22,13 @@ describe('usageRowRequestsHref multi-tag drill-down', () => {
     expect(routeParams.get('session_id')).toBe('sess-1');
     expect(routeParams.getAll('attribution')).toEqual(['team=core', 'env=prod']);
     expect(routeParams.get('attribution_match')).toBe('any');
+
+    const bucketHref = usageBucketRequestsHref(base.filters.start, 'hour', applied, { errorsOnly: true });
+    const bucketParams = new URLSearchParams(bucketHref.split('?')[1]);
+    expect(bucketParams.get('status_class')).toBe('errors');
+    expect(bucketParams.get('session_id')).toBe('sess-1');
+    expect(bucketParams.getAll('attribution')).toEqual(['team=core', 'env=prod']);
+    expect(bucketParams.get('attribution_match')).toBe('any');
 
     const sessionHref = usageRowRequestsHref('session', 'sess-2', applied);
     const sessionParams = new URLSearchParams(sessionHref.split('?')[1]);

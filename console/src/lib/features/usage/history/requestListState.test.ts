@@ -95,6 +95,14 @@ describe('request history filters', () => {
     expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
   });
 
+  it('drops a legacy attribution filter when its row is removed while preserving feedback', () => {
+    const state = requestUrl.state(
+      new URLSearchParams('attribution_key=team&attribution_value=ops&has_feedback=false')
+    );
+    state.attributions = [];
+    expect(requestSearch(requestFilters(state, state.applied))).toBe('has_feedback=false');
+  });
+
   it('accepts the upper status-code boundary', () => {
     expect(requestProblem({ ...blank, statusCode: '65535' })).toBeNull();
     expect(requestFilters({ ...blank, statusCode: '65535' }).status_code).toBe(65535);

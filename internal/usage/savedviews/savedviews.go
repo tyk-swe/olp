@@ -63,16 +63,20 @@ type Filters struct {
 	End         *string `json:"end,omitempty"`
 	Dimension   *string `json:"dimension,omitempty"`
 	Granularity *string `json:"granularity,omitempty"`
+	Metric      *string `json:"metric,omitempty"`
 
 	// History-only fields
-	StatusCode    *int    `json:"status_code,omitempty"`
-	StatusClass   *string `json:"status_class,omitempty"`
-	CacheResult   *string `json:"cache_result,omitempty"`
-	ErrorClass    *string `json:"error_class,omitempty"`
-	StartedAfter  *string `json:"started_after,omitempty"`
-	StartedBefore *string `json:"started_before,omitempty"`
-	TraceID       *string `json:"trace_id,omitempty"`
-	RequestID     *string `json:"request_id,omitempty"`
+	HasFeedback   *bool    `json:"has_feedback,omitempty"`
+	FeedbackMin   *float64 `json:"feedback_min,omitempty"`
+	FeedbackMax   *float64 `json:"feedback_max,omitempty"`
+	StatusCode    *int     `json:"status_code,omitempty"`
+	StatusClass   *string  `json:"status_class,omitempty"`
+	CacheResult   *string  `json:"cache_result,omitempty"`
+	ErrorClass    *string  `json:"error_class,omitempty"`
+	StartedAfter  *string  `json:"started_after,omitempty"`
+	StartedBefore *string  `json:"started_before,omitempty"`
+	TraceID       *string  `json:"trace_id,omitempty"`
+	RequestID     *string  `json:"request_id,omitempty"`
 }
 
 type SavedView struct {
@@ -192,6 +196,10 @@ func (f Filters) NormalizeAndValidate(scope Scope) (Filters, error) {
 		End:              trimOptional(f.End),
 		Dimension:        trimOptional(f.Dimension),
 		Granularity:      trimOptional(f.Granularity),
+		Metric:           trimOptional(f.Metric),
+		HasFeedback:      f.HasFeedback,
+		FeedbackMin:      f.FeedbackMin,
+		FeedbackMax:      f.FeedbackMax,
 		StatusCode:       f.StatusCode,
 		StatusClass:      trimOptional(f.StatusClass),
 		CacheResult:      trimOptional(f.CacheResult),
@@ -205,11 +213,22 @@ func (f Filters) NormalizeAndValidate(scope Scope) (Filters, error) {
 	if scope == ScopeUsage {
 		if out.StatusCode != nil || out.StatusClass != nil || out.CacheResult != nil ||
 			out.ErrorClass != nil || out.StartedAfter != nil || out.StartedBefore != nil ||
-			out.TraceID != nil || out.RequestID != nil {
+			out.TraceID != nil || out.RequestID != nil || out.HasFeedback != nil || out.FeedbackMin != nil || out.FeedbackMax != nil {
 			return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "Usage saved views cannot include request history filter fields.")
 		}
+		if out.Metric != nil {
+			switch *out.Metric {
+			case "requests", "cost", "tokens", "latency", "error_rate":
+			default:
+				return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "The usage chart metric is invalid.")
+			}
+		}
 	} else {
-		if out.Start != nil || out.End != nil || out.Dimension != nil || out.Granularity != nil {
+		feedback := reports.RequestFilters{HasFeedback: out.HasFeedback, FeedbackMin: out.FeedbackMin, FeedbackMax: out.FeedbackMax}
+		if err := feedback.Validate(); err != nil {
+			return Filters{}, err
+		}
+		if out.Metric != nil || out.Start != nil || out.End != nil || out.Dimension != nil || out.Granularity != nil {
 			return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "History saved views cannot include usage report filter fields.")
 		}
 	}

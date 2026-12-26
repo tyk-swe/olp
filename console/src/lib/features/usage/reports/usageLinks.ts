@@ -25,27 +25,9 @@ export function usageRowRequestsHref(dimension: UsageDimension, value: string, a
 
   if (filters.start) params.set('started_after', filters.start);
   if (filters.end) params.set('started_before', filters.end);
-  if (filters.route) params.set('route', filters.route);
-  if (filters.provider_id) params.set('provider_id', filters.provider_id);
-  if (filters.model) params.set('model', filters.model);
-  if (filters.api_key_id) params.set('api_key_id', filters.api_key_id);
-  if (filters.project_id) params.set('project_id', filters.project_id);
-  if (filters.session_id) params.set('session_id', filters.session_id);
-  if (filters.operation) params.set('operation', filters.operation);
+  appendRequestFilters(params, filters);
 
-  const hasMultiTag = Boolean(filters.attribution && filters.attribution.length > 0);
-  if (hasMultiTag) {
-    for (const entry of filters.attribution ?? []) {
-      if (entry) params.append('attribution', entry);
-    }
-    if (filters.attribution_match === 'any') {
-      params.set('attribution_match', 'any');
-    }
-  } else {
-    if (filters.attribution_key) params.set('attribution_key', filters.attribution_key);
-    if (filters.attribution_value) params.set('attribution_value', filters.attribution_value);
-  }
-
+  const hasMultiTag = Boolean(filters.attribution?.length);
   const trimmed = value.trim();
   if (trimmed && !isUsageDimensionSentinel(dimension, trimmed)) {
     switch (dimension) {
@@ -151,6 +133,14 @@ export function usageBucketRequestsHref(
     if (filters.end) params.set('started_before', filters.end);
   }
 
+  appendRequestFilters(params, filters);
+  if (options.errorsOnly) params.set('status_class', 'errors');
+
+  const search = requestUrl.search(params);
+  return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
+}
+
+function appendRequestFilters(params: URLSearchParams, filters: UsageState['filters']) {
   if (filters.route) params.set('route', filters.route);
   if (filters.provider_id) params.set('provider_id', filters.provider_id);
   if (filters.model) params.set('model', filters.model);
@@ -158,10 +148,11 @@ export function usageBucketRequestsHref(
   if (filters.project_id) params.set('project_id', filters.project_id);
   if (filters.session_id) params.set('session_id', filters.session_id);
   if (filters.operation) params.set('operation', filters.operation);
+
   if (filters.attribution_key) params.set('attribution_key', filters.attribution_key);
   if (filters.attribution_value) params.set('attribution_value', filters.attribution_value);
-  if (options.errorsOnly) params.set('status_class', 'errors');
-
-  const search = requestUrl.search(params);
-  return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
+  for (const entry of filters.attribution ?? []) {
+    if (entry) params.append('attribution', entry);
+  }
+  if (filters.attribution_match === 'any') params.set('attribution_match', 'any');
 }
