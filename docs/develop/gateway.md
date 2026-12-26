@@ -42,9 +42,25 @@ and the [cost reservation tests](../../internal/gateway/kernel/cost_reservation_
 
 ## Wiring a surface
 
-[`kernel.New`](../../internal/gateway/kernel/assembly.go) returns a `kernel.Assembly`. Its exported fields give surfaces access to the services they need. The private `core` connects the kernel services to each other. `gateway.Register` uses the assembly once to wire the model catalog, shared resource HTTP service and protocol handlers. Each surface declares its dependencies next to its registration function. See `surface/anthropic/surface.go` for a surface that serves both inference and retained resources. Pass a function when a handler only needs one operation. The playground receives the member generation function and a response limit. The probe worker receives a generation function, the clock, logging, release access and quota admission.
+[`kernel.New`](../../internal/gateway/kernel/assembly.go) gives each kernel service
+its dependencies directly. The planner calls back into inference for retained
+pins, classifiers and guardrails. [`gateway.Register`](../../internal/gateway/gateway.go)
+uses the returned `kernel.Assembly` to wire the model catalog, shared resource
+HTTP service and protocol handlers.
 
-`cmd/olp` supplies the workflow tools and run store at startup. The tool executor uses the same guardrail evaluator as inference. The inference handler, standalone evaluator and playground share the admission pool. The process keeps `Services` for fleet health, provider connection reuse, credential refresh notifications and shadow shutdown. A separate instance serves probes.
+Each surface declares its dependencies next to its registration function.
+[Anthropic](../../internal/gateway/surface/anthropic/surface.go) uses both
+inference and retained resources. Pass a function when a handler only needs
+one operation. The playground receives the member generation function and a
+response limit.
+
+[Process startup](../../cmd/olp/serving.go) wires the tool executor to the same
+guardrail evaluator as inference. The inference handler, standalone evaluator
+and playground share the admission pool. The process keeps `Services` for fleet
+health, provider connection reuse, credential refresh notifications and shadow
+shutdown. [Worker probes](../../cmd/olp/gateway.go) run in a separate kernel
+with their own admission state and a concurrency limit of one. In `all` mode,
+both kernels report usage through the same producer.
 
 ## Request ownership
 

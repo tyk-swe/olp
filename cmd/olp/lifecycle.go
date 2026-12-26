@@ -36,7 +36,7 @@ type workerFeed struct {
 // blocking is a second every admission decision and every emitted event waits
 // behind. The consumer gets its own.
 func openWorkerFeed(startup context.Context, c Config, stores datastores, open func(context.Context) (*coordination.Client, error)) (workerFeed, error) {
-	if stores.limiter == nil || (c.Mode != Worker && c.Mode != All) {
+	if stores.limiter == nil || !c.Mode.Workers() {
 		return workerFeed{}, nil
 	}
 	reader, err := open(startup)
@@ -290,7 +290,7 @@ func (r *running) startDelivery(startup context.Context) error {
 // closes; the consumer and recovery workers remain alive until delivery drains.
 func (r *running) startWorkers() {
 	c, stores := r.config, r.stores
-	if c.Mode == Worker || c.Mode == All {
+	if c.Mode.Workers() {
 		r.startRecoveryPlane()
 	}
 	if prober := r.serving.prober; prober != nil {

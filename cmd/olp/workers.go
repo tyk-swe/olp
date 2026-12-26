@@ -50,7 +50,7 @@ func (r *running) startRecoveryPlane() {
 
 func (r *running) accountingWorkers() []func(context.Context) {
 	pool, core := r.stores.pool, r.core
-	store, syncer := r.stores.debitStore, r.stores.limitState().Syncer
+	store, syncer := r.stores.debitStore, r.stores.syncer
 	toolLedger := accounting.NewDurableLedger(pool, store, syncer, nil)
 	managedExporter := &sinks.Worker{Pool: pool, Keys: core.keys, Installation: r.stores.installation, Egress: core.policy}
 	pricingSync := &pricebookadmin.SyncWorker{
@@ -131,7 +131,7 @@ func (r *running) operationsWorkers() []func(context.Context) {
 		func(ctx context.Context) {
 			notifications.RunDelivery(ctx, notifications.DeliveryConfig{
 				Pool: pool, Keys: core.keys, Installation: r.stores.installation, Log: r.log,
-				Sender: notifications.NewSender(*core.policy), Fleet: r.stores.limitState().Fleet, Catalog: r.reference,
+				Sender: notifications.NewSender(*core.policy), Fleet: r.stores.fleet, Catalog: r.reference,
 				NewID: ids.New, Now: time.Now,
 			})
 		},

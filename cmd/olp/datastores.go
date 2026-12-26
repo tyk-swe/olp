@@ -15,38 +15,19 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
-type sharedLimits struct {
-	Limiter *admission.Limiter
-	Syncer  *debits.Syncer
-	Fleet   *fleet.State
-}
-
-func newSharedLimits(client scripts.Commander, namespace string, store *debits.Store) (*sharedLimits, error) {
-	runner, err := scripts.NewRunner(client, namespace)
-	if err != nil {
-		return nil, err
-	}
-	syncer := debits.NewSyncer(store, runner)
-	return &sharedLimits{Limiter: admission.NewDurable(runner, syncer), Syncer: syncer, Fleet: fleet.New(runner)}, nil
-}
-
 type datastores struct {
 	pool         *pgxpool.Pool
 	readPool     *pgxpool.Pool
 	installation string
 	prefix       string
 	debitStore   *debits.Store
-	vk           *coordination.Client
-	shared       *sharedLimits
-	limiter      *admission.Limiter
-	outage       *admission.OutagePolicyWatcher
-}
 
-func (d datastores) limitState() sharedLimits {
-	if d.shared == nil {
-		return sharedLimits{}
-	}
-	return *d.shared
+	// These are absent when the installation runs without Valkey.
+	vk      *coordination.Client
+	limiter *admission.Limiter
+	syncer  *debits.Syncer
+	fleet   *fleet.State
+	outage  *admission.OutagePolicyWatcher
 }
 
 func openDatastores(startup context.Context, c Config, pgConfig *pgxpool.Config, openValkey func(context.Context) (*coordination.Client, error), life *lifecycle, log *slog.Logger) (datastores, error) {
@@ -95,12 +76,13 @@ func openDatastores(startup context.Context, c Config, pgConfig *pgxpool.Config,
 		}
 		stores.vk = vk
 		life.addResource("Valkey", func(context.Context) error { vk.Close(); return nil })
-		shared, err := newSharedLimits(vk, stores.prefix+"limits", stores.debitStore)
+		runner, err := scripts.NewRunner(vk, stores.prefix+"limits")
 		if err != nil {
 			return datastores{}, err
 		}
-		stores.shared = shared
-		stores.limiter = shared.Limiter
+		stores.syncer = debits.NewSyncer(stores.debitStore, runner)
+		stores.limiter = admission.NewDurable(runner, stores.syncer)
+		stores.fleet = fleet.New(runner)
 		if c.Mode.Inference() {
 			outage, err := admission.NewOutagePolicyWatcher(startup, pool, log)
 			if err != nil {
