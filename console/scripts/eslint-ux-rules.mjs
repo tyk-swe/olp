@@ -30,6 +30,9 @@ const GENERIC_ELEMENTS = new Set(['div', 'span']);
 const INVALID_GENERIC_ROLES = new Set(['', 'generic', 'presentation', 'none']);
 const NUMERIC_ONLY_RE = /^\s*[+-]?\d+(?:[.,]\d+)?%?\s*$/;
 const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
+const REMOVE_ACTION_RE = /\b(?:remove|delete)\b/i;
+const LIST_MUTATION_RE = /\.(?:filter|splice)\s*\(/;
+const FOCUS_HANDOFF_IMPORT_RE = /(?:^|\/)focusHandoff(?:\.[cm]?[jt]s)?$/;
 
 /** @param {AstNode} attr */
 function getAttrName(attr) {
@@ -221,6 +224,73 @@ function getButtonLabel(node, sourceCode) {
 function hasBusyReference(node, sourceCode) {
   if (!node) return false;
   return BUSY_IDENTIFIER_RE.test(sourceCode.getText(node));
+}
+
+/**
+ * @param {AstNode} expr
+ * @param {Set<string>} out
+ */
+function collectCalledIdentifiers(expr, out) {
+  if (!expr || typeof expr !== 'object') return;
+  if (expr.type === 'Identifier') {
+    out.add(expr.name);
+    return;
+  }
+  if (expr.type === 'CallExpression') {
+    if (expr.callee?.type === 'Identifier') {
+      out.add(expr.callee.name);
+    }
+    return;
+  }
+  if (expr.type === 'ArrowFunctionExpression' || expr.type === 'FunctionExpression') {
+    if (expr.body?.type === 'BlockStatement') {
+      for (const stmt of expr.body.body ?? []) {
+        if (stmt.type === 'ExpressionStatement') {
+          collectCalledIdentifiers(stmt.expression, out);
+        } else if (stmt.type === 'ReturnStatement') {
+          collectCalledIdentifiers(stmt.argument, out);
+        }
+      }
+    } else {
+      collectCalledIdentifiers(expr.body, out);
+    }
+    return;
+  }
+  if (expr.type === 'UnaryExpression' && expr.operator === 'void') {
+    collectCalledIdentifiers(expr.argument, out);
+    return;
+  }
+  if (expr.type === 'SequenceExpression') {
+    for (const item of expr.expressions ?? []) {
+      collectCalledIdentifiers(item, out);
+    }
+  }
+}
+
+/**
+ * @param {AstNode} attr
+ * @param {SourceCodeLike} sourceCode
+ * @param {Map<string, AstNode>} scriptFunctions
+ */
+function onclickMutatesList(attr, sourceCode, scriptFunctions) {
+  const text = sourceCode.getText(attr);
+  if (LIST_MUTATION_RE.test(text)) return true;
+
+  const parts = attr.value ?? [];
+  /** @type {Set<string>} */
+  const called = new Set();
+  for (const part of parts) {
+    if (part.type === 'SvelteMustacheTag') {
+      collectCalledIdentifiers(part.expression, called);
+    }
+  }
+  for (const fnName of called) {
+    const fnNode = scriptFunctions.get(fnName);
+    if (fnNode && LIST_MUTATION_RE.test(sourceCode.getText(fnNode))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** @type {import('eslint').ESLint.Plugin} */
@@ -549,6 +619,92 @@ export const consoleUxPlugin = {
 
             if (hasBareNumericChildren(node)) {
               context.report({ node, messageId: 'bareNumericStatusBadge' });
+            }
+          }
+        };
+      }
+    },
+
+    'require-unmount-focus-handoff': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Require focus handoff (#lib/a11y/focusHandoff.js) when Remove or Delete buttons inside {#each} blocks mutate list state.'
+        },
+        schema: [],
+        messages: {
+          missingFocusHandoff:
+            'List-item Remove/Delete button mutates list state without importing focus handoff helpers from #lib/a11y/focusHandoff.js (focusAfterRemoval, restoreFocusAfterUnmount, or handoffFocusOnUnmount).'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const sourceCode = context.sourceCode;
+        let hasFocusHandoffImport = false;
+        let eachDepth = 0;
+        /** @type {Map<string, AstNode>} */
+        const scriptFunctions = new Map();
+        /** @type {Array<{ node: AstNode; onclickAttr: AstNode }>} */
+        const candidates = [];
+
+        return {
+          /** @param {AstNode} node */
+          ImportDeclaration(node) {
+            if (typeof node.source?.value === 'string' && FOCUS_HANDOFF_IMPORT_RE.test(node.source.value)) {
+              hasFocusHandoffImport = true;
+            }
+          },
+          /** @param {AstNode} node */
+          FunctionDeclaration(node) {
+            if (node.id?.name) {
+              scriptFunctions.set(node.id.name, node);
+            }
+          },
+          /** @param {AstNode} node */
+          VariableDeclarator(node) {
+            if (
+              node.id?.type === 'Identifier' &&
+              (node.init?.type === 'ArrowFunctionExpression' || node.init?.type === 'FunctionExpression')
+            ) {
+              scriptFunctions.set(node.id.name, node.init);
+            }
+          },
+          SvelteEachBlock() {
+            eachDepth += 1;
+          },
+          'SvelteEachBlock:exit'() {
+            eachDepth -= 1;
+          },
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            if (eachDepth <= 0) return;
+            const name = getElementName(node);
+            if (name !== 'Button' && name !== 'button') return;
+
+            const attrs = node.startTag?.attributes ?? [];
+            const onclickAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'onclick'
+            );
+            if (!onclickAttr) return;
+
+            const label = getButtonLabel(node, sourceCode);
+            const ariaLabelAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'aria-label'
+            );
+            const ariaLabel = ariaLabelAttr ? sourceCode.getText(ariaLabelAttr) : '';
+            if (!REMOVE_ACTION_RE.test(label) && !REMOVE_ACTION_RE.test(ariaLabel)) return;
+
+            candidates.push({ node, onclickAttr });
+          },
+          'Program:exit'() {
+            if (hasFocusHandoffImport) return;
+            for (const { node, onclickAttr } of candidates) {
+              if (onclickMutatesList(onclickAttr, sourceCode, scriptFunctions)) {
+                context.report({ node, messageId: 'missingFocusHandoff' });
+              }
             }
           }
         };

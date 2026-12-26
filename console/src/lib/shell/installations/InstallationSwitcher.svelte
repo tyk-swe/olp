@@ -5,6 +5,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { OVERVIEW } from '#lib/shell/navigationTree.js';
   import {
     addBookmark,
@@ -59,7 +60,7 @@
     bookmarkName = bookmarkURL = '';
   }
 
-  function remove(target: string) {
+  function remove(target: string, index: number, originEl?: Element | null) {
     const result = removeBookmark(() => window.localStorage, bookmarks, target);
     if (!result.ok) {
       error = result.formError ?? 'The installation bookmark could not be removed.';
@@ -68,6 +69,13 @@
     bookmarks = result.value;
     if (selectedOrigin === target) selectedOrigin = origin;
     error = '';
+    void focusAfterRemoval({
+      index,
+      origin: originEl,
+      container: () => panel,
+      getItems: () => panel?.querySelectorAll<HTMLButtonElement>('[data-remove-bookmark]'),
+      fallback: ['[data-add-bookmark-form] input', '[data-add-bookmark-form] button[type="submit"]']
+    });
   }
 
   async function place(event: ToggleEvent) {
@@ -123,7 +131,7 @@
         />
         <Button type="submit" disabled={selectedOrigin === origin || choices.length <= 1}>Switch</Button>
       </form>
-      <form onsubmit={add}>
+      <form data-add-bookmark-form onsubmit={add}>
         <InputField label="Bookmark name" bind:value={bookmarkName} maxlength={100} required />
         <InputField
           label="Installation origin"
@@ -135,14 +143,15 @@
         />
         <Button type="submit">Add bookmark</Button>
       </form>
-      {#each bookmarks as entry (entry.origin)}
+      {#each bookmarks as entry, index (entry.origin)}
         <div class="bookmark">
           <span>{entry.name}</span>
           <Button
             variant="quiet"
             small
+            data-remove-bookmark
             aria-label={`Remove ${entry.name} bookmark`}
-            onclick={() => remove(entry.origin)}
+            onclick={(event) => remove(entry.origin, index, event.currentTarget)}
           >
             Remove
           </Button>

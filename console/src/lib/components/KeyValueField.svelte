@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import Advanced from './Advanced.svelte';
   import Button from './Button.svelte';
   import FormField from './FormField.svelte';
   import JsonField from './JsonField.svelte';
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { parseJsonObject } from '#lib/editing/json.js';
 
   type Row = { id: number; key: string; value: string; revealed: boolean };
@@ -101,22 +101,27 @@
     if (patch.key !== undefined || patch.value !== undefined) writeJson(rows);
   }
 
-  async function removeRow(id: number) {
+  function removeRow(id: number, origin?: Element | null) {
     const removedIndex = rows.findIndex((row) => row.id === id);
     rows = rows.filter((row) => row.id !== id);
     writeJson(rows);
-    await tick();
-    if (invalidJson) return;
-    const nextRow = rows[removedIndex] ?? rows[removedIndex - 1] ?? rows[rows.length - 1];
-    if (nextRow) {
-      const targetId = `${uid}-key-${nextRow.id}`;
-      const target =
-        cardEl?.ownerDocument.getElementById(targetId) ??
-        [...(cardEl?.querySelectorAll<HTMLInputElement>('input') ?? [])].find((input) => input.id === targetId);
-      target?.focus();
-    } else {
-      cardEl?.querySelector<HTMLButtonElement>('.kv-actions button')?.focus();
-    }
+    void restoreFocusAfterUnmount(
+      [
+        () => {
+          if (invalidJson) return null;
+          const nextRow = rows[removedIndex] ?? rows[removedIndex - 1] ?? rows[rows.length - 1];
+          if (!nextRow) return null;
+          const targetId = `${uid}-key-${nextRow.id}`;
+          return (
+            cardEl?.ownerDocument.getElementById(targetId) ??
+            [...(cardEl?.querySelectorAll<HTMLInputElement>('input') ?? [])].find((input) => input.id === targetId) ??
+            null
+          );
+        },
+        () => (invalidJson ? null : cardEl?.querySelector<HTMLButtonElement>('.kv-actions button'))
+      ],
+      { origin, container: () => cardEl }
+    );
   }
 </script>
 
@@ -177,7 +182,7 @@
                 small
                 variant="quiet"
                 aria-label={`Remove ${row.key || `field ${index + 1}`}`}
-                onclick={() => removeRow(row.id)}
+                onclick={(event) => removeRow(row.id, event.currentTarget.closest('.kv-row') ?? event.currentTarget)}
               >
                 Remove
               </Button>

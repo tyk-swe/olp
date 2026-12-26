@@ -16,7 +16,8 @@ const linter = new ESLint({
         'console-ux/require-button-busy': 'error',
         'console-ux/require-form-dialog': 'error',
         'console-ux/no-generic-aria-label': 'error',
-        'console-ux/no-bare-numeric-status-badge': 'error'
+        'console-ux/no-bare-numeric-status-badge': 'error',
+        'console-ux/require-unmount-focus-handoff': 'error'
       }
     }
   ]
@@ -165,5 +166,88 @@ describe('console-ux ESLint rules', () => {
     expect(await lintSvelte(`<StatusBadge tone="neutral" label="3" />`)).toEqual([]);
     expect(await lintSvelte(`<StatusBadge label="3" />`)).toEqual([]);
     expect(await lintSvelte(`<StatusBadge tone="warning" label={status.label} />`)).toEqual([]);
+  });
+
+  it('flags Remove/Delete buttons inside {#each} that mutate list state without focusHandoff', async () => {
+    expect(
+      await lintSvelte(`
+        <script>
+          let items = $state(['a', 'b']);
+        </script>
+        {#each items as item, i (item)}
+          <Button onclick={() => (items = items.filter((_, idx) => idx !== i))}>Remove</Button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-unmount-focus-handoff');
+
+    expect(
+      await lintSvelte(`
+        <script>
+          let items = $state(['a', 'b']);
+          function removeItem(index) {
+            items = items.filter((_, i) => i !== index);
+          }
+        </script>
+        {#each items as item, i (item)}
+          <button type="button" aria-label={\`Delete \${item}\`} onclick={() => removeItem(i)}>×</button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-unmount-focus-handoff');
+
+    expect(
+      await lintSvelte(`
+        <script>
+          let items = $state(['a', 'b']);
+          const drop = (index) => {
+            items.splice(index, 1);
+          };
+        </script>
+        {#each items as item, i (item)}
+          <Button onclick={() => drop(i)}>Delete row</Button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-unmount-focus-handoff');
+
+    // Allowed when importing focusHandoff
+    expect(
+      await lintSvelte(`
+        <script>
+          import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
+          let items = $state(['a', 'b']);
+          function removeItem(index, origin) {
+            items = items.filter((_, i) => i !== index);
+            void focusAfterRemoval({ index, origin, getItems: () => [] });
+          }
+        </script>
+        {#each items as item, i (item)}
+          <Button onclick={(event) => removeItem(i, event.currentTarget)}>Remove</Button>
+        {/each}
+      `)
+    ).toEqual([]);
+
+    // Allowed for static buttons outside {#each}
+    expect(
+      await lintSvelte(`
+        <script>
+          let items = $state(['a', 'b']);
+        </script>
+        <Button onclick={() => (items = items.filter(Boolean))}>Remove empty</Button>
+      `)
+    ).toEqual([]);
+
+    // Allowed when opening a confirm dialog instead of mutating local list state
+    expect(
+      await lintSvelte(`
+        <script>
+          let pending = $state(null);
+          function confirmDelete(item) {
+            pending = item;
+          }
+        </script>
+        {#each items as item (item.id)}
+          <Button onclick={() => confirmDelete(item)}>Delete</Button>
+        {/each}
+      `)
+    ).toEqual([]);
   });
 });

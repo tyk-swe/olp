@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { isValidModelIdentifier, parseModelTokens } from './drafts';
 
   let {
@@ -28,6 +28,7 @@
 
   let draft = $state('');
   let inputError = $state('');
+  let containerEl = $state<HTMLDivElement>();
   let chipsEl = $state<HTMLDivElement>();
   let inputEl: HTMLInputElement | undefined;
 
@@ -54,31 +55,39 @@
     inputError = '';
   }
 
-  async function remove(model: string, restoreFocus = false) {
+  function remove(model: string, restoreFocus = false, origin?: Element | null) {
     const index = models.indexOf(model);
     if (index === -1) return;
     models = models.filter((item) => item !== model);
     onchange?.();
     if (!restoreFocus) return;
-    await tick();
-    const buttons = chipsEl?.querySelectorAll<HTMLButtonElement>('.chip-remove') ?? [];
-    if (buttons.length) {
-      buttons[Math.min(index, buttons.length - 1)]?.focus();
-    } else {
-      inputEl?.focus();
-    }
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => containerEl,
+      getItems: () => chipsEl?.querySelectorAll<HTMLButtonElement>('.chip-remove'),
+      fallback: () => inputEl
+    });
   }
 
-  function addSuggestion(model: string) {
+  function addSuggestion(model: string, index: number, origin?: Element | null) {
     if (models.includes(model)) return;
     models = [...models, model];
     onchange?.();
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => containerEl,
+      getItems: () => containerEl?.querySelectorAll<HTMLButtonElement>('.suggestion'),
+      fallback: () => inputEl
+    });
   }
 
-  function selectAllSuggestions() {
+  function selectAllSuggestions(origin?: Element | null) {
     if (!unselectedSuggestions.length) return;
     models = [...models, ...unselectedSuggestions];
     onchange?.();
+    void restoreFocusAfterUnmount(() => inputEl, { origin, container: () => containerEl });
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -101,7 +110,7 @@
 
 <FormField {label} error={inputError || error} {hint} full>
   {#snippet control(attributes)}
-    <div class="tag-input" class:disabled>
+    <div class="tag-input" class:disabled bind:this={containerEl}>
       {#if models.length}
         <div class="chips" role="list" aria-label={label} bind:this={chipsEl}>
           {#each models as model (model)}
@@ -112,7 +121,7 @@
                 class="chip-remove target-hit-area"
                 aria-label={`Remove ${model}`}
                 {disabled}
-                onclick={() => void remove(model, true)}
+                onclick={(event) => remove(model, true, event.currentTarget)}
               >
                 ×
               </button>
@@ -141,14 +150,19 @@
           <div class="suggestions-head">
             <span class="suggestions-label">{suggestionLabel}</span>
             {#if unselectedSuggestions.length > 1}
-              <Button variant="quiet" small {disabled} onclick={selectAllSuggestions}>
+              <Button variant="quiet" small {disabled} onclick={(event) => selectAllSuggestions(event.currentTarget)}>
                 Select all ({unselectedSuggestions.length})
               </Button>
             {/if}
           </div>
           <div class="suggestion-pills">
-            {#each unselectedSuggestions as item (item)}
-              <button type="button" class="suggestion" {disabled} onclick={() => addSuggestion(item)}>
+            {#each unselectedSuggestions as item, index (item)}
+              <button
+                type="button"
+                class="suggestion"
+                {disabled}
+                onclick={(event) => addSuggestion(item, index, event.currentTarget)}
+              >
                 + <code>{item}</code>
               </button>
             {/each}

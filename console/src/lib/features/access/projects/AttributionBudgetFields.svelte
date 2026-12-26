@@ -1,14 +1,27 @@
 <script lang="ts">
   import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { limitForm } from '#lib/features/budgets/limitForm.js';
   import { costFields, type BudgetForm } from './attributionBudgetPolicy';
   let { form = $bindable(), disabled = false }: { form: BudgetForm; disabled?: boolean } = $props();
+  let fieldsetEl = $state<HTMLFieldSetElement>();
+
+  function removeBudget(id: string, index: number, origin?: Element | null) {
+    form = form.filter((item) => item.id !== id);
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => fieldsetEl,
+      getItems: () => fieldsetEl?.querySelectorAll<HTMLButtonElement>('[data-remove-budget]'),
+      fallback: '[data-add-budget]'
+    });
+  }
 </script>
 
-<fieldset {disabled}>
+<fieldset bind:this={fieldsetEl} {disabled}>
   <legend>Attribution budgets</legend>
-  {#each form as row (row.id)}
+  {#each form as row, index (row.id)}
     <div class="budget-pair">
       <InputField label="Attribution label" bind:value={row.label} maxlength={64} />
       <InputField label="Attribution value" bind:value={row.value} />
@@ -23,9 +36,8 @@
       <Button
         variant="quiet"
         small
-        onclick={() => {
-          form = form.filter((item) => item.id !== row.id);
-        }}
+        data-remove-budget
+        onclick={(event) => removeBudget(row.id, index, event.currentTarget)}
       >
         Remove attribution budget
       </Button>
@@ -33,6 +45,7 @@
   {/each}
   <Button
     small
+    data-add-budget
     disabled={disabled || form.length >= 64}
     onclick={() => {
       form = [...form, { id: crypto.randomUUID(), label: '', value: '', limits: limitForm() }];

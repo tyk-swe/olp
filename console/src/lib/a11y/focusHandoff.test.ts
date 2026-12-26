@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
-import { focusAfterRemoval, restoreFocusAfterUnmount } from './focusHandoff.js';
+import { focusAfterRemoval, handoffFocusOnUnmount, restoreFocusAfterUnmount } from './focusHandoff.js';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -129,5 +130,162 @@ describe('focusAfterRemoval', () => {
 
     expect(focused).toBeNull();
     expect(document.activeElement).toBe(other);
+  });
+
+  it('falls back when the only remaining sibling button becomes disabled', async () => {
+    const list = document.createElement('div');
+    const first = createButton('Remove 1');
+    const second = createButton('Remove 2');
+    const fallback = createButton('Add mapping');
+    fallback.setAttribute('data-add-mapping', '');
+    list.append(first, second, fallback);
+    document.body.append(list);
+
+    second.focus();
+    second.remove();
+    first.disabled = true;
+
+    const focused = await focusAfterRemoval({
+      index: 1,
+      origin: second,
+      container: list,
+      getItems: () => list.querySelectorAll('button:not([data-add-mapping])'),
+      fallback: '[data-add-mapping]'
+    });
+
+    expect(focused).toBe(fallback);
+    expect(document.activeElement).toBe(fallback);
+  });
+
+  it('aborts when the container disconnects before tick completes (whole-view teardown)', async () => {
+    const view = document.createElement('section');
+    const item = createButton('Remove');
+    const external = createButton('External fallback');
+    view.append(item);
+    document.body.append(view, external);
+
+    item.focus();
+    const pending = focusAfterRemoval({
+      index: 0,
+      origin: item,
+      container: view,
+      getItems: () => view.querySelectorAll('button'),
+      fallback: external
+    });
+    view.remove();
+
+    const focused = await pending;
+    expect(focused).toBeNull();
+    expect(document.activeElement).not.toBe(external);
+  });
+});
+
+describe('handoffFocusOnUnmount', () => {
+  it('moves focus to a CSS selector fallback inside the container when the action node unmounts', async () => {
+    const section = document.createElement('section');
+    const input = document.createElement('input');
+    input.id = 'setting-input';
+    const actions = document.createElement('div');
+    const reset = createButton('Reset');
+    actions.append(reset);
+    section.append(input, actions);
+    document.body.append(section);
+
+    const action = handoffFocusOnUnmount(actions, { container: section, target: '#setting-input' });
+
+    reset.focus();
+    expect(document.activeElement).toBe(reset);
+
+    actions.remove();
+    action.destroy?.();
+    await tick();
+
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('hands off focus to the next enabled list sibling or fallback when an item unmounts', async () => {
+    const container = document.createElement('div');
+    const row1 = document.createElement('div');
+    const remove1 = createButton('Remove 1');
+    remove1.setAttribute('data-remove', '');
+    row1.append(remove1);
+
+    const row2 = document.createElement('div');
+    const remove2 = createButton('Remove 2');
+    remove2.setAttribute('data-remove', '');
+    row2.append(remove2);
+
+    const add = createButton('Add');
+    add.setAttribute('data-add', '');
+    container.append(row1, row2, add);
+    document.body.append(container);
+
+    const action1 = handoffFocusOnUnmount(row1, {
+      container,
+      items: '[data-remove]',
+      index: 0,
+      fallback: '[data-add]'
+    });
+    const action2 = handoffFocusOnUnmount(row2, {
+      container,
+      items: '[data-remove]',
+      index: 1,
+      fallback: '[data-add]'
+    });
+
+    remove1.focus();
+    row1.remove();
+    action1.destroy?.();
+    await tick();
+    expect(document.activeElement).toBe(remove2);
+
+    action2.update?.({ container, items: '[data-remove]', index: 0, fallback: '[data-add]' });
+    remove2.focus();
+    row2.remove();
+    action2.destroy?.();
+    await tick();
+    expect(document.activeElement).toBe(add);
+  });
+
+  it('does not steal focus if the user moved focus elsewhere before an async unmount completes', async () => {
+    const section = document.createElement('section');
+    const input = document.createElement('input');
+    const otherInput = document.createElement('input');
+    const actions = document.createElement('div');
+    const save = createButton('Save');
+    actions.append(save);
+    section.append(input, otherInput, actions);
+    document.body.append(section);
+
+    const action = handoffFocusOnUnmount(actions, { container: section, target: input });
+
+    save.focus();
+    await Promise.resolve();
+    otherInput.focus();
+
+    actions.remove();
+    action.destroy?.();
+    await tick();
+
+    expect(document.activeElement).toBe(otherInput);
+  });
+
+  it('guards destroy against whole-view teardown when the container disconnects', async () => {
+    const dialog = document.createElement('div');
+    const actions = document.createElement('div');
+    const cancel = createButton('Cancel');
+    const pageControl = createButton('Page control');
+    actions.append(cancel);
+    dialog.append(actions);
+    document.body.append(dialog, pageControl);
+
+    const action = handoffFocusOnUnmount(actions, { target: pageControl });
+
+    cancel.focus();
+    dialog.remove();
+    action.destroy?.();
+    await tick();
+
+    expect(document.activeElement).not.toBe(pageControl);
   });
 });

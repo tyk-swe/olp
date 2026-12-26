@@ -4,6 +4,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -54,7 +55,19 @@
   let role = $state<MappingDraft['role']>('');
   let scope = $state<MappingDraft['scope']>('assigned');
   let memberships = $state<MappingDraft['memberships']>([]);
+  let mappingFormEl = $state<HTMLFormElement>();
   const write = useAction<string>();
+
+  function removeMembership(id: string, index: number, origin?: Element | null) {
+    memberships = memberships.filter((p) => p.id !== id);
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => mappingFormEl,
+      getItems: () => mappingFormEl?.querySelectorAll<HTMLButtonElement>('[data-remove-membership]'),
+      fallback: '[data-add-membership]'
+    });
+  }
   function edit(group: Group) {
     current = group;
     role = group.mapping.role ?? '';
@@ -122,7 +135,7 @@
     </ul>
   </section>
 </QueryView>
-{#if current}<form class="card stack-card" onsubmit={submit} aria-label="SCIM group mapping">
+{#if current}<form class="card stack-card" bind:this={mappingFormEl} onsubmit={submit} aria-label="SCIM group mapping">
     <h2>{current.display_name}</h2>
     <fieldset class="stack" disabled={!editable || write.busy}>
       <SelectField
@@ -133,7 +146,7 @@
       />
       <SelectField label="Access scope" bind:value={scope} options={scopeLabels} />
       <h3>Inherited project memberships</h3>
-      {#each memberships as member (member.id)}<div class="membership">
+      {#each memberships as member, index (member.id)}<div class="membership">
           <SelectField
             label="Project"
             error={write.fieldErrors[member.id]}
@@ -142,12 +155,18 @@
             options={(projects.data ?? []).map((project) => ({ value: project.id, label: project.name }))}
           />
           <SelectField label="Project role" bind:value={member.role} options={projectRoleLabels} />
-          <Button variant="quiet" small onclick={() => (memberships = memberships.filter((p) => p.id !== member.id))}>
+          <Button
+            variant="quiet"
+            small
+            data-remove-membership
+            onclick={(event) => removeMembership(member.id, index, event.currentTarget)}
+          >
             Remove membership
           </Button>
         </div>
       {/each}
       <Button
+        data-add-membership
         disabled={memberships.length >= 100}
         onclick={() => (memberships = [...memberships, { id: crypto.randomUUID(), value: '', role: 'viewer' }])}
       >

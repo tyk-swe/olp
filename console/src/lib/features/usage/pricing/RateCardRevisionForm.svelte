@@ -5,6 +5,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { stateTitle } from '#lib/format.js';
   import PriceFields from './PriceFields.svelte';
@@ -36,9 +37,22 @@
   } = $props();
 
   const operationOptions = OPERATION_KINDS.map((value) => ({ value, label: stateTitle(value) }));
+  let formEl = $state<HTMLFormElement>();
+
+  function removePrice(index: number, origin?: Element | null) {
+    draft.rows = draft.rows.filter((_, i) => i !== index);
+    onRemovePrice();
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => formEl,
+      getItems: () => formEl?.querySelectorAll<HTMLButtonElement>('[data-remove-price]'),
+      fallback: '[data-add-price]'
+    });
+  }
 </script>
 
-<form class="revision-form stack" novalidate onsubmit={onSubmit}>
+<form class="revision-form stack" bind:this={formEl} novalidate onsubmit={onSubmit}>
   <fieldset class="stack" disabled={busy}>
     <div class="form-grid">
       <InputField
@@ -93,11 +107,9 @@
         <Button
           variant="quiet"
           small
+          data-remove-price
           disabled={!canEdit}
-          onclick={() => {
-            draft.rows = draft.rows.filter((_, i) => i !== index);
-            onRemovePrice();
-          }}
+          onclick={(event) => removePrice(index, event.currentTarget)}
         >
           Remove price
         </Button>
@@ -106,6 +118,7 @@
     <Button
       small
       class="self-start"
+      data-add-price
       disabled={!canEdit}
       onclick={() => {
         draft.rows = [...draft.rows, emptyPriceRow(kinds[0]?.kind ?? '')];

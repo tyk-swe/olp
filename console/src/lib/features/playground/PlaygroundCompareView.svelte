@@ -9,7 +9,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
-  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
+  import { focusAfterRemoval, handoffFocusOnUnmount, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formatCost, formatInteger } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
@@ -36,6 +36,7 @@
   }
 
   let workbenchEl = $state<HTMLDivElement>();
+  let settingsRailEl = $state<HTMLElement>();
   let lanesGridEl = $state<HTMLDivElement>();
 
   function setSettingsCollapsed(collapsed: boolean, origin?: Element | null) {
@@ -123,7 +124,7 @@
       </Button>
     </aside>
   {:else}
-    <aside class="card settings-rail" aria-label="Shared settings">
+    <aside class="card settings-rail" aria-label="Shared settings" bind:this={settingsRailEl}>
       <div class="rail-head">
         <h2>Shared settings</h2>
         <Button
@@ -174,7 +175,16 @@
       <CheckField label="Stream the response" bind:checked={compare.streamEnabled} disabled={compare.running} />
 
       {#if compare.canAddLane}
-        <div class="rail-footer">
+        <div
+          class="rail-footer"
+          use:handoffFocusOnUnmount={{
+            container: () => settingsRailEl,
+            target: () => {
+              const inputs = lanesGridEl?.querySelectorAll<HTMLInputElement>('.lane-route-input');
+              return inputs?.length ? inputs[inputs.length - 1] : null;
+            }
+          }}
+        >
           <Button small onclick={() => compare.addLane('')}>
             <NavIcon name="plus" size={14} />
             Add route ({laneCount}/3)

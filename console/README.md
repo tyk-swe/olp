@@ -156,6 +156,7 @@ error-level rules in `eslint.config.mjs`:
   `console-ux/no-generic-aria-label` requires a semantic role on labelled generic elements.
   `console-ux/no-bare-numeric-status-badge` requires descriptive text or a screen reader label on colored numeric badges.
   The `console-ux/require-form-dialog` rule requires forms in dialogs to use `FormDialog` so busy and dirty state guard dismissal.
+  The `console-ux/require-unmount-focus-handoff` rule requires destructive row-removal buttons inside `{#each}` loops to wire `#lib/a11y/focusHandoff` so keyboard focus does not drop to `document.body` when the button unmounts.
 - Across feature Svelte files (`src/lib/features/**/*.svelte`), `primitives`
   enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`
   (`StatusBadge`), `primitives/no-raw-text-button` (`Button`),

@@ -5,6 +5,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval, handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import type { AliasRow, ModelPoolRow } from './routeDraft.js';
 
   let {
@@ -33,6 +34,9 @@
   const poolHeadingId = `${fieldId}-pools-heading`;
   const poolErrorId = `${fieldId}-pool-error`;
   let nextId = $state(1);
+  let rootEl = $state<HTMLDivElement>();
+  let aliasSectionEl = $state<HTMLDivElement>();
+  let poolSectionEl = $state<HTMLDivElement>();
   const publicNames = $derived(
     Array.from(new Set([...models, ...aliases.map((row) => row.alias.trim()).filter(Boolean)]))
   );
@@ -49,9 +53,16 @@
     onchange?.();
   }
 
-  function removeAlias(id: string) {
+  function removeAlias(id: string, index: number, origin?: Element | null) {
     aliases = aliases.filter((row) => row.id !== id);
     onchange?.();
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => aliasSectionEl,
+      getItems: () => aliasSectionEl?.querySelectorAll<HTMLButtonElement>('[data-remove-alias]'),
+      fallback: ['[data-add-alias]', () => rootEl?.querySelector<HTMLElement>('#code-model-rewriting')]
+    });
   }
 
   function updateAlias(id: string, patch: Partial<Pick<AliasRow, 'alias' | 'target'>>) {
@@ -75,9 +86,16 @@
     onchange?.();
   }
 
-  function removeModelPool(id: string) {
+  function removeModelPool(id: string, index: number, origin?: Element | null) {
     modelPools = modelPools.filter((row) => row.id !== id);
     onchange?.();
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => poolSectionEl,
+      getItems: () => poolSectionEl?.querySelectorAll<HTMLButtonElement>('[data-remove-pool]'),
+      fallback: ['[data-add-pool]', () => rootEl?.querySelector<HTMLElement>('#code-model-rewriting')]
+    });
   }
 
   function setPoolPublic(row: ModelPoolRow, nextPublic: string) {
@@ -109,15 +127,23 @@
     onchange?.();
   }
 
-  function removeFallback(row: ModelPoolRow, index: number) {
+  function removeFallback(row: ModelPoolRow, index: number, origin?: Element | null) {
+    const targetsEl = origin?.closest('.targets');
     modelPools = modelPools.map((item) =>
       item.id === row.id ? { ...item, targets: item.targets.filter((_, idx) => idx !== index) } : item
     );
     onchange?.();
+    void focusAfterRemoval({
+      index: Math.max(0, index - 1),
+      origin,
+      container: () => targetsEl,
+      getItems: () => targetsEl?.querySelectorAll<HTMLButtonElement>('[data-remove-fallback]'),
+      fallback: ['[data-add-fallback]', 'select']
+    });
   }
 </script>
 
-<div class="rewriting">
+<div class="rewriting" bind:this={rootEl}>
   <SelectField
     label="Automatic recovery attempts"
     hint="Retries another account only if upstream confirms non-execution."
@@ -143,7 +169,7 @@
     <FieldError id={aliasErrorId} message={aliasError} />
     <FieldError id={poolErrorId} message={poolError} />
     {#if aliases.length || modelPools.length}
-      <div class="clear-row">
+      <div class="clear-row" use:handoffFocusOnUnmount={{ container: () => rootEl, target: '#code-model-rewriting' }}>
         <small class="muted">Save mappings to enable rewriting. Clear them to disable it.</small>
         <Button
           small
@@ -165,13 +191,14 @@
       role="group"
       aria-labelledby={aliasHeadingId}
       aria-describedby={aliasError ? aliasErrorId : undefined}
+      bind:this={aliasSectionEl}
     >
       <div class="subhead">
         <strong id={aliasHeadingId}>Exact model aliases</strong>
-        <Button small disabled={!models.length} onclick={addAlias}>Add alias</Button>
+        <Button small data-add-alias disabled={!models.length} onclick={addAlias}>Add alias</Button>
       </div>
       <FieldError id={aliasErrorId} message={aliasError} />
-      {#each aliases as row (row.id)}
+      {#each aliases as row, index (row.id)}
         <div class="alias-row">
           <InputField
             compact
@@ -190,7 +217,15 @@
             options={modelOptions}
             bind:value={() => row.target, (target) => updateAlias(row.id, { target })}
           />
-          <Button variant="quiet" small aria-label="Remove alias" onclick={() => removeAlias(row.id)}>Remove</Button>
+          <Button
+            variant="quiet"
+            small
+            data-remove-alias
+            aria-label="Remove alias"
+            onclick={(event) => removeAlias(row.id, index, event.currentTarget)}
+          >
+            Remove
+          </Button>
         </div>
       {:else}
         <small class="muted">No aliases yet.</small>
@@ -202,13 +237,14 @@
       role="group"
       aria-labelledby={poolHeadingId}
       aria-describedby={poolError ? poolErrorId : undefined}
+      bind:this={poolSectionEl}
     >
       <div class="subhead">
         <strong id={poolHeadingId}>Model recovery pools</strong>
-        <Button small disabled={models.length < 2} onclick={addModelPool}>Add recovery pool</Button>
+        <Button small data-add-pool disabled={models.length < 2} onclick={addModelPool}>Add recovery pool</Button>
       </div>
       <FieldError id={poolErrorId} message={poolError} />
-      {#each modelPools as row (row.id)}
+      {#each modelPools as row, poolIndex (row.id)}
         <div class="pool-card">
           <div class="pool-head">
             <SelectField
@@ -218,7 +254,14 @@
               options={publicModelOptions}
               bind:value={() => row.publicModel, (nextPublic) => setPoolPublic(row, nextPublic)}
             />
-            <Button variant="quiet" small onclick={() => removeModelPool(row.id)}>Remove</Button>
+            <Button
+              variant="quiet"
+              small
+              data-remove-pool
+              onclick={(event) => removeModelPool(row.id, poolIndex, event.currentTarget)}
+            >
+              Remove
+            </Button>
           </div>
           <div class="targets">
             {#each row.targets as target, index (index)}
@@ -242,8 +285,9 @@
                       variant="quiet"
                       small
                       icon
+                      data-remove-fallback
                       aria-label={`Remove fallback ${index} model`}
-                      onclick={() => removeFallback(row, index)}
+                      onclick={(event) => removeFallback(row, index, event.currentTarget)}
                     >
                       <NavIcon name="close" size={16} />
                     </Button>
@@ -252,7 +296,9 @@
               {/if}
             {/each}
             {#if row.targets.length < models.length}
-              <Button variant="quiet" small onclick={() => addFallback(row)}>+ Add fallback model</Button>
+              <Button variant="quiet" small data-add-fallback onclick={() => addFallback(row)}>
+                + Add fallback model
+              </Button>
             {/if}
           </div>
         </div>

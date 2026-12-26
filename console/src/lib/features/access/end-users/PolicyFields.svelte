@@ -6,6 +6,7 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { FIELDS } from '#lib/copy/glossary.js';
   import { limitTemplateOptions } from '#lib/domain/options.js';
   import LimitFields from '#lib/features/budgets/LimitFields.svelte';
@@ -19,9 +20,21 @@
   }: { form: PolicyForm; prefix: string; projectId?: string; disabled?: boolean } = $props();
 
   const trimmedProjectId = $derived(projectId.trim());
+  let policyEl = $state<HTMLFieldSetElement>();
+
+  function removeOverride(id: string, index: number, origin?: Element | null) {
+    form.overrides = form.overrides.filter((row) => row.id !== id);
+    void focusAfterRemoval({
+      index,
+      origin,
+      container: () => policyEl,
+      getItems: () => policyEl?.querySelectorAll<HTMLButtonElement>('[data-remove-override]'),
+      fallback: '.add-override'
+    });
+  }
 </script>
 
-<fieldset class="policy" {disabled}>
+<fieldset class="policy" bind:this={policyEl} {disabled}>
   <legend>Per-end-user limits</legend>
   <CheckField bind:checked={form.enabled} label="Enable end-user policy" />
   {#if form.enabled}{#if trimmedProjectId}
@@ -66,7 +79,8 @@
           <Button
             variant="quiet"
             small
-            onclick={() => (form.overrides = form.overrides.filter((row) => row.id !== override.id))}
+            data-remove-override
+            onclick={(event) => removeOverride(override.id, index, event.currentTarget)}
           >
             Remove override {index + 1}
           </Button>
