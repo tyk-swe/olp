@@ -51,7 +51,7 @@ func WriteSurfaceError(w http.ResponseWriter, e *Error, surface string) {
 		h.Set("X-Should-Retry", "false")
 	}
 	if surface == "bedrock" {
-		h.Set("X-Amzn-Errortype", e.Code)
+		h.Set("X-Amzn-Errortype", bedrockErrorType(e))
 	}
 	SetRetryAfter(h, e.RetryAfter)
 	setRateLimitHeaders(h, surface, e.Rate)
@@ -224,4 +224,115 @@ func Request(err error) *Error {
 
 func PolicyUnavailable(code, message string) *Error {
 	return &Error{Status: http.StatusUnprocessableEntity, Type: "invalid_request_error", Code: code, Message: message}
+}
+
+var bedrockExceptionByCode = map[string]string{
+	"invalid_request":                "ValidationException",
+	"invalid_value":                  "ValidationException",
+	"invalid_input":                  "ValidationException",
+	"unsupported_parameter":          "ValidationException",
+	"target_capability":              "ValidationException",
+	"content_filter":                 "ValidationException",
+	"policy_conflict":                "ValidationException",
+	"media_too_large":                "ValidationException",
+	"request_exceeds_token_limit":    "ValidationException",
+	"invalid_end_user":               "ValidationException",
+	"caller_cost_policy_mismatch":    "ValidationException",
+	"provider_credential_required":   "ValidationException",
+	"provider_credential_scope":      "ValidationException",
+	"priority_increase_forbidden":    "ValidationException",
+	"route_not_found":                "ResourceNotFoundException",
+	"not_found":                      "ResourceNotFoundException",
+	"invalid_api_key":                "AccessDeniedException",
+	"missing_api_key":                "AccessDeniedException",
+	"authentication_failed":          "AccessDeniedException",
+	"unauthorized":                   "AccessDeniedException",
+	"unauthenticated":                "AccessDeniedException",
+	"permission_denied":              "AccessDeniedException",
+	"forbidden":                      "AccessDeniedException",
+	"route_forbidden":                "AccessDeniedException",
+	"end_user_blocked":               "AccessDeniedException",
+	"key_revoked":                    "AccessDeniedException",
+	"rate_limit_exceeded":            "ThrottlingException",
+	"upstream_rate_limit":            "ThrottlingException",
+	"request_admission_overloaded":   "ServiceUnavailableException",
+	"supply_budget_exhausted":        "ServiceUnavailableException",
+	"upstream_unavailable":           "ServiceUnavailableException",
+	"media_admission_overloaded":     "ServiceUnavailableException",
+	"media_spool_unavailable":        "ServiceUnavailableException",
+	"distributed_limits_unavailable": "ServiceUnavailableException",
+	"cost_accounting_incomplete":     "ServiceUnavailableException",
+	"gateway_timeout":                "ModelTimeoutException",
+	"multipart_parser_timeout":       "ModelTimeoutException",
+	"internal_error":                 "InternalServerException",
+	"upstream_error":                 "InternalServerException",
+	"provider_protocol_error":        "InternalServerException",
+	"ambiguous_upstream_result":      "InternalServerException",
+	"upstream_response_too_large":    "InternalServerException",
+	"guardrail_unavailable":          "InternalServerException",
+	"debit_ledger_unavailable":       "InternalServerException",
+	"upstream_authentication_failed": "InternalServerException",
+	"upstream_permission_denied":     "InternalServerException",
+	"throttlingException":            "ThrottlingException",
+	"validationException":            "ValidationException",
+	"serviceUnavailableException":    "ServiceUnavailableException",
+	"internalServerException":        "InternalServerException",
+	"modelStreamErrorException":      "ModelStreamErrorException",
+	"modelTimeoutException":          "ModelTimeoutException",
+}
+
+// isCanonicalBedrockException reports whether code is already an AWS Smithy
+// PascalCase exception name (such as ValidationException or ThrottlingException)
+// rather than an internal snake_case gateway fault code.
+func isCanonicalBedrockException(code string) bool {
+	if code == "" || code[0] < 'A' || code[0] > 'Z' {
+		return false
+	}
+	for i := 1; i < len(code); i++ {
+		c := code[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+// bedrockErrorType maps internal gateway faults to canonical AWS Smithy
+// restJson1 PascalCase X-Amzn-Errortype values while preserving upstream
+// PascalCase exception names verbatim.
+func bedrockErrorType(e *Error) string {
+	if e == nil {
+		return "InternalServerException"
+	}
+	if isCanonicalBedrockException(e.Code) {
+		return e.Code
+	}
+	if mapped, ok := bedrockExceptionByCode[e.Code]; ok {
+		return mapped
+	}
+	switch e.Status {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+		return "ValidationException"
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return "AccessDeniedException"
+	case http.StatusNotFound:
+		return "ResourceNotFoundException"
+	case http.StatusTooManyRequests:
+		return "ThrottlingException"
+	case http.StatusServiceUnavailable:
+		return "ServiceUnavailableException"
+	case http.StatusGatewayTimeout:
+		return "ModelTimeoutException"
+	case http.StatusInternalServerError, http.StatusBadGateway:
+		return "InternalServerException"
+	}
+	switch e.Type {
+	case "authentication_error", "permission_error":
+		return "AccessDeniedException"
+	case "rate_limit_error":
+		return "ThrottlingException"
+	case "invalid_request_error":
+		return "ValidationException"
+	}
+	return "InternalServerException"
 }

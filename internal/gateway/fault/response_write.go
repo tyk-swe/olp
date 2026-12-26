@@ -185,7 +185,8 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 		rc := sw.controller()
 		headers := eventstream.Headers{}
 		headers.Set(":message-type", eventstream.StringValue("exception"))
-		headers.Set(":exception-type", eventstream.StringValue("modelStreamErrorException"))
+		headers.Set(":content-type", eventstream.StringValue("application/json"))
+		headers.Set(":exception-type", eventstream.StringValue(bedrockStreamExceptionType(failure)))
 		payload, _ := json.Marshal(map[string]string{"message": failure.Message, "code": failure.Code})
 		sw.refreshDeadline(rc)
 		_ = eventstream.NewEncoder().Encode(sw.W, eventstream.Message{Headers: headers, Payload: payload})
@@ -215,4 +216,36 @@ func WriteAdmissionOverload(w http.ResponseWriter, r *http.Request) {
 
 func WriteNotFound(w http.ResponseWriter, r *http.Request, surface string) {
 	WriteSurfaceError(w, NotFoundError("not_found", "Unknown endpoint "+r.Method+" "+r.URL.Path+"."), surface)
+}
+
+// bedrockStreamExceptionType maps committed Bedrock stream failures to
+// canonical AWS Smithy EventStream camelCase :exception-type values.
+func bedrockStreamExceptionType(e *Error) string {
+	if e == nil {
+		return "modelStreamErrorException"
+	}
+	switch e.Code {
+	case "modelStreamErrorException", "ModelStreamErrorException", "model_stream_error", "model_stream_error_exception":
+		return "modelStreamErrorException"
+	case "throttlingException", "ThrottlingException":
+		return "throttlingException"
+	case "validationException", "ValidationException":
+		return "validationException"
+	case "serviceUnavailableException", "ServiceUnavailableException":
+		return "serviceUnavailableException"
+	case "internalServerException", "InternalServerException":
+		return "internalServerException"
+	}
+	switch e.Status {
+	case http.StatusTooManyRequests:
+		return "throttlingException"
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return "validationException"
+	case http.StatusServiceUnavailable:
+		return "serviceUnavailableException"
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout:
+		return "internalServerException"
+	default:
+		return "modelStreamErrorException"
+	}
 }
