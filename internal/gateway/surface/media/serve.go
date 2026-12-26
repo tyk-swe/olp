@@ -40,7 +40,7 @@ func configureMediaCall(x *kernel.Run, request *media.Request, sized *int64) {
 	}
 	x.Pricing.SetFixedUsage(videoCreateUsage(request))
 	x.Input.SetStrictServing(func(targetID string) (oif.ServingIdentity, bool) {
-		template, found := x.Snapshot().MediaTemplate(x.Plan.Leg.Route.Slug, targetID, string(request.Op()))
+		template, found := x.Snapshot().MediaTemplate(x.Plan.Leg.Route, targetID, string(request.Op()))
 		if !found {
 			return oif.ServingIdentity{}, false
 		}
@@ -152,7 +152,7 @@ func encodeMedia(x *kernel.Run, request *media.Request, snapshot *routing.View, 
 	if failure != nil {
 		return encodedMedia{}, errors.New(failure.Message)
 	}
-	template, ok := snapshot.MediaTemplate(x.Plan.Leg.Route.Slug, targetID, string(request.Op()))
+	template, ok := snapshot.MediaTemplate(x.Plan.Leg.Route, targetID, string(request.Op()))
 	if !ok {
 		return encodedMedia{}, errors.New("compiled strict media contract unavailable")
 	}

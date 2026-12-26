@@ -34,6 +34,8 @@ func (wildcardTestRuntime) Secret(context.Context, *release.Release, string) ([]
 	return []byte("secret"), 1, nil
 }
 
+func (wildcardTestRuntime) CheckRouteFidelity(context.Context, routing.Route) error { return nil }
+
 func TestNativeDuplexWildcardPrefixBindingAndRejection(t *testing.T) {
 	t.Parallel()
 	cred := uuid.NewString()
@@ -80,7 +82,7 @@ func TestNativeDuplexWildcardPrefixBindingAndRejection(t *testing.T) {
 				MaxAttempts:    1,
 				RoutingID:      routeID,
 				RevisionID:     uuid.NewString(),
-				Fidelity:       routing.RouteFidelity{Mode: routing.FidelityTransformed},
+				Fidelity:       routing.RouteFidelity{Mode: routing.FidelityStrict},
 				Targets: []routing.Target{{
 					ID:            targetID,
 					RoutingID:     targetID,
@@ -132,6 +134,10 @@ func TestNativeDuplexWildcardPrefixBindingAndRejection(t *testing.T) {
 	}
 	if pin.Model != "amazon.nova-sonic-v1:0" || pin.Target.ProviderModel != "amazon.nova-sonic-v1:0" {
 		t.Fatalf("native duplex pin model = (%q, %q), want amazon.nova-sonic-v1:0", pin.Model, pin.Target.ProviderModel)
+	}
+
+	if template, ok := x.Snapshot().DuplexTemplate(route, pin.Target.ID); !ok || template.Model() != pin.Model {
+		t.Fatalf("missing duplex contract for %q", pin.Model)
 	}
 
 	xBad := k.Entry.SessionCall(httptest.NewRecorder(), req, wire.NativeDuplex, "realtime")

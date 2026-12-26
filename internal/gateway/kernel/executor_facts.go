@@ -174,16 +174,26 @@ func strictInteractionEvidenceForRoute(x *Run, route *routing.Route, a routing.A
 	switch x.Identity.family {
 	case wire.GeminiInteractions, wire.GeminiLive:
 		return native()
-	case wire.Realtime:
-		if route != nil {
-			if _, ok := x.Snapshot().RealtimeTemplate(route.Slug, a.TargetID); ok {
-				return native()
-			}
+	case wire.Realtime, wire.NativeDuplex:
+		if route == nil {
+			return nil
+		}
+		var ok bool
+		switch {
+		case x.Identity.family == wire.NativeDuplex:
+			_, ok = x.Snapshot().DuplexTemplate(route, a.TargetID)
+		case x.Input.Mode() == "webrtc":
+			_, ok = x.Snapshot().WebRTCTemplate(route, a.TargetID)
+		default:
+			_, ok = x.Snapshot().RealtimeTemplate(route, a.TargetID)
+		}
+		if ok {
+			return native()
 		}
 		return nil
 	case wire.Batch, wire.File, wire.AnthropicFile, wire.AnthropicBatch, wire.GeminiFile, wire.GeminiBatch, wire.CloudBatch:
 		if route != nil {
-			if _, ok := x.Snapshot().DurableTemplate(route.Slug, a.TargetID); ok {
+			if _, ok := x.Snapshot().DurableTemplate(route, a.TargetID); ok {
 				return native()
 			}
 		}

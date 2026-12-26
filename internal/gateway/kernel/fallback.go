@@ -64,11 +64,11 @@ func (x *Run) planCurrentRoute(ctx context.Context) *fault.Error {
 }
 
 func (s *Planner) PlanSurfaceRoute(ctx context.Context, x *Run, authority keyauthority.Authority, slug string, fixed bool, plan func(context.Context, *Run) *fault.Error) *fault.Error {
-	route, ok := x.Snapshot().FindRoute(slug)
+	route, suffix, ok := x.Snapshot().ResolveBoundRoute(slug)
 	if !ok {
 		return fault.ModelNotFound(slug)
 	}
-	x.Plan.Leg.Route = &route
+	x.Plan.Leg.BindRoute(&route, suffix)
 	authorize := s.keyAuthorizer(authority)
 	if e := authorize(&route); e != nil {
 		return e

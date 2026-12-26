@@ -134,7 +134,7 @@ func (x *requestPreparation) unaryAdmission(provider *routing.Provider, targetID
 }
 
 func (x *requestPreparation) buildUnary(provider *routing.Provider, targetID, model string) (unaryAdmission, error) {
-	template, _ := x.snapshot.OperationTemplate(x.route.Slug, targetID, x.operationID)
+	template, _ := x.snapshot.OperationTemplate(x.route, targetID, x.operationID)
 	if template == nil && ids.IsWildcardRouteSlug(x.route.Slug) && provider != nil {
 		compiled, err := unary.Compile(unary.Config{Provider: provider.Connector(), ProviderID: provider.ID, RevisionID: provider.RevisionID, Model: model, Operation: x.operationID, AllowProviderFetchedDocuments: x.route.ProviderFetchedDocuments})
 		if err != nil {

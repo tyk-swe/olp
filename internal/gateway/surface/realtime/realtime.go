@@ -143,7 +143,7 @@ func (t sessionTurn) route() (*routing.Route, *fault.Error) {
 		return nil, e
 	}
 	if t.x.Plan.Strict() {
-		if e := strictRealtimeHandshake(snapshot, &route, t.r); e != nil {
+		if e := strictRealtimeHandshake(snapshot, &route, slug, t.r); e != nil {
 			return nil, e
 		}
 	}
@@ -167,7 +167,7 @@ func (t sessionTurn) pin(ctx context.Context, route *routing.Route) (*kernel.Pin
 		return p, e
 	}
 	if t.x.Plan.Strict() {
-		if _, ok := t.x.Snapshot().RealtimeTemplate(route.Slug, p.Target.ID); !ok {
+		if _, ok := t.x.Snapshot().RealtimeTemplate(route, p.Target.ID); !ok {
 			return p, fault.PolicyUnavailable("realtime_contract_unavailable", "The selected target has no compiled strict realtime contract.")
 		}
 	}
@@ -271,13 +271,13 @@ func (t sessionTurn) finishRelay(terminalStatus int, result relayResult, relayEr
 	t.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: cancelled}, status)
 }
 
-func strictRealtimeHandshake(snapshot *routing.View, route *routing.Route, r *http.Request) *fault.Error {
+func strictRealtimeHandshake(snapshot *routing.View, route *routing.Route, slug string, r *http.Request) *fault.Error {
 	for _, target := range route.Targets {
-		template, ok := snapshot.RealtimeTemplate(route.Slug, target.ID)
+		template, ok := snapshot.RealtimeTemplate(route, target.ID)
 		if !ok {
 			continue
 		}
-		if err := template.AdmitHandshake(r.URL.RawQuery, r.Header, route.Slug); err != nil {
+		if err := template.AdmitHandshake(r.URL.RawQuery, r.Header, slug); err != nil {
 			if refusal, ok := errors.AsType[*oif.Incompatibility](err); ok {
 				parameter := refusal.Field
 				return fault.InvalidRequest(refusal.Code, refusal.Message, &parameter)

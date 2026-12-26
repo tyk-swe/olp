@@ -164,7 +164,7 @@ func (t turn) readSetup(ctx context.Context, client *websocket.Conn, route *rout
 		return nil, limit, ce
 	}
 	setup, inspectErr := duplex.InspectProfileSetup(t.descriptor, initial, int(limit))
-	if inspectErr == nil && setup.Model != "" && setup.Model != route.Slug {
+	if inspectErr == nil && setup.Model != "" && setup.Model != t.r.PathValue("route") {
 		inspectErr = duplexrelay.ErrClientProtocol
 	}
 	if inspectErr == nil {
@@ -199,7 +199,7 @@ func (t turn) pinAndDebit(ctx context.Context, route *routing.Route) (*kernel.Pi
 	if e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "provider unavailable")
 	}
-	template, compiled := t.x.Snapshot().DuplexTemplate(route.Slug, p.Target.ID)
+	template, compiled := t.x.Snapshot().DuplexTemplate(route, p.Target.ID)
 	if !compiled || template.Dialect() != t.descriptor.Dialect {
 		return p, nil, duplexrelay.PolicyClose(fault.ServerError(http.StatusBadGateway, "upstream_error", "The selected target has no compiled native duplex contract."), "profile unavailable")
 	}

@@ -284,7 +284,7 @@ func (u batchFileUpload) contract() (strictBatchContract, *fault.Error) {
 	if !u.x.Plan.Strict() {
 		return strictBatchContract{}, nil
 	}
-	template, ok := u.x.Snapshot().DurableTemplate(u.route.Slug, u.pin.Target.ID)
+	template, ok := u.x.Snapshot().DurableTemplate(u.route, u.pin.Target.ID)
 	if !ok {
 		return strictBatchContract{}, fault.InvalidRequest("target_capability", "The selected target has no strict batch contract.", nil)
 	}

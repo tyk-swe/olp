@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -157,8 +158,9 @@ func TestRealtimeWebRTCWildcardPrefixBindingAndRejection(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/realtime/calls", nil)
 	x := k.Entry.SessionCall(httptest.NewRecorder(), req, wire.Realtime, "webrtc")
 	k.Entry.BindAuthority(x, auth)
+	deps.Limits = k.Services.UnboundedPinLimits
 	ct := callTurn{surface: surface{kernel: deps}, r: req, x: x, authority: auth}
-	route, _, e := ct.routeForCall("openai/gpt-realtime", &webrtcCallRequest{bodyBytes: 128})
+	route, snapshot, e := ct.routeForCall("openai/gpt-realtime", &webrtcCallRequest{bodyBytes: 128})
 	if e != nil {
 		t.Fatalf("routeForCall(concrete) error = %+v", e)
 	}
@@ -175,10 +177,43 @@ func TestRealtimeWebRTCWildcardPrefixBindingAndRejection(t *testing.T) {
 		t.Fatalf("webrtc pin model = (%q, %q), want rt-gpt-realtime", pin.Model, pin.Target.ProviderModel)
 	}
 
+	body, e := ct.boundSession(snapshot, route, pin, "openai/gpt-realtime", &webrtcCallRequest{session: json.RawMessage(`{"model":"openai/gpt-realtime"}`)})
+	var session struct {
+		Model string `json:"model"`
+	}
+	if e != nil || json.Unmarshal(body, &session) != nil || session.Model != "rt-gpt-realtime" {
+		t.Fatalf("bound WebRTC session = %s, error = %v", body, e)
+	}
+
 	xBad := k.Entry.SessionCall(httptest.NewRecorder(), req, wire.Realtime, "webrtc")
 	k.Entry.BindAuthority(xBad, auth)
 	ctBad := callTurn{surface: surface{kernel: deps}, r: req, x: xBad, authority: auth}
 	if _, _, e := ctBad.routeForCall("openai/*", &webrtcCallRequest{bodyBytes: 128}); e == nil || e.Status != http.StatusNotFound {
 		t.Fatalf("routeForCall(\"openai/*\") = %+v, want 404", e)
+	}
+}
+
+func TestStrictRealtimeWebSocketWildcardHandshake(t *testing.T) {
+	t.Parallel()
+	k, auth := newRealtimeWildcardKernel(t, "realtime", true, "openai/*", "rt-*", "rt-gpt-realtime")
+	req := httptest.NewRequest(http.MethodGet, "/v1/realtime?model=openai/gpt-realtime", nil)
+	req.Header.Set("Authorization", "Bearer test")
+	x := k.Entry.SessionCall(httptest.NewRecorder(), req, wire.Realtime, "realtime")
+	k.Entry.BindAuthority(x, auth)
+	deps := Dependencies{Entry: k.Entry, Retained: k.Retained}
+	st := sessionTurn{surface: surface{kernel: deps}, r: req, x: x, authority: auth, end: &sessionEnd{}}
+	route, e := st.route()
+	if e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	pin, e := st.pin(ctx, route)
+	if e != nil || pin.Model != "rt-gpt-realtime" {
+		t.Fatalf("pin = %+v, error = %v", pin, e)
+	}
+	req.URL.RawQuery += "&model=openai/gpt-realtime"
+	if _, e := st.route(); e == nil || e.Status != http.StatusBadRequest {
+		t.Fatalf("duplicate handshake model error = %v", e)
 	}
 }

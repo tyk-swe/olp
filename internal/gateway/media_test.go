@@ -761,3 +761,49 @@ func TestTranscriptUsageAcrossDeliveryModes(t *testing.T) {
 		})
 	}
 }
+
+func TestMediaWildcardModelDispatch(t *testing.T) {
+	t.Parallel()
+	for _, fidelity := range []string{routing.FidelityTransformed, routing.FidelityStrict} {
+		t.Run(fidelity, func(t *testing.T) {
+			h := newSurfaceHarness(t, false)
+			h.republish(func(snapshot *routing.Snapshot, a, _ routing.Provider) {
+				a.Capabilities = []routing.Capability{{Model: "image-1", Operation: string(media.OpImageGeneration), Surface: "openai", Mode: "unary"}}
+				snapshot.Providers[a.ID] = a
+				route := snapshot.Routes[routeSlug]
+				delete(snapshot.Routes, routeSlug)
+				route.Slug = "art/*"
+				route.Fidelity.Mode = fidelity
+				route.Operations = []string{string(media.OpImageGeneration)}
+				route.Targets = route.Targets[:1]
+				route.Targets[0].ProviderModel = "image-*"
+				snapshot.Routes[route.Slug] = route
+			})
+			h.mock.answer("a", func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Model string `json:"model"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Model != "image-1" {
+					t.Errorf("upstream model = %q, err = %v", body.Model, err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"created":1,"data":[{"b64_json":"`+onePixelPNGBase64+`"}]}`)
+			})
+			for _, tc := range []struct {
+				model  string
+				status int
+			}{{"art/*", http.StatusNotFound}, {"art/1", http.StatusOK}} {
+				request := fmt.Appendf(nil, `{"model":%q,"prompt":"a red fox"}`, tc.model)
+				resp := h.do(t.Context(), http.MethodPost, "/v1/images/generations", fullKey, request, nil)
+				defer func() { _ = resp.Body.Close() }()
+				got := h.record(t, resp)
+				if got.Status != tc.status {
+					t.Errorf("%s returned HTTP %d, want %d: %v", tc.model, got.Status, tc.status, got.Body)
+				}
+			}
+			if calls := h.mock.count("a"); calls != 1 {
+				t.Errorf("got %d upstream calls, want 1", calls)
+			}
+		})
+	}
+}
