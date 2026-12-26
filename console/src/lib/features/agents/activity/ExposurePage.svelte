@@ -46,6 +46,8 @@
   key={(value) => value.id}
   label={SECTIONS.pendingAgentSpend}
   loading={SECTION_COPY.pendingAgentSpend.loading}
+  filtering={Boolean(filter)}
+  itemLabel={['pending debit', 'pending debits']}
   emptyTitle={SECTION_COPY.pendingAgentSpend.emptyTitle}
   emptyText="Provisional and observed execution debits appear here once agent tool or model runs execute."
   columns={[

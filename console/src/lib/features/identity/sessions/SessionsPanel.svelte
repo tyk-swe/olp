@@ -69,6 +69,8 @@
   label="Sessions"
   loading="Loading sessions…"
   busy={sessions.isPlaceholderData}
+  filtering={canManage ? Boolean(selectedUser) : undefined}
+  itemLabel={['session', 'sessions']}
   emptyWhen={sessionsEmpty}
   emptyTitle="No active sessions"
   emptyText="Active browser sessions will appear here when members sign in."

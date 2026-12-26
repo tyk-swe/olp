@@ -72,6 +72,9 @@
     loading="Loading providers…"
     updating={providers.isPlaceholderData}
     busy={providers.isPlaceholderData}
+    filtering={Boolean(listState.applied)}
+    statusPending={listState.search !== listState.applied}
+    itemLabel={['provider', 'providers']}
     emptyWhen={providers.data?.items.length === 0 && listState.history.length === 0}
     emptyTitle={listState.applied ? 'No matching providers' : 'No providers configured'}
     emptyText={listState.applied

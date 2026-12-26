@@ -2,6 +2,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { untrack } from 'svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import Button from '#lib/components/Button.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
@@ -98,6 +99,12 @@
     />
     {#if draft.protocol}
       <InputField label="Search models" type="search" bind:value={term} />
+      <FilterStatus
+        count={matches.length}
+        filtering={Boolean(term.trim())}
+        filterKey={`${draft.protocol}:${term.trim()}`}
+        itemLabel={['model', 'models']}
+      />
       <div class="page-actions">
         <Button
           small

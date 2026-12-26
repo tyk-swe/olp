@@ -52,6 +52,8 @@
   key={(delegation) => delegation.id}
   label="Delegations"
   loading="Loading delegations…"
+  filtering={Boolean(applied.project || applied.delegationID)}
+  itemLabel={['delegation', 'delegations']}
   emptyTitle="No delegations in this view"
   emptyText="Active and historical agent delegations matching your filters will appear here."
   columns={[

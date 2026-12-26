@@ -7,6 +7,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -86,6 +87,37 @@
         .includes(term)
     ) ?? []
   );
+  const catalogProviders = $derived(
+    (registry.data?.items ?? []).filter((item) =>
+      [item.package, item.name, item.description, ...item.providers, ...item.auth_types, ...item.suggested_origins]
+        .join(' ')
+        .toLowerCase()
+        .includes(term)
+    )
+  );
+  const filtering = $derived(Boolean(term) || kind !== 'all');
+  const visibleCount = $derived(
+    catalog
+      ? (providers ? catalogProviders.length : 0) + (wasm ? matches.length : 0)
+      : (providers ? active.length : 0) + (wasm ? modules.length : 0)
+  );
+  const statusPending = $derived(
+    catalog
+      ? Boolean(
+          (providers &&
+            (registry.isPending ||
+              registry.isError ||
+              registry.isFetching ||
+              builds.isPending ||
+              builds.isError ||
+              builds.isFetching)) ||
+          (wasm && (index.isPending || index.isError || index.isFetching))
+        )
+      : Boolean(
+          (providers && (builds.isPending || builds.isError || builds.isFetching)) ||
+          (wasm && (plugins.isPending || plugins.isError || plugins.isFetching))
+        )
+  );
   const managed = $derived(runtime.data?.enabled && runtime.data.healthy && runtime.data.driver !== 'none');
   const stage = $derived(
     managed
@@ -154,6 +186,14 @@
         <Button aria-expanded={custom} onclick={() => (custom = !custom)}>Custom +</Button>
       {/if}
     </div>
+    <FilterStatus
+      count={visibleCount}
+      {filtering}
+      filterKey={`${view}:${term}:${kind}`}
+      itemLabel={['plugin', 'plugins']}
+      emptyMessage={filtering ? 'No matching plugins' : 'No plugins installed'}
+      pending={statusPending}
+    />
     {#if providers}
       <QueryView query={runtime} loading="Checking runtime…" compact>
         {#if runtime.data && !managed}

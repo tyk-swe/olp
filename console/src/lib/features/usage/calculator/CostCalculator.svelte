@@ -127,6 +127,8 @@
         rows={routeResult}
         key={(item) => item.key}
         label="Simulated target costs"
+        filtering={Boolean(routeResult)}
+        itemLabel={['target', 'targets']}
         columns={['Target', 'Eligible', { label: 'Minimum', num: true }, { label: 'Maximum', num: true }]}
       >
         {#snippet row(item)}

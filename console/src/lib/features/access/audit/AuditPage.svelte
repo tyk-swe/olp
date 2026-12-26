@@ -173,6 +173,8 @@
     emptyWhen={auditEmpty}
     emptyTitle="No audit events"
     emptyText="Administrative changes and access events will appear here as they occur."
+    filtering={Boolean(auditSearch(urlFilters))}
+    itemLabel={['audit event', 'audit events']}
     caption="Audit events, newest first"
     columns={['Occurred', 'Actor', 'Action', 'Resource', 'Outcome', 'Source IP', 'User agent']}
     pages={auditEmpty ? undefined : { state: listState, next: audit.data?.nextCursor, label: 'Audit pages' }}

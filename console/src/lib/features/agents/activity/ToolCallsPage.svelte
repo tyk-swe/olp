@@ -68,6 +68,8 @@
   key={(value) => value.id}
   label="Tool calls"
   loading="Loading tool calls…"
+  filtering={Boolean(applied.project || applied.key)}
+  itemLabel={['tool call', 'tool calls']}
   emptyTitle="No tool calls in this view"
   emptyText="Recorded MCP and tool call attempts matching your filters will appear here."
   columns={[
