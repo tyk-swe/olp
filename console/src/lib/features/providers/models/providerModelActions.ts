@@ -127,23 +127,23 @@ export async function applyBatchModelChange(
     try {
       let provider = await getProvider(providerId);
       if (!isCurrent()) return undefined;
-      const shouldActivate = provider.state === 'active' && !provider.pending_activation;
-      const isPending = provider.state === 'active' && provider.pending_activation;
+      const active = provider.state === 'active';
+      const shouldActivate = active && !provider.pending_activation;
       for (let i = 0; i < group.modelIds.length; i += MAX_BATCH_MODELS) {
         const chunk = group.modelIds.slice(i, i + MAX_BATCH_MODELS);
         provider = await setProviderModels(provider, chunk, enabled);
         if (!isCurrent()) return undefined;
+        // Each PATCH commits independently of later chunks and activation.
+        updatedModelIds.push(...chunk);
+        if (active) pendingActivationCount += chunk.length;
+        else savedCount += chunk.length;
       }
       if (shouldActivate) {
         await intent.submit({ id: provider.id, etag: provider.etag }, activateProvider);
         if (!isCurrent()) return undefined;
+        pendingActivationCount -= group.modelIds.length;
         appliedCount += group.modelIds.length;
-      } else if (isPending) {
-        pendingActivationCount += group.modelIds.length;
-      } else {
-        savedCount += group.modelIds.length;
       }
-      updatedModelIds.push(...group.modelIds);
     } catch (cause) {
       if (!isCurrent()) return undefined;
       failures.push({

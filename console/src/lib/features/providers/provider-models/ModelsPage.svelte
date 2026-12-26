@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -104,6 +105,16 @@
   let eligibilityVersion = $state(0);
 
   const inventory = $derived(models.data?.items ?? []);
+  // Refresh selected rows without dropping other pages or changing an open publish draft.
+  $effect(() => {
+    if (bulkOpen || models.isFetching || models.isPlaceholderData || models.isError) return;
+    const rows = inventory;
+    untrack(() => {
+      const refreshed = rows.filter((entry) => entry.model.id in selectedById);
+      if (refreshed.length) selectPageModels(refreshed, true);
+    });
+  });
+
   const filtering = $derived(Boolean(applied.search) || applied.surface !== 'all' || applied.eligibility !== 'all');
   function message(error: unknown) {
     return errorMessage(error, 'The model inventory could not be loaded.');
@@ -127,8 +138,8 @@
   function selectPageModels(entries: ProviderModelInventory[], selected: boolean) {
     const next = { ...selectedById };
     for (const entry of entries) {
-      if (selected) {
-        if (canManage || isEligibleForBulkPublish(entry)) next[entry.model.id] = entry;
+      if (selected && (canManage || isEligibleForBulkPublish(entry))) {
+        next[entry.model.id] = entry;
       } else {
         delete next[entry.model.id];
       }
@@ -189,7 +200,7 @@
       async (result) => {
         if (!result) return;
         if (result.updatedModelIds.length > 0) {
-          if (result.failures.length === 0) {
+          if (result.updatedModelIds.length === targets.length) {
             clearSelection();
           } else {
             const next = { ...selectedById };

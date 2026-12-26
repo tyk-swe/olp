@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { json, routes, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { listProviderKinds, listProviderModelInventoryPage } from '#lib/domain/providers/api.js';
 import {
   declareProviderModels,
@@ -140,6 +140,46 @@ describe('provider model API', () => {
       })
     );
     expect(await setProviderModels(provider, ['m1', 'm2'], true)).toEqual(provider);
+  });
+
+  it('keeps an earlier batch saved but unpublished when a later PATCH conflicts', async () => {
+    const entries = Array.from({ length: 65 }, (_, index) => ({
+      provider_id: provider.id,
+      provider_name: provider.name,
+      model: providerModel({ id: `m${index}` })
+    }));
+    const active = { ...provider, state: 'active' };
+    const activate = vi.fn();
+    const patches: { etag: string | null; model_ids: string[] }[] = [];
+    serve(
+      routes({
+        [`GET ${providerPath}`]: active,
+        [`PATCH ${providerPath}/models`]: async (request) => {
+          const { model_ids } = await request.json();
+          patches.push({ etag: request.headers.get('If-Match'), model_ids });
+          return patches.length === 1
+            ? { ...active, etag: 'second', pending_activation: true }
+            : problem(412, 'The provider changed.');
+        },
+        [`POST ${providerPath}/activate`]: activate
+      })
+    );
+
+    const result = await applyBatchModelChange(entries, true, new MutationIntent(), () => true);
+    const saved = entries.slice(0, 64).map((entry) => entry.model.id);
+    expect(patches).toEqual([
+      { etag: `"${provider.etag}"`, model_ids: saved },
+      { etag: '"second"', model_ids: ['m64'] }
+    ]);
+    expect(activate).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      updatedModelIds: saved,
+      appliedCount: 0,
+      pendingActivationCount: 64,
+      savedCount: 0,
+      error: 'Fixture provider: The provider changed.'
+    });
+    expect(result?.notice).toContain('Saved eligibility for 64 models.');
   });
 
   it('groups batch model updates by provider and respects pending_activation', async () => {
