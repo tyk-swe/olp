@@ -238,7 +238,7 @@ func TestProxySessionListPaginationAndBounds(t *testing.T) {
 				Resources: []upstream.Resource{{URI: "file:///p2", Name: "p2"}},
 			}, nil
 		default:
-			t.Fatalf("unexpected resources cursor %q", cursor)
+			t.Errorf("unexpected resources cursor %q", cursor)
 			return upstream.ResourceList{}, nil
 		}
 	}
@@ -267,7 +267,7 @@ func TestProxySessionListPaginationAndBounds(t *testing.T) {
 				ResourceTemplates: []upstream.ResourceTemplate{{URITemplate: "file:///t2/{id}", Name: "t2"}},
 			}, nil
 		default:
-			t.Fatalf("unexpected template cursor %q", cursor)
+			t.Errorf("unexpected template cursor %q", cursor)
 			return upstream.ResourceTemplateList{}, nil
 		}
 	}
@@ -296,7 +296,7 @@ func TestProxySessionListPaginationAndBounds(t *testing.T) {
 				Prompts: []upstream.Prompt{{Name: "second"}},
 			}, nil
 		default:
-			t.Fatalf("unexpected prompt cursor %q", cursor)
+			t.Errorf("unexpected prompt cursor %q", cursor)
 			return upstream.PromptList{}, nil
 		}
 	}
