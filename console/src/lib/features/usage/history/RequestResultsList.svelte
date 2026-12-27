@@ -106,7 +106,113 @@
     const rounded = Number(score.toFixed(2));
     return rounded > 0 ? `+${rounded}` : `${rounded}`;
   }
+
+  function formatLatencyPair(request: RequestListItem): string {
+    const ttft = request.first_byte_ms == null ? '—' : `${request.first_byte_ms} ms`;
+    const total = request.total_latency_ms == null ? '—' : `${request.total_latency_ms} ms`;
+    return `${ttft} / ${total}`;
+  }
+
+  function formatCacheTokens(request: RequestListItem): string {
+    return `${formatInteger(request.cached_input_tokens)} cached · ${formatInteger(request.cache_write_input_tokens)} cache write`;
+  }
+
+  function traceHref(traceId: string): string {
+    return resolve(`traces/${encodeURIComponent(traceId)}`);
+  }
+
+  function detailHref(requestId: string): string {
+    return resolve(`requests/${requestId}${page.url.search}`);
+  }
 </script>
+
+{#snippet routeMeta(request: RequestListItem)}
+  <strong>{request.route}</strong><small>
+    {stateTitle(request.operation)} · {request.surface}
+  </small>
+  {#if request.session_id}
+    <a
+      class="session-link mono"
+      href={resolve(`requests?session_id=${encodeURIComponent(request.session_id)}`)}
+      aria-label={`${request.session_id} — filter by session`}
+    >
+      {request.session_id}
+    </a>
+  {/if}
+{/snippet}
+
+{#snippet statusBadges(request: RequestListItem)}
+  <StatusBadge
+    tone={statusTone(request.status_code, request.error_class)}
+    label={statusLabel(request.status_code, request.error_class)}
+  />
+  {#if request.cache_result}
+    <StatusBadge
+      tone={cacheResultTone(request.cache_result)}
+      label={`Cache: ${request.cache_result}`}
+      title={`Response cache: ${request.cache_result}`}
+    />
+  {/if}
+{/snippet}
+
+{#snippet captureNote(request: RequestListItem)}
+  {#if request.payload_captured}
+    <small class="capture-note">
+      <span>Capture queued</span>
+      <InfoPopover
+        label="About capture delivery"
+        text="Queued for capture, so delivery is not guaranteed"
+        tone="warning"
+      />
+    </small>
+  {/if}
+{/snippet}
+
+{#snippet latencyCell(request: RequestListItem, mobile = false)}
+  {formatLatencyPair(request)}
+  {#if sessionActive}
+    <div class="latency-track" class:mobile-latency-track={mobile} aria-hidden="true">
+      <div
+        class="latency-fill"
+        class:latency-fill-error={isRequestError(request)}
+        style={`width: ${latencyBarWidth(request.total_latency_ms)}%`}
+      ></div>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet costDisplay(request: RequestListItem)}
+  <span class:unpriced={request.unpriced}>
+    {formatCost(request.estimated_cost, request.currency)}
+  </span>{#if request.usage_complete === false}<small class="warning-text">Incomplete usage</small>{/if}
+{/snippet}
+
+{#snippet feedbackDisplay(request: RequestListItem)}
+  {#if (request.feedback_count ?? 0) > 0 && request.feedback_score != null}
+    <StatusBadge
+      tone={feedbackTone(request.feedback_score)}
+      label={formatFeedbackScore(request.feedback_score)}
+      title={`Weighted average score across ${request.feedback_count} feedback entries`}
+    />
+    <small>{request.feedback_count} {request.feedback_count === 1 ? 'score' : 'scores'}</small>
+  {:else}
+    —
+  {/if}
+{/snippet}
+
+{#snippet actionLinks(request: RequestListItem, variant: 'desktop' | 'mobile')}
+  {@const linkClass = variant === 'desktop' ? 'table-link' : 'button button-secondary'}
+  {#if request.trace_id}
+    <a class={linkClass} href={traceHref(request.trace_id)} aria-label={`Trace request ${request.id}`}> Trace </a>
+  {/if}
+  <a
+    class={linkClass}
+    href={detailHref(request.id)}
+    aria-label={variant === 'desktop' ? `View request ${request.id}` : `View timeline for request ${request.id}`}
+  >
+    {variant === 'desktop' ? 'View' : 'View timeline'}
+  </a>
+{/snippet}
 
 {#if !queryProblem && listState.applied.session_id && requests.data && !requests.isPending && !requests.isError && !requests.isPlaceholderData}
   <SessionTimeline
@@ -185,100 +291,32 @@
           </small>
         </td>
         <td>
-          <strong>{request.route}</strong><small>
-            {stateTitle(request.operation)} · {request.surface}
-          </small>
-          {#if request.session_id}
-            <a
-              class="session-link mono"
-              href={resolve(`requests?session_id=${encodeURIComponent(request.session_id)}`)}
-              aria-label={`${request.session_id} — filter by session`}
-            >
-              {request.session_id}
-            </a>
-          {/if}
+          {@render routeMeta(request)}
         </td>
         <td>
           <div class="status-badges">
-            <StatusBadge
-              tone={statusTone(request.status_code, request.error_class)}
-              label={statusLabel(request.status_code, request.error_class)}
-            />
-            {#if request.cache_result}
-              <StatusBadge
-                tone={cacheResultTone(request.cache_result)}
-                label={`Cache: ${request.cache_result}`}
-                title={`Response cache: ${request.cache_result}`}
-              />
-            {/if}
+            {@render statusBadges(request)}
           </div>
-          {#if request.payload_captured}
-            <small class="capture-note">
-              <span>Capture queued</span>
-              <InfoPopover
-                label="About capture delivery"
-                text="Queued for capture, so delivery is not guaranteed"
-                tone="warning"
-              />
-            </small>
-          {/if}
+          {@render captureNote(request)}
         </td>
         <td class="num">{request.attempt_count}</td>
         <td class="num">
-          {request.first_byte_ms == null ? '—' : `${request.first_byte_ms} ms`} / {request.total_latency_ms == null
-            ? '—'
-            : `${request.total_latency_ms} ms`}
-          {#if sessionActive}
-            <div class="latency-track" aria-hidden="true">
-              <div
-                class="latency-fill"
-                class:latency-fill-error={isRequestError(request)}
-                style={`width: ${latencyBarWidth(request.total_latency_ms)}%`}
-              ></div>
-            </div>
-          {/if}
+          {@render latencyCell(request, false)}
         </td>
         <td class="num">
           {formatInteger(request.input_tokens)} in<br />{formatInteger(request.output_tokens)} out<small>
-            {formatInteger(request.cached_input_tokens)} cached · {formatInteger(request.cache_write_input_tokens)}
-            write
+            {formatCacheTokens(request)}
           </small>
         </td>
         <td class="num">
-          <span class:unpriced={request.unpriced}>
-            {formatCost(request.estimated_cost, request.currency)}
-          </span>{#if request.usage_complete === false}<small class="warning-text"> Incomplete usage </small>{/if}
+          {@render costDisplay(request)}
         </td>
         <td class="num">
-          {#if (request.feedback_count ?? 0) > 0 && request.feedback_score != null}
-            <StatusBadge
-              tone={feedbackTone(request.feedback_score)}
-              label={formatFeedbackScore(request.feedback_score)}
-              title={`Weighted average score across ${request.feedback_count} feedback entries`}
-            />
-            <small>{request.feedback_count} {request.feedback_count === 1 ? 'score' : 'scores'}</small>
-          {:else}
-            —
-          {/if}
+          {@render feedbackDisplay(request)}
         </td>
         <td>
           <div class="row-actions">
-            {#if request.trace_id}
-              <a
-                class="table-link"
-                href={resolve(`traces/${encodeURIComponent(request.trace_id)}`)}
-                aria-label={`Trace request ${request.id}`}
-              >
-                Trace
-              </a>
-            {/if}
-            <a
-              class="table-link"
-              href={resolve(`requests/${request.id}${page.url.search}`)}
-              aria-label={`View request ${request.id}`}
-            >
-              View
-            </a>
+            {@render actionLinks(request, 'desktop')}
           </div>
         </td>
       {/snippet}
@@ -290,41 +328,11 @@
         <li class="card">
           <div class="mobile-result-heading">
             <div>
-              <strong>{request.route}</strong><small>
-                {stateTitle(request.operation)} · {request.surface}
-              </small>
-              {#if request.session_id}
-                <a
-                  class="session-link mono"
-                  href={resolve(`requests?session_id=${encodeURIComponent(request.session_id)}`)}
-                  aria-label={`${request.session_id} — filter by session`}
-                >
-                  {request.session_id}
-                </a>
-              {/if}
+              {@render routeMeta(request)}
             </div>
             <div class="mobile-badges">
-              <StatusBadge
-                tone={statusTone(request.status_code, request.error_class)}
-                label={statusLabel(request.status_code, request.error_class)}
-              />
-              {#if request.cache_result}
-                <StatusBadge
-                  tone={cacheResultTone(request.cache_result)}
-                  label={`Cache: ${request.cache_result}`}
-                  title={`Response cache: ${request.cache_result}`}
-                />
-              {/if}
-              {#if request.payload_captured}
-                <small class="capture-note">
-                  <span>Capture queued</span>
-                  <InfoPopover
-                    label="About capture delivery"
-                    text="Queued for capture, so delivery is not guaranteed"
-                    tone="warning"
-                  />
-                </small>
-              {/if}
+              {@render statusBadges(request)}
+              {@render captureNote(request)}
             </div>
           </div>
           <dl class="stack">
@@ -339,69 +347,38 @@
               </dd>
             </div>
             <div>
+              <dt>Attempts</dt>
+              <dd>{request.attempt_count}</dd>
+            </div>
+            <div>
               <dt>TTFT / latency</dt>
               <dd>
-                {request.first_byte_ms == null ? '—' : `${request.first_byte_ms} ms`} / {request.total_latency_ms ==
-                null
-                  ? '—'
-                  : `${request.total_latency_ms} ms`}
-                {#if sessionActive}
-                  <div class="latency-track mobile-latency-track" aria-hidden="true">
-                    <div
-                      class="latency-fill"
-                      class:latency-fill-error={isRequestError(request)}
-                      style={`width: ${latencyBarWidth(request.total_latency_ms)}%`}
-                    ></div>
-                  </div>
-                {/if}
+                {@render latencyCell(request, true)}
               </dd>
             </div>
             <div>
               <dt>Tokens</dt>
               <dd>
-                {formatInteger(request.input_tokens)} in · {formatInteger(request.output_tokens)} out · {formatInteger(
-                  request.cached_input_tokens
-                )} cached · {formatInteger(request.cache_write_input_tokens)} cache write
+                {formatInteger(request.input_tokens)} in · {formatInteger(request.output_tokens)} out · {formatCacheTokens(
+                  request
+                )}
               </dd>
             </div>
             <div>
               <dt>Cost</dt>
-              <dd class:unpriced={request.unpriced}>
-                {formatCost(request.estimated_cost, request.currency)}
+              <dd>
+                {@render costDisplay(request)}
               </dd>
             </div>
             <div>
               <dt>Feedback</dt>
               <dd>
-                {#if (request.feedback_count ?? 0) > 0 && request.feedback_score != null}
-                  <StatusBadge
-                    tone={feedbackTone(request.feedback_score)}
-                    label={formatFeedbackScore(request.feedback_score)}
-                  />
-                  ({request.feedback_count})
-                {:else}
-                  —
-                {/if}
+                {@render feedbackDisplay(request)}
               </dd>
             </div>
           </dl>
           <div class="mobile-card-actions">
-            {#if request.trace_id}
-              <a
-                class="button button-secondary"
-                href={resolve(`traces/${encodeURIComponent(request.trace_id)}`)}
-                aria-label={`Trace request ${request.id}`}
-              >
-                Trace
-              </a>
-            {/if}
-            <a
-              class="button button-secondary"
-              href={resolve(`requests/${request.id}${page.url.search}`)}
-              aria-label={`View timeline for request ${request.id}`}
-            >
-              View timeline
-            </a>
+            {@render actionLinks(request, 'mobile')}
           </div>
         </li>
       {/each}
@@ -442,10 +419,12 @@
     gap: 0.375rem;
   }
   td strong,
-  td small {
+  td small,
+  dd small {
     display: block;
   }
-  td small {
+  td small,
+  dd small {
     margin-top: 0.15rem;
     color: var(--foreground-muted);
   }
