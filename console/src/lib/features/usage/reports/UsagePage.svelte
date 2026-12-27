@@ -120,6 +120,12 @@
     };
   });
 
+  const isRefreshing = $derived(
+    usage.isFetching ||
+      (canViewTelemetry && (telemetry.isFetching || telemetryBreakdown.isFetching)) ||
+      (canViewCacheStats && cacheStats.isFetching)
+  );
+
   function refreshUsage() {
     void usage.refetch();
     if (canViewTelemetry) {
@@ -176,7 +182,7 @@
   />
   <div class="page-actions">
     {@render children?.()}
-    <Button onclick={refreshUsage} busy={usage.isFetching} disabled={Boolean(urlProblem)}>Refresh</Button>
+    <Button onclick={refreshUsage} busy={isRefreshing} disabled={Boolean(urlProblem)}>Refresh</Button>
     <Button onclick={exportCsv} busy={exporting} disabled={Boolean(urlProblem)}>
       {exporting ? 'Exporting…' : 'Download CSV'}
     </Button>
