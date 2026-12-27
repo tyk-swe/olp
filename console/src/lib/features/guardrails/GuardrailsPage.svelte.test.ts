@@ -4,6 +4,7 @@ import { json, managerMembership, problem, routes, serve } from '#lib/session/te
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import GuardrailsPage from './GuardrailsPage.svelte';
+import type { TestDrawerMode } from './GuardrailTestDrawer.svelte';
 
 const policyAttachment = (overrides: Record<string, string | number | null> = {}) => ({
   id: 'attachment',
@@ -477,7 +478,7 @@ it('renders plain-language check types in the table and grouped optgroup options
   );
 });
 
-it('loads checks and policies in the Try tab and compares selected targets side by side with error isolation', async () => {
+it('loads checks and policies in the Test guardrails drawer and compares selected targets side by side with error isolation', async () => {
   const compares = vi.fn();
   const checkOne = {
     ...original,
@@ -559,6 +560,14 @@ it('loads checks and policies in the Try tab and compares selected targets side 
                   outcome: 'blocked',
                   categories: ['policy.restricted'],
                   latency_ms: 5
+                },
+                {
+                  guardrail_id: 'hidden-rbac-check-uuid',
+                  revision: 'hidden-rbac-rev-uuid',
+                  phase: 'input',
+                  action: 'block',
+                  outcome: 'allowed',
+                  latency_ms: 2
                 }
               ],
               segments: [{ id: 'text', role: 'user', text: 'hello restricted' }]
@@ -570,37 +579,41 @@ it('loads checks and policies in the Try tab and compares selected targets side 
     ['read', 'playground']
   );
 
-  const { target } = mountWithState(GuardrailsPage, { tab: 'try' }, { attach: true });
+  const { target } = mountWithState(GuardrailsPage, { tab: 'policies', initialTestMode: 'try' }, { attach: true });
   await eventually(() => {
-    expect(target.textContent).toContain('Keyword blocker');
-    expect(target.textContent).toContain('Production input policy');
+    const dialog = target.querySelector('dialog[open]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('Keyword blocker');
+    expect(dialog?.textContent).toContain('Production input policy');
   });
 
+  const dialog = target.querySelector<HTMLDialogElement>('dialog[open]')!;
+
   // External endpoint warning is visible
-  expect(target.textContent).toContain('External guardrails transmit sample text to their configured endpoints');
+  expect(dialog.textContent).toContain('External guardrails transmit sample text to their configured endpoints');
 
   // Select both standalone checks and the saved policy
-  const checkboxes = [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const checkboxes = [...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
   expect(checkboxes).toHaveLength(3);
   for (const checkbox of checkboxes) {
     checkbox.click();
   }
   await tick();
 
-  expect(target.textContent).toContain('3 / 8 selected');
+  expect(dialog.textContent).toContain('3 / 8 selected');
 
   // Change the first standalone check's action to redact
   const actionSelect =
-    target.querySelector<HTMLSelectElement>('select[aria-label="Action for Keyword blocker"]') ??
-    [...target.querySelectorAll<HTMLSelectElement>('select')].find((select) =>
+    dialog.querySelector<HTMLSelectElement>('select[aria-label="Action for Keyword blocker"]') ??
+    [...dialog.querySelectorAll<HTMLSelectElement>('select')].find((select) =>
       select.closest('.target-row')?.textContent?.includes('Keyword blocker')
     );
   expect(actionSelect).toBeDefined();
   setFieldValue(actionSelect!, 'redact');
 
-  const textarea = target.querySelector<HTMLTextAreaElement>('textarea')!;
+  const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
   setFieldValue(textarea, 'hello restricted');
-  submitForm(target);
+  submitForm(dialog);
 
   await eventually(() =>
     expect(compares).toHaveBeenCalledExactlyOnceWith({
@@ -615,9 +628,10 @@ it('loads checks and policies in the Try tab and compares selected targets side 
   );
 
   await eventually(() => {
-    const cards = [...target.querySelectorAll('.compare-card')];
+    const cards = [...dialog.querySelectorAll('.compare-card')];
     expect(cards).toHaveLength(3);
     expect(cards[0].textContent).toContain('Keyword blocker');
+    expect(cards[0].textContent).toContain('Input');
     expect(cards[0].textContent).toContain('Redacted');
     expect(cards[0].textContent).toContain('3 ms');
     expect(cards[0].textContent).toContain('keywords');
@@ -629,7 +643,175 @@ it('loads checks and policies in the Try tab and compares selected targets side 
 
     expect(cards[2].textContent).toContain('Production input policy');
     expect(cards[2].textContent).toContain('Blocked');
+    expect(cards[2].textContent).toContain('Restricted check');
+    expect(cards[2].textContent).not.toContain('hidden-rbac-check-uuid');
     expect(cards[2].textContent).toContain('5 ms');
     expect(cards[2].textContent).toContain('policy.restricted');
   });
+});
+
+it('renders collapsible Credentials section on the Checks tab and opens it when requested', async () => {
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/guardrails': () => ({ items: [original] }),
+      'GET /api/v1/guardrail-credentials': () => ({
+        items: [{ id: 'cred-uuid-1', name: 'Lakera prod key', project_id: 'project' }]
+      })
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'checks', initialCredentialsOpen: true }, { attach: true });
+  await eventually(() => {
+    expect(target.textContent).toContain('Lakera prod key');
+  });
+  expect(target.textContent).not.toContain('cred-uuid-1');
+});
+
+it('opens the Test guardrails drawer pre-selected for a policy when clicking Try on a policy row', async () => {
+  const savedPolicy = {
+    ...original,
+    id: 'policy-1',
+    policy_id: 'policy-1',
+    name: 'Production PII & Secrets',
+    revision: 4,
+    revision_id: 'pol-rev-4',
+    active_revision_id: 'pol-rev-4'
+  };
+  serve(
+    routes({
+      'GET /api/v1/guardrails': () => ({ items: [original] }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [savedPolicy] })
+    }),
+    ['read', 'playground']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'policies' }, { attach: true });
+  await eventually(() => {
+    expect(target.textContent).toContain('Production PII & Secrets');
+  });
+  clickButton(target, 'Try Production PII & Secrets');
+  await eventually(() => {
+    const dialog = target.querySelector('dialog[open]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('1 / 8 selected');
+  });
+});
+
+it('opens the Test guardrails drawer pre-filled for a route when clicking Preview on an attachment card', async () => {
+  const routeId = '00000000-0000-4000-8000-000000000022';
+  serve(
+    routes({
+      'GET /api/v1/guardrail-attachments': () => ({
+        items: [policyAttachment({ scope: 'route', scope_id: routeId, policy_revision_id: 'pol-rev-4' })]
+      }),
+      'GET /api/v1/guardrail-policies': () => ({
+        items: [
+          {
+            ...original,
+            policy_id: 'original',
+            name: 'Production PII & Secrets',
+            revision: 4,
+            revision_id: 'pol-rev-4'
+          }
+        ]
+      }),
+      'GET /api/v1/routes': () => ({
+        items: [
+          {
+            id: routeId,
+            slug: 'prod-chat-gateway',
+            project_id: 'project',
+            state: 'active',
+            latest_revision: { id: 'r1', revision: 1, operations: ['generation'], fidelity: { mode: 'transformed' } }
+          }
+        ]
+      }),
+      'GET /api/v1/api-keys': () => ({ items: [{ id: 'key-1', name: 'prod-checkout', project_id: 'project' }] })
+    }),
+    ['read']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'attachments' }, { attach: true });
+  await eventually(() => {
+    expect(target.textContent).toContain('prod-chat-gateway');
+  });
+  clickButton(target, 'Preview prod-chat-gateway');
+  await eventually(() => {
+    const dialog = target.querySelector('dialog[open]');
+    expect(dialog).not.toBeNull();
+    const routeSelect = dialog?.querySelector<HTMLSelectElement>('select');
+    expect(routeSelect?.value).toBe(routeId);
+  });
+});
+
+it('re-opens the Test guardrails drawer on repeat initialTestMode navigation after closing and clearing', async () => {
+  const onCloseTestDrawer = vi.fn();
+  serve(
+    routes({
+      'GET /api/v1/guardrails': () => ({ items: [original] }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [original] }),
+      'GET /api/v1/routes': () => ({ items: [] }),
+      'GET /api/v1/api-keys': () => ({ items: [] }),
+      'GET /api/v1/operation-dialects': () => ({ items: [] })
+    }),
+    ['read', 'playground']
+  );
+
+  const props = $state<{ tab: 'policies'; initialTestMode: TestDrawerMode | null; onCloseTestDrawer: () => void }>({
+    tab: 'policies',
+    initialTestMode: 'preview',
+    onCloseTestDrawer
+  });
+
+  const { target } = mountWithState(GuardrailsPage, props, { attach: true });
+
+  const closeDrawer = () => {
+    const closeButton = target.querySelector<HTMLButtonElement>('dialog[open] button[aria-label="Close"]');
+    expect(closeButton).not.toBeNull();
+    closeButton!.click();
+    flushSync();
+  };
+
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).not.toBeNull();
+  });
+
+  closeDrawer();
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).toBeNull();
+  });
+  expect(onCloseTestDrawer).toHaveBeenCalledOnce();
+
+  // Simulate navigating back to /guardrails/policies (clearing ?test=preview)
+  props.initialTestMode = null;
+  flushSync();
+  expect(target.querySelector('dialog[open]')).toBeNull();
+
+  // Simulate navigating again to /guardrails/preview -> /guardrails/policies?test=preview
+  props.initialTestMode = 'preview';
+  flushSync();
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).not.toBeNull();
+  });
+
+  // Closing again notifies parent, and manually opening/closing without initialTestMode does not
+  closeDrawer();
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).toBeNull();
+  });
+  expect(onCloseTestDrawer).toHaveBeenCalledTimes(2);
+
+  props.initialTestMode = null;
+  flushSync();
+  clickButton(target, 'Test guardrails');
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).not.toBeNull();
+  });
+  closeDrawer();
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).toBeNull();
+  });
+  expect(onCloseTestDrawer).toHaveBeenCalledTimes(2);
 });

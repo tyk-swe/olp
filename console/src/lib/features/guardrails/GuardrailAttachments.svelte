@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -10,7 +11,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import type { EntitySource } from '#lib/components/entityOptions.js';
+  import type { EntitySource, EntitySourceResult } from '#lib/components/entityOptions.js';
   import {
     apiKeyOptions,
     organizationOptions,
@@ -24,6 +25,7 @@
   import type { components } from '#lib/management/schema.js';
   import AttachmentControls from './AttachmentControls.svelte';
   import { attachPolicy as attachPolicyAPI, type Policy } from './api';
+  import { createGuardrailNameResolver } from './nameResolver';
   import { scopeLabels } from './scopeLabels';
 
   type Attachment = components['schemas']['GuardrailAttachment'];
@@ -33,13 +35,15 @@
     items,
     policies,
     canEdit,
-    onChanged
+    onChanged,
+    onPreview
   }: {
     refresh: (current: () => boolean) => Promise<void>;
     items: Attachment[];
     policies: Policy[];
     canEdit: boolean;
     onChanged: () => Promise<void>;
+    onPreview?: (attachment: Attachment) => void;
   } = $props();
 
   const attachMutation = useMutation();
@@ -67,37 +71,24 @@
   };
 
   const activeScopePicker = $derived(draft.scope === 'installation' ? null : scopeSources[draft.scope]);
+  const policyResolver = $derived(createGuardrailNameResolver([], policies));
 
   function resolveScopeTarget(
     scope: Attachment['scope'],
     scopeId: string
-  ): { name: string | null; href: string | null } {
-    if (scope === 'installation') return { name: 'Installation', href: null };
-    if (scope === 'organization') {
-      const found = orgsQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve('organizations') : null };
-    }
-    if (scope === 'project') {
-      const found = projectsQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve(`projects/${scopeId}`) : null };
-    }
-    if (scope === 'route') {
-      const found = routesQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve(`routes/${scopeId}`) : null };
-    }
-    if (scope === 'toolset') {
-      const found = toolsetsQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve('agents/toolsets') : null };
-    }
-    if (scope === 'api-key') {
-      const found = keysQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve(`keys/${scopeId}`) : null };
-    }
-    return { name: null, href: null };
-  }
-
-  function resolvePolicyRevision(revisionId: string) {
-    return policies.find((policy) => policy.revision_id === revisionId);
+  ): { name: string | null; href: string | null; loading: boolean } {
+    if (scope === 'installation') return { name: null, href: null, loading: false };
+    const targets: Record<Exclude<Attachment['scope'], 'installation'>, { query: EntitySourceResult; href: string }> = {
+      organization: { query: orgsQuery, href: resolve('organizations') },
+      project: { query: projectsQuery, href: resolve(`projects/${scopeId}`) },
+      route: { query: routesQuery, href: resolve(`routes/${scopeId}`) },
+      toolset: { query: toolsetsQuery, href: resolve('agents/toolsets') },
+      'api-key': { query: keysQuery, href: resolve(`keys/${scopeId}`) }
+    };
+    const { query, href } = targets[scope];
+    const found = query.data?.find((item) => item.value === scopeId);
+    if (found) return { name: found.label, href, loading: false };
+    return { name: null, href: null, loading: query.isEnabled && query.isPending };
   }
 
   async function attach(event: SubmitEvent) {
@@ -129,42 +120,58 @@
     </EmptyState>{:else}<ul>
       {#each items as value (value.id)}
         {@const target = resolveScopeTarget(value.scope, value.scope_id)}
-        {@const policy = resolvePolicyRevision(value.policy_revision_id)}
+        {@const policy = policyResolver.resolvePolicy(value.policy_id ?? '', value.policy_revision_id)}
         <li class="card stack-card">
-          <h3>
-            {scopeLabels[value.scope]} ·
-            {#if target.name && target.href}
-              <a class="table-link" href={target.href}>{target.name}</a>
-            {:else if target.name}
-              {target.name}
-            {:else}
-              <code>{value.scope_id}</code>
+          <div class="attachment-header">
+            <div class="attachment-title">
+              <h3>
+                {#if target.name && target.href}
+                  {scopeLabels[value.scope]} · <a class="table-link" href={target.href}>{target.name}</a>
+                {:else if target.name}
+                  {scopeLabels[value.scope]} · {target.name}
+                {:else if target.loading}
+                  {scopeLabels[value.scope]} · Loading…
+                {:else}
+                  {scopeLabels[value.scope]}
+                {/if}
+              </h3>
+              <p class="muted">
+                Position {value.order} ·
+                {#if policy.resolved}
+                  <a class="table-link" href={resolve('guardrails/policies')}>
+                    {policy.name} · {policy.revision != null ? `Revision ${policy.revision}` : 'Pinned revision'}
+                  </a>
+                {:else}
+                  Policy revision
+                {/if}
+              </p>
+            </div>
+            {#if onPreview}
+              <Button small srContext={target.name ?? scopeLabels[value.scope]} onclick={() => onPreview(value)}>
+                Preview
+              </Button>
             {/if}
-            {#if value.scope !== 'installation'}
-              <span class="id-meta">
-                <code>{value.scope_id}</code>
-                <CopyButton value={value.scope_id} label="Copy ID" context={`scope ${value.scope_id}`} />
-              </span>
-            {/if}
-          </h3>
-          <p class="muted">
-            Position {value.order} ·
-            {#if policy}
-              <a class="table-link" href={resolve('guardrails/policies')}>
-                {policy.name} · Revision {policy.revision}
-              </a>
-            {:else}
-              Policy revision
-            {/if}
-            <span class="id-meta">
-              <code>{value.policy_revision_id}</code>
-              <CopyButton
-                value={value.policy_revision_id}
-                label="Copy ID"
-                context={`policy revision ${value.policy_revision_id}`}
-              />
-            </span>
-          </p>
+          </div>
+          <Advanced label="IDs" defer={false}>
+            <dl class="detail-list id-details">
+              {#if value.scope !== 'installation'}
+                <dt>Scope ID</dt>
+                <dd class="id-meta">
+                  <code>{value.scope_id}</code>
+                  <CopyButton value={value.scope_id} label="Copy ID" context={`scope ${value.scope_id}`} />
+                </dd>
+              {/if}
+              <dt>Policy revision ID</dt>
+              <dd class="id-meta">
+                <code>{value.policy_revision_id}</code>
+                <CopyButton
+                  value={value.policy_revision_id}
+                  label="Copy ID"
+                  context={`policy revision ${value.policy_revision_id}`}
+                />
+              </dd>
+            </dl>
+          </Advanced>
           {#if value.id && value.etag}{#key value.policy_revision_id}<AttachmentControls
                 value={{ ...value, id: value.id, etag: value.etag }}
                 {policies}
@@ -225,12 +232,27 @@
     overflow-wrap: anywhere;
   }
 
+  .attachment-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+  }
+
+  .attachment-title {
+    min-width: 0;
+  }
+
+  .id-details {
+    margin: 0;
+  }
+
   .id-meta {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.375rem;
-    margin-left: 0.375rem;
     font-size: var(--text-caption);
     font-weight: 400;
   }

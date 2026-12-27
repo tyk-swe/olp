@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
@@ -11,11 +13,27 @@
   import { stateTitle } from '#lib/format.js';
   import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
   import type { components } from '#lib/management/schema.js';
-  import { getGuardrailPreview, type PreviewEntry, type PreviewSelection } from './api';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import { getGuardrailPreview, listPolicies, type Policy, type PreviewEntry, type PreviewSelection } from './api';
   import { combinedQuery } from './combinedQuery';
+  import { createGuardrailNameResolver } from './nameResolver';
   import { scopeLabels } from './scopeLabels';
-  import { guardrailKeys } from '#lib/domain/guardrails/api.js';
+  import { guardrailKeys, guardrailQueries, type Definition } from '#lib/domain/guardrails/api.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
+
+  let {
+    definitions: providedDefinitions,
+    policies: providedPolicies,
+    initialRouteId = '',
+    initialKeyId = '',
+    compact = false
+  }: {
+    definitions?: readonly Definition[];
+    policies?: readonly Policy[];
+    initialRouteId?: string;
+    initialKeyId?: string;
+    compact?: boolean;
+  } = $props();
 
   const generation = [
     ['openai-chat', 'OpenAI Chat Completions'],
@@ -59,18 +77,48 @@
     surface_uninspected: 'This surface cannot run this guardrail.'
   };
 
+  const access = useRole();
   const routes = createQuery(routeQueries.all);
   const keys = createQuery(apiKeyQueries.all);
   const dialects = createQuery(routeQueries.dialects);
-  let routeId = $state('');
-  let keyId = $state('');
+  const definitionsQuery = createQuery(() => ({
+    ...guardrailQueries.definitions(),
+    enabled: providedDefinitions === undefined && access.allows('GET /api/v1/guardrails'),
+    retry: false
+  }));
+  const policiesQuery = createQuery(() => ({
+    queryKey: guardrailKeys.policies(),
+    queryFn: ({ signal }) => listPolicies(signal),
+    enabled: providedPolicies === undefined && access.allows('GET /api/v1/guardrail-policies'),
+    retry: false
+  }));
+  const resolver = $derived(
+    createGuardrailNameResolver(
+      providedDefinitions ?? definitionsQuery.data ?? [],
+      providedPolicies ?? policiesQuery.data?.items ?? []
+    )
+  );
+  let routeId = $state(untrack(() => initialRouteId));
+  let keyId = $state(untrack(() => initialKeyId));
   let operation = $state('');
   let surface = $state('');
   let delivery = $state<PreviewSelection['mode']>('unary');
   let retainsOutput = $state(false);
+  let showIds = $state(false);
   let submitted = $state<PreviewSelection | null>(null);
+  let prefilledRouteFromKey = $state(false);
 
   const activeRoutes = $derived(selectActiveRoutes(routes.data ?? []));
+  $effect(() => {
+    if (prefilledRouteFromKey || routeId || !initialKeyId || !keys.data || !activeRoutes.length) return;
+    const matchedKey = keys.data.find((item) => item.id === initialKeyId);
+    if (!matchedKey) return;
+    const matchedRoute = activeRoutes.find((item) => item.project_id === (matchedKey.project_id ?? null));
+    if (matchedRoute) {
+      routeId = matchedRoute.id;
+      prefilledRouteFromKey = true;
+    }
+  });
   const selectedRoute = $derived(activeRoutes.find((item) => item.id === routeId));
   const availableKeys = $derived(
     selectedRoute ? (keys.data ?? []).filter((key) => (key.project_id ?? null) === selectedRoute.project_id) : []
@@ -141,8 +189,13 @@
   const previewRows = $derived(preview.data?.entries.map((entry, index) => ({ entry, index })));
 </script>
 
-<section class="section" aria-labelledby="preview-heading">
-  <h2 id="preview-heading">Preview guardrails before dispatch</h2>
+<section
+  class="section"
+  class:compact
+  aria-labelledby={compact ? undefined : 'preview-heading'}
+  aria-label={compact ? 'Preview serving order' : undefined}
+>
+  {#if !compact}<h2 id="preview-heading">Preview guardrails before dispatch</h2>{/if}
   <QueryView
     query={inputs}
     loading="Loading routes, keys and surfaces…"
@@ -223,8 +276,16 @@
   <section class="section" aria-label="Preview result" aria-live="polite">
     {#if preview.data && !preview.isError}
       {@const result = preview.data}
-      <h2>Serving release {result.release_sequence}</h2>
-      <p class="section-help identifier">Release ID <code>{result.release_id}</code></p>
+      <div class="preview-header">
+        <h2>Serving release {result.release_sequence}</h2>
+        <CheckField label="Show IDs" bind:checked={showIds} />
+      </div>
+      {#if showIds}
+        <p class="section-help identifier release-id">
+          Release ID <code>{result.release_id}</code>
+          <CopyButton value={result.release_id} label="Copy ID" context={`release ${result.release_id}`} />
+        </p>
+      {/if}
       {#if result.stale}
         <Callout tone="warning">
           A newer release has been published. This preview shows the release still serving here.
@@ -254,9 +315,29 @@
     >
       {#snippet row(row)}
         {@const entry = row.entry}
+        {@const policy = resolver.resolvePolicy(entry.policy_id, entry.policy_revision_id)}
+        {@const check = resolver.resolveCheck(entry.guardrail_id, entry.revision_id)}
         <td>{row.index + 1}</td>
-        <td class="identifier"><code>{entry.policy_id}</code><br />Revision <code>{entry.policy_revision_id}</code></td>
-        <td class="identifier"><code>{entry.guardrail_id}</code><br />Revision <code>{entry.revision_id}</code></td>
+        <td>
+          <strong>{policy.name}</strong>
+          {#if policy.revision != null}<br /><span class="muted">Rev {policy.revision}</span>{/if}
+          {#if showIds}
+            <div class="identifier muted">
+              <code>{entry.policy_id}</code><br />
+              <code>{entry.policy_revision_id}</code>
+            </div>
+          {/if}
+        </td>
+        <td>
+          <strong>{check.name}</strong>
+          {#if check.revision != null}<br /><span class="muted">Rev {check.revision}</span>{/if}
+          {#if showIds}
+            <div class="identifier muted">
+              <code>{entry.guardrail_id}</code><br />
+              <code>{entry.revision_id}</code>
+            </div>
+          {/if}
+        </td>
         <td>{scopeLabels[entry.scope]}</td>
         <td>{stateTitle(entry.phase)}</td>
         <td>{entry.mode === 'monitor' ? 'Monitor' : 'Enforce'}</td>
@@ -267,6 +348,26 @@
 {/if}
 
 <style>
+  .preview-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+  }
+
+  .release-id {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .identifier {
+    margin-top: 0.25rem;
+    font-size: var(--text-caption);
+  }
+
   .identifier code {
     overflow-wrap: anywhere;
     white-space: normal;

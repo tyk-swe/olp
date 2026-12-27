@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -10,64 +12,94 @@
   import GuardrailAttachments from './GuardrailAttachments.svelte';
   import GuardrailDefinitionDialog from './GuardrailDefinitionDialog.svelte';
   import GuardrailDefinitionTable from './GuardrailDefinitionTable.svelte';
-  import GuardrailEvaluation from './GuardrailEvaluation.svelte';
   import GuardrailPolicyDialog from './GuardrailPolicyDialog.svelte';
   import GuardrailPolicyTable from './GuardrailPolicyTable.svelte';
+  import GuardrailTestDrawer, { type TestDrawerMode } from './GuardrailTestDrawer.svelte';
   import { listAttachments, listCredentials, listPolicies, retireDefinition, retirePolicy, type Policy } from './api';
   import { combinedQuery } from './combinedQuery';
   import { definitionDraft, type DefinitionDraft } from './definitionDraft';
   import { policyDraft, type PolicyDraft } from './policyDraft';
 
-  type Tab = 'checks' | 'policies' | 'attachments' | 'credentials' | 'try';
-  let { tab }: { tab: Tab } = $props();
+  type Tab = 'checks' | 'policies' | 'attachments';
+  let {
+    tab,
+    initialTestMode = null,
+    initialCredentialsOpen = false,
+    onCloseTestDrawer
+  }: {
+    tab: Tab;
+    initialTestMode?: TestDrawerMode | null;
+    initialCredentialsOpen?: boolean;
+    onCloseTestDrawer?: () => void;
+  } = $props();
+
   const access = useRole();
   const client = useQueryClient();
+
+  let definitionOpen = $state(false);
+  let policyOpen = $state(false);
+  let credentialsOpened = $state(untrack(() => initialCredentialsOpen));
+  let testDrawerOpen = $state(false);
+  let testDrawerMode = $state<TestDrawerMode>('preview');
+  let testRouteId = $state('');
+  let testKeyId = $state('');
+  let testPolicyRevisionId = $state('');
+  let consumedInitialTestMode = $state<TestDrawerMode | null>(null);
+
+  const canEdit = $derived(access.allows('POST /api/v1/guardrails'));
+  const canViewCredentials = $derived(access.allows('GET /api/v1/guardrail-credentials'));
+  const canPreview = $derived(access.allows('GET /api/v1/guardrails/preview'));
+  const canTry = $derived(
+    access.allows('POST /api/v1/guardrails/compare') || access.allows('POST /api/v1/guardrails/evaluate')
+  );
+  const canTest = $derived(canPreview || canTry);
+
+  const definitionsEnabled = $derived(
+    tab === 'checks' || tab === 'policies' || (testDrawerOpen && access.allows('GET /api/v1/guardrails'))
+  );
+  const policiesEnabled = $derived(
+    tab === 'policies' || tab === 'attachments' || (testDrawerOpen && access.allows('GET /api/v1/guardrail-policies'))
+  );
+
   const definitions = createQuery(() => ({
     ...guardrailQueries.definitions(),
-    enabled: tab === 'checks' || tab === 'policies' || tab === 'try'
+    enabled: definitionsEnabled,
+    notifyOnChangeProps: 'all'
   }));
   const policies = createQuery(() => ({
     queryKey: guardrailKeys.policies(),
     queryFn: ({ signal }) => listPolicies(signal),
-    enabled: tab === 'policies' || tab === 'attachments' || tab === 'try'
+    enabled: policiesEnabled,
+    notifyOnChangeProps: 'all'
   }));
   const attachments = createQuery(() => ({
     queryKey: guardrailKeys.attachments(),
     queryFn: ({ signal }) => listAttachments(signal),
     enabled: tab === 'attachments'
   }));
-  let definitionOpen = $state(false);
-  let policyOpen = $state(false);
   const projects = createQuery(() => ({
     ...projectQueries.memberships(),
-    enabled: tab === 'credentials' || (tab === 'checks' && definitionOpen) || (tab === 'policies' && policyOpen)
+    enabled:
+      (tab === 'checks' && (definitionOpen || (canViewCredentials && credentialsOpened))) ||
+      (tab === 'policies' && policyOpen)
   }));
   const credentials = createQuery(() => ({
     queryKey: guardrailKeys.credentials(),
     queryFn: ({ signal }) => listCredentials(signal),
     enabled: tab === 'checks' && definitionOpen
   }));
+
   const loadingLabels: Record<Tab, string> = {
     checks: 'Loading checks…',
     policies: 'Loading policies…',
-    attachments: 'Loading attachments…',
-    credentials: 'Loading credentials…',
-    try: 'Loading checks and policies…'
+    attachments: 'Loading attachments…'
   };
   const inventory = $derived(
-    combinedQuery(
-      {
-        checks: [definitions],
-        policies: [policies],
-        attachments: [attachments],
-        credentials: [],
-        try: [definitions, policies]
-      }[tab]
-    )
+    combinedQuery({ checks: [definitions], policies: [policies], attachments: [attachments] }[tab])
   );
   const choices = $derived(tab === 'policies' ? definitions : tab === 'attachments' ? policies : null);
   const choiceName = $derived(tab === 'policies' ? 'checks' : 'policies');
-  const canEdit = $derived(access.allows('POST /api/v1/guardrails'));
+
   let lastProject = $state('');
   let definitionEditor = $state(0);
   let selected = $state<Definition | null>(null);
@@ -83,6 +115,21 @@
   $effect(() => {
     if (definitionOpen) lastProject = definitionForm.project;
     if (policyOpen) lastProject = policyForm.project;
+  });
+
+  $effect(() => {
+    if (initialCredentialsOpen) credentialsOpened = true;
+  });
+
+  $effect(() => {
+    if (!initialTestMode) {
+      consumedInitialTestMode = null;
+      return;
+    }
+    if (consumedInitialTestMode !== initialTestMode && canTest) {
+      consumedInitialTestMode = initialTestMode;
+      openTestDrawer(initialTestMode);
+    }
   });
 
   function openDefinition(value: Definition | null) {
@@ -116,17 +163,48 @@
     selectedPolicy = value;
     policyForm = policyDraft(value, lastProject);
   }
+
+  function openTestDrawer(
+    requestedMode?: TestDrawerMode,
+    options?: { routeId?: string; keyId?: string; policyRevisionId?: string }
+  ) {
+    if (!canTest) return;
+    const mode: TestDrawerMode =
+      requestedMode === 'try' && canTry
+        ? 'try'
+        : requestedMode === 'preview' && canPreview
+          ? 'preview'
+          : canPreview
+            ? 'preview'
+            : 'try';
+    testDrawerMode = mode;
+    testRouteId = options?.routeId ?? '';
+    testKeyId = options?.keyId ?? '';
+    testPolicyRevisionId = options?.policyRevisionId ?? '';
+    testDrawerOpen = true;
+  }
+
+  function closeTestDrawer() {
+    testDrawerOpen = false;
+    testRouteId = '';
+    testKeyId = '';
+    testPolicyRevisionId = '';
+    if (initialTestMode) onCloseTestDrawer?.();
+  }
 </script>
 
 <QueryError query={projects} title="Projects didn’t load" />
 
-{#if canEdit && (tab === 'checks' || tab === 'policies')}
+{#if (canEdit && (tab === 'checks' || tab === 'policies')) || canTest}
   <div class="toolbar">
     <div class="page-actions">
-      {#if tab === 'checks'}
+      {#if canEdit && tab === 'checks'}
         <Button variant="primary" onclick={() => openDefinition(null)}>New check</Button>
-      {:else}
+      {:else if canEdit && tab === 'policies'}
         <Button variant="primary" disabled={!definitions.data} onclick={() => openPolicy(null)}>New policy</Button>
+      {/if}
+      {#if canTest}
+        <Button onclick={() => openTestDrawer()}>Test guardrails</Button>
       {/if}
     </div>
   </div>
@@ -150,12 +228,21 @@
       await definitions.refetch();
     }}
   />
+  {#if canViewCredentials}
+    <div class="credentials-disclosure">
+      <Advanced label="Credentials" open={initialCredentialsOpen} bind:opened={credentialsOpened}>
+        <CredentialsPanel projects={projects.data ?? []} />
+      </Advanced>
+    </div>
+  {/if}
 {:else if tab === 'policies'}
   <GuardrailPolicyTable
     query={policies}
     canEdit={!!definitions.data}
     canRetire={access.allows('DELETE /api/v1/guardrail-policies/{policy_id}')}
+    {canTry}
     onEdit={openPolicy}
+    onTry={(policy) => openTestDrawer('try', { policyRevisionId: policy.revision_id })}
     onRetire={retirePolicy}
     onRetired={async (value) => {
       if (selectedPolicy?.policy_id === value.policy_id) closePolicy();
@@ -164,25 +251,22 @@
   />
 {:else}
   <QueryView query={inventory} loading={loadingLabels[tab]} errorTitle="Guardrails didn’t load" keepOnRefreshError>
-    {#if tab === 'attachments'}
-      <GuardrailAttachments
-        items={attachments.data?.items ?? []}
-        policies={policies.data?.items ?? []}
-        {canEdit}
-        {refresh}
-        onChanged={async () => {
-          await client.invalidateQueries({ queryKey: guardrailKeys.root });
-        }}
-      />
-    {:else if tab === 'credentials'}
-      <CredentialsPanel projects={projects.data ?? []} />
-    {:else}
-      <GuardrailEvaluation
-        definitions={definitions.data ?? []}
-        policies={policies.data?.items ?? []}
-        canEvaluate={access.allows('POST /api/v1/guardrails/compare')}
-      />
-    {/if}
+    <GuardrailAttachments
+      items={attachments.data?.items ?? []}
+      policies={policies.data?.items ?? []}
+      {canEdit}
+      {refresh}
+      onChanged={async () => {
+        await client.invalidateQueries({ queryKey: guardrailKeys.root });
+      }}
+      onPreview={canPreview
+        ? (attachment) =>
+            openTestDrawer('preview', {
+              routeId: attachment.scope === 'route' ? attachment.scope_id : '',
+              keyId: attachment.scope === 'api-key' ? attachment.scope_id : ''
+            })
+        : undefined}
+    />
   </QueryView>
 {/if}
 
@@ -207,3 +291,21 @@
     onClose={closePolicy}
   />
 {/if}
+
+{#if testDrawerOpen && canTest}
+  <GuardrailTestDrawer
+    bind:mode={testDrawerMode}
+    {canPreview}
+    {canTry}
+    initialRouteId={testRouteId}
+    initialKeyId={testKeyId}
+    initialPolicyRevisionId={testPolicyRevisionId}
+    onClose={closeTestDrawer}
+  />
+{/if}
+
+<style>
+  .credentials-disclosure {
+    margin-top: var(--space);
+  }
+</style>

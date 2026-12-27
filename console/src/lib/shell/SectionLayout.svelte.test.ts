@@ -42,5 +42,7 @@ describe('SectionLayout', () => {
     const { target } = mountWithState(SectionLayout, { children: body });
 
     await eventually(() => expect(target.querySelector('[data-testid="section-body"]')).not.toBeNull());
+    const tabLabels = [...target.querySelectorAll('nav a')].map((link) => link.textContent?.trim());
+    expect(tabLabels).toEqual(['Checks', 'Policies', 'Where they apply']);
   });
 });

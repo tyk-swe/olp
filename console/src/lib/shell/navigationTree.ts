@@ -69,10 +69,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
         tabs: [
           tab('Checks', 'guardrails/checks', 'GET /api/v1/guardrails'),
           tab('Policies', 'guardrails/policies', 'GET /api/v1/guardrail-policies'),
-          tab('Where they apply', 'guardrails/attachments', 'GET /api/v1/guardrail-attachments'),
-          tab('Credentials', 'guardrails/credentials', 'GET /api/v1/guardrail-credentials'),
-          tab('Preview', 'guardrails/preview', 'GET /api/v1/guardrails/preview'),
-          tab('Try it', 'guardrails/try', 'POST /api/v1/guardrails/evaluate')
+          tab('Where they apply', 'guardrails/attachments', 'GET /api/v1/guardrail-attachments')
         ]
       }),
       item('Plugins', 'plugins', 'plugin', { route: 'GET /api/v1/plugins' })
