@@ -468,6 +468,9 @@ type workflowTestPeer struct {
 }
 
 func (p workflowTestPeer) Protocol() string { return messages.SupportedProtocols()[0] }
+func (p workflowTestPeer) Capabilities() upstream.Capabilities {
+	return upstream.Capabilities{Tools: true}
+}
 func (p workflowTestPeer) ListTools(context.Context, string) (upstream.ToolList, error) {
 	return upstream.ToolList{Tools: []upstream.ListedTool{{Name: "lookup", Description: "Look up", InputSchema: json.RawMessage(`{"type":"object"}`)}}}, nil
 }
@@ -476,6 +479,21 @@ func (p workflowTestPeer) CallTool(context.Context, string, json.RawMessage) (up
 		return upstream.ToolResult{}, p.rpcErr
 	}
 	return p.result, nil
+}
+func (p workflowTestPeer) ListResources(context.Context, string) (upstream.ResourceList, error) {
+	return upstream.ResourceList{}, upstream.ErrTransport
+}
+func (p workflowTestPeer) ListResourceTemplates(context.Context, string) (upstream.ResourceTemplateList, error) {
+	return upstream.ResourceTemplateList{}, upstream.ErrTransport
+}
+func (p workflowTestPeer) ReadResource(context.Context, string) (upstream.ReadResourceResult, error) {
+	return upstream.ReadResourceResult{}, upstream.ErrTransport
+}
+func (p workflowTestPeer) ListPrompts(context.Context, string) (upstream.PromptList, error) {
+	return upstream.PromptList{}, upstream.ErrTransport
+}
+func (p workflowTestPeer) GetPrompt(context.Context, string, map[string]string) (upstream.GetPromptResult, error) {
+	return upstream.GetPromptResult{}, upstream.ErrTransport
 }
 func (p workflowTestPeer) ListChanged() bool     { return false }
 func (p workflowTestPeer) Close(context.Context) {}

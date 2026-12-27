@@ -3,12 +3,46 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"strings"
+
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/routing"
-	"net/http"
 )
+
+func serverPrefix(serverID string) string {
+	return strings.ReplaceAll(serverID, "-", "")
+}
+
+func federatedIdentifier(serverID, name string) string {
+	return serverPrefix(serverID) + "-" + name
+}
+
+func parseFederatedIdentifier(value string) (prefix, name string, ok bool) {
+	prefix, name, ok = strings.Cut(value, "-")
+	if !ok || prefix == "" || name == "" {
+		return "", "", false
+	}
+	return prefix, name, true
+}
+
+func federatedResourceURI(serverID, uri string) string {
+	return "olp://" + serverPrefix(serverID) + "/" + uri
+}
+
+func parseFederatedResourceURI(value string) (prefix, uri string, ok bool) {
+	rest, ok := strings.CutPrefix(value, "olp://")
+	if !ok {
+		return "", "", false
+	}
+	prefix, uri, ok = strings.Cut(rest, "/")
+	if !ok || prefix == "" || uri == "" {
+		return "", "", false
+	}
+	return prefix, uri, true
+}
 
 type wireTool struct {
 	Name        string          `json:"name"`
@@ -39,22 +73,40 @@ func (s *Server) sessionListTools(w http.ResponseWriter, r *http.Request, author
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: "The cursor was not issued by this endpoint.", data: rpcErrorData{Code: "invalid_cursor"}})
 		return
 	}
-	resolved, _, _, failure := s.pinnedToolset(current)
+	resolvedToolsets, _, _, failure := s.pinnedToolsets(current)
 	if failure != nil {
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
-	if failure = s.reauthorizeSession(authority, current, resolved.summary()); failure != nil {
+	summaries := make([]resolvedToolsetSummary, 0, len(resolvedToolsets))
+	for _, ts := range resolvedToolsets {
+		summaries = append(summaries, ts.summary())
+	}
+	if failure = s.reauthorizeSessionToolsets(authority, summaries); failure != nil {
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
-	if failure = resolved.listingFailure(); failure != nil {
-		writeRPCFailure(w, message.ID, failureRPC(http.StatusOK, rpcServerError, failure))
-		return
+	for _, ts := range resolvedToolsets {
+		if failure = ts.listingFailure(); failure != nil {
+			writeRPCFailure(w, message.ID, failureRPC(http.StatusOK, rpcServerError, failure))
+			return
+		}
 	}
+	federated := current.IsFederated()
 	tools := []wireTool{}
-	for _, tool := range resolved.tools {
-		tools = append(tools, wireTool{Name: tool.Alias, Description: tool.Description, InputSchema: tool.InputSchema})
+	seen := map[string]struct{}{}
+	for _, ts := range resolvedToolsets {
+		for _, tool := range ts.tools {
+			name := tool.Alias
+			if federated {
+				name = federatedIdentifier(tool.ServerID, tool.Alias)
+				if _, dup := seen[name]; dup {
+					continue
+				}
+				seen[name] = struct{}{}
+			}
+			tools = append(tools, wireTool{Name: name, Description: tool.Description, InputSchema: tool.InputSchema})
+		}
 	}
 	writeRPCResult(w, http.StatusOK, message.ID, listToolsResult{Tools: tools})
 }
@@ -77,6 +129,58 @@ func (r sessionCallRequest) callID() *string {
 	return r.Meta.CallID
 }
 
+func (s *Server) lookupSessionTool(current sessions.Record, summaries []resolvedToolsetSummary, snapshot *routing.View, requestedName string) (resolvedToolsetSummary, routing.MCPToolsetTool, toolLookup, bool) {
+	if !current.IsFederated() {
+		resolved := summaries[0]
+		tool, status, ok := snapshot.MCPToolsetLookup(resolved.revisionID, requestedName)
+		if !ok {
+			return resolved, routing.MCPToolsetTool{}, toolMissing, false
+		}
+		return resolved, tool, lookupStatus(status), true
+	}
+	prefix, alias, valid := parseFederatedIdentifier(requestedName)
+	if !valid {
+		return resolvedToolsetSummary{}, routing.MCPToolsetTool{}, toolMissing, true
+	}
+	for _, resolved := range summaries {
+		tool, status, ok := snapshot.MCPToolsetLookup(resolved.revisionID, alias)
+		if !ok {
+			return resolved, routing.MCPToolsetTool{}, toolMissing, false
+		}
+		found := lookupStatus(status)
+		switch found {
+		case toolFound:
+			if serverPrefix(tool.ServerID) == prefix {
+				return resolved, tool, toolFound, true
+			}
+		case toolDrifted, toolInvalidSchema, toolServerMissing:
+			resolution, hasRes := snapshot.MCPToolset(resolved.revisionID)
+			if hasRes && driftedMatchesPrefix(resolution, found, alias, prefix) {
+				return resolved, routing.MCPToolsetTool{}, found, true
+			}
+		}
+	}
+	return resolvedToolsetSummary{}, routing.MCPToolsetTool{}, toolMissing, true
+}
+
+func driftedMatchesPrefix(resolution routing.MCPToolsetResolution, kind toolLookup, alias, prefix string) bool {
+	var list []routing.MCPDriftedTool
+	switch kind {
+	case toolDrifted:
+		list = resolution.Drifted
+	case toolInvalidSchema:
+		list = resolution.Invalid
+	case toolServerMissing:
+		list = resolution.Missing
+	}
+	for _, pin := range list {
+		if pin.Alias == alias && serverPrefix(pin.ServerID) == prefix {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) sessionCallTool(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
 	var params sessionCallRequest
 	if len(message.Params) == 0 || json.Unmarshal(message.Params, &params) != nil || params.Name == "" {
@@ -91,22 +195,17 @@ func (s *Server) sessionCallTool(w http.ResponseWriter, r *http.Request, authori
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: failure.msg, data: rpcErrorData{Code: failure.code}})
 		return
 	}
-	resolved, release, snapshot, failure := s.pinnedToolsetSummary(current)
+	summaries, rel, snapshot, failure := s.pinnedToolsetSummaries(current)
 	if failure != nil {
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
-	if failure = s.reauthorizeSession(authority, current, resolved); failure != nil {
+	if failure = s.reauthorizeSessionToolsets(authority, summaries); failure != nil {
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
-	tool, status, ok := snapshot.MCPToolsetLookup(resolved.revisionID, params.Name)
-	if !ok {
-		s.writeSessionFailure(w, r, current, message.ID, errToolsetNotFound)
-		return
-	}
-	found := lookupStatus(status)
-	if found == toolServerMissing {
+	resolved, tool, found, ok := s.lookupSessionTool(current, summaries, snapshot, params.Name)
+	if !ok || found == toolServerMissing {
 		s.writeSessionFailure(w, r, current, message.ID, errToolsetNotFound)
 		return
 	}
@@ -132,7 +231,7 @@ func (s *Server) sessionCallTool(w http.ResponseWriter, r *http.Request, authori
 		writeRPCFailure(w, message.ID, failureRPC(http.StatusOK, rpcServerError, errLedger))
 		return
 	}
-	outcome := s.executor.Execute(r.Context(), CallRequest{Authority: authority, ToolsetID: resolved.id, ToolsetRevisionID: resolved.revisionID, Tool: tool, Arguments: arguments, ReleaseID: current.ReleaseID, CallID: *params.callID(), Release: release, Policies: snapshot})
+	outcome := s.executor.Execute(r.Context(), CallRequest{Authority: authority, ToolsetID: resolved.id, ToolsetRevisionID: resolved.revisionID, Tool: tool, Arguments: arguments, ReleaseID: current.ReleaseID, CallID: *params.callID(), Release: rel, Policies: snapshot})
 	if refused, ok := outcome.Outcome.(Refused); ok && refused.Failure.Code == "permission_denied" && s.driftScoped(authority, resolved) {
 		writeRPCFailure(w, message.ID, failureRPC(http.StatusOK, rpcServerError, errToolDefinitionChanged))
 		return

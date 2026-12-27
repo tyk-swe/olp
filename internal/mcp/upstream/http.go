@@ -127,10 +127,14 @@ func decodeNonOKError(resp *http.Response, id int) error {
 }
 
 func sseEventLimit(method string) int {
-	if method == "tools/call" || method == "tools/list" {
+	switch method {
+	case "tools/call", "tools/list",
+		"resources/list", "resources/templates/list", "resources/read",
+		"prompts/list", "prompts/get":
 		return 1 << 20
+	default:
+		return 128 << 10
 	}
-	return 128 << 10
 }
 
 func (c *httpConnection) close(ctx context.Context, protocol string) {

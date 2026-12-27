@@ -26,18 +26,25 @@ func certifyTransport(ctx context.Context, peer upstream.Upstream, credential []
 	return sessions.Certified
 }
 
-func (s *Server) certifyToolsetServers(ctx context.Context, authority keyauthority.Authority, resolved resolvedToolset) map[string]sessions.Certification {
+type serverCertification struct {
+	state        sessions.Certification
+	capabilities sessions.ServerCapabilities
+}
+
+func (s *Server) certifyToolsetServers(ctx context.Context, authority keyauthority.Authority, toolsets []resolvedToolset) (map[string]sessions.Certification, map[string]sessions.ServerCapabilities) {
 	representatives := map[string]routing.MCPToolsetTool{}
-	for _, tool := range resolved.tools {
-		if _, ok := representatives[tool.ServerID]; !ok {
-			representatives[tool.ServerID] = tool
+	for _, resolved := range toolsets {
+		for _, tool := range resolved.tools {
+			if _, ok := representatives[tool.ServerID]; !ok {
+				representatives[tool.ServerID] = tool
+			}
 		}
 	}
 	tools := make([]routing.MCPToolsetTool, 0, len(representatives))
 	for _, tool := range representatives {
 		tools = append(tools, tool)
 	}
-	states := make([]sessions.Certification, len(tools))
+	results := make([]serverCertification, len(tools))
 	ctx, cancel := context.WithTimeout(ctx, initializeCertifyTimeout)
 	defer cancel()
 	slots := make(chan struct{}, maxConcurrentCertifies)
@@ -48,35 +55,46 @@ func (s *Server) certifyToolsetServers(ctx context.Context, authority keyauthori
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
 			case <-ctx.Done():
-				states[index] = sessions.Invalid
+				results[index] = serverCertification{state: sessions.Invalid}
 				return
 			}
-			states[index] = s.executor.certifyServer(ctx, authority, tool)
+			results[index] = s.executor.certifyServer(ctx, authority, tool)
 		})
 	}
 	pending.Wait()
 	certified := make(map[string]sessions.Certification, len(tools))
+	capabilities := make(map[string]sessions.ServerCapabilities, len(tools))
 	for index, tool := range tools {
-		certified[tool.ServerID] = states[index]
+		certified[tool.ServerID] = results[index].state
+		if results[index].capabilities.Resources || results[index].capabilities.Prompts {
+			capabilities[tool.ServerID] = results[index].capabilities
+		}
 	}
-	return certified
+	return certified, capabilities
 }
 
-func (s *Executor) certifyServer(ctx context.Context, authority keyauthority.Authority, tool routing.MCPToolsetTool) sessions.Certification {
-	if s.connect == nil {
-		return sessions.Invalid
+func (s *Executor) certifyServer(ctx context.Context, authority keyauthority.Authority, tool routing.MCPToolsetTool) serverCertification {
+	if s == nil || s.connect == nil {
+		return serverCertification{state: sessions.Invalid}
 	}
 	credential, failure := s.loadCredential(ctx, authority, tool)
 	if failure != nil {
-		return sessions.Invalid
+		return serverCertification{state: sessions.Invalid}
 	}
 	if credential != nil {
 		defer clear(credential)
 	}
 	transport, err := s.connect(ctx, tool.Endpoint, credential, upstream.TransportOptions{ClientName: "openllmproxy-certifier", Timeout: initializeCertifyTimeout, Transport: tool.Transport, Stdio: tool.Stdio})
 	if err != nil {
-		return sessions.Invalid
+		return serverCertification{state: sessions.Invalid}
 	}
 	defer transport.Close(context.WithoutCancel(ctx))
-	return certifyTransport(ctx, transport, credential, tool.CatalogDigest)
+	caps := transport.Capabilities()
+	return serverCertification{
+		state: certifyTransport(ctx, transport, credential, tool.CatalogDigest),
+		capabilities: sessions.ServerCapabilities{
+			Resources: caps.Resources,
+			Prompts:   caps.Prompts,
+		},
+	}
 }

@@ -28,7 +28,12 @@ redis.call("HSET", KEYS[1],
   "last_active_at_ms", now_ms,
   "initialized", "0")
 for i = 11, #ARGV, 2 do
-  redis.call("HSET", KEYS[1], "cert:" .. ARGV[i], ARGV[i + 1])
+  local key = ARGV[i]
+  if key == "toolsets" or string.sub(key, 1, 4) == "cap:" or string.sub(key, 1, 5) == "cert:" then
+    redis.call("HSET", KEYS[1], key, ARGV[i + 1])
+  else
+    redis.call("HSET", KEYS[1], "cert:" .. key, ARGV[i + 1])
+  end
 end
 redis.call("PEXPIRE", KEYS[1], ttl_ms)
 redis.call("ZADD", KEYS[2], now_ms + ttl_ms, ARGV[1])
