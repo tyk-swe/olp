@@ -4,7 +4,7 @@
 
   type Props = Omit<
     HTMLInputAttributes,
-    'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value' | 'bind:checked' | 'bind:group' | 'bind:files'
+    'id' | 'value' | 'aria-invalid' | 'bind:value' | 'bind:checked' | 'bind:group' | 'bind:files'
   > & {
     id?: string;
     label: string;
@@ -15,6 +15,7 @@
     unitLabel?: string;
     full?: boolean;
     compact?: boolean;
+    inline?: boolean;
     value: Value;
   };
 
@@ -23,11 +24,13 @@
     label,
     error,
     externalErrorId,
+    'aria-describedby': describedBy,
     hint,
     unit,
     unitLabel,
     full = false,
     compact = false,
+    inline = false,
     value = $bindable(),
     ...input
   }: Props = $props();
@@ -38,14 +41,21 @@
   {label}
   {error}
   {externalErrorId}
+  describedBy={describedBy ?? undefined}
   {hint}
   {unit}
   {unitLabel}
   {full}
   {compact}
+  {inline}
   required={Boolean(input.required)}
 >
   {#snippet control(attributes)}
-    <input {...attributes} {...input} bind:value />
+    <input
+      {...attributes}
+      {...input}
+      aria-label={inline ? (input['aria-label'] ?? label) : input['aria-label']}
+      bind:value
+    />
   {/snippet}
 </FormField>

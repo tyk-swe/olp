@@ -118,26 +118,31 @@
       {@const currentValue = overrideText(spec.field)}
       {@const overridden = currentValue !== ''}
       {@const error = errors[FIELD_ERROR_KEYS[spec.field]] ?? clientError(spec)}
-      {@const hint = overridden
-        ? `Overrides installation default (${inherited} ${spec.unit}). Range: ${spec.min}–${spec.max} ${spec.unit}.`
-        : `Inherits installation default (${inherited} ${spec.unit}). Range: ${spec.min}–${spec.max} ${spec.unit}.`}
-      <FormField id={`${idPrefix}-health-${spec.field}`} label={spec.providerLabel} {hint} {error}>
+      {@const statusHint = overridden
+        ? `Overrides installation default (${inherited} ${spec.unit}).`
+        : `Inherits installation default (${inherited} ${spec.unit}).`}
+      {@const hint = `${spec.providerHelp} ${statusHint}`}
+      <FormField
+        id={`${idPrefix}-health-${spec.field}`}
+        label={spec.providerLabel}
+        {hint}
+        {error}
+        unit={spec.unit}
+        unitLabel={spec.unit}
+      >
         {#snippet control(attrs)}
-          <span class="suffix">
-            <input
-              {...attrs}
-              type="number"
-              inputmode="numeric"
-              min={spec.min}
-              max={spec.max}
-              step="1"
-              placeholder={`${inherited} (default)`}
-              value={currentValue}
-              {disabled}
-              oninput={(event) => updateField(spec, event.currentTarget.value)}
-            />
-            <span aria-hidden="true">{spec.unit}</span>
-          </span>
+          <input
+            {...attrs}
+            type="number"
+            inputmode="numeric"
+            min={spec.min}
+            max={spec.max}
+            step="1"
+            placeholder={`${inherited} (default)`}
+            value={currentValue}
+            {disabled}
+            oninput={(event) => updateField(spec, event.currentTarget.value)}
+          />
         {/snippet}
       </FormField>
     {/each}
@@ -153,17 +158,6 @@
   .intro {
     color: var(--foreground-subtle);
     font-size: var(--text-body-sm);
-  }
-
-  .suffix {
-    display: flex;
-    align-items: center;
-    gap: var(--space-tight);
-    color: var(--foreground-muted);
-  }
-
-  .suffix input {
-    max-width: 10rem;
   }
 
   .reset-action,

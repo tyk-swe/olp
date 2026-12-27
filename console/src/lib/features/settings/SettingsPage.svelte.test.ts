@@ -46,6 +46,14 @@ it('rebases a draft edited during a save onto the returned etag', async () => {
   const saveButton = () =>
     [...target.querySelectorAll('button')].find((item) => ['Save', 'Saving…'].includes(item.textContent?.trim() ?? ''));
   await eventually(() => expect(input().value).toBe('30'));
+  expect(target.querySelector('.suffix')).toBeNull();
+  expect(input().closest('.form-field-control.has-unit')?.querySelector('.form-field-unit')?.textContent).toBe('days');
+  expect(target.querySelectorAll('label')).toHaveLength(1);
+  expect(input().getAttribute('aria-describedby')?.split(' ')).toEqual([
+    'setting-retention.usage_days-help',
+    'setting-retention.usage_days-unit'
+  ]);
+  expect(target.querySelector('#setting-retention\\.usage_days-unit')?.textContent).toBe('days');
   edit('45');
   save();
   await pending.promise;
@@ -91,7 +99,15 @@ it('validates and saves health default settings with units', async () => {
     return found;
   };
   await eventually(() => expect(input().value).toBe('5'));
-  expect(target.textContent).toContain('failures');
+  expect(target.querySelector('.suffix')).toBeNull();
+  expect(input().closest('.form-field-control.has-unit')?.querySelector('.form-field-unit')?.textContent).toBe(
+    'failures'
+  );
+  expect(input().getAttribute('aria-describedby')?.split(' ')).toEqual([
+    'setting-health.failure_threshold-help',
+    'setting-health.failure_threshold-unit'
+  ]);
+  expect(target.querySelector('#setting-health\\.failure_threshold-unit')?.textContent).toBe('failures');
 
   // Out-of-range value shows inline validation error and does not call PUT.
   setFieldValue(input(), '1500');
@@ -101,6 +117,11 @@ it('validates and saves health default settings with units', async () => {
   await eventually(() =>
     expect(target.querySelector('#setting-health\\.failure_threshold-error')?.textContent).toContain('1 to 1000')
   );
+  expect(input().getAttribute('aria-describedby')?.split(' ')).toEqual([
+    'setting-health.failure_threshold-error',
+    'setting-health.failure_threshold-help',
+    'setting-health.failure_threshold-unit'
+  ]);
   expect(writes).not.toHaveBeenCalled();
 
   // Valid value saves cleanly.

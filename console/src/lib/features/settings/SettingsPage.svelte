@@ -10,6 +10,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -231,39 +232,41 @@
               options={LIMITS_OUTAGE_POLICIES.map((policy) => ({ value: policy, label: OUTAGE_LABELS[policy] }))}
             />
           {:else if isRetentionKey(setting.key)}
-            <span class="suffix">
-              <input
-                {id}
-                type="number"
-                inputmode="numeric"
-                min={RETENTION_MIN_DAYS}
-                max={RETENTION_MAX_DAYS}
-                step="1"
-                value={valueOf(setting)}
-                readonly={!editable(setting)}
-                aria-describedby={fieldError ? `${id}-help ${id}-error` : `${id}-help`}
-                aria-invalid={fieldError ? 'true' : undefined}
-                oninput={(event) => edit(setting, event.currentTarget.value)}
-              />
-              <span aria-hidden="true">days</span>
-            </span>
+            <InputField
+              inline
+              {id}
+              label={label(setting.key)}
+              type="number"
+              inputmode="numeric"
+              min={RETENTION_MIN_DAYS}
+              max={RETENTION_MAX_DAYS}
+              step="1"
+              value={valueOf(setting)}
+              readonly={!editable(setting)}
+              unit="days"
+              unitLabel="days"
+              externalErrorId={fieldError ? `${id}-error` : undefined}
+              aria-describedby={help(setting.key) ? `${id}-help` : undefined}
+              oninput={(event) => edit(setting, event.currentTarget.value)}
+            />
           {:else if healthSpec}
-            <span class="suffix">
-              <input
-                {id}
-                type="number"
-                inputmode="numeric"
-                min={healthSpec.min}
-                max={healthSpec.max}
-                step="1"
-                value={valueOf(setting)}
-                readonly={!editable(setting)}
-                aria-describedby={fieldError ? `${id}-help ${id}-error` : `${id}-help`}
-                aria-invalid={fieldError ? 'true' : undefined}
-                oninput={(event) => edit(setting, event.currentTarget.value)}
-              />
-              <span aria-hidden="true">{healthSpec.unit}</span>
-            </span>
+            <InputField
+              inline
+              {id}
+              label={label(setting.key)}
+              type="number"
+              inputmode="numeric"
+              min={healthSpec.min}
+              max={healthSpec.max}
+              step="1"
+              value={valueOf(setting)}
+              readonly={!editable(setting)}
+              unit={healthSpec.unit}
+              unitLabel={healthSpec.unit}
+              externalErrorId={fieldError ? `${id}-error` : undefined}
+              aria-describedby={help(setting.key) ? `${id}-help` : undefined}
+              oninput={(event) => edit(setting, event.currentTarget.value)}
+            />
           {:else}
             <input
               {id}
@@ -339,17 +342,6 @@
     display: grid;
     align-content: start;
     gap: var(--space-tight);
-  }
-
-  .suffix {
-    display: flex;
-    align-items: center;
-    gap: var(--space-tight);
-    color: var(--foreground-muted);
-  }
-
-  .suffix input {
-    max-width: 8rem;
   }
 
   .actions,

@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { HEALTH_SETTINGS } from '#lib/features/settings/validation.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, mountWithState, setFieldValue } from '#test/mount.js';
@@ -67,6 +68,20 @@ it('displays inherited installation defaults, edits overrides, and resets to def
 
   await eventually(() => expect(thresholdInput().placeholder).toBe('8 (default)'));
   expect(openInput().placeholder).toBe('45 (default)');
+  expect(target.querySelector('.suffix')).toBeNull();
+  for (const spec of HEALTH_SETTINGS) {
+    const input = target.querySelector<HTMLInputElement>(`#test-health-${spec.field}`);
+    expect(input).not.toBeNull();
+    const control = input?.closest('.form-field-control.has-unit');
+    expect(control?.querySelector('.form-field-unit')?.textContent).toBe(spec.unit);
+    const hint = target.querySelector(`#test-health-${spec.field}-hint`);
+    expect(hint?.textContent).toContain(spec.providerHelp);
+    expect(target.querySelector(`#test-health-${spec.field}-unit`)?.textContent).toBe(spec.unit);
+    expect(input?.getAttribute('aria-describedby')?.split(' ')).toEqual([
+      `test-health-${spec.field}-hint`,
+      `test-health-${spec.field}-unit`
+    ]);
+  }
   expect(target.textContent).toContain('Inherits installation default (8 failures)');
 
   // Set partial override.
