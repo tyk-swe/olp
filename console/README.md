@@ -167,8 +167,9 @@ error-level rules in `eslint.config.mjs`:
   enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`
   (`StatusBadge`), `primitives/no-raw-text-button` (`Button`),
   `primitives/no-raw-textarea` (`TextareaField`), `primitives/no-raw-select`
-  (`SelectField`), `primitives/no-raw-switch` (`Switch`), and
-  `primitives/no-raw-field-error` (`FieldError` or `FormField`).
+  (`SelectField`), `primitives/no-raw-switch` (`Switch`),
+  `primitives/no-raw-field-error` (`FieldError` or `FormField`), and
+  `primitives/no-raw-input` (`InputField`).
 
 - The shared layers (`src/lib/*.ts`, `a11y/`, `management/`, `session/`,
   `editing/`, `listing/`, `components/`, `copy/`, `domain/`, `navigation/` and

@@ -2,6 +2,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import FilterStatus from '#lib/components/FilterStatus.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { ProviderModel } from './models';
@@ -54,7 +55,7 @@
 <fieldset class="stack" disabled={busy}>
   {#if items.length}
     <div class="filter-bar">
-      <input type="search" aria-label="Search models" placeholder="Search models" bind:value={search} />
+      <InputField inline label="Search models" type="search" placeholder="Search models" bind:value={search} />
       {#if selection && select}
         <Button
           variant="quiet"
@@ -168,7 +169,7 @@
   li :global(.button) {
     margin-left: auto;
   }
-  input[type='search'] {
+  .filter-bar :global(input[type='search']) {
     flex: 1 1 14rem;
   }
 </style>

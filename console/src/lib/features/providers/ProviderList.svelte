@@ -1,5 +1,6 @@
 <script lang="ts">
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { providerKeys } from '#lib/domain/providers/api.js';
@@ -49,18 +50,19 @@
 </PageHeader>
 
 <div class="toolbar" role="search">
-  <label class="search">
-    <span class="sr-only">Search connections</span><input
-      id="provider-search"
-      type="search"
-      bind:value={listState.search}
-      oninput={() => {
-        if (listState.search === '') search.applyNow();
-        else search.schedule();
-      }}
-      placeholder="Name or vendor"
-    />
-  </label>
+  <InputField
+    inline
+    id="provider-search"
+    class="search"
+    label="Search connections"
+    type="search"
+    bind:value={listState.search}
+    oninput={() => {
+      if (listState.search === '') search.applyNow();
+      else search.schedule();
+    }}
+    placeholder="Name or vendor"
+  />
 </div>
 
 <div class="provider-table">
@@ -139,13 +141,9 @@
 </div>
 
 <style>
-  .search {
+  .toolbar :global(.search) {
     max-width: 30rem;
     flex: 1 1 auto;
-  }
-
-  .search input {
-    width: 100%;
   }
 
   .connector-name {

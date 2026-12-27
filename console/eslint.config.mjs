@@ -76,6 +76,62 @@ function hasAttributeValue(node, attrName, target) {
   return false;
 }
 
+const rawInputTextTypes = new Set(['text', 'search', 'url', 'email', 'password', 'number', 'tel']);
+
+function getInputType(node) {
+  for (const attr of node.startTag?.attributes ?? []) {
+    if (attr.type === 'SvelteAttribute' && attr.key?.name === 'type') {
+      const parts = attr.value ?? [];
+      if (parts.length === 1 && parts[0].type === 'SvelteLiteral') {
+        return parts[0].value.trim().toLowerCase();
+      }
+      if (
+        parts.length === 1 &&
+        parts[0].type === 'SvelteMustacheTag' &&
+        parts[0].expression?.type === 'Literal' &&
+        typeof parts[0].expression.value === 'string'
+      ) {
+        return parts[0].expression.value.trim().toLowerCase();
+      }
+      return null;
+    }
+  }
+  return '';
+}
+
+function isDirectFormFieldInput(node) {
+  const parent = node.parent;
+  if (!parent) return false;
+  if (parent.type === 'SvelteElement' && parent.kind === 'component' && parent.name?.name === 'FormField') {
+    return true;
+  }
+  if (
+    parent.type === 'SvelteSnippetBlock' &&
+    parent.parent?.type === 'SvelteElement' &&
+    parent.parent.kind === 'component' &&
+    parent.parent.name?.name === 'FormField'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isInsideFormFieldLabel(node) {
+  let current = node.parent;
+  while (current) {
+    if (
+      current.type === 'SvelteElement' &&
+      current.kind === 'html' &&
+      current.name?.name === 'label' &&
+      hasClassName(current, 'form-field')
+    ) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+}
+
 const consolePrimitivesPlugin = {
   rules: {
     'no-raw-table': {
@@ -183,6 +239,26 @@ const consolePrimitivesPlugin = {
           }
         };
       }
+    },
+    'no-raw-input': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        return {
+          SvelteElement(node) {
+            if (node.kind !== 'html' || node.name?.name !== 'input') return;
+            const inputType = getInputType(node);
+            if (inputType === null) return;
+            const isTextLike = inputType === '' || rawInputTextTypes.has(inputType);
+            if (!isTextLike) return;
+            if (inputType === 'search' || isDirectFormFieldInput(node) || isInsideFormFieldLabel(node)) {
+              context.report({
+                node,
+                message: 'Use InputField (#lib/components/InputField.svelte) instead of raw <input>.'
+              });
+            }
+          }
+        };
+      }
     }
   }
 };
@@ -247,6 +323,7 @@ export default [
       'primitives/no-raw-select': 'error',
       'primitives/no-raw-switch': 'error',
       'primitives/no-raw-field-error': 'error',
+      'primitives/no-raw-input': 'error',
       'console-ux/require-form-dialog': 'error',
       'console-ux/no-noninteractive-title': 'error'
     }

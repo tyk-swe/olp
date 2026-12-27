@@ -221,3 +221,40 @@ it('renders inline InputField with unit suffix without duplicating label and com
     'retention-days-unit'
   ]);
 });
+
+it('forwards optional bindable inputEl ref and supports inline aria-label override on InputField', () => {
+  const state = $state<{ value: string; inputEl: HTMLInputElement | undefined }>({ value: '', inputEl: undefined });
+  const { target } = mountWithState(InputField, {
+    label: 'Search models',
+    type: 'search',
+    inline: true,
+    get value() {
+      return state.value;
+    },
+    set value(next: string) {
+      state.value = next;
+    },
+    get inputEl() {
+      return state.inputEl;
+    },
+    set inputEl(next: HTMLInputElement | undefined) {
+      state.inputEl = next;
+    }
+  });
+
+  expect(target.querySelector('label')).toBeNull();
+  expect(target.querySelector('.form-field')).toBeNull();
+  const input = target.querySelector<HTMLInputElement>('input[type="search"]');
+  expect(input).not.toBeNull();
+  expect(state.inputEl).toBe(input);
+  expect(input?.getAttribute('aria-label')).toBe('Search models');
+
+  const override = mountWithState(InputField, {
+    label: 'Search models',
+    'aria-label': 'Filter model inventory',
+    type: 'search',
+    inline: true,
+    value: ''
+  });
+  expect(override.target.querySelector('input')?.getAttribute('aria-label')).toBe('Filter model inventory');
+});

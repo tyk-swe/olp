@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -215,10 +216,14 @@
 {/if}
 {#if retireMutation.error}<div class="retire-error"><FormErrorSummary message={retireMutation.error} /></div>{/if}
 <div class="filter-bar route-filters" role="search">
-  <label class="form-field route-search">
-    <span class="sr-only">Search routes</span>
-    <input type="search" bind:value={listState.search} placeholder="Search routes…" />
-  </label>
+  <InputField
+    inline
+    class="route-search"
+    label="Search routes"
+    type="search"
+    bind:value={listState.search}
+    placeholder="Search routes…"
+  />
   <label class="form-field">
     <span class="sr-only">Status</span>
     <SelectField inline label="Status" bind:value={listState.status}>
@@ -410,7 +415,7 @@
     gap: 0.5rem;
   }
 
-  .route-search {
+  .route-filters :global(.route-search) {
     flex: 1 1 15rem;
     max-width: 24rem;
   }

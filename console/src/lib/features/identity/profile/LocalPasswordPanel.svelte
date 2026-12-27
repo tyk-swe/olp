@@ -1,5 +1,5 @@
 <script lang="ts">
-  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
@@ -59,43 +59,30 @@
       {saving ? 'Redirecting…' : 'Verify identity with OIDC'}
     </Button>
   {:else}
-    {#if !enrollmentNeeded}<FormField label="Current password">
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            bind:value={currentPassword}
-            type="password"
-            autocomplete="current-password"
-            aria-invalid={Boolean(passwordError)}
-            aria-describedby={passwordError ? 'password-error' : undefined}
-          />
-        {/snippet}
-      </FormField>{/if}
-    <FormField label="New password">
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          bind:value={newPassword}
-          type="password"
-          autocomplete="new-password"
-          aria-invalid={Boolean(passwordError)}
-          aria-describedby={passwordError ? 'new-password-help password-error' : 'new-password-help'}
-        />
-        <small id="new-password-help">{PASSWORD_TOO_SHORT}</small>
-      {/snippet}
-    </FormField>
-    <FormField label="Confirm new password">
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          bind:value={confirmPassword}
-          type="password"
-          autocomplete="new-password"
-          aria-invalid={Boolean(passwordError)}
-          aria-describedby={passwordError ? 'password-error' : undefined}
-        />
-      {/snippet}
-    </FormField>
+    {#if !enrollmentNeeded}
+      <InputField
+        label="Current password"
+        bind:value={currentPassword}
+        type="password"
+        autocomplete="current-password"
+        externalErrorId={passwordError ? 'password-error' : undefined}
+      />
+    {/if}
+    <InputField
+      label="New password"
+      bind:value={newPassword}
+      type="password"
+      autocomplete="new-password"
+      hint={PASSWORD_TOO_SHORT}
+      externalErrorId={passwordError ? 'password-error' : undefined}
+    />
+    <InputField
+      label="Confirm new password"
+      bind:value={confirmPassword}
+      type="password"
+      autocomplete="new-password"
+      externalErrorId={passwordError ? 'password-error' : undefined}
+    />
     <FieldError id="password-error" message={passwordError} />
     <Button variant="primary" busy={saving} type="submit">
       {saving ? 'Saving…' : enrollmentNeeded ? 'Add local password' : 'Change password'}

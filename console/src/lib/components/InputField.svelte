@@ -17,6 +17,7 @@
     compact?: boolean;
     inline?: boolean;
     value: Value;
+    inputEl?: HTMLInputElement;
   };
 
   let {
@@ -32,6 +33,7 @@
     compact = false,
     inline = false,
     value = $bindable(),
+    inputEl = $bindable(),
     ...input
   }: Props = $props();
 </script>
@@ -54,6 +56,7 @@
     <input
       {...attributes}
       {...input}
+      bind:this={inputEl}
       aria-label={inline ? (input['aria-label'] ?? label) : input['aria-label']}
       bind:value
     />
