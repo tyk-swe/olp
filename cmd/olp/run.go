@@ -96,6 +96,9 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if serving.mcpDialer != nil {
+		life.addResource("MCP upstream dialer", serving.mcpDialer.Close)
+	}
 	if c.Mode.Management() {
 		mgmt, err := newManagement(startup, base, serving, documents)
 		if err != nil {

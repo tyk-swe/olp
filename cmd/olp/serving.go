@@ -78,6 +78,7 @@ type serving struct {
 	agents       agentPlane
 	monitor      *agents.TaskMonitor
 	traceMetrics *traces.Metrics
+	mcpDialer    *upstream.Dialer
 }
 
 func newServing(f foundation) (serving, error) {
@@ -99,10 +100,11 @@ func newServing(f foundation) (serving, error) {
 		s.monitor = f.registerAgentTasks(s.agents)
 		// Workflows invoke tools, and the tools call back into this gateway
 		// for guardrail evaluation once the kernel is assembled.
-		workflows, err := f.registerTools(s.agents.grants, &s.guardrails)
+		workflows, mcpDialer, err := f.registerTools(s.agents.grants, &s.guardrails)
 		if err != nil {
 			return serving{}, err
 		}
+		s.mcpDialer = mcpDialer
 		deps.Workflows = workflows
 		surfaces = f.inferenceStores()
 		deps.Stores = surfaces.ResourceStores
@@ -158,11 +160,12 @@ func (f foundation) registerAgentTasks(plane agentPlane) *agents.TaskMonitor {
 	return agents.NewMonitor(plane.tasks, plane.operations, core.rt, f.log)
 }
 
-func (f foundation) registerTools(grants *personal.Store, evaluator *guardeval.Evaluator) (workflow.Services, error) {
+func (f foundation) registerTools(grants *personal.Store, evaluator *guardeval.Evaluator) (workflow.Services, *upstream.Dialer, error) {
 	stores, core := f.stores, f.core
+	dialer := upstream.NewPooledDialer(core.policy, registration.NewExecutables(core.mcpExecutables, stores.pool), f.log)
 	options := mcp.ExecutorOptions{
 		Authority: core.rt, Grants: grants, Auth: core.auth, Log: f.log,
-		Connect:     upstream.NewDialer(core.policy, registration.NewExecutables(core.mcpExecutables, stores.pool)),
+		Connect:     dialer.Dial,
 		Credentials: f.secretReader(secrets.MCPCredential),
 		Guardrails: func(ctx context.Context, in mcp.GuardrailEvaluation) (guardrails.Result, error) {
 			return evaluator.EvaluateToolGuardrails(ctx, in.Authority, in.Release, in.Engine, in.RequestID, in.Phase, in.Segments, in.Masks)
@@ -173,7 +176,8 @@ func (f foundation) registerTools(grants *personal.Store, evaluator *guardeval.E
 		var err error
 		sessionStore, err = sessions.New(stores.vk, stores.prefix+"mcp")
 		if err != nil {
-			return workflow.Services{}, err
+			_ = dialer.Close(context.Background())
+			return workflow.Services{}, nil, err
 		}
 		options.Limiter = stores.limiter
 		options.Ledger = accounting.NewDurableLedger(stores.pool, stores.debitStore, stores.syncer, core.auth)
@@ -181,9 +185,9 @@ func (f foundation) registerTools(grants *personal.Store, evaluator *guardeval.E
 	toolServer := mcp.New(mcp.ServerOptions{Runtime: core.rt, Executor: mcp.NewExecutor(options), Auth: core.auth, Grants: grants, Sessions: sessionStore, TrustedProxies: f.config.HTTP.TrustedProxyCIDRs})
 	toolServer.Register(f.public)
 	if stores.limiter == nil {
-		return workflow.Services{}, nil
+		return workflow.Services{}, dialer, nil
 	}
-	return workflow.Services{Runs: runs.NewWorkflowStore(stores.pool, core.auth, core.keys, stores.installation), Tools: toolServer}, nil
+	return workflow.Services{Runs: runs.NewWorkflowStore(stores.pool, core.auth, core.keys, stores.installation), Tools: toolServer}, dialer, nil
 }
 
 func (f foundation) inferenceStores() gateway.SurfaceStores {

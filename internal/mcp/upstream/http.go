@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,10 +19,187 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 )
 
+const (
+	deleteTeardownTimeout = 500 * time.Millisecond
+	maxDrainBytes         = 64 << 10
+)
+
 type httpConnection struct {
 	client                   *http.Client
 	endpoint, token, session string
+	shared                   bool
+	teardown                 *deletePool
+	closeOnce                sync.Once
 	listChanged              atomic.Bool
+}
+
+type deleteTask struct {
+	client   *http.Client
+	endpoint string
+	token    string
+	session  string
+	protocol string
+}
+
+type deletePool struct {
+	mu         sync.Mutex
+	closed     bool
+	active     int
+	maxWorkers int
+	maxQueue   int
+	buf        []deleteTask
+	head       int
+	count      int
+	idle       chan struct{}
+	baseCtx    context.Context
+	cancel     context.CancelFunc
+	dropped    atomic.Uint64
+	log        *slog.Logger
+}
+
+func newDeletePool(maxWorkers, maxQueue int, log *slog.Logger) *deletePool {
+	if maxWorkers <= 0 {
+		maxWorkers = defaultDeleteWorkers
+	}
+	if maxQueue <= 0 {
+		maxQueue = defaultDeleteQueueSize
+	}
+	baseCtx, cancel := context.WithCancel(context.Background())
+	return &deletePool{
+		maxWorkers: maxWorkers,
+		maxQueue:   maxQueue,
+		baseCtx:    baseCtx,
+		cancel:     cancel,
+		log:        log,
+	}
+}
+
+func (p *deletePool) enqueue(task deleteTask) bool {
+	p.mu.Lock()
+	if p.closed || p.count >= p.maxQueue {
+		p.mu.Unlock()
+		dropped := p.dropped.Add(1)
+		if p.log != nil {
+			p.log.Debug("dropping upstream MCP session DELETE; teardown queue unavailable",
+				"endpoint", task.endpoint,
+				"dropped", dropped,
+			)
+		}
+		return false
+	}
+	if p.buf == nil {
+		p.buf = make([]deleteTask, p.maxQueue)
+	}
+	tail := (p.head + p.count) % p.maxQueue
+	p.buf[tail] = task
+	p.count++
+	if p.active < p.maxWorkers {
+		p.active++
+		go p.worker()
+	}
+	p.mu.Unlock()
+	return true
+}
+
+func (p *deletePool) worker() {
+	for {
+		p.mu.Lock()
+		if p.count == 0 {
+			p.active--
+			if p.active == 0 && p.idle != nil {
+				close(p.idle)
+				p.idle = nil
+			}
+			p.mu.Unlock()
+			return
+		}
+		task := p.buf[p.head]
+		p.buf[p.head] = deleteTask{}
+		p.head = (p.head + 1) % p.maxQueue
+		p.count--
+		p.mu.Unlock()
+
+		sendDelete(p.baseCtx, task)
+	}
+}
+
+func (p *deletePool) drain(ctx context.Context) error {
+	for {
+		p.mu.Lock()
+		if p.active == 0 && p.count == 0 {
+			p.mu.Unlock()
+			return nil
+		}
+		if p.idle == nil {
+			p.idle = make(chan struct{})
+		}
+		ch := p.idle
+		p.mu.Unlock()
+
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (p *deletePool) close(ctx context.Context) error {
+	p.mu.Lock()
+	p.closed = true
+	p.mu.Unlock()
+
+	err := p.drain(ctx)
+	if err != nil {
+		p.mu.Lock()
+		for p.count > 0 {
+			p.buf[p.head] = deleteTask{}
+			p.head = (p.head + 1) % p.maxQueue
+			p.count--
+		}
+		p.mu.Unlock()
+		p.cancel()
+		_ = p.drain(context.Background())
+		return err
+	}
+	p.cancel()
+	return nil
+}
+
+func drainBody(body io.Reader) {
+	if body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, maxDrainBytes))
+}
+
+func applyAuthAndSessionHeaders(h http.Header, token, session, protocol string) {
+	if token != "" {
+		h.Set("Authorization", "Bearer "+token)
+	}
+	if session != "" {
+		h.Set("Mcp-Session-Id", session)
+	}
+	if protocol != "" {
+		h.Set("MCP-Protocol-Version", protocol)
+	}
+}
+
+func sendDelete(ctx context.Context, task deleteTask) {
+	if task.client == nil || task.session == "" {
+		return
+	}
+	closeContext, cancel := context.WithTimeout(ctx, deleteTeardownTimeout)
+	defer cancel()
+	r, err := http.NewRequestWithContext(closeContext, http.MethodDelete, task.endpoint, nil)
+	if err != nil {
+		return
+	}
+	applyAuthAndSessionHeaders(r.Header, task.token, task.session, task.protocol)
+	if response, err := task.client.Do(r); err == nil {
+		drainBody(response.Body)
+		_ = response.Body.Close()
+	}
 }
 
 func (c *httpConnection) changed() bool { return c.listChanged.Load() }
@@ -32,15 +211,7 @@ func (c *httpConnection) observeNotification(raw []byte) {
 }
 
 func (c *httpConnection) applyHeaders(h http.Header, protocol string) {
-	if c.token != "" {
-		h.Set("Authorization", "Bearer "+c.token)
-	}
-	if c.session != "" {
-		h.Set("Mcp-Session-Id", c.session)
-	}
-	if protocol != "" {
-		h.Set("MCP-Protocol-Version", protocol)
-	}
+	applyAuthAndSessionHeaders(h, c.token, c.session, protocol)
 }
 
 func (c *httpConnection) exchange(ctx context.Context, protocol string, id int, method string, params json.RawMessage) (json.RawMessage, error) {
@@ -65,7 +236,10 @@ func (c *httpConnection) exchange(ctx context.Context, protocol string, id int, 
 	if err != nil {
 		return nil, ErrTransport
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		drainBody(resp.Body)
+		_ = resp.Body.Close()
+	}()
 	if id == 0 {
 		if resp.StatusCode != 202 && resp.StatusCode != 204 && resp.StatusCode != 200 {
 			return nil, ErrTransport
@@ -138,20 +312,24 @@ func sseEventLimit(method string) int {
 }
 
 func (c *httpConnection) close(ctx context.Context, protocol string) {
-	if c.client != nil {
-		defer c.client.CloseIdleConnections()
-	}
-	if c.session == "" {
-		return
-	}
-	closeContext, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	r, err := http.NewRequestWithContext(closeContext, http.MethodDelete, c.endpoint, nil)
-	if err != nil {
-		return
-	}
-	c.applyHeaders(r.Header, protocol)
-	if response, err := c.client.Do(r); err == nil {
-		_ = response.Body.Close()
-	}
+	c.closeOnce.Do(func() {
+		if !c.shared && c.client != nil {
+			defer c.client.CloseIdleConnections()
+		}
+		if c.session == "" {
+			return
+		}
+		task := deleteTask{
+			client:   c.client,
+			endpoint: c.endpoint,
+			token:    c.token,
+			session:  c.session,
+			protocol: protocol,
+		}
+		if c.teardown != nil {
+			c.teardown.enqueue(task)
+			return
+		}
+		sendDelete(ctx, task)
+	})
 }

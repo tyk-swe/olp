@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -721,7 +724,9 @@ func TestStreamableSessionLifecycle(t *testing.T) {
 			}))
 			defer server.Close()
 			policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
-			peer, err := NewDialer(policy, nil)(t.Context(), server.URL, []byte("credential"), TransportOptions{ClientName: "test", Timeout: time.Second})
+			dialer := NewPooledDialer(policy, nil, nil)
+			defer func() { _ = dialer.Close(t.Context()) }()
+			peer, err := dialer.Dial(t.Context(), server.URL, []byte("credential"), TransportOptions{ClientName: "test", Timeout: time.Second})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -736,6 +741,9 @@ func TestStreamableSessionLifecycle(t *testing.T) {
 				t.Fatalf("unexpected call result: %+v, %v", result, err)
 			}
 			closePeer()
+			if err := dialer.Drain(t.Context()); err != nil {
+				t.Fatalf("drain: %v", err)
+			}
 			close(requests)
 			observed := slices.Collect(func(yield func(string) bool) {
 				for method := range requests {
@@ -799,5 +807,436 @@ func TestStreamableRepliesPreserveSSEFraming(t *testing.T) {
 func TestDecodeToolResultRejectsTrailingTokens(t *testing.T) {
 	if _, err := decodeToolResult(json.RawMessage(`{"content":[]} {"content":[]}`)); err == nil {
 		t.Fatal("decodeToolResult accepted trailing JSON object")
+	}
+}
+
+func TestStreamableConnectionReuse(t *testing.T) {
+	protocol := messages.SupportedProtocols()[0]
+
+	t.Run("NewDialer", func(t *testing.T) {
+		var newConns atomic.Int64
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request messages.Request
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch request.Method {
+			case "initialize":
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+			case "notifications/initialized":
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"ok":true}`))
+			case "tools/call":
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}`, request.ID)
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+			}
+		}))
+		server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				newConns.Add(1)
+			}
+		}
+		server.Start()
+		defer server.Close()
+
+		policy := &egress.Policy{
+			AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+			PlainHTTPHosts:  []string{"127.0.0.1"},
+		}
+		dial := NewDialer(policy, nil)
+		const calls = 5
+		for i := range calls {
+			peer, err := dial(t.Context(), server.URL, []byte("cred"), TransportOptions{
+				ClientName: "test-reuse",
+				Timeout:    2 * time.Second,
+			})
+			if err != nil {
+				t.Fatalf("call %d dial: %v", i, err)
+			}
+			res, err := peer.CallTool(t.Context(), "echo", json.RawMessage(`{}`))
+			if err != nil || len(res.Content) != 1 || res.Content[0].Text != "ok" {
+				peer.Close(t.Context())
+				t.Fatalf("call %d CallTool = (%+v, %v)", i, res, err)
+			}
+			peer.Close(t.Context())
+		}
+		if got := newConns.Load(); got != 1 {
+			t.Fatalf("new TCP connections across %d consecutive dials = %d, want 1", calls, got)
+		}
+	})
+
+	t.Run("NewPooledDialer_with_session_delete", func(t *testing.T) {
+		var newConns atomic.Int64
+		var deletes atomic.Int64
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"closed":true}`))
+				deletes.Add(1)
+				return
+			}
+			var request messages.Request
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch request.Method {
+			case "initialize":
+				w.Header().Set("Mcp-Session-Id", "session-reuse")
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+			case "notifications/initialized":
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"ok":true}`))
+			case "tools/call":
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}`, request.ID)
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+			}
+		}))
+		server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				newConns.Add(1)
+			}
+		}
+		server.Start()
+		defer server.Close()
+
+		policy := &egress.Policy{
+			AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+			PlainHTTPHosts:  []string{"127.0.0.1"},
+		}
+		dialer := NewPooledDialer(policy, nil, nil)
+		defer func() { _ = dialer.Close(t.Context()) }()
+		const calls = 5
+		for i := range calls {
+			peer, err := dialer.Dial(t.Context(), server.URL, []byte("cred"), TransportOptions{
+				ClientName: "test-reuse",
+				Timeout:    2 * time.Second,
+			})
+			if err != nil {
+				t.Fatalf("call %d dial: %v", i, err)
+			}
+			res, err := peer.CallTool(t.Context(), "echo", json.RawMessage(`{}`))
+			if err != nil || len(res.Content) != 1 || res.Content[0].Text != "ok" {
+				peer.Close(t.Context())
+				t.Fatalf("call %d CallTool = (%+v, %v)", i, res, err)
+			}
+			peer.Close(t.Context())
+			if err := dialer.Drain(t.Context()); err != nil {
+				t.Fatalf("call %d drain: %v", i, err)
+			}
+		}
+		if got := deletes.Load(); got != calls {
+			t.Fatalf("DELETE requests = %d, want %d", got, calls)
+		}
+		if got := newConns.Load(); got != 1 {
+			t.Fatalf("new TCP connections across %d consecutive dials with DELETE = %d, want 1", calls, got)
+		}
+	})
+}
+
+func TestStreamableAsyncDeleteLatency(t *testing.T) {
+	protocol := messages.SupportedProtocols()[0]
+	type deleteHeaders struct {
+		auth     string
+		session  string
+		protocol string
+	}
+	deleteObserved := make(chan deleteHeaders, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			select {
+			case <-time.After(400 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			deleteObserved <- deleteHeaders{
+				auth:     r.Header.Get("Authorization"),
+				session:  r.Header.Get("Mcp-Session-Id"),
+				protocol: r.Header.Get("MCP-Protocol-Version"),
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var request messages.Request
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch request.Method {
+		case "initialize":
+			w.Header().Set("Mcp-Session-Id", "session-slow-delete")
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	policy := &egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	dialer := NewPooledDialer(policy, nil, nil)
+	defer func() { _ = dialer.Close(t.Context()) }()
+
+	peer, err := dialer.Dial(t.Context(), server.URL, []byte("secret-token"), TransportOptions{
+		ClientName: "test-latency",
+		Timeout:    2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+
+	start := time.Now()
+	peer.Close(t.Context())
+	elapsed := time.Since(start)
+	if elapsed >= 20*time.Millisecond {
+		t.Fatalf("transport.Close took %v, want < 20ms", elapsed)
+	}
+
+	select {
+	case got := <-deleteObserved:
+		if got.auth != "Bearer secret-token" || got.session != "session-slow-delete" || got.protocol != protocol {
+			t.Fatalf("async DELETE headers = %+v, want auth=%q session=%q protocol=%q", got, "Bearer secret-token", "session-slow-delete", protocol)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for async DELETE request")
+	}
+	if err := dialer.Drain(t.Context()); err != nil {
+		t.Fatalf("drain: %v", err)
+	}
+}
+
+func TestStreamableAsyncDeleteQueueSaturation(t *testing.T) {
+	protocol := messages.SupportedProtocols()[0]
+	releaseDelete := make(chan struct{})
+	deleteStarted := make(chan struct{}, 1)
+	var deletesSeen atomic.Int64
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			if deletesSeen.Add(1) == 1 {
+				close(deleteStarted)
+			}
+			select {
+			case <-releaseDelete:
+			case <-r.Context().Done():
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var request messages.Request
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch request.Method {
+		case "initialize":
+			w.Header().Set("Mcp-Session-Id", "session-sat")
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	policy := &egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	dialer := newDialer(policy, nil, dialerConfig{
+		maxClients:      4,
+		deleteWorkers:   1,
+		deleteQueueSize: 2,
+	})
+
+	baseGoroutines := runtime.NumGoroutine()
+
+	const total = 10
+	for i := range total {
+		peer, err := dialer.Dial(t.Context(), server.URL, nil, TransportOptions{
+			ClientName: "test-sat",
+			Timeout:    2 * time.Second,
+		})
+		if err != nil {
+			close(releaseDelete)
+			_ = dialer.Close(t.Context())
+			t.Fatalf("dial %d: %v", i, err)
+		}
+		start := time.Now()
+		peer.Close(t.Context())
+		if elapsed := time.Since(start); elapsed >= 20*time.Millisecond {
+			close(releaseDelete)
+			_ = dialer.Close(t.Context())
+			t.Fatalf("call %d Close blocked for %v, want < 20ms", i, elapsed)
+		}
+		if i == 0 {
+			select {
+			case <-deleteStarted:
+			case <-time.After(2 * time.Second):
+				close(releaseDelete)
+				_ = dialer.Close(t.Context())
+				t.Fatal("first DELETE worker did not start")
+			}
+		}
+	}
+
+	if dropped := dialer.DroppedDeletes(); dropped < total-3 {
+		close(releaseDelete)
+		_ = dialer.Close(t.Context())
+		t.Fatalf("DroppedDeletes() = %d, want >= %d", dropped, total-3)
+	}
+
+	close(releaseDelete)
+	if err := dialer.Close(t.Context()); err != nil {
+		t.Fatalf("dialer.Close: %v", err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if runtime.NumGoroutine() <= baseGoroutines+2 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("goroutine count after Close = %d, baseline = %d", runtime.NumGoroutine(), baseGoroutines)
+}
+
+func TestCertifyOptionsClosesLocalTransport(t *testing.T) {
+	protocol := messages.SupportedProtocols()[0]
+	var sawDelete atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			sawDelete.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var request messages.Request
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch request.Method {
+		case "initialize":
+			w.Header().Set("Mcp-Session-Id", "certify-session")
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","description":"echo","inputSchema":{"type":"object"}}]}}`, request.ID)
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	policy := &egress.Policy{
+		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		PlainHTTPHosts:  []string{"127.0.0.1"},
+	}
+	catalog, err := CertifyOptions(t.Context(), policy, server.URL, nil, TransportOptions{})
+	if err != nil {
+		t.Fatalf("CertifyOptions: %v", err)
+	}
+	if len(catalog.Tools) != 1 || catalog.Tools[0].Name != "echo" {
+		t.Fatalf("unexpected catalog: %+v", catalog)
+	}
+	if !sawDelete.Load() {
+		t.Fatal("CertifyOptions did not complete synchronous session DELETE before returning")
+	}
+}
+
+func BenchmarkStreamableToolCall(b *testing.B) {
+	for _, deleteDelay := range []time.Duration{0, 20 * time.Millisecond} {
+		b.Run(fmt.Sprintf("delete_delay=%s", deleteDelay), func(b *testing.B) {
+			protocol := messages.SupportedProtocols()[0]
+			var newConns atomic.Int64
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete {
+					if deleteDelay > 0 {
+						select {
+						case <-time.After(deleteDelay):
+						case <-r.Context().Done():
+							return
+						}
+					}
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				var request messages.Request
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				switch request.Method {
+				case "initialize":
+					w.Header().Set("Mcp-Session-Id", "bench-session")
+					_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+				case "notifications/initialized":
+					w.WriteHeader(http.StatusAccepted)
+				case "tools/call":
+					_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}`, request.ID)
+				default:
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				if state == http.StateNew {
+					newConns.Add(1)
+				}
+			}
+			server.Start()
+			defer server.Close()
+
+			policy := &egress.Policy{
+				AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+				PlainHTTPHosts:  []string{"127.0.0.1"},
+			}
+			dialer := NewPooledDialer(policy, nil, nil)
+			defer func() { _ = dialer.Close(b.Context()) }()
+			latencies := make([]time.Duration, 0, b.N)
+
+			b.ResetTimer()
+			for range b.N {
+				start := time.Now()
+				peer, err := dialer.Dial(b.Context(), server.URL, []byte("cred"), TransportOptions{
+					ClientName: "bench",
+					Timeout:    5 * time.Second,
+				})
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := peer.CallTool(b.Context(), "echo", json.RawMessage(`{}`)); err != nil {
+					peer.Close(b.Context())
+					b.Fatal(err)
+				}
+				peer.Close(b.Context())
+				latencies = append(latencies, time.Since(start))
+			}
+			b.StopTimer()
+			_ = dialer.Drain(b.Context())
+
+			slices.Sort(latencies)
+			p50 := latencies[len(latencies)/2]
+			p95 := latencies[(len(latencies)*95)/100]
+			b.ReportMetric(float64(p50.Microseconds()), "p50_us")
+			b.ReportMetric(float64(p95.Microseconds()), "p95_us")
+			b.ReportMetric(float64(newConns.Load()), "new_conns")
+		})
 	}
 }

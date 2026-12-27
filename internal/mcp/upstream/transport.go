@@ -6,8 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -59,12 +62,153 @@ type TransportOptions struct {
 	Transport   routing.MCPTransport
 }
 
+const (
+	defaultMaxPooledClients = 16
+	defaultDeleteWorkers    = 8
+	defaultDeleteQueueSize  = 256
+)
+
 type Dial func(context.Context, string, []byte, TransportOptions) (Upstream, error)
 
-func NewDialer(policy *egress.Policy, executables ExecutableStarter) Dial {
-	return func(ctx context.Context, endpoint string, credential []byte, options TransportOptions) (Upstream, error) {
-		return dialTransport(ctx, policy, endpoint, credential, executables, options)
+type dialerConfig struct {
+	log             *slog.Logger
+	maxClients      int
+	deleteWorkers   int
+	deleteQueueSize int
+}
+
+// Dialer pools outbound HTTP clients per response-header timeout and runs
+// Streamable HTTP session DELETE teardowns on a bounded asynchronous worker pool.
+type Dialer struct {
+	policy      *egress.Policy
+	executables ExecutableStarter
+	maxClients  int
+
+	mu      sync.Mutex
+	clients map[time.Duration]*http.Client
+	closed  bool
+
+	teardown *deletePool
+}
+
+// NewPooledDialer creates a Dialer whose HTTP clients are pooled by timeout and
+// whose session DELETE teardowns run asynchronously. Call Close on process exit
+// to drain in-flight DELETE requests and close idle connections.
+func NewPooledDialer(policy *egress.Policy, executables ExecutableStarter, log *slog.Logger) *Dialer {
+	return newDialer(policy, executables, dialerConfig{
+		log:             log,
+		maxClients:      defaultMaxPooledClients,
+		deleteWorkers:   defaultDeleteWorkers,
+		deleteQueueSize: defaultDeleteQueueSize,
+	})
+}
+
+func newDialer(policy *egress.Policy, executables ExecutableStarter, cfg dialerConfig) *Dialer {
+	maxClients := cfg.maxClients
+	if maxClients <= 0 {
+		maxClients = defaultMaxPooledClients
 	}
+	return &Dialer{
+		policy:      policy,
+		executables: executables,
+		maxClients:  maxClients,
+		clients:     make(map[time.Duration]*http.Client),
+		teardown:    newDeletePool(cfg.deleteWorkers, cfg.deleteQueueSize, cfg.log),
+	}
+}
+
+func NewDialer(policy *egress.Policy, executables ExecutableStarter) Dial {
+	return NewPooledDialer(policy, executables, nil).Dial
+}
+
+func (d *Dialer) httpClient(timeout time.Duration) (*http.Client, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if client, ok := d.clients[timeout]; ok {
+		return client, true
+	}
+	if d.closed || len(d.clients) >= d.maxClients {
+		return d.policy.Client(timeout), false
+	}
+	client := d.policy.Client(timeout)
+	d.clients[timeout] = client
+	return client, true
+}
+
+func (d *Dialer) Dial(ctx context.Context, endpoint string, credential []byte, opts TransportOptions) (Upstream, error) {
+	if opts.ClientName == "" || opts.Timeout <= 0 {
+		return nil, ErrTransport
+	}
+	if opts.Transport == routing.MCPStdio {
+		return dialStdio(ctx, d.executables, opts)
+	}
+	if d.policy == nil {
+		return nil, ErrTransport
+	}
+	u, err := d.policy.ValidateEndpoint(endpoint)
+	if err != nil {
+		return nil, ErrTransport
+	}
+	if opts.Transport.OrDefault() != routing.MCPStreamableHTTP {
+		return nil, ErrTransport
+	}
+	client, shared := d.httpClient(opts.Timeout)
+	var teardown *deletePool
+	if shared {
+		teardown = d.teardown
+	}
+	c := &transport{wire: &httpConnection{
+		client:   client,
+		endpoint: u.String(),
+		token:    string(credential),
+		shared:   shared,
+		teardown: teardown,
+	}}
+	return finishTransport(ctx, c, opts)
+}
+
+// Drain waits for all currently queued and in-flight asynchronous DELETE
+// requests to finish or until ctx is canceled.
+func (d *Dialer) Drain(ctx context.Context) error {
+	if d == nil || d.teardown == nil {
+		return nil
+	}
+	return d.teardown.drain(ctx)
+}
+
+// Close stops accepting new asynchronous DELETE tasks, drains in-flight
+// teardowns until ctx expires, and closes idle connections on all pooled
+// HTTP clients.
+func (d *Dialer) Close(ctx context.Context) error {
+	if d == nil {
+		return nil
+	}
+	d.mu.Lock()
+	d.closed = true
+	clients := make([]*http.Client, 0, len(d.clients))
+	for _, c := range d.clients {
+		clients = append(clients, c)
+	}
+	clear(d.clients)
+	d.mu.Unlock()
+
+	var err error
+	if d.teardown != nil {
+		err = d.teardown.close(ctx)
+	}
+	for _, c := range clients {
+		c.CloseIdleConnections()
+	}
+	return err
+}
+
+// DroppedDeletes returns the number of asynchronous DELETE teardowns dropped
+// because the teardown queue was full or closed.
+func (d *Dialer) DroppedDeletes() uint64 {
+	if d == nil || d.teardown == nil {
+		return 0
+	}
+	return d.teardown.dropped.Load()
 }
 
 type ListedTool struct {
