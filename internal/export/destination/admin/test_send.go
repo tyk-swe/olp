@@ -4,83 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/export/destination"
 )
-
-const (
-	testRateLimit  = 5
-	testRateWindow = time.Minute
-)
-
-type testResult struct {
-	Status     string  `json:"status"`
-	DurationMs int64   `json:"duration_ms"`
-	ErrorCode  *string `json:"error_code,omitempty"`
-}
-
-type testLimiter struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	now     func() time.Time
-	entries map[string][]time.Time
-}
-
-func newTestLimiter(limit int, window time.Duration) *testLimiter {
-	return &testLimiter{
-		limit:   limit,
-		window:  window,
-		now:     time.Now,
-		entries: make(map[string][]time.Time),
-	}
-}
-
-func (l *testLimiter) allow(sinkID string) bool {
-	if l == nil || l.limit <= 0 {
-		return true
-	}
-	now := l.now()
-	cutoff := now.Add(-l.window)
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	if len(l.entries) > maxSinks {
-		for id, stamps := range l.entries {
-			kept := pruneStamps(stamps, cutoff)
-			if len(kept) == 0 {
-				delete(l.entries, id)
-			} else {
-				l.entries[id] = kept
-			}
-		}
-	}
-
-	stamps := pruneStamps(l.entries[sinkID], cutoff)
-	if len(stamps) >= l.limit {
-		l.entries[sinkID] = stamps
-		return false
-	}
-	l.entries[sinkID] = append(stamps, now)
-	return true
-}
-
-func pruneStamps(stamps []time.Time, cutoff time.Time) []time.Time {
-	kept := stamps[:0]
-	for _, ts := range stamps {
-		if ts.After(cutoff) {
-			kept = append(kept, ts)
-		}
-	}
-	return kept
-}
 
 func (a *API) test(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "export_sink_id")
@@ -95,8 +25,8 @@ func (a *API) test(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if err := RequireScope(ctx, a.server, a.server.Pool, p, current.ProjectID); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if !a.limiter.allow(current.ID) {
-		return httpkit.Reply{}, problem.Fail(http.StatusTooManyRequests, "sink_test_rate_limit", "Wait a minute before sending another test to this sink.")
+	if !a.limiter.Allow(current.ID) {
+		return httpkit.Reply{}, destination.TestRateLimitError()
 	}
 	spec, err := destination.ParseSpec(current.Type, current.Format, current.Settings)
 	if err != nil {
@@ -112,11 +42,11 @@ func (a *API) test(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	return httpkit.OK(result), nil
 }
 
-func deliverTest(ctx context.Context, sender *destination.Sender, sink stored, spec destination.Spec, credential []byte, now time.Time) testResult {
+func deliverTest(ctx context.Context, sender *destination.Sender, sink stored, spec destination.Spec, credential []byte, now time.Time) destination.TestResult {
 	start := time.Now()
 	if sender == nil {
 		code := "endpoint"
-		return testResult{
+		return destination.TestResult{
 			Status:     "failed",
 			DurationMs: time.Since(start).Milliseconds(),
 			ErrorCode:  &code,
@@ -135,15 +65,15 @@ func deliverTest(ctx context.Context, sender *destination.Sender, sink stored, s
 	if err := sender.Send(sendCtx, target, record); err != nil {
 		return failedTestResult(time.Since(start), err)
 	}
-	return testResult{
+	return destination.TestResult{
 		Status:     "delivered",
 		DurationMs: time.Since(start).Milliseconds(),
 	}
 }
 
-func failedTestResult(duration time.Duration, err error) testResult {
+func failedTestResult(duration time.Duration, err error) destination.TestResult {
 	code := destination.DeliveryErrorCode(err)
-	return testResult{
+	return destination.TestResult{
 		Status:     "failed",
 		DurationMs: duration.Milliseconds(),
 		ErrorCode:  &code,
