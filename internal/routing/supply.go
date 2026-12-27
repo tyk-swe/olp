@@ -229,6 +229,11 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 				}
 			}
 		}
+		var providerCopy *Provider
+		if capacity && row.decision.Eligible && len(row.slots) > 0 {
+			p := provider
+			providerCopy = &p
+		}
 		for _, slot := range row.slots {
 			if !route.CallerCostExempt {
 				if costs := slot.Costs(); costs != nil {
@@ -241,9 +246,8 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 					}
 				}
 			}
-			if capacity && row.decision.Eligible {
-				p := cloneProvider(provider)
-				query.Slots = append(query.Slots, SupplySlot{Provider: &p, Slot: cloneSlot(slot), Model: row.attempt.UpstreamModel})
+			if providerCopy != nil {
+				query.Slots = append(query.Slots, SupplySlot{Provider: providerCopy, Slot: slot, Model: row.attempt.UpstreamModel})
 			}
 		}
 	}
@@ -347,8 +351,25 @@ func slotIDs(slots []Slot) []string {
 // ArrangeSlots keeps the slots an attempt's plan left it, in the plan's order.
 func ArrangeSlots(slots []Slot, order []string) []Slot {
 	arranged := make([]Slot, 0, len(order))
+	if len(order) == 0 {
+		return arranged
+	}
+	if len(slots) <= 8 {
+		for _, id := range order {
+			if i := slices.IndexFunc(slots, func(slot Slot) bool { return slot.ID == id }); i >= 0 {
+				arranged = append(arranged, slots[i])
+			}
+		}
+		return arranged
+	}
+	index := make(map[string]int, len(slots))
+	for i, slot := range slots {
+		if _, exists := index[slot.ID]; !exists {
+			index[slot.ID] = i
+		}
+	}
 	for _, id := range order {
-		if i := slices.IndexFunc(slots, func(slot Slot) bool { return slot.ID == id }); i >= 0 {
+		if i, ok := index[id]; ok {
 			arranged = append(arranged, slots[i])
 		}
 	}
