@@ -100,6 +100,8 @@ func TestTelemetryOpenAPIContract(t *testing.T) {
 	assertStructMatchesSchema(t, doc.Components.Schemas, "TelemetryMetrics", reflect.TypeFor[TelemetryMetrics]())
 	assertStructMatchesSchema(t, doc.Components.Schemas, "TelemetryPointResponse", reflect.TypeFor[TelemetryPoint]())
 	assertStructMatchesSchema(t, doc.Components.Schemas, "UsageTelemetryResponse", reflect.TypeFor[TelemetryReport]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "TelemetryBreakdownItemResponse", reflect.TypeFor[TelemetryBreakdownItem]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "UsageTelemetryBreakdownResponse", reflect.TypeFor[TelemetryBreakdownReport]())
 }
 
 func assertStructMatchesSchema(t *testing.T, schemas map[string]openAPISchema, schemaName string, typ reflect.Type) {

@@ -192,6 +192,43 @@ func TestUsageTelemetryValidatesGranularityAndProjectAccess(t *testing.T) {
 	}
 }
 
+func TestUsageTelemetryBreakdownValidatesDimensionLimitAndProjectAccess(t *testing.T) {
+	api := &API{}
+	projectA := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	projectB := "bbbbbbbb-cccc-7ddd-8eee-ffffffffffff"
+	principal := authz.Principal{
+		Projects: map[string]string{projectA: authz.RoleViewer},
+	}
+
+	unauthReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=model&project_id="+projectB, nil)
+	_, err := api.usageTelemetryBreakdown(unauthReq, principal)
+	if p := usageProblem(t, err); p.Status != 404 || p.Code != "not_found" {
+		t.Fatalf("unauthorized project_id gave %d %s, want 404 not_found", p.Status, p.Code)
+	}
+
+	badDimReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=unknown&project_id="+projectA, nil)
+	_, err = api.usageTelemetryBreakdown(badDimReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_dimension" {
+		t.Fatalf("bad dimension gave %d %s, want 400 invalid_dimension", p.Status, p.Code)
+	}
+
+	missingAttrKeyReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=attribution&project_id="+projectA, nil)
+	_, err = api.usageTelemetryBreakdown(missingAttrKeyReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("attribution without key gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	badLimitReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/telemetry/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=provider&limit=0&project_id="+projectA, nil)
+	_, err = api.usageTelemetryBreakdown(badLimitReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_limit" {
+		t.Fatalf("limit=0 gave %d %s, want 400 invalid_limit", p.Status, p.Code)
+	}
+}
+
 func TestRequestAndUsageFiltersParseMultiTagAttributionAndSession(t *testing.T) {
 	api := &API{}
 	req := httptest.NewRequest(

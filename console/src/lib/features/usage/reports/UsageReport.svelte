@@ -16,8 +16,8 @@
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
   import { isUsageDimensionSentinel, usageRowRequestsHref } from './usageLinks.js';
-  import { formatCompact, formatCost, formatLatency, formatPercent } from '#lib/format.js';
-  import type { UsagePoint, UsageSummary, UsageTelemetry } from '#lib/domain/usage/api.js';
+  import { formatCompact, formatCost, formatLatency, formatOutputTps, formatPercent } from '#lib/format.js';
+  import type { UsagePoint, UsageSummary, UsageTelemetry, UsageTelemetryBreakdown } from '#lib/domain/usage/api.js';
   import type { CacheStatistics, usageBreakdown } from '#lib/features/usage/usage.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
@@ -38,12 +38,14 @@
     applied,
     cacheStats,
     telemetry,
+    telemetryBreakdown,
     onMetricChange
   }: {
     report: Pick<Report, 'summary' | 'points' | 'breakdown'>;
     applied: UsageState;
     cacheStats?: CreateQueryResult<CacheStatistics>;
     telemetry?: CreateQueryResult<UsageTelemetry>;
+    telemetryBreakdown?: CreateQueryResult<UsageTelemetryBreakdown>;
     onMetricChange?: (metric: UsageChartMetric) => void;
   } = $props();
 
@@ -139,6 +141,12 @@
   const hasFilters = $derived(
     Object.entries(applied.filters).some(([key, value]) => key !== 'start' && key !== 'end' && Boolean(value))
   );
+  const showTelemetryColumns = $derived(Boolean(telemetryBreakdown));
+  const telemetryByDimension = $derived(
+    new Map((telemetryBreakdown?.data?.items ?? []).map((item) => [item.dimension, item]))
+  );
+  const telemetryCoverage = $derived(telemetryBreakdown?.data?.coverage ?? telemetry?.data?.coverage);
+  const breakdownColspan = $derived(6 + (showTelemetryColumns ? 3 : 0) + (canViewRequests ? 1 : 0));
 
   function hasNonZeroValue(value: string | null | undefined): boolean {
     if (value == null || value.trim() === '') return false;
@@ -318,7 +326,12 @@
         ? ` (${effectiveAttributionBreakdownKey(applied.filters)})`
         : ''}
     </h2>
-    <StatusBadge label={`Top ${report.breakdown.length}`} />
+    <div class="breakdown-badges">
+      <StatusBadge label={`Top ${report.breakdown.length}`} />
+      {#if showTelemetryColumns && telemetryCoverage && !telemetryCoverage.range_complete}
+        <StatusBadge tone="warning" label={`Telemetry: last ${telemetryCoverage.retention_days} days`} />
+      {/if}
+    </div>
   </div>
   <QueryTable
     emptyText="Choose a wider time range or remove filters."
@@ -335,6 +348,13 @@
       { label: 'Input / output tokens', num: true },
       { label: 'Estimated cost', num: true },
       { label: 'Charge', num: true },
+      ...(showTelemetryColumns
+        ? [
+            { label: 'p95 latency', num: true },
+            { label: 'Error rate', num: true },
+            { label: 'Output TPS', num: true }
+          ]
+        : []),
       'Completeness',
       ...(canViewRequests ? [{ label: 'Actions', num: true }] : [])
     ]}
@@ -343,6 +363,7 @@
       {@const expanded = isRowExpanded(item.dimension)}
       {@const detailId = `usage-breakdown-detail-${index}`}
       {@const target = dimensionTarget(item.dimension)}
+      {@const rowTelemetry = showTelemetryColumns ? telemetryByDimension.get(item.dimension) : undefined}
       <td class="dimension-cell">
         <div class="dimension-cell-content">
           <Button
@@ -383,6 +404,13 @@
           <StatusBadge tone="warning" label={`${item.uncharged_attempt_count} uncharged`} />
         {/if}
       </td>
+      {#if showTelemetryColumns}
+        <td class="num">{rowTelemetry ? formatLatency(rowTelemetry.p95_latency_ms) : '—'}</td>
+        <td class="num">
+          {rowTelemetry && rowTelemetry.request_count > 0 ? formatPercent(rowTelemetry.error_rate) : '—'}
+        </td>
+        <td class="num">{rowTelemetry ? formatOutputTps(rowTelemetry.mean_output_tps) : '—'}</td>
+      {/if}
       <td>
         {#if item.incomplete_count > 0}
           <StatusBadge tone="danger" label={`${item.incomplete_count} incomplete`} />
@@ -407,9 +435,24 @@
     {#snippet detail(item, index)}
       {#if isRowExpanded(item.dimension)}
         {@const rowEstimate = presentEstimate(item)}
+        {@const rowTelemetry = showTelemetryColumns ? telemetryByDimension.get(item.dimension) : undefined}
         <tr id={`usage-breakdown-detail-${index}`} class="detail-row">
-          <td colspan={canViewRequests ? 7 : 6}>
+          <td colspan={breakdownColspan}>
             <dl class="breakdown-details">
+              {#if showTelemetryColumns}
+                <div>
+                  <dt>Mean latency</dt>
+                  <dd>{rowTelemetry ? formatLatency(rowTelemetry.mean_latency_ms) : '—'}</dd>
+                </div>
+                <div>
+                  <dt>p50 latency</dt>
+                  <dd>{rowTelemetry ? formatLatency(rowTelemetry.p50_latency_ms) : '—'}</dd>
+                </div>
+                <div>
+                  <dt>p95 TTFT</dt>
+                  <dd>{rowTelemetry ? formatLatency(rowTelemetry.p95_ttft_ms) : '—'}</dd>
+                </div>
+              {/if}
               <div>
                 <dt>Cached input</dt>
                 <dd>{formatCompact(item.cached_input_tokens)}</dd>
@@ -449,6 +492,13 @@
 <style>
   .secondary-disclosure {
     margin-top: 0.75rem;
+  }
+
+  .breakdown-badges {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
   }
 
   .metric-grid.secondary-metrics {

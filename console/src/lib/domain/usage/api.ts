@@ -1,5 +1,7 @@
 import type { components, paths } from '#lib/management/schema.js';
+import type { USAGE_DIMENSIONS } from '#lib/management/enums.js';
 import { unwrap } from '#lib/management/http.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { compactQuery } from '#lib/management/query.js';
 import { apiClient } from '#lib/session/client.js';
 
@@ -10,6 +12,8 @@ export type UsageTelemetry = components['schemas']['UsageTelemetryResponse'];
 export type UsageTelemetryPoint = components['schemas']['TelemetryPointResponse'];
 export type UsageTelemetryMetrics = components['schemas']['TelemetryMetrics'];
 export type UsageTelemetryCoverage = components['schemas']['TelemetryCoverageResponse'];
+export type UsageTelemetryBreakdown = components['schemas']['UsageTelemetryBreakdownResponse'];
+export type UsageTelemetryBreakdownItem = components['schemas']['TelemetryBreakdownItemResponse'];
 
 export async function usageActivity(filters: UsageFilters, granularity: 'hour' | 'day', signal: AbortSignal) {
   const query = compactQuery(filters);
@@ -28,6 +32,19 @@ export async function usageTelemetry(
   return unwrap(
     await apiClient.GET('/api/v1/usage/telemetry', {
       params: { query: { ...compactQuery(filters), granularity } },
+      signal
+    })
+  );
+}
+
+export async function usageTelemetryBreakdown(
+  filters: UsageFilters,
+  dimension: (typeof USAGE_DIMENSIONS)[number],
+  signal?: AbortSignal
+): Promise<UsageTelemetryBreakdown> {
+  return unwrap(
+    await apiClient.GET('/api/v1/usage/telemetry/breakdown', {
+      params: { query: compactQuery({ ...filters, dimension, limit: DEFAULT_PAGE_SIZE }) },
       signal
     })
   );

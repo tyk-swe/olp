@@ -30,6 +30,7 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/usage/unpriced-breakdown", s.unpricedBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/time-series", s.usageTimeSeries)
 	s.Access.Route(mux, "GET /api/v1/usage/telemetry", s.usageTelemetry)
+	s.Access.Route(mux, "GET /api/v1/usage/telemetry/breakdown", s.usageTelemetryBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/completeness", s.usageCompleteness)
 	s.Access.Route(mux, "GET /api/v1/usage/comparison", s.usageComparison)
 	s.Access.Route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
@@ -128,6 +129,26 @@ func (s *API) usageTelemetry(r *http.Request, p authz.Principal) (httpkit.Reply,
 		return httpkit.Reply{}, err
 	}
 	report, err := reports.ReadTelemetry(r.Context(), s.Access.Pool, filters, granularity, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) usageTelemetryBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	limit, err := param.Limit(r.URL.Query())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	dimension, err := reports.ParseDimension(r.URL.Query().Get("dimension"), filters)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadTelemetryBreakdown(r.Context(), s.Access.Pool, filters, dimension, limit, time.Now())
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

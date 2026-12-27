@@ -10,7 +10,7 @@
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { usageActivity, usageTelemetry } from '#lib/domain/usage/api.js';
+  import { usageActivity, usageTelemetry, usageTelemetryBreakdown } from '#lib/domain/usage/api.js';
   import {
     cacheStatistics,
     cacheStatisticsFilters,
@@ -100,6 +100,16 @@
     };
   });
 
+  const telemetryBreakdown = createQuery(() => {
+    const snapshot = { filters: applied.filters, dimension: applied.dimension };
+    return {
+      queryKey: usageKeys.telemetryBreakdown(JSON.stringify(snapshot)),
+      enabled: !urlProblem && canViewTelemetry,
+      notifyOnChangeProps: 'all',
+      queryFn: ({ signal }) => usageTelemetryBreakdown(snapshot.filters, snapshot.dimension, signal)
+    };
+  });
+
   const cacheStats = createQuery(() => {
     const filters = cacheStatisticsFilters(applied.filters);
     return {
@@ -112,7 +122,10 @@
 
   function refreshUsage() {
     void usage.refetch();
-    if (canViewTelemetry) void telemetry.refetch();
+    if (canViewTelemetry) {
+      void telemetry.refetch();
+      void telemetryBreakdown.refetch();
+    }
     if (canViewCacheStats) void cacheStats.refetch();
     void queryClient.invalidateQueries({ queryKey: usageKeys.unpriced(applied.filters) });
   }
@@ -197,6 +210,7 @@
           {applied}
           cacheStats={canViewCacheStats ? cacheStats : undefined}
           telemetry={canViewTelemetry ? telemetry : undefined}
+          telemetryBreakdown={canViewTelemetry ? telemetryBreakdown : undefined}
           onMetricChange={changeMetric}
         />
       {/if}

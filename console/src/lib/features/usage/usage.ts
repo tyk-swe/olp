@@ -89,6 +89,7 @@ export const usageKeys = {
   routing: (kind: 'savings' | 'shadows', filters: RoutingReportFilters) => ['usage', 'routing', kind, filters] as const,
   report: (applied: string) => ['usage', applied] as const,
   telemetry: (applied: string) => ['usage', 'telemetry', applied] as const,
+  telemetryBreakdown: (applied: string) => ['usage', 'telemetry-breakdown', applied] as const,
   cacheStatistics: (filters: CacheStatisticsFilters) => ['usage', 'cache-statistics', filters] as const,
   comparison: (filters: UsageFilters | null) => ['usage', 'comparison', filters] as const,
   unpriced: (filters: UsageFilters) => ['usage', 'unpriced', filters] as const,
