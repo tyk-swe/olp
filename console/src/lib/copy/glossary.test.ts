@@ -257,6 +257,34 @@ describe('copy glossary', () => {
     );
   });
 
+  it('keeps docs/use/console.md synced with trace explorer, session rollups, cache ROI, and request detail actions', () => {
+    const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
+    const requiredTerms = [
+      '/traces/[traceId]',
+      'Waterfall',
+      'Table',
+      'Open in external viewer',
+      'Session ID',
+      'Clear session',
+      'Cache status',
+      'Any hit',
+      'Exact hit',
+      'Semantic hit',
+      'Miss',
+      'Bypass',
+      'Response cache ROI',
+      'Hit rate',
+      'Avoided provider cost',
+      'View all cache hits',
+      'Open in Playground',
+      'Export code',
+      '$OLP_API_KEY'
+    ];
+    for (const term of requiredTerms) {
+      expect(consoleDocs, `docs/use/console.md should document "${term}"`).toContain(term);
+    }
+  });
+
   it('keeps banned internal terms out of user-visible copy across console feature views', () => {
     const files = listFeatureSourceFiles(FEATURES_DIR);
     expect(files.length).toBeGreaterThan(0);
