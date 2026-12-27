@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { Policy } from './api';
 
@@ -9,14 +10,18 @@
     query,
     canEdit,
     canRetire,
+    canTry = false,
     onEdit,
+    onTry,
     onRetire,
     onRetired
   }: {
     query: CreateQueryResult<{ items: Policy[] }>;
     canEdit: boolean;
     canRetire: boolean;
+    canTry?: boolean;
     onEdit: (value: Policy | null) => void;
+    onTry?: (value: Policy) => void;
     onRetire: (value: Policy, requestId: string) => Promise<unknown>;
     onRetired: (value: Policy) => Promise<void>;
   } = $props();
@@ -47,17 +52,28 @@
         {value.name}
       {/if}
     </td>
-    <td>{value.revision}</td>
     <td>
-      {#if !value.retired_at && canRetire}<ConfirmAction
-          small
-          danger
-          label="Retire policy"
-          description={`Retire ${value.name}`}
-          identity={`${value.policy_id}:${value.etag}`}
-          run={(requestId) => onRetire(value, requestId)}
-          done={() => onRetired(value)}
-        />{/if}
+      Rev {value.revision}
+      <StatusBadge
+        label={value.active_revision_id === value.revision_id ? 'Active' : 'Draft'}
+        tone={value.active_revision_id === value.revision_id ? 'success' : 'warning'}
+      />
+    </td>
+    <td>
+      <div class="row-actions">
+        {#if !value.retired_at && canTry && onTry}
+          <Button small srContext={value.name} onclick={() => onTry(value)}>Try</Button>
+        {/if}
+        {#if !value.retired_at && canRetire}<ConfirmAction
+            small
+            danger
+            label="Retire policy"
+            description={`Retire ${value.name}`}
+            identity={`${value.policy_id}:${value.etag}`}
+            run={(requestId) => onRetire(value, requestId)}
+            done={() => onRetired(value)}
+          />{/if}
+      </div>
     </td>
   {/snippet}
 </QueryTable>

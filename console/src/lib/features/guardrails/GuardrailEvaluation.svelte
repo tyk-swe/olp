@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
@@ -20,6 +21,7 @@
     type CompareTarget,
     type Policy
   } from './api';
+  import { createGuardrailNameResolver } from './nameResolver';
 
   const MAX_TARGETS = 8;
 
@@ -42,15 +44,26 @@
   let {
     definitions = [],
     policies,
-    canEvaluate
-  }: { definitions?: Definition[]; policies: Policy[]; canEvaluate: boolean } = $props();
+    canEvaluate,
+    initialPolicyRevisionId = '',
+    compact = false
+  }: {
+    definitions?: Definition[];
+    policies: Policy[];
+    canEvaluate: boolean;
+    initialPolicyRevisionId?: string;
+    compact?: boolean;
+  } = $props();
 
   const evaluateAction = useAction();
   let selectedCheckRevisions = $state<string[]>([]);
-  let selectedPolicyRevisions = $state<string[]>([]);
+  let selectedPolicyRevisions = $state<string[]>(
+    untrack(() => (initialPolicyRevisionId ? [initialPolicyRevisionId] : []))
+  );
   let checkActions = $state<Record<string, GuardrailAction>>({});
   let phase = $state<(typeof GUARDRAIL_PHASES)[number]>('input');
   let text = $state('');
+  let showIds = $state(false);
   let cards = $state<ComparisonCard[] | null>(null);
 
   const phaseOptions = GUARDRAIL_PHASES.map((value) => ({ value, label: stateTitle(value) }));
@@ -59,7 +72,7 @@
   const activeDefinitions = $derived(definitions.filter((value) => !value.retired_at));
   const activePolicies = $derived(policies.filter((value) => !value.retired_at));
 
-  const definitionNameById = $derived(new Map(definitions.map((value) => [value.id, value.name])));
+  const resolver = $derived(createGuardrailNameResolver(definitions, policies));
 
   const selectedTargets = $derived.by<SelectedTarget[]>(() => {
     const items: SelectedTarget[] = [];
@@ -160,10 +173,10 @@
 
 <FormErrorSummary message={evaluateAction.error} />
 
-<form class="card form-card" onsubmit={evaluate}>
+<form class="card form-card" class:compact onsubmit={evaluate}>
   <div class="form-header">
     <div>
-      <h2>Try &amp; compare guardrails</h2>
+      {#if !compact}<h2>Try &amp; compare guardrails</h2>{/if}
       <p class="section-help">
         Test standalone checks before adding them to a policy, or compare up to {MAX_TARGETS} checks and policies side by
         side.
@@ -253,6 +266,9 @@
 
 {#if cards}
   <section class="compare-results" aria-label="Comparison results" role="status">
+    <div class="results-toolbar">
+      <CheckField label="Show IDs" bind:checked={showIds} />
+    </div>
     <div class="compare-grid">
       {#each cards as card (card.meta.key)}
         {@const verdict = verdictBadge(card.result)}
@@ -281,14 +297,17 @@
           {#if card.result.decisions.length > 0}
             <ul class="decision-list">
               {#each card.result.decisions as decision, index (index)}
+                {@const check = resolver.resolveCheck(decision.guardrail_id, decision.revision)}
                 <li>
                   <div class="decision-main">
-                    <span class="decision-name">
-                      {definitionNameById.get(decision.guardrail_id) ?? decision.guardrail_id}
-                    </span>
+                    <span class="decision-name">{check.name}</span>
+                    <span class="decision-phase">{stateTitle(decision.phase)}</span>
                     <span class="decision-outcome">{stateTitle(decision.outcome)}</span>
                     <span class="decision-latency">{decision.latency_ms} ms</span>
                   </div>
+                  {#if showIds}
+                    <div class="decision-id"><code>{decision.guardrail_id}</code></div>
+                  {/if}
                   {#if decision.categories?.length}
                     <div class="decision-categories">
                       {#each decision.categories as category (category)}
@@ -400,6 +419,23 @@
 
   .compare-results {
     margin-top: var(--space);
+  }
+
+  .results-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 0.75rem;
+  }
+
+  .decision-phase,
+  .decision-outcome {
+    color: var(--foreground-muted);
+  }
+
+  .decision-id {
+    margin-top: 0.25rem;
+    font-size: var(--text-caption);
+    color: var(--foreground-muted);
   }
 
   .compare-grid {

@@ -57,12 +57,21 @@ it('swaps scope EntityPicker when scope changes and resolves attachment names wi
     { attach: true }
   );
 
-  // Resolved scope name + link and policy revision name in attachment list
+  // Resolved scope name + link and policy revision name in attachment list without inline UUID clutter in heading/subtitle
   await eventually(() => {
     const projectLink = [...target.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Customer Support');
     expect(projectLink?.getAttribute('href')).toContain(`projects/${projectId}`);
     expect(target.textContent).toContain('PII Redaction · Revision 3');
   });
+
+  const heading = target.querySelector('.attachment-title h3');
+  const subtitle = target.querySelector('.attachment-title p');
+  expect(heading?.textContent).not.toContain(projectId);
+  expect(subtitle?.textContent).not.toContain('pol-rev-3');
+
+  const idsDetails = target.querySelector('details');
+  expect(idsDetails?.open).toBe(false);
+  expect(idsDetails?.querySelector('summary')?.textContent?.trim()).toBe('IDs');
 
   const copyScope = findButton(target, `Copy ID for scope ${projectId}`);
   const copyRevision = findButton(target, 'Copy ID for policy revision pol-rev-3');

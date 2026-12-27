@@ -4,9 +4,11 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import KeyValueField from '#lib/components/KeyValueField.svelte';
+  import Menu from '#lib/components/Menu.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { SECRETS } from '#lib/copy/glossary.js';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -58,6 +60,15 @@
     draft.secret = '';
   });
 
+  async function copyCredentialId(credentialId: string) {
+    try {
+      await navigator.clipboard.writeText(credentialId);
+      notify('Credential ID copied');
+    } catch {
+      notify('Copy failed. Select the text and copy it.');
+    }
+  }
+
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -91,10 +102,10 @@
     columns={['Credential', 'Project', { label: 'Actions', hidden: true }]}
   >
     {#snippet row(value)}
-      <td><strong>{value.name}</strong><br /><code>{value.id}</code></td>
+      <td><strong>{value.name}</strong></td>
       <td>{projects.find((item) => item.id === value.project_id)?.name ?? value.project_id}</td>
       <td>
-        <div class="page-actions">
+        <div class="row-actions">
           {#if access.allows('DELETE /api/v1/guardrail-credentials/{credential_id}')}
             <ConfirmAction
               small
@@ -108,6 +119,9 @@
               }}
             />
           {/if}
+          <Menu label={`Actions for ${value.name}`}>
+            <button type="button" onclick={() => copyCredentialId(value.id)}>Copy ID</button>
+          </Menu>
         </div>
       </td>
     {/snippet}

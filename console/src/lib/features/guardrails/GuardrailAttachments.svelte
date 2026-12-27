@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -33,13 +34,15 @@
     items,
     policies,
     canEdit,
-    onChanged
+    onChanged,
+    onPreview
   }: {
     refresh: (current: () => boolean) => Promise<void>;
     items: Attachment[];
     policies: Policy[];
     canEdit: boolean;
     onChanged: () => Promise<void>;
+    onPreview?: (attachment: Attachment) => void;
   } = $props();
 
   const attachMutation = useMutation();
@@ -131,40 +134,55 @@
         {@const target = resolveScopeTarget(value.scope, value.scope_id)}
         {@const policy = resolvePolicyRevision(value.policy_revision_id)}
         <li class="card stack-card">
-          <h3>
-            {scopeLabels[value.scope]} ·
-            {#if target.name && target.href}
-              <a class="table-link" href={target.href}>{target.name}</a>
-            {:else if target.name}
-              {target.name}
-            {:else}
-              <code>{value.scope_id}</code>
+          <div class="attachment-header">
+            <div class="attachment-title">
+              <h3>
+                {scopeLabels[value.scope]} ·
+                {#if target.name && target.href}
+                  <a class="table-link" href={target.href}>{target.name}</a>
+                {:else if target.name}
+                  {target.name}
+                {:else}
+                  Restricted {scopeLabels[value.scope].toLowerCase()}
+                {/if}
+              </h3>
+              <p class="muted">
+                Position {value.order} ·
+                {#if policy}
+                  <a class="table-link" href={resolve('guardrails/policies')}>
+                    {policy.name} · Revision {policy.revision}
+                  </a>
+                {:else}
+                  Restricted policy
+                {/if}
+              </p>
+            </div>
+            {#if onPreview}
+              <Button small srContext={target.name ?? scopeLabels[value.scope]} onclick={() => onPreview(value)}>
+                Preview
+              </Button>
             {/if}
-            {#if value.scope !== 'installation'}
-              <span class="id-meta">
-                <code>{value.scope_id}</code>
-                <CopyButton value={value.scope_id} label="Copy ID" context={`scope ${value.scope_id}`} />
-              </span>
-            {/if}
-          </h3>
-          <p class="muted">
-            Position {value.order} ·
-            {#if policy}
-              <a class="table-link" href={resolve('guardrails/policies')}>
-                {policy.name} · Revision {policy.revision}
-              </a>
-            {:else}
-              Policy revision
-            {/if}
-            <span class="id-meta">
-              <code>{value.policy_revision_id}</code>
-              <CopyButton
-                value={value.policy_revision_id}
-                label="Copy ID"
-                context={`policy revision ${value.policy_revision_id}`}
-              />
-            </span>
-          </p>
+          </div>
+          <Advanced label="IDs" defer={false}>
+            <dl class="detail-list id-details">
+              {#if value.scope !== 'installation'}
+                <dt>Scope ID</dt>
+                <dd class="id-meta">
+                  <code>{value.scope_id}</code>
+                  <CopyButton value={value.scope_id} label="Copy ID" context={`scope ${value.scope_id}`} />
+                </dd>
+              {/if}
+              <dt>Policy revision ID</dt>
+              <dd class="id-meta">
+                <code>{value.policy_revision_id}</code>
+                <CopyButton
+                  value={value.policy_revision_id}
+                  label="Copy ID"
+                  context={`policy revision ${value.policy_revision_id}`}
+                />
+              </dd>
+            </dl>
+          </Advanced>
           {#if value.id && value.etag}{#key value.policy_revision_id}<AttachmentControls
                 value={{ ...value, id: value.id, etag: value.etag }}
                 {policies}
@@ -225,12 +243,27 @@
     overflow-wrap: anywhere;
   }
 
+  .attachment-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+  }
+
+  .attachment-title {
+    min-width: 0;
+  }
+
+  .id-details {
+    margin: 0;
+  }
+
   .id-meta {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.375rem;
-    margin-left: 0.375rem;
     font-size: var(--text-caption);
     font-weight: 400;
   }
