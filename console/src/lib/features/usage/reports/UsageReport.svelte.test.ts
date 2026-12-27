@@ -1,5 +1,5 @@
 import { eventually } from '#test/eventually.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { mountWithState } from '#test/mount.js';
@@ -437,6 +437,268 @@ describe('UsageReport', () => {
     expect(cells[5]).toBe('340 ms');
     expect(cells[6]).toBe('0%');
     expect(cells[7]).toBe('—');
+  });
+
+  it('renders a loading skeleton in the latency and reliability summary section while telemetry is pending', () => {
+    serveEmptyUnpriced();
+    const telemetry = {
+      data: undefined,
+      error: null,
+      isPending: true,
+      isError: false,
+      isFetching: true,
+      refetch: vi.fn()
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetry'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem()] },
+      applied: appliedState,
+      telemetry
+    });
+
+    const telemetrySection = target.querySelector('section[aria-label="Latency and reliability summary"]');
+    expect(telemetrySection).not.toBeNull();
+    expect(telemetrySection!.querySelector('.skeleton[role="status"]')).not.toBeNull();
+    expect(telemetrySection!.textContent).toContain('Loading latency and reliability summary');
+    expect(telemetrySection!.querySelectorAll('.metric-card')).toHaveLength(0);
+    expect(telemetrySection!.textContent).not.toContain('—');
+  });
+
+  it('replaces telemetry summary cards with a retryable danger callout on initial error', () => {
+    serveEmptyUnpriced();
+    const refetch = vi.fn();
+    const telemetry = {
+      data: undefined,
+      error: new Error('Service temporarily unavailable.'),
+      isPending: false,
+      isError: true,
+      isFetching: false,
+      refetch
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetry'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem()] },
+      applied: appliedState,
+      telemetry
+    });
+
+    const telemetrySection = target.querySelector('section[aria-label="Latency and reliability summary"]');
+    expect(telemetrySection).not.toBeNull();
+    expect(telemetrySection!.querySelectorAll('.metric-card')).toHaveLength(0);
+    const alert = telemetrySection!.querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert!.textContent).toContain('Service temporarily unavailable.');
+
+    const retryButton = telemetrySection!.querySelector('button') as HTMLButtonElement | null;
+    expect(retryButton?.textContent).toContain('Try again');
+    retryButton!.click();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps prior telemetry summary cards visible below a retryable danger callout when refresh fails', () => {
+    serveEmptyUnpriced();
+    const refetch = vi.fn();
+    const telemetry = {
+      data: {
+        summary: {
+          request_count: 1000,
+          error_count: 25,
+          error_rate: 0.025,
+          mean_latency_ms: 215,
+          p50_latency_ms: 170,
+          p95_latency_ms: 640,
+          p95_ttft_ms: 112,
+          mean_output_tps: 68.4
+        },
+        items: [],
+        coverage: { range_complete: true, retention_days: 30, retained_since: '2026-11-24T08:00:00Z' }
+      },
+      error: new Error('Upstream timeout'),
+      isPending: false,
+      isError: true,
+      isFetching: false,
+      refetch
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetry'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem()] },
+      applied: appliedState,
+      telemetry
+    });
+
+    const telemetrySection = target.querySelector('section[aria-label="Latency and reliability summary"]');
+    expect(telemetrySection).not.toBeNull();
+    const alert = telemetrySection!.querySelector('[role="alert"]');
+    const grid = telemetrySection!.querySelector('.metric-grid.telemetry-metrics');
+    expect(alert).not.toBeNull();
+    expect(grid).not.toBeNull();
+    expect(Boolean(alert!.compareDocumentPosition(grid!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(alert!.textContent).toContain('Upstream timeout');
+    expect(grid!.textContent).toContain('640 ms');
+    expect(grid!.textContent).toContain('112 ms');
+    expect(grid!.textContent).toContain('2.5%');
+
+    const retryButton = alert!.querySelector('button') as HTMLButtonElement | null;
+    expect(retryButton?.textContent).toContain('Try again');
+    retryButton!.click();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a loading badge and inline skeletons in breakdown and detail telemetry cells while telemetryBreakdown is pending', () => {
+    serveEmptyUnpriced();
+    const telemetryBreakdown = {
+      data: undefined,
+      error: null,
+      isPending: true,
+      isError: false,
+      isFetching: true,
+      refetch: vi.fn()
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetryBreakdown'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem({ dimension: 'chat-primary' })] },
+      applied: appliedState,
+      telemetryBreakdown
+    });
+
+    const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
+    expect(breakdownSection).not.toBeNull();
+    const headerBadges = [...breakdownSection!.querySelectorAll('.breakdown-badges .badge')].map((el) =>
+      el.textContent?.trim()
+    );
+    expect(headerBadges).toContain('Loading telemetry…');
+
+    const firstRow = breakdownSection!.querySelector('tbody tr');
+    const cells = [...firstRow!.querySelectorAll('td')];
+    expect(cells[1]!.textContent?.trim()).toBe('24.1K');
+    expect(cells[5]!.querySelector('.skeleton.inline')).not.toBeNull();
+    expect(cells[6]!.querySelector('.skeleton.inline')).not.toBeNull();
+    expect(cells[7]!.querySelector('.skeleton.inline')).not.toBeNull();
+
+    // Billing breakdown row remains interactive and detail row shows inline skeletons for telemetry fields
+    const toggle = firstRow!.querySelector(
+      'button[aria-label="Show details for chat-primary"]'
+    ) as HTMLButtonElement | null;
+    expect(toggle).not.toBeNull();
+    toggle!.click();
+    flushSync();
+
+    const detailRow = breakdownSection!.querySelector('tr.detail-row');
+    expect(detailRow).not.toBeNull();
+    const detailValues = [...detailRow!.querySelectorAll('dd')];
+    expect(detailValues[0]!.querySelector('.skeleton.inline')).not.toBeNull();
+    expect(detailValues[1]!.querySelector('.skeleton.inline')).not.toBeNull();
+    expect(detailValues[2]!.querySelector('.skeleton.inline')).not.toBeNull();
+    expect(detailRow!.textContent).toContain('16.2M');
+  });
+
+  it('renders a retryable danger callout above the breakdown table and marks empty telemetry cells Unavailable on initial error', () => {
+    serveEmptyUnpriced();
+    const refetch = vi.fn();
+    const telemetryBreakdown = {
+      data: undefined,
+      error: new Error('Per-route telemetry could not be loaded.'),
+      isPending: false,
+      isError: true,
+      isFetching: false,
+      refetch
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetryBreakdown'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem({ dimension: 'chat-primary' })] },
+      applied: appliedState,
+      telemetryBreakdown
+    });
+
+    const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
+    expect(breakdownSection).not.toBeNull();
+    const alert = breakdownSection!.querySelector('[role="alert"]');
+    const table = breakdownSection!.querySelector('table');
+    expect(alert).not.toBeNull();
+    expect(table).not.toBeNull();
+    expect(Boolean(alert!.compareDocumentPosition(table!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(alert!.textContent).toContain('Per-route telemetry could not be loaded.');
+
+    const retryButton = alert!.querySelector('button') as HTMLButtonElement | null;
+    expect(retryButton?.textContent).toContain('Try again');
+    retryButton!.click();
+    expect(refetch).toHaveBeenCalledTimes(1);
+
+    const firstRow = breakdownSection!.querySelector('tbody tr');
+    const cells = [...firstRow!.querySelectorAll('td')].map((td) => td.textContent?.trim());
+    expect(cells[1]).toBe('24.1K');
+    expect(cells[5]).toBe('Unavailable');
+    expect(cells[6]).toBe('Unavailable');
+    expect(cells[7]).toBe('Unavailable');
+
+    const toggle = firstRow!.querySelector(
+      'button[aria-label="Show details for chat-primary"]'
+    ) as HTMLButtonElement | null;
+    toggle!.click();
+    flushSync();
+
+    const detailRow = breakdownSection!.querySelector('tr.detail-row');
+    const detailValues = [...detailRow!.querySelectorAll('dd')].map((dd) => dd.textContent?.trim());
+    expect(detailValues.slice(0, 3)).toEqual(['Unavailable', 'Unavailable', 'Unavailable']);
+    expect(detailRow!.textContent).toContain('16.2M');
+  });
+
+  it('keeps prior telemetry breakdown values while showing a retryable danger callout when refresh fails', () => {
+    serveEmptyUnpriced();
+    const refetch = vi.fn();
+    const telemetryBreakdown = {
+      data: {
+        items: [
+          {
+            dimension: 'chat-primary',
+            request_count: 24100,
+            error_count: 241,
+            error_rate: 0.01,
+            mean_latency_ms: 312,
+            p50_latency_ms: 245,
+            p95_latency_ms: 820,
+            p95_ttft_ms: 140,
+            mean_output_tps: 64.5
+          }
+        ],
+        coverage: { range_complete: true, retention_days: 30, retained_since: '2026-11-24T08:00:00Z' }
+      },
+      error: new Error('Telemetry store busy'),
+      isPending: false,
+      isError: true,
+      isFetching: false,
+      refetch
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetryBreakdown'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: {
+        summary: makeSummary(),
+        points: [],
+        breakdown: [makeBreakdownItem({ dimension: 'chat-primary' }), makeBreakdownItem({ dimension: 'legacy-route' })]
+      },
+      applied: appliedState,
+      telemetryBreakdown
+    });
+
+    const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
+    const alert = breakdownSection!.querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert!.textContent).toContain('Telemetry store busy');
+
+    const retryButton = alert!.querySelector('button') as HTMLButtonElement | null;
+    retryButton!.click();
+    expect(refetch).toHaveBeenCalledTimes(1);
+
+    const rows = [...breakdownSection!.querySelectorAll('tbody tr')];
+    const firstCells = [...rows[0]!.querySelectorAll('td')].map((td) => td.textContent?.trim());
+    expect(firstCells[5]).toBe('820 ms');
+    expect(firstCells[6]).toBe('1%');
+    expect(firstCells[7]).toBe('64.5 tok/s');
+
+    const secondCells = [...rows[1]!.querySelectorAll('td')].map((td) => td.textContent?.trim());
+    expect(secondCells[5]).toBe('—');
+    expect(secondCells[6]).toBe('—');
+    expect(secondCells[7]).toBe('—');
   });
 });
 

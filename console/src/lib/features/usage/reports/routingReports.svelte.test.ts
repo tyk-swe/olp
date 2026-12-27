@@ -31,6 +31,120 @@ it('applies the exact last 24 hours across the repeated local hour', async () =>
   expect(query.get('route')).toBe('example');
 });
 
+it('keeps the Refresh button busy until enabled telemetry and cache queries finish fetching', async () => {
+  let resolveTelemetry!: (response: Response) => void;
+  let resolveBreakdown!: (response: Response) => void;
+  let resolveCache!: (response: Response) => void;
+
+  const summary = {
+    request_count: 10,
+    input_tokens: '100',
+    output_tokens: '50',
+    cached_input_tokens: '0',
+    cache_write_input_tokens: '0',
+    cache_write_5m_input_tokens: '0',
+    cache_write_1h_input_tokens: '0',
+    audio_input_tokens: '0',
+    cached_audio_input_tokens: '0',
+    audio_output_tokens: '0',
+    image_input_tokens: '0',
+    cached_image_input_tokens: '0',
+    image_output_tokens: '0',
+    media_units: '0',
+    allocated_commitment: '0',
+    charge: '1.00',
+    estimated_cost: '1.00',
+    currency: 'USD',
+    uncharged_attempt_count: 0,
+    unpriced_count: 0,
+    incomplete_count: 0,
+    complete: true,
+    estimated_attempt_count: 0,
+    estimated_input_tokens: '0',
+    reported_input_tokens: '0',
+    coverage: { approximate: false, range_complete: true, excluded_partial_aggregate_boundaries: 0 },
+    request_metadata_gap_events: 0,
+    uncertain_request_metadata_gap_count: 0,
+    request_metadata_consumer: { state: 'healthy', lag_events: 0, pending_events: 0 }
+  };
+
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/usage/summary') return json(summary);
+      if (path === '/api/v1/usage/timeseries') return json({ items: [] });
+      if (path === '/api/v1/usage/breakdown') return json({ items: [] });
+      if (path === '/api/v1/usage/unpriced-breakdown') return json({ items: [] });
+      if (path === '/api/v1/routes') return json({ items: [] });
+      if (path === '/api/v1/usage/telemetry') {
+        return new Promise<Response>((resolve) => {
+          resolveTelemetry = resolve;
+        });
+      }
+      if (path === '/api/v1/usage/telemetry/breakdown') {
+        return new Promise<Response>((resolve) => {
+          resolveBreakdown = resolve;
+        });
+      }
+      if (path === '/api/v1/cache/statistics') {
+        return new Promise<Response>((resolve) => {
+          resolveCache = resolve;
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'usage']
+  );
+
+  const { target } = mountWithState(UsagePage, {}, { attach: true });
+  const refreshButton = () =>
+    [...target.querySelectorAll('button')].find((btn) => btn.textContent?.trim() === 'Refresh');
+
+  // Core usage loads, but secondary telemetry and cache queries are still pending
+  await eventually(() => expect(target.textContent).toContain('$1.00'));
+  expect(refreshButton()?.getAttribute('aria-busy')).toBe('true');
+
+  resolveTelemetry(
+    json({
+      summary: {
+        request_count: 10,
+        error_count: 0,
+        error_rate: 0,
+        mean_latency_ms: 100,
+        p50_latency_ms: 90,
+        p95_latency_ms: 180,
+        p95_ttft_ms: 40,
+        mean_output_tps: 50
+      },
+      items: [],
+      coverage: { range_complete: true, retention_days: 30, retained_since: '2026-09-01T00:00:00Z' }
+    })
+  );
+  await eventually(() => expect(target.textContent).toContain('180 ms'));
+  expect(refreshButton()?.getAttribute('aria-busy')).toBe('true');
+
+  resolveBreakdown(
+    json({ items: [], coverage: { range_complete: true, retention_days: 30, retained_since: '2026-09-01T00:00:00Z' } })
+  );
+  await tick();
+  expect(refreshButton()?.getAttribute('aria-busy')).toBe('true');
+
+  resolveCache(
+    json({
+      configured: false,
+      requests: 0,
+      exact_hits: 0,
+      semantic_hits: 0,
+      hits: 0,
+      misses: 0,
+      bypasses: 0,
+      hit_rate: 0,
+      avoided_costs: []
+    })
+  );
+  await eventually(() => expect(refreshButton()?.getAttribute('aria-busy')).toBeNull());
+});
+
 const quoteTable = (quoted: (body: unknown) => void) => ({
   'GET /api/v1/auth/capabilities': { local_login_enabled: true, oidc_login_enabled: false },
   'GET /api/v1/providers': { items: [{ id: 'connection', name: 'Primary connection' }] },
