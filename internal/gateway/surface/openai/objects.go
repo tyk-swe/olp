@@ -415,7 +415,7 @@ func resultFileMetadata(owner *resources.Resource, role string) (json.RawMessage
 		return nil, err
 	}
 	if adapter != connectors.BatchTogether && adapter != connectors.BatchMistral {
-		return metadata, nil
+		return metadataWithRole(metadata, role)
 	}
 	return batch.FileMetadata(metadata, nil, adapter, batch.Manifest{}, role)
 }

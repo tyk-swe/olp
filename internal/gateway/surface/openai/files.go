@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -99,66 +100,167 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type stagedTransform func(context.Context, *staging.Artifact, *kernel.PinnedExchange) (*staging.Artifact, *fault.Error)
+
+func resolveBatchGuardrailAction(r *http.Request, engine *guardrails.Engine, phase guardrail.Phase) (batch.GuardrailAction, *fault.Error) {
+	action := batch.DefaultGuardrailAction(engine, phase)
+	if raw := r.Header.Get(batch.HeaderBatchGuardrailAction); raw != "" {
+		parsed, ok := batch.ParseGuardrailAction(raw)
+		if !ok {
+			return "", fault.InvalidRequest("invalid_request", "X-OLP-Batch-Guardrail-Action must be block_batch, drop_line, redact_line, or monitor.", new(batch.HeaderBatchGuardrailAction))
+		}
+		action = parsed
+	}
+	return action, nil
+}
+
+func (s surface) isBatchOutputFile(ctx context.Context, res *resources.Resource) bool {
+	if pinned.RetainedFileOperation(res) != "batch" {
+		return false
+	}
+	if role := storedFileRole(res); role != "" {
+		return role == "output"
+	}
+	// Legacy fallback for batch files persisted before explicit role storage.
+	if res.ParentID == nil {
+		return false
+	}
+	switch storedFilePurpose(res) {
+	case "batch_error":
+		return false
+	case "batch_output":
+		return true
+	}
+	if strings.HasSuffix(res.UpstreamID, "#error") {
+		return false
+	}
+	if strings.HasSuffix(res.UpstreamID, "#output") {
+		return true
+	}
+	if s.store != nil {
+		parent, err := s.store.GetByUUID(ctx, *res.ParentID, res.APIKeyID)
+		if err == nil && parent != nil {
+			if match, decided := s.matchLegacyBatchOutput(ctx, parent, res.UpstreamID); decided {
+				return match
+			}
+		}
+	}
+	return true
+}
+
+func (s surface) matchLegacyBatchOutput(ctx context.Context, parent *resources.Resource, upstreamID string) (bool, bool) {
+	if parent.Kind == resources.KindStrictBatch {
+		if s.kernel.Refs == nil {
+			return false, false
+		}
+		_, contract, err := s.kernel.Refs.ReadDurable(ctx, parent.Kind, parent.APIKeyID, parent.ID)
+		if err != nil || contract == nil || len(contract.Result) == 0 {
+			return false, false
+		}
+		var result struct {
+			OutputFileID *string `json:"output_file_id"`
+			ErrorFileID  *string `json:"error_file_id"`
+			InputFileID  *string `json:"input_file_id"`
+		}
+		if json.Unmarshal(contract.Result, &result) != nil {
+			return false, false
+		}
+		if result.OutputFileID != nil && *result.OutputFileID == upstreamID {
+			return true, true
+		}
+		if (result.ErrorFileID != nil && *result.ErrorFileID == upstreamID) ||
+			(result.InputFileID != nil && *result.InputFileID == upstreamID) {
+			return false, true
+		}
+		return false, false
+	}
+	record, err := decodeBatchRecord(parent)
+	if err != nil {
+		return false, false
+	}
+	if record.OutputFileID != nil && *record.OutputFileID == upstreamID {
+		return true, true
+	}
+	if (record.ErrorFileID != nil && *record.ErrorFileID == upstreamID) ||
+		(record.InputFileID != nil && *record.InputFileID == upstreamID) {
+		return false, true
+	}
+	return false, false
+}
+
+func (s surface) batchOutputGuardrailTransform(routeSlug string, engine *guardrails.Engine, action batch.GuardrailAction, limit int64) stagedTransform {
+	return func(tctx context.Context, raw *staging.Artifact, _ *kernel.PinnedExchange) (*staging.Artifact, *fault.Error) {
+		part := &staging.Part{
+			Handle: raw.Handle, Filename: "file-content", ContentType: raw.ContentType,
+			Size: raw.ContentLength, Limit: limit,
+		}
+		var summary batch.GuardrailSummary
+		scanned, openFailed, spoolErr, scanErr := s.transformSpool(tctx, part, part.Limit, raw.ContentType, "batch output guardrail scan", nil, func(in io.Reader, out *io.PipeWriter) error {
+			var err error
+			summary, err = batch.ScanJSONLOutput(tctx, in, out, engine, batch.ScanOptions{
+				Route:  routeSlug,
+				Action: action,
+			})
+			return err
+		})
+		if openFailed {
+			return nil, fault.ServerError(http.StatusInternalServerError, "media_content_unavailable", "The batch output file could not be read.")
+		}
+		if errors.Is(scanErr, guardrails.ErrBlocked) {
+			return nil, fault.Guardrail(guardrails.ErrBlocked)
+		}
+		if spoolErr != nil || scanErr != nil {
+			return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The batch output file could not be scanned.")
+		}
+		if summary.DroppedLines == 0 && summary.RedactedLines == 0 {
+			_ = s.spool.Remove(scanned.Handle)
+			return raw, nil
+		}
+		return scanned, nil
+	}
+}
+
 func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
-		adapter, e := storedAdapter(res)
-		if e != nil {
-			return e
-		}
-		if adapter == connectors.BatchGeminiManaged {
-			return s.geminiManagedFileContent(ctx, w, x, res, p)
-		}
-		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", nil)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-		}
-		var transform func(context.Context, *staging.Artifact, *kernel.PinnedExchange) (*staging.Artifact, *fault.Error)
-		if engine := x.Snapshot().GuardrailEngine(route.Slug, authority.ID); engine != nil && engine.HasPhase(guardrail.Output) {
-			action := batch.DefaultGuardrailAction(engine, guardrail.Output)
-			if raw := r.Header.Get(batch.HeaderBatchGuardrailAction); raw != "" {
-				if parsed, ok := batch.ParseGuardrailAction(raw); ok {
-					action = parsed
-				}
+		return s.serveFileContent(ctx, w, r, x, authority, res, p, route)
+	})
+}
+
+func (s surface) serveFileContent(ctx context.Context, w http.ResponseWriter, r *http.Request, x *kernel.Run, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
+	adapter, e := storedAdapter(res)
+	if e != nil {
+		return e
+	}
+	engine := x.Snapshot().GuardrailEngine(route.Slug, authority.ID)
+	action, e := resolveBatchGuardrailAction(r, engine, guardrail.Output)
+	if e != nil {
+		return e
+	}
+	if adapter == connectors.BatchGeminiManaged {
+		return s.geminiManagedFileContent(ctx, w, x, res, p, engine, action)
+	}
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", nil)
+	if err != nil {
+		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
+	}
+	var transform stagedTransform
+	if engine != nil && engine.HasPhase(guardrail.Output) && s.isBatchOutputFile(ctx, res) {
+		transform = s.batchOutputGuardrailTransform(route.Slug, engine, action, s.kernel.Entry.Config.MaxResponseBytes)
+	}
+	return s.pinned.FetchAndDeliverStaged(ctx, w, x, p, endpoint, resourcehttp.StagedDownload{
+		Spool:              s.spool,
+		Filename:           "file-content",
+		DefaultContentType: "application/octet-stream",
+		Label:              "file",
+		Transform:          transform,
+		NotFound: func() *fault.Error {
+			return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+		},
+		ExtraHeaders: func(h http.Header, artifact *staging.Artifact) {
+			if res.Kind == resources.KindStrictFile {
+				h.Set("X-OLP-Content-SHA256", artifact.Digest)
 			}
-			transform = func(tctx context.Context, raw *staging.Artifact, _ *kernel.PinnedExchange) (*staging.Artifact, *fault.Error) {
-				part := &staging.Part{
-					Handle: raw.Handle, Filename: "file-content", ContentType: raw.ContentType,
-					Size: raw.ContentLength, Limit: s.kernel.Entry.Config.MaxResponseBytes,
-				}
-				scanned, openFailed, spoolErr, scanErr := s.transformSpool(tctx, part, part.Limit, "batch output guardrail scan", nil, func(in io.Reader, out *io.PipeWriter) error {
-					_, err := batch.ScanJSONLOutput(tctx, in, out, engine, batch.ScanOptions{
-						Route:  route.Slug,
-						Action: action,
-					})
-					return err
-				})
-				if openFailed {
-					return nil, fault.ServerError(http.StatusInternalServerError, "media_content_unavailable", "The batch output file could not be read.")
-				}
-				if errors.Is(scanErr, guardrails.ErrBlocked) {
-					return nil, fault.Guardrail(guardrails.ErrBlocked)
-				}
-				if spoolErr != nil || scanErr != nil {
-					return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The batch output file could not be scanned.")
-				}
-				return scanned, nil
-			}
-		}
-		return s.pinned.FetchAndDeliverStaged(ctx, w, x, p, endpoint, resourcehttp.StagedDownload{
-			Spool:              s.spool,
-			Filename:           "file-content",
-			DefaultContentType: "application/octet-stream",
-			Label:              "file",
-			Transform:          transform,
-			NotFound: func() *fault.Error {
-				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
-			},
-			ExtraHeaders: func(h http.Header, artifact *staging.Artifact) {
-				if res.Kind == resources.KindStrictFile {
-					h.Set("X-OLP-Content-SHA256", artifact.Digest)
-				}
-			},
-		})
+		},
 	})
 }
 
@@ -222,10 +324,14 @@ func uploadedFileMetadata(metadata json.RawMessage, body []byte, adapter connect
 		if err := json.Unmarshal(metadata, &fields); err != nil {
 			return nil, err
 		}
+		if fields == nil {
+			fields = map[string]json.RawMessage{}
+		}
 		fields["batch_manifest"] = kernel.MustJSON(manifest)
+		fields["role"] = json.RawMessage(`"input"`)
 		encoded, err = json.Marshal(fields)
 	default:
-		encoded = metadata
+		encoded, err = metadataWithRole(metadata, "input")
 	}
 	if err != nil || guardrailSummary == nil {
 		return encoded, err

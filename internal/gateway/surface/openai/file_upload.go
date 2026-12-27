@@ -226,17 +226,13 @@ func (s surface) scanBatchUploadGuardrails(ctx context.Context, r *http.Request,
 	if engine == nil || !engine.HasPhase(guardrail.Input) {
 		return file, nil, nil
 	}
-	action := batch.DefaultGuardrailAction(engine, guardrail.Input)
-	if raw := r.Header.Get(batch.HeaderBatchGuardrailAction); raw != "" {
-		parsed, ok := batch.ParseGuardrailAction(raw)
-		if !ok {
-			return nil, nil, fault.InvalidRequest("invalid_request", "X-OLP-Batch-Guardrail-Action must be block_batch, drop_line, redact_line, or monitor.", new(batch.HeaderBatchGuardrailAction))
-		}
-		action = parsed
+	action, e := resolveBatchGuardrailAction(r, engine, guardrail.Input)
+	if e != nil {
+		return nil, nil, e
 	}
 	var summary batch.GuardrailSummary
 	panicFault := fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch file could not be scanned by guardrails.")
-	artifact, openFailed, spoolErr, scanErr := s.transformSpool(ctx, file, file.Limit, "batch input guardrail scan", panicFault, func(in io.Reader, out *io.PipeWriter) error {
+	artifact, openFailed, spoolErr, scanErr := s.transformSpool(ctx, file, file.Limit, file.ContentType, "batch input guardrail scan", panicFault, func(in io.Reader, out *io.PipeWriter) error {
 		var err error
 		summary, err = batch.ScanJSONLInput(ctx, in, out, engine, batch.ScanOptions{
 			Route:  route.Slug,
@@ -420,7 +416,11 @@ func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, cont
 	if err != nil {
 		return nil, pinned.DurableError(err)
 	}
-	strict := u.resource(resources.KindStrictFile, sent.upstreamID, state, pinned.DurableMetadata(p.Model), u.pinned.DurableExpiry(expires), &version)
+	strictMeta, err := metadataWithRole(pinned.DurableMetadata(p.Model), "input")
+	if err != nil {
+		return nil, pinned.DurableError(err)
+	}
+	strict := u.resource(resources.KindStrictFile, sent.upstreamID, state, strictMeta, u.pinned.DurableExpiry(expires), &version)
 	kept, err := u.contracts.PutDurableContract(commitCtx, strict, payload)
 	if err != nil {
 		return nil, unstoredFileMapping()
