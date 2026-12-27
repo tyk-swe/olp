@@ -58,15 +58,22 @@
   .segmented-root {
     display: inline-flex;
     max-width: 100%;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
     gap: 2px;
     padding: 2px;
     border: 1px solid var(--border-field);
     border-radius: var(--radius-card);
     background: var(--surface-subtle);
   }
+  .segmented-root::-webkit-scrollbar {
+    display: none;
+  }
   .segmented-item {
     position: relative;
+    flex: 0 0 auto;
     cursor: pointer;
   }
   .segmented-item.disabled {
