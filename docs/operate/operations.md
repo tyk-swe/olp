@@ -129,9 +129,9 @@ Every key carries the installation namespace prefix `olp:<installation>:`, isola
 | `<prefix>limits:{<cost owner>}:charge:day`, `:charge:week`, `:charge:month` | Equivalent windows on the consumer-charge basis, maintained for every owner so changing `cost_basis` needs no state migration. |
 | `<prefix>limits:{<cost owner>}:cost:pending`, `:cost:expiry` | Advisory in-flight cost reservations per owner, holding each request's reserved amount, the total, and expiry timestamps. Absent when idle. |
 | `<prefix>limits:{<cost owner>}:charge:pending`, `:charge:expiry` | Equivalent in-flight reservation state for charge-basis budgets. |
-| `<prefix>limits:provider-cooldown:<scope>` | Credential-version and credential-slot cooldown markers. |
-| `<prefix>limits:health:cooldowns` | Sorted set tracking active cooldown keys and expiry timestamps across the fleet. |
-| `<prefix>limits:health:circuits` | Providers whose circuit the fleet holds open and their expiry timestamps, refreshed by gateways every two seconds. |
+| `<prefix>limits:provider-cooldown:<scope>` | Credential-version and credential-slot cooldown markers whose expiry durations come from the resolved health policy (`health.*` installation defaults and per-provider `options.health_policy` overrides; see [health policy and failover thresholds](../use/routing.md#health-policy-and-failover-thresholds)). |
+| `<prefix>limits:health:cooldowns` | Sorted set tracking active cooldown keys and expiry timestamps across the fleet, sized by the resolved rate-limit and credential cooldown thresholds. |
+| `<prefix>limits:health:circuits` | Providers whose circuit the fleet holds open and their expiry timestamps (derived from the resolved `circuit_open_seconds` policy), refreshed by gateways every two seconds. |
 | `<prefix>limits:health:probes`, `:health:probe:<provider>/<model>` | Latest active probe result per provider and the coordination claim keeping one probe per model and interval. |
 | `<prefix>request-metadata` | Request metadata stream read by consumer group `olp:persistence`. |
 

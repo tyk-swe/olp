@@ -192,6 +192,10 @@ Providers can layer `options.operation_defaults`, per-model `options.bindings` (
 
 Provider defaults apply first, then binding overrides, and explicit caller fields always win (including `null`, `0`, `false`, or `[]`). For reranking, omitting `return_documents` preserves the configured default. Send `false` to suppress documents explicitly. Arrays, tools, and schemas replace atomically. Explicit native extensions belong in `native_options` and cannot override identity, routing, or auth authority. Semantic headers are separate from encrypted API credentials and reject reserved authorization, host, hop-by-hop, and tracing headers. On plugin grants, the [observed principal](plugins.md#re-enrolling-and-the-observed-principal) supersedes any declared `principal_id`.
 
+### Health policy overrides
+
+Optional `options.health_policy` (`HealthPolicyOverride`) overrides any subset of the six installation-wide circuit-breaker and cooldown thresholds for a single provider connection (`failure_threshold`, `failure_window_seconds`, `circuit_open_seconds`, `rate_limit_cooldown_seconds`, `max_cooldown_seconds`, and `credential_cooldown_seconds`). Omitted or `null` fields inherit the installation defaults, and an empty `health_policy` object normalizes to `null`. See [health policy and failover thresholds](routing.md#health-policy-and-failover-thresholds) for defaults, valid ranges, and validation rules.
+
 ## Secure connection options
 
 `options.network` configures per-provider transport, proxy, TLS trust, and pool bounds:
@@ -225,4 +229,4 @@ access from each gateway that will install the release.
 
 ## Credential destination changes
 
-Stored static credentials bind to a provider's authentication and destination boundary. While any credential version remains unrevoked, changing the provider's kind, authentication mode, endpoint, cloud context, profile, credential headers, proxy, or TLS trust roots requires creating a new provider or revoking all existing credential versions first (model, quota, and timeout edits remain allowed). Grant enrollments also record both the plugin digest and profile ID, so changing either requires re-enrollment before probing, validating, or activating, while published revisions keep their historical serving configuration and unexpired retained resources remain refreshable until expiry or explicit revocation.
+Stored static credentials bind to a provider's authentication and destination boundary. While any credential version remains unrevoked, changing the provider's kind, authentication mode, endpoint, cloud context, profile, credential headers, proxy, or TLS trust roots requires creating a new provider or revoking all existing credential versions first (model, quota, timeout, and `options.health_policy` edits preserve the connection fingerprint and remain allowed without revoking stored credentials). Grant enrollments also record both the plugin digest and profile ID, so changing either requires re-enrollment before probing, validating, or activating, while published revisions keep their historical serving configuration and unexpired retained resources remain refreshable until expiry or explicit revocation.
