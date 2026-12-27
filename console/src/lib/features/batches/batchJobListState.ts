@@ -2,7 +2,6 @@ import type { BatchJobFilters } from '#lib/features/batches/api.js';
 import { BATCH_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
 import { buildFilterQuery } from '#lib/listing/filters.js';
-import { jobPollInterval } from '#lib/listing/jobPolling.svelte.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export const BATCH_JOB_STATES = [
@@ -57,10 +56,6 @@ export function batchJobPending(job: { state: string; settlement_state?: string 
 }
 
 export const BATCH_JOB_POLL_INTERVAL = 5_000;
-
-export function batchJobPollInterval(pending: boolean, paused = false): number | false {
-  return jobPollInterval(pending, paused, BATCH_JOB_POLL_INTERVAL);
-}
 
 export function batchJobProblem(): string | null {
   return null;
