@@ -1317,3 +1317,181 @@ func TestAnthropicToolUseInputMustBeObject(t *testing.T) {
 		}
 	})
 }
+
+func TestGeminiPromptFeedbackBlockReason(t *testing.T) {
+	t.Parallel()
+
+	const (
+		benignSafetyRatings = `{"promptFeedback":{"safetyRatings":[{"category":"HARM_CATEGORY_DANGEROUS_CONTENT","probability":"NEGLIGIBLE"}]}}`
+		unspecifiedBlock    = `{"promptFeedback":{"blockReason":"BLOCK_REASON_UNSPECIFIED"}}`
+		emptyBlock          = `{"promptFeedback":{"blockReason":""}}`
+		nullFeedback        = `{"promptFeedback":null}`
+		nonObjectFeedback   = `{"promptFeedback":[]}`
+		nonStringReason     = `{"promptFeedback":{"blockReason":123}}`
+		safetyBlock         = `{"promptFeedback":{"blockReason":"SAFETY"}}`
+	)
+
+	t.Run("streaming benign promptFeedback preserves earlier finish reason", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			candidate  string
+			trailing   string
+			wantFinish string
+		}{
+			{
+				name:       "stop followed by safetyRatings only",
+				candidate:  `{"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}]}`,
+				trailing:   benignSafetyRatings,
+				wantFinish: "stop",
+			},
+			{
+				name:       "tool_calls followed by safetyRatings only",
+				candidate:  `{"candidates":[{"index":0,"content":{"role":"model","parts":[{"functionCall":{"name":"lookup","args":{"city":"Oslo"}}}]},"finishReason":"STOP"}]}`,
+				trailing:   benignSafetyRatings,
+				wantFinish: "tool_calls",
+			},
+			{
+				name:       "stop followed by BLOCK_REASON_UNSPECIFIED",
+				candidate:  `{"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}]}`,
+				trailing:   unspecifiedBlock,
+				wantFinish: "stop",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				stream := "data: " + tc.candidate + "\n\ndata: " + tc.trailing + "\n\n"
+				comp, err := streamGeminiEvents(strings.NewReader(stream), 8192, "route", func([]byte) error { return nil }, nil, nil, 1)
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if comp.FinishReason != tc.wantFinish {
+					t.Fatalf("FinishReason = %q, want %q", comp.FinishReason, tc.wantFinish)
+				}
+			})
+		}
+	})
+
+	t.Run("streaming benign promptFeedback does not bypass expectedCandidates check", func(t *testing.T) {
+		t.Parallel()
+		stream := `data: {"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}]}` + "\n\n" +
+			"data: " + benignSafetyRatings + "\n\n"
+		_, err := streamGeminiEvents(strings.NewReader(stream), 8192, "route", func([]byte) error { return nil }, nil, nil, 2)
+		var protoErr *wire.ProtocolError
+		if !errors.As(err, &protoErr) || protoErr.Detail != "stream ended before all requested candidates" {
+			t.Fatalf("want stream ended before all requested candidates, got %#v", err)
+		}
+	})
+
+	t.Run("streaming only benign promptFeedback fails with empty Gemini stream", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name  string
+			chunk string
+		}{
+			{"safetyRatings only", benignSafetyRatings},
+			{"BLOCK_REASON_UNSPECIFIED", unspecifiedBlock},
+			{"empty blockReason", emptyBlock},
+			{"null promptFeedback", nullFeedback},
+			{"non-object promptFeedback", nonObjectFeedback},
+			{"non-string blockReason", nonStringReason},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				stream := "data: " + tc.chunk + "\n\n"
+				_, err := streamGeminiEvents(strings.NewReader(stream), 8192, "route", func([]byte) error { return nil }, nil, nil, 1)
+				var protoErr *wire.ProtocolError
+				if !errors.As(err, &protoErr) || protoErr.Detail != "empty Gemini stream" {
+					t.Fatalf("want empty Gemini stream, got %#v", err)
+				}
+			})
+		}
+	})
+
+	t.Run("streaming explicit SAFETY block returns content_filter and bypasses expectedCandidates", func(t *testing.T) {
+		t.Parallel()
+		stream := "data: " + safetyBlock + "\n\n"
+		comp, err := streamGeminiEvents(strings.NewReader(stream), 8192, "route", func([]byte) error { return nil }, nil, nil, 2)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if comp.FinishReason != "content_filter" {
+			t.Fatalf("FinishReason = %q, want content_filter", comp.FinishReason)
+		}
+	})
+
+	t.Run("unary non-partial rejects benign candidate-less promptFeedback", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{"safetyRatings only", benignSafetyRatings},
+			{"BLOCK_REASON_UNSPECIFIED", unspecifiedBlock},
+			{"empty blockReason", emptyBlock},
+			{"null promptFeedback", nullFeedback},
+			{"non-object promptFeedback", nonObjectFeedback},
+			{"non-string blockReason", nonStringReason},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				doc, err := oif.ParseJSON([]byte(tc.body), oif.Limits{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = decodeGeminiDoc(doc, "route", wire.Gemini, false)
+				var protoErr *wire.ProtocolError
+				if !errors.As(err, &protoErr) || protoErr.Detail != "generation has no candidates" {
+					t.Fatalf("want generation has no candidates, got %#v", err)
+				}
+			})
+		}
+	})
+
+	t.Run("unary partial leaves FinishReason empty for benign candidate-less promptFeedback", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{"safetyRatings only", benignSafetyRatings},
+			{"BLOCK_REASON_UNSPECIFIED", unspecifiedBlock},
+			{"empty blockReason", emptyBlock},
+			{"null promptFeedback", nullFeedback},
+			{"non-object promptFeedback", nonObjectFeedback},
+			{"non-string blockReason", nonStringReason},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				doc, err := oif.ParseJSON([]byte(tc.body), oif.Limits{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				comp, err := decodeGeminiDoc(doc, "route", wire.Gemini, true)
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if comp.FinishReason != "" {
+					t.Fatalf("FinishReason = %q, want empty", comp.FinishReason)
+				}
+			})
+		}
+	})
+
+	t.Run("unary explicit SAFETY block returns content_filter", func(t *testing.T) {
+		t.Parallel()
+		for _, partial := range []bool{false, true} {
+			doc, err := oif.ParseJSON([]byte(safetyBlock), oif.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			comp, err := decodeGeminiDoc(doc, "route", wire.Gemini, partial)
+			if err != nil {
+				t.Fatalf("partial=%v unexpected error: %v", partial, err)
+			}
+			if comp.FinishReason != "content_filter" {
+				t.Fatalf("partial=%v FinishReason = %q, want content_filter", partial, comp.FinishReason)
+			}
+		}
+	})
+}
