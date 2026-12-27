@@ -32,6 +32,11 @@ var personalKeyPatchFields = []string{
 	"expires_at",
 }
 
+var (
+	personalKeyPatchNonNullFields = []string{"name", "allowed_routes"}
+	personalKeyRotationFields     = []string{"overlap_seconds"}
+)
+
 type personalKeyInput struct {
 	Name               string     `json:"name"`
 	ProjectID          string     `json:"project_id"`
@@ -45,49 +50,7 @@ type personalKeyInput struct {
 }
 
 func (a *API) personalAPIKeys(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
-	p, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	filter, err := parseKeyListFilter(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	const whereClause = ` WHERE k.id<$1
- AND k.created_by=$2 AND k.personal
- AND k.project_id IS NOT NULL
- AND k.workload_issuer_id IS NULL
- AND ($3 OR k.project_id=ANY($4::uuid[]))
- AND ($5::text IS NULL OR k.name ILIKE $5 ESCAPE '\' OR k.lookup_id ILIKE $5 ESCAPE '\')
- AND ($6::text = '' OR CASE $6::text
-  WHEN 'revoked' THEN k.revoked_at IS NOT NULL
-  WHEN 'expired' THEN k.revoked_at IS NULL AND k.expires_at IS NOT NULL AND k.expires_at <= now()
-  WHEN 'paused' THEN k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()) AND k.paused_at IS NOT NULL
-  WHEN 'active' THEN k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()) AND k.paused_at IS NULL
-  ELSE false
- END)
- AND ($7::uuid IS NULL OR k.project_id=$7)
- ORDER BY k.id DESC LIMIT $8`
-	items, err := database.QueryRows[apiKeyListItem](r.Context(), a.server.Pool, `SELECT `+keyOverlapsSQL("")+`,COALESCE(k.policy->'allow_provider_state','false'::jsonb),COALESCE(NULLIF(k.policy->'allowed_agents','null'::jsonb),'[]'::jsonb),
-	COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),
-	k.policy->'allowed_routes',COALESCE(NULLIF(k.policy->'allowed_toolsets','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),
-	`+a.keyBudgetSQL()+`,k.policy->'budget_duration',COALESCE(NULLIF(k.policy->'budget_fallbacks','null'::jsonb),'{}'::jsonb),k.budget_group_id::text,COALESCE(k.policy->>'cost_basis','cost'),
-	to_json(k.created_at)#>>'{}',k.created_by::text,u.email,
-	k.effective_limits,k.policy->'end_user_policy',k.policy->'end_user_source',
-	COALESCE(k.policy->>'enforcement_mode','hard'),k.etag::text,to_json(k.expires_at)#>>'{}',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),
-	k.id::text,k.policy->'limit_template',k.lookup_id,
-	k.policy->'max_concurrency',k.policy->'max_priority',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),k.name,
-	to_json(k.paused_at)#>>'{}',k.personal,k.policy->'priority',k.project_id::text,
-	pr.name,COALESCE(NULLIF(k.policy->'regional_limits','null'::jsonb),'{}'::jsonb),k.policy->'requests_per_minute',
-	COALESCE(NULLIF(k.policy->'required_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(k.policy->'response_metadata','false'::jsonb),to_json(k.revoked_at)#>>'{}',
-	to_json(k.rotated_at)#>>'{}',to_json(CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END)#>>'{}',k.policy->'rotation_interval_days',
-	COALESCE(NULLIF(k.policy->'route_limits','null'::jsonb),'{}'::jsonb),k.policy->'run_limits',k.policy->'scopes',
-	to_json(k.spend_reset_at)#>>'{}',k.policy->'tokens_per_minute',k.policy->'total_cost_limit',k.workload_digest,k.workload_issuer_id::text,
-	k.workload_mapping`+keyFrom+whereClause, p.Before, principal.UserID(), principal.AllProjects, principal.ProjectIDs(), filter.searchPattern, filter.status, filter.projectFilter, p.Limit+1)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.ListReplyBy(items, p, func(item apiKeyListItem) string { return item.ID }), nil
+	return a.listAPIKeys(r, principal, true)
 }
 
 func loadSelfServicePolicy(ctx context.Context, q database.Queryer, projectID string) (*authority.SelfServiceKeysPolicy, error) {
@@ -274,22 +237,7 @@ func (a *API) createPersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.
 }
 
 func decodePersonalKeyPatch(r *http.Request) (map[string]json.RawMessage, error) {
-	var patch map[string]json.RawMessage
-	if err := httpkit.Decode(r, &patch); err != nil {
-		return nil, err
-	}
-	if patch == nil {
-		return nil, problem.Invalid("policy", "Send a policy object.")
-	}
-	for field, value := range patch {
-		if !slices.Contains(personalKeyPatchFields, field) {
-			return nil, problem.Invalid(field, "This field cannot be edited on a personal key.")
-		}
-		if string(value) == "null" && (field == "name" || field == "allowed_routes") {
-			return nil, problem.Invalid(field, "This field cannot be null.")
-		}
-	}
-	return patch, nil
+	return decodeKeyPatchWithFields(r, personalKeyPatchFields, "This field cannot be edited on a personal key.", personalKeyPatchNonNullFields)
 }
 
 func (a *API) updatePersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -362,27 +310,8 @@ func (a *API) updatePersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.
 }
 
 func decodePersonalRotation(r *http.Request) (int, error) {
-	if r.ContentLength == 0 {
-		return 0, nil
-	}
-	var input map[string]json.RawMessage
-	if err := httpkit.Decode(r, &input); err != nil {
-		return 0, err
-	}
-	for field := range input {
-		if field != "overlap_seconds" {
-			return 0, problem.Invalid(field, "Only overlap_seconds may accompany personal key rotation.")
-		}
-	}
-	raw, ok := input["overlap_seconds"]
-	if !ok {
-		return 0, nil
-	}
-	var overlap int
-	if string(raw) == "null" || json.Unmarshal(raw, &overlap) != nil || overlap < 0 || overlap > 86400 {
-		return 0, problem.Invalid("overlap_seconds", "Use 0–86400 seconds of overlap.")
-	}
-	return overlap, nil
+	_, overlap, err := decodeRotationWithFields(r, personalKeyRotationFields, "Only overlap_seconds may accompany personal key rotation.")
+	return overlap, err
 }
 
 func (a *API) rotatePersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -417,21 +346,5 @@ func (a *API) resumePersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.
 }
 
 func (a *API) revokePersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "api_key_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
-		return lockKey(r, tx, p, id, true)
-	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
-		if err := key.live(r, "This key is already revoked."); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		etag := ids.New()
-		if _, err := revokeKeyRow(r.Context(), tx, id, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
-		return httpkit.Detail(generation, etag), keyEvent("api_key.personal.revoke", id), err
-	})
+	return a.revokeKey(r, true)
 }

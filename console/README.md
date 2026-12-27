@@ -84,6 +84,7 @@ it, so a feature can own several top-level routes. The folders under
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `access`        | `/organizations`, `/projects`, `/keys`, `/audit`                                                                                                                                       | Organizations, projects with their members and policies (limit templates, attribution budgets, catalog publication), API keys, attribution, end users, route groups and the audit log.           |
 | `agents`        | `/agents` (`/toolsets`, `/definitions`, `/prompts`, `/grants`), `/mcp-servers`, `/activity` (`/runs`, `/tool-calls`, `/tasks`, `/delegations`), `/investigations`, `/budgets/exposure` | Agent publications, grants and delegations, MCP servers, native MCP executable reviews, runs, tasks, tool calls, investigations and pending agent spend.                                         |
+| `batches`       | `/batch-jobs`, `/batch-jobs/[jobId]`                                                                                                                                                   | Batch job metadata and inspection.                                                                                                                                                               |
 | `budgets`       | `/budgets`, `/budgets/limit`, `/budgets/groups`, `/budgets/increases`                                                                                                                  | The installation budget, budget groups, budget increases, aggregate budgets and the limit fields other features embed.                                                                           |
 | `code-mode`     | `/code-mode`, `/code-mode/accounts`, `/code-mode/pools`, `/code-mode/budgets`, `/code-mode/activity`                                                                                   | Code mode accounts, pools, routes, bindings, budgets and diagnostics.                                                                                                                            |
 | `exports`       | `/exports`, `/exports/telemetry`, `/exports/capture`, `/exports/signed`                                                                                                                | Capture and telemetry export settings at the root and signed usage exports in `signed/`.                                                                                                         |
@@ -99,7 +100,7 @@ it, so a feature can own several top-level routes. The folders under
 | `resources`     | `/provider-resources`                                                                                                                                                                  | Retained provider resources and retrieval bindings.                                                                                                                                              |
 | `routes`        | `/routes`, `/routes/new`, `/routes/[routeId]`                                                                                                                                          | Route creation, publication, draft activation, revision history, routing policy and inspection, with the route cache editor in `cache/`.                                                         |
 | `settings`      | `/settings`, `/settings/general`, `/settings/security`, `/settings/retention`, `/settings/routing`, `/settings/configuration`                                                          | Installation settings, default routing and the branding write, with declarative configuration in `configuration/`.                                                                               |
-| `usage`         | `/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`, `/requests`, `/pricing` (`/sources`, `/discounts`, `/rate-cards`, `/revisions`)                              | Usage reports, routing savings, cost calculator, request records in `history/`, pricing, rate cards and reconciliation.                                                                          |
+| `usage`         | `/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`, `/requests`, `/traces/[traceId]`, `/pricing` (`/sources`, `/discounts`, `/rate-cards`, `/revisions`)         | Usage reports, routing savings, cost calculator, request records in `history/`, trace waterfalls in `traces/`, pricing, rate cards and reconciliation.                                           |
 
 Keep each workflow's components, API calls, validation and tests together.
 For example, [Save & publish](src/lib/features/routes/drafts/routeDraftEditor.svelte.ts)
@@ -159,8 +160,6 @@ error-level rules in `eslint.config.mjs`:
   `console-ux/no-generic-aria-label` requires a semantic role on labelled generic elements.
   `console-ux/no-bare-numeric-status-badge` requires descriptive text or a screen reader label on colored numeric badges.
   `console-ux/no-dangling-aria-controls` requires `aria-controls` to be conditionally guarded when its target renders inside a Svelte `{#if}` block.
-  The `console-ux/require-form-dialog` rule requires forms in dialogs to use `FormDialog` so busy and dirty state guard dismissal.
-  The `console-ux/no-noninteractive-title` rule disallows HTML `title` attributes on non-interactive HTML elements in feature and domain components so details use `InfoPopover` or `TruncatedValue` and stay accessible to keyboard, screen reader, and touch users.
   The `console-ux/require-unmount-focus-handoff` rule requires destructive row-removal buttons inside `{#each}` loops to wire `#lib/a11y/focusHandoff` so keyboard focus does not drop to `document.body` when the button unmounts.
   The `console-ux/require-form-field-required` rule requires `<FormField>` to set `required` whenever a nested control sets `required` so the visual required marker renders and forwards `required` via `controlAttributes`.
 - Across feature and domain Svelte files (`src/lib/features/**/*.svelte` and
@@ -171,7 +170,12 @@ error-level rules in `eslint.config.mjs`:
   `primitives/no-raw-switch` (`Switch`), `primitives/no-raw-field-error`
   (`FieldError` or `FormField`), `primitives/no-raw-input` (`InputField`), and
   `primitives/no-raw-inline-problem`
-  (`FormErrorSummary`, `QueryError`, or `InlineQueryError`).
+  (`FormErrorSummary`, `QueryError`, or `InlineQueryError`), while `console-ux`
+  enforces `console-ux/require-form-dialog` (forms in dialogs must use
+  `FormDialog` so busy and dirty state guard dismissal) and
+  `console-ux/no-noninteractive-title` (disallows HTML `title` attributes on
+  non-interactive HTML elements so details use `InfoPopover` or `TruncatedValue`
+  and stay accessible to keyboard, screen reader, and touch users).
 
 - The shared layers (`src/lib/*.ts`, `a11y/`, `management/`, `session/`,
   `editing/`, `listing/`, `components/`, `copy/`, `domain/`, `navigation/` and
@@ -202,8 +206,9 @@ The shared layers are the folders under `src/lib` outside `features/`.
 
 - `src/lib/*.ts` holds pure helpers such as formatting and static data such as
   the request templates.
-- `a11y/` (`focusHandoff.ts`) holds accessibility helpers for restoring focus
-  when controls or list items unmount.
+- `a11y/` (`focusHandoff.ts`, including the `handoffFocusOnUnmount` Svelte
+  action) holds accessibility helpers for restoring focus when controls or list
+  items unmount.
 - `management/` is the management API transport, its generated schema and its
   query and header helpers.
 - `session/` is the signed-in principal, its permissions and the authenticated
@@ -318,7 +323,13 @@ It is read only, so a component reports a refusal of its own through
 `action.check(formProblem(message))`.
 
 `FormField.svelte` renders a labelled control with its error and hands the
-control the `id` and ARIA attributes to spread, while `InputField.svelte`,
+control the `id`, `required`, and ARIA attributes to spread. It supports
+`required` (to render the visual required marker and forward `required` via
+`controlAttributes`), `hasControl={false}` (for non-control labels rendered as a
+span), `unit` and `unitLabel` (for an accessible unit suffix wired into
+`aria-describedby`), and `externalErrorId` (to link an externally rendered error
+via `aria-invalid` and `aria-describedby`). `FormRequiredLegend.svelte` renders
+the standard required-fields legend explaining the `*` marker. `InputField.svelte`,
 `SelectField.svelte`, `TextareaField.svelte`, `CheckField.svelte`,
 `Switch.svelte`, `DateTimeField.svelte`, `FieldError.svelte` and
 `FormErrorSummary.svelte` wrap the common input, select, textarea, checkbox,
@@ -357,13 +368,23 @@ message and a retry button), an optional empty state, or its children. A refetch
 keeps the current content on screen and a `ScrollTable` marks itself busy. A
 list with one row per item of one query is a `QueryTable`, which takes the
 column labels, the empty state, optional cursor `pages` and a `row` snippet that
-renders the cells. Every button is a `Button` with a `variant`, and `busy`
-disables it and sets `aria-busy`. Lists open create and edit forms in a
+renders the cells. Every button is a `Button` with a `variant`; `srContext` appends visually hidden
+assistive context after the visible label, and `busy` sets `aria-busy` and
+`aria-disabled="true"` while intercepting click and Enter or Space keydown
+activation without dropping focus. Lists open create and edit forms in a
 `FormDialog` (typically with `placement="side"`), which wraps `Dialog` and lets
 nested editors register their dirty and busy state through
 `registerFormDialogGuard` so unsaved changes and in-flight writes block
-dismissal. `LiveRefreshControl` renders polling pause/resume toggles, interval
-and last-checked status, and a manual refresh button. `EntityLink` renders
+dismissal. `FilterStatus` renders a debounced screen-reader `role="status"` live
+region announcing filtered result counts. `LiveRefreshControl` renders polling
+pause/resume toggles, interval and last-checked status, and a manual refresh
+button. `InfoPopover` renders a keyboard-, click-, and hover-accessible popover
+for contextual details, and `TruncatedValue` wraps truncated or line-clamped
+values in an `InfoPopover` showing the full text with an optional `CopyButton`.
+`CodeBlock` renders a labelled, keyboard-focusable scrollable code region with an
+optional `maxHeight`, and `WaterfallTimeline`
+(`components/waterfall/WaterfallTimeline.svelte`) renders collapsible correlated
+request and OpenTelemetry span timelines with a duration ruler. `EntityLink` renders
 permission-checked links resolved through `navigation/entityLinks.ts` with an
 optional inline `CopyButton`, and `EntityName` pairs with
 `domain/entityLookup.svelte.ts` to resolve entity IDs to display names with a

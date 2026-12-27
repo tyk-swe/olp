@@ -247,3 +247,143 @@ func TestCheckBudgetFallbackRoutes(t *testing.T) {
 		t.Fatalf("unexpected error for cross-project route: %v", err)
 	}
 }
+
+func TestDecodeKeyPatchNullAndUnknownRejection(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		body       string
+		wantField  string
+		wantDetail string
+	}{
+		{
+			name:       "null policy object",
+			body:       `null`,
+			wantField:  "policy",
+			wantDetail: "Send a policy object.",
+		},
+		{
+			name:       "unknown field",
+			body:       `{"not_a_field":"x"}`,
+			wantField:  "not_a_field",
+			wantDetail: "Unknown policy field.",
+		},
+		{
+			name:       "null name",
+			body:       `{"name":null}`,
+			wantField:  "name",
+			wantDetail: "This field cannot be null.",
+		},
+		{
+			name:       "null scopes",
+			body:       `{"scopes":null}`,
+			wantField:  "scopes",
+			wantDetail: "This field cannot be null.",
+		},
+		{
+			name:       "null allowed_routes",
+			body:       `{"allowed_routes":null}`,
+			wantField:  "allowed_routes",
+			wantDetail: "This field cannot be null.",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("PATCH", "/api/v1/api-keys/id", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			_, err := decodeKeyPatch(req)
+			if err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.body)
+			}
+			p, ok := errors.AsType[*problem.Problem](err)
+			if !ok {
+				t.Fatalf("expected *problem.Problem, got %T (%v)", err, err)
+			}
+			if p.Field != tc.wantField || p.Detail != tc.wantDetail {
+				t.Fatalf("problem = (%q, %q), want (%q, %q)", p.Field, p.Detail, tc.wantField, tc.wantDetail)
+			}
+		})
+	}
+}
+
+func TestDecodeRotationOverlapBoundaries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty body defaults to zero overlap", func(t *testing.T) {
+		req := httptest.NewRequest("POST", "/api/v1/api-keys/id/rotate", nil)
+		input, overlap, err := decodeRotation(req)
+		if err != nil || input != nil || overlap != 0 {
+			t.Fatalf("decodeRotation(empty) = (%v, %d, %v), want (nil, 0, nil)", input, overlap, err)
+		}
+	})
+
+	for _, want := range []int{0, 86400} {
+		t.Run("valid boundary", func(t *testing.T) {
+			body, _ := json.Marshal(map[string]int{"overlap_seconds": want})
+			req := httptest.NewRequest("POST", "/api/v1/api-keys/id/rotate", strings.NewReader(string(body)))
+			req.Header.Set("Content-Type", "application/json")
+			_, overlap, err := decodeRotation(req)
+			if err != nil || overlap != want {
+				t.Fatalf("decodeRotation(%s) = (%d, %v), want (%d, nil)", body, overlap, err, want)
+			}
+		})
+	}
+
+	invalidCases := []struct {
+		name       string
+		body       string
+		wantField  string
+		wantDetail string
+	}{
+		{
+			name:       "negative overlap",
+			body:       `{"overlap_seconds":-1}`,
+			wantField:  "overlap_seconds",
+			wantDetail: "Use 0–86400 seconds of overlap.",
+		},
+		{
+			name:       "overlap above max",
+			body:       `{"overlap_seconds":86401}`,
+			wantField:  "overlap_seconds",
+			wantDetail: "Use 0–86400 seconds of overlap.",
+		},
+		{
+			name:       "null overlap",
+			body:       `{"overlap_seconds":null}`,
+			wantField:  "overlap_seconds",
+			wantDetail: "Use 0–86400 seconds of overlap.",
+		},
+		{
+			name:       "non-integer overlap",
+			body:       `{"overlap_seconds":"300"}`,
+			wantField:  "overlap_seconds",
+			wantDetail: "Use 0–86400 seconds of overlap.",
+		},
+		{
+			name:       "disallowed field",
+			body:       `{"name":"renamed"}`,
+			wantField:  "name",
+			wantDetail: "Only cost budgets and overlap_seconds may accompany rotation.",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/api/v1/api-keys/id/rotate", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			_, _, err := decodeRotation(req)
+			if err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.body)
+			}
+			p, ok := errors.AsType[*problem.Problem](err)
+			if !ok {
+				t.Fatalf("expected *problem.Problem, got %T (%v)", err, err)
+			}
+			if p.Field != tc.wantField || p.Detail != tc.wantDetail {
+				t.Fatalf("problem = (%q, %q), want (%q, %q)", p.Field, p.Detail, tc.wantField, tc.wantDetail)
+			}
+		})
+	}
+}
