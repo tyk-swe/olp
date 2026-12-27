@@ -131,6 +131,54 @@ AWS Bedrock Runtime SDK clients target `{gateway}/bedrock` with the published OL
 | `POST /bedrock/model/{model}/converse`, `/converse-stream` | generation | `bedrock` native only |
 | `POST /bedrock/model/{model}/invoke`, `/invoke-with-response-stream` | bedrock_invoke | `bedrock` transformed only (Claude generation, Titan embeddings, Titan image generation) |
 
+#### Unary error contract
+
+Gateway-generated and normalized unary errors on the `bedrock` surface return `Content-Type: application/json`, set the `X-Amzn-Errortype` response header, and render a flat JSON envelope with `message`, `code`, and `param` (plus `Retry-After` or `X-Should-Retry: false` when applicable):
+
+```json
+{"message": "model must name a published route slug.", "code": "invalid_value", "param": null}
+```
+
+OLP resolves `X-Amzn-Errortype` in order:
+
+1. **Upstream PascalCase pass-through**: If the error `code` is already an alphanumeric PascalCase AWS Smithy exception name (starts with `A`–`Z`, followed by ASCII letters or digits, such as `ModelErrorException`), OLP preserves it verbatim.
+2. **Internal code mapping and status fallback**: Otherwise, OLP maps internal gateway fault codes (and, when unmapped, HTTP status codes or error types) to canonical PascalCase AWS Smithy `X-Amzn-Errortype` values:
+
+| `X-Amzn-Errortype` | Mapped internal codes | HTTP status / type fallback |
+| --- | --- | --- |
+| `ValidationException` | `invalid_request`, `invalid_value`, `invalid_input`, `unsupported_parameter`, `target_capability`, `content_filter`, `policy_conflict`, `media_too_large`, `request_exceeds_token_limit`, `invalid_end_user`, `caller_cost_policy_mismatch`, `provider_credential_required`, `provider_credential_scope`, `priority_increase_forbidden`, `validationException` | `400`, `413`, `415`, `422`, or `invalid_request_error` |
+| `ResourceNotFoundException` | `route_not_found`, `not_found` | `404` |
+| `AccessDeniedException` | `invalid_api_key`, `missing_api_key`, `authentication_failed`, `unauthorized`, `unauthenticated`, `permission_denied`, `forbidden`, `route_forbidden`, `end_user_blocked`, `key_revoked` | `401`, `403`, `authentication_error`, or `permission_error` |
+| `ThrottlingException` | `rate_limit_exceeded`, `upstream_rate_limit`, `throttlingException` | `429` or `rate_limit_error` |
+| `ServiceUnavailableException` | `request_admission_overloaded`, `supply_budget_exhausted`, `upstream_unavailable`, `media_admission_overloaded`, `media_spool_unavailable`, `distributed_limits_unavailable`, `cost_accounting_incomplete`, `serviceUnavailableException` | `503` |
+| `ModelTimeoutException` | `gateway_timeout`, `multipart_parser_timeout`, `modelTimeoutException` | `408`, `504` |
+| `ModelStreamErrorException` | `modelStreamErrorException` | — |
+| `InternalServerException` | `internal_error`, `upstream_error`, `provider_protocol_error`, `ambiguous_upstream_result`, `upstream_response_too_large`, `guardrail_unavailable`, `debit_ledger_unavailable`, `upstream_authentication_failed`, `upstream_permission_denied`, `internalServerException` | `500`, `502`, or default fallback |
+| `ConflictException` | — (explicit code mappings such as `policy_conflict` take precedence) | `409` |
+
+- **Path error envelopes**: Requests to `POST /bedrock/model/{path...}` with an invalid route slug return HTTP `400` with `X-Amzn-Errortype: ValidationException` and `code: "invalid_value"`. Unmatched `/bedrock/` paths and unknown operations (anything other than `/converse`, `/converse-stream`, `/invoke`, or `/invoke-with-response-stream`) resolve to the `bedrock` surface and return HTTP `404` with `X-Amzn-Errortype: ResourceNotFoundException` and `code: "not_found"`.
+
+#### EventStream failures and credential redaction
+
+On `/converse-stream` and `/invoke-with-response-stream`, gateway failures before OLP commits the response use the unary HTTP error contract above. A valid native upstream error or exception can itself be the first frame. OLP forwards that frame after credential redaction and returns HTTP 200, so clients must check the stream for failures even when the HTTP request succeeds.
+
+After committing the response (`HTTP 200`, `Content-Type: application/vnd.amazon.eventstream`), OLP reports a gateway failure with an AWS EventStream exception frame unless the client disconnected or OLP already delivered a terminal failure frame. The synthesized frame has the following headers and payload.
+
+- `:message-type`: `exception`
+- `:content-type`: `application/json`
+- `:exception-type`: canonical camelCase AWS Smithy exception name
+- Payload: JSON object `{"message": "...", "code": "..."}`
+
+| `:exception-type` | Mapped codes | HTTP status fallback |
+| --- | --- | --- |
+| `validationException` | `validationException`, `ValidationException` | `400`, `422` |
+| `throttlingException` | `throttlingException`, `ThrottlingException` | `429` |
+| `serviceUnavailableException` | `serviceUnavailableException`, `ServiceUnavailableException` | `503` |
+| `internalServerException` | `internalServerException`, `InternalServerException` | `500`, `502`, `504` |
+| `modelStreamErrorException` | `modelStreamErrorException`, `ModelStreamErrorException`, `model_stream_error`, `model_stream_error_exception` | All other statuses (default) |
+
+- **Streamed failure credential redaction**: Before forwarding a native upstream EventStream failure frame, OLP scrubs sensitive credentials from the outer JSON failure envelope, redacts decoded inner JSON documents and rebuilds base64 `/bytes` payloads whenever either layer changed, and redacts EventStream `StringValue` and `BytesValue` headers. If a JSON member name or EventStream header name itself contains a credential, OLP refuses to forward the raw frame and falls back to a generic gateway failure.
+
 ### Native surface
 
 | Endpoint | Operation | Route kind | Qualified providers and profiles |
