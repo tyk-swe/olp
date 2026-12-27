@@ -27,7 +27,7 @@ func TestAuditDiffsFiltersAndExports(t *testing.T) {
 	pool, _ := harness.Database(t)
 	ownerID, projectID := keyOwner(t, pool)
 
-	// Verify partial indexes exist from migration 0017.
+	// Verify partial indexes exist from migration 0018.
 	for _, idx := range []string{"audit_actor_management_token_id_idx", "audit_source_ip_idx"} {
 		var indexDef string
 		if err := pool.QueryRow(t.Context(),
