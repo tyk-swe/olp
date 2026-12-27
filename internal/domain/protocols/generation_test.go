@@ -1495,3 +1495,234 @@ func TestGeminiPromptFeedbackBlockReason(t *testing.T) {
 		}
 	})
 }
+
+func TestAnthropicMessageNormalization(t *testing.T) {
+	t.Parallel()
+
+	assertUnsupportedParam := func(t *testing.T, err error, wantParam string) {
+		t.Helper()
+		var refusal *wire.RequestError
+		if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != wantParam {
+			t.Fatalf("want unsupported_parameter for %q, got %#v", wantParam, err)
+		}
+	}
+
+	t.Run("merges consecutive user and assistant turns", func(t *testing.T) {
+		t.Parallel()
+		gen := &Generation{
+			Messages: []Message{
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: "first"}}},
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: "second"}}},
+				{Role: "assistant", Parts: []Part{{Kind: PartText, Text: "thinking"}}},
+				{Role: "assistant", Calls: []wire.ToolCall{{ID: "call_1", Name: "lookup", Arguments: `{"q":"x"}`}}},
+			},
+		}
+		for _, count := range []bool{false, true} {
+			encoded, err := encodeAnthropicGeneration(gen, "served", count)
+			if err != nil {
+				t.Fatalf("count=%v unexpected error: %v", count, err)
+			}
+			requireMediaPart(t, encoded["messages"], `[
+				{"role":"user","content":[{"type":"text","text":"first"},{"type":"text","text":"second"}]},
+				{"role":"assistant","content":[{"type":"text","text":"thinking"},{"type":"tool_use","id":"call_1","name":"lookup","input":{"q":"x"}}]}
+			]`)
+		}
+	})
+
+	t.Run("merges system-separated tool turns and hoists system text", func(t *testing.T) {
+		t.Parallel()
+		gen := &Generation{
+			Messages: []Message{
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: "run"}}},
+				{Role: "assistant", Calls: []wire.ToolCall{
+					{ID: "call_1", Name: "read", Arguments: `{}`},
+					{ID: "call_2", Name: "stat", Arguments: `{}`},
+				}},
+				{Role: "tool", ToolID: "call_1", Parts: []Part{{Kind: PartText, Text: "alpha"}}},
+				{Role: "system", Parts: []Part{{Kind: PartText, Text: "stay concise"}}},
+				{Role: "tool", ToolID: "call_2", Parts: []Part{{Kind: PartText, Text: "beta"}}},
+				{Role: "developer", Parts: []Part{{Kind: PartText, Text: "use json"}}},
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: "summarize"}}},
+			},
+		}
+		encoded, err := encodeAnthropicGeneration(gen, "served", false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		requireMediaPart(t, encoded["system"], `[
+			{"type":"text","text":"stay concise"},
+			{"type":"text","text":"use json"}
+		]`)
+		requireMediaPart(t, encoded["messages"], `[
+			{"role":"user","content":[{"type":"text","text":"run"}]},
+			{"role":"assistant","content":[
+				{"type":"tool_use","id":"call_1","name":"read","input":{}},
+				{"type":"tool_use","id":"call_2","name":"stat","input":{}}
+			]},
+			{"role":"user","content":[
+				{"type":"tool_result","tool_use_id":"call_1","content":[{"type":"text","text":"alpha"}]},
+				{"type":"tool_result","tool_use_id":"call_2","content":[{"type":"text","text":"beta"}]},
+				{"type":"text","text":"summarize"}
+			]}
+		]`)
+	})
+
+	t.Run("drops empty text turns and merges newly adjacent same-role turns", func(t *testing.T) {
+		t.Parallel()
+		gen := &Generation{
+			Messages: []Message{
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: ""}}},
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: "first"}}},
+				{Role: "assistant", Parts: []Part{{Kind: PartText, Text: ""}}},
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: "second"}}},
+				{Role: "assistant", Parts: []Part{{Kind: PartText, Text: "reply"}}},
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: ""}}},
+				{Role: "assistant", Parts: []Part{{Kind: PartText, Text: "more"}}},
+			},
+		}
+		encoded, err := encodeAnthropicGeneration(gen, "served", false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		requireMediaPart(t, encoded["messages"], `[
+			{"role":"user","content":[{"type":"text","text":"first"},{"type":"text","text":"second"}]},
+			{"role":"assistant","content":[{"type":"text","text":"reply"},{"type":"text","text":"more"}]}
+		]`)
+	})
+
+	t.Run("preserves empty tool results", func(t *testing.T) {
+		t.Parallel()
+		gen := &Generation{
+			Messages: []Message{
+				{Role: "user", Parts: []Part{{Kind: PartText, Text: "run"}}},
+				{Role: "assistant", Calls: []wire.ToolCall{{ID: "call_1", Name: "noop", Arguments: `{}`}}},
+				{Role: "tool", ToolID: "call_1", Parts: []Part{{Kind: PartText, Text: ""}}},
+				{Role: "tool", ToolID: "call_2", ToolError: true},
+			},
+		}
+		encoded, err := encodeAnthropicGeneration(gen, "served", false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		requireMediaPart(t, encoded["messages"], `[
+			{"role":"user","content":[{"type":"text","text":"run"}]},
+			{"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"noop","input":{}}]},
+			{"role":"user","content":[
+				{"type":"tool_result","tool_use_id":"call_1"},
+				{"type":"tool_result","tool_use_id":"call_2","is_error":true}
+			]}
+		]`)
+	})
+
+	t.Run("cross-protocol chat translation merges consecutive turns and drops empty turns", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"model":"route","messages":[` +
+			`{"role":"user","content":"one"},` +
+			`{"role":"assistant","content":""},` +
+			`{"role":"user","content":"two"},` +
+			`{"role":"assistant","content":"part a"},` +
+			`{"role":"system","content":"be brief"},` +
+			`{"role":"assistant","content":"part b"}` +
+			`]}`)
+		req, err := Parse(wire.Chat, body, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, _, err := EncodeTarget(req, wire.Anthropic, "anthropic", "anthropic", "served", nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		doc, err := oif.ParseJSON(encoded, oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		msgs, ok := doc.Lookup("/messages")
+		if !ok {
+			t.Fatalf("missing /messages in %s", encoded)
+		}
+		requireMediaPart(t, msgs.Bytes(), `[
+			{"role":"user","content":[{"type":"text","text":"one"},{"type":"text","text":"two"}]},
+			{"role":"assistant","content":[{"type":"text","text":"part a"},{"type":"text","text":"part b"}]}
+		]`)
+		sys, ok := doc.Lookup("/system")
+		if !ok {
+			t.Fatalf("missing /system in %s", encoded)
+		}
+		requireMediaPart(t, sys.Bytes(), `[{"type":"text","text":"be brief"}]`)
+	})
+
+	t.Run("rejects invalid roles and tool metadata", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name      string
+			messages  []Message
+			wantParam string
+		}{
+			{
+				name:      "user message with tool ID",
+				messages:  []Message{{Role: "user", ToolID: "call_1", Parts: []Part{{Kind: PartText, Text: "hi"}}}},
+				wantParam: "tool result ID on non-tool message",
+			},
+			{
+				name:      "assistant message with tool ID",
+				messages:  []Message{{Role: "assistant", ToolID: "call_1", Parts: []Part{{Kind: PartText, Text: "hi"}}}},
+				wantParam: "tool result ID on non-tool message",
+			},
+			{
+				name:      "system message with tool ID",
+				messages:  []Message{{Role: "system", ToolID: "call_1", Parts: []Part{{Kind: PartText, Text: "sys"}}}},
+				wantParam: "tool result ID on non-tool message",
+			},
+			{
+				name: "system message with tool calls",
+				messages: []Message{{
+					Role:  "system",
+					Parts: []Part{{Kind: PartText, Text: "sys"}},
+					Calls: []wire.ToolCall{{ID: "call_1", Name: "lookup", Arguments: `{}`}},
+				}},
+				wantParam: "system tool metadata",
+			},
+			{
+				name: "developer message with tool calls",
+				messages: []Message{{
+					Role:  "developer",
+					Parts: []Part{{Kind: PartText, Text: "dev"}},
+					Calls: []wire.ToolCall{{ID: "call_1", Name: "lookup", Arguments: `{}`}},
+				}},
+				wantParam: "system tool metadata",
+			},
+			{
+				name:      "tool message without tool ID",
+				messages:  []Message{{Role: "tool", Parts: []Part{{Kind: PartText, Text: "res"}}}},
+				wantParam: "tool result",
+			},
+			{
+				name: "tool message with calls",
+				messages: []Message{{
+					Role:   "tool",
+					ToolID: "call_1",
+					Calls:  []wire.ToolCall{{ID: "call_2", Name: "lookup", Arguments: `{}`}},
+				}},
+				wantParam: "tool result",
+			},
+			{
+				name:      "unknown message role",
+				messages:  []Message{{Role: "function", Parts: []Part{{Kind: PartText, Text: "legacy"}}}},
+				wantParam: "message role",
+			},
+			{
+				name:      "empty message role",
+				messages:  []Message{{Role: "", Parts: []Part{{Kind: PartText, Text: "missing"}}}},
+				wantParam: "message role",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				for _, count := range []bool{false, true} {
+					_, err := encodeAnthropicGeneration(&Generation{Messages: tc.messages}, "served", count)
+					assertUnsupportedParam(t, err, tc.wantParam)
+				}
+			})
+		}
+	})
+}

@@ -287,11 +287,17 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 	messages := make([]anthMsg, 0, len(input))
 	system := []any{}
 	for i, m := range input {
+		if m.Role != "tool" && m.ToolID != "" {
+			return nil, nil, unsupported("tool result ID on non-tool message")
+		}
 		parts, e := encodeParts(m, i, wire.Anthropic)
 		if e != nil {
 			return nil, nil, e
 		}
 		if m.Role == "system" || m.Role == "developer" {
+			if m.ToolID != "" || len(m.Calls) > 0 {
+				return nil, nil, unsupported("system tool metadata")
+			}
 			system = append(system, parts...)
 			continue
 		}
@@ -307,9 +313,14 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 			}
 			parts = []any{result}
 		}
-		if i > 0 && input[i-1].Role == "tool" && role == "user" {
-			last := &messages[len(messages)-1]
-			last.Content = append(last.Content, parts...)
+		if role != "user" && role != "assistant" {
+			return nil, nil, unsupported("message role")
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		if n := len(messages); n > 0 && messages[n-1].Role == role {
+			messages[n-1].Content = append(messages[n-1].Content, parts...)
 			continue
 		}
 		messages = append(messages, anthMsg{Content: parts, Role: role})
