@@ -30,7 +30,7 @@ func TestListCursorRoundTripAndMalformed(t *testing.T) {
 	decodeListCursor := func(raw string) (*httpkit.TimeUUIDCursor, error) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/provider-resources?"+url.Values{"cursor": {raw}}.Encode(), nil)
 		query, err := parseListQuery(req, authz.Principal{})
-		return query.cursor, err
+		return query.Cursor, err
 	}
 	encoded := httpkit.FormatTimeUUIDCursor(wantTime, wantID.String())
 	decoded, err := decodeListCursor(encoded)
@@ -287,6 +287,13 @@ func TestListQueryValidation(t *testing.T) {
 			wantField:  "kind",
 		},
 		{
+			name:       "invalid kind takes precedence over invalid api_key_id",
+			params:     url.Values{"kind": {"not_a_real_kind"}, "api_key_id": {"not-a-uuid"}},
+			wantStatus: http.StatusUnprocessableEntity,
+			wantCode:   "validation_failed",
+			wantField:  "kind",
+		},
+		{
 			name:       "invalid api_key_id",
 			params:     url.Values{"api_key_id": {"not-a-uuid"}},
 			wantStatus: http.StatusUnprocessableEntity,
@@ -358,12 +365,12 @@ func TestListQueryValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseListQuery valid query failed: %v", err)
 	}
-	if got.limit != 25 || got.filters.kind == nil || *got.filters.kind != "fine_tuning_job" ||
-		got.filters.apiKeyID == nil || *got.filters.apiKeyID != apiKeyID ||
-		got.filters.providerID == nil || *got.filters.providerID != providerID ||
-		got.filters.route == nil || *got.filters.route != "my-route" ||
-		got.filters.state == nil || *got.filters.state != "running" ||
-		got.cursor == nil || !got.cursor.At.Equal(cursorTime) || got.cursor.ID != cursorID {
+	if got.Limit != 25 || got.kind == nil || *got.kind != "fine_tuning_job" ||
+		got.Filters.APIKeyID == nil || *got.Filters.APIKeyID != apiKeyID ||
+		got.Filters.ProviderID == nil || *got.Filters.ProviderID != providerID ||
+		got.Filters.Route == nil || *got.Filters.Route != "my-route" ||
+		got.Filters.State == nil || *got.Filters.State != "running" ||
+		got.Cursor == nil || !got.Cursor.At.Equal(cursorTime) || got.Cursor.ID != cursorID {
 		t.Fatalf("parseListQuery parsed unexpected values: %+v", got)
 	}
 }

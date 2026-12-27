@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/resources/adminlist"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 )
 
@@ -25,28 +26,28 @@ func TestParseListQuery(t *testing.T) {
 	providerID := uuid.New()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/batch-jobs?route=gpt-batch&state=in_progress&api_key_id="+keyID.String()+"&provider_id="+providerID.String()+"&limit=25", nil)
 	p := authz.Principal{AllProjects: true}
-	q, err := parseListQuery(req, p)
+	q, err := adminlist.ParseQuery(req, p)
 	if err != nil {
-		t.Fatalf("parseListQuery: %v", err)
+		t.Fatalf("ParseQuery: %v", err)
 	}
-	if q.filters.route == nil || *q.filters.route != "gpt-batch" {
-		t.Fatalf("expected route gpt-batch, got %v", q.filters.route)
+	if q.Filters.Route == nil || *q.Filters.Route != "gpt-batch" {
+		t.Fatalf("expected route gpt-batch, got %v", q.Filters.Route)
 	}
-	if q.filters.state == nil || *q.filters.state != "in_progress" {
-		t.Fatalf("expected state in_progress, got %v", q.filters.state)
+	if q.Filters.State == nil || *q.Filters.State != "in_progress" {
+		t.Fatalf("expected state in_progress, got %v", q.Filters.State)
 	}
-	if q.filters.apiKeyID == nil || *q.filters.apiKeyID != keyID {
-		t.Fatalf("expected apiKeyID %s, got %v", keyID, q.filters.apiKeyID)
+	if q.Filters.APIKeyID == nil || *q.Filters.APIKeyID != keyID {
+		t.Fatalf("expected apiKeyID %s, got %v", keyID, q.Filters.APIKeyID)
 	}
-	if q.filters.providerID == nil || *q.filters.providerID != providerID {
-		t.Fatalf("expected providerID %s, got %v", providerID, q.filters.providerID)
+	if q.Filters.ProviderID == nil || *q.Filters.ProviderID != providerID {
+		t.Fatalf("expected providerID %s, got %v", providerID, q.Filters.ProviderID)
 	}
-	if q.limit != 25 {
-		t.Fatalf("expected limit 25, got %d", q.limit)
+	if q.Limit != 25 {
+		t.Fatalf("expected limit 25, got %d", q.Limit)
 	}
 
 	badReq := httptest.NewRequest(http.MethodGet, "/api/v1/batch-jobs?provider_id=not-a-uuid", nil)
-	if _, err := parseListQuery(badReq, p); err == nil {
+	if _, err := adminlist.ParseQuery(badReq, p); err == nil {
 		t.Fatal("expected error for invalid provider_id")
 	}
 }

@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/adminlist"
 )
 
 func (a *API) contracts(_ *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -64,55 +64,23 @@ func buildContracts() contract.ProviderResourceContractList {
 	}
 }
 
-type listFilters struct {
-	allProjects bool
-	projects    []string
-	kind        *string
-	apiKeyID    *uuid.UUID
-	providerID  *uuid.UUID
-	route       *string
-	state       *string
-}
-
 type listQuery struct {
-	filters listFilters
-	cursor  *httpkit.TimeUUIDCursor
-	limit   int
+	adminlist.Query
+	kind *string
 }
 
 func parseListQuery(r *http.Request, p authz.Principal) (listQuery, error) {
-	query := r.URL.Query()
-	kind, err := httpkit.OptionalEnum(query.Get("kind"), "kind", "Use a resource kind from the provider resource contract catalogue.", func(raw string) (string, bool) {
+	kind, err := httpkit.OptionalEnum(r.URL.Query().Get("kind"), "kind", "Use a resource kind from the provider resource contract catalogue.", func(raw string) (string, bool) {
 		return raw, contract.ProviderResourceKind(raw).Valid()
 	})
 	if err != nil {
 		return listQuery{}, err
 	}
-	apiKey, err := httpkit.OptionalUUID(query.Get("api_key_id"), "api_key_id", "Use an API key identifier.")
+	q, err := adminlist.ParseQuery(r, p)
 	if err != nil {
 		return listQuery{}, err
 	}
-	provider, err := httpkit.OptionalUUID(query.Get("provider_id"), "provider_id", "Use a provider identifier.")
-	if err != nil {
-		return listQuery{}, err
-	}
-	page, err := httpkit.TimeUUIDPage(r)
-	if err != nil {
-		return listQuery{}, err
-	}
-	filters := listFilters{
-		allProjects: p.AllProjects, projects: p.ProjectIDs(), kind: kind,
-		apiKeyID: apiKey, providerID: provider,
-		route: nonemptyQueryValue(query.Get("route")), state: nonemptyQueryValue(query.Get("state")),
-	}
-	return listQuery{filters: filters, cursor: page.Cursor, limit: page.Limit}, nil
-}
-
-func nonemptyQueryValue(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
+	return listQuery{Query: q, kind: kind}, nil
 }
 
 type listRecord struct {
@@ -205,28 +173,9 @@ func toProviderResourceItem(record listRecord) contract.ProviderResourceItem {
 
 func (a *API) listPage(ctx context.Context, q listQuery) ([]listRecord, *string, error) {
 	sqlQuery, args := listPageQuery(q)
-	rows, err := a.server.Pool.Query(ctx, sqlQuery, args...)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	records := make([]listRecord, 0, q.limit)
-	for rows.Next() {
-		record, err := scanListRecord(rows)
-		if err != nil {
-			return nil, nil, err
-		}
-		records = append(records, record)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
-	}
-	if len(records) <= q.limit {
-		return records, nil, nil
-	}
-	last := records[q.limit-1]
-	next := httpkit.FormatTimeUUIDCursor(last.createdAt, last.uuid.String())
-	return records[:q.limit], &next, nil
+	return adminlist.QueryPage(ctx, a.server.Pool, sqlQuery, args, q.Limit, scanListRecord, func(record listRecord) (time.Time, uuid.UUID) {
+		return record.createdAt, record.uuid
+	})
 }
 
 func scanListRecord(row pgx.Row) (listRecord, error) {
@@ -270,7 +219,7 @@ func scanListRecord(row pgx.Row) (listRecord, error) {
 func listPageQuery(q listQuery) (string, []any) {
 	var b strings.Builder
 	b.WriteString(`WITH entries AS (
-		SELECT r.id, r.kind, r.api_key_id, k.name AS api_key_name, r.route_slug AS route,
+		SELECT r.id, r.kind, r.api_key_id, k.name AS api_key_name, k.project_id, r.route_slug AS route,
 			r.provider_id, p.name AS provider_name, r.upstream_id,
 			COALESCE(r.metadata->>'upstream_model', '') AS upstream_model, r.state,
 			r.expires_at, r.created_at, r.updated_at,
@@ -288,7 +237,7 @@ func listPageQuery(q listQuery) (string, []any) {
 		LEFT JOIN olp.batch_settlements bs ON bs.resource_id = r.id
 		LEFT JOIN olp.retained_settlements rs ON rs.resource_id = r.id
 		UNION ALL
-		SELECT bs.resource_id AS id, bs.kind, bs.api_key_id, k.name AS api_key_name,
+		SELECT bs.resource_id AS id, bs.kind, bs.api_key_id, k.name AS api_key_name, k.project_id,
 			bs.route_slug AS route, bs.provider_id, p.name AS provider_name,
 			COALESCE(bs.upstream_id, '') AS upstream_id,
 			COALESCE(bs.template->>'upstream_model', '') AS upstream_model, bs.state,
@@ -308,35 +257,18 @@ func listPageQuery(q listQuery) (string, []any) {
 		e.uncertain_results, e.last_error_class, e.close_after, e.closed_at, e.retained_settlement
 	FROM entries e WHERE TRUE`)
 
-	var args []any
-	push := func(clause string, value any) {
-		args = append(args, value)
-		fmt.Fprintf(&b, clause, len(args))
+	var extra []adminlist.Predicate
+	if q.kind != nil {
+		extra = append(extra, adminlist.Predicate{Column: "e.kind", Value: *q.kind})
 	}
-	filters := q.filters
-	if !filters.allProjects {
-		push(" AND e.api_key_id IN (SELECT id FROM olp.api_keys WHERE project_id = ANY($%d::uuid[]))", filters.projects)
-	}
-	if filters.kind != nil {
-		push(" AND e.kind = $%d", *filters.kind)
-	}
-	if filters.apiKeyID != nil {
-		push(" AND e.api_key_id = $%d", *filters.apiKeyID)
-	}
-	if filters.providerID != nil {
-		push(" AND e.provider_id = $%d", *filters.providerID)
-	}
-	if filters.route != nil {
-		push(" AND e.route = $%d", *filters.route)
-	}
-	if filters.state != nil {
-		push(" AND e.state = $%d", *filters.state)
-	}
-	if q.cursor != nil {
-		args = append(args, q.cursor.At, q.cursor.ID)
-		fmt.Fprintf(&b, " AND (e.created_at, e.id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, q.limit+1)
-	fmt.Fprintf(&b, " ORDER BY e.created_at DESC, e.id DESC LIMIT $%d", len(args))
+	args := adminlist.AppendClauses(&b, q.Query, adminlist.Columns{
+		ProjectID:  "e.project_id",
+		APIKeyID:   "e.api_key_id",
+		ProviderID: "e.provider_id",
+		Route:      "e.route",
+		State:      "e.state",
+		CreatedAt:  "e.created_at",
+		ID:         "e.id",
+	}, extra...)
 	return b.String(), args
 }
