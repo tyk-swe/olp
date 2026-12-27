@@ -106,10 +106,6 @@
     { value: 'selected', label: 'Selected routes and groups' }
   ] as const;
 
-  const hasInlineNamedLimitErrors = $derived(
-    Object.keys(routeLimitRowErrors).length > 0 || Object.keys(modelLimitRowErrors).length > 0
-  );
-
   const formProject = $derived(editing ? (editing.project_id ?? null) : form.projectId || null);
   const matchingGroups = $derived((groups.data ?? []).filter((group) => group.project_id === formProject));
   const canEditAlerts = $derived(
@@ -448,7 +444,7 @@
         />
       {/if}
     </section>
-    {#if errors.advanced && !hasInlineNamedLimitErrors}
+    {#if errors.advanced}
       <FormErrorSummary message={errors.advanced} />
     {/if}
     <ApiKeyScopeFields bind:form {errors} {canManage} projectId={formProject ?? ''} {toggle} {touch} />

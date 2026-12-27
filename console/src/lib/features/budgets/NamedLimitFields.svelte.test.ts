@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { routes, serve } from '#lib/session/test/transport.js';
-import { mountWithState } from '#test/mount.js';
+import { mountWithState, setFieldValue } from '#test/mount.js';
 import { policyForm, policyInput } from '../access/end-users/policy.js';
 import { budgetForm, budgetInput } from '../access/projects/attributionBudgetPolicy.js';
 import { keyScopedLimitFields, limitFields } from './limitForm.js';
@@ -79,4 +79,42 @@ it('omits hardcoded (USD) from budget labels', () => {
   for (const field of [...limitFields, ...keyScopedLimitFields]) {
     expect(field.label).not.toContain('(USD)');
   }
+});
+
+it('notifies onchange when editing LimitFields inputs or template names', () => {
+  const onchange = vi.fn();
+  const row = namedLimitRow('bad template!', { daily_cost_limit: '-5' });
+  const props = $state({
+    form: [row],
+    kind: 'template' as const,
+    rowErrors: namedLimitRowErrors([row], 'template'),
+    onchange: () => {
+      onchange();
+      props.rowErrors = {};
+    }
+  });
+
+  const { target } = mountWithState(NamedLimitFields, props);
+  const nameInput = [...target.querySelectorAll('label')].find((label) => label.textContent?.trim() === 'Template name')
+    ?.control as HTMLInputElement;
+  const dailyInput = [...target.querySelectorAll('label')].find((label) => label.textContent?.trim() === 'Daily budget')
+    ?.control as HTMLInputElement;
+
+  expect(nameInput.getAttribute('aria-invalid')).toBe('true');
+  expect(dailyInput.getAttribute('aria-invalid')).toBe('true');
+
+  setFieldValue(dailyInput, '25');
+  flushSync();
+  expect(onchange).toHaveBeenCalledTimes(1);
+  expect(dailyInput.getAttribute('aria-invalid')).toBeNull();
+
+  // Re-apply row error and edit template name input
+  props.rowErrors = { [row.id]: { name: 'Enter a valid template name.', limits: {} } };
+  flushSync();
+  expect(nameInput.getAttribute('aria-invalid')).toBe('true');
+
+  setFieldValue(nameInput, 'valid-template');
+  flushSync();
+  expect(onchange).toHaveBeenCalledTimes(2);
+  expect(nameInput.getAttribute('aria-invalid')).toBeNull();
 });

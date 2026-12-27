@@ -82,13 +82,21 @@
           {/snippet}
         </FormField>
       {:else}
-        <InputField label={editor.label} maxlength={100} error={rowError?.name} bind:value={row.name} />
+        <InputField
+          label={editor.label}
+          maxlength={100}
+          error={rowError?.name}
+          bind:value={row.name}
+          oninput={() => onchange?.()}
+          onchange={() => onchange?.()}
+        />
       {/if}
       <LimitFields
         keyScoped={kind === 'route' || kind === 'model'}
         prefix={`route-limit-${row.id}`}
         errors={rowError?.limits}
         bind:form={row.limits}
+        onchange={() => onchange?.()}
       />
       <Button
         variant="quiet"

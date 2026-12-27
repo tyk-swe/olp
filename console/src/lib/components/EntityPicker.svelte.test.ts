@@ -611,3 +611,77 @@ it('announces loading state via live region, hides skeleton from accessibility t
     expect(status?.textContent?.trim()).toBe('1 option');
   });
 });
+
+it('commits custom input on blur when multiple and allowCustom are enabled without duplicating chips or breaking Escape/option selection', () => {
+  const valuesChanged = vi.fn<(values: string[]) => void>();
+  const source = staticOptions(() => [
+    { value: 'checkout-tier-1', label: 'checkout-tier-1' },
+    { value: 'batch-jobs', label: 'batch-jobs' }
+  ]);
+  const { target, picked } = render([], {
+    source,
+    multiple: true,
+    allowCustom: true,
+    emptyLabel: 'Search route groups…',
+    onvalueschange: valuesChanged
+  });
+  const outsideButton = document.createElement('button');
+  outsideButton.textContent = 'Save';
+  document.body.append(outsideButton);
+
+  try {
+    const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
+
+    // Typing a custom value and blurring outside commits it as a chip and clears the query
+    input.focus();
+    setFieldValue(input, '  custom-group-a  ');
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outsideButton }));
+    flushSync();
+
+    expect(picked).toHaveBeenLastCalledWith('custom-group-a');
+    expect(valuesChanged).toHaveBeenLastCalledWith(['custom-group-a']);
+    expect(target.querySelectorAll('.chip')).toHaveLength(1);
+    expect(input.value).toBe('');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+
+    // Typing an already-selected value and blurring avoids duplicate chips and keeps the existing chip
+    picked.mockClear();
+    valuesChanged.mockClear();
+    input.focus();
+    setFieldValue(input, 'custom-group-a');
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outsideButton }));
+    flushSync();
+
+    expect(picked).not.toHaveBeenCalled();
+    expect(valuesChanged).not.toHaveBeenCalled();
+    expect(target.querySelectorAll('.chip')).toHaveLength(1);
+    expect(input.value).toBe('');
+
+    // Pressing Escape discards typed custom text even after blurring
+    input.focus();
+    setFieldValue(input, 'discarded-group');
+    key(input, 'Escape');
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outsideButton }));
+    flushSync();
+
+    expect(picked).not.toHaveBeenCalled();
+    expect(target.querySelectorAll('.chip')).toHaveLength(1);
+
+    // Clicking a dropdown option via mousedown + click selects the option instead of committing partial query text
+    input.focus();
+    setFieldValue(input, 'batch');
+    const option = target.querySelector<HTMLLIElement>('[role="option"]')!;
+    expect(option.textContent).toContain('batch-jobs');
+    const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    option.dispatchEvent(mousedown);
+    expect(mousedown.defaultPrevented).toBe(true);
+    option.click();
+    flushSync();
+
+    expect(valuesChanged).toHaveBeenLastCalledWith(['custom-group-a', 'batch-jobs']);
+    expect(target.querySelectorAll('.chip')).toHaveLength(2);
+    expect(input.value).toBe('');
+  } finally {
+    outsideButton.remove();
+  }
+});

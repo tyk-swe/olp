@@ -7,13 +7,15 @@
     form = $bindable(),
     keyScoped = false,
     allowInheritedBasis = false,
-    errors = {}
+    errors = {},
+    onchange
   }: {
     form: LimitForm;
     prefix: string;
     keyScoped?: boolean;
     allowInheritedBasis?: boolean;
     errors?: FieldErrors<LimitKey>;
+    onchange?: () => void;
   } = $props();
 </script>
 
@@ -26,6 +28,8 @@
       placeholder={field.placeholder}
       error={errors[field.key]}
       bind:value={form[field.key]}
+      oninput={() => onchange?.()}
+      onchange={() => onchange?.()}
     />
   {/each}
   <SelectField
@@ -33,6 +37,7 @@
     placeholder={allowInheritedBasis ? 'Use default' : undefined}
     options={costBasisLabels}
     bind:value={form.cost_basis}
+    onchange={() => onchange?.()}
   />
 </div>
 

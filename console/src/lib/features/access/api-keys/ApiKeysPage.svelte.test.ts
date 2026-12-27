@@ -518,6 +518,81 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
       allowed_route_groups: []
     });
   });
+
+  it('surfaces limitTemplate and advanced errors alongside inline named-limit errors, clears stale row errors on edit, and commits custom route groups on blur', async () => {
+    const patches = vi.fn<(body: UpdateApiKeyInput) => void>();
+    const projectKey = apiKey({
+      ...baseKey,
+      project_id: 'proj-1',
+      project_name: 'Core Platform Production',
+      allowed_routes: ['openai/gpt-4o'],
+      allowed_route_groups: ['checkout-tier-1'],
+      route_limits: { 'openai/gpt-4o': { daily_cost_limit: '10.00' } }
+    });
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${projectKey.id}`]: () => projectKey,
+        'GET /api/v1/routes': { items: [] },
+        'GET /api/v1/projects/proj-1/route-groups': { etag: 'rg-1', groups: { 'checkout-tier-1': ['openai/gpt-4o'] } },
+        'GET /api/v1/projects/proj-1/limit-templates': { etag: 'lt-1', templates: {} },
+        [`PATCH /api/v1/api-keys/${projectKey.id}`]: async (request) => {
+          patches((await request.json()) as UpdateApiKeyInput);
+          return { etag: 'etag-next', runtime_generation: runtimeGeneration };
+        }
+      }),
+      ['read', 'keys', 'configure']
+    );
+
+    const { target } = mountWithState(
+      ApiKeyEditorPage,
+      { keyId: projectKey.id, RoutingPolicyEditor },
+      { attach: true }
+    );
+    await eventually(() => expect(findButton(target, 'Save and publish')).toBeDefined());
+
+    // Enter invalid limit template, invalid route-limit daily budget, and uncheck all scopes
+    const templateInput = findControl(target, 'Limit template', HTMLInputElement);
+    setFieldValue(templateInput, 'bad template!');
+    const routeRow = target.querySelector<HTMLElement>('[data-limit-row="0"]')!;
+    const routeDailyInput = [...routeRow.querySelectorAll('label')].find(
+      (label) => label.textContent?.trim() === 'Daily budget'
+    )?.control as HTMLInputElement;
+    setFieldValue(routeDailyInput, '-5');
+
+    const inferenceScope = findControl(target, 'Inference requests', HTMLInputElement);
+    inferenceScope.click();
+
+    submitForm(target);
+    await eventually(() => {
+      expect(templateInput.getAttribute('aria-invalid')).toBe('true');
+      expect(routeDailyInput.getAttribute('aria-invalid')).toBe('true');
+      expect(target.textContent).toContain('Choose a project and a valid limit template name.');
+      expect(target.textContent).toContain('Select at least one scope.');
+    });
+
+    // Editing the Daily budget input inside NamedLimitFields clears its stale inline error
+    setFieldValue(routeDailyInput, '25.00');
+    await eventually(() => expect(routeDailyInput.getAttribute('aria-invalid')).toBeNull());
+
+    // Fix template and scopes, then type a custom route group and blur without pressing Enter
+    setFieldValue(templateInput, '');
+    inferenceScope.click();
+
+    const groupsInput = findControl(target, 'Route groups', HTMLInputElement);
+    groupsInput.focus();
+    setFieldValue(groupsInput, 'custom-tier-2');
+    const saveButton = findButton(target, 'Save and publish')!;
+    groupsInput.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: saveButton }));
+
+    await eventually(() => expect(target.textContent).toContain('custom-tier-2'));
+    submitForm(target);
+    await eventually(() => expect(patches).toHaveBeenCalledOnce());
+    expect(patches.mock.calls[0][0]).toMatchObject({
+      allowed_route_groups: ['checkout-tier-1', 'custom-tier-2'],
+      route_limits: { 'openai/gpt-4o': { daily_cost_limit: '25.00' } }
+    });
+  });
 });
 
 it('opens one key without reading the key list', async () => {
