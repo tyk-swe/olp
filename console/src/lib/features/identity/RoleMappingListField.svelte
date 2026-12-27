@@ -162,6 +162,7 @@
 
 <style>
   .role-mapping-section {
+    container-type: inline-size;
     display: grid;
     gap: 0.75rem;
   }
@@ -206,13 +207,17 @@
     justify-content: flex-start;
   }
 
-  @media (max-width: 36rem) {
-    .mapping-row {
-      grid-template-columns: minmax(0, 1fr);
+  @container (max-width: 30rem) {
+    .mapping-rows {
+      gap: 0.875rem;
     }
 
-    .row-remove {
-      justify-content: flex-start;
+    .mapping-row {
+      grid-template-columns: minmax(7.25rem, auto) minmax(0, 1fr);
+    }
+
+    .claim-input {
+      grid-column: 1 / -1;
     }
   }
 </style>

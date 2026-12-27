@@ -269,7 +269,7 @@
 <style>
   .oidc-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
     gap: var(--space);
     margin-top: 1.5rem;
@@ -279,8 +279,15 @@
     margin-top: 0;
   }
 
+  .oidc-grid > :global(.full),
   .oidc-grid > :global(.form-actions) {
     grid-column: 1 / -1;
+  }
+
+  .oidc-grid > :global(.form-actions.is-sticky) {
+    margin-top: var(--space-section);
+    border-top: 1px solid var(--border);
+    box-shadow: var(--shadow-sticky-bar);
   }
 
   .heading-row {
@@ -290,7 +297,7 @@
     gap: var(--space);
   }
 
-  @media (max-width: 64rem) {
+  @media (max-width: 75rem) {
     .oidc-grid {
       grid-template-columns: minmax(0, 1fr);
     }

@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
-import { mountWithState } from '#test/mount.js';
+import { mountWithState, setFieldValue } from '#test/mount.js';
 import RoleMappingListField from './RoleMappingListField.svelte';
 
 describe('RoleMappingListField focus handoff', () => {
@@ -47,5 +47,35 @@ describe('RoleMappingListField focus handoff', () => {
     expect(removeButtons()).toHaveLength(0);
     const addButton = target.querySelector<HTMLButtonElement>('[data-add-mapping]')!;
     expect(document.activeElement).toBe(addButton);
+  });
+
+  it('renders claim, role, and remove containers for responsive wrapping and falls back to JSON editor when invalid', () => {
+    const initialValue = JSON.stringify([{ claim_value: 'platform-admins', role: 'operator' }]);
+    const { target } = mountWithState(
+      RoleMappingListField,
+      { label: 'Group mappings', claimLabel: 'Group claim value', value: initialValue, showJsonEditor: true },
+      { attach: true }
+    );
+    flushSync();
+
+    const section = target.querySelector('.role-mapping-section');
+    expect(section).not.toBeNull();
+    const row = section!.querySelector('.mapping-row');
+    expect(row).not.toBeNull();
+    expect(row!.querySelector('.claim-input input')?.getAttribute('type')).toBe('text');
+    expect(row!.querySelector('.role-select select')).not.toBeNull();
+    expect(row!.querySelector('.row-remove [data-remove-mapping]')).not.toBeNull();
+
+    const details = target.querySelector<HTMLDetailsElement>('details')!;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    flushSync();
+
+    const jsonArea = target.querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(jsonArea).not.toBeNull();
+    setFieldValue(jsonArea, '{invalid');
+    flushSync();
+    expect(target.querySelector('.mapping-row')).toBeNull();
+    expect(details.open).toBe(true);
   });
 });
