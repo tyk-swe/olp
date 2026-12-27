@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -16,7 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s surface) transformSpool(ctx context.Context, source *staging.Part, limit int64, taskName string, panicErr error, transform func(io.Reader, *io.PipeWriter) error) (*staging.Artifact, bool, error, error) {
+func (s surface) transformSpool(ctx context.Context, source *staging.Part, limit int64, contentType, taskName string, panicErr error, transform func(io.Reader, *io.PipeWriter) error) (*staging.Artifact, bool, error, error) {
 	opened, err := s.spool.Open(source.Handle)
 	if err != nil {
 		return nil, true, err, nil
@@ -38,7 +39,7 @@ func (s surface) transformSpool(ctx context.Context, source *staging.Part, limit
 		_ = writer.CloseWithError(streamErr)
 	}()
 	artifact, spoolErr := s.spool.Put(ctx, staging.Upload{
-		Filename: source.Filename, ContentType: "application/jsonl", MaximumLength: limit, Body: reader,
+		Filename: source.Filename, ContentType: cmp.Or(contentType, source.ContentType, "application/jsonl"), MaximumLength: limit, Body: reader,
 	})
 	_ = reader.Close()
 	transformErr := <-done
@@ -54,7 +55,7 @@ func (s surface) transformSpool(ctx context.Context, source *staging.Part, limit
 func (s surface) translateManagedBatchInput(ctx context.Context, p *kernel.Pin, route *routing.Route, file *staging.Part, adapter connectors.BatchAdapter) (*staging.Part, batch.Manifest, *fault.Error) {
 	var manifest batch.Manifest
 	panicFault := fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch file could not be translated.")
-	artifact, openFailed, spoolErr, translateErr := s.transformSpool(ctx, file, file.Limit, "managed batch translation", panicFault, func(in io.Reader, out *io.PipeWriter) error {
+	artifact, openFailed, spoolErr, translateErr := s.transformSpool(ctx, file, file.Limit, "application/jsonl", "managed batch translation", panicFault, func(in io.Reader, out *io.PipeWriter) error {
 		target := batch.LineTarget{
 			Provider: p.Provider, Model: p.Model, Route: route, Adapter: adapter,
 			CheckOpenAIEndpoint: func(endpoint, pointer string) *fault.Error {
@@ -86,7 +87,7 @@ func (s surface) translatedGeminiResults(ctx context.Context, routeSlug, role st
 		return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini batch results could not be translated.")
 	}
 	limit := min(s.kernel.Entry.Config.MaxResponseBytes, source.Limit, batches.MaxBatchBytes)
-	artifact, _, spoolErr, translateErr := s.transformSpool(ctx, source, limit, "gemini batch results", nil, func(in io.Reader, out *io.PipeWriter) error {
+	artifact, _, spoolErr, translateErr := s.transformSpool(ctx, source, limit, "application/jsonl", "gemini batch results", nil, func(in io.Reader, out *io.PipeWriter) error {
 		return batch.TranslateGeminiStream(in, out, routeSlug, role)
 	})
 	if spoolErr != nil || translateErr != nil {
@@ -100,5 +101,5 @@ func (s surface) translatedGeminiResults(ctx context.Context, routeSlug, role st
 		}
 		return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini batch results could not be translated.")
 	}
-	return &staging.Part{Handle: artifact.Handle, Filename: source.Filename, ContentType: artifact.ContentType, Size: artifact.ContentLength, Limit: limit}, nil
+	return &staging.Part{Handle: artifact.Handle, Digest: artifact.Digest, Filename: source.Filename, ContentType: artifact.ContentType, Size: artifact.ContentLength, Limit: limit}, nil
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
@@ -16,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -114,7 +116,7 @@ func (s surface) geminiManagedBatchObjectWithPrefetch(ctx context.Context, resou
 	return json.Marshal(object)
 }
 
-func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resource *resources.Resource, p *kernel.Pin) *fault.Error {
+func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resource *resources.Resource, p *kernel.Pin, engine *guardrails.Engine, action managedbatch.GuardrailAction) *fault.Error {
 	record, err := managedbatch.DecodeFileRecord(resource.Metadata)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini file mapping is malformed.")
@@ -133,17 +135,21 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 	}
 	x.Bindings.PinnedBinary = true
 	limit := min(s.kernel.Entry.Config.MaxResponseBytes, batches.MaxBatchBytes)
+	var outputGuardrail stagedTransform
+	if record.Role == "output" && engine != nil && engine.HasPhase(guardrail.Output) {
+		outputGuardrail = s.batchOutputGuardrailTransform(resource.RouteSlug, engine, action, limit)
+	}
 	return s.pinned.FetchAndDeliverStaged(ctx, w, x, p, endpoint, resourcehttp.StagedDownload{
 		Spool:              s.spool,
 		Filename:           "gemini-managed-results",
 		DefaultContentType: "application/jsonl",
 		MaxBytes:           limit,
 		Label:              "Gemini file",
-		Transform:          s.geminiManagedTransform(resource.RouteSlug, record.Role, limit),
+		Transform:          s.geminiManagedTransform(resource.RouteSlug, record.Role, limit, outputGuardrail),
 	})
 }
 
-func (s surface) geminiManagedTransform(routeSlug, role string, limit int64) func(context.Context, *staging.Artifact, *kernel.PinnedExchange) (*staging.Artifact, *fault.Error) {
+func (s surface) geminiManagedTransform(routeSlug, role string, limit int64, outputGuardrail stagedTransform) stagedTransform {
 	if role == "input" {
 		return nil
 	}
@@ -156,6 +162,18 @@ func (s surface) geminiManagedTransform(routeSlug, role string, limit int64) fun
 		if e != nil {
 			return nil, e
 		}
-		return &staging.Artifact{Handle: translated.Handle, ContentType: "application/jsonl", ContentLength: translated.Size}, nil
+		artifact := &staging.Artifact{Handle: translated.Handle, Digest: translated.Digest, ContentType: "application/jsonl", ContentLength: translated.Size}
+		if outputGuardrail == nil {
+			return artifact, nil
+		}
+		scanned, e := outputGuardrail(ctx, artifact, exchange)
+		if e != nil {
+			_ = s.spool.Remove(artifact.Handle)
+			return nil, e
+		}
+		if scanned != nil && scanned.Handle != artifact.Handle {
+			_ = s.spool.Remove(artifact.Handle)
+		}
+		return scanned, nil
 	}
 }

@@ -52,10 +52,55 @@ type refreshedFile struct {
 	Expires  *time.Time
 }
 
+func storedFileRole(res *resources.Resource) string {
+	var meta struct {
+		Role string `json:"role"`
+	}
+	if res != nil && json.Unmarshal(res.Metadata, &meta) == nil {
+		return meta.Role
+	}
+	return ""
+}
+
+func storedFilePurpose(res *resources.Resource) string {
+	var meta struct {
+		Purpose string `json:"purpose"`
+	}
+	if res != nil && json.Unmarshal(res.Metadata, &meta) == nil {
+		return meta.Purpose
+	}
+	return ""
+}
+
+func metadataWithRole(metadata json.RawMessage, role string) (json.RawMessage, error) {
+	if role == "" {
+		return metadata, nil
+	}
+	var fields map[string]json.RawMessage
+	if len(metadata) > 0 {
+		if err := json.Unmarshal(metadata, &fields); err != nil {
+			return nil, err
+		}
+	}
+	if fields == nil {
+		fields = map[string]json.RawMessage{}
+	}
+	encoded, err := json.Marshal(role)
+	if err != nil {
+		return nil, err
+	}
+	fields["role"] = encoded
+	return json.Marshal(fields)
+}
+
 func refreshedFileMetadata(res *resources.Resource, body []byte, adapter connectors.BatchAdapter) (refreshedFile, error) {
 	metadata, state, expires := retainedFileMetadata(body, refs.ResourceModel(res))
 	if res.Kind == resources.KindStrictFile {
-		return refreshedFile{Metadata: metadata, State: state, Expires: expires}, nil
+		refreshed, err := metadataWithRole(metadata, storedFileRole(res))
+		if err != nil {
+			return refreshedFile{}, err
+		}
+		return refreshedFile{Metadata: refreshed, State: state, Expires: expires}, nil
 	}
 	refreshed, err := refreshedProviderMetadata(res, body, metadata, adapter)
 	if err != nil {
@@ -86,6 +131,9 @@ func refreshedProviderMetadata(res *resources.Resource, body []byte, metadata js
 		return nil, err
 	}
 	retained := map[string]json.RawMessage{"batch_manifest": prior.BatchManifest, "file_operation": prior.FileOperation}
+	if prior.Role != "" {
+		retained["role"], _ = json.Marshal(prior.Role)
+	}
 	maps.DeleteFunc(retained, func(_ string, value json.RawMessage) bool { return len(value) == 0 })
 	maps.Copy(fields, retained)
 	return json.Marshal(fields)
