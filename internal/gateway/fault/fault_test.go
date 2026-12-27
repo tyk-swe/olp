@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1263,6 +1264,128 @@ func TestStreamWriterErrorHeaderCallback(t *testing.T) {
 		}
 		if called {
 			t.Fatal("Error callback must not run on cancelled stream")
+		}
+	})
+}
+
+func TestScanSSEFrame(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		frame      string
+		wantEvents []string
+		wantData   []string
+	}{
+		{
+			name:       "CRLF endings and blank separator",
+			frame:      "event: response.created\r\ndata: {\"type\":\"response.created\"}\r\n\r\nevent: error \r\ndata: {\"type\":\"error\"}\r\n\r\n",
+			wantEvents: []string{"response.created", "error"},
+			wantData:   []string{`{"type":"response.created"}`, `{"type":"error"}`},
+		},
+		{
+			name:       "multiline data payload joined with newline",
+			frame:      "event: response.failed\ndata: {\ndata:   \"type\": \"response.failed\",\ndata:   \"sequence_number\": 3\ndata: }\n\n",
+			wantEvents: []string{"response.failed"},
+			wantData:   []string{"{\n  \"type\": \"response.failed\",\n  \"sequence_number\": 3\n}"},
+		},
+		{
+			name:       "empty data lines still flush",
+			frame:      "data:\n\ndata: \n\n",
+			wantEvents: nil,
+			wantData:   []string{"", ""},
+		},
+		{
+			name:       "frame without trailing newline flushes final event",
+			frame:      "event: interaction.completed\ndata: {\"event_type\":\"interaction.completed\"}",
+			wantEvents: []string{"interaction.completed"},
+			wantData:   []string{`{"event_type":"interaction.completed"}`},
+		},
+		{
+			name:       "CRLF frame without trailing newline",
+			frame:      "data: line1\r\ndata: line2",
+			wantEvents: nil,
+			wantData:   []string{"line1\nline2"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotEvents, gotData []string
+			scanSSEFrame(
+				[]byte(tc.frame),
+				func(name []byte) { gotEvents = append(gotEvents, string(name)) },
+				func(data []byte) { gotData = append(gotData, string(data)) },
+			)
+			if !slices.Equal(gotEvents, tc.wantEvents) {
+				t.Errorf("events = %#v, want %#v", gotEvents, tc.wantEvents)
+			}
+			if !slices.Equal(gotData, tc.wantData) {
+				t.Errorf("data = %#v, want %#v", gotData, tc.wantData)
+			}
+		})
+	}
+
+	t.Run("nil callbacks do not panic", func(t *testing.T) {
+		t.Parallel()
+		scanSSEFrame([]byte("event: error\ndata: {}\n\n"), nil, nil)
+	})
+}
+
+func TestStreamWriterSSEFrameEdgeCases(t *testing.T) {
+	t.Parallel()
+	failure := ServerError(http.StatusBadGateway, "upstream_failed", "Stream failed.")
+
+	t.Run("wire.Responses CRLF, multiline data, empty data, and no trailing newline", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.Responses}
+		// Event 1 (CRLF + multiline JSON): explicit sequence_number 2 -> nextSequence = 3
+		// Event 2 (empty data: line): non-JSON empty payload -> nextSequence = 4
+		// Event 3 (no trailing newline): implicit sequence -> nextSequence = 5
+		frame := "event: response.created\r\n" +
+			"data: {\r\n" +
+			"data:   \"type\": \"response.created\",\r\n" +
+			"data:   \"sequence_number\": 2\r\n" +
+			"data: }\r\n\r\n" +
+			"data:\r\n\r\n" +
+			"event: response.output_text.delta\r\n" +
+			"data: {\"type\":\"response.output_text.delta\"}"
+		if err := sw.Emit([]byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		_, data, found := strings.Cut(rec.Body.String(), "event: error\ndata: ")
+		if !found {
+			t.Fatalf("missing event: error frame in %q", rec.Body.String())
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(data)), &got); err != nil {
+			t.Fatalf("invalid JSON %q: %v", data, err)
+		}
+		if seq, ok := got["sequence_number"].(float64); !ok || seq != 5 {
+			t.Fatalf("sequence_number = %v (%T), want 5", got["sequence_number"], got["sequence_number"])
+		}
+	})
+
+	t.Run("wire.GeminiInteractions CRLF multiline data without trailing newline suppresses duplicate error", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
+		frame := "data: {\r\n" +
+			"data:   \"event_type\": \"interaction.completed\"\r\n" +
+			"data: }"
+		if err := sw.Emit([]byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		if strings.Contains(rec.Body.String(), "event: error\n") {
+			t.Fatalf("unexpected duplicate event: error after multiline interaction.completed: %q", rec.Body.String())
 		}
 	})
 }
