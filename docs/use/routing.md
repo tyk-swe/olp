@@ -102,6 +102,21 @@ Daily and monthly supply caps use PostgreSQL facts, Valkey snapshots and holds. 
 
 Optional `health_probe.interval_seconds` (60 to 86,400 seconds) enables accounted probes for `generation`, `embeddings` and `rerank` on transformed routes. Unhealthy targets rank last. See [gateway failure rules](../develop/gateway.md#request-path). Once a gateway or worker observes a revocation through [live authority](../develop/architecture.md#runtime-publication-and-authority), it rejects that credential even for historical pins. Media jobs report `media_job_credential_revoked`.
 
+### Health policy and failover thresholds
+
+Circuit-breaker and cooldown thresholds are configurable at the installation level through `health.*` settings (managed in **Settings -> General** or via `PUT /api/v1/settings/{key}`) and per provider connection through `options.health_policy` (`HealthPolicyOverride`):
+
+| Installation setting | `options.health_policy` field | Default | Valid range | Unit | Behavior |
+| --- | --- | --- | --- | --- | --- |
+| `health.failure_threshold` | `failure_threshold` | `5` | `1` to `1000` | failures | Counted upstream failures within the sliding window required to open a provider circuit. |
+| `health.failure_window_seconds` | `failure_window_seconds` | `30` | `1` to `3600` | seconds | Rolling window over which counted failures accumulate toward `failure_threshold`. |
+| `health.circuit_open_seconds` | `circuit_open_seconds` | `30` | `1` to `3600` | seconds | Duration an opened circuit stays open before a half-open probe (and minimum open duration for active probes). |
+| `health.rate_limit_cooldown_seconds` | `rate_limit_cooldown_seconds` | `10` | `1` to `3600` | seconds | Default slot cooldown when an upstream rate limit omits `Retry-After`. |
+| `health.max_cooldown_seconds` | `max_cooldown_seconds` | `60` | `1` to `3600` | seconds | Upper cap applied to upstream `Retry-After` slot cooldown delays. |
+| `health.credential_cooldown_seconds` | `credential_cooldown_seconds` | `60` | `1` to `3600` | seconds | Duration a rejected credential version cools down across the fleet. |
+
+Updating any `health.*` key through `PUT /api/v1/settings/{key}` (or the console) publishes a new runtime generation automatically. On a provider connection, any omitted or `null` field in `options.health_policy` inherits the current installation default; an empty `options.health_policy` object (`{}` or all-`null` fields) normalizes to `null`. Validation checks each field's integer range independently and does not enforce cross-field ordering (for example, `rate_limit_cooldown_seconds <= max_cooldown_seconds` is not enforced). See [gateway failure rules](../develop/gateway.md#request-path) for which failures count toward circuit health and how half-open probes close or reopen circuits.
+
 In the provider's **Settings** tab, expand **Billing, commitments & credential pool** and choose **Validate access** on the new slot. Validation alone leaves the slot in the draft. Choose **Save & apply** to publish the pending changes.
 
 ![Validated priority-one standby slot alongside the active default slot](../images/provider-credential-pool.png)
