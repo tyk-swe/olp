@@ -1,14 +1,17 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
+  import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { stateTitle } from '#lib/format.js';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { formProblem } from '#lib/editing/validation.js';
+  import { formProblem, wholeNumber } from '#lib/editing/validation.js';
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
   import { emptyCalculatorForm, quoteRequest } from './calculatorUsage.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
@@ -41,18 +44,52 @@
   const providers = createQuery(providerQueries.all);
   const projects = createQuery(projectQueries.memberships);
 
+  const routeInputKey = $derived(`${route}\0${routeInput}\0${routeOutput}`);
+  const usageFormKey = $derived(JSON.stringify(form));
+
   $effect(() => {
     if (!routes.data?.some((item) => item.slug === route)) route = routes.data?.[0]?.slug ?? '';
   });
   $effect(() => {
     if (!form.providerId && providers.data?.[0]) form.providerId = providers.data[0].id;
   });
+  $effect(() => {
+    void routeInputKey;
+    untrack(() => {
+      routeResult = null;
+      routeAction.dismiss();
+    });
+  });
+  $effect(() => {
+    void usageFormKey;
+    untrack(() => {
+      quoteResult = null;
+      quoteAction.dismiss();
+    });
+  });
 
   async function simulate() {
+    if (routes.isPending || routes.isError) return;
     routeResult = null;
     if (!route) {
       routeAction.check(formProblem('Choose a route.'));
       return;
+    }
+    const inputTrimmed = routeInput.trim();
+    if (inputTrimmed) {
+      const error = wholeNumber(inputTrimmed, {}, 'Input tokens must be a non-negative whole number.');
+      if (error) {
+        routeAction.check(formProblem(error));
+        return;
+      }
+    }
+    const outputTrimmed = routeOutput.trim();
+    if (outputTrimmed) {
+      const error = wholeNumber(outputTrimmed, {}, 'Output token limit must be a non-negative whole number.');
+      if (error) {
+        routeAction.check(formProblem(error));
+        return;
+      }
     }
     await routeAction.run(
       () =>
@@ -60,8 +97,8 @@
           route,
           surface: 'openai',
           mode: 'streaming',
-          estimatedInputTokens: routeInput.trim() ? Number(routeInput) : null,
-          maxOutputTokensOverride: routeOutput.trim() ? Number(routeOutput) : null
+          estimatedInputTokens: inputTrimmed ? Number(inputTrimmed) : null,
+          maxOutputTokensOverride: outputTrimmed ? Number(outputTrimmed) : null
         }),
       (value) => {
         routeResult = decisionRows(
@@ -73,6 +110,7 @@
   }
 
   async function runQuote() {
+    if (providers.isPending || providers.isError) return;
     quoteResult = null;
     const request = quoteRequest(form);
     if (!quoteAction.check(request)) return;
@@ -96,6 +134,10 @@
   />
 
   {#if mode === 'route'}
+    {#if routes.isPending}
+      <Skeleton label="Loading routes…" rows={2} />
+    {/if}
+    <QueryError query={routes} />
     <form
       class="route-form stack"
       onsubmit={(event) => {
@@ -118,7 +160,12 @@
           bind:value={routeOutput}
         />
       </div>
-      <FormActions submit="Simulate" busyLabel="Simulating…" busy={routeAction.busy} />
+      <FormActions
+        submit="Simulate"
+        busyLabel="Simulating…"
+        busy={routeAction.busy}
+        disabled={routes.isPending || routes.isError}
+      />
     </form>
     <FieldError id={`${id}-route-error`} message={routeAction.error} />
     {#if routeResult}
@@ -147,11 +194,17 @@
       </QueryTable>
     {/if}
   {:else}
+    {#if providers.isPending}
+      <Skeleton label="Loading providers…" rows={2} />
+    {/if}
+    <QueryError query={providers} />
     <CalculatorUsageFields
       bind:form
       providers={providers.data ?? []}
       projects={projects.data ?? []}
+      projectsQuery={projects}
       busy={quoteAction.busy}
+      disabled={providers.isPending || providers.isError}
       onSubmit={runQuote}
     />
     <FieldError id={`${id}-quote-error`} message={quoteAction.error} />

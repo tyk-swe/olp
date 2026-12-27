@@ -4,6 +4,8 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
@@ -16,13 +18,17 @@
     form = $bindable(),
     providers,
     projects,
+    projectsQuery,
     busy,
+    disabled = false,
     onSubmit
   }: {
     form: CalculatorForm;
     providers: Awaited<ReturnType<typeof listProviders>>;
     projects: readonly { id: string; name: string }[];
+    projectsQuery?: { isError: boolean; error: unknown; isFetching?: boolean; refetch: () => Promise<unknown> };
     busy: boolean;
+    disabled?: boolean;
     onSubmit: () => void;
   } = $props();
 
@@ -62,12 +68,21 @@
     {/each}
     <InputField label="Media units" inputmode="decimal" bind:value={form.mediaUnits} />
     <DateTimeField label="Started at" bind:value={form.startedAt} />
-    <SelectField
-      label="Consumer project"
-      placeholder="Installation card"
-      options={projects.map((project) => ({ value: project.id, label: project.name }))}
-      bind:value={form.projectId}
-    />
+    <FormField label="Consumer project">
+      {#snippet control(attributes)}
+        <SelectField
+          inline
+          {...attributes}
+          label="Consumer project"
+          placeholder="Installation card"
+          options={projects.map((project) => ({ value: project.id, label: project.name }))}
+          bind:value={form.projectId}
+        />
+        {#if projectsQuery}
+          <InlineQueryError query={projectsQuery} />
+        {/if}
+      {/snippet}
+    </FormField>
   </div>
   <Advanced label="More usage" defer={false}>
     <div class="form-grid">
@@ -98,7 +113,7 @@
   </Advanced>
   <CheckField label="Batch discount applies" bind:checked={form.batch} />
   <CheckField label="Successful attempt" bind:checked={form.successful} />
-  <FormActions submit="Quote" busyLabel="Pricing…" {busy} />
+  <FormActions submit="Quote" busyLabel="Pricing…" {busy} {disabled} />
 </form>
 
 <style>
