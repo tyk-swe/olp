@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -11,6 +12,8 @@
   import type { ProviderHealth } from '#lib/features/health/api.js';
   import {
     isDegradedProvider,
+    isProbeFeedbackSuperseded,
+    latestTimestamp,
     providerRequestsHref,
     runWithConcurrency,
     type ProviderCardBusy,
@@ -46,7 +49,45 @@
 
   $effect(() => {
     void access.user?.id;
+    void windowMinutes;
     feedbackById = {};
+  });
+
+  $effect(() => {
+    const items = providers.data?.items;
+    const updatedAt = providers.dataUpdatedAt;
+    const hasError = providers.isError;
+    if (!items || updatedAt <= 0) return;
+
+    const current = untrack(() => feedbackById);
+    const busy = untrack(() => busyById);
+    let changed = false;
+    const next: Record<string, ProviderCardFeedback | undefined> = { ...current };
+
+    for (const provider of items) {
+      const feedback = current[provider.provider_id];
+      if (!feedback || busy[provider.provider_id]) continue;
+
+      if (isProbeFeedbackSuperseded(feedback, provider)) {
+        delete next[provider.provider_id];
+        changed = true;
+        continue;
+      }
+
+      if (
+        feedback.refreshError &&
+        !hasError &&
+        feedback.observedDataUpdatedAt !== undefined &&
+        updatedAt > feedback.observedDataUpdatedAt
+      ) {
+        next[provider.provider_id] = withoutRefreshError(feedback);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      feedbackById = next;
+    }
   });
 
   // The backend accepts 1 through 1440 minutes; these are the operator-facing
@@ -87,61 +128,150 @@
     }
   }
 
-  async function refreshProviderHealth() {
-    await queryClient.invalidateQueries({ queryKey: ['health', 'providers'] });
-    await providers.refetch();
+  function withoutRefreshError(feedback: ProviderCardFeedback): ProviderCardFeedback {
+    return {
+      tone: feedback.tone,
+      message: feedback.message,
+      ...(feedback.kind !== undefined ? { kind: feedback.kind } : {}),
+      ...(feedback.conflict !== undefined ? { conflict: feedback.conflict } : {}),
+      ...(feedback.observedProbeAt !== undefined ? { observedProbeAt: feedback.observedProbeAt } : {}),
+      ...(feedback.observedDataUpdatedAt !== undefined ? { observedDataUpdatedAt: feedback.observedDataUpdatedAt } : {})
+    };
   }
 
-  async function refreshProviderState(providerId: string) {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['health', 'providers'] }),
-      queryClient.invalidateQueries({ queryKey: ['health', 'readiness'] }),
-      queryClient.invalidateQueries({ queryKey: ['health', 'generations'] }),
-      queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
-      queryClient.invalidateQueries({ queryKey: providerKeys.detail(providerId) })
-    ]);
-    await providers.refetch();
+  function attachRefreshWarning(providerId: string, refreshError: string, refreshScope: 'health' | 'state') {
+    const existing = feedbackById[providerId];
+    if (!existing) return;
+    setFeedback(providerId, {
+      ...existing,
+      refreshError,
+      refreshScope,
+      observedDataUpdatedAt: providers.dataUpdatedAt
+    });
+  }
+
+  async function refreshProviderHealth(): Promise<string | undefined> {
+    try {
+      await queryClient.invalidateQueries({ queryKey: ['health', 'providers'], refetchType: 'none' });
+      const result = await providers.refetch();
+      if (result.isError) {
+        return errorMessage(result.error, 'Could not refresh provider health.');
+      }
+      return undefined;
+    } catch (error) {
+      return errorMessage(error, 'Could not refresh provider health.');
+    }
+  }
+
+  async function refreshProviderState(providerId: string): Promise<string | undefined> {
+    try {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['health', 'providers'], refetchType: 'none' }),
+        queryClient.invalidateQueries({ queryKey: ['health', 'readiness'] }),
+        queryClient.invalidateQueries({ queryKey: ['health', 'generations'] }),
+        queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
+        queryClient.invalidateQueries({ queryKey: providerKeys.detail(providerId) })
+      ]);
+      const result = await providers.refetch();
+      if (result.isError) {
+        return errorMessage(result.error, 'Could not refresh provider health.');
+      }
+      return undefined;
+    } catch (error) {
+      return errorMessage(error, 'Could not refresh provider health.');
+    }
+  }
+
+  async function retryRefresh(providerId: string) {
+    if (busyById[providerId]) return;
+    const scope = feedbackById[providerId]?.refreshScope ?? 'health';
+    setBusy(providerId, 'refresh');
+    try {
+      const refreshError = scope === 'state' ? await refreshProviderState(providerId) : await refreshProviderHealth();
+      const current = feedbackById[providerId];
+      if (!current) return;
+      if (refreshError) {
+        attachRefreshWarning(providerId, refreshError, scope);
+      } else {
+        setFeedback(providerId, withoutRefreshError(current));
+      }
+    } finally {
+      setBusy(providerId, undefined);
+    }
   }
 
   async function probeSingle(provider: ProviderHealth) {
-    if (busyById[provider.provider_id]) return;
-    setBusy(provider.provider_id, 'probe');
-    setFeedback(provider.provider_id, undefined);
     try {
       const detail = await getProvider(provider.provider_id);
       const { result } = await probeProvider(detail);
+      const observedProbeAt = latestTimestamp(provider.last_probe_at, result.checked_at);
       if (result.succeeded) {
         setFeedback(provider.provider_id, {
           tone: 'success',
-          message: `Connection succeeded: ${probeSummary(result)}`
+          kind: 'probe',
+          message: `Connection succeeded: ${probeSummary(result)}`,
+          observedProbeAt,
+          observedDataUpdatedAt: providers.dataUpdatedAt
         });
       } else {
-        setFeedback(provider.provider_id, { tone: 'danger', message: `Connection test failed: ${result.detail}` });
+        setFeedback(provider.provider_id, {
+          tone: 'danger',
+          kind: 'probe',
+          message: `Connection test failed: ${result.detail}`,
+          observedProbeAt,
+          observedDataUpdatedAt: providers.dataUpdatedAt
+        });
       }
     } catch (error) {
-      setFeedback(provider.provider_id, { tone: 'danger', message: errorMessage(error, 'Connection test failed.') });
-    } finally {
-      setBusy(provider.provider_id, undefined);
+      setFeedback(provider.provider_id, {
+        tone: 'danger',
+        kind: 'probe',
+        message: errorMessage(error, 'Connection test failed.'),
+        observedProbeAt: provider.last_probe_at ?? null,
+        observedDataUpdatedAt: providers.dataUpdatedAt
+      });
     }
   }
 
   async function testConnection(provider: ProviderHealth) {
     if (!canManage || busyById[provider.provider_id]) return;
-    await probeSingle(provider);
-    await refreshProviderHealth();
+    setBusy(provider.provider_id, 'probe');
+    setFeedback(provider.provider_id, undefined);
+    try {
+      await probeSingle(provider);
+      const refreshError = await refreshProviderHealth();
+      if (refreshError) {
+        attachRefreshWarning(provider.provider_id, refreshError, 'health');
+      }
+    } finally {
+      setBusy(provider.provider_id, undefined);
+    }
   }
 
   async function testDegraded() {
     if (!canManage || testingDegraded) return;
-    const targets = [...degradedProviders];
+    const targets = degradedProviders.filter((provider) => !busyById[provider.provider_id]);
     if (targets.length === 0) return;
     testingDegraded = true;
+    const targetIds = targets.map((provider) => provider.provider_id);
+    for (const id of targetIds) {
+      setBusy(id, 'probe');
+      setFeedback(id, undefined);
+    }
     try {
       await runWithConcurrency(targets, 3, async (provider) => {
         await probeSingle(provider);
       });
-      await refreshProviderHealth();
+      const refreshError = await refreshProviderHealth();
+      if (refreshError) {
+        for (const id of targetIds) {
+          attachRefreshWarning(id, refreshError, 'health');
+        }
+      }
     } finally {
+      for (const id of targetIds) {
+        setBusy(id, undefined);
+      }
       testingDegraded = false;
     }
   }
@@ -158,22 +288,33 @@
     setBusy(provider.provider_id, 'disable');
     setFeedback(provider.provider_id, undefined);
     try {
-      const detail = await getProvider(provider.provider_id);
-      const generation = await disableProvider({ id: detail.id, etag: detail.etag }, crypto.randomUUID());
-      setFeedback(provider.provider_id, { tone: 'success', message: disableNotice(generation) });
-      await refreshProviderState(provider.provider_id);
-    } catch (error) {
-      if (isProviderInUse(error)) {
-        setFeedback(provider.provider_id, {
-          tone: 'danger',
-          message: errorMessage(error, 'This provider is still referenced by active routes.'),
-          conflict: true
-        });
-      } else {
-        setFeedback(provider.provider_id, {
-          tone: 'danger',
-          message: errorMessage(error, 'Could not disable this provider.')
-        });
+      let committed = false;
+      try {
+        const detail = await getProvider(provider.provider_id);
+        const generation = await disableProvider({ id: detail.id, etag: detail.etag }, crypto.randomUUID());
+        committed = true;
+        setFeedback(provider.provider_id, { tone: 'success', kind: 'mutation', message: disableNotice(generation) });
+      } catch (error) {
+        if (isProviderInUse(error)) {
+          setFeedback(provider.provider_id, {
+            tone: 'danger',
+            kind: 'mutation',
+            message: errorMessage(error, 'This provider is still referenced by active routes.'),
+            conflict: true
+          });
+        } else {
+          setFeedback(provider.provider_id, {
+            tone: 'danger',
+            kind: 'mutation',
+            message: errorMessage(error, 'Could not disable this provider.')
+          });
+        }
+      }
+      if (committed) {
+        const refreshError = await refreshProviderState(provider.provider_id);
+        if (refreshError) {
+          attachRefreshWarning(provider.provider_id, refreshError, 'state');
+        }
       }
     } finally {
       setBusy(provider.provider_id, undefined);
@@ -185,15 +326,29 @@
     setBusy(provider.provider_id, 'activate');
     setFeedback(provider.provider_id, undefined);
     try {
-      const detail = await getProvider(provider.provider_id);
-      const generation = await activateProvider({ id: detail.id, etag: detail.etag }, crypto.randomUUID());
-      setFeedback(provider.provider_id, { tone: 'success', message: `Activated in runtime generation ${generation}.` });
-      await refreshProviderState(provider.provider_id);
-    } catch (error) {
-      setFeedback(provider.provider_id, {
-        tone: 'danger',
-        message: errorMessage(error, 'Could not reactivate this provider.')
-      });
+      let committed = false;
+      try {
+        const detail = await getProvider(provider.provider_id);
+        const generation = await activateProvider({ id: detail.id, etag: detail.etag }, crypto.randomUUID());
+        committed = true;
+        setFeedback(provider.provider_id, {
+          tone: 'success',
+          kind: 'mutation',
+          message: `Activated in runtime generation ${generation}.`
+        });
+      } catch (error) {
+        setFeedback(provider.provider_id, {
+          tone: 'danger',
+          kind: 'mutation',
+          message: errorMessage(error, 'Could not reactivate this provider.')
+        });
+      }
+      if (committed) {
+        const refreshError = await refreshProviderState(provider.provider_id);
+        if (refreshError) {
+          attachRefreshWarning(provider.provider_id, refreshError, 'state');
+        }
+      }
     } finally {
       setBusy(provider.provider_id, undefined);
     }
@@ -246,6 +401,7 @@
   <QueryView
     query={providers}
     compact
+    keepOnRefreshError
     loading="Loading provider outcomes…"
     failure={errorMessage(providers.error, 'Provider outcomes are unavailable.')}
     updating={providers.isPlaceholderData}
@@ -301,11 +457,40 @@
             </dl>
             {#if feedback}
               <div class="provider-feedback {feedback.tone}" role={feedback.tone === 'danger' ? 'alert' : 'status'}>
-                <p>{feedback.message}</p>
-                {#if feedback.conflict}
-                  <a class="provider-link" href={providerHref}>
-                    Open provider settings <span class="sr-only">for {provider.provider_name}</span>
-                  </a>
+                <div class="provider-feedback-header">
+                  <div class="provider-feedback-primary">
+                    <p>{feedback.message}</p>
+                    {#if feedback.conflict}
+                      <a class="provider-link" href={providerHref}>
+                        Open provider settings <span class="sr-only">for {provider.provider_name}</span>
+                      </a>
+                    {/if}
+                  </div>
+                  <Button
+                    small
+                    variant="quiet"
+                    class="provider-feedback-dismiss"
+                    srContext={`notice for ${provider.provider_name}`}
+                    onclick={() => setFeedback(provider.provider_id, undefined)}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+                {#if feedback.refreshError}
+                  <div class="provider-feedback-warning">
+                    <p>Displayed health data may be stale: {feedback.refreshError}</p>
+                    <Button
+                      small
+                      variant="quiet"
+                      class="provider-feedback-retry"
+                      busy={busy === 'refresh'}
+                      disabled={Boolean(busy)}
+                      srContext={`for ${provider.provider_name}`}
+                      onclick={() => void retryRefresh(provider.provider_id)}
+                    >
+                      {busy === 'refresh' ? 'Refreshing…' : 'Retry refresh'}
+                    </Button>
+                  </div>
                 {/if}
               </div>
             {/if}
@@ -436,10 +621,8 @@
   }
   .provider-feedback {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.375rem 0.75rem;
+    flex-direction: column;
+    gap: 0.5rem;
     margin-top: 1rem;
     padding: 0.625rem 0.875rem;
     border-radius: var(--radius-field);
@@ -447,8 +630,39 @@
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
+  .provider-feedback-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+  }
+  .provider-feedback-primary {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.375rem 0.75rem;
+    min-width: 0;
+  }
   .provider-feedback p {
     margin: 0;
+  }
+  .provider-feedback-warning {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem 0.75rem;
+    padding: 0.375rem 0.625rem;
+    border-radius: var(--radius-field);
+    background: var(--warning-soft);
+    color: var(--warning);
+  }
+  .provider-feedback :global(.provider-feedback-dismiss),
+  .provider-feedback :global(.provider-feedback-retry) {
+    flex: none;
+    color: inherit;
   }
   .provider-feedback.danger {
     background: var(--danger-soft);
@@ -511,7 +725,8 @@
     }
   }
   @media (forced-colors: active) {
-    .provider-feedback {
+    .provider-feedback,
+    .provider-feedback-warning {
       border: 1px solid CanvasText;
     }
   }

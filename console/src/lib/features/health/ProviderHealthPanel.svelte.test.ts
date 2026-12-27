@@ -1,9 +1,9 @@
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState } from '#test/mount.js';
-import type { ProviderHealth } from '#lib/features/health/api.js';
+import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { HEALTH_POLL_INTERVAL, type ProviderHealth } from '#lib/features/health/api.js';
 import HealthPage from './HealthPage.svelte';
 
 const PROVIDER_IN_USE_TYPE = 'https://openllmproxy.dev/problems/configuration_resource_in_use';
@@ -312,4 +312,317 @@ it('reactivates a disabled provider and bulk-tests only degraded or unhealthy pr
     expect(activateCalls).toBe(1);
     expect(disabledCard.querySelector('[role="status"]')?.textContent).toContain('Activated in runtime generation 15.');
   });
+});
+
+it('preserves disable and reactivate confirmations when health refresh fails and clears the warning on Retry refresh', async () => {
+  let failHealth = false;
+  let healthCalls = 0;
+
+  serve(
+    routes({
+      'GET /api/v1/health/ready': readyPayload(),
+      'GET /api/v1/provider-health': () => {
+        healthCalls += 1;
+        if (failHealth) {
+          return problem(503, 'Health database temporarily unavailable.');
+        }
+        return {
+          window_minutes: 15,
+          items: [
+            providerItem({ provider_id: 'prov-live', provider_name: 'OpenAI Production', status: 'degraded' }),
+            providerItem({
+              provider_id: 'prov-off',
+              provider_name: 'Azure Disabled',
+              provider_state: 'disabled',
+              status: 'disabled'
+            })
+          ]
+        };
+      },
+      'GET /api/v1/providers/*': (_req, [id]) =>
+        providerDetail(id, id, `etag-${id}`, id === 'prov-off' ? 'disabled' : 'active'),
+      'POST /api/v1/providers/*/disable': () => json({ runtime_generation: { sequence: 12 } }),
+      'POST /api/v1/providers/*/activate': () => json({ runtime_generation: { sequence: 15 } })
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('article.provider-card')).toHaveLength(2));
+
+  // Disable succeeds while follow-up health refresh fails
+  failHealth = true;
+  const liveCard = findCard(target, 'OpenAI Production');
+  clickButton(liveCard, 'Disable');
+  await eventually(() => expect(document.body.querySelector('dialog')).not.toBeNull());
+  clickButton(document.body.querySelector('dialog')!, 'Disable');
+
+  await eventually(() => {
+    const status = liveCard.querySelector('[role="status"]');
+    expect(status?.textContent).toContain('Provider disabled in runtime generation 12.');
+    expect(status?.textContent).toContain('Displayed health data may be stale:');
+    expect(status?.textContent).toContain('Health database temporarily unavailable.');
+    expect(status?.textContent).not.toContain('Could not disable this provider.');
+    expect(findButton(liveCard, 'Retry refresh')).toBeDefined();
+  });
+  expect(liveCard.querySelector('[role="alert"]')).toBeNull();
+
+  // Retry refresh succeeds and clears the stale warning while keeping the confirmation
+  failHealth = false;
+  const callsBeforeRetry = healthCalls;
+  clickButton(liveCard, 'Retry refresh');
+
+  await eventually(() => {
+    expect(healthCalls).toBeGreaterThan(callsBeforeRetry);
+    const status = liveCard.querySelector('[role="status"]');
+    expect(status?.textContent).toContain('Provider disabled in runtime generation 12.');
+    expect(status?.textContent).not.toContain('Displayed health data may be stale:');
+    expect(findButton(liveCard, 'Retry refresh')).toBeUndefined();
+  });
+
+  // Reactivate succeeds while follow-up health refresh fails
+  failHealth = true;
+  const offCard = findCard(target, 'Azure Disabled');
+  clickButton(offCard, 'Reactivate');
+
+  await eventually(() => {
+    const status = offCard.querySelector('[role="status"]');
+    expect(status?.textContent).toContain('Activated in runtime generation 15.');
+    expect(status?.textContent).toContain('Displayed health data may be stale:');
+    expect(status?.textContent).not.toContain('Could not reactivate this provider.');
+    expect(findButton(offCard, 'Retry refresh')).toBeDefined();
+  });
+  expect(offCard.querySelector('[role="alert"]')).toBeNull();
+
+  // Retry refresh clears the warning on reactivated card
+  failHealth = false;
+  clickButton(offCard, 'Retry refresh');
+
+  await eventually(() => {
+    const status = offCard.querySelector('[role="status"]');
+    expect(status?.textContent).toContain('Activated in runtime generation 15.');
+    expect(status?.textContent).not.toContain('Displayed health data may be stale:');
+    expect(findButton(offCard, 'Retry refresh')).toBeUndefined();
+  });
+});
+
+it('keeps card buttons disabled until probe refresh settles for single and bulk probes and surfaces refresh errors without losing probe results', async () => {
+  let probeCalls = 0;
+  let releaseRefresh: ((response: Response) => void) | null = null;
+  let deferNextHealth = false;
+
+  const healthPayload = () => ({
+    window_minutes: 15,
+    items: [
+      providerItem({ provider_id: 'prov-1', provider_name: 'OpenAI Primary', status: 'degraded' }),
+      providerItem({ provider_id: 'prov-2', provider_name: 'Vertex Backup', status: 'unavailable' })
+    ]
+  });
+
+  serve(
+    routes({
+      'GET /api/v1/health/ready': readyPayload(),
+      'GET /api/v1/provider-health': () => {
+        if (!deferNextHealth) return healthPayload();
+        deferNextHealth = false;
+        return new Promise<Response>((resolve) => {
+          releaseRefresh = resolve;
+        });
+      },
+      'GET /api/v1/providers/*': (_req, [id]) => providerDetail(id, id, `etag-${id}`),
+      'POST /api/v1/providers/*/probe': (_req, [id]) => {
+        probeCalls += 1;
+        return probeReply(id, true, 'Upstream reachable', `etag-${id}-2`);
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('article.provider-card')).toHaveLength(2));
+
+  // Single testConnection holds busy lock across refreshProviderHealth
+  const card1 = findCard(target, 'OpenAI Primary');
+  deferNextHealth = true;
+  clickButton(card1, 'Test connection');
+
+  await eventually(() => {
+    expect(card1.querySelector('[role="status"]')?.textContent).toContain('Connection succeeded: Upstream reachable');
+    expect(releaseRefresh).not.toBeNull();
+  });
+
+  // Buttons must remain disabled while refreshProviderHealth is still in flight
+  const busyProbeButton = findButton(card1, 'Testing…');
+  const busyDisableButton = findButton(card1, 'Disable');
+  expect(busyProbeButton?.disabled).toBe(true);
+  expect(busyDisableButton?.disabled).toBe(true);
+  busyProbeButton?.click();
+  flushSync();
+  expect(probeCalls).toBe(1);
+
+  releaseRefresh!(json(healthPayload()));
+  releaseRefresh = null;
+
+  await eventually(() => {
+    expect(findButton(card1, 'Test connection')?.disabled).toBe(false);
+    expect(findButton(card1, 'Disable')?.disabled).toBe(false);
+  });
+
+  // Bulk testDegraded keeps both cards busy until trailing refresh finishes and surfaces refresh failure without discarding probe results
+  const card2 = findCard(target, 'Vertex Backup');
+  deferNextHealth = true;
+  clickButton(target, 'Test degraded');
+
+  await eventually(() => {
+    expect(probeCalls).toBe(3);
+    expect(releaseRefresh).not.toBeNull();
+  });
+
+  expect(findButton(card1, 'Testing…')?.disabled).toBe(true);
+  expect(findButton(card2, 'Testing…')?.disabled).toBe(true);
+  expect(findButton(card1, 'Disable')?.disabled).toBe(true);
+  expect(findButton(card2, 'Disable')?.disabled).toBe(true);
+
+  releaseRefresh!(problem(502, 'Gateway refresh timed out.'));
+  releaseRefresh = null;
+
+  await eventually(() => {
+    expect(findButton(card1, 'Test connection')?.disabled).toBe(false);
+    expect(findButton(card2, 'Test connection')?.disabled).toBe(false);
+    expect(card1.querySelector('[role="status"]')?.textContent).toContain('Connection succeeded: Upstream reachable');
+    expect(card1.querySelector('[role="status"]')?.textContent).toContain('Gateway refresh timed out.');
+    expect(findButton(card1, 'Retry refresh')).toBeDefined();
+    expect(card2.querySelector('[role="status"]')?.textContent).toContain('Connection succeeded: Upstream reachable');
+    expect(card2.querySelector('[role="status"]')?.textContent).toContain('Gateway refresh timed out.');
+    expect(findButton(card2, 'Retry refresh')).toBeDefined();
+  });
+});
+
+it('supports dismissing individual card banners and clears all banners when the window changes', async () => {
+  serve(
+    routes({
+      'GET /api/v1/health/ready': readyPayload(),
+      'GET /api/v1/provider-health': (req) => {
+        const url = new URL(req.url, 'http://localhost');
+        const windowMinutes = Number(url.searchParams.get('window_minutes') ?? '15');
+        return {
+          window_minutes: windowMinutes,
+          items: [
+            providerItem({ provider_id: 'prov-a', provider_name: 'OpenAI Primary', status: 'degraded' }),
+            providerItem({ provider_id: 'prov-b', provider_name: 'Anthropic Backup', status: 'degraded' })
+          ]
+        };
+      },
+      'GET /api/v1/providers/*': (_req, [id]) => providerDetail(id, id, `etag-${id}`),
+      'POST /api/v1/providers/*/probe': (_req, [id]) => probeReply(id, true, 'Upstream reachable', `etag-${id}-2`)
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('article.provider-card')).toHaveLength(2));
+
+  const cardA = findCard(target, 'OpenAI Primary');
+  const cardB = findCard(target, 'Anthropic Backup');
+
+  clickButton(target, 'Test degraded');
+  await eventually(() => {
+    expect(cardA.querySelector('[role="status"]')).not.toBeNull();
+    expect(cardB.querySelector('[role="status"]')).not.toBeNull();
+  });
+
+  // Dismiss button includes provider context for screen readers and dismisses only that card
+  const dismissA = findButton(cardA, 'Dismiss');
+  expect(dismissA).toBeDefined();
+  expect(dismissA?.textContent).toContain('OpenAI Primary');
+  clickButton(cardA, 'Dismiss');
+
+  expect(cardA.querySelector('[role="status"]')).toBeNull();
+  expect(cardB.querySelector('[role="status"]')).not.toBeNull();
+
+  // Changing the Window select clears remaining banners
+  const windowSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Window"]')!;
+  setFieldValue(windowSelect, '60');
+
+  await eventually(() => {
+    expect(cardB.querySelector('[role="status"]')).toBeNull();
+    expect(target.textContent?.replace(/\s+/g, ' ')).toContain('Last 60 minutes');
+  });
+});
+
+it('clears superseded probe banners on newer live polls while preserving active 409 conflict alerts', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  let probeTimestamp = '2026-12-23T10:39:00Z';
+
+  serve(
+    routes({
+      'GET /api/v1/health/ready': readyPayload(),
+      'GET /api/v1/provider-health': () => ({
+        window_minutes: 15,
+        items: [
+          providerItem({
+            provider_id: 'prov-probe',
+            provider_name: 'OpenAI Primary',
+            status: 'degraded',
+            last_probe_at: probeTimestamp
+          }),
+          providerItem({
+            provider_id: 'prov-conflict',
+            provider_name: 'Anthropic In Use',
+            status: 'degraded',
+            last_probe_at: probeTimestamp
+          })
+        ]
+      }),
+      'GET /api/v1/providers/*': (_req, [id]) => providerDetail(id, id, `etag-${id}`),
+      'POST /api/v1/providers/*/probe': (_req, [id]) => probeReply(id, true, 'Upstream reachable', `etag-${id}-2`),
+      'POST /api/v1/providers/*/disable': () =>
+        problem(409, 'Provider is still referenced by route default-chat.', PROVIDER_IN_USE_TYPE)
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('article.provider-card')).toHaveLength(2));
+
+  const probeCard = findCard(target, 'OpenAI Primary');
+  const conflictCard = findCard(target, 'Anthropic In Use');
+
+  // Probe returns checked_at = 2026-12-23T10:45:00Z
+  clickButton(probeCard, 'Test connection');
+  await eventually(() => {
+    expect(probeCard.querySelector('[role="status"]')?.textContent).toContain(
+      'Connection succeeded: Upstream reachable'
+    );
+  });
+
+  // Trigger 409 conflict on second provider
+  clickButton(conflictCard, 'Disable');
+  await eventually(() => expect(document.body.querySelector('dialog')).not.toBeNull());
+  clickButton(document.body.querySelector('dialog')!, 'Disable');
+  await eventually(() => {
+    const alert = conflictCard.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Provider is still referenced by route default-chat.');
+    expect(alert?.querySelector('a')?.getAttribute('href')).toContain('providers/prov-conflict');
+  });
+
+  // Poll returns a newer last_probe_at timestamp -> probe banner clears, conflict alert remains
+  probeTimestamp = '2026-12-23T10:50:00Z';
+  await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL);
+
+  await eventually(() => {
+    expect(probeCard.querySelector('[role="status"]')).toBeNull();
+  });
+
+  const conflictAlert = conflictCard.querySelector('[role="alert"]');
+  expect(conflictAlert?.textContent).toContain('Provider is still referenced by route default-chat.');
+  expect(conflictAlert?.querySelector('a')?.getAttribute('href')).toContain('providers/prov-conflict');
+
+  // Operator can still explicitly dismiss the conflict alert
+  clickButton(conflictCard, 'Dismiss');
+  expect(conflictCard.querySelector('[role="alert"]')).toBeNull();
 });
