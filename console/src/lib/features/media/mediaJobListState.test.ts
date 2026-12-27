@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mediaTimeline } from './mediaTimeline';
-import {
-  MEDIA_JOB_POLL_INTERVAL,
-  mediaJobPending,
-  mediaJobPollInterval,
-  mediaJobProblem,
-  mediaJobUrl,
-  type MediaJobForm
-} from './mediaJobListState';
+import { mediaJobPending, mediaJobProblem, mediaJobUrl, type MediaJobForm } from './mediaJobListState';
 
 const id = '123e4567-e89b-12d3-a456-426614174000';
 const blank = mediaJobUrl.state(new URLSearchParams());
@@ -37,14 +30,6 @@ describe('media job polling', () => {
     [{ state: 'cancelled', lifecycle: 'deleted' }, false]
   ])('polls pending or reconciling jobs %#', (job, pending) => {
     expect(mediaJobPending(job)).toBe(pending);
-    const interval = mediaJobPollInterval(pending);
-    if (pending) {
-      expect(interval).toBe(MEDIA_JOB_POLL_INTERVAL);
-      expect(mediaJobPollInterval(pending, true)).toBe(false);
-    } else {
-      expect(interval).toBe(false);
-      expect(mediaJobPollInterval(pending, true)).toBe(false);
-    }
   });
 });
 

@@ -8,7 +8,6 @@ export type SavedViewVisibility = 'personal' | 'project' | 'installation';
 export type SavedView = components['schemas']['SavedViewResponse'];
 export type SavedViewFilters = components['schemas']['SavedViewFilters'];
 export type SavedViewCreateRequest = components['schemas']['SavedViewCreateRequest'];
-export type SavedViewUpdateRequest = components['schemas']['SavedViewUpdateRequest'];
 
 export const savedViewKeys = {
   all: ['saved-views'] as const,
@@ -22,15 +21,6 @@ export async function listSavedViews(scope: FilterScope, signal?: AbortSignal): 
 
 export async function createSavedView(body: SavedViewCreateRequest): Promise<SavedView> {
   return unwrap(await apiClient.POST('/api/v1/saved-views', { body }));
-}
-
-export async function updateSavedView(id: string, body: SavedViewUpdateRequest, etag?: string): Promise<SavedView> {
-  return unwrap(
-    await apiClient.PATCH('/api/v1/saved-views/{saved_view_id}', {
-      params: { path: { saved_view_id: id }, header: etag ? { 'If-Match': etag } : undefined },
-      body
-    })
-  );
 }
 
 export async function deleteSavedView(id: string, etag?: string): Promise<void> {

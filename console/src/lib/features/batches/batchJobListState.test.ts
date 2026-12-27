@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  BATCH_JOB_POLL_INTERVAL,
-  batchJobFilters,
-  batchJobPending,
-  batchJobPollInterval,
-  batchJobTone
-} from './batchJobListState.js';
+import { batchJobFilters, batchJobPending, batchJobTone } from './batchJobListState.js';
 
 describe('batchJobListState', () => {
   it('maps batch states to semantic tones', () => {
@@ -18,14 +12,11 @@ describe('batchJobListState', () => {
     expect(batchJobTone('validating')).toBe('warning');
   });
 
-  it('detects pending jobs and computes polling interval', () => {
+  it('detects pending jobs', () => {
     expect(batchJobPending({ state: 'in_progress', settlement_state: 'open' })).toBe(true);
     expect(batchJobPending({ state: 'completed', settlement_state: 'open' })).toBe(true);
     expect(batchJobPending({ state: 'completed', settlement_state: 'closed' })).toBe(false);
     expect(batchJobPending({ state: 'failed', settlement_state: 'uncertain' })).toBe(false);
-    expect(batchJobPollInterval(true, false)).toBe(BATCH_JOB_POLL_INTERVAL);
-    expect(batchJobPollInterval(true, true)).toBe(false);
-    expect(batchJobPollInterval(false, false)).toBe(false);
   });
 
   it('builds filter queries with page size', () => {
