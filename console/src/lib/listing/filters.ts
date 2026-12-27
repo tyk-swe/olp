@@ -64,18 +64,29 @@ export function rangeProblem(after: string | undefined, before: string | undefin
 export function buildFilterQuery<Form extends Record<string, string>, Query extends Record<string, unknown>>(
   form: Form,
   params: { readonly [K in keyof Form]: string },
-  options: { limit: number; timeFields: readonly [keyof Form, keyof Form]; applied?: Partial<Query> }
+  options: { limit: number; timeFields: readonly (keyof Form)[]; applied?: Partial<Query> }
 ): Query {
-  const [afterKey, beforeKey] = options.timeFields;
+  const timeFields = new Set<keyof Form>(options.timeFields);
   const query: Record<string, unknown> = { limit: options.limit };
   for (const [field, param] of Object.entries(params) as [keyof Form, string][]) {
-    if (field === afterKey || field === beforeKey) {
+    if (timeFields.has(field)) {
       query[param] = preservedTime(form[field], options.applied?.[param as keyof Query] as string | undefined);
     } else {
       query[param] = form[field].trim() || undefined;
     }
   }
   return query as Query;
+}
+
+export function filterOptions(
+  values: readonly string[],
+  current: string,
+  formatLabel: (value: string) => string
+): Array<{ value: string; label: string }> {
+  return [
+    ...(current && !values.includes(current) ? [{ value: current, label: current }] : []),
+    ...values.map((value) => ({ value, label: formatLabel(value) }))
+  ];
 }
 
 export function timeRangeProblem(

@@ -3,6 +3,7 @@ import { MEDIA_JOB_LIFECYCLES, MEDIA_JOB_STATES } from '#lib/management/enums.js
 import { MEDIA_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
 import { buildFilterQuery, timeRangeProblem } from '#lib/listing/filters.js';
+import { jobPollInterval } from '#lib/listing/jobPolling.svelte.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 const params = {
@@ -42,11 +43,8 @@ export function mediaJobPending(job: { state: string; lifecycle: string }): bool
 
 export const MEDIA_JOB_POLL_INTERVAL = 3_000;
 
-// TanStack Query already skips interval fetches while the page is in the
-// background. Returning false for a hidden tab would clear the interval, and
-// nothing re-evaluates it when the tab becomes visible again.
 export function mediaJobPollInterval(pending: boolean, paused = false): number | false {
-  return pending && !paused ? MEDIA_JOB_POLL_INTERVAL : false;
+  return jobPollInterval(pending, paused, MEDIA_JOB_POLL_INTERVAL);
 }
 
 export function mediaJobProblem(form: MediaJobForm, fromUrl = false, applied?: MediaJobQuery): string | null {

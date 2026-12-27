@@ -1,6 +1,8 @@
 import type { BatchJobFilters } from '#lib/features/batches/api.js';
 import { BATCH_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
+import { buildFilterQuery } from '#lib/listing/filters.js';
+import { jobPollInterval } from '#lib/listing/jobPolling.svelte.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export const BATCH_JOB_STATES = [
@@ -20,15 +22,19 @@ export type BatchJobForm = { route: string; jobState: string; apiKeyId: string; 
 export type BatchJobQuery = Omit<BatchJobFilters, 'cursor'>;
 export type BatchJobListState = FilteredListState<BatchJobForm, BatchJobQuery>;
 
-const params = { route: 'route', jobState: 'state', apiKeyId: 'api_key_id', providerId: 'provider_id' } as const;
+const params = {
+  route: 'route',
+  jobState: 'state',
+  apiKeyId: 'api_key_id',
+  providerId: 'provider_id'
+} as const satisfies Record<string, keyof BatchJobQuery>;
 
-export function batchJobFilters(state: BatchJobForm): BatchJobQuery {
-  const query: BatchJobQuery = { limit: BATCH_JOB_PAGE_SIZE };
-  if (state.route.trim()) query.route = state.route.trim();
-  if (state.jobState.trim()) query.state = state.jobState.trim();
-  if (state.apiKeyId.trim()) query.api_key_id = state.apiKeyId.trim();
-  if (state.providerId.trim()) query.provider_id = state.providerId.trim();
-  return query;
+export function batchJobFilters(state: BatchJobForm, applied?: BatchJobQuery): BatchJobQuery {
+  return buildFilterQuery<BatchJobForm, BatchJobQuery>(state, params, {
+    limit: BATCH_JOB_PAGE_SIZE,
+    timeFields: [],
+    applied
+  });
 }
 
 export function batchJobTone(state: string): 'success' | 'warning' | 'danger' {
@@ -53,7 +59,7 @@ export function batchJobPending(job: { state: string; settlement_state?: string 
 export const BATCH_JOB_POLL_INTERVAL = 5_000;
 
 export function batchJobPollInterval(pending: boolean, paused = false): number | false {
-  return pending && !paused ? BATCH_JOB_POLL_INTERVAL : false;
+  return jobPollInterval(pending, paused, BATCH_JOB_POLL_INTERVAL);
 }
 
 export function batchJobProblem(): string | null {
