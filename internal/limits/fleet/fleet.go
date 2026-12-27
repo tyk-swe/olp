@@ -83,7 +83,7 @@ func (s *State) Cooldowns(ctx context.Context, now time.Time) (map[string]time.T
 }
 
 // ClearProviderCooldowns removes active credential-scoped cooldowns for one
-// provider from both the per-scope keys and the shared fleet sorted set.
+// provider and publishes the manual reset to replicas with local state.
 func (s *State) ClearProviderCooldowns(ctx context.Context, providerID string, now time.Time) error {
 	cooldowns, err := s.Cooldowns(ctx, now)
 	if err != nil {
@@ -105,7 +105,9 @@ func (s *State) ClearProviderCooldowns(ctx context.Context, providerID string, n
 			return err
 		}
 	}
-	return nil
+	// The circuit hash is already read on every gateway poll. A separate
+	// field distinguishes a manual reset from normal circuit expiry.
+	return s.store(ctx, s.healthKey("circuits"), resetPrefix+providerID, strconv.FormatInt(now.UnixMilli(), 10))
 }
 
 func parseScoredCooldowns(items []any, now time.Time) (map[string]time.Time, error) {

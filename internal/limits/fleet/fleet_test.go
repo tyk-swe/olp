@@ -129,8 +129,8 @@ func TestClearProviderCooldowns(t *testing.T) {
 			t.Fatalf("ClearProviderCooldowns: %v", err)
 		}
 		// Expect ZREMRANGEBYSCORE, ZRANGEBYSCORE, then DEL+ZREM for scopeA1 and scopeA2 (sorted).
-		if len(cmd.commands) != 6 {
-			t.Fatalf("got %d commands %v, want 6", len(cmd.commands), cmd.commands)
+		if len(cmd.commands) != 8 {
+			t.Fatalf("got %d commands %v, want 8", len(cmd.commands), cmd.commands)
 		}
 		if cmd.commands[2][0] != "DEL" || cmd.commands[2][1] != state.cooldownKey(scopeA1) {
 			t.Fatalf("cmd[2] = %v, want DEL %s", cmd.commands[2], state.cooldownKey(scopeA1))
@@ -160,8 +160,8 @@ func TestClearProviderCooldowns(t *testing.T) {
 		if err := New(runner).ClearProviderCooldowns(t.Context(), providerA, now); err != nil {
 			t.Fatalf("ClearProviderCooldowns: %v", err)
 		}
-		if len(cmd.commands) != 2 {
-			t.Fatalf("expected only ZREMRANGEBYSCORE and ZRANGEBYSCORE, got %v", cmd.commands)
+		if len(cmd.commands) != 4 {
+			t.Fatalf("expected cooldown query and reset notification, got %v", cmd.commands)
 		}
 	})
 
