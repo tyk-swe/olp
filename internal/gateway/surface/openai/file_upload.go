@@ -155,15 +155,15 @@ func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kern
 		return
 	}
 	form.Disarm()
-	defer s.unstage(fields.file, "file upload cleanup failed")
-	scannedFile, guardrailSummary, e := s.scanBatchUploadGuardrails(r.Context(), r, x, authority, route, fields.file)
+	originalFile := fields.file
+	defer s.unstage(originalFile, "file upload cleanup failed")
+	fields, source, guardrailSummary, e := s.applyBatchUploadGuardrails(r.Context(), r, x, authority, route, form, fields, source)
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	if scannedFile != fields.file {
-		defer s.unstage(scannedFile, "guardrail-scanned batch spool cleanup failed")
-		fields.file = scannedFile
+	if fields.file != originalFile {
+		defer s.unstage(fields.file, "guardrail-scanned batch spool cleanup failed")
 	}
 	p, e := s.batchUploadPin(r.Context(), x, route)
 	if e != nil {
@@ -221,6 +221,22 @@ func (s surface) unstage(part *staging.Part, warning string) {
 	}
 }
 
+func (s surface) applyBatchUploadGuardrails(ctx context.Context, r *http.Request, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, form *staging.Form, fields uploadFields, source strictUploadSource) (uploadFields, strictUploadSource, *batch.GuardrailSummary, *fault.Error) {
+	scannedFile, guardrailSummary, e := s.scanBatchUploadGuardrails(ctx, r, x, authority, route, fields.file)
+	if e != nil {
+		return fields, source, nil, e
+	}
+	if scannedFile != fields.file {
+		fields.file = scannedFile
+		source, e = readStrictUploadSource(x, r, form, fields)
+		if e != nil {
+			s.unstage(scannedFile, "guardrail-scanned batch spool cleanup failed")
+			return fields, source, nil, e
+		}
+	}
+	return fields, source, guardrailSummary, nil
+}
+
 func (s surface) scanBatchUploadGuardrails(ctx context.Context, r *http.Request, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, file *staging.Part) (*staging.Part, *batch.GuardrailSummary, *fault.Error) {
 	engine := x.Snapshot().GuardrailEngine(route.Slug, authority.ID)
 	if engine == nil || !engine.HasPhase(guardrail.Input) {
@@ -259,6 +275,10 @@ func (s surface) scanBatchUploadGuardrails(ctx context.Context, r *http.Request,
 	if summary.DroppedLines == 0 && summary.RedactedLines == 0 {
 		_ = s.spool.Remove(artifact.Handle)
 		return file, &summary, nil
+	}
+	if summary.DroppedLines > 0 && (summary.ScannedLines <= summary.DroppedLines || artifact.ContentLength == 0) {
+		_ = s.spool.Remove(artifact.Handle)
+		return nil, nil, fault.Guardrail(guardrails.ErrBlocked)
 	}
 	return &staging.Part{
 		Handle: artifact.Handle, Digest: artifact.Digest, Filename: file.Filename,
@@ -414,9 +434,8 @@ func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, cont
 		}
 		return kept, nil
 	}
-	file, version := u.fields.file, resources.DurableContractVersion
-	payload, err := json.Marshal(refs.DurableDocument{Version: version, Source: u.source.document, Result: sent.body, Binding: p.Model, Serving: contract.serving,
-		Asset: &refs.DurableAsset{SHA256: file.Digest, Filename: file.Filename, ContentType: file.ContentType, Size: file.Size, Endpoint: contract.endpoint, ItemCount: contract.items}})
+	version := resources.DurableContractVersion
+	payload, err := json.Marshal(u.durableDocument(version, contract, sent.body))
 	if err != nil {
 		return nil, pinned.DurableError(err)
 	}
@@ -426,6 +445,25 @@ func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, cont
 		return nil, unstoredFileMapping()
 	}
 	return kept, nil
+}
+
+func (u batchFileUpload) durableDocument(version string, contract strictBatchContract, result []byte) refs.DurableDocument {
+	file := u.fields.file
+	return refs.DurableDocument{
+		Version: version,
+		Source:  u.source.document,
+		Result:  result,
+		Binding: u.pin.Model,
+		Serving: contract.serving,
+		Asset: &refs.DurableAsset{
+			SHA256:      file.Digest,
+			Filename:    file.Filename,
+			ContentType: file.ContentType,
+			Size:        file.Size,
+			Endpoint:    contract.endpoint,
+			ItemCount:   contract.items,
+		},
+	}
 }
 
 func (u batchFileUpload) resource(kind, upstreamID, state string, metadata json.RawMessage, expires *time.Time, version *string) *resources.Resource {

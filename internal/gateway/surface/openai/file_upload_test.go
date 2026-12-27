@@ -1,0 +1,503 @@
+package openai
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/batch"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
+	"github.com/tyk-swe/olp/internal/guardrails"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
+)
+
+type batchUploadHarness struct {
+	surface  surface
+	entry    *kernel.Admission
+	spool    *staging.Spool
+	spoolDir string
+	route    routing.Route
+	pin      *kernel.Pin
+	auth     keyauthority.Authority
+	upstream *atomic.Int32
+}
+
+func newBatchUploadHarness(t *testing.T, fidelity string, guardrailAction guardrail.Action) batchUploadHarness {
+	t.Helper()
+	var upstreamCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"file_upstream","object":"file","bytes":1,"created_at":1,"filename":"batch.jsonl","purpose":"batch"}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	cred := uuid.NewString()
+	ver := 1
+	providerID := uuid.NewString()
+	routeID := uuid.NewString()
+	targetID := uuid.NewString()
+	projectID := uuid.NewString()
+	const model = "gpt-4o"
+	const slug = "batch-guardrail-route"
+
+	provider := routing.Provider{
+		ID:               providerID,
+		Name:             "openai-test",
+		Enabled:          true,
+		ActiveCredential: &cred,
+		RevisionID:       uuid.NewString(),
+		Identity: config.Identity[string]{
+			Kind:            "azure_openai",
+			ProfileID:       "azure-v1-chat",
+			ProfileRevision: connectors.ProfileRevision,
+			Endpoint:        upstream.URL + "/openai/v1",
+			AuthMode:        "api_key",
+		},
+		Capabilities: []routing.Capability{
+			{Model: model, Operation: "batch", Surface: "openai", Mode: "unary"},
+			{Model: model, Operation: "generation", Surface: "openai", Mode: "unary"},
+		},
+		Slots: []routing.Slot{{
+			ID:                uuid.NewString(),
+			Name:              "default",
+			Enabled:           true,
+			Weight:            1,
+			CredentialID:      &cred,
+			CredentialVersion: &ver,
+		}},
+	}
+	route := routing.Route{
+		ID:             routeID,
+		Slug:           slug,
+		ProjectID:      &projectID,
+		Operations:     []string{"batch", "generation"},
+		OverallTimeout: 5000,
+		MaxAttempts:    1,
+		RoutingID:      routeID,
+		RevisionID:     uuid.NewString(),
+		Fidelity:       routing.RouteFidelity{Mode: fidelity},
+		Targets: []routing.Target{{
+			ID:            targetID,
+			RoutingID:     targetID,
+			ProviderID:    providerID,
+			ProviderModel: model,
+			Weight:        100,
+			Timeout:       5000,
+		}},
+	}
+	snapshot := &routing.Snapshot{
+		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		Providers:  map[string]routing.Provider{providerID: provider},
+		Routes:     map[string]routing.Route{slug: route},
+		Guardrails: &guardrails.Registry{
+			Definitions: map[string]guardrails.Revision{
+				"rev-keywords": {
+					ID:            "rev-keywords",
+					GuardrailID:   "check-keywords",
+					ProjectID:     projectID,
+					Type:          "builtin.keywords",
+					Configuration: json.RawMessage(`{"words":["secret"]}`),
+					TimeoutMS:     1000,
+					OnError:       guardrail.FailClosed,
+				},
+			},
+			Policies: map[string]guardrails.PolicyRevision{
+				"pol-input": {
+					ID:        "pol-input",
+					ProjectID: projectID,
+					Entries: []guardrails.Entry{{
+						RevisionID:  "rev-keywords",
+						GuardrailID: "check-keywords",
+						Phase:       guardrail.Input,
+						Action:      guardrailAction,
+					}},
+				},
+			},
+			Attachments: []guardrails.Attachment{{
+				ID:               uuid.NewString(),
+				Scope:            guardrail.RouteScope,
+				ScopeID:          routeID,
+				PolicyRevisionID: "pol-input",
+			}},
+		},
+	}
+	published, err := release.NewRelease(uuid.NewString(), 1, snapshot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	log := slog.New(slog.DiscardHandler)
+	spoolDir := t.TempDir()
+	spool, err := staging.NewSpool(spoolDir, staging.MinCapacityBytes, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = spool.Close() })
+
+	server := kernel.New(kernel.Options{
+		Runtime: publishedRuntime{published: published},
+		Egress:  &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}},
+		Log:     log,
+		Sink:    make(envelopes, 4),
+		Getenv:  func(string) string { return "" },
+	}, kernel.Config{MaxBodyBytes: 64 << 10, MaxResponseBytes: 64 << 10})
+
+	s := surface{
+		kernel: Dependencies{
+			Entry:              server.Entry,
+			CheckRouteFidelity: server.Plan.CheckRouteFidelity,
+			Settle:             server.Settle,
+			Limits:             server.Services.UnboundedPinLimits,
+			Retained:           server.Retained,
+			Egress:             server.Services.Egress,
+			Refs:               server.Settle.Refs,
+			Digester:           server.Services.Digester,
+			Runtime:            server.Entry.Runtime,
+			Log:                log,
+		},
+		pinned: resourcehttp.New(resourcehttp.Dependencies{
+			Entry:    server.Entry,
+			Settle:   server.Settle,
+			Retained: server.Retained,
+			Log:      log,
+		}, spool, nil),
+		spool:     spool,
+		contracts: resources.NewContractStore(nil, "test-install", &secrets.KeyRing{}),
+	}
+
+	auth := keyauthority.Authority{
+		ID: uuid.NewString(),
+		Policy: keyauthority.KeyPolicy{
+			Scopes:             []string{"inference"},
+			AllowedRoutes:      []string{slug},
+			AllowProviderState: true,
+		},
+	}
+
+	pin := &kernel.Pin{
+		Binding: pinned.Binding{
+			Provider: provider,
+			Target:   route.Targets[0],
+			Model:    model,
+			Slot:     provider.Slots[0],
+		},
+	}
+
+	return batchUploadHarness{
+		surface:  s,
+		entry:    server.Entry,
+		spool:    spool,
+		spoolDir: spoolDir,
+		route:    route,
+		pin:      pin,
+		auth:     auth,
+		upstream: &upstreamCalls,
+	}
+}
+
+func stageBatchForm(t *testing.T, spool *staging.Spool, body string) (*staging.Form, uploadFields) {
+	t.Helper()
+	const limit = 64 << 10
+	artifact, err := spool.Put(t.Context(), staging.Upload{
+		Filename:      "batch.jsonl",
+		ContentType:   "text/plain",
+		MaximumLength: limit,
+		Body:          strings.NewReader(body),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := staging.Part{
+		Handle:      artifact.Handle,
+		Digest:      artifact.Digest,
+		Filename:    "batch.jsonl",
+		ContentType: artifact.ContentType,
+		Size:        artifact.ContentLength,
+		Limit:       limit,
+	}
+	form := staging.FormOf([]staging.Field{
+		{Name: "purpose", Value: staging.Text("batch")},
+		{Name: "file", Value: part},
+	}, false)
+	fields, e := readUploadFields(form)
+	if e != nil {
+		t.Fatalf("readUploadFields failed: %+v", e)
+	}
+	return form, fields
+}
+
+func countSpoolFiles(t *testing.T, dir string) int {
+	t.Helper()
+	count := 0
+	if err := filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && !strings.HasPrefix(d.Name(), ".") {
+			count++
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
+func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
+	t.Parallel()
+
+	input := strings.Join([]string{
+		`{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"hello world"}]}}`,
+		`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"contains secret token"}]}}`,
+	}, "\n") + "\n"
+
+	cases := []struct {
+		name            string
+		snapshotMode    string
+		guardrailAction guardrail.Action
+		headerAction    batch.GuardrailAction
+		wantDropped     int64
+		wantRedacted    int64
+		wantItems       int
+		wantContains    []string
+		wantAbsent      []string
+	}{
+		{
+			name:            "drop_line",
+			snapshotMode:    routing.FidelityStrict,
+			guardrailAction: guardrail.Block,
+			headerAction:    batch.GuardrailActionDropLine,
+			wantDropped:     1,
+			wantItems:       1,
+			wantContains:    []string{"req-1"},
+			wantAbsent:      []string{"req-2", "secret"},
+		},
+		{
+			name:            "redact_line",
+			snapshotMode:    routing.FidelityTransformed,
+			guardrailAction: guardrail.Redact,
+			headerAction:    batch.GuardrailActionRedactLine,
+			wantRedacted:    1,
+			wantItems:       2,
+			wantContains:    []string{"req-1", "req-2"},
+			wantAbsent:      []string{"secret"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newBatchUploadHarness(t, tc.snapshotMode, tc.guardrailAction)
+			form, fields := stageBatchForm(t, h.spool, input)
+			original := fields.file
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+			req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+			req.Header.Set(batch.HeaderBatchGuardrailAction, string(tc.headerAction))
+
+			x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
+			h.entry.BindAuthority(x, h.auth)
+			strictRoute := h.route
+			strictRoute.Fidelity = routing.RouteFidelity{Mode: routing.FidelityStrict}
+			x.Plan.Leg.BindRoute(&strictRoute, "")
+
+			preScanSource, e := readStrictUploadSource(x, req, form, fields)
+			if e != nil {
+				t.Fatalf("initial readStrictUploadSource failed: %+v", e)
+			}
+			form.Disarm()
+			defer h.surface.unstage(original, "original cleanup failed")
+
+			updatedFields, updatedSource, summary, e := h.surface.applyBatchUploadGuardrails(
+				t.Context(), req, x, h.auth, &strictRoute, form, fields, preScanSource,
+			)
+			if e != nil {
+				t.Fatalf("applyBatchUploadGuardrails failed: %+v", e)
+			}
+			if updatedFields.file == original {
+				t.Fatal("expected guardrail scan to produce a rewritten spool part")
+			}
+			defer h.surface.unstage(updatedFields.file, "scanned cleanup failed")
+
+			if summary == nil || summary.DroppedLines != tc.wantDropped || summary.RedactedLines != tc.wantRedacted {
+				t.Fatalf("summary = %+v, want dropped=%d redacted=%d", summary, tc.wantDropped, tc.wantRedacted)
+			}
+
+			opened, err := h.spool.Open(updatedFields.file.Handle)
+			if err != nil {
+				t.Fatalf("spool.Open failed: %v", err)
+			}
+			postScanBytes, err := io.ReadAll(opened.File)
+			_ = opened.File.Close()
+			if err != nil {
+				t.Fatalf("read scanned file failed: %v", err)
+			}
+			sum := sha256.Sum256(postScanBytes)
+			wantDigest := hex.EncodeToString(sum[:])
+
+			for _, sub := range tc.wantContains {
+				if !strings.Contains(string(postScanBytes), sub) {
+					t.Errorf("post-scan bytes missing %q: %s", sub, postScanBytes)
+				}
+			}
+			for _, sub := range tc.wantAbsent {
+				if strings.Contains(string(postScanBytes), sub) {
+					t.Errorf("post-scan bytes unexpectedly contain %q: %s", sub, postScanBytes)
+				}
+			}
+
+			u := batchFileUpload{
+				surface:          h.surface,
+				x:                x,
+				authority:        h.auth,
+				route:            &strictRoute,
+				pin:              h.pin,
+				fields:           updatedFields,
+				source:           updatedSource,
+				guardrailSummary: summary,
+			}
+			doc := u.durableDocument(
+				resources.DurableContractVersion,
+				strictBatchContract{endpoint: "/v1/chat/completions", items: tc.wantItems},
+				[]byte(`{"id":"file_upstream"}`),
+			)
+
+			var sourceFields []strictSourceField
+			if err := json.Unmarshal(doc.Source, &sourceFields); err != nil {
+				t.Fatalf("unmarshal DurableDocument.Source failed: %v", err)
+			}
+			var fileSource *strictSourceField
+			for i := range sourceFields {
+				if sourceFields[i].Name == "file" {
+					fileSource = &sourceFields[i]
+					break
+				}
+			}
+			if fileSource == nil || fileSource.Asset == nil {
+				t.Fatalf("DurableDocument.Source missing file asset: %s", doc.Source)
+			}
+
+			if fileSource.Asset.SHA256 != doc.Asset.SHA256 || doc.Asset.SHA256 != wantDigest {
+				t.Errorf("digest mismatch: source=%q asset=%q bytes=%q", fileSource.Asset.SHA256, doc.Asset.SHA256, wantDigest)
+			}
+			if fileSource.Asset.SHA256 == original.Digest {
+				t.Errorf("source digest still matches pre-scan digest %q", original.Digest)
+			}
+			if fileSource.Asset.Size != doc.Asset.Size || doc.Asset.Size != int64(len(postScanBytes)) {
+				t.Errorf("size mismatch: source=%d asset=%d bytes=%d", fileSource.Asset.Size, doc.Asset.Size, len(postScanBytes))
+			}
+			if fileSource.Asset.ContentType != doc.Asset.ContentType {
+				t.Errorf("content type mismatch: source=%q asset=%q", fileSource.Asset.ContentType, doc.Asset.ContentType)
+			}
+			if fileSource.Asset.Filename != doc.Asset.Filename {
+				t.Errorf("filename mismatch: source=%q asset=%q", fileSource.Asset.Filename, doc.Asset.Filename)
+			}
+		})
+	}
+}
+
+func TestBatchUploadDropLineRejectsAllLinesDropped(t *testing.T) {
+	t.Parallel()
+
+	input := strings.Join([]string{
+		`{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"first secret"}]}}`,
+		`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"second secret"}]}}`,
+	}, "\n") + "\n"
+
+	for _, fidelity := range []string{routing.FidelityTransformed, routing.FidelityStrict} {
+		t.Run(fidelity, func(t *testing.T) {
+			t.Parallel()
+			h := newBatchUploadHarness(t, fidelity, guardrail.Block)
+			form, fields := stageBatchForm(t, h.spool, input)
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+			req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+			req.Header.Set(batch.HeaderBatchGuardrailAction, string(batch.GuardrailActionDropLine))
+			rec := httptest.NewRecorder()
+
+			x := h.entry.SessionCall(rec, req, wire.File, "unary")
+			h.entry.BindAuthority(x, h.auth)
+			route := h.route
+			x.Plan.Leg.BindRoute(&route, "")
+
+			h.surface.uploadBatchFile(rec, req, x, h.auth, &route, form, fields)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+			var payload struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("unmarshal error body failed: %v (body=%s)", err, rec.Body.String())
+			}
+			if payload.Error.Code != "guardrail_blocked" {
+				t.Errorf("error.code = %q, want %q (body=%s)", payload.Error.Code, "guardrail_blocked", rec.Body.String())
+			}
+			if got := h.upstream.Load(); got != 0 {
+				t.Errorf("upstream upload calls = %d, want 0", got)
+			}
+			if remaining := countSpoolFiles(t, h.spoolDir); remaining != 0 {
+				t.Errorf("remaining spool files = %d, want 0", remaining)
+			}
+		})
+	}
+}
+
+func TestBatchUploadEmptyInputWithZeroDroppedLinesBypassesGuardrailBlock(t *testing.T) {
+	t.Parallel()
+
+	h := newBatchUploadHarness(t, routing.FidelityStrict, guardrail.Block)
+	_, fields := stageBatchForm(t, h.spool, "")
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+	req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+	req.Header.Set(batch.HeaderBatchGuardrailAction, string(batch.GuardrailActionDropLine))
+
+	x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
+	h.entry.BindAuthority(x, h.auth)
+	route := h.route
+	x.Plan.Leg.BindRoute(&route, "")
+
+	scanned, summary, e := h.surface.scanBatchUploadGuardrails(t.Context(), req, x, h.auth, &route, fields.file)
+	if e != nil {
+		t.Fatalf("scanBatchUploadGuardrails returned error for empty input: %+v", e)
+	}
+	if scanned != fields.file {
+		t.Fatal("expected original file part to be returned when zero lines were dropped")
+	}
+	if summary == nil || summary.ScannedLines != 0 || summary.DroppedLines != 0 {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+	h.surface.unstage(fields.file, "cleanup failed")
+	if remaining := countSpoolFiles(t, h.spoolDir); remaining != 0 {
+		t.Errorf("remaining spool files = %d, want 0", remaining)
+	}
+}
