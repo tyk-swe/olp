@@ -9,7 +9,7 @@ The left sidebar groups pages into five sections (**Gateway**, **Observe**, **Sp
 | Section | Key pages | Owning guide |
 | --- | --- | --- |
 | **Gateway** | Providers, Models (`Provider models` `/models`, `Published catalog` `/models/catalog`), Routes (`/routes`), Guardrails (`/guardrails`, `/guardrails/preview`, `/guardrails/try`), Plugins | [Providers](providers.md), [Routing](routing.md), [Guardrails](guardrails.md), [Plugins](plugins.md) |
-| **Observe** | Requests (`/requests`), Health, Audit log, Notifications, Exports (**Telemetry exports**, **Prompt capture**, **Signed usage records**), Media jobs (`/media-jobs`), Provider resources (`/provider-resources`, including **Cloud retrieval bindings**) | [Media](media.md), [Retrieval](retrieval.md), [Observability](../operate/observability.md), [Operations](../operate/operations.md) |
+| **Observe** | Requests (`/requests`), Health, Audit log, Notifications, Exports (`/exports`: **Telemetry exports** with vendor presets and test delivery, **Prompt capture**, **Signed usage records** with test delivery), Media jobs (`/media-jobs`), Provider resources (`/provider-resources`, including **Cloud retrieval bindings**) | [Media](media.md), [Retrieval](retrieval.md), [Observability](../operate/observability.md), [Operations](../operate/operations.md) |
 | **Spend** | Usage (`/usage`, `/usage/routing`, `/usage/reconciliation`, `/usage/calculator`), Budgets (**Installation limit**, **Budget groups**, **Increase requests**, **Pending agent spend** under `/budgets/*`, with **Enforcement mode** and inline **Threshold alerts**), Pricing (`/pricing/*`) | [Access](access.md), [Pricing](../operate/pricing.md), [FinOps](../operate/finops.md) |
 | **Access** *(collapsed by default)* | API keys (`/keys`), Projects, Organizations, Members (People, Invitations, Sessions), Identity (Single sign-on, Directory sync, Workload identity, Management tokens) | [Access](access.md) |
 | **Agents & Code mode** *(optional)* | Agents and tools (`/agents/toolsets`, `/agents/definitions`, `/agents/prompts`), MCP servers (`/mcp-servers`), Activity (`/activity/*`, including **Runs**, **Tool calls**, **Agent-to-agent tasks**, **Delegations**), Investigations (`/investigations`), My connections (`/agents/grants`), Code mode (`/code-mode/*`) | [Agents](agents.md), [Code mode](code-mode.md) |
@@ -37,6 +37,32 @@ If a key with available budget gets `cost_accounting_incomplete`, open
 consumer health. An accounting gap can outlast the backlog. The
 [runbook](../operate/operations.md#accounting-delivery-and-shutdown) explains
 how to read the affected window and its end time.
+
+## Exports
+
+Open **Exports** (`/exports`) to manage **Telemetry exports**, **Prompt capture**, and **Signed usage records**. For API contracts, rate limits, synthetic payloads, and delivery semantics, see [Observability sinks](../operate/observability.md#observability-sinks) and [Managed export sinks](../operate/observability.md#managed-export-sinks).
+
+### Vendor presets
+
+When creating or editing a sink under **Telemetry exports**, pick a **Vendor preset** to pre-populate the transport, format, default streams, regional endpoint, and structured credential fields without authoring raw credential JSON. Selecting a non-custom preset locks **Type** and **Format** (switch **Vendor preset** to **Custom** to unlock them). On creation, choosing a preset with regions selects the first region's endpoint automatically; when editing an existing sink, leaving credential fields blank retains the stored credential, or select **Clear stored credential** to remove it on save.
+
+| Vendor preset | Transport & format | Region selector options | Default streams | Credential inputs & compiled headers |
+| --- | --- | --- | --- | --- |
+| **Custom** | Manual selection | None | Manual selection | Structured **Credential fields** (with optional **Credential JSON** editing) |
+| **Langfuse** | OTLP logs (`otlp`) | `EU Cloud`, `US Cloud`, `Self-hosted` | `requests`, `attempts`, `trace_spans` | **Public key** and **Secret key** (compiled to HTTP Basic `Authorization`) |
+| **Datadog** | OTLP logs (`otlp`) | `US1 (datadoghq.com)`, `US3 (us3.datadoghq.com)`, `US5 (us5.datadoghq.com)`, `EU (datadoghq.eu)`, `AP1 (ap1.datadoghq.com)` | `requests`, `attempts`, `guardrail_decisions` | **API key** (compiled to `DD-API-KEY`) |
+| **Arize Phoenix** | OTLP logs (`otlp`) | `Phoenix Cloud`, `Self-hosted` | `requests`, `attempts`, `trace_spans` | **API key** (optional for self-hosted; compiled to `Authorization: Bearer`) |
+| **Grafana Cloud** | OTLP logs (`otlp`) | `US East (prod-us-east-0)`, `US Central (prod-us-central-0)`, `EU West (prod-eu-west-0)`, `AP South (prod-ap-south-0)` | `requests`, `attempts`, `usage_rollups` | **Instance ID** and **API token** (compiled to HTTP Basic `Authorization`) |
+| **SigNoz** | OTLP logs (`otlp`) | `US Cloud`, `EU Cloud`, `IN Cloud`, `Self-hosted` | `requests`, `attempts`, `trace_spans` | **Ingestion key** (compiled to `signoz-ingestion-key`) |
+| **HTTPS Webhook** | HTTPS (`json`) | None | `requests`, `attempts` | **Signing secret** (at least 16 characters, signs `X-OLP-Signature`) and optional **Authorization header** |
+
+### Testing sink delivery
+
+Permitted operators can validate saved sinks synchronously from the console without waiting for live traffic:
+
+- **Per-row Send test**: Each row under **Telemetry exports** and each active (non-retired) row under **Signed usage records** includes a **Send test** button. Selecting it opens the **Test sink delivery** dialog, sends a synthetic test event immediately, and displays the outcome badge (**Delivered**, **Failed**, or **Canceled**) with the round-trip duration in milliseconds. Use **Cancel test** while a request is in flight or **Send another test** to re-run after completion.
+- **Edit dialog Test saved sink**: Editing an existing sink under **Telemetry exports** exposes a **Test saved sink** button that runs an inline test panel inside the dialog. When the form has unsaved edits, the panel displays the note `Tests the last saved sink configuration, not unsaved edits.` so you know to save first if you want to verify pending changes.
+- **Failure remediation hints**: When a test delivery fails, the console displays a failure title and remediation guidance tailored to the returned error category—such as verifying the destination URL against the installation egress policy, checking credentials or signing secrets, investigating a 15-second timeout or DNS/TLS reachability issue, checking non-2xx HTTP responses, verifying the OTLP `/v1/logs` URL or collector schema rules, checking cloud storage authentication or workload identity, or reviewing sink settings and project mappings. See [Test observability sink delivery](../operate/observability.md#test-observability-sink-delivery) and [Test managed sink delivery](../operate/observability.md#test-managed-sink-delivery) for the full list of API error codes.
 
 ## Playground
 

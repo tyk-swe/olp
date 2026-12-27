@@ -34,6 +34,26 @@ Observability object exports write stable `stream/YYYY-MM-DD/event_id.jsonl` key
 
 Changing a sink destination requires explicitly replacing or removing its credential. GCS and Azure tokens stay bound to their public HTTPS port 443 storage hosts and cannot be widened by provider egress exceptions. A sink's type, streams, format, and project scope are fixed at creation, while updates may modify its name, destination, filters, settings, enabled flag, and credentials. Credentials store transport headers or workload-identity material and are never read back. FOCUS basis is immutable, and CloudEvents source and Stripe mapping settings are documented in [FinOps](finops.md).
 
+### Test observability sink delivery
+
+Call `POST /api/v1/observability/sinks/{export_sink_id}/test` to verify connectivity and credentials synchronously against a saved observability sink without waiting for live traffic. Testing uses the same scope authorization as editing the sink (`settings` for installation-wide sinks, or `keys` plus project access for project-scoped sinks) and enforces a per-sink limit of 5 tests per minute, returning HTTP 429 (`sink_test_rate_limit`) when exceeded.
+
+Each test sends a synthetic `olp.export_sink.test` event (`test: true`) with a 15-second delivery timeout (writing to `olp-test/YYYY-MM-DD/<event_id>.jsonl` on object stores) and leaves live delivery counters, stream cursors, and export gaps unchanged. The HTTP 200 response returns `ExportSinkTestResult` with `status` (`delivered` or `failed`), `duration_ms`, and an optional `error_code` when `status` is `failed`.
+
+| `error_code` | Meaning |
+| --- | --- |
+| `endpoint` | Destination URL failed validation, was rejected by the provider egress policy, or targets a sink mode that does not support direct test delivery (such as FOCUS) |
+| `credential` | Stored credential is invalid, incomplete, or could not be loaded for the sink transport |
+| `timeout` | Destination did not respond within the 15-second delivery timeout |
+| `network` | Connection, DNS, TLS, or network reachability failure before receiving an HTTP response |
+| `status` | Destination returned a non-2xx HTTP status code |
+| `otlp_response` | OTLP endpoint returned an unreadable protobuf response |
+| `otlp_rejected` | OTLP collector rejected the synthetic test log record |
+| `authentication` | Cloud storage authentication failed for the configured credentials or workload identity |
+| `unmapped` | Sink could not map or format the synthetic test record (for example, missing Stripe meter project mapping or reportable value) |
+
+For browser vendor presets and interactive test controls, see [Exports in the console](../use/console.md#exports).
+
 ## Managed export sinks
 
 A managed export sink delivers durable metadata to an operator-controlled HTTPS JSON endpoint. It supports `requests`, `attempts`, `guardrail_decisions`, `audit`, `runs`, and `trace_spans`, allowing each sink to subscribe to between 1 and 4 distinct streams. Manage these sinks through `/api/v1/sinks` or the generated management clients. An installation supports at most 64 active sinks, and active names must be unique inside their installation or project scope.
@@ -63,6 +83,20 @@ Each delivery posts a JSON object containing `version: 1`, `id`, `stream`, `occu
 Requests export routing, operation, status, and timing facts. Attempts export usage completeness, token counts, and exact decimal cost strings, emitting a separate event for any later pricing correction. Guardrail evidence exports rule IDs, phases, actions, and outcomes. Runs export agent run lifecycle facts, and trace spans export content-free metadata ingested via `/v1/traces`. Audit exports omit actor identities, resource IDs, network addresses, and user-agent strings. Arbitrary attribution labels, credential identities or secrets, prompts, outputs, and tool arguments are never exported.
 
 Queued delivery payloads expire after seven days independently of source retention. Workers remove expired payloads in bounded batches and count expired pending deliveries as gaps. Disabling a sink pauses pending rows and re-enabling resumes eligible rows before expiry, while removing a stream stops its delivery. Reads expose `delivered`, `failed`, and `expired` totals plus `last_delivered_at`. The PostgreSQL-only worker task `managed_export_delivery` reports health in worker checkpoints and operational metrics.
+
+### Test managed sink delivery
+
+Call `POST /api/v1/sinks/{sink_id}/test` to send a synchronous test delivery to an active managed export sink. Testing requires write permission for the sink's scope (`settings` for installation sinks, or `keys` plus project-change authority for project sinks). Retired sinks cannot be tested and return HTTP 409 (`sink_retired`). A per-sink rate limit of 5 tests per minute returns HTTP 429 (`sink_test_rate_limit`) when exceeded.
+
+Each test posts a synthetic JSON envelope with `test: true` and `data.event: "olp.sink.test"` under a 15-second delivery timeout without modifying live `delivered`, `failed`, or `expired` counters. The request includes `Idempotency-Key` and `X-OLP-Event-ID` matching the synthetic event ID, plus `X-OLP-Signature: sha256=<hex>` when a signing credential is configured. The HTTP 200 response returns `SinkTestResult` with `status` (`delivered` or `failed`), `duration_ms`, and an optional `error_code` when `status` is `failed`.
+
+| `error_code` | Meaning |
+| --- | --- |
+| `endpoint` | Destination URL failed validation or was rejected by the installation egress policy |
+| `credential` | Stored signing credential could not be loaded |
+| `timeout` | Destination did not respond within the 15-second delivery timeout |
+| `network` | Connection, DNS, TLS, or network reachability failure before receiving an HTTP response |
+| `status` | Destination returned a non-2xx HTTP status code |
 
 ### Configuration promotion
 
