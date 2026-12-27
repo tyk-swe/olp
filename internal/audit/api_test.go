@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,7 +86,7 @@ func TestEncodeAuditCSVSanitizesFormulas(t *testing.T) {
 		},
 	}
 
-	raw, err := encodeAuditCSV(items)
+	raw, err := encodeAuditCSV(slices.All(items))
 	if err != nil {
 		t.Fatalf("encodeAuditCSV error: %v", err)
 	}
@@ -120,7 +121,7 @@ func TestEncodeAuditJSONLAndRowCap(t *testing.T) {
 			AfterValue:   json.RawMessage(`{"limit":20}`),
 		},
 	}
-	raw, err := encodeAuditJSONL(items)
+	raw, err := encodeAuditJSONL(slices.All(items))
 	if err != nil {
 		t.Fatalf("encodeAuditJSONL error: %v", err)
 	}
@@ -137,8 +138,27 @@ func TestEncodeAuditJSONLAndRowCap(t *testing.T) {
 	}
 
 	tooMany := make([]auditListItem, exportMaxRows+1)
-	for _, fn := range []func([]auditListItem) ([]byte, error){encodeAuditCSV, encodeAuditJSONL} {
-		_, err := fn(tooMany)
+	for _, fn := range []auditEncoder{encodeAuditCSV, encodeAuditJSONL} {
+		_, err := fn(slices.All(tooMany))
+		var p *problem.Problem
+		if !errors.As(err, &p) || p.Status != http.StatusUnprocessableEntity || p.Code != "export_too_large" {
+			t.Fatalf("expected 422 export_too_large, got %v", err)
+		}
+	}
+}
+
+func TestAuditExportStopsReadingAtByteLimit(t *testing.T) {
+	item := auditListItem{AfterValue: json.RawMessage(`"` + strings.Repeat("x", 64<<10-2) + `"`)}
+	for _, encode := range []auditEncoder{encodeAuditCSV, encodeAuditJSONL} {
+		const maxRead = exportMaxBytes/(64<<10) + 1
+		_, err := encode(func(yield func(int, auditListItem) bool) {
+			for i := range maxRead {
+				if !yield(i, item) {
+					return
+				}
+			}
+			t.Fatal("encoder continued reading past the byte limit")
+		})
 		var p *problem.Problem
 		if !errors.As(err, &p) || p.Status != http.StatusUnprocessableEntity || p.Code != "export_too_large" {
 			t.Fatalf("expected 422 export_too_large, got %v", err)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"iter"
 	"net/http"
 	"strings"
 	"unicode"
@@ -38,11 +39,7 @@ func (a *API) exportCSV(w http.ResponseWriter, r *http.Request, _ authz.Principa
 	if err != nil {
 		return err
 	}
-	items, err := a.readExport(r.Context(), filters)
-	if err != nil {
-		return err
-	}
-	data, err := encodeAuditCSV(items)
+	data, err := a.readExport(r.Context(), filters, encodeAuditCSV)
 	if err != nil {
 		return err
 	}
@@ -58,11 +55,7 @@ func (a *API) exportJSONL(w http.ResponseWriter, r *http.Request, _ authz.Princi
 	if err != nil {
 		return err
 	}
-	items, err := a.readExport(r.Context(), filters)
-	if err != nil {
-		return err
-	}
-	data, err := encodeAuditJSONL(items)
+	data, err := a.readExport(r.Context(), filters, encodeAuditJSONL)
 	if err != nil {
 		return err
 	}
@@ -73,29 +66,48 @@ func (a *API) exportJSONL(w http.ResponseWriter, r *http.Request, _ authz.Princi
 	return httpwire.Compress(data, httpwire.ResponseCoding(r)).Write(w, r, http.StatusOK)
 }
 
-func (a *API) readExport(ctx context.Context, filters auditFilters) ([]auditListItem, error) {
+type auditEncoder func(iter.Seq2[int, auditListItem]) ([]byte, error)
+
+func (a *API) readExport(ctx context.Context, filters auditFilters, encode auditEncoder) ([]byte, error) {
 	tx, err := a.server.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, err
 	}
-	items, err := readAuditExportRows(ctx, tx, filters)
+	data, err := readAuditExportRows(ctx, tx, filters, encode)
 	if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && err == nil {
 		err = rollbackErr
 	}
-	return items, err
+	return data, err
 }
 
-func readAuditExportRows(ctx context.Context, q database.Queryer, filters auditFilters) ([]auditListItem, error) {
-	items, err := database.QueryRows[auditListItem](ctx, q, auditSelectColumns+`
+func readAuditExportRows(ctx context.Context, q database.Queryer, filters auditFilters, encode auditEncoder) ([]byte, error) {
+	rows, err := q.Query(ctx, auditSelectColumns+`
         WHERE `+auditFilterPredicates+`
         ORDER BY a.id DESC LIMIT 10001`, filters.args()...)
 	if err != nil {
 		return nil, err
 	}
-	if len(items) > exportMaxRows {
-		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the audit filters to at most 10000 events.")
+	defer rows.Close()
+
+	// Encode each row as it arrives. Only the capped response needs to stay
+	// in memory so an oversized export can still return 422 before headers.
+	var scanErr error
+	data, err := encode(func(yield func(int, auditListItem) bool) {
+		for i := 0; rows.Next(); i++ {
+			var item auditListItem
+			item, scanErr = pgx.RowToStructByPos[auditListItem](rows)
+			if scanErr != nil || !yield(i, item) {
+				return
+			}
+		}
+	})
+	if scanErr != nil {
+		return nil, scanErr
 	}
-	return items, nil
+	if err != nil {
+		return nil, err
+	}
+	return data, rows.Err()
 }
 
 func csvCell(value string) string {
@@ -122,10 +134,7 @@ func optionalJSON(raw json.RawMessage) string {
 	return string(trimmed)
 }
 
-func encodeAuditCSV(items []auditListItem) ([]byte, error) {
-	if len(items) > exportMaxRows {
-		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the audit filters to at most 10000 events.")
-	}
+func encodeAuditCSV(items iter.Seq2[int, auditListItem]) ([]byte, error) {
 	buffer := boundedBuffer{kind: "CSV"}
 	writer := csv.NewWriter(&buffer)
 	writer.UseCRLF = true
@@ -148,7 +157,10 @@ func encodeAuditCSV(items []auditListItem) ([]byte, error) {
 	}); err != nil {
 		return nil, err
 	}
-	for _, item := range items {
+	for i, item := range items {
+		if i >= exportMaxRows {
+			return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the audit filters to at most 10000 events.")
+		}
 		row := []string{
 			item.ID,
 			item.OccurredAt,
@@ -177,12 +189,12 @@ func encodeAuditCSV(items []auditListItem) ([]byte, error) {
 	return buffer.Bytes(), writer.Error()
 }
 
-func encodeAuditJSONL(items []auditListItem) ([]byte, error) {
-	if len(items) > exportMaxRows {
-		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the audit filters to at most 10000 events.")
-	}
+func encodeAuditJSONL(items iter.Seq2[int, auditListItem]) ([]byte, error) {
 	buffer := boundedBuffer{kind: "JSONL"}
-	for _, item := range items {
+	for i, item := range items {
+		if i >= exportMaxRows {
+			return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the audit filters to at most 10000 events.")
+		}
 		line, err := json.Marshal(item)
 		if err != nil {
 			return nil, err
