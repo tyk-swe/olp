@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
@@ -204,5 +206,141 @@ func TestCodeRunnerWakeRelay(t *testing.T) {
 	var state, ref string
 	if err := pool.QueryRow(ctx, `SELECT runtime_state,container_ref FROM olp.code_plugin_runners WHERE id=$1`, id).Scan(&state, &ref); err != nil || state != "running" || ref != "awake" {
 		t.Fatal("runner did not wake", err)
+	}
+}
+
+type capacityTestDriver struct {
+	runtime.Driver
+	mu          sync.Mutex
+	live        []runtime.ContainerRef
+	onStart     func(runtime.RunnerSpec) (runtime.ContainerRef, error)
+	notifyReady func(string)
+}
+
+func (d *capacityTestDriver) ListManaged(context.Context) ([]runtime.ContainerRef, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]runtime.ContainerRef, len(d.live))
+	copy(out, d.live)
+	return out, nil
+}
+
+func (d *capacityTestDriver) StartRunner(_ context.Context, s runtime.RunnerSpec) (runtime.ContainerRef, error) {
+	ref, err := d.onStart(s)
+	if err != nil {
+		return "", err
+	}
+	d.mu.Lock()
+	d.live = append(d.live, ref)
+	d.mu.Unlock()
+	if d.notifyReady != nil {
+		d.notifyReady(s.RunnerID)
+	}
+	return ref, nil
+}
+
+func (d *capacityTestDriver) Stop(context.Context, runtime.ContainerRef) error { return nil }
+
+func TestCodeRunnerCapacityReservation(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project, build := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1,'cap@example.test','Cap','owner',$1)`, owner)
+	mustExec(t, pool, `INSERT INTO olp.projects(id,name,etag,created_by) VALUES($1,'cap',$1,$2)`, project, owner)
+	store := bundles.PostgresStore{Pool: pool}
+	digest, err := store.Put(t.Context(), []byte("bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, `INSERT INTO olp.code_plugin_builds(id,digest,manifest,approved_by,bundle_digest) VALUES($1,$2,'{}',$3,$2)`, build, digest, owner)
+
+	insertRunner := func(name string) string {
+		id := uuid.NewString()
+		mustExec(t, pool, `INSERT INTO olp.code_plugin_runners(id,project_id,owner_id,build_id,placement,name,provider,fingerprint,settings_digest,etag,execution_mode,desired_state,runtime_state)
+ VALUES($1,$2,$3,$4,'managed',$5,'chat',$6,$6,$1,'container','sleeping','sleeping')`, id, project, owner, build, name, digest)
+		return id
+	}
+	r1, r2, r3 := insertRunner("r1"), insertRunner("r2"), insertRunner("r3")
+
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	driver := &capacityTestDriver{
+		onStart: func(s runtime.RunnerSpec) (runtime.ContainerRef, error) {
+			entered <- struct{}{}
+			<-release
+			return runtime.ContainerRef("ctr-" + s.RunnerID), nil
+		},
+	}
+
+	cfg := runtime.Config{InstallationID: uuid.NewString(), MaxContainers: 2, WakeTimeout: 5 * time.Second}
+	replicaA := runtime.NewOrchestrator(driver, pool, store, harness.Valkey(t), cfg, nil)
+	replicaB := runtime.NewOrchestrator(driver, pool, store, harness.Valkey(t), cfg, nil)
+	driver.notifyReady = replicaA.NotifyReady
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	wg.Go(func() { errs <- replicaA.Start(ctx, r1) })
+	wg.Go(func() { errs <- replicaB.Start(ctx, r2) })
+
+	for range 2 {
+		select {
+		case <-entered:
+		case err := <-errs:
+			close(release)
+			wg.Wait()
+			t.Fatalf("concurrent Start failed before overlap: %v", err)
+		case <-time.After(3 * time.Second):
+			close(release)
+			wg.Wait()
+			t.Fatal("concurrent Starts across replicas did not overlap")
+		}
+	}
+
+	// Both slots are reserved in Valkey; a third Start must fail with 409 container_limit.
+	err = replicaA.Start(ctx, r3)
+	var p *problem.Problem
+	if !errors.As(err, &p) || p.Status != 409 || p.Code != "container_limit" {
+		close(release)
+		wg.Wait()
+		t.Fatalf("got %v, want 409 container_limit", err)
+	}
+
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent Start error: %v", err)
+		}
+	}
+
+	// Verify expired Valkey tokens from a crashed replica are pruned automatically by the Lua script.
+	r4 := insertRunner("r4")
+	expireDriver := &capacityTestDriver{
+		onStart: func(s runtime.RunnerSpec) (runtime.ContainerRef, error) {
+			return runtime.ContainerRef("ctr-" + s.RunnerID), nil
+		},
+	}
+	expireCfg := runtime.Config{InstallationID: uuid.NewString(), MaxContainers: 1, WakeTimeout: 2 * time.Second}
+	vk := harness.Valkey(t)
+	expireOrch := runtime.NewOrchestrator(expireDriver, pool, store, vk, expireCfg, nil)
+	expireDriver.notifyReady = expireOrch.NotifyReady
+
+	pendingKey := coordination.Namespace(expireCfg.InstallationID) + "runner:capacity:pending"
+	if _, err := vk.Do(ctx, "ZADD", pendingKey, strconv.FormatInt(time.Now().Add(120*time.Millisecond).UnixMilli(), 10), "crashed-token"); err != nil {
+		t.Fatal(err)
+	}
+	err = expireOrch.Start(ctx, r4)
+	if !errors.As(err, &p) || p.Status != 409 || p.Code != "container_limit" {
+		t.Fatalf("got %v, want 409 container_limit while leaked token is active", err)
+	}
+
+	time.Sleep(160 * time.Millisecond)
+	r5 := insertRunner("r5")
+	if err := expireOrch.Start(ctx, r5); err != nil {
+		t.Fatalf("expected expired token to be pruned in Valkey, got: %v", err)
 	}
 }

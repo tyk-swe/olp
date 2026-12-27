@@ -47,6 +47,7 @@ type Orchestrator struct {
 	log               *slog.Logger
 	wakes             singleflight.Group
 	capacity          sync.Mutex
+	pending           int
 	mu                sync.Mutex
 	subscribers       map[string]map[chan string]struct{}
 }
@@ -125,6 +126,23 @@ func (o *Orchestrator) logs(ctx context.Context, ref ContainerRef, tail int) (Lo
 
 var ErrDisabled = problem.Fail(503, "runtime_disabled", "Managed containers are disabled.")
 var errBusy = problem.Fail(409, "runner_busy", "The runner is changing state.")
+var errContainerLimit = problem.Fail(409, "container_limit", "Stop an unused container before starting another.")
+
+const reserveCapacityScript = `
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+local pending = redis.call('ZCARD', KEYS[1])
+if tonumber(ARGV[1]) + pending >= tonumber(ARGV[2]) then
+	return 0
+end
+local ttl = tonumber(ARGV[4])
+redis.call('ZADD', KEYS[1], now + ttl, ARGV[3])
+if redis.call('PTTL', KEYS[1]) < ttl then
+	redis.call('PEXPIRE', KEYS[1], ttl)
+end
+return 1
+`
 
 func (o *Orchestrator) key(id string) string {
 	return coordination.Namespace(o.config.InstallationID) + "runner:" + id
@@ -222,23 +240,61 @@ func (o *Orchestrator) NotifyBlocked(_ context.Context, id string, event protoco
 	}
 }
 
+func (o *Orchestrator) capacityTTL() time.Duration {
+	if o.config.WakeTimeout > 0 {
+		return o.config.WakeTimeout
+	}
+	return time.Minute
+}
+
+func (o *Orchestrator) reserveCapacity(ctx context.Context, live int) (func(), error) {
+	if o.coord == nil {
+		o.capacity.Lock()
+		if live+o.pending >= o.config.MaxContainers {
+			o.capacity.Unlock()
+			return nil, errContainerLimit
+		}
+		o.pending++
+		o.capacity.Unlock()
+		return func() {
+			o.capacity.Lock()
+			o.pending--
+			o.capacity.Unlock()
+		}, nil
+	}
+	key, token := o.key("capacity")+":pending", Token()
+	ttlMs := max(o.capacityTTL().Milliseconds(), 1)
+	result, err := o.coord.Do(ctx, "EVAL", reserveCapacityScript, "1", key,
+		strconv.Itoa(live),
+		strconv.Itoa(o.config.MaxContainers),
+		token,
+		strconv.FormatInt(ttlMs, 10),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if result != int64(1) {
+		return nil, errContainerLimit
+	}
+	return func() {
+		if _, err := o.coord.Do(context.WithoutCancel(ctx), "ZREM", key, token); err != nil {
+			o.log.Warn("capacity slot release failed", "error", err)
+		}
+	}, nil
+}
+
 func (o *Orchestrator) startContainer(ctx context.Context, start func() (ContainerRef, error)) (ContainerRef, error) {
 	if o.config.MaxContainers <= 0 {
 		return start()
 	}
-	o.capacity.Lock()
-	defer o.capacity.Unlock()
-	unlock, err := o.lock(ctx, "capacity")
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
 	refs, err := o.driver.ListManaged(ctx)
 	if err != nil {
 		return "", err
 	}
-	if len(refs) >= o.config.MaxContainers {
-		return "", problem.Fail(409, "container_limit", "Stop an unused container before starting another.")
+	release, err := o.reserveCapacity(ctx, len(refs))
+	if err != nil {
+		return "", err
 	}
+	defer release()
 	return start()
 }
