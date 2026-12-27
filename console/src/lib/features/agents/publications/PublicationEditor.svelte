@@ -20,6 +20,9 @@
   import { buildPlaygroundReplayHref } from '#lib/features/playground/playgroundParams.js';
   import { formatDate } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import PromptEvalPanel from './PromptEvalPanel.svelte';
+  import PromptLabelSplitPanel from './PromptLabelSplitPanel.svelte';
+  import PromptRevisionMetrics from './PromptRevisionMetrics.svelte';
   import PromptRevisionDiff from './PromptRevisionDiff.svelte';
   import PublicationPromptFields from './PublicationPromptFields.svelte';
   import PublicationTools from './PublicationTools.svelte';
@@ -52,7 +55,8 @@
     onChooseServer,
     onSavePricing,
     onAddTool,
-    onInspect
+    onInspect,
+    onPublicationUpdated
   }: {
     kind: PublicationKind;
     current: Publication | null;
@@ -73,6 +77,7 @@
     onSavePricing: () => void;
     onAddTool: (name: string) => void;
     onInspect: (revisionID?: string) => void;
+    onPublicationUpdated?: (updated: Publication) => void;
   } = $props();
 
   const formID = $props.id();
@@ -268,10 +273,16 @@
                 <StatusBadge label="current" tone="accent" />
               {/if}
               {#if item.labels.includes('staging')}
-                <StatusBadge label="staging" tone="warning" />
+                <StatusBadge
+                  label={item.label_weights?.staging ? `staging ${item.label_weights.staging}%` : 'staging'}
+                  tone="warning"
+                />
               {/if}
               {#if item.labels.includes('production')}
-                <StatusBadge label="production" tone="success" />
+                <StatusBadge
+                  label={item.label_weights?.production ? `production ${item.label_weights.production}%` : 'production'}
+                  tone="success"
+                />
               {/if}
               {#if !item.current && item.labels.length === 0}
                 <span class="revision-creator">—</span>
@@ -301,7 +312,10 @@
                 </Button>
                 <Button
                   small
-                  disabled={busy || !canManage || unsaved || item.labels.includes('staging')}
+                  disabled={busy ||
+                    !canManage ||
+                    unsaved ||
+                    (item.labels.includes('staging') && (item.label_weights?.staging ?? 100) === 100)}
                   busy={busyKey === `staging:${item.id}`}
                   srContext={item.id.slice(0, 8)}
                   onclick={() => assignLabel('staging', item.id)}
@@ -310,7 +324,10 @@
                 </Button>
                 <Button
                   small
-                  disabled={busy || !canManage || unsaved || item.labels.includes('production')}
+                  disabled={busy ||
+                    !canManage ||
+                    unsaved ||
+                    (item.labels.includes('production') && (item.label_weights?.production ?? 100) === 100)}
                   busy={busyKey === `production:${item.id}`}
                   srContext={item.id.slice(0, 8)}
                   onclick={() => assignLabel('production', item.id)}
@@ -370,6 +387,21 @@
         <CodeBlock label="Inspected revision definition">{JSON.stringify(inspected.definition, null, 2)}</CodeBlock>
       {/if}
     </div>
+    {#if kind === 'prompts'}
+      <PromptLabelSplitPanel
+        publication={current}
+        revisions={revisionList}
+        {canManage}
+        disabled={busy || unsaved}
+        onUpdated={(updated) => onPublicationUpdated?.(updated)}
+      />
+      <PromptRevisionMetrics
+        publication={current}
+        canManage={canManage && !busy && !unsaved}
+        onUpdated={(updated) => onPublicationUpdated?.(updated)}
+      />
+      <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
+    {/if}
     <div class="stack">
       <h3>Retire</h3>
       <div class="page-actions">

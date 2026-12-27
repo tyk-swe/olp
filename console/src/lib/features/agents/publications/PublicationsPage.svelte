@@ -300,5 +300,11 @@
     onSavePricing={savePricing}
     onAddTool={addTool}
     onInspect={inspect}
+    onPublicationUpdated={(updated) => {
+      if (current?.id !== updated.id) return;
+      current = updated;
+      inspected = null;
+      void client.invalidateQueries({ queryKey: publicationKeys.root });
+    }}
   />
 {/if}
