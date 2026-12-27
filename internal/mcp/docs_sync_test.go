@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -60,6 +61,21 @@ func TestMCPDocsInSync(t *testing.T) {
 		t.Fatal("no ToolContent block types found in decodeToolResult")
 	}
 
+	sessionMetaKeys := parseSessionMetaKeys(t, filepath.Join(pkgDir, "toolcall_response.go"))
+	if len(sessionMetaKeys) == 0 {
+		t.Fatal("no olp.* session metadata keys found in mergedSessionMeta")
+	}
+
+	metaTags := parseToolMetadataTags(t, filepath.Join(pkgDir, "upstream", "transport.go"))
+	if len(metaTags) == 0 {
+		t.Fatal("no metadata JSON tags found on ToolContent or ToolResult")
+	}
+
+	nonOKMediaType := parseNonOKErrorMediaType(t, filepath.Join(pkgDir, "upstream", "http.go"))
+	if nonOKMediaType == "" {
+		t.Fatal("no non-200 error media type found in decodeNonOKError")
+	}
+
 	for _, code := range streamableCodes {
 		token := fmt.Sprintf("`%s`", code)
 		if !strings.Contains(mcpSection, token) {
@@ -82,6 +98,24 @@ func TestMCPDocsInSync(t *testing.T) {
 		if !strings.Contains(stdioSection, token) {
 			t.Errorf("docs/use/agents.md stdio section is missing ToolContent block type %q (expected %s)", blockType, token)
 		}
+	}
+
+	for _, key := range sessionMetaKeys {
+		token := fmt.Sprintf("`%s`", key)
+		if !strings.Contains(mcpSection, token) {
+			t.Errorf("docs/use/agents.md MCP section is missing session metadata key %q (expected %s)", key, token)
+		}
+	}
+
+	for _, tag := range metaTags {
+		token := fmt.Sprintf("`%s`", tag)
+		if !strings.Contains(mcpSection, token) {
+			t.Errorf("docs/use/agents.md MCP section is missing tool metadata JSON tag %q (expected %s)", tag, token)
+		}
+	}
+
+	if !hasNonOKErrorDocParagraph(mcpSection, nonOKMediaType) {
+		t.Errorf("docs/use/agents.md MCP section is missing non-200 %q JSON-RPC error decoding documentation (expected a paragraph mentioning non-200, %q, `upstream_error`, and `outcome_unknown`)", nonOKMediaType, nonOKMediaType)
 	}
 }
 
@@ -295,6 +329,193 @@ func parseToolContentTypes(t *testing.T, transportPath string) []string {
 	})
 
 	return slices.Sorted(maps.Keys(seen))
+}
+
+func parseSessionMetaKeys(t *testing.T, responsePath string) []string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, responsePath, nil, 0)
+	if err != nil {
+		t.Fatalf("parse %s: %v", responsePath, err)
+	}
+
+	fn := findFuncDecl(file, "mergedSessionMeta")
+	if fn == nil || fn.Body == nil {
+		t.Fatalf("func mergedSessionMeta not found in %s", responsePath)
+	}
+
+	seen := make(map[string]struct{})
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for _, lhs := range assign.Lhs {
+			idx, ok := lhs.(*ast.IndexExpr)
+			if !ok {
+				continue
+			}
+			if key, ok := parseStringLit(idx.Index); ok && strings.HasPrefix(key, "olp.") {
+				seen[key] = struct{}{}
+			}
+		}
+		return true
+	})
+
+	return slices.Sorted(maps.Keys(seen))
+}
+
+func parseToolMetadataTags(t *testing.T, transportPath string) []string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, transportPath, nil, 0)
+	if err != nil {
+		t.Fatalf("parse %s: %v", transportPath, err)
+	}
+
+	required := map[string][]string{
+		"ToolContent": {"Annotations", "Meta"},
+		"ToolResult":  {"Meta"},
+	}
+
+	seen := make(map[string]struct{})
+	for structName, fieldNames := range required {
+		st := findStructType(file, structName)
+		if st == nil {
+			t.Fatalf("struct %s not found in %s", structName, transportPath)
+		}
+		for _, fieldName := range fieldNames {
+			tag, ok := structFieldJSONTag(st, fieldName)
+			if !ok || tag == "" || tag == "-" {
+				t.Fatalf("struct %s field %s is missing a json tag in %s", structName, fieldName, transportPath)
+			}
+			seen[tag] = struct{}{}
+		}
+	}
+
+	return slices.Sorted(maps.Keys(seen))
+}
+
+func parseNonOKErrorMediaType(t *testing.T, httpPath string) string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, httpPath, nil, 0)
+	if err != nil {
+		t.Fatalf("parse %s: %v", httpPath, err)
+	}
+
+	exchangeFn := findFuncDecl(file, "exchange")
+	if exchangeFn == nil || exchangeFn.Body == nil {
+		t.Fatalf("func exchange not found in %s", httpPath)
+	}
+	if !callsFunc(exchangeFn.Body, "decodeNonOKError") {
+		t.Fatalf("func exchange does not call decodeNonOKError in %s", httpPath)
+	}
+
+	fn := findFuncDecl(file, "decodeNonOKError")
+	if fn == nil || fn.Body == nil {
+		t.Fatalf("func decodeNonOKError not found in %s", httpPath)
+	}
+	if !callsFunc(fn.Body, "decodeRPCError") {
+		t.Fatalf("func decodeNonOKError does not call decodeRPCError in %s", httpPath)
+	}
+
+	var mediaType string
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		bin, ok := n.(*ast.BinaryExpr)
+		if !ok || (bin.Op != token.EQL && bin.Op != token.NEQ) {
+			return true
+		}
+		if val, ok := parseStringLit(bin.X); ok && strings.Contains(val, "/") {
+			mediaType = val
+			return false
+		}
+		if val, ok := parseStringLit(bin.Y); ok && strings.Contains(val, "/") {
+			mediaType = val
+			return false
+		}
+		return true
+	})
+
+	return mediaType
+}
+
+func hasNonOKErrorDocParagraph(section, mediaType string) bool {
+	for para := range strings.SplitSeq(section, "\n\n") {
+		lower := strings.ToLower(para)
+		if strings.Contains(lower, "non-200") &&
+			strings.Contains(para, mediaType) &&
+			strings.Contains(para, "`upstream_error`") &&
+			strings.Contains(para, "`outcome_unknown`") {
+			return true
+		}
+	}
+	return false
+}
+
+func findStructType(file *ast.File, name string) *ast.StructType {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			ts, ok := spec.(*ast.TypeSpec)
+			if !ok || ts.Name.Name != name {
+				continue
+			}
+			if st, ok := ts.Type.(*ast.StructType); ok {
+				return st
+			}
+		}
+	}
+	return nil
+}
+
+func structFieldJSONTag(st *ast.StructType, fieldName string) (string, bool) {
+	if st == nil || st.Fields == nil {
+		return "", false
+	}
+	for _, field := range st.Fields.List {
+		for _, ident := range field.Names {
+			if ident.Name != fieldName {
+				continue
+			}
+			if field.Tag == nil {
+				return "", false
+			}
+			rawTag, err := strconv.Unquote(field.Tag.Value)
+			if err != nil {
+				return "", false
+			}
+			jsonTag := reflect.StructTag(rawTag).Get("json")
+			name, _, _ := strings.Cut(jsonTag, ",")
+			return name, name != ""
+		}
+	}
+	return "", false
+}
+
+func callsFunc(root ast.Node, funcName string) bool {
+	found := false
+	ast.Inspect(root, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == funcName {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 func findFuncDecl(file *ast.File, name string) *ast.FuncDecl {
