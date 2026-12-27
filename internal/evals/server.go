@@ -1,6 +1,7 @@
 package evals
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -320,7 +321,7 @@ func (s *Server) createRun(r *http.Request, p authz.Principal) (httpkit.Reply, e
 
 	pub, err := publications.Load(r.Context(), s.access.Pool, in.PromptID, "prompt", false)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return httpkit.Reply{}, problem.Fail(404, "not_found", "The requested prompt was not found.")
 		}
 		return httpkit.Reply{}, err

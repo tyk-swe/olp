@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -37,9 +38,9 @@ func ListDatasets(ctx context.Context, q database.Queryer, allProjects bool, pro
 		FROM olp.eval_datasets d
 		WHERE d.id < $1
 		  AND ($2 OR d.project_id = ANY($3::uuid[]))
-		  AND ($4 = '' OR d.project_id = $4::uuid)
+		  AND ($4::uuid IS NULL OR d.project_id = $4)
 		ORDER BY d.id DESC
-		LIMIT $5`, before, allProjects, projectIDs, filterProject, limit,
+		LIMIT $5`, before, allProjects, projectIDs, ptr.NonZero(filterProject), limit,
 	)
 	if err != nil {
 		return nil, err
@@ -298,11 +299,11 @@ func ListEvalRuns(ctx context.Context, q database.Queryer, allProjects bool, pro
 		FROM olp.eval_runs
 		WHERE id < $1
 		  AND ($2 OR project_id = ANY($3::uuid[]))
-		  AND ($4 = '' OR project_id = $4::uuid)
-		  AND ($5 = '' OR prompt_id = $5::uuid)
-		  AND ($6 = '' OR dataset_id = $6::uuid)
+		  AND ($4::uuid IS NULL OR project_id = $4)
+		  AND ($5::uuid IS NULL OR prompt_id = $5)
+		  AND ($6::uuid IS NULL OR dataset_id = $6)
 		ORDER BY id DESC
-		LIMIT $7`, before, allProjects, projectIDs, filterProject, filterPrompt, filterDataset, limit,
+		LIMIT $7`, before, allProjects, projectIDs, ptr.NonZero(filterProject), ptr.NonZero(filterPrompt), ptr.NonZero(filterDataset), limit,
 	)
 	if err != nil {
 		return nil, err
