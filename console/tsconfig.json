@@ -1,6 +1,5 @@
 {
   "extends": "$app/tsconfig",
   "compilerOptions": { "noUnusedLocals": true, "noUnusedParameters": true, "strict": true },
-  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*", "tests/**/*"] }],
   "include": ["src", "vite.config.ts", "playwright.config.ts", "tests"]
 }
