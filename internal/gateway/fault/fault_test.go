@@ -565,3 +565,279 @@ func TestBedrockStreamWriterExceptionHeaders(t *testing.T) {
 		}
 	})
 }
+
+func TestSurfaceErrorHTTP408And409Mappings(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name              string
+		err               *Error
+		wantGeminiStatus  string
+		wantAnthropicType string
+		wantOpenAIType    string
+		wantBedrockHeader string
+	}{
+		{
+			name:              "408 StagingError timeout",
+			err:               StagingError(&staging.Error{Kind: staging.Timeout, Message: "Multipart body timed out."}),
+			wantGeminiStatus:  "DEADLINE_EXCEEDED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ModelTimeoutException",
+		},
+		{
+			name: "408 BodyReadError timeout",
+			err: &Error{
+				Status:  http.StatusRequestTimeout,
+				Type:    "invalid_request_error",
+				Code:    "request_timeout",
+				Message: "The request body was not received within the deadline.",
+			},
+			wantGeminiStatus:  "DEADLINE_EXCEEDED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ModelTimeoutException",
+		},
+		{
+			name:              "408 ServerError timeout",
+			err:               ServerError(http.StatusRequestTimeout, "request_timeout", "Request timed out."),
+			wantGeminiStatus:  "DEADLINE_EXCEEDED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ModelTimeoutException",
+		},
+		{
+			name: "408 empty type timeout",
+			err: &Error{
+				Status:  http.StatusRequestTimeout,
+				Code:    "client_timeout",
+				Message: "Client timed out.",
+			},
+			wantGeminiStatus:  "DEADLINE_EXCEEDED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ModelTimeoutException",
+		},
+		{
+			name: "408 custom non-server type preserved on OpenAI",
+			err: &Error{
+				Status:  http.StatusRequestTimeout,
+				Type:    "custom_timeout_error",
+				Code:    "client_timeout",
+				Message: "Client timed out.",
+			},
+			wantGeminiStatus:  "DEADLINE_EXCEEDED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "custom_timeout_error",
+			wantBedrockHeader: "ModelTimeoutException",
+		},
+		{
+			name:              "409 ServerError conflict",
+			err:               ServerError(http.StatusConflict, "resource_transition", "The upload session has failed."),
+			wantGeminiStatus:  "ABORTED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ConflictException",
+		},
+		{
+			name: "409 empty type conflict",
+			err: &Error{
+				Status:  http.StatusConflict,
+				Code:    "state_conflict",
+				Message: "Resource state conflict.",
+			},
+			wantGeminiStatus:  "ABORTED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ConflictException",
+		},
+		{
+			name: "409 custom non-server type preserved on OpenAI",
+			err: &Error{
+				Status:  http.StatusConflict,
+				Type:    "conflict_error",
+				Code:    "state_conflict",
+				Message: "Resource state conflict.",
+			},
+			wantGeminiStatus:  "ABORTED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "conflict_error",
+			wantBedrockHeader: "ConflictException",
+		},
+		{
+			name: "409 canonical Bedrock ConflictException passthrough",
+			err: &Error{
+				Status:  http.StatusConflict,
+				Type:    "server_error",
+				Code:    "ConflictException",
+				Message: "Upstream conflict.",
+			},
+			wantGeminiStatus:  "ABORTED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ConflictException",
+		},
+		{
+			name: "408 canonical Bedrock ModelTimeoutException passthrough",
+			err: &Error{
+				Status:  http.StatusRequestTimeout,
+				Type:    "server_error",
+				Code:    "ModelTimeoutException",
+				Message: "Upstream model timeout.",
+			},
+			wantGeminiStatus:  "DEADLINE_EXCEEDED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ModelTimeoutException",
+		},
+		{
+			name: "409 bedrockExceptionByCode overrides status fallback",
+			err: &Error{
+				Status:  http.StatusConflict,
+				Type:    "server_error",
+				Code:    "policy_conflict",
+				Message: "Policy conflict.",
+			},
+			wantGeminiStatus:  "ABORTED",
+			wantAnthropicType: "invalid_request_error",
+			wantOpenAIType:    "invalid_request_error",
+			wantBedrockHeader: "ValidationException",
+		},
+	}
+
+	assertGemini := func(t *testing.T, body []byte, failure *Error, wantStatus string) {
+		t.Helper()
+		var got map[string]any
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		errObj, ok := got["error"].(map[string]any)
+		if !ok {
+			t.Fatalf("expected error object, got %v", got)
+		}
+		if errObj["code"] != float64(failure.Status) {
+			t.Fatalf("error.code = %v, want %d", errObj["code"], failure.Status)
+		}
+		if errObj["status"] != wantStatus {
+			t.Fatalf("error.status = %v, want %q", errObj["status"], wantStatus)
+		}
+		if errObj["message"] != failure.Message {
+			t.Fatalf("error.message = %v, want %q", errObj["message"], failure.Message)
+		}
+		details, ok := errObj["details"].([]any)
+		if !ok || len(details) != 1 {
+			t.Fatalf("error.details = %v, want 1 detail", errObj["details"])
+		}
+		detail, ok := details[0].(map[string]any)
+		if !ok || detail["reason"] != failure.Code {
+			t.Fatalf("details[0].reason = %v, want %q", detail, failure.Code)
+		}
+	}
+
+	assertAnthropic := func(t *testing.T, body []byte, failure *Error, wantType string) {
+		t.Helper()
+		var got map[string]any
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if got["type"] != "error" {
+			t.Fatalf("top-level type = %v, want error", got["type"])
+		}
+		errObj, ok := got["error"].(map[string]any)
+		if !ok {
+			t.Fatalf("expected error object, got %v", got)
+		}
+		if errObj["type"] != wantType {
+			t.Fatalf("error.type = %v, want %q", errObj["type"], wantType)
+		}
+		if errObj["code"] != failure.Code || errObj["message"] != failure.Message {
+			t.Fatalf("error body = %v, want code=%q message=%q", errObj, failure.Code, failure.Message)
+		}
+	}
+
+	assertOpenAI := func(t *testing.T, body []byte, failure *Error, wantType string) {
+		t.Helper()
+		var got map[string]any
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		errObj, ok := got["error"].(map[string]any)
+		if !ok {
+			t.Fatalf("expected error object, got %v", got)
+		}
+		if errObj["type"] != wantType {
+			t.Fatalf("error.type = %v, want %q", errObj["type"], wantType)
+		}
+		if errObj["code"] != failure.Code || errObj["message"] != failure.Message {
+			t.Fatalf("error body = %v, want code=%q message=%q", errObj, failure.Code, failure.Message)
+		}
+	}
+
+	assertBedrockBody := func(t *testing.T, body []byte, failure *Error) {
+		t.Helper()
+		var got map[string]any
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if got["message"] != failure.Message || got["code"] != failure.Code {
+			t.Fatalf("body = %v, want message=%q code=%q", got, failure.Message, failure.Code)
+		}
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			t.Run("gemini/SurfaceBody", func(t *testing.T) {
+				assertGemini(t, tc.err.SurfaceBody("gemini"), tc.err, tc.wantGeminiStatus)
+			})
+			t.Run("gemini/WriteSurfaceError", func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				WriteSurfaceError(rec, tc.err, "gemini")
+				if rec.Code != tc.err.Status {
+					t.Fatalf("status = %d, want %d", rec.Code, tc.err.Status)
+				}
+				assertGemini(t, rec.Body.Bytes(), tc.err, tc.wantGeminiStatus)
+			})
+
+			t.Run("anthropic/SurfaceBody", func(t *testing.T) {
+				assertAnthropic(t, tc.err.SurfaceBody("anthropic"), tc.err, tc.wantAnthropicType)
+			})
+			t.Run("anthropic/WriteSurfaceError", func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				WriteSurfaceError(rec, tc.err, "anthropic")
+				if rec.Code != tc.err.Status {
+					t.Fatalf("status = %d, want %d", rec.Code, tc.err.Status)
+				}
+				assertAnthropic(t, rec.Body.Bytes(), tc.err, tc.wantAnthropicType)
+			})
+
+			t.Run("openai/SurfaceBody", func(t *testing.T) {
+				assertOpenAI(t, tc.err.SurfaceBody("openai"), tc.err, tc.wantOpenAIType)
+			})
+			t.Run("openai/WriteSurfaceError", func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				WriteSurfaceError(rec, tc.err, "openai")
+				if rec.Code != tc.err.Status {
+					t.Fatalf("status = %d, want %d", rec.Code, tc.err.Status)
+				}
+				assertOpenAI(t, rec.Body.Bytes(), tc.err, tc.wantOpenAIType)
+			})
+
+			t.Run("bedrock/SurfaceBody", func(t *testing.T) {
+				assertBedrockBody(t, tc.err.SurfaceBody("bedrock"), tc.err)
+			})
+			t.Run("bedrock/WriteSurfaceError", func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				WriteSurfaceError(rec, tc.err, "bedrock")
+				if rec.Code != tc.err.Status {
+					t.Fatalf("status = %d, want %d", rec.Code, tc.err.Status)
+				}
+				if got := rec.Header().Get("X-Amzn-Errortype"); got != tc.wantBedrockHeader {
+					t.Fatalf("X-Amzn-Errortype = %q, want %q", got, tc.wantBedrockHeader)
+				}
+				assertBedrockBody(t, rec.Body.Bytes(), tc.err)
+			})
+		})
+	}
+}
