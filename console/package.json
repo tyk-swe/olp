@@ -28,7 +28,7 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
-    "@tanstack/svelte-query": "^6.4.11",
+    "@tanstack/svelte-query": "^6.4.12",
     "openapi-fetch": "^0.17.0"
   },
   "devDependencies": {
