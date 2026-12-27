@@ -69,6 +69,13 @@
     (activePreset.regions ?? []).map((region) => ({ value: region.id, label: region.label }))
   );
   const usingPreset = $derived(draft.preset !== 'custom' && draft.delivery.type !== 'stripe_meter');
+  const presetLockHint = $derived(
+    !editingSink && usingPreset
+      ? `Locked by the ${activePreset.label} preset. Switch Vendor preset to Custom to unlock.`
+      : editingSink && usingPreset
+        ? `Locked for existing sinks (${activePreset.label} preset).`
+        : undefined
+  );
   const outcomeOptions = (Object.entries(sinkOutcomeLabels) as [SinkOutcome, string][]).map(([value, label]) => ({
     value,
     label
@@ -112,8 +119,14 @@
 
   function selectRegion(regionId: string) {
     draft.presetRegion = regionId;
-    const region = activePreset.regions?.find((item) => item.id === regionId);
-    if (region) draft.destination = region.endpoint;
+    const regions = activePreset.regions ?? [];
+    const region = regions.find((item) => item.id === regionId);
+    if (!region) return;
+    const currentDestination = draft.destination.trim().toLowerCase();
+    const matchesKnownRegion = regions.some((item) => item.endpoint.toLowerCase() === currentDestination);
+    if (!editingSink || matchesKnownRegion) {
+      draft.destination = region.endpoint;
+    }
   }
 
   function selectDelivery(type: ExportSink['type'], format?: ExportSink['format']) {
@@ -190,6 +203,7 @@
             label="Type"
             value={draft.delivery.type}
             options={typeOptions}
+            hint={presetLockHint}
             disabled={!!editingSink || usingPreset}
             onchange={(event) => {
               const type = event.currentTarget.value;
@@ -213,6 +227,7 @@
             label="Format"
             value={draft.delivery.format}
             options={sinkTypeFormats[draft.delivery.type]}
+            hint={presetLockHint}
             disabled={!!editingSink || usingPreset}
             onchange={(event) => {
               const option = sinkTypeFormats[draft.delivery.type].find(
@@ -291,7 +306,14 @@
               />
             {/each}
             {#if editingSink}
-              <CheckField label="Clear stored credential" bind:checked={draft.clearCredential} />
+              <div class="clear-credential-field">
+                <CheckField label="Clear stored credential" bind:checked={draft.clearCredential} />
+                {#if draft.clearCredential}
+                  <small class="clear-credential-hint">
+                    Stored credentials will be removed when you save this sink.
+                  </small>
+                {/if}
+              </div>
             {/if}
           {:else}
             <KeyValueField
@@ -308,11 +330,19 @@
               jsonPlaceholder={editingSink
                 ? SECRETS.credentialJsonReplacePlaceholder
                 : SECRETS.credentialJsonPlaceholder}
+              disabled={draft.clearCredential}
               error={action.fieldErrors.credential}
               bind:value={draft.credential}
             />
             {#if editingSink}
-              <CheckField label="Clear stored credential" bind:checked={draft.clearCredential} />
+              <div class="clear-credential-field">
+                <CheckField label="Clear stored credential" bind:checked={draft.clearCredential} />
+                {#if draft.clearCredential}
+                  <small class="clear-credential-hint">
+                    Stored credentials will be removed when you save this sink.
+                  </small>
+                {/if}
+              </div>
             {/if}
           {/if}
           {#if draft.delivery.format === 'csv_gzip'}
@@ -352,16 +382,30 @@
       >
         {#if editingSink && canMutate(editingSink.project_id)}
           <SinkTestAction
+            presentation="inline"
             label="Test saved sink"
             variant="secondary"
             small={false}
             sinkName={editingSink.name}
             disabled={action.busy}
             note={dirty ? 'Tests the last saved sink configuration, not unsaved edits.' : ''}
-            runTest={() => testExportSink(editingSink.export_sink_id)}
+            runTest={(signal) => testExportSink(editingSink.export_sink_id, signal)}
           />
         {/if}
       </FormActions>
     </form>
   {/snippet}
 </FormDialog>
+
+<style>
+  .clear-credential-field {
+    display: grid;
+    gap: 0.25rem;
+    grid-column: 1 / -1;
+  }
+
+  .clear-credential-hint {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+</style>

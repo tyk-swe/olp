@@ -108,7 +108,11 @@
     <td>
       <div class="page-actions">
         {#if !value.retired_at && access.allows('POST /api/v1/sinks/{sink_id}/test')}
-          <SinkTestAction sinkName={value.name} disabled={saveAction.busy} runTest={() => testSink(value.id)} />
+          <SinkTestAction
+            sinkName={value.name}
+            disabled={saveAction.busy}
+            runTest={(signal) => testSink(value.id, signal)}
+          />
         {/if}
         {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
           <Button small disabled={saveAction.busy} busy={false} srContext={value.name} onclick={() => select(value.id)}>

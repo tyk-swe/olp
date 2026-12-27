@@ -179,10 +179,12 @@ it('handles an empty set of capture sink options', async () => {
   await expect(listCaptureSinkOptions()).resolves.toEqual([]);
 });
 
-it('sends a synchronous test request for an export sink', async () => {
+it('sends a synchronous test request for an export sink and forwards AbortSignal', async () => {
+  const controller = new AbortController();
   serve(async (request) => {
     route(request, 'POST', '/api/v1/observability/sinks/sink-1/test');
+    expect(request.signal.aborted).toBe(false);
     return json({ status: 'delivered', duration_ms: 19 });
   });
-  await expect(testExportSink('sink-1')).resolves.toEqual({ status: 'delivered', duration_ms: 19 });
+  await expect(testExportSink('sink-1', controller.signal)).resolves.toEqual({ status: 'delivered', duration_ms: 19 });
 });

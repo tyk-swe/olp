@@ -104,7 +104,7 @@ it('creates a sink using a vendor preset with structured credentials instead of 
   });
 });
 
-it('sends a synchronous test from the sink row and edit dialog and renders outcome details', async () => {
+it('sends a synchronous test from the sink row modal and inline inside the edit drawer with plain-language outcomes', async () => {
   const tested = vi
     .fn<() => Response>()
     .mockReturnValueOnce(json({ status: 'delivered', duration_ms: 42 }))
@@ -123,6 +123,7 @@ it('sends a synchronous test from the sink row and edit dialog and renders outco
   await eventually(() => expect(button(target, 'Send test')).toBeDefined());
   clickButton(target, 'Send test');
   await eventually(() => expect(target.textContent).toContain('Delivered'));
+  expect(target.querySelectorAll('dialog')).toHaveLength(1);
   expect(target.textContent).toContain('42 ms');
 
   clickButton(target, 'Close');
@@ -131,10 +132,121 @@ it('sends a synchronous test from the sink row and edit dialog and renders outco
   await eventually(() => expect(button(target, 'Test saved sink')).toBeDefined());
   clickButton(target, 'Test saved sink');
 
-  await eventually(() => expect(target.textContent).toContain('otlp_rejected'));
+  await eventually(() => expect(target.textContent).toContain('OTLP collector rejected the test event'));
+  expect(target.querySelectorAll('dialog')).toHaveLength(1);
   expect(target.textContent).toContain('118 ms');
-  expect(target.textContent).toContain('OTLP collector rejected');
+  expect(target.textContent).not.toContain('otlp_rejected');
   expect(tested).toHaveBeenCalledTimes(2);
+});
+
+it('shows preset lock hints on Type and Format and accurate Custom preset copy', async () => {
+  serve(
+    routes({
+      'GET /api/v1/observability/sinks': { items: [] },
+      'GET /api/v1/projects': { items: [] },
+      'GET /api/v1/routes': { items: [] }
+    }),
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+
+  await eventually(() => expect(button(target, 'New sink')).toBeDefined());
+  clickButton(target, 'New sink');
+  await eventually(() => expect(findControl(target, 'Vendor preset', HTMLSelectElement)).toBeDefined());
+
+  expect(target.textContent).toContain('structured credential fields');
+  expect(target.textContent).not.toContain('raw credential JSON');
+
+  setFieldValue(findControl(target, 'Vendor preset', HTMLSelectElement), 'langfuse');
+  await eventually(() =>
+    expect(target.textContent).toContain('Locked by the Langfuse preset. Switch Vendor preset to Custom to unlock.')
+  );
+  expect(findControl(target, 'Type', HTMLSelectElement).disabled).toBe(true);
+  expect(findControl(target, 'Format', HTMLSelectElement).disabled).toBe(true);
+
+  setFieldValue(findControl(target, 'Vendor preset', HTMLSelectElement), 'custom');
+  await eventually(() => expect(findControl(target, 'Type', HTMLSelectElement).disabled).toBe(false));
+  expect(findControl(target, 'Format', HTMLSelectElement).disabled).toBe(false);
+});
+
+it('disables custom KeyValueField inputs and buttons when Clear stored credential is checked', async () => {
+  serve(
+    routes({
+      'GET /api/v1/observability/sinks': { items: [sink] },
+      'GET /api/v1/projects': { items: [] },
+      'GET /api/v1/routes': { items: [] }
+    }),
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+
+  await eventually(() => expect(button(target, 'Edit')).toBeDefined());
+  clickButton(target, 'Edit');
+  await eventually(() => expect(button(target, 'Add field')).toBeDefined());
+
+  clickButton(target, 'Add field');
+  await eventually(() => expect(target.querySelector('.kv-row input')).not.toBeNull());
+
+  const clearCheckbox = findControl(target, 'Clear stored credential', HTMLInputElement);
+  const kvFieldset = target.querySelector<HTMLFieldSetElement>('fieldset.kv-card')!;
+  const jsonTextarea = target.querySelector<HTMLTextAreaElement>('textarea')!;
+  expect(kvFieldset.disabled).toBe(false);
+  expect(jsonTextarea.disabled).toBe(false);
+
+  clearCheckbox.click();
+  await eventually(() => expect(kvFieldset.disabled).toBe(true));
+  expect(jsonTextarea.disabled).toBe(true);
+  expect(target.textContent).toContain('Stored credentials will be removed when you save this sink.');
+
+  clearCheckbox.click();
+  await eventually(() => expect(kvFieldset.disabled).toBe(false));
+  expect(jsonTextarea.disabled).toBe(false);
+});
+
+it('preserves a custom destination URL when changing Region in edit mode while still updating known preset endpoints', async () => {
+  const customLangfuseSink = exportSink({
+    export_sink_id: 'sink-custom-langfuse',
+    name: 'Internal Langfuse',
+    type: 'otlp_logs',
+    format: 'otlp',
+    destination: 'https://langfuse.internal.example/api/public/otel/v1/logs'
+  });
+  const cloudLangfuseSink = exportSink({
+    export_sink_id: 'sink-cloud-langfuse',
+    name: 'Cloud Langfuse',
+    type: 'otlp_logs',
+    format: 'otlp',
+    destination: 'https://cloud.langfuse.com/api/public/otel/v1/logs'
+  });
+  serve(
+    routes({
+      'GET /api/v1/observability/sinks': { items: [customLangfuseSink, cloudLangfuseSink] },
+      'GET /api/v1/projects': { items: [] },
+      'GET /api/v1/routes': { items: [] }
+    }),
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+
+  await eventually(() => expect(target.querySelectorAll('tbody tr')).toHaveLength(2));
+  const [editCustom, editCloud] = [...target.querySelectorAll<HTMLButtonElement>('tbody button')].filter(
+    (el) => visibleLabel(el) === 'Edit'
+  );
+
+  editCustom.click();
+  await eventually(() => expect(findControl(target, 'Region', HTMLSelectElement)).toBeDefined());
+  setFieldValue(findControl(target, 'Region', HTMLSelectElement), 'us');
+  expect(findControl(target, 'Destination').value).toBe('https://langfuse.internal.example/api/public/otel/v1/logs');
+
+  clickButton(target, 'Cancel');
+  await eventually(() => expect(button(document, 'Discard changes')).toBeDefined());
+  clickButton(document, 'Discard changes');
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+
+  editCloud.click();
+  await eventually(() => expect(findControl(target, 'Region', HTMLSelectElement)).toBeDefined());
+  setFieldValue(findControl(target, 'Region', HTMLSelectElement), 'us');
+  expect(findControl(target, 'Destination').value).toBe('https://us.cloud.langfuse.com/api/public/otel/v1/logs');
 });
 
 it('gives repeated per-row sink action buttons unique accessible names starting with their visible labels', async () => {
