@@ -142,6 +142,19 @@ func parseJSON(data string, limits Limits, validateUTF8 bool) (Document, error) 
 		}
 		return Document{}, p.fail("trailing_data")
 	}
+	if p.hasDuplicateKeys {
+		d, err := normalizeDocument(&document{
+			raw:      data,
+			nodes:    p.nodesBuf,
+			members:  p.membersBuf,
+			elements: p.elementsBuf,
+			limits:   limits,
+		})
+		if err != nil {
+			return Document{}, err
+		}
+		return Document{d}, nil
+	}
 	d := &document{
 		raw:      data,
 		nodes:    detachInline(p.nodesBuf, &inlineNodes[0]),
@@ -338,9 +351,9 @@ func (v Value) Lookup(name string) (Value, bool) {
 		return Value{}, false
 	}
 	entries := v.data.members[n.childStart : n.childStart+n.childLen]
-	for i := range entries {
-		if entries[i].name == name {
-			return Value{v.data, int(entries[i].index)}, true
+	for _, entry := range slices.Backward(entries) {
+		if entry.name == name {
+			return Value{v.data, int(entry.index)}, true
 		}
 	}
 	return Value{}, false
