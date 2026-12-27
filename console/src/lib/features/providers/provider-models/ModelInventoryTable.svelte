@@ -13,6 +13,7 @@
     inventory,
     canManage,
     canPublish = false,
+    showProvider = true,
     selectedIds = new Set<string>(),
     busy,
     updating,
@@ -25,6 +26,7 @@
     inventory: ProviderModelInventory[];
     canManage: boolean;
     canPublish?: boolean;
+    showProvider?: boolean;
     selectedIds?: ReadonlySet<string>;
     busy: boolean;
     updating: boolean;
@@ -68,7 +70,7 @@
   columns={[
     ...(canSelect ? [{ label: 'Select', class: 'select-col', header: selectionHeader }] : []),
     { label: 'Model', class: 'model-col' },
-    { label: 'Provider', class: 'provider-col' },
+    ...(showProvider ? [{ label: 'Provider', class: 'provider-col' }] : []),
     { label: 'Context', class: 'num-col' },
     { label: 'Max output', class: 'num-col' },
     { label: 'Price (in / out / 1M)', class: 'price-cell' },
@@ -111,23 +113,37 @@
         </details>
       {/if}
     </td>
-    <td class="provider-col">
-      <a class="table-link" href={resolve(`providers/${entry.provider_id}`)}>
-        {entry.provider_name}
-      </a>
-      <br />
-      <StatusBadge label={stateLabel(entry.provider_kind)} />
-    </td>
+    {#if showProvider}
+      <td class="provider-col">
+        <a class="table-link" href={resolve(`providers/${entry.provider_id}`)}>
+          {entry.provider_name}
+        </a>
+        <br />
+        <StatusBadge label={stateLabel(entry.provider_kind)} />
+      </td>
+    {/if}
     <td class="num-col">{formatInteger(entry.metadata.context_length)}</td>
     <td class="num-col">{formatInteger(entry.metadata.max_output_tokens)}</td>
     <td class="price-cell">
       {#if price.listed}
-        <span class="price-rates">{price.summary}</span>
+        <a
+          class="table-link price-rates"
+          href={resolve('pricing/sources')}
+          aria-label={`${price.summary} pricing sources for ${entry.model.display_name}`}
+        >
+          {price.summary}
+        </a>
         {#if price.cached}
           <small class="price-cached">{price.cached}</small>
         {/if}
       {:else}
-        <span class="price-unlisted">{price.summary}</span>
+        <a
+          class="table-link price-unlisted"
+          href={resolve('pricing/rate-cards')}
+          aria-label={`Unlisted, open rate cards for ${entry.model.display_name}`}
+        >
+          {price.summary}
+        </a>
       {/if}
     </td>
     <td class="capabilities-col">

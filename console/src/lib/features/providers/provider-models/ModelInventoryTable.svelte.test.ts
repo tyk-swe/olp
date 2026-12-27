@@ -107,7 +107,7 @@ it('exposes model-specific accessible names for Edit capabilities buttons and Cr
   expect(routeLinks[0].querySelector('.sr-only')?.textContent?.trim()).toBe('for GPT-4o');
 });
 
-it('renders inline reference prices and Unlisted fallback', () => {
+it('renders inline reference prices linked to pricing sources and Unlisted linked to rate cards', () => {
   const { target } = mountWithState(ModelInventoryTable, {
     inventory,
     canManage: false,
@@ -121,9 +121,41 @@ it('renders inline reference prices and Unlisted fallback', () => {
   expect(target.textContent).toContain('Price (in / out / 1M)');
   const priceCells = [...target.querySelectorAll<HTMLTableCellElement>('td.price-cell')];
   expect(priceCells).toHaveLength(2);
-  expect(priceCells[0].textContent).toContain('$2.50 / $10.00');
+  const listedLink = priceCells[0].querySelector<HTMLAnchorElement>('a.table-link');
+  expect(listedLink?.getAttribute('href')).toBe('/pricing/sources');
+  expect(listedLink?.textContent?.trim()).toBe('$2.50 / $10.00');
   expect(priceCells[0].textContent).toContain('Cached $1.25');
-  expect(priceCells[1].textContent?.trim()).toBe('Unlisted');
+
+  const unlistedLink = priceCells[1].querySelector<HTMLAnchorElement>('a.table-link');
+  expect(unlistedLink?.getAttribute('href')).toBe('/pricing/rate-cards');
+  expect(unlistedLink?.textContent?.trim()).toBe('Unlisted');
+});
+
+it('hides the Provider column when showProvider is false', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: true,
+    canPublish: true,
+    showProvider: false,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  const headerClasses = [...target.querySelectorAll<HTMLTableCellElement>('thead th')].map((th) => th.className.trim());
+  expect(headerClasses).toEqual([
+    'select-col',
+    'model-col',
+    'num-col',
+    'num-col',
+    'price-cell',
+    'capabilities-col',
+    'eligibility-col',
+    'route-col'
+  ]);
+  expect(target.querySelectorAll('tbody td.provider-col')).toHaveLength(0);
 });
 
 it('enables row selection checkboxes for disabled models when canManage is true', () => {

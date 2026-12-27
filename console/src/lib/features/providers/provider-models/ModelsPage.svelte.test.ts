@@ -1,11 +1,33 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { SvelteURL } from 'svelte/reactivity';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import type { ProviderModelInventory } from '#lib/domain/providers/api.js';
 import { provider as providerFixture, providerModel } from '#lib/features/providers/test/fixtures.js';
 import ModelsPage from './ModelsPage.svelte';
+
+const modelsUrl = new SvelteURL('http://localhost/models');
+const gotoMock = vi.fn<(href: string, opts?: unknown) => Promise<void>>(async (href) => {
+  const next = new URL(href, 'http://localhost');
+  modelsUrl.href = next.href;
+});
+
+vi.mock('$app/navigation', () => ({ goto: (href: string, opts?: unknown) => gotoMock(href, opts) }));
+
+vi.mock('$app/state', () => ({
+  page: {
+    get url() {
+      return modelsUrl;
+    }
+  }
+}));
+
+beforeEach(() => {
+  modelsUrl.href = 'http://localhost/models';
+  gotoMock.mockClear();
+});
 
 const cap = [{ operation: 'generation', surface: 'openai', mode: 'unary', source: 'certified' as const }];
 
@@ -366,7 +388,7 @@ describe('ModelsPage bulk route publishing', () => {
     flushSync();
     await eventually(() => expect(findButton(target, 'Clear selection')).toBeDefined());
 
-    const surfaceSelect = target.querySelector<HTMLSelectElement>('.filter-bar select')!;
+    const surfaceSelect = findControl(target, 'Client surface', HTMLSelectElement);
     const status = target.querySelector('p.sr-only[role="status"]');
     expect(status).not.toBeNull();
     expect(status?.getAttribute('aria-atomic')).toBe('true');
@@ -580,5 +602,132 @@ describe('ModelsPage bulk route publishing', () => {
       expect(document.activeElement).toBe(summary);
     });
     expect(findButton(target, 'Enable selected')).toBeUndefined();
+  });
+
+  it('filters by provider, syncs the ?provider= URL query parameter, and restores selection on reload', async () => {
+    const providerA = providerFixture({ id: '11111111-1111-1111-1111-111111111111', name: 'OpenAI Production' });
+    const providerB = providerFixture({ id: '22222222-2222-2222-2222-222222222222', name: 'Anthropic Production' });
+    const allItems: ProviderModelInventory[] = [
+      inventoryEntry({
+        id: 'm1',
+        upstream: 'gpt-4o',
+        enabled: true,
+        available: true,
+        providerId: providerA.id,
+        providerName: providerA.name
+      }),
+      inventoryEntry({
+        id: 'm2',
+        upstream: 'claude-4',
+        enabled: true,
+        available: true,
+        providerId: providerB.id,
+        providerName: providerB.name
+      })
+    ];
+    const seenProviderIds: Array<string | null> = [];
+
+    serve(
+      routes({
+        'GET /api/v1/providers': { items: [providerA, providerB], next_cursor: null },
+        'GET /api/v1/provider-models': (request) => {
+          const pid = new URL(request.url).searchParams.get('provider_id');
+          seenProviderIds.push(pid);
+          return { items: pid ? allItems.filter((item) => item.provider_id === pid) : allItems, next_cursor: null };
+        }
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('claude-4'));
+
+    const providerSelect = findControl(target, 'Provider', HTMLSelectElement);
+    await eventually(() =>
+      expect([...providerSelect.options].map((opt) => opt.textContent)).toContain('OpenAI Production')
+    );
+
+    setFieldValue(providerSelect, providerA.id);
+    await eventually(() =>
+      expect(gotoMock).toHaveBeenCalledWith(`/models?provider=${providerA.id}`, { replace: true, reset: false })
+    );
+    await eventually(() => expect(seenProviderIds).toContain(providerA.id));
+    await eventually(() => {
+      expect(target.textContent).toContain('gpt-4o');
+      expect(target.textContent).not.toContain('claude-4');
+    });
+
+    // Simulate reload with ?provider= in the URL
+    modelsUrl.href = `http://localhost/models?provider=${providerB.id}`;
+    const reloaded = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => {
+      expect(reloaded.target.textContent).toContain('claude-4');
+      expect(reloaded.target.textContent).not.toContain('gpt-4o');
+    });
+    const reloadedSelect = findControl(reloaded.target, 'Provider', HTMLSelectElement);
+    expect(reloadedSelect.value).toBe(providerB.id);
+  });
+
+  it('refreshes the active provider in place when filtered, or opens a provider picker when unfiltered, while Add provider links to /providers/new', async () => {
+    const providerA = providerFixture({
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'OpenAI Production',
+      etag: 'etag-a'
+    });
+    const providerB = providerFixture({
+      id: '22222222-2222-2222-2222-222222222222',
+      name: 'Anthropic Production',
+      etag: 'etag-b'
+    });
+    const discoverA = vi.fn(() => json({ ...providerA, model_count: 2 }));
+    const discoverB = vi.fn(() => json({ ...providerB, model_count: 3 }));
+
+    serve(
+      routes({
+        'GET /api/v1/providers': { items: [providerA, providerB], next_cursor: null },
+        [`GET /api/v1/providers/${providerA.id}`]: providerA,
+        [`GET /api/v1/providers/${providerB.id}`]: providerB,
+        [`POST /api/v1/providers/${providerA.id}/discovery`]: discoverA,
+        [`POST /api/v1/providers/${providerB.id}/discovery`]: discoverB,
+        'GET /api/v1/provider-models': {
+          items: [
+            inventoryEntry({
+              id: 'm1',
+              upstream: 'gpt-4o',
+              enabled: true,
+              available: true,
+              providerId: providerA.id,
+              providerName: providerA.name
+            })
+          ],
+          next_cursor: null
+        }
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('gpt-4o'));
+
+    const addProviderLink = target.querySelector<HTMLAnchorElement>('a[href="/providers/new"]');
+    expect(addProviderLink?.textContent?.trim()).toBe('Add provider');
+
+    // Without a provider filter, Refresh models opens the compact provider picker dialog
+    clickButton(target, 'Refresh models');
+    await eventually(() => expect(document.querySelector('dialog[open]')).not.toBeNull());
+    const dialog = document.querySelector<HTMLElement>('dialog[open]')!;
+    const dialogSelect = findControl(dialog, 'Provider', HTMLSelectElement);
+    setFieldValue(dialogSelect, providerB.id);
+    clickButton(dialog, 'Refresh models');
+    await eventually(() => expect(discoverB).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(document.querySelector('dialog[open]')).toBeNull());
+
+    // With a provider filter active, Refresh models refreshes that provider directly
+    const filterSelect = findControl(target, 'Provider', HTMLSelectElement);
+    setFieldValue(filterSelect, providerA.id);
+    await eventually(() => expect(modelsUrl.searchParams.get('provider')).toBe(providerA.id));
+    clickButton(target, 'Refresh models');
+    await eventually(() => expect(discoverA).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('dialog[open]')).toBeNull();
   });
 });

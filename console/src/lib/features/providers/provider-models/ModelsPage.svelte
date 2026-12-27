@@ -1,422 +1,179 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import Button from '#lib/components/Button.svelte';
-  import { notify } from '#lib/components/toasts.svelte.js';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import FilterStatus from '#lib/components/FilterStatus.svelte';
-  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import InputField from '#lib/components/InputField.svelte';
-  import SelectField from '#lib/components/SelectField.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import CapabilityEditor from './CapabilityEditor.svelte';
-  import BulkPublishModelsDrawer from './BulkPublishModelsDrawer.svelte';
-  import ModelInventoryTable from './ModelInventoryTable.svelte';
-  import { overviewKeys } from '#lib/features/overview/api.js';
-  import { providerKeys } from '#lib/domain/providers/api.js';
-
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { applyBatchModelChange, applyModelChange } from '../models/providerModelActions.js';
-  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import { debouncedSearch } from '#lib/listing/search.svelte.js';
-  import {
-    getProvider,
-    listProviderModelInventoryPage,
-    type ProviderModelInventory
-  } from '#lib/domain/providers/api.js';
-  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
-  import { focusFormError } from '#lib/editing/focusError.js';
-  import { errorMessage } from '#lib/management/http.js';
+  import { page } from '$app/state';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
+  import { getProvider, providerKeys, providerQueries } from '#lib/domain/providers/api.js';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { overviewKeys } from '#lib/features/overview/api.js';
+  import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import type { components } from '#lib/management/schema.js';
+  import { discoverProviderModels } from '../models/models.js';
+  import ModelInventoryWorkspace, { type ProviderFilterOption } from './ModelInventoryWorkspace.svelte';
 
-  let editing = $state.raw<ProviderModelInventory>();
-  let bulkOpen = $state(false);
-  let selectedById = $state.raw<Record<string, ProviderModelInventory>>({});
-  let bulkBarEl = $state<HTMLDivElement>();
-  let errorRegionEl = $state<HTMLDivElement>();
-  let searchInputEl = $state<HTMLInputElement>();
-  let tableFieldsetEl = $state<HTMLFieldSetElement>();
-  const capture = usePrincipalLifetime(() => {
-    editing = undefined;
-    bulkOpen = false;
-    selectedById = {};
-  });
-  const activation = useMutationIntent();
-  const surfaceLabels = {
-    all: 'All surfaces',
-    openai: 'OpenAI',
-    anthropic: 'Anthropic',
-    gemini: 'Gemini'
-  } satisfies Partial<Record<components['schemas']['Surface'] | 'all', string>>;
-  type SurfaceFilter = keyof typeof surfaceLabels;
-  const eligibilityLabels = { all: 'Any eligibility', enabled: 'Enabled', disabled: 'Disabled' } as const;
-  type EligibilityFilter = keyof typeof eligibilityLabels;
+  const queryClient = useQueryClient();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
-  const canPublish = $derived(access.allows('POST /api/v1/routes'));
-  const canSelect = $derived(canManage || canPublish);
-  const selectedEntries = $derived(Object.values(selectedById));
-  const selectedIds = $derived(new Set(Object.keys(selectedById)));
-  const disabledSelected = $derived(selectedEntries.filter((entry) => !entry.model.enabled));
-  const enabledSelected = $derived(selectedEntries.filter((entry) => entry.model.enabled));
-  const publishableSelected = $derived(selectedEntries.filter(isEligibleForBulkPublish));
-  const queryClient = useQueryClient();
-  const pagination = $state(emptyCursorHistory());
-  let search = $state('');
-  let surface = $state<SurfaceFilter>('all');
-  let eligibility = $state<EligibilityFilter>('all');
-  const applied = $state<{ search: string; surface: SurfaceFilter; eligibility: EligibilityFilter }>({
-    search: '',
-    surface: 'all',
-    eligibility: 'all'
+  const canListProviders = $derived(access.allows('GET /api/v1/providers'));
+
+  const providersQuery = createQuery(() => ({ ...providerQueries.all(), enabled: canListProviders }));
+
+  let providerId = $derived(page.url.searchParams.get('provider') ?? '');
+  let refreshPickerOpen = $state(false);
+  let refreshTargetId = $state('');
+
+  const refreshAction = useAction();
+  const capture = usePrincipalLifetime(() => {
+    refreshPickerOpen = false;
+    refreshTargetId = '';
   });
 
-  function applyFilters() {
-    if (applied.search === search && applied.surface === surface && applied.eligibility === eligibility) return;
-    applied.search = search;
-    applied.surface = surface;
-    applied.eligibility = eligibility;
-    resetCursor(pagination);
-  }
-  const debounce = debouncedSearch(applyFilters);
+  const providers = $derived(providersQuery.data ?? []);
 
-  function clearFilters() {
-    search = '';
-    surface = 'all';
-    eligibility = 'all';
-    debounce.applyNow();
-  }
-
-  const models = createQuery(() => {
-    const cursor = pagination.cursor;
-    const enabled = applied.eligibility === 'all' ? undefined : applied.eligibility === 'enabled';
-    const text = applied.search;
-    const surfaceFilter = applied.surface === 'all' ? undefined : applied.surface;
-    return {
-      queryKey: providerKeys.filteredModelInventory(cursor, applied.search, applied.surface, applied.eligibility),
-      queryFn: ({ signal }) => listProviderModelInventoryPage(cursor, enabled, signal, text, surfaceFilter),
-      placeholderData: keepPreviousData
-    };
-  });
-  const toggleAction = useAction();
-  // Bumped whenever a toggle fails so the eligibility checkboxes are rebuilt
-  // from stored state; the browser already flipped them optimistically, and a
-  // one-way `checked` binding will not write back an unchanged value.
-  let eligibilityVersion = $state(0);
-
-  const inventory = $derived(models.data?.items ?? []);
-  // Refresh selected rows without dropping other pages or changing an open publish draft.
-  $effect(() => {
-    if (bulkOpen || models.isFetching || models.isPlaceholderData || models.isError) return;
-    const rows = inventory;
-    untrack(() => {
-      const refreshed = rows.filter((entry) => entry.model.id in selectedById);
-      if (refreshed.length) selectPageModels(refreshed, true);
-    });
-  });
-
-  const filtering = $derived(Boolean(applied.search) || applied.surface !== 'all' || applied.eligibility !== 'all');
-  function message(error: unknown) {
-    return errorMessage(error, 'The model inventory could not be loaded.');
-  }
-
-  function isEligibleForBulkPublish(entry: ProviderModelInventory) {
-    return entry.model.enabled && entry.available && entry.model.capabilities.length > 0;
-  }
-
-  function selectModel(entry: ProviderModelInventory, selected: boolean) {
-    if (selected) {
-      if (!canManage && !isEligibleForBulkPublish(entry)) return;
-      selectedById = { ...selectedById, [entry.model.id]: entry };
-    } else if (entry.model.id in selectedById) {
-      const next = { ...selectedById };
-      delete next[entry.model.id];
-      selectedById = next;
+  const providerOptions = $derived.by<ProviderFilterOption[]>(() => {
+    const items: ProviderFilterOption[] = [{ value: '', label: 'All providers' }];
+    for (const provider of providers) {
+      items.push({ value: provider.id, label: provider.name });
     }
-  }
-
-  function selectPageModels(entries: ProviderModelInventory[], selected: boolean) {
-    const next = { ...selectedById };
-    for (const entry of entries) {
-      if (selected && (canManage || isEligibleForBulkPublish(entry))) {
-        next[entry.model.id] = entry;
-      } else {
-        delete next[entry.model.id];
-      }
+    if (providerId && !providers.some((provider) => provider.id === providerId)) {
+      items.push({ value: providerId, label: 'Selected provider' });
     }
-    selectedById = next;
+    return items;
+  });
+
+  const refreshProviderOptions = $derived<ProviderFilterOption[]>(
+    providers.map((provider) => ({ value: provider.id, label: provider.name }))
+  );
+
+  function handleProviderChange(nextProviderId: string) {
+    providerId = nextProviderId;
+    const target = nextProviderId ? `models?provider=${encodeURIComponent(nextProviderId)}` : 'models';
+    void goto(resolve(target), { replace: true, reset: false });
   }
 
-  function clearSelection() {
-    const origin = bulkBarEl;
-    selectedById = {};
-    void restoreFocusAfterUnmount(
-      [() => tableFieldsetEl?.querySelector<HTMLInputElement>('input[data-select-all]'), () => searchInputEl],
-      { origin, preventScroll: true }
-    );
-  }
-
-  async function toggle(entry: ProviderModelInventory, enabled: boolean) {
-    if (!canManage) return;
+  async function refreshProvider(targetProviderId: string): Promise<boolean> {
+    if (!canManage || !targetProviderId) return false;
     const current = capture();
-    await toggleAction.run(
+    return refreshAction.run(
       async () => {
-        const provider = await getProvider(entry.provider_id);
+        const provider = await getProvider(targetProviderId);
         if (!current()) return;
-        return applyModelChange(provider, entry.model.id, enabled, activation, current);
+        return discoverProviderModels(provider);
       },
-      async (receipt) => {
-        if (!receipt) return;
-        if (entry.model.id in selectedById) {
-          selectedById = { ...selectedById, [entry.model.id]: { ...entry, model: { ...entry.model, enabled } } };
-        }
+      async (updated) => {
+        if (!updated || !current()) return;
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
           queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog }),
+          queryClient.invalidateQueries({ queryKey: providerKeys.modelsOf(targetProviderId) }),
           queryClient.invalidateQueries({ queryKey: overviewKeys.root })
         ]);
-        notify(receipt.notice);
+        notify(updated.model_count ? 'Models refreshed.' : 'No models found. Add models manually.');
       },
-      {
-        key: entry.model.id,
-        failure: (error) => {
-          eligibilityVersion += 1;
-          void queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog });
-          void queryClient.invalidateQueries({ queryKey: providerKeys.summaries });
-          return message(error);
-        }
-      }
+      { key: 'refresh-models', failure: (error) => errorMessage(error, 'Could not refresh provider models.') }
     );
   }
 
-  async function bulkToggle(enabled: boolean) {
+  function handleRefreshClick() {
     if (!canManage) return;
-    const targets = enabled ? disabledSelected : enabledSelected;
-    if (targets.length === 0) return;
-    const current = capture();
-    const actionKey = enabled ? 'bulk-enable' : 'bulk-disable';
-    let shouldClearSelection = false;
-    const completed = await toggleAction.run(
-      () => applyBatchModelChange(targets, enabled, activation, current),
-      async (result) => {
-        if (!result) return;
-        if (result.updatedModelIds.length > 0) {
-          if (result.updatedModelIds.length === targets.length) {
-            if (result.error) {
-              selectedById = {};
-            } else {
-              shouldClearSelection = true;
-            }
-          } else {
-            const next = { ...selectedById };
-            for (const id of result.updatedModelIds) {
-              delete next[id];
-            }
-            selectedById = next;
-          }
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
-            queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog }),
-            queryClient.invalidateQueries({ queryKey: overviewKeys.root })
-          ]);
-          if (result.notice) notify(result.notice);
-        }
-        if (result.error) {
-          eligibilityVersion += 1;
-          if (result.updatedModelIds.length === 0) {
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
-              queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog })
-            ]);
-          }
-          throw new Error(result.error);
-        }
-      },
-      { key: actionKey, failure: (error) => message(error) }
-    );
-    if (!current()) return;
-    if (completed && shouldClearSelection) {
-      clearSelection();
-    } else if (!completed && toggleAction.error) {
-      await focusFormError(errorRegionEl);
+    if (providerId) {
+      void refreshProvider(providerId);
+      return;
+    }
+    refreshAction.dismiss();
+    refreshTargetId = providers[0]?.id ?? '';
+    refreshPickerOpen = true;
+  }
+
+  async function submitRefreshPicker(event: SubmitEvent) {
+    event.preventDefault();
+    if (!refreshTargetId) return;
+    const ok = await refreshProvider(refreshTargetId);
+    if (ok) {
+      refreshPickerOpen = false;
     }
   }
 </script>
 
-<div bind:this={errorRegionEl}>
-  <FormErrorSummary message={toggleAction.error} />
-</div>
-
-<div class="filter-bar" role="search">
-  <InputField
-    inline
-    class="search"
-    bind:inputEl={searchInputEl}
-    label="Search models"
-    type="search"
-    bind:value={search}
-    oninput={() => {
-      if (search === '') debounce.applyNow();
-      else debounce.schedule();
-    }}
-    placeholder="Search models or providers"
-  />
-  <SelectField label="Client surface" bind:value={surface} onchange={debounce.applyNow} options={surfaceLabels} />
-  <SelectField
-    label="Route eligibility"
-    bind:value={eligibility}
-    onchange={debounce.applyNow}
-    options={eligibilityLabels}
-  />
-  {#if canManage}<a class="button button-primary" href={resolve('providers/new')}> Discover models </a>
-  {/if}
-</div>
-
-<FilterStatus
-  count={inventory.length}
-  {filtering}
-  filterKey={`${applied.search}:${applied.surface}:${applied.eligibility}:${pagination.cursor ?? ''}`}
-  itemLabel={['model', 'models']}
-  paginated={Boolean(models.data?.nextCursor || pagination.cursor || pagination.history.length)}
-  emptyMessage={filtering ? 'No matching models' : 'No models discovered'}
-  pending={search !== applied.search ||
-    models.isPending ||
-    models.isError ||
-    models.isFetching ||
-    models.isPlaceholderData}
-  debounceMs={0}
-/>
-
-{#if canSelect && selectedEntries.length > 0}
-  <div class="bulk-action-bar" role="region" aria-label="Bulk model actions" bind:this={bulkBarEl}>
-    <span class="bulk-count">
-      {`${selectedEntries.length} ${selectedEntries.length === 1 ? 'model' : 'models'} selected`}
-    </span>
-    <div class="bulk-actions">
-      <Button variant="quiet" small onclick={clearSelection} busy={false} disabled={toggleAction.busy}>
-        Clear selection
-      </Button>
-      {#if canManage}
-        <Button
-          variant="secondary"
-          small
-          onclick={() => bulkToggle(true)}
-          busy={toggleAction.busy && toggleAction.key === 'bulk-enable'}
-          disabled={(toggleAction.busy && toggleAction.key !== 'bulk-enable') || disabledSelected.length === 0}
-        >
-          Enable selected
-        </Button>
-        <Button
-          variant="secondary"
-          small
-          onclick={() => bulkToggle(false)}
-          busy={toggleAction.busy && toggleAction.key === 'bulk-disable'}
-          disabled={(toggleAction.busy && toggleAction.key !== 'bulk-disable') || enabledSelected.length === 0}
-        >
-          Disable selected
-        </Button>
-      {/if}
-      {#if canPublish}
-        <Button
-          variant="primary"
-          small
-          onclick={() => (bulkOpen = true)}
-          busy={false}
-          disabled={toggleAction.busy || publishableSelected.length === 0}
-        >
-          Publish routes
-        </Button>
-      {/if}
-    </div>
-  </div>
-{/if}
-
-<QueryView
-  query={models}
-  loading="Loading models…"
-  failure={message(models.error)}
-  updating={models.isPlaceholderData}
-  emptyWhen={!inventory.length}
+<ModelInventoryWorkspace
+  {providerId}
+  {providerOptions}
+  onProviderChange={handleProviderChange}
+  externalBusy={refreshAction.busy && !refreshPickerOpen}
+  externalError={refreshPickerOpen ? '' : refreshAction.error}
 >
-  {#snippet empty()}
-    {#if !filtering}
-      <EmptyState title="No models discovered">
-        Connect a provider or refresh models on an existing provider to populate the model inventory.
-        {#snippet action()}<a class="button button-secondary" href={resolve('providers')}> Open providers </a>{/snippet}
-      </EmptyState>
-    {:else}
-      <EmptyState title="No matching models">
-        No models match the active search or filter criteria.
-        {#snippet action()}<Button busy={false} onclick={clearFilters}>Clear filters</Button>{/snippet}
-      </EmptyState>
+  {#snippet actions()}
+    {#if canManage}
+      <a class="button button-secondary" href={resolve('providers/new')}>Add provider</a>
+      <Button variant="primary" busy={refreshAction.busy && !refreshPickerOpen} onclick={handleRefreshClick}>
+        Refresh models
+      </Button>
     {/if}
   {/snippet}
-  <fieldset disabled={toggleAction.busy} bind:this={tableFieldsetEl}>
-    <ModelInventoryTable
-      {inventory}
-      {canManage}
-      {canPublish}
-      {selectedIds}
-      busy={toggleAction.busy}
-      updating={models.isPlaceholderData}
-      {eligibilityVersion}
-      onToggle={toggle}
-      onEdit={(entry) => (editing = entry)}
-      onSelect={selectModel}
-      onSelectAll={selectPageModels}
-    />
-  </fieldset>
-</QueryView>
+  {#snippet emptyAction()}
+    <a class="button button-secondary" href={resolve('providers')}>Open providers</a>
+  {/snippet}
+</ModelInventoryWorkspace>
 
-{#if !models.isPending && !models.isError}<CursorPagination
-    {...cursorPaginationProps(pagination, models.isPlaceholderData ? null : models.data?.nextCursor)}
-    label="Model pages"
-  />{/if}
-
-{#if editing}
-  <CapabilityEditor entry={editing} onClose={() => (editing = undefined)} />
+{#if refreshPickerOpen}
+  <FormDialog
+    title="Refresh models"
+    description="Choose an existing provider to discover and sync its available models."
+    busy={refreshAction.busy}
+    dirty={false}
+    canClose={() => !refreshAction.busy}
+    onClose={() => {
+      refreshPickerOpen = false;
+      refreshAction.dismiss();
+    }}
+  >
+    <form class="stack" onsubmit={submitRefreshPicker}>
+      <FormErrorSummary message={refreshAction.error} />
+      {#if refreshProviderOptions.length > 0}
+        <SelectField
+          label="Provider"
+          bind:value={refreshTargetId}
+          options={refreshProviderOptions}
+          disabled={refreshAction.busy}
+          required
+        />
+        <div class="form-actions">
+          <Button
+            variant="quiet"
+            type="button"
+            disabled={refreshAction.busy}
+            onclick={() => {
+              refreshPickerOpen = false;
+              refreshAction.dismiss();
+            }}
+          >
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" busy={refreshAction.busy} disabled={!refreshTargetId}>
+            Refresh models
+          </Button>
+        </div>
+      {:else}
+        <p class="muted">No providers are configured yet. Add a provider first to discover models.</p>
+        <div class="form-actions">
+          <Button
+            variant="quiet"
+            type="button"
+            onclick={() => {
+              refreshPickerOpen = false;
+            }}
+          >
+            Close
+          </Button>
+          <a class="button button-primary" href={resolve('providers/new')}>Add provider</a>
+        </div>
+      {/if}
+    </form>
+  </FormDialog>
 {/if}
-
-{#if bulkOpen && publishableSelected.length > 0}
-  <BulkPublishModelsDrawer
-    entries={publishableSelected}
-    onClose={() => (bulkOpen = false)}
-    onPublished={clearSelection}
-  />
-{/if}
-
-<style>
-  .filter-bar :global(.search) {
-    flex: 1 1 16rem;
-    max-width: 30rem;
-  }
-  .filter-bar > .button {
-    margin-left: auto;
-  }
-  .bulk-action-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.75rem;
-    padding: 0.625rem 0.875rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface-subtle);
-  }
-  .bulk-count {
-    font-size: var(--text-body-sm);
-    font-weight: 500;
-  }
-  .bulk-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-</style>

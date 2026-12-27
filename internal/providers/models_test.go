@@ -202,3 +202,16 @@ func TestSetDraftModelsFailsWithoutTouchOnMissingModel(t *testing.T) {
 		t.Fatalf("expected touch not to be called on error, got %d", tx.touchCount)
 	}
 }
+
+func TestInventoryRejectsInvalidProviderID(t *testing.T) {
+	t.Parallel()
+
+	for _, raw := range []string{"not-a-uuid", "123", "%20"} {
+		r := httptest.NewRequest("GET", "/api/v1/provider-models?provider_id="+raw, nil)
+		_, err := (&Server{}).inventory(r, authz.Principal{})
+		p, ok := errors.AsType[*problem.Problem](err)
+		if !ok || p.Status != 400 || p.Code != "invalid_query" {
+			t.Fatalf("expected 400 invalid_query for provider_id=%q, got %v", raw, err)
+		}
+	}
+}
