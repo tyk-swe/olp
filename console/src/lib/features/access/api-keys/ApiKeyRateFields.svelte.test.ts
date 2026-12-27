@@ -40,3 +40,45 @@ it('renders a non-control label while budget groups are pending and links label 
   expect(label?.getAttribute('for')).toBe(select?.id);
   expect(target.querySelector('.budget-inputs .form-field > span.field-label')).toBeNull();
 });
+
+it('disables Budget duration with helper text when Total / lifetime cost budget is blank and enables it once set', () => {
+  const props = $state({
+    form: createApiKeyFormState(),
+    errors: {},
+    canManage: true,
+    groups: { isPending: false, data: [] },
+    matchingGroups: [] as Array<{ id: string; name: string }>
+  });
+
+  const { target } = mountWithState(ApiKeyRateFields, props as never);
+  const totalInput = [...target.querySelectorAll('label')].find(
+    (label) => label.textContent?.trim() === 'Total / lifetime cost budget'
+  )?.control as HTMLInputElement;
+  const durationInput = [...target.querySelectorAll('label')].find(
+    (label) => label.textContent?.trim() === 'Budget duration'
+  )?.control as HTMLInputElement;
+
+  expect(totalInput).toBeInstanceOf(HTMLInputElement);
+  expect(durationInput).toBeInstanceOf(HTMLInputElement);
+  expect(durationInput.disabled).toBe(true);
+  expect(target.textContent).toContain('Set a total budget to enable custom duration.');
+
+  totalInput.value = '250.00';
+  totalInput.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+
+  expect(durationInput.disabled).toBe(false);
+  expect(target.textContent).toContain('Custom rolling window for the total budget');
+
+  durationInput.value = '30d';
+  durationInput.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  expect(props.form.budgetDuration).toBe('30d');
+
+  totalInput.value = '';
+  totalInput.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+
+  expect(durationInput.disabled).toBe(true);
+  expect(props.form.budgetDuration).toBe('');
+});

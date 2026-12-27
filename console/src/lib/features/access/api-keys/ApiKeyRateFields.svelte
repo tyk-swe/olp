@@ -4,6 +4,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { type listBudgetGroups } from '#lib/domain/budget-groups/api.js';
+  import { enforcementModeLabels } from '#lib/features/budgets/limitForm.js';
 
   import RunLimits from '#lib/features/budgets/RunLimits.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
@@ -23,9 +24,31 @@
     groups: { isPending: boolean; data?: Awaited<ReturnType<typeof listBudgetGroups>> };
     matchingGroups: Awaited<ReturnType<typeof listBudgetGroups>>;
   } = $props();
+
+  const hasTotalBudget = $derived(Boolean(form.totalCostLimit.trim()));
 </script>
 
 <div class="form-grid limits">
+  <InputField
+    label="Requests per minute"
+    type="number"
+    min="1"
+    inputmode="numeric"
+    value={form.requestsPerMinute}
+    oninput={(event) => (form.requestsPerMinute = event.currentTarget.value)}
+    disabled={!canManage}
+    error={errors.requestsPerMinute}
+  />
+  <InputField
+    label="Tokens per minute"
+    type="number"
+    min="1"
+    inputmode="numeric"
+    value={form.tokensPerMinute}
+    oninput={(event) => (form.tokensPerMinute = event.currentTarget.value)}
+    disabled={!canManage}
+    error={errors.tokensPerMinute}
+  />
   <InputField
     label="Concurrent requests"
     type="number"
@@ -36,6 +59,86 @@
     disabled={!canManage}
     error={errors.maxConcurrency}
   />
+</div>
+<div class="form-grid recurring-budgets">
+  <InputField
+    label="Daily cost budget"
+    error={errors.dailyCostLimit}
+    inputmode="decimal"
+    placeholder="10.00"
+    bind:value={form.dailyCostLimit}
+    disabled={!canManage}
+  />
+  <InputField
+    label="Weekly cost budget"
+    error={errors.weeklyCostLimit}
+    inputmode="decimal"
+    placeholder="100.00"
+    bind:value={form.weeklyCostLimit}
+    disabled={!canManage}
+  />
+  <InputField
+    label="Monthly cost budget"
+    error={errors.monthlyCostLimit}
+    inputmode="decimal"
+    placeholder="100.00"
+    bind:value={form.monthlyCostLimit}
+    disabled={!canManage}
+  />
+</div>
+<div class="form-grid custom-budget-inputs">
+  <InputField
+    label="Total / lifetime cost budget"
+    error={errors.totalCostLimit}
+    inputmode="decimal"
+    placeholder="500.00"
+    hint="Non-resetting lifetime cap unless a budget duration is set."
+    value={form.totalCostLimit}
+    oninput={(event) => {
+      form.totalCostLimit = event.currentTarget.value;
+      if (!form.totalCostLimit.trim()) form.budgetDuration = '';
+    }}
+    disabled={!canManage}
+  />
+  <InputField
+    label="Budget duration"
+    error={errors.budgetDuration}
+    placeholder="1h, 10d, 30d"
+    hint={hasTotalBudget
+      ? 'Custom rolling window for the total budget (units m, h, d, w).'
+      : 'Set a total budget to enable custom duration.'}
+    bind:value={form.budgetDuration}
+    disabled={!canManage || !hasTotalBudget}
+  />
+  <SelectField
+    label="Enforcement mode"
+    error={errors.enforcementMode}
+    hint={form.enforcementMode === 'soft'
+      ? 'Requests proceed past the limit; spend still accrues and alerts fire.'
+      : 'Requests are rejected with HTTP 429 once the limit is reached.'}
+    options={enforcementModeLabels}
+    bind:value={form.enforcementMode}
+    disabled={!canManage}
+  />
+</div>
+<p class="section-help">Leave blank for no limit. Budgets use the installation currency and time zone.</p>
+<div class="form-grid budget-inputs">
+  {#if groups.isPending}
+    <FormField id="budget-group" label="Shared budget group (optional)" hasControl={false}>
+      {#snippet control()}
+        <Skeleton label="Loading groups…" rows={1} />
+      {/snippet}
+    </FormField>
+  {:else}
+    <SelectField
+      id="budget-group"
+      label="Shared budget group (optional)"
+      placeholder="No shared group"
+      bind:value={form.budgetGroupId}
+      disabled={!canManage}
+      options={matchingGroups.map((group) => ({ value: group.id, label: group.name }))}
+    />
+  {/if}
   <SelectField
     label="Admission priority"
     bind:value={form.priority}
@@ -55,59 +158,6 @@
     options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
   />
 </div>
-<div class="form-grid budget-inputs">
-  {#if groups.isPending}
-    <FormField id="budget-group" label="Shared budget group (optional)" hasControl={false}>
-      {#snippet control()}
-        <Skeleton label="Loading groups…" rows={1} />
-      {/snippet}
-    </FormField>
-  {:else}
-    <SelectField
-      id="budget-group"
-      label="Shared budget group (optional)"
-      placeholder="No shared group"
-      bind:value={form.budgetGroupId}
-      disabled={!canManage}
-      options={matchingGroups.map((group) => ({ value: group.id, label: group.name }))}
-    />
-  {/if}
-  <InputField
-    label="Daily cost budget (optional)"
-    error={errors.dailyCostLimit}
-    inputmode="decimal"
-    placeholder="10.00"
-    bind:value={form.dailyCostLimit}
-    disabled={!canManage}
-  />
-  <InputField
-    label="Weekly cost budget (optional)"
-    error={errors.weeklyCostLimit}
-    inputmode="decimal"
-    placeholder="100.00"
-    bind:value={form.weeklyCostLimit}
-    disabled={!canManage}
-  />
-</div>
-<div class="form-grid custom-budget-inputs">
-  <InputField
-    label="Total / lifetime cost budget (optional)"
-    error={errors.totalCostLimit}
-    inputmode="decimal"
-    placeholder="500.00"
-    hint="Non-resetting lifetime cap unless a budget duration is set."
-    bind:value={form.totalCostLimit}
-    disabled={!canManage}
-  />
-  <InputField
-    label="Budget duration (optional)"
-    error={errors.budgetDuration}
-    placeholder="1h, 10d, 30d"
-    hint="Custom rolling window for the total budget (units m, h, d, w)."
-    bind:value={form.budgetDuration}
-    disabled={!canManage}
-  />
-</div>
 <RunLimits
   prefix="key-run"
   value={form.runLimits}
@@ -117,18 +167,17 @@
 
 <style>
   .limits,
+  .recurring-budgets,
+  .custom-budget-inputs,
   .budget-inputs {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .custom-budget-inputs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  @media (max-width: 40rem) {
+  @media (max-width: 48rem) {
     .limits,
-    .budget-inputs,
-    .custom-budget-inputs {
+    .recurring-budgets,
+    .custom-budget-inputs,
+    .budget-inputs {
       grid-template-columns: 1fr;
     }
   }

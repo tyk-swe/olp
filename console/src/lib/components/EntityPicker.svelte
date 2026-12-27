@@ -20,6 +20,7 @@
     readonly = false,
     required = false,
     allowCustom = false,
+    maxlength,
     manualLabel,
     manualPlaceholder: customManualPlaceholder,
     onchange,
@@ -40,6 +41,7 @@
     readonly?: boolean;
     required?: boolean;
     allowCustom?: boolean;
+    maxlength?: number;
     manualLabel?: string;
     manualPlaceholder?: string;
     onchange?: (value: string) => void;
@@ -207,6 +209,15 @@
     onchange?.(nextValue);
   }
 
+  function commitMultiple(optionValue: string) {
+    const trimmed = optionValue.trim();
+    if (!trimmed) return;
+    if (!selectedValues.includes(trimmed)) {
+      rememberOption(trimmed);
+      emitMultiple([...selectedValues, trimmed]);
+    }
+  }
+
   function toggleMulti(optionValue: string) {
     if (selectedValues.includes(optionValue)) {
       emitMultiple(selectedValues.filter((item) => item !== optionValue));
@@ -304,18 +315,23 @@
   function handleFocusOut(event: FocusEvent) {
     const related = event.relatedTarget as Node | null;
     if (related && container?.contains(related)) return;
-    if (open && !multiple && search.trim()) {
-      const query = search.trim().toLowerCase();
+    const trimmed = search.trim();
+    if (open && trimmed) {
+      const query = trimmed.toLowerCase();
       const exact = allOptions.find(
         (option) => option.value.toLowerCase() === query || option.label.toLowerCase() === query
       );
-      if (exact) {
-        selectSingle(exact.value);
-        return;
-      }
-      if (allowCustom) {
-        selectSingle(search.trim());
-        return;
+      if (!multiple) {
+        if (exact) {
+          selectSingle(exact.value);
+          return;
+        }
+        if (allowCustom) {
+          selectSingle(trimmed);
+          return;
+        }
+      } else if (allowCustom) {
+        commitMultiple(exact ? exact.value : trimmed);
       }
     }
     closeDropdown();
@@ -382,6 +398,9 @@
         } else {
           selectSingle(chosen.value);
         }
+      } else if (open && multiple && allowCustom && search.trim()) {
+        event.preventDefault();
+        toggleMulti(search.trim());
       }
     } else if (event.key === 'Backspace' && multiple && search === '' && selectedValues.length > 0) {
       event.preventDefault();
@@ -431,6 +450,7 @@
           {id}
           {name}
           class="mono"
+          {maxlength}
           value={manualValue}
           {disabled}
           {readonly}
@@ -496,6 +516,7 @@
           {name}
           type="text"
           role="combobox"
+          {maxlength}
           class="combobox-input"
           class:has-left-icon={open}
           class:has-clear={!multiple && !!value && !required && !disabled && !readonly}

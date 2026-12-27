@@ -1,14 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import Advanced from '#lib/components/Advanced.svelte';
-  import QueryError from '#lib/components/QueryError.svelte';
-  import Skeleton from '#lib/components/Skeleton.svelte';
-  import CheckField from '#lib/components/CheckField.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import InputField from '#lib/components/InputField.svelte';
-  import SelectField from '#lib/components/SelectField.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import Button from '#lib/components/Button.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -18,11 +16,12 @@
   const services = useServiceCapabilities();
   import { focusFormError, focusErrorSummary } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
-  import { routeQueries } from '#lib/domain/routes/api.js';
+  import { limitTemplateOptions, routeGroupOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { notificationQueries } from '#lib/features/notifications/api.js';
   import { canChangeNotification } from '#lib/features/notifications/presentation.js';
-  import { enforcementModeLabels } from '#lib/features/budgets/limitForm.js';
   import InlineThresholdAlerts from '#lib/features/budgets/InlineThresholdAlerts.svelte';
+  import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
+  import { namedLimitRowErrors, type NamedLimitRowError } from '#lib/features/budgets/namedLimits.js';
   import {
     availableDestinations,
     inlineAlertRows,
@@ -95,11 +94,17 @@
   let initialized = $state(false);
   let alertRows = $state<InlineAlertRow[]>([]);
   let alertRowErrors = $state<Record<string, InlineAlertRowError>>({});
+  let routeLimitRowErrors = $state<Record<string, NamedLimitRowError>>({});
+  let modelLimitRowErrors = $state<Record<string, NamedLimitRowError>>({});
   let alertError = $state('');
   let alertsSignature = $state('');
   let savedAlertRowsKey = $state('');
-  const routes = createQuery(routeQueries.all);
   const groups = createQuery(budgetGroupQueries.all);
+
+  const routeScopeItems = [
+    { value: 'all', label: 'All routes in scope' },
+    { value: 'selected', label: 'Selected routes and groups' }
+  ] as const;
 
   const formProject = $derived(editing ? (editing.project_id ?? null) : form.projectId || null);
   const matchingGroups = $derived((groups.data ?? []).filter((group) => group.project_id === formProject));
@@ -192,6 +197,8 @@
 
     alertRowErrors = {};
     alertError = '';
+    routeLimitRowErrors = namedLimitRowErrors(form.routeLimits, 'route');
+    modelLimitRowErrors = namedLimitRowErrors(form.modelLimits, 'model');
 
     const result = compileApiKeyPolicy(
       form,
@@ -277,91 +284,136 @@
       </div>
     </section>
     <section aria-labelledby="routes-heading">
-      <h2 id="routes-heading">Allowed routes</h2>
-      <CheckField
-        bind:checked={form.allowAllRoutes}
-        disabled={Boolean(form.allowedRoutes.length || form.allowedRouteGroups.trim())}
-        label="Allow all current and future routes in scope"
-      />
-      {#if errors.allowedRoutes}<p class="inline-problem" role="alert" tabindex="-1" data-error-summary>
-          {errors.allowedRoutes}
-        </p>{/if}
-      {#if formProject}
-        <InputField
-          label="Allowed route groups"
-          bind:value={form.allowedRouteGroups}
-          error={errors.allowedRouteGroups}
-          disabled={form.allowAllRoutes}
-          hint="Comma-separated group names. Grants access in addition to selected routes."
+      <div class="section-heading routes-header">
+        <h2 id="routes-heading">Allowed routes</h2>
+        <SegmentedRadioGroup
+          label="Route scope mode"
+          hideLabel
+          name="route-scope-mode"
+          value={form.allowAllRoutes ? 'all' : 'selected'}
+          items={routeScopeItems}
+          disabled={!canManage}
+          onChange={(mode) => {
+            form.allowAllRoutes = mode === 'all';
+            touch();
+          }}
         />
-      {/if}
-      <div class="routes">
-        {#if routes.isPending}<Skeleton label="Loading routes…" rows={2} />{:else if routes.isError}<QueryError
-            query={routes}
-            message="Routes are unavailable, so route restrictions cannot be reviewed."
-          />{:else}{#each routes.data ?? [] as route (route.id)}<CheckField
-              checked={form.allowedRoutes.includes(route.slug)}
+      </div>
+      <div class="form-grid route-pickers" class:is-single={!formProject}>
+        <FormField
+          label="Routes"
+          error={errors.allowedRoutes}
+          hint={form.allowAllRoutes
+            ? 'All current and future routes in scope are allowed.'
+            : 'Search and select allowed routes.'}
+        >
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              multiple
+              source={routeSlugOptions}
+              emptyLabel="Search routes…"
+              placeholder="Search routes…"
+              manualLabel="Enter route slugs"
+              manualPlaceholder="openai/*, anthropic/claude-sonnet-4"
               disabled={!canManage || form.allowAllRoutes}
-              onchange={(event) =>
-                (form.allowedRoutes = toggle(form.allowedRoutes, route.slug, event.currentTarget.checked))}
-            >
-              <code>{route.slug}</code>
-            </CheckField>
-          {/each}{#if !routes.data?.length}
-            <span>No routes are configured yet.</span>
-          {/if}
+              bind:values={form.allowedRoutes}
+              onvalueschange={() => touch()}
+            />
+          {/snippet}
+        </FormField>
+        {#if formProject}
+          <FormField
+            label="Route groups"
+            error={errors.allowedRouteGroups}
+            hint={form.allowAllRoutes
+              ? 'Disabled while all routes in scope are allowed.'
+              : 'Grants access in addition to selected routes.'}
+          >
+            {#snippet control(attributes)}
+              {#key formProject}
+                <EntityPicker
+                  {...attributes}
+                  multiple
+                  allowCustom
+                  source={routeGroupOptions(formProject)}
+                  emptyLabel="Search route groups…"
+                  placeholder="Search route groups…"
+                  manualLabel="Enter route group names"
+                  manualPlaceholder="checkout-tier-1"
+                  disabled={!canManage || form.allowAllRoutes}
+                  bind:value={form.allowedRouteGroups}
+                  onchange={() => touch()}
+                />
+              {/key}
+            {/snippet}
+          </FormField>
         {/if}
       </div>
     </section>
 
     <section aria-labelledby="limits-heading">
       <div class="section-heading">
-        <h2 id="limits-heading">Limits (optional)</h2>
+        <h2 id="limits-heading">Budgets &amp; Limits</h2>
         {#if form.enforcementMode === 'soft'}
           <StatusBadge label="Soft cap" tone="warning" />
         {/if}
       </div>
-      <div class="form-grid">
+      <ApiKeyRateFields bind:form {errors} {canManage} {groups} {matchingGroups} />
+      {#if formProject}
+        <FormField
+          label="Limit template"
+          full
+          error={errors.limitTemplate}
+          hint="Stricter of template or inline limit applies."
+        >
+          {#snippet control(attributes)}
+            {#key formProject}
+              <EntityPicker
+                {...attributes}
+                source={limitTemplateOptions(formProject)}
+                emptyLabel="Choose a limit template"
+                allowCustom
+                disabled={!canManage}
+                manualLabel="Enter template name"
+                manualPlaceholder="Template name"
+                bind:value={form.limitTemplate}
+                onchange={() => touch()}
+              />
+            {/key}
+          {/snippet}
+        </FormField>
+      {:else}
         <InputField
-          label="Requests per minute"
-          type="number"
-          min="1"
-          inputmode="numeric"
-          value={form.requestsPerMinute}
-          oninput={(event) => (form.requestsPerMinute = event.currentTarget.value)}
+          label="Limit template"
+          full
+          bind:value={form.limitTemplate}
+          error={errors.limitTemplate}
+          maxlength={100}
           disabled={!canManage}
-          error={errors.requestsPerMinute}
+          hint="Stricter of template or inline limit applies."
         />
-        <InputField
-          label="Tokens per minute"
-          type="number"
-          min="1"
-          inputmode="numeric"
-          value={form.tokensPerMinute}
-          oninput={(event) => (form.tokensPerMinute = event.currentTarget.value)}
-          disabled={!canManage}
-          error={errors.tokensPerMinute}
-        />
-        <InputField
-          label="Monthly cost budget"
-          error={errors.monthlyCostLimit}
-          inputmode="decimal"
-          placeholder="100.00"
-          bind:value={form.monthlyCostLimit}
-          disabled={!canManage}
-        />
-        <SelectField
-          label="Enforcement mode"
-          error={errors.enforcementMode}
-          hint={form.enforcementMode === 'soft'
-            ? 'Requests proceed past the limit; spend still accrues and alerts fire.'
-            : 'Requests are rejected with HTTP 429 once the limit is reached.'}
-          options={enforcementModeLabels}
-          bind:value={form.enforcementMode}
-          disabled={!canManage}
-        />
-      </div>
-      <p class="section-help">Leave blank for no limit. Budgets use the installation currency and time zone.</p>
+      {/if}
+      <NamedLimitFields
+        kind="route"
+        bind:form={form.routeLimits}
+        rowErrors={routeLimitRowErrors}
+        disabled={!canManage}
+        onchange={() => {
+          routeLimitRowErrors = {};
+          touch();
+        }}
+      />
+      <NamedLimitFields
+        kind="model"
+        bind:form={form.modelLimits}
+        rowErrors={modelLimitRowErrors}
+        disabled={!canManage}
+        onchange={() => {
+          modelLimitRowErrors = {};
+          touch();
+        }}
+      />
       {#if budget && services.limitsEnforced}
         <ApiKeySpendingFields
           {budget}
@@ -392,11 +444,10 @@
         />
       {/if}
     </section>
-    <Advanced label="Advanced access & limits" defer={false}>
+    {#if errors.advanced}
       <FormErrorSummary message={errors.advanced} />
-      <ApiKeyScopeFields bind:form {errors} {canManage} projectId={formProject ?? ''} {toggle} {touch} />
-      <ApiKeyRateFields bind:form {errors} {canManage} {groups} {matchingGroups} />
-    </Advanced>
+    {/if}
+    <ApiKeyScopeFields bind:form {errors} {canManage} projectId={formProject ?? ''} {toggle} {touch} />
   </fieldset>
   <ApiKeyOverlaps overlaps={overlaps ?? []} />
   {#if publicationBlocked}<p class="section-help" role="status">
@@ -424,6 +475,7 @@
 <style>
   .key-form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     max-width: 66rem;
     gap: 1.5rem;
     margin-top: 1.5rem;
@@ -432,6 +484,8 @@
 
   .fields {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: 1.25rem;
   }
 
@@ -439,14 +493,28 @@
     grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
   }
 
-  .routes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 1.25rem;
+  .routes-header {
+    justify-content: space-between;
+  }
+
+  .route-pickers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .route-pickers.is-single {
+    grid-template-columns: 1fr;
+  }
+
+  @media (max-width: 48rem) {
+    .route-pickers {
+      grid-template-columns: 1fr;
+    }
   }
 
   .fields > section {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: var(--space);
   }
 

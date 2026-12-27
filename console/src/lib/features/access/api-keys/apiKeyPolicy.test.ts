@@ -140,3 +140,117 @@ it('defaults enforcement_mode to hard, preserves soft mode on edit, and maps ser
   expect(buildApiKeyPolicyInput(edited, softKey).enforcement_mode).toBe('soft');
   expect(serverFields.enforcement_mode).toBe('enforcementMode');
 });
+
+it('allows switching to allowAllRoutes without clearing preserved route and route-group selections until save', () => {
+  const form = {
+    ...createApiKeyFormState(null),
+    name: 'Scoped-to-all key',
+    allowAllRoutes: true,
+    allowedRoutes: ['openai/gpt-4o'],
+    allowedRouteGroups: 'checkout-tier-1'
+  };
+  const compiled = compileApiKeyPolicy(form, { kind: 'create' });
+  expect(compiled.ok).toBe(true);
+  if (compiled.ok) {
+    expect(compiled.value.input).toMatchObject({
+      allow_all_routes: true,
+      allowed_routes: [],
+      allowed_route_groups: []
+    });
+  }
+});
+
+it('reports limitTemplate and advanced errors alongside invalid named-limit rows without masking them', () => {
+  const form = {
+    ...createApiKeyFormState(null),
+    name: 'Invalid policy key',
+    allowAllRoutes: true,
+    limitTemplate: 'bad template!',
+    scopes: [],
+    routeLimits: [
+      {
+        id: 'row-1',
+        name: 'openai/gpt-4o',
+        limits: {
+          requests_per_minute: '',
+          tokens_per_minute: '',
+          max_concurrency: '',
+          daily_cost_limit: '-5',
+          weekly_cost_limit: '',
+          monthly_cost_limit: '',
+          total_cost_limit: '',
+          budget_duration: '',
+          cost_basis: 'cost',
+          enforcement_mode: 'hard'
+        }
+      }
+    ]
+  };
+  const compiled = compileApiKeyPolicy(form, { kind: 'create' });
+  expect(compiled).toMatchObject({
+    ok: false,
+    fieldErrors: {
+      limitTemplate: 'Choose a project and a valid limit template name.',
+      advanced: 'Select at least one scope.',
+      namedLimits: expect.stringContaining('positive decimals')
+    }
+  });
+});
+
+it('keeps per-row named-limit errors off advanced while routing entry-count overflow to advanced', () => {
+  const invalidRowForm = {
+    ...createApiKeyFormState(null),
+    name: 'Row error key',
+    allowAllRoutes: true,
+    routeLimits: [
+      {
+        id: 'row-1',
+        name: 'openai/gpt-4o',
+        limits: {
+          requests_per_minute: '',
+          tokens_per_minute: '',
+          max_concurrency: '',
+          daily_cost_limit: '-1',
+          weekly_cost_limit: '',
+          monthly_cost_limit: '',
+          total_cost_limit: '',
+          budget_duration: '',
+          cost_basis: 'cost',
+          enforcement_mode: 'hard'
+        }
+      }
+    ]
+  };
+  const rowResult = compileApiKeyPolicy(invalidRowForm, { kind: 'create' });
+  expect(rowResult.ok).toBe(false);
+  if (!rowResult.ok) {
+    expect(rowResult.fieldErrors.namedLimits).toBeTruthy();
+    expect(rowResult.fieldErrors.advanced).toBeUndefined();
+  }
+
+  const overflowForm = {
+    ...createApiKeyFormState(null),
+    name: 'Overflow key',
+    allowAllRoutes: true,
+    routeLimits: Array.from({ length: 101 }, (_, index) => ({
+      id: `row-${index}`,
+      name: `route-${index}`,
+      limits: {
+        requests_per_minute: '',
+        tokens_per_minute: '',
+        max_concurrency: '',
+        daily_cost_limit: '',
+        weekly_cost_limit: '',
+        monthly_cost_limit: '',
+        total_cost_limit: '',
+        budget_duration: '',
+        cost_basis: 'cost',
+        enforcement_mode: 'hard'
+      }
+    }))
+  };
+  expect(compileApiKeyPolicy(overflowForm, { kind: 'create' })).toMatchObject({
+    ok: false,
+    fieldErrors: { advanced: 'Use at most 100 routes.' }
+  });
+});

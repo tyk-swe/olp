@@ -3,8 +3,18 @@ import { apiKeyKeys, listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/ap
 import { budgetGroupOptions } from '#lib/domain/budget-groups/api.js';
 import { entityOptions, namedOptions, paginatedEntityOptions } from '#lib/domain/entityQuery.js';
 import { organizationOptions } from '#lib/domain/organizations/api.js';
-import { getProjectLimitTemplates, projectKeys, projectOptions } from '#lib/domain/projects/api.js';
-import { providerOptions } from '#lib/domain/providers/api.js';
+import {
+  getProjectLimitTemplates,
+  getProjectRouteGroups,
+  projectKeys,
+  projectOptions
+} from '#lib/domain/projects/api.js';
+import {
+  listProviderModelInventoryPage,
+  providerKeys,
+  providerOptions,
+  type ProviderModelInventory
+} from '#lib/domain/providers/api.js';
 import {
   listPublicationPage,
   publicationKeys,
@@ -155,6 +165,45 @@ export const pricingRevisionOptions = (params?: EntitySourceParams) =>
         label: `Revision ${revision.revision}`,
         detail: revision.source_name ?? revision.id.slice(0, 8)
       })
+    },
+    params
+  );
+
+export function routeGroupOptions(projectId: string | (() => string)): EntitySource {
+  return (params?: EntitySourceParams) => {
+    const readProjectId = () => (typeof projectId === 'function' ? projectId() : projectId).trim();
+    return entityOptions(
+      () => {
+        const id = readProjectId();
+        return {
+          queryKey: [...projectKeys.routeGroups(id), 'picker'] as const,
+          queryFn: async ({ signal }) => {
+            const doc = await getProjectRouteGroups(id, signal);
+            return Object.keys(doc.groups).sort((a, b) => a.localeCompare(b));
+          }
+        };
+      },
+      'GET /api/v1/projects/{project_id}/route-groups',
+      (name) => ({ value: name, label: name }),
+      { ...params, enabled: () => Boolean(readProjectId()) && (params?.enabled ? params.enabled() : true) }
+    );
+  };
+}
+
+export const upstreamModelOptions: EntitySource = (params?: EntitySourceParams) =>
+  paginatedEntityOptions(
+    {
+      queryKey: (search) => [...providerKeys.modelCatalog, 'picker', 'upstream', search] as const,
+      queryFn: ({ cursor, search, signal }) =>
+        listProviderModelInventoryPage(cursor, undefined, signal, search || undefined),
+      route: 'GET /api/v1/provider-models',
+      format: (entry: ProviderModelInventory) => ({
+        value: entry.model.upstream_model,
+        label: entry.model.upstream_model,
+        detail: entry.provider_name || entry.model.display_name || undefined
+      }),
+      filter: (option) => option.value.length > 0,
+      serverFiltered: true
     },
     params
   );

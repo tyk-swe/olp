@@ -7,13 +7,13 @@ export const limitFields = [
   { key: 'requests_per_minute', label: 'Requests per minute', kind: 'numeric', placeholder: 'Unlimited' },
   { key: 'tokens_per_minute', label: 'Tokens per minute', kind: 'numeric', placeholder: 'Unlimited' },
   { key: 'max_concurrency', label: 'Concurrent requests', kind: 'numeric', placeholder: 'Unlimited' },
-  { key: 'daily_cost_limit', label: 'Daily budget (USD)', kind: 'decimal', placeholder: 'Unlimited' },
-  { key: 'weekly_cost_limit', label: 'Weekly budget (USD)', kind: 'decimal', placeholder: 'Unlimited' },
-  { key: 'monthly_cost_limit', label: 'Monthly budget (USD)', kind: 'decimal', placeholder: 'Unlimited' }
+  { key: 'daily_cost_limit', label: 'Daily budget', kind: 'decimal', placeholder: 'Unlimited' },
+  { key: 'weekly_cost_limit', label: 'Weekly budget', kind: 'decimal', placeholder: 'Unlimited' },
+  { key: 'monthly_cost_limit', label: 'Monthly budget', kind: 'decimal', placeholder: 'Unlimited' }
 ] as const;
 export const keyScopedLimitFields = [
   ...limitFields,
-  { key: 'total_cost_limit', label: 'Total / lifetime budget (USD)', kind: 'decimal', placeholder: 'Unlimited' },
+  { key: 'total_cost_limit', label: 'Total / lifetime budget', kind: 'decimal', placeholder: 'Unlimited' },
   { key: 'budget_duration', label: 'Budget duration', kind: 'duration', placeholder: 'Lifetime (e.g. 1h, 10d, 30d)' }
 ] as const;
 

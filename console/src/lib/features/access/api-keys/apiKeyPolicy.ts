@@ -1,5 +1,6 @@
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import {
+  namedLimitEditors,
   namedLimitForm,
   keyScopedNamedLimitsInput,
   namedLimitsError,
@@ -12,7 +13,7 @@ import { validateApiKey } from './keyValidation';
 import { policyForm, policyInput, policyError, type PolicyForm } from '../end-users/policy';
 import type { CreateApiKeyInput, UpdateApiKeyInput } from '#lib/features/access/api-keys/api.js';
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
-import { normalizeDecimal, wholeNumber, type Validation } from '#lib/editing/validation.js';
+import { normalizeDecimal, wholeNumber, type FieldErrors, type Validation } from '#lib/editing/validation.js';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import type { components } from '#lib/management/schema.js';
@@ -132,11 +133,11 @@ export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey |
     project_id: state.projectId || null,
     budget_group_id: state.budgetGroupId || null,
     scopes: state.scopes,
-    allowed_routes: state.allowedRoutes,
+    allowed_routes: state.allowAllRoutes ? [] : state.allowedRoutes,
     allow_all_routes: state.allowAllRoutes,
     allowed_toolsets: groupNames(state.allowedToolsets),
     allowed_agents: groupNames(state.allowedAgents),
-    allowed_route_groups: groupNames(state.allowedRouteGroups),
+    allowed_route_groups: state.allowAllRoutes ? [] : groupNames(state.allowedRouteGroups),
     rotation_interval_days: state.rotationIntervalDays.trim() ? Number(state.rotationIntervalDays) : null,
     allowed_cidrs: keyCIDRs(state.allowedCIDRs),
     requests_per_minute: optionalWholeNumber(state.requestsPerMinute),
@@ -212,7 +213,7 @@ export const serverFields = {
   attribution_defaults: 'advanced'
 } as const;
 
-export type PolicyField = (typeof serverFields)[keyof typeof serverFields];
+export type PolicyField = (typeof serverFields)[keyof typeof serverFields] | 'namedLimits';
 export type ApiKeyPolicyResult = Validation<ApiKeyPolicyCommand, PolicyField>;
 
 export function compileApiKeyPolicy(
@@ -248,7 +249,7 @@ export function compileApiKeyPolicy(
   );
   const restricted = Boolean(form.allowedRoutes.length || groupNames(form.allowedRouteGroups).length);
   const routeError =
-    form.allowAllRoutes === restricted
+    !form.allowAllRoutes && !restricted
       ? { allowedRoutes: 'Select routes or groups, or explicitly allow all routes.' }
       : {};
   const errors = {
@@ -265,23 +266,38 @@ export function compileApiKeyPolicy(
       )
     : undefined;
   const limitTemplate = form.limitTemplate.trim();
-  const formError = rotationError
-    ? rotationError
-    : limitTemplate && (!project || !validRouteSlug(limitTemplate))
+  const limitTemplateError =
+    limitTemplate && (!project || !validRouteSlug(limitTemplate))
       ? 'Choose a project and a valid limit template name.'
-      : form.endUserPolicy.enabled && !form.endUserSource
-        ? 'Choose an identifier source before enabling end-user limits.'
-        : namedLimitsError(form.routeLimits, 'route') ||
-          namedLimitsError(form.modelLimits, 'model') ||
-          policyError(form.endUserPolicy) ||
-          attributionError(form.attributionPolicy) ||
-          groupNamesError(groupNames(form.allowedRouteGroups)) ||
-          (groupNames(form.allowedRouteGroups).length && !project
-            ? 'Route groups require a project-scoped key.'
-            : '') ||
-          (form.scopes.length ? '' : 'Select at least one scope.');
-  if (formError || Object.keys(errors).length)
-    return { ok: false, fieldErrors: { ...errors, ...(formError ? { advanced: formError } : {}) } };
+      : '';
+  const routeGroupError = form.allowAllRoutes
+    ? ''
+    : groupNamesError(groupNames(form.allowedRouteGroups)) ||
+      (groupNames(form.allowedRouteGroups).length && !project ? 'Route groups require a project-scoped key.' : '');
+  const namedLimitOverflowError =
+    form.routeLimits.length > namedLimitEditors.route.maxEntries
+      ? `Use at most ${namedLimitEditors.route.maxEntries} ${namedLimitEditors.route.plural}.`
+      : form.modelLimits.length > namedLimitEditors.model.maxEntries
+        ? `Use at most ${namedLimitEditors.model.maxEntries} ${namedLimitEditors.model.plural}.`
+        : '';
+  const namedLimitError = namedLimitsError(form.routeLimits, 'route') || namedLimitsError(form.modelLimits, 'model');
+  const advancedError =
+    (form.endUserPolicy.enabled && !form.endUserSource
+      ? 'Choose an identifier source before enabling end-user limits.'
+      : '') ||
+    policyError(form.endUserPolicy) ||
+    attributionError(form.attributionPolicy) ||
+    (form.scopes.length ? '' : 'Select at least one scope.') ||
+    namedLimitOverflowError;
+  const fieldErrors: FieldErrors<PolicyField> = {
+    ...errors,
+    ...(rotationError ? { rotationIntervalDays: rotationError } : {}),
+    ...(limitTemplateError ? { limitTemplate: limitTemplateError } : {}),
+    ...(routeGroupError ? { allowedRouteGroups: routeGroupError } : {}),
+    ...(namedLimitError && !namedLimitOverflowError ? { namedLimits: namedLimitError } : {}),
+    ...(advancedError ? { advanced: advancedError } : {})
+  };
+  if (Object.keys(fieldErrors).length) return { ok: false, fieldErrors };
   const input = buildApiKeyPolicyInput(form, editing);
   if (context.kind === 'create') return { ok: true, value: { kind: 'create', input } };
   const { project_id: _project, ...update } = input;

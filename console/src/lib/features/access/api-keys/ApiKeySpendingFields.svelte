@@ -86,7 +86,7 @@
         <SelectField
           inline
           label="Reset scope"
-          placeholder="Total key spend"
+          placeholder="All budget windows"
           bind:value={selectedModel}
           disabled={resetting}
           options={modelLimitNames.map((model) => ({ value: model, label: `Model: ${model}` }))}
@@ -108,7 +108,7 @@
 {#if confirmingReset}
   <ConfirmDialog
     title="Reset API key spend?"
-    body={`This zeroes accrued spend for ${resetScopeLabel} from now forward. Historical usage facts are preserved for billing and auditing.`}
+    body={`This zeroes accrued spend for ${resetScopeLabel} from now forward. Historical usage records are preserved for billing and auditing.`}
     confirmLabel="Reset spend"
     danger
     disabled={resetting}
@@ -170,9 +170,15 @@
 
   .spend-reset-controls {
     display: flex;
+    max-width: 100%;
+    min-width: 0;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  .spend-reset-controls :global(select) {
+    max-width: 100%;
   }
 
   @media (max-width: 40rem) {
