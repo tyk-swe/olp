@@ -51,7 +51,7 @@ func readPages(r io.Reader, cursor batches.Cursor, file string, phase batches.Ph
 		return cursor, bytesRead, "", cause
 	}
 	for {
-		raw, ok, err := readLine(reader)
+		raw, ok, err := batches.ReadBoundedLine(reader)
 		if err != nil {
 			return partial(err)
 		}
@@ -110,7 +110,7 @@ func hashLines(r io.Reader, maxBytes int64) (string, int64, error) {
 	hash := sha256.New()
 	var total int64
 	for {
-		raw, ok, err := readLine(reader)
+		raw, ok, err := batches.ReadBoundedLine(reader)
 		if err != nil {
 			return "", total, err
 		}
@@ -122,32 +122,5 @@ func hashLines(r io.Reader, maxBytes int64) (string, int64, error) {
 			return "", total, batches.ErrBatchTooLarge
 		}
 		hash.Write(raw)
-	}
-}
-
-func readLine(reader *bufio.Reader) ([]byte, bool, error) {
-	var line []byte
-	for {
-		part, err := reader.ReadSlice('\n')
-		if len(line)+len(part) > batches.MaxLineBytes+1 {
-			return nil, false, batches.ErrLineTooLarge
-		}
-		line = append(line, part...)
-		switch err {
-		case nil:
-			return line, true, nil
-		case bufio.ErrBufferFull:
-			continue
-		case io.EOF:
-			if len(line) == 0 {
-				return nil, false, nil
-			}
-			if len(bytes.TrimSuffix(line, []byte{'\r'})) > batches.MaxLineBytes {
-				return nil, false, batches.ErrLineTooLarge
-			}
-			return line, true, nil
-		default:
-			return nil, false, err
-		}
 	}
 }

@@ -483,7 +483,7 @@ func buildBoundedPreview(ctx context.Context, r io.Reader, streamName string, li
 	var summary *batch.GuardrailSummary
 
 	for {
-		raw, ok, err := readPreviewLine(reader)
+		raw, ok, err := batches.ReadBoundedLine(reader)
 		if err != nil {
 			return resp, err
 		}
@@ -605,28 +605,4 @@ func truncateExcerpt(s string, maxLen int) string {
 		return s
 	}
 	return s[:maxLen] + "…"
-}
-
-func readPreviewLine(reader *bufio.Reader) ([]byte, bool, error) {
-	var line []byte
-	for {
-		part, err := reader.ReadSlice('\n')
-		if len(line)+len(part) > batches.MaxLineBytes+1 {
-			return nil, false, batches.ErrLineTooLarge
-		}
-		line = append(line, part...)
-		switch err {
-		case nil:
-			return line, true, nil
-		case bufio.ErrBufferFull:
-			continue
-		case io.EOF:
-			if len(line) == 0 {
-				return nil, false, nil
-			}
-			return line, true, nil
-		default:
-			return nil, false, err
-		}
-	}
 }
