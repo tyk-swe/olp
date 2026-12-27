@@ -89,6 +89,24 @@
     { value: 'json_schema', label: 'JSON schema' }
   ];
   const defaultNewToolSchema = '{\n  "type": "object",\n  "properties": {},\n  "required": []\n}';
+  const toolSources = [
+    { value: 'inline', label: 'Inline JSON' },
+    { value: 'toolsets', label: 'Published toolsets' },
+    { value: 'mcp_servers', label: 'MCP servers' }
+  ];
+  const toolExecutionModes = [
+    { value: 'validate', label: 'Validate' },
+    { value: 'live', label: 'Live' }
+  ];
+  const publishedToolsets = $derived(
+    (playground.toolsets?.data ?? []).filter((item) => !item.retired && Boolean(item.revision_id))
+  );
+  const availableMcpServers = $derived((playground.mcpServers?.data ?? []).filter((server) => server.enabled));
+  const selectedGrantServers = $derived(
+    availableMcpServers.filter(
+      (server) => playground.selectedMcpServerIds.includes(server.id) && Boolean(server.oauth || server.delegation)
+    )
+  );
   const isMac = isApplePlatform();
 
   const running = $derived(playground.running);
@@ -325,7 +343,7 @@
       <SelectField
         label="Template"
         value={playground.templateKey}
-        hint="Loads template; tools are not executed."
+        hint="Loads a raw request template. Static templates do not execute tools; attach MCP servers or published toolsets in Basic → Tools to run tools."
         options={playgroundTemplates.map((template) => ({ value: template.key, label: template.label }))}
         onchange={(event) => playground.applyTemplate(event.currentTarget.value)}
       />
@@ -811,102 +829,247 @@
       {/if}
     </div>
     {#if playground.mode === 'tools'}
-      <div class="tools-builder-panel stack" data-testid="tools-builder">
-        <div class="tools-builder-head">
-          <SelectField
-            label="Tool choice"
-            bind:value={
-              () => playground.toolChoice ?? 'auto',
-              (value: string) => {
-                playground.toolChoice = value as ToolChoiceSelection;
+      <div class="tools-panel stack" data-testid="playground-tools-panel">
+        {#if playground.plan.kind === 'composer'}
+          <SegmentedRadioGroup
+            label="Tools source"
+            name="playground-tool-source"
+            value={playground.toolSource}
+            items={toolSources}
+            onChange={(value) => {
+              if (value === 'inline' || value === 'toolsets' || value === 'mcp_servers') {
+                playground.toolSource = value;
               }
-            }
-            options={toolChoiceOptions}
-            disabled={parsedTools.length === 0}
-            externalErrorId={errorIdFor('toolChoice')}
+            }}
           />
-          <div class="tools-builder-head-action">
-            <Button
-              small
-              data-add-tool
-              onclick={() => {
-                toolBuilderOpen = !toolBuilderOpen;
-                newToolError = '';
-              }}
-            >
-              <NavIcon name="plus" size={13} />
-              Add tool
-            </Button>
-          </div>
-        </div>
-        {#if parsedTools.length > 0}
-          <div class="tool-list" bind:this={toolListEl} data-testid="configured-tools-list">
-            {#each parsedTools as tool, toolIndex (`${tool.name}-${toolIndex}`)}
-              <div class="tool-row" data-testid={`configured-tool-${toolIndex}`}>
-                <div class="tool-row-meta">
-                  <strong class="mono">{tool.name}</strong>
-                  {#if tool.description}
-                    <small>{tool.description}</small>
-                  {/if}
-                </div>
+        {/if}
+        {#if playground.plan.kind !== 'composer' || playground.toolSource === 'inline'}
+          <div class="tools-builder-panel stack" data-testid="tools-builder">
+            <div class="tools-builder-head">
+              <SelectField
+                label="Tool choice"
+                bind:value={
+                  () => playground.toolChoice ?? 'auto',
+                  (value: string) => {
+                    playground.toolChoice = value as ToolChoiceSelection;
+                  }
+                }
+                options={toolChoiceOptions}
+                disabled={parsedTools.length === 0}
+                externalErrorId={errorIdFor('toolChoice')}
+              />
+              <div class="tools-builder-head-action">
                 <Button
-                  variant="quiet"
-                  icon
                   small
-                  data-remove-tool
-                  aria-label={`Remove tool ${tool.name}`}
-                  onclick={(event) => removeConfiguredTool(toolIndex, event.currentTarget)}
+                  data-add-tool
+                  onclick={() => {
+                    toolBuilderOpen = !toolBuilderOpen;
+                    newToolError = '';
+                  }}
                 >
-                  <NavIcon name="close" size={14} />
+                  <NavIcon name="plus" size={13} />
+                  Add tool
                 </Button>
               </div>
-            {/each}
+            </div>
+            {#if parsedTools.length > 0}
+              <div class="tool-list" bind:this={toolListEl} data-testid="configured-tools-list">
+                {#each parsedTools as tool, toolIndex (`${tool.name}-${toolIndex}`)}
+                  <div class="tool-row" data-testid={`configured-tool-${toolIndex}`}>
+                    <div class="tool-row-meta">
+                      <strong class="mono">{tool.name}</strong>
+                      {#if tool.description}
+                        <small>{tool.description}</small>
+                      {/if}
+                    </div>
+                    <Button
+                      variant="quiet"
+                      icon
+                      small
+                      data-remove-tool
+                      aria-label={`Remove tool ${tool.name}`}
+                      onclick={(event) => removeConfiguredTool(toolIndex, event.currentTarget)}
+                    >
+                      <NavIcon name="close" size={14} />
+                    </Button>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            {#if toolBuilderOpen}
+              <div class="tool-builder-form stack" data-testid="add-tool-form">
+                <div class="route-grid">
+                  <InputField label="Tool name" bind:value={newToolName} placeholder="lookup_order" class="mono" />
+                  <InputField
+                    label="Description (optional)"
+                    bind:value={newToolDescription}
+                    placeholder="Look up an order by ID"
+                  />
+                </div>
+                <TextareaField
+                  label="Parameters JSON schema"
+                  bind:value={newToolSchema}
+                  rows={5}
+                  class="mono"
+                  spellcheck="false"
+                />
+                {#if newToolError}
+                  <FieldError id={`${id}-add-tool-error`} message={newToolError} />
+                {/if}
+                <div class="url-entry-actions">
+                  <Button small variant="primary" onclick={saveNewTool}>Save tool</Button>
+                  <Button
+                    small
+                    variant="quiet"
+                    onclick={() => {
+                      toolBuilderOpen = false;
+                      newToolError = '';
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            {/if}
+            <TextareaField
+              label="Tools JSON"
+              bind:value={playground.toolsJson}
+              rows={12}
+              class="mono"
+              onkeydown={submitShortcut}
+              spellcheck="false"
+              hint="Static inline tool schemas are sent to the model without server-side execution."
+              externalErrorId={errorIdFor('toolsJson')}
+            />
           </div>
-        {/if}
-        {#if toolBuilderOpen}
-          <div class="tool-builder-form stack" data-testid="add-tool-form">
+        {:else}
+          <div class="mcp-controls stack">
+            {#if playground.toolSource === 'toolsets'}
+              <div class="form-field" data-testid="playground-toolset-picker">
+                <span class="picker-label">Published toolsets</span>
+                <QueryView
+                  query={playground.toolsets}
+                  loading="Loading published toolsets…"
+                  failure={errorMessage(playground.toolsets?.error, 'Published toolsets could not be loaded.')}
+                  retryLabel="Retry toolsets"
+                  compact
+                >
+                  {#if publishedToolsets.length === 0}
+                    <small class="policy-note">
+                      No published toolsets are available in your projects. Publish a toolset under Agents → Toolsets
+                      first.
+                    </small>
+                  {:else}
+                    <div class="mcp-checklist" role="group" aria-label="Published toolsets">
+                      {#each publishedToolsets as item (item.id)}
+                        <label class="mcp-option">
+                          <input
+                            type="checkbox"
+                            checked={playground.selectedToolsetIds.includes(item.id)}
+                            disabled={running}
+                            onchange={() => playground.toggleToolset(item.id)}
+                          />
+                          <span class="mcp-option-name">{item.name}</span>
+                          <StatusBadge tone="neutral" label="Toolset" />
+                        </label>
+                      {/each}
+                    </div>
+                  {/if}
+                </QueryView>
+              </div>
+            {:else}
+              <div class="form-field" data-testid="playground-mcp-server-picker">
+                <span class="picker-label">Registered MCP servers</span>
+                <QueryView
+                  query={playground.mcpServers}
+                  loading="Loading registered MCP servers…"
+                  failure={errorMessage(playground.mcpServers?.error, 'Registered MCP servers could not be loaded.')}
+                  retryLabel="Retry MCP servers"
+                  compact
+                >
+                  {#if availableMcpServers.length === 0}
+                    <small class="policy-note">
+                      No enabled MCP servers are available in your projects. Register and certify a server under Agents
+                      → MCP servers first.
+                    </small>
+                  {:else}
+                    <div class="mcp-checklist" role="group" aria-label="Registered MCP servers">
+                      {#each availableMcpServers as server (server.id)}
+                        <label class="mcp-option">
+                          <input
+                            type="checkbox"
+                            checked={playground.selectedMcpServerIds.includes(server.id)}
+                            disabled={running}
+                            onchange={() => playground.toggleMcpServer(server.id)}
+                          />
+                          <span class="mcp-option-name">{server.name}</span>
+                          {#if server.oauth || server.delegation}
+                            <StatusBadge tone="warning" label="Grant required" />
+                          {:else}
+                            <StatusBadge tone="neutral" label={server.transport === 'stdio' ? 'stdio' : 'HTTP'} />
+                          {/if}
+                        </label>
+                      {/each}
+                    </div>
+                  {/if}
+                </QueryView>
+              </div>
+            {/if}
+
+            <SegmentedRadioGroup
+              label="Tool execution mode"
+              name="playground-tool-execution-mode"
+              value={playground.toolExecutionMode}
+              items={toolExecutionModes}
+              onChange={(value) => {
+                if (value === 'validate' || value === 'live') {
+                  playground.toolExecutionMode = value;
+                }
+              }}
+            />
+            {#if playground.toolExecutionMode === 'validate'}
+              <small class="policy-note" data-testid="tool-mode-hint">
+                Validate mode checks model-generated arguments against certified JSON schemas without calling upstream
+                MCP servers.
+              </small>
+            {:else}
+              <small class="policy-note" data-testid="tool-mode-hint">
+                Live mode requires project change permission, auto-executes read-only tools, and pauses for explicit
+                approval before running non-read-only tools.
+              </small>
+            {/if}
+            {#if playground.toolExecutionMode === 'live' && selectedGrantServers.length > 0}
+              <small class="policy-note grant-warning" role="status" data-testid="mcp-grant-warning">
+                Selected servers requiring personal OAuth or delegation grants ({selectedGrantServers
+                  .map((server) => server.name)
+                  .join(', ')}) cannot execute in live Playground mode without a member grant.
+              </small>
+            {/if}
+
             <div class="route-grid">
-              <InputField label="Tool name" bind:value={newToolName} placeholder="lookup_order" class="mono" />
               <InputField
-                label="Description (optional)"
-                bind:value={newToolDescription}
-                placeholder="Look up an order by ID"
+                label="Max iterations"
+                type="number"
+                bind:value={playground.maxIterations}
+                min="1"
+                max="16"
+                step="1"
+                placeholder="5"
+                externalErrorId={errorIdFor('runLimits')}
+              />
+              <InputField
+                label="Max tool calls"
+                type="number"
+                bind:value={playground.maxToolCalls}
+                min="1"
+                max="32"
+                step="1"
+                placeholder="16"
+                externalErrorId={errorIdFor('runLimits')}
               />
             </div>
-            <TextareaField
-              label="Parameters JSON schema"
-              bind:value={newToolSchema}
-              rows={5}
-              class="mono"
-              spellcheck="false"
-            />
-            {#if newToolError}
-              <FieldError id={`${id}-add-tool-error`} message={newToolError} />
-            {/if}
-            <div class="url-entry-actions">
-              <Button small variant="primary" onclick={saveNewTool}>Save tool</Button>
-              <Button
-                small
-                variant="quiet"
-                onclick={() => {
-                  toolBuilderOpen = false;
-                  newToolError = '';
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
           </div>
         {/if}
-        <TextareaField
-          label="Tools JSON"
-          bind:value={playground.toolsJson}
-          rows={12}
-          class="mono"
-          onkeydown={submitShortcut}
-          spellcheck="false"
-          externalErrorId={errorIdFor('toolsJson')}
-        />
       </div>
     {/if}
     {#if playground.mode === 'structured'}
@@ -1077,6 +1240,43 @@
   .wildcard-hint {
     color: var(--foreground-muted);
     font-size: var(--text-caption);
+  }
+  .tools-panel {
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+  }
+  .picker-label {
+    font-size: var(--text-control-sm);
+    font-weight: 600;
+  }
+  .mcp-checklist {
+    display: grid;
+    gap: 0.375rem;
+    max-height: 12rem;
+    overflow-y: auto;
+    padding: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+  }
+  .mcp-option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: var(--text-control-sm);
+    cursor: pointer;
+  }
+  .mcp-option-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .grant-warning {
+    color: var(--warning);
   }
   .params-grid {
     display: grid;

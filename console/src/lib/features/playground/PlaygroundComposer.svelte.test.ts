@@ -29,6 +29,43 @@ function makePlayground(messages: PlaygroundMessage[], options: { bedrockSelecte
     toolsJson: '',
     toolChoice: 'auto' as ToolChoiceSelection,
     responseFormat: 'json_schema' as ResponseFormatMode,
+    toolSource: 'inline' as 'inline' | 'toolsets' | 'mcp_servers',
+    selectedMcpServerIds: [] as string[],
+    selectedToolsetIds: [] as string[],
+    toolExecutionMode: 'validate' as 'validate' | 'live',
+    maxIterations: '5',
+    maxToolCalls: '16',
+    mcpServers: {
+      data: [] as Array<{
+        id: string;
+        name: string;
+        enabled: boolean;
+        transport: string;
+        oauth?: unknown;
+        delegation?: unknown;
+      }>,
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn()
+    },
+    toolsets: {
+      data: [] as Array<{ id: string; name: string; retired: boolean; revision_id: string | null }>,
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn()
+    },
+    toggleMcpServer(id: string) {
+      state.selectedMcpServerIds = state.selectedMcpServerIds.includes(id)
+        ? state.selectedMcpServerIds.filter((item) => item !== id)
+        : [...state.selectedMcpServerIds, id];
+    },
+    toggleToolset(id: string) {
+      state.selectedToolsetIds = state.selectedToolsetIds.includes(id)
+        ? state.selectedToolsetIds.filter((item) => item !== id)
+        : [...state.selectedToolsetIds, id];
+    },
     schemaJson: '',
     get parsedTools(): PlaygroundTool[] {
       const parsed = parseTools(state.toolsJson);
@@ -411,5 +448,88 @@ describe('PlaygroundComposer tool builder, response format, and tool thread', ()
 
     const toolIdInput = findControl(target, 'Turn 3 tool call ID', HTMLInputElement);
     expect(toolIdInput.value).toBe('call_1');
+  });
+});
+
+describe('PlaygroundComposer MCP tools controls', () => {
+  it('switches between inline JSON, published toolsets, and MCP servers with validate/live mode and grant warning', () => {
+    const base = makePlayground([]);
+    const state = $state({
+      ...base,
+      mode: 'tools' as const,
+      toolsets: {
+        data: [
+          { id: 'ts-1', name: 'Support tools', retired: false, revision_id: 'rev-1' },
+          { id: 'ts-draft', name: 'Draft tools', retired: false, revision_id: null },
+          { id: 'ts-retired', name: 'Retired tools', retired: true, revision_id: 'rev-2' }
+        ],
+        isPending: false,
+        isError: false,
+        error: null,
+        refetch: vi.fn()
+      },
+      mcpServers: {
+        data: [
+          { id: 'srv-1', name: 'GitHub MCP', enabled: true, transport: 'streamable_http', oauth: { enabled: true } },
+          { id: 'srv-2', name: 'Docs MCP', enabled: true, transport: 'stdio' }
+        ],
+        isPending: false,
+        isError: false,
+        error: null,
+        refetch: vi.fn()
+      },
+      toggleMcpServer(id: string) {
+        state.selectedMcpServerIds = state.selectedMcpServerIds.includes(id)
+          ? state.selectedMcpServerIds.filter((item) => item !== id)
+          : [...state.selectedMcpServerIds, id];
+      },
+      toggleToolset(id: string) {
+        state.selectedToolsetIds = state.selectedToolsetIds.includes(id)
+          ? state.selectedToolsetIds.filter((item) => item !== id)
+          : [...state.selectedToolsetIds, id];
+      }
+    });
+
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: state as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    expect(target.querySelector('[data-testid="playground-tools-panel"]')?.textContent).toContain(
+      'Static inline tool schemas are sent to the model without server-side execution.'
+    );
+
+    // Switch to Published toolsets -> only published toolsets appear
+    const toolsetsRadio = target.querySelector<HTMLInputElement>(
+      'input[name="playground-tool-source"][value="toolsets"]'
+    )!;
+    toolsetsRadio.click();
+    flushSync();
+    const toolsetPicker = target.querySelector('[data-testid="playground-toolset-picker"]')!;
+    expect(toolsetPicker.textContent).toContain('Support tools');
+    expect(toolsetPicker.textContent).not.toContain('Draft tools');
+
+    // Switch to MCP servers, select OAuth server, switch to Live mode -> grant warning renders
+    const mcpRadio = target.querySelector<HTMLInputElement>(
+      'input[name="playground-tool-source"][value="mcp_servers"]'
+    )!;
+    mcpRadio.click();
+    flushSync();
+    const serverCheckboxes = target.querySelectorAll<HTMLInputElement>(
+      '[data-testid="playground-mcp-server-picker"] input[type="checkbox"]'
+    );
+    expect(serverCheckboxes).toHaveLength(2);
+    serverCheckboxes[0]!.click();
+    flushSync();
+    expect(state.selectedMcpServerIds).toEqual(['srv-1']);
+    expect(target.querySelector('[data-testid="mcp-grant-warning"]')).toBeNull();
+
+    const liveRadio = target.querySelector<HTMLInputElement>(
+      'input[name="playground-tool-execution-mode"][value="live"]'
+    )!;
+    liveRadio.click();
+    flushSync();
+    expect(target.querySelector('[data-testid="mcp-grant-warning"]')?.textContent).toContain('GitHub MCP');
   });
 });

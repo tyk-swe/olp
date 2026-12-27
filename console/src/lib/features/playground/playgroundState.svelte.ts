@@ -4,6 +4,8 @@ import { onDestroy, untrack } from 'svelte';
 import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
 import { getRequestPayload } from '#lib/features/usage/history/api.js';
 import { errorMessage } from '#lib/management/http.js';
+import { publicationQueries } from '#lib/domain/publications/api.js';
+import { listServers } from '#lib/features/agents/servers/serverApi.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
 import {
@@ -14,7 +16,7 @@ import {
   wildcardRoutePrefix,
   wildcardTargetSuffixSuggestions
 } from '#lib/routeIdentity.js';
-import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
+import type { PlaygroundImageAttachment, PlaygroundMessage, PlaygroundToolExecutionMode } from './api';
 import type { TranslationFormat } from './audioTranslation';
 import { nativeChatRequest } from './browserContinuation';
 import { CompareState } from './compareState.svelte';
@@ -30,7 +32,9 @@ import {
   buildPlaygroundRequest,
   buildStrictBasicRequest,
   composeMessages,
+  parseMaxIterations,
   parseMaxOutputTokens,
+  parseMaxToolCalls,
   parseResponseSchema,
   parseRoutingPreferences,
   parseTemperature,
@@ -38,6 +42,7 @@ import {
   parseTools,
   parseTopP,
   type PlaygroundTool,
+  type PlaygroundToolSource,
   type ResponseFormatMode,
   type ToolChoiceSelection
 } from './validation';
@@ -55,6 +60,8 @@ export type PlaygroundValidationField =
   | 'input'
   | 'toolsJson'
   | 'toolChoice'
+  | 'mcpTools'
+  | 'runLimits'
   | 'schemaJson'
   | 'rawJson'
   | 'stream'
@@ -115,6 +122,12 @@ export class PlaygroundState {
   toolsJson = $state(defaultToolsJson);
   toolChoice = $state<ToolChoiceSelection>('auto');
   responseFormat = $state<ResponseFormatMode>('json_schema');
+  toolSource = $state<PlaygroundToolSource>('inline');
+  selectedMcpServerIds = $state<string[]>([]);
+  selectedToolsetIds = $state<string[]>([]);
+  toolExecutionMode = $state<PlaygroundToolExecutionMode>('validate');
+  maxIterations = $state('5');
+  maxToolCalls = $state('16');
   schemaJson = $state(defaultSchemaJson);
   standardToolResults = $state<string[]>([]);
   publicApiKey = $state('');
@@ -158,6 +171,17 @@ export class PlaygroundState {
   });
   wildcardSuffixSuggestions = $derived(this.wildcardRoute ? wildcardTargetSuffixSuggestions(this.wildcardRoute) : []);
   strictSelected = $derived(this.selectedRoute?.latest_revision?.fidelity?.mode === 'strict');
+  mcpServers = createQuery(() => ({
+    queryKey: ['mcp-servers'] as const,
+    queryFn: ({ signal }) => listServers(signal),
+    enabled:
+      this.composer === 'basic' && !this.strictSelected && this.mode === 'tools' && this.toolSource === 'mcp_servers'
+  }));
+  toolsets = createQuery(() => ({
+    ...publicationQueries.list('toolsets'),
+    enabled:
+      this.composer === 'basic' && !this.strictSelected && this.mode === 'tools' && this.toolSource === 'toolsets'
+  }));
   bedrockSelected = $derived(routeHasBedrockTarget(this.selectedRoute));
   hasExternalImageAttachments = $derived(hasExternalImageUrls(this.messages, this.inputAttachments));
   parsedTools = $derived.by<PlaygroundTool[]>(() => {
@@ -182,6 +206,8 @@ export class PlaygroundState {
     this.attachmentError = '';
     this.standardToolResults = [];
     this.toolChoice = 'auto';
+    this.selectedMcpServerIds = [];
+    this.selectedToolsetIds = [];
     this.validationError = '';
     this.validationField = null;
     this.replayController?.abort();
@@ -309,6 +335,9 @@ export class PlaygroundState {
   }
   get streamAssistantText() {
     return this.execution.streamAssistantText;
+  }
+  get streamToolExecutions() {
+    return this.execution.streamToolExecutions;
   }
   get streamDone() {
     return this.execution.streamDone;
@@ -567,6 +596,32 @@ export class PlaygroundState {
     this.standardToolResults = [];
   };
 
+  toggleMcpServer = (id: string) => {
+    this.selectedMcpServerIds = this.selectedMcpServerIds.includes(id)
+      ? this.selectedMcpServerIds.filter((item) => item !== id)
+      : [...this.selectedMcpServerIds, id];
+  };
+
+  toggleToolset = (id: string) => {
+    this.selectedToolsetIds = this.selectedToolsetIds.includes(id)
+      ? this.selectedToolsetIds.filter((item) => item !== id)
+      : [...this.selectedToolsetIds, id];
+  };
+
+  approveToolsAndRerun = async (toolNames: string[]) => {
+    const previous = this.execution.completedRequest;
+    if (!previous || previous.tool_execution_mode !== 'live' || this.running) return;
+    const merged = [...(previous.approved_tools ?? []), ...toolNames];
+    const nextApproved = merged.filter((name, index) => merged.indexOf(name) === index);
+    const epoch = ++this.submitEpoch;
+    const nextRequest = { ...previous, approved_tools: nextApproved };
+    const result = await this.execution.run(nextRequest, Boolean(nextRequest.stream));
+    if (epoch !== this.submitEpoch) return;
+    if (this.composer !== 'advanced' && result.ok && result.assistantText) {
+      this.messages = [...this.messages, { role: 'assistant', content: result.assistantText }];
+    }
+  };
+
   selectStrictTurn = (index: number) => {
     this.execution.selectStrictTurn(index);
   };
@@ -598,9 +653,15 @@ export class PlaygroundState {
     if (!parseTopP(this.topP).ok) return 'topP';
     if (!parseMaxOutputTokens(this.maxOutputTokens).ok) return 'maxOutputTokens';
     if (this.mode === 'tools') {
-      const parsed = parseTools(this.toolsJson);
-      if (!parsed.ok) return 'toolsJson';
-      if (!parseToolChoice(this.toolChoice, parsed.value).ok) return 'toolChoice';
+      if (this.plan.kind === 'strict' || this.toolSource === 'inline') {
+        const parsed = parseTools(this.toolsJson);
+        if (!parsed.ok) return 'toolsJson';
+        if (!parseToolChoice(this.toolChoice, parsed.value).ok) return 'toolChoice';
+      } else {
+        if (this.toolSource === 'mcp_servers' && this.selectedMcpServerIds.length === 0) return 'mcpTools';
+        if (this.toolSource === 'toolsets' && this.selectedToolsetIds.length === 0) return 'mcpTools';
+        if (!parseMaxIterations(this.maxIterations).ok || !parseMaxToolCalls(this.maxToolCalls).ok) return 'runLimits';
+      }
     }
     if (this.mode === 'structured' && this.responseFormat === 'json_schema' && !parseResponseSchema(this.schemaJson).ok)
       return 'schemaJson';
@@ -764,6 +825,12 @@ export class PlaygroundState {
       toolsJson: this.toolsJson,
       toolChoice: this.toolChoice,
       responseFormat: this.responseFormat,
+      toolSource: plan.kind === 'strict' ? ('inline' as const) : this.toolSource,
+      selectedMcpServerIds: this.selectedMcpServerIds,
+      selectedToolsetIds: this.selectedToolsetIds,
+      toolExecutionMode: this.toolExecutionMode,
+      maxIterations: this.maxIterations,
+      maxToolCalls: this.maxToolCalls,
       schemaJson: this.schemaJson
     };
 
@@ -823,7 +890,7 @@ export class PlaygroundState {
       return;
     }
     if (!isAdvanced && result.ok) {
-      const toolCalls = result.response?.tool_calls ?? [];
+      const toolCalls = result.response?.tool_executions?.length ? [] : (result.response?.tool_calls ?? []);
       if (result.assistantText || toolCalls.length > 0) {
         this.messages = [
           ...this.messages,

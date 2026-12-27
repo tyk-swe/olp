@@ -119,6 +119,57 @@ describe('playground requests', () => {
     expect(handlers.error).toHaveBeenCalledExactlyOnceWith({ code: 'unavailable', message: 'Try again', status: 503 });
   });
 
+  it('dispatches tool_call, tool_result, and tool_executions in done events', async () => {
+    const toolCall = {
+      turn: 1,
+      tool_call_id: 'call-1',
+      tool_name: 'lookup_ticket',
+      arguments: '{"id":"123"}',
+      valid: true,
+      executed: false,
+      status: 'validated' as const,
+      source_kind: 'toolset' as const,
+      source_name: 'Support tools',
+      classification: 'read_only',
+      latency_ms: 0
+    };
+    const toolResult = {
+      ...toolCall,
+      executed: true,
+      status: 'executed' as const,
+      output: '{"status":"open"}',
+      latency_ms: 14
+    };
+    const payload = new TextEncoder().encode(
+      `event: tool_call\ndata: ${JSON.stringify(toolCall)}\n\n` +
+        `event: tool_result\ndata: ${JSON.stringify(toolResult)}\n\n` +
+        `event: done\ndata: ${JSON.stringify({ id: 'res-1', model: 'route-a', tool_executions: [toolResult] })}\n\n`
+    );
+    const handlers = { ...createStreamHandlers(), toolCall: vi.fn(), toolResult: vi.fn() };
+    serve(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(stream) {
+              stream.enqueue(payload);
+              stream.close();
+            }
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } }
+        )
+    );
+
+    await streamPlayground(request, handlers, new AbortController().signal);
+
+    expect(handlers.toolCall).toHaveBeenCalledExactlyOnceWith(toolCall);
+    expect(handlers.toolResult).toHaveBeenCalledExactlyOnceWith(toolResult);
+    expect(handlers.done).toHaveBeenCalledExactlyOnceWith({
+      id: 'res-1',
+      model: 'route-a',
+      tool_executions: [toolResult]
+    });
+  });
+
   it('reports a rejected stream without dispatching events', async () => {
     const handlers = createStreamHandlers();
     serve((received) => {

@@ -105,7 +105,7 @@ func routingEvidence(trail kernel.MemberTrail) []map[string]any {
 	return evidenceRows
 }
 
-func response(trail kernel.MemberTrail, c *wire.Completion, in request) map[string]any {
+func response(trail kernel.MemberTrail, c *wire.Completion, in request, toolExecutions []ToolExecution) map[string]any {
 	routing := routingEvidence(trail)
 	estimatedCost, currency := attemptEstimatedCost(trail, c, in.operation())
 	if in.operation() != "generation" {
@@ -161,6 +161,9 @@ func response(trail kernel.MemberTrail, c *wire.Completion, in request) map[stri
 	}
 	if c.Usage != nil {
 		res["usage"] = c.Usage
+	}
+	if len(toolExecutions) > 0 {
+		res["tool_executions"] = toolExecutions
 	}
 	if in.ResponseFormat != nil && in.ResponseFormat.Type != "text" && c.OutputText != "" {
 		decoder := json.NewDecoder(strings.NewReader(c.OutputText))

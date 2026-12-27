@@ -21,20 +21,55 @@ func (p *Runner) Stream(w http.ResponseWriter, r *http.Request, caller Caller) e
 	if err := in.validate(true); err != nil {
 		return err
 	}
+	var (
+		extraTools   []tool
+		resolvedByNm map[string]ResolvedTool
+	)
+	if in.hasAttachedTools() {
+		if p.tools == nil {
+			return problem.Fail(http.StatusServiceUnavailable, "mcp_tools_unavailable", "MCP tool execution is not available in this Playground.")
+		}
+		resolved, err := p.tools.ResolveTools(r.Context(), caller, in.MCPServers, in.Toolsets, in.toolExecutionMode())
+		if err != nil {
+			return err
+		}
+		extraTools, resolvedByNm, err = mergeAndCheckTools(in.Tools, resolved)
+		if err != nil {
+			return err
+		}
+	}
 	run := p.member(r, caller, in)
-	parsed, err := in.parse("generation", "streaming", run)
+	parsed, err := in.parse("generation", "streaming", run, extraTools...)
 	if err != nil {
 		return err
 	}
 	sw := &streamWriter{w: w, maxTotal: p.maxResponseBytes}
-	out, trail := run.Run(r.Context(), parsed, sw.emit)
-	if out.Cancelled {
+	if !in.hasAttachedTools() {
+		out, trail := run.Run(r.Context(), parsed, sw.emit)
+		if out.Cancelled {
+			return nil
+		}
+		if out.Err != nil && !sw.committed {
+			return problem.Fail(out.Err.Status, out.Err.Code, out.Err.Message)
+		}
+		sw.finish(trail, out, nil)
 		return nil
 	}
-	if out.Err != nil && !sw.committed {
-		return problem.Fail(out.Err.Status, out.Err.Code, out.Err.Message)
+	loop, err := p.runToolLoop(r.Context(), in, parsed, resolvedByNm, true, run.Run, loopHooks{
+		onFrame:      sw.emit,
+		onToolCall:   sw.emitToolCall,
+		onToolResult: sw.emitToolResult,
+	})
+	if err != nil {
+		return err
 	}
-	sw.finish(trail, out)
+	if loop.outcome.Cancelled {
+		return nil
+	}
+	if loop.outcome.Err != nil && !sw.committed {
+		return problem.Fail(loop.outcome.Err.Status, loop.outcome.Err.Code, loop.outcome.Err.Message)
+	}
+	sw.finish(loop.trail, loop.outcome, loop.toolExecutions)
 	return nil
 }
 
@@ -52,6 +87,16 @@ func (sw *streamWriter) emit(frame []byte) error {
 		Data string `json:"data"`
 	}{Data: string(frame)})
 	return sw.write("frame", payload, true)
+}
+
+func (sw *streamWriter) emitToolCall(exec ToolExecution) error {
+	payload, _ := json.Marshal(exec)
+	return sw.write("tool_call", payload, true)
+}
+
+func (sw *streamWriter) emitToolResult(exec ToolExecution) error {
+	payload, _ := json.Marshal(exec)
+	return sw.write("tool_result", payload, true)
 }
 
 // write sends one SSE event. Only provider frames count against maxTotal: the
@@ -88,7 +133,7 @@ func (sw *streamWriter) write(event string, data []byte, limited bool) error {
 	return nil
 }
 
-func (sw *streamWriter) finish(trail kernel.MemberTrail, out *kernel.Outcome) {
+func (sw *streamWriter) finish(trail kernel.MemberTrail, out *kernel.Outcome, toolExecutions []ToolExecution) {
 	if out.Err != nil {
 		data, _ := json.Marshal(map[string]any{"code": out.Err.Code, "message": out.Err.Message, "status": out.Err.Status})
 		_ = sw.write("error", data, false)
@@ -105,6 +150,9 @@ func (sw *streamWriter) finish(trail kernel.MemberTrail, out *kernel.Outcome) {
 	}
 	if currency != nil {
 		meta["currency"] = *currency
+	}
+	if len(toolExecutions) > 0 {
+		meta["tool_executions"] = toolExecutions
 	}
 	if out.Completion != nil {
 		if out.Completion.ProviderModel != "" {

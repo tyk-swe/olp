@@ -205,7 +205,7 @@ func TestPlaygroundResponseAndStreamMetadata(t *testing.T) {
 			}},
 		}
 		// Base cost: (1000 * 1 + 500 * 4) / 1e6 = 0.003; with 0.5 discount = 0.0015
-		body := response(trail, completion, request{Model: "support-chat", Input: "hi"})
+		body := response(trail, completion, request{Model: "support-chat", Input: "hi"}, nil)
 		raw, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
@@ -233,7 +233,7 @@ func TestPlaygroundResponseAndStreamMetadata(t *testing.T) {
 
 		rec := httptest.NewRecorder()
 		sw := &streamWriter{w: rec, maxTotal: 1 << 20}
-		sw.finish(trail, &kernel.Outcome{Completion: completion})
+		sw.finish(trail, &kernel.Outcome{Completion: completion}, nil)
 		sse := rec.Body.String()
 		if !strings.Contains(sse, "event: done\n") {
 			t.Fatalf("missing done event: %s", sse)
@@ -273,7 +273,7 @@ func TestPlaygroundResponseAndStreamMetadata(t *testing.T) {
 				FirstChunk: &firstChunk,
 			}},
 		}
-		body := response(trail, completion, request{Model: "unpriced-route", Input: "hi"})
+		body := response(trail, completion, request{Model: "unpriced-route", Input: "hi"}, nil)
 		raw, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
