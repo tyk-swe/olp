@@ -1,6 +1,9 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -13,6 +16,11 @@
     type PublicationLabel,
     type RevisionSummary
   } from './publicationApi.js';
+  import { formatRevisionOptionLabel } from './revisionLabel.js';
+
+  type SplitTargetDraft = { revision_id: string; weightText: string | number | null };
+
+  type RowValidation = { revisionError: string; weightError: string; weightValue: number | null };
 
   let {
     publication,
@@ -29,31 +37,91 @@
   } = $props();
 
   const maxTargets = 10;
+  const panelId = $props.id();
   let activeLabel = $state<PublicationLabel>('production');
-  let targets = $state<PromptLabelTarget[]>([]);
+  let targets = $state<SplitTargetDraft[]>([]);
   let busyKey = $state('');
   let error = $state('');
   let incompatibleWarning = $state('');
   let allowIncompatible = $state(false);
   let targetsContainer = $state<HTMLDivElement | null>(null);
 
+  function parseWeight(raw: string | number | null | undefined): { value: number | null; error: string } {
+    if (raw === null || raw === undefined) {
+      return { value: null, error: 'Enter a whole number between 1 and 100.' };
+    }
+    const text = typeof raw === 'number' ? String(raw) : raw.trim();
+    if (text === '') {
+      return { value: null, error: 'Enter a whole number between 1 and 100.' };
+    }
+    const parsed = Number(text);
+    if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) {
+      return { value: Number.isFinite(parsed) ? parsed : null, error: 'Weight must be a whole number.' };
+    }
+    if (parsed < 1 || parsed > 100) {
+      return { value: parsed, error: 'Weight must be between 1 and 100.' };
+    }
+    return { value: parsed, error: '' };
+  }
+
   const saving = $derived(busyKey !== '');
   const savedTargets = $derived(publication.labels?.[activeLabel] ?? []);
-  const totalWeight = $derived(targets.reduce((sum, t) => sum + (Number.isFinite(t.weight) ? t.weight : 0), 0));
+  const labelItems = $derived([
+    {
+      value: 'production',
+      label: (publication.labels?.production?.length ?? 0) > 1 ? 'Production (Split)' : 'Production'
+    },
+    { value: 'staging', label: (publication.labels?.staging?.length ?? 0) > 1 ? 'Staging (Split)' : 'Staging' }
+  ]);
+
+  const revisionCounts = $derived.by(() => {
+    const counts: Record<string, number> = {};
+    for (const target of targets) {
+      if (target.revision_id) {
+        counts[target.revision_id] = (counts[target.revision_id] ?? 0) + 1;
+      }
+    }
+    return counts;
+  });
+
+  const rowValidation = $derived<RowValidation[]>(
+    targets.map((target) => {
+      const revisionError = !target.revision_id
+        ? 'Select a revision.'
+        : (revisionCounts[target.revision_id] ?? 0) > 1
+          ? 'Each revision can only appear once in a split.'
+          : '';
+      const parsed = parseWeight(target.weightText);
+      return { revisionError, weightError: parsed.error, weightValue: parsed.value };
+    })
+  );
+
+  const totalWeight = $derived(
+    rowValidation.reduce((sum, row) => sum + (row.weightValue !== null ? row.weightValue : 0), 0)
+  );
+  const hasRowValidationError = $derived(rowValidation.some((row) => Boolean(row.revisionError || row.weightError)));
+  const allRowWeightsValid = $derived(rowValidation.every((row) => !row.weightError));
+  const summaryValidationError = $derived.by(() => {
+    if (targets.length === 0) return 'Add at least one revision to configure a split.';
+    if (targets.length > maxTargets) return `A split can include at most ${maxTargets} revisions.`;
+    if (allRowWeightsValid && totalWeight !== 100) {
+      return `Weights must total 100% (currently ${totalWeight}%).`;
+    }
+    return '';
+  });
   const validTargets = $derived(
-    targets.length > 0 &&
-      targets.length <= maxTargets &&
-      totalWeight === 100 &&
-      targets.every((t) => t.revision_id && Number.isInteger(t.weight) && t.weight >= 1 && t.weight <= 100) &&
-      new Set(targets.map((t) => t.revision_id)).size === targets.length
+    targets.length > 0 && targets.length <= maxTargets && totalWeight === 100 && !hasRowValidationError
+  );
+  const totalBadgeTone = $derived<'success' | 'warning' | 'danger'>(
+    validTargets && totalWeight === 100 ? 'success' : hasRowValidationError ? 'danger' : 'warning'
   );
 
   $effect(() => {
     const current = publication.labels?.[activeLabel];
     if (current && current.length > 0) {
-      targets = current.map((t) => ({ revision_id: t.revision_id, weight: t.weight }));
+      targets = current.map((t) => ({ revision_id: t.revision_id, weightText: String(t.weight) }));
     } else if (publication.revision_id) {
-      targets = [{ revision_id: publication.revision_id, weight: 100 }];
+      targets = [{ revision_id: publication.revision_id, weightText: '100' }];
     } else {
       targets = [];
     }
@@ -61,15 +129,7 @@
     resetAcknowledgement();
   });
 
-  function revisionLabel(id: string): string {
-    const idx = revisions.findIndex((r) => r.id === id);
-    const short = id.slice(0, 8);
-    if (idx === 0) return `Latest (${short})`;
-    if (idx > 0) return `Rev -${idx} (${short})`;
-    return short;
-  }
-
-  const revisionOptions = $derived(revisions.map((rev) => ({ value: rev.id, label: revisionLabel(rev.id) })));
+  const revisionOptions = $derived(revisions.map((rev) => ({ value: rev.id, label: formatRevisionOptionLabel(rev) })));
 
   function resetAcknowledgement() {
     incompatibleWarning = '';
@@ -80,13 +140,13 @@
     const used = new Set(targets.map((t) => t.revision_id));
     const next = revisions.find((r) => !used.has(r.id));
     if (!next) return;
-    if (targets.length === 1 && targets[0].weight === 100) {
+    if (targets.length === 1 && rowValidation[0]?.weightValue === 100) {
       targets = [
-        { revision_id: targets[0].revision_id, weight: 90 },
-        { revision_id: next.id, weight: 10 }
+        { revision_id: targets[0].revision_id, weightText: '90' },
+        { revision_id: next.id, weightText: '10' }
       ];
     } else {
-      targets = [...targets, { revision_id: next.id, weight: 10 }];
+      targets = [...targets, { revision_id: next.id, weightText: '10' }];
     }
     resetAcknowledgement();
   }
@@ -94,7 +154,7 @@
   function removeTarget(index: number) {
     const next = targets.filter((_, i) => i !== index);
     if (next.length === 1) {
-      next[0] = { ...next[0], weight: 100 };
+      next[0] = { ...next[0], weightText: '100' };
     }
     targets = next;
     resetAcknowledgement();
@@ -108,14 +168,20 @@
   function applyPreset(primaryWeight: number) {
     if (targets.length !== 2) return;
     targets = [
-      { ...targets[0], weight: primaryWeight },
-      { ...targets[1], weight: 100 - primaryWeight }
+      { ...targets[0], weightText: String(primaryWeight) },
+      { ...targets[1], weightText: String(100 - primaryWeight) }
     ];
   }
 
   async function saveSplit(key: string, overrideTargets?: PromptLabelTarget[], noticeMsg?: string) {
     if (!canManage || saving || disabled) return;
-    const payload = overrideTargets ?? targets;
+    if (!overrideTargets && !validTargets) {
+      error = summaryValidationError || 'Fix the highlighted split validation errors before saving.';
+      return;
+    }
+    const payload: PromptLabelTarget[] =
+      overrideTargets ??
+      targets.map((target, idx) => ({ revision_id: target.revision_id, weight: rowValidation[idx]?.weightValue ?? 0 }));
     if (payload.reduce((s, t) => s + t.weight, 0) !== 100) {
       error = 'Weights must sum to 100%.';
       return;
@@ -163,36 +229,15 @@
 <div class="stack split-panel" data-testid="prompt-label-split-panel">
   <div class="split-head">
     <h3>Weighted label routing</h3>
-    <div class="label-tabs" role="tablist" aria-label="Prompt label">
-      <button
-        type="button"
-        role="tab"
-        disabled={saving}
-        class="tab-btn"
-        class:active={activeLabel === 'production'}
-        aria-selected={activeLabel === 'production'}
-        onclick={() => (activeLabel = 'production')}
-      >
-        Production
-        {#if (publication.labels?.production?.length ?? 0) > 1}
-          <StatusBadge label="Split" />
-        {/if}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        disabled={saving}
-        class="tab-btn"
-        class:active={activeLabel === 'staging'}
-        aria-selected={activeLabel === 'staging'}
-        onclick={() => (activeLabel = 'staging')}
-      >
-        Staging
-        {#if (publication.labels?.staging?.length ?? 0) > 1}
-          <StatusBadge label="Split" />
-        {/if}
-      </button>
-    </div>
+    <SegmentedRadioGroup
+      label="Prompt label"
+      name={`${panelId}-label`}
+      value={activeLabel}
+      items={labelItems}
+      hideLabel
+      disabled={saving}
+      onChange={(next) => (activeLabel = next as PublicationLabel)}
+    />
   </div>
 
   <p class="section-help">
@@ -205,74 +250,82 @@
   {:else}
     <div class="targets-list" bind:this={targetsContainer}>
       {#each targets as target, idx (idx)}
-        <div class="target-row" data-testid={`split-row-${idx}`}>
-          <div class="target-select">
-            <SelectField
-              inline
-              label={`Revision ${idx + 1}`}
-              disabled={!canManage || saving || disabled}
-              options={revisionOptions}
-              onchange={resetAcknowledgement}
-              bind:value={target.revision_id}
-            />
-          </div>
-          <div class="weight-input">
-            <input
-              type="number"
-              min="1"
-              max="100"
-              step="1"
-              aria-label={`Weight percent for revision ${idx + 1}`}
-              disabled={!canManage || saving || disabled}
-              value={target.weight}
-              oninput={(e) => {
-                const parsed = e.currentTarget.valueAsNumber;
-                targets = targets.map((t, i) => (i === idx ? { ...t, weight: Number.isNaN(parsed) ? 0 : parsed } : t));
-              }}
-            />
-            <span>%</span>
-          </div>
-          <Button
-            variant="quiet"
-            srContext={`revision ${target.revision_id.slice(0, 8)}`}
-            busy={busyKey === `promote:${target.revision_id}`}
-            disabled={!canManage || saving || disabled}
-            onclick={() => void promoteTo100(target.revision_id)}
-          >
-            Promote 100%
-          </Button>
-          {#if targets.length > 1}
+        {@const rowCheck = rowValidation[idx]}
+        {@const rowErrorId = `${panelId}-row-${idx}-error`}
+        {@const rowErrorMessage = [rowCheck?.revisionError, rowCheck?.weightError].filter(Boolean).join(' ')}
+        <div class="target-item" data-testid={`split-row-${idx}`}>
+          <div class="target-row">
+            <div class="target-select">
+              <SelectField
+                inline
+                label={`Revision ${idx + 1}`}
+                aria-invalid={rowCheck?.revisionError ? 'true' : undefined}
+                aria-describedby={rowCheck?.revisionError ? rowErrorId : undefined}
+                disabled={!canManage || saving || disabled}
+                options={revisionOptions}
+                onchange={resetAcknowledgement}
+                bind:value={target.revision_id}
+              />
+            </div>
+            <div class="weight-input">
+              <InputField
+                inline
+                type="number"
+                min="1"
+                max="100"
+                step="1"
+                label={`Weight percent for revision ${idx + 1}`}
+                unit="%"
+                unitLabel="percent"
+                externalErrorId={rowCheck?.weightError ? rowErrorId : undefined}
+                disabled={!canManage || saving || disabled}
+                bind:value={target.weightText}
+              />
+            </div>
             <Button
               variant="quiet"
-              data-split-remove
               srContext={`revision ${target.revision_id.slice(0, 8)}`}
-              busy={false}
-              disabled={!canManage || saving || disabled}
-              onclick={() => removeTarget(idx)}
+              busy={busyKey === `promote:${target.revision_id}`}
+              disabled={!canManage || saving || disabled || !target.revision_id}
+              onclick={() => void promoteTo100(target.revision_id)}
             >
-              Remove
+              Promote 100%
             </Button>
-          {/if}
+            {#if targets.length > 1}
+              <Button
+                variant="quiet"
+                data-split-remove
+                srContext={`revision ${target.revision_id.slice(0, 8)}`}
+                busy={false}
+                disabled={!canManage || saving || disabled}
+                onclick={() => removeTarget(idx)}
+              >
+                Remove
+              </Button>
+            {/if}
+          </div>
+          <FieldError id={rowErrorId} message={rowErrorMessage || undefined} />
         </div>
       {/each}
     </div>
 
     <div class="split-bar" aria-hidden="true">
-      {#each targets as target, idx (idx)}
-        {#if target.weight > 0}
+      {#each rowValidation as rowCheck, idx (idx)}
+        {@const weight = rowCheck.weightValue ?? 0}
+        {#if weight > 0}
           <div
             class="split-segment"
             class:secondary={idx % 2 === 1}
-            style={`width: ${Math.min(100, Math.max(0, target.weight))}%`}
+            style={`width: ${Math.min(100, Math.max(0, weight))}%`}
           >
-            {target.weight}%
+            {weight}%
           </div>
         {/if}
       {/each}
     </div>
 
     <div class="split-summary">
-      <StatusBadge tone={totalWeight === 100 ? 'success' : 'warning'} label={`Total: ${totalWeight}%`} />
+      <StatusBadge tone={totalBadgeTone} label={`Total: ${totalWeight}%`} />
       {#if targets.length === 2}
         <div class="presets">
           <Button
@@ -299,6 +352,8 @@
         </span>
       {/if}
     </div>
+
+    <FieldError id={`${panelId}-summary-error`} message={summaryValidationError || undefined} />
 
     {#if incompatibleWarning}
       <Callout tone="warning" title="Incompatible variable schemas detected">
@@ -337,44 +392,29 @@
 <style>
   .split-panel {
     border-top: 1px solid var(--border);
-    padding-top: 1rem;
+    padding-top: var(--space);
   }
   .split-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: var(--space-tight);
     flex-wrap: wrap;
-  }
-  .label-tabs {
-    display: inline-flex;
-    gap: 0.25rem;
-  }
-  .tab-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.35rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: 0.375rem;
-    background: transparent;
-    cursor: pointer;
-    font: inherit;
-  }
-  .tab-btn.active {
-    background: var(--surface-subtle);
-    border-color: var(--primary);
-    font-weight: 600;
   }
   .targets-list {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--space-tight);
+  }
+  .target-item {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-tight) / 2);
   }
   .target-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-tight);
     flex-wrap: wrap;
   }
   .target-select {
@@ -382,20 +422,15 @@
     min-width: 12rem;
   }
   .weight-input {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-  }
-  .weight-input input {
-    width: 4.5rem;
+    width: 6.5rem;
   }
   .split-bar {
     display: flex;
     height: 1.35rem;
-    border-radius: 0.375rem;
+    border-radius: var(--radius-field);
     overflow: hidden;
     background: var(--surface-subtle);
-    font-size: 0.75rem;
+    font-size: var(--text-caption);
     font-weight: 600;
     color: var(--primary-foreground);
   }
@@ -404,26 +439,26 @@
     align-items: center;
     justify-content: center;
     background: var(--primary);
-    transition: width 120ms ease;
+    transition: width var(--duration-press) var(--ease-out);
   }
   .split-segment.secondary {
-    background: #0d9488;
-    color: #fff;
+    background: var(--split-secondary);
+    color: var(--split-secondary-foreground);
   }
   .split-summary {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: var(--space-tight);
     flex-wrap: wrap;
   }
   .presets {
     display: inline-flex;
-    gap: 0.25rem;
+    gap: calc(var(--space-tight) / 2);
   }
   .ack-checkbox {
     display: flex;
     align-items: flex-start;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
+    gap: var(--space-tight);
+    margin-top: var(--space-tight);
   }
 </style>

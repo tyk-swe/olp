@@ -28,6 +28,7 @@
   import PublicationTools from './PublicationTools.svelte';
   import PublicationTrustFields from './PublicationTrustFields.svelte';
   import { publicationForm, publicationInput, type PublicationAction, type PublicationEditorDraft } from './form.js';
+  import { formatRevisionTitle } from './revisionLabel.js';
   import {
     getRevision,
     listRevisions,
@@ -96,11 +97,11 @@
   const revisionList = $derived(revisionsQuery.data ?? []);
   const projectSource = staticOptions(() => projects.map((project) => ({ value: project.id, label: project.name })));
   const revisionSource = staticOptions(() =>
-    revisionList.map((item) => {
-      const tags = [item.current ? 'current' : '', ...item.labels].filter(Boolean);
-      const label = tags.length ? `${item.id.slice(0, 8)} (${tags.join(', ')})` : item.id.slice(0, 8);
-      return { value: item.id, label, detail: `${item.digest.slice(0, 12)} · ${formatDate(item.created_at)}` };
-    })
+    revisionList.map((item) => ({
+      value: item.id,
+      label: formatRevisionTitle(item),
+      detail: `${item.digest.slice(0, 12)} · ${formatDate(item.created_at)}`
+    }))
   );
   const draftPrompt = $derived(kind === 'prompts' ? publicationInput('prompts', draft.form).prompt : undefined);
   const playgroundHref = $derived(

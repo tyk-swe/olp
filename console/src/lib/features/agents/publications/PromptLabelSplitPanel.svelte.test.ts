@@ -1,9 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import { ApiProblem } from '#lib/management/http.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState } from '#test/mount.js';
+import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
 import PromptLabelSplitPanel from './PromptLabelSplitPanel.svelte';
 import { setPromptLabelSplit, type Publication, type RevisionSummary } from './publicationApi.js';
+import { formatRevisionOptionLabel } from './revisionLabel.js';
 
 vi.mock('./publicationApi.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./publicationApi.js')>();
@@ -145,4 +146,133 @@ it('requires explicit acknowledgement when candidate revisions have incompatible
       expect.any(String)
     )
   );
+});
+
+it('switches labels with SegmentedRadioGroup and formats revision options with the shared label helper', async () => {
+  const splitPub: Publication = {
+    ...pub,
+    labels: {
+      production: [
+        { revision_id: revisions[0].id, weight: 80 },
+        { revision_id: revisions[1].id, weight: 20 }
+      ],
+      staging: [{ revision_id: revisions[1].id, weight: 100 }]
+    }
+  };
+
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: splitPub, revisions, canManage: true, onUpdated: vi.fn() },
+    { attach: true }
+  );
+
+  const radios = Array.from(target.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+  expect(radios.map((radio) => radio.value)).toEqual(['production', 'staging']);
+  expect(radios[0].checked).toBe(true);
+  expect(target.textContent).toContain('Production (Split)');
+  expect(target.textContent).toContain('Staging');
+  expect(target.querySelector('[role="tab"]')).toBeNull();
+
+  const select = target.querySelector<HTMLSelectElement>('select[aria-label="Revision 1"]');
+  expect(select).toBeTruthy();
+  expect(Array.from(select!.options).map((opt) => opt.textContent)).toEqual(
+    revisions.map((rev) => formatRevisionOptionLabel(rev))
+  );
+
+  radios[1].click();
+  await eventually(() => {
+    expect(radios[1].checked).toBe(true);
+    expect(findButton(target, 'Save staging split')).toBeTruthy();
+    expect(target.querySelectorAll('[data-testid^="split-row-"]').length).toBe(1);
+  });
+});
+
+it('keeps cleared weight fields empty, shows an inline error, and disables saving without coercing to 0', async () => {
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: pub, revisions, canManage: true, onUpdated: vi.fn() },
+    { attach: true }
+  );
+
+  const weightInput = target.querySelector<HTMLInputElement>('input[aria-label="Weight percent for revision 1"]');
+  expect(weightInput).toBeTruthy();
+  expect(weightInput!.closest('.form-field-control.has-unit')).toBeTruthy();
+
+  setFieldValue(weightInput!, '');
+  await eventually(() => {
+    expect(weightInput!.value).toBe('');
+    expect(weightInput!.getAttribute('aria-invalid')).toBe('true');
+    expect(target.textContent).toContain('Enter a whole number between 1 and 100.');
+    expect(findButton(target, 'Save production split')?.disabled).toBe(true);
+  });
+
+  const totalBadge = target.querySelector('.split-summary .badge');
+  expect(totalBadge?.textContent?.trim()).toBe('Total: 0%');
+  expect(totalBadge?.classList.contains('success')).toBe(false);
+  expect(totalBadge?.classList.contains('danger')).toBe(true);
+
+  setFieldValue(weightInput!, '100');
+  await eventually(() => {
+    expect(weightInput!.value).toBe('100');
+    expect(weightInput!.getAttribute('aria-invalid')).toBeNull();
+    expect(findButton(target, 'Save production split')?.disabled).toBe(false);
+    expect(totalBadge?.classList.contains('success')).toBe(true);
+  });
+});
+
+it('flags duplicate revisions with a non-success total badge and inline error even when weights total 100%', async () => {
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: pub, revisions, canManage: true, onUpdated: vi.fn() },
+    { attach: true }
+  );
+
+  clickButton(target, 'Add revision to split');
+  await eventually(() => expect(target.querySelectorAll('[data-testid^="split-row-"]').length).toBe(2));
+
+  const secondSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Revision 2"]');
+  expect(secondSelect).toBeTruthy();
+  setFieldValue(secondSelect!, revisions[0].id);
+
+  await eventually(() => {
+    expect(target.textContent).toContain('Each revision can only appear once in a split.');
+    expect(secondSelect!.getAttribute('aria-invalid')).toBe('true');
+    expect(findButton(target, 'Save production split')?.disabled).toBe(true);
+  });
+
+  const totalBadge = target.querySelector('.split-summary .badge');
+  expect(totalBadge?.textContent?.trim()).toBe('Total: 100%');
+  expect(totalBadge?.classList.contains('success')).toBe(false);
+  expect(totalBadge?.classList.contains('danger')).toBe(true);
+
+  setFieldValue(secondSelect!, revisions[1].id);
+  await eventually(() => {
+    expect(secondSelect!.getAttribute('aria-invalid')).toBeNull();
+    expect(totalBadge?.classList.contains('success')).toBe(true);
+    expect(findButton(target, 'Save production split')?.disabled).toBe(false);
+  });
+});
+
+it('shows a warning total badge and inline total error when weights do not sum to 100%', async () => {
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: pub, revisions, canManage: true, onUpdated: vi.fn() },
+    { attach: true }
+  );
+
+  clickButton(target, 'Add revision to split');
+  await eventually(() => expect(target.querySelectorAll('[data-testid^="split-row-"]').length).toBe(2));
+
+  const firstWeight = target.querySelector<HTMLInputElement>('input[aria-label="Weight percent for revision 1"]');
+  expect(firstWeight).toBeTruthy();
+  setFieldValue(firstWeight!, '60');
+
+  await eventually(() => {
+    const totalBadge = target.querySelector('.split-summary .badge');
+    expect(totalBadge?.textContent?.trim()).toBe('Total: 70%');
+    expect(totalBadge?.classList.contains('warning')).toBe(true);
+    expect(totalBadge?.classList.contains('success')).toBe(false);
+    expect(target.textContent).toContain('Weights must total 100% (currently 70%).');
+    expect(findButton(target, 'Save production split')?.disabled).toBe(true);
+  });
 });

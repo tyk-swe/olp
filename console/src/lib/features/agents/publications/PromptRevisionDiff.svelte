@@ -7,9 +7,9 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { publicationKeys } from '#lib/domain/publications/api.js';
-  import { formatDate } from '#lib/format.js';
   import { diffPromptDefinitions } from './promptDiff.js';
   import { getRevision, type PromptDefinition, type RevisionSummary } from './publicationApi.js';
+  import { formatRevisionOptionLabel } from './revisionLabel.js';
 
   const DRAFT_VALUE = '__draft__';
 
@@ -40,17 +40,11 @@
       : defaultRight
   );
 
-  function revisionLabel(item: RevisionSummary): string {
-    const tags = [item.current ? 'current' : '', ...item.labels].filter(Boolean);
-    const suffix = tags.length ? ` (${tags.join(', ')})` : '';
-    return `${item.id.slice(0, 8)}${suffix} · ${formatDate(item.created_at)}`;
-  }
-
-  const leftOptions = $derived(revisions.map((item) => ({ value: item.id, label: revisionLabel(item) })));
+  const leftOptions = $derived(revisions.map((item) => ({ value: item.id, label: formatRevisionOptionLabel(item) })));
 
   const rightOptions = $derived([
     { value: DRAFT_VALUE, label: 'Current editor draft' },
-    ...revisions.map((item) => ({ value: item.id, label: revisionLabel(item) }))
+    ...revisions.map((item) => ({ value: item.id, label: formatRevisionOptionLabel(item) }))
   ]);
 
   const leftQuery = createQuery(() => ({
