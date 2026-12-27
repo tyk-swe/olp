@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -467,6 +469,35 @@ func TestBedrockUnaryErrorTypeMapping(t *testing.T) {
 				t.Fatalf("body.code = %v, want %q", body["code"], tc.err.Code)
 			}
 		})
+	}
+}
+
+func TestBedrockErrorDocsInSync(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../../docs/use/compatibility.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide := string(raw)
+	checkMapping := func(input, exception string) {
+		t.Helper()
+		for line := range strings.Lines(guide) {
+			if strings.Contains(line, "`"+input+"`") && strings.Contains(line, "`"+exception+"`") {
+				return
+			}
+		}
+		t.Errorf("docs/use/compatibility.md is missing the Bedrock mapping from %q to %q", input, exception)
+	}
+
+	// Unary errors map the gateway code. These committed stream failures
+	// fall back to the status, which can yield a different exception.
+	for _, failure := range []*Error{
+		InvalidRequest("invalid_value", "Invalid model.", nil),
+		ServerError(http.StatusBadGateway, "upstream_unavailable", "Upstream unavailable."),
+		ServerError(http.StatusGatewayTimeout, "gateway_timeout", "Gateway timed out."),
+	} {
+		checkMapping(failure.Code, bedrockErrorType(failure))
+		checkMapping(strconv.Itoa(failure.Status), bedrockStreamExceptionType(failure))
 	}
 }
 

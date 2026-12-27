@@ -160,7 +160,9 @@ OLP resolves `X-Amzn-Errortype` in order:
 
 #### EventStream failures and credential redaction
 
-Streaming failures on `/converse-stream` and `/invoke-with-response-stream` before the first frame is written use the unary HTTP error contract above. Once the response is committed (`HTTP 200`, `Content-Type: application/vnd.amazon.eventstream`), OLP signals gateway-synthesized mid-stream failures in-band by encoding an AWS EventStream exception frame (unless the client disconnected or a terminal failure frame was already delivered) with:
+On `/converse-stream` and `/invoke-with-response-stream`, gateway failures before OLP commits the response use the unary HTTP error contract above. A valid native upstream error or exception can itself be the first frame. OLP forwards that frame after credential redaction and returns HTTP 200, so clients must check the stream for failures even when the HTTP request succeeds.
+
+After committing the response (`HTTP 200`, `Content-Type: application/vnd.amazon.eventstream`), OLP reports a gateway failure with an AWS EventStream exception frame unless the client disconnected or OLP already delivered a terminal failure frame. The synthesized frame has the following headers and payload.
 
 - `:message-type`: `exception`
 - `:content-type`: `application/json`
