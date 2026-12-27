@@ -1,10 +1,7 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
-  import CodeBlock from '#lib/components/CodeBlock.svelte';
-  import CopyButton from '#lib/components/CopyButton.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
-  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
-  import { generateCodeSnippet, type ExportLanguage } from '#lib/features/playground/codeExport.js';
+  import CodeExportDialog, { type ExportLanguage } from '#lib/components/CodeExportDialog.svelte';
+  import { generateCodeSnippet } from '#lib/features/playground/codeExport.js';
   import {
     normalizePlaygroundOperation,
     normalizePlaygroundSurface
@@ -22,12 +19,6 @@
   }: { data: RequestDetail; routeSlug: string; playgroundHref?: string | null; onClose: () => void } = $props();
 
   let language = $state<ExportLanguage>('curl');
-
-  const languages = [
-    { value: 'curl', label: 'curl' },
-    { value: 'python', label: 'Python' },
-    { value: 'typescript', label: 'TypeScript' }
-  ];
 
   const resolvedRoute = $derived(routeSlug.trim() || data.route?.trim() || '');
   const normalizedSurface = $derived(normalizePlaygroundSurface(data.surface));
@@ -58,93 +49,24 @@
   });
 </script>
 
-<Dialog
-  title="Export code"
+{#snippet unsupportedFallback()}
+  <Callout tone="warning">
+    {unsupportedReason}
+    {#snippet actions()}
+      {#if playgroundHref}
+        <a class="button button-secondary button-sm" href={playgroundHref}>Open in Playground</a>
+      {/if}
+    {/snippet}
+  </Callout>
+{/snippet}
+
+<CodeExportDialog
   description="Metadata-based template with placeholder message content and an $OLP_API_KEY environment variable placeholder. Production prompts, responses, and real API keys are never included."
-  size="wide"
+  languageGroupName="request-export-language"
+  bind:language
+  {snippet}
+  badges={normalizedSurface ? (resolvedRoute ? [resolvedRoute, normalizedSurface] : [normalizedSurface]) : []}
+  metaNote="Template only · uses $OLP_API_KEY"
+  fallback={!exportable || !normalizedSurface ? unsupportedFallback : undefined}
   {onClose}
->
-  <div class="export-body stack">
-    {#if exportable && normalizedSurface}
-      <div class="export-controls">
-        <SegmentedRadioGroup
-          label="Language"
-          name="request-export-language"
-          value={language}
-          items={languages}
-          onChange={(value) => {
-            if (value === 'curl' || value === 'python' || value === 'typescript') language = value;
-          }}
-        />
-      </div>
-
-      <div class="snippet-wrap">
-        <div class="snippet-head">
-          <div class="meta-pills">
-            {#if resolvedRoute}
-              <span class="surface-pill mono">{resolvedRoute}</span>
-            {/if}
-            <span class="surface-pill mono">{normalizedSurface}</span>
-            <span class="template-note">Template only · uses $OLP_API_KEY</span>
-          </div>
-          <CopyButton value={snippet} context="code snippet" class="button button-sm" />
-        </div>
-        <CodeBlock label="Exported code snippet" maxHeight="26rem" data-testid="export-code-snippet">
-          {snippet}
-        </CodeBlock>
-      </div>
-    {:else}
-      <Callout tone="warning">
-        {unsupportedReason}
-        {#snippet actions()}
-          {#if playgroundHref}
-            <a class="button button-secondary button-sm" href={playgroundHref}>Open in Playground</a>
-          {/if}
-        {/snippet}
-      </Callout>
-    {/if}
-  </div>
-</Dialog>
-
-<style>
-  .export-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: 1rem;
-  }
-  .snippet-wrap {
-    display: grid;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-  .snippet-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-  .meta-pills {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .surface-pill {
-    padding: 0.125rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface-subtle);
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .template-note {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .snippet-wrap :global(.code-block) {
-    margin: 0;
-  }
-</style>
+/>
