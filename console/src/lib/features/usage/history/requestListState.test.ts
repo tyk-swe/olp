@@ -167,8 +167,23 @@ describe('request history filters', () => {
     [{ feedbackMin: '-11' }, 'Feedback min score must be a number from -10 to 10: -11'],
     [{ feedbackMax: '11' }, 'Feedback max score must be a number from -10 to 10: 11'],
     [{ feedbackMin: '5', feedbackMax: '2' }, 'Feedback min score must be less than or equal to max score.'],
-    [{ hasFeedback: 'false', feedbackMin: '0' }, 'Feedback score range cannot be combined with Without feedback.']
-  ] satisfies [Partial<RequestForm>, string][])('rejects invalid feedback filter %o', (fields, error) => {
+    [{ hasFeedback: 'false', feedbackMin: '0' }, 'Feedback score range cannot be combined with Without feedback.'],
+    [{ search: 'a'.repeat(201) }, 'Payload search must be at most 200 characters.'],
+    [{ hasPayload: 'maybe' }, 'Unknown local payload filter: maybe'],
+    [{ hasPayload: 'false', search: 'refund' }, 'Payload search cannot be combined with Without local payload.']
+  ] satisfies [Partial<RequestForm>, string][])('rejects invalid feedback or payload filter %o', (fields, error) => {
     expect(requestProblem({ ...blank, ...fields })).toBe(error);
+  });
+
+  it('round trips search and has_payload in URL search parameters', () => {
+    const source = new URLSearchParams({ search: 'guardrail blocked', has_payload: 'true' });
+    const state = requestUrl.state(source);
+
+    expect(state.applied).toMatchObject({ search: 'guardrail blocked', has_payload: true });
+    expect(requestProblem(state, true)).toBeNull();
+    const serialized = requestSearch(state.applied);
+    expect(serialized).toContain('search=guardrail+blocked');
+    expect(serialized).toContain('has_payload=true');
+    expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
   });
 });

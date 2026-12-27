@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -41,6 +42,8 @@ type RequestFilters struct {
 	HasFeedback      *bool
 	FeedbackMin      *float64
 	FeedbackMax      *float64
+	Search           *string
+	HasPayload       *bool
 	Projects         ProjectScope
 	ProjectID        *string
 }
@@ -175,9 +178,11 @@ type AttemptDetail struct {
 type RequestDetail struct {
 	TraceURL *string `json:"trace_url,omitempty"`
 	RequestSummary
-	CacheLookupReason *usage.CacheLookupReason `json:"cache_lookup_reason,omitempty"`
-	Attempts          []AttemptDetail          `json:"attempts"`
-	Feedback          []FeedbackEntry          `json:"feedback"`
+	CacheLookupReason     *usage.CacheLookupReason `json:"cache_lookup_reason,omitempty"`
+	Attempts              []AttemptDetail          `json:"attempts"`
+	Feedback              []FeedbackEntry          `json:"feedback"`
+	LocalPayloadAvailable bool                     `json:"local_payload_available"`
+	LocalPayloadExpiresAt *time.Time               `json:"local_payload_expires_at"`
 }
 
 // requestListSelectColumns projects the lean request metadata and scalar usage
@@ -412,6 +417,15 @@ func (f RequestFilters) push(q *filterQuery) {
 			q.pushBind(" AND "+scoreExpr+" <= ", *f.FeedbackMax)
 		}
 	}
+	if f.Search != nil {
+		q.push(" AND EXISTS (SELECT 1 FROM olp.request_captured_payloads filter_cp WHERE filter_cp.request_id = r.id AND filter_cp.expires_at > now() AND filter_cp.search_vector @@ websearch_to_tsquery('english', " + q.bind(*f.Search) + "))")
+	} else if f.HasPayload != nil {
+		if *f.HasPayload {
+			q.push(" AND EXISTS (SELECT 1 FROM olp.request_captured_payloads filter_cp WHERE filter_cp.request_id = r.id AND filter_cp.expires_at > now())")
+		} else {
+			q.push(" AND NOT EXISTS (SELECT 1 FROM olp.request_captured_payloads filter_cp WHERE filter_cp.request_id = r.id AND filter_cp.expires_at > now())")
+		}
+	}
 }
 
 func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestFilters) ([]RequestExportRow, error) {
@@ -463,12 +477,18 @@ const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, a.provider
 func GetRequest(ctx context.Context, q database.Queryer, id string) (RequestDetail, error) {
 	var detail RequestDetail
 	err := q.QueryRow(ctx, `SELECT replace((SELECT NULLIF(value,'') FROM olp.settings WHERE key='trace_url_template'),
- '{trace_id}',encode(r.trace_id,'hex')), r.cache_lookup_reason, `+requestDetailProjection+" WHERE r.id = $1 ORDER BY r.started_at DESC LIMIT 1", id).
-		Scan(append([]any{&detail.TraceURL, &detail.CacheLookupReason}, detail.RequestSummary.scanTargets()...)...)
+ '{trace_id}',encode(r.trace_id,'hex')), r.cache_lookup_reason, (cp.request_id IS NOT NULL AND cp.expires_at > now()), cp.expires_at, `+requestDetailProjection+`
+ LEFT JOIN olp.request_captured_payloads cp ON cp.request_id = r.id
+ WHERE r.id = $1 ORDER BY r.started_at DESC LIMIT 1`, id).
+		Scan(append([]any{&detail.TraceURL, &detail.CacheLookupReason, &detail.LocalPayloadAvailable, &detail.LocalPayloadExpiresAt}, detail.RequestSummary.scanTargets()...)...)
 	if err != nil {
 		return RequestDetail{}, err
 	}
 	detail.RequestSummary.normalize()
+	if detail.LocalPayloadExpiresAt != nil {
+		expires := detail.LocalPayloadExpiresAt.UTC()
+		detail.LocalPayloadExpiresAt = &expires
+	}
 	rows, err := q.Query(ctx, attemptColumns, detail.ID, detail.StartedAt)
 	if err != nil {
 		return RequestDetail{}, fmt.Errorf("read request attempts: %w", err)
@@ -570,8 +590,33 @@ func (f RequestFilters) Validate() error {
 	if f.HasFeedback != nil && !*f.HasFeedback && (f.FeedbackMin != nil || f.FeedbackMax != nil) {
 		return problem.Fail(http.StatusBadRequest, "invalid_filter", "has_feedback=false cannot be combined with feedback_min or feedback_max.")
 	}
+	if f.Search != nil {
+		if utf8.RuneCountInString(*f.Search) > MaxPayloadSearchLength {
+			return problem.Fail(http.StatusBadRequest, "invalid_filter", "search must be at most 200 characters.")
+		}
+		if f.HasPayload != nil && !*f.HasPayload {
+			return problem.Fail(http.StatusBadRequest, "invalid_filter", "has_payload=false cannot be combined with search.")
+		}
+		if f.StartedAfter != nil && f.StartedBefore != nil && f.StartedBefore.Sub(*f.StartedAfter) > maxPayloadSearchWindow {
+			return problem.Fail(http.StatusBadRequest, "invalid_range", "Payload search time window must be 31 days or less.")
+		}
+		hasBroadFilter := f.StatusCode != nil || f.StatusClass != nil || f.ErrorClass != nil ||
+			f.CacheResult != nil || f.Operation != nil || f.ProviderID != nil || f.Model != nil ||
+			f.HasFeedback != nil || f.FeedbackMin != nil || f.FeedbackMax != nil
+		hasSelectiveFilter := f.Route != nil || f.ProjectID != nil || f.APIKey != nil ||
+			f.SessionID != nil || f.RequestID != nil || len(f.TraceID) > 0
+		hasBoundedWindow := f.StartedAfter != nil && f.StartedBefore != nil
+		if hasBroadFilter && !hasSelectiveFilter && !hasBoundedWindow {
+			return problem.Fail(http.StatusBadRequest, "invalid_filter", "Combining search with broad filters requires a bounded started_after and started_before time window of at most 31 days.")
+		}
+	}
 	return validateAttributionFilters(f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
 }
+
+const (
+	MaxPayloadSearchLength = 200
+	maxPayloadSearchWindow = 31 * 24 * time.Hour
+)
 
 func ReadKeyProject(ctx context.Context, q database.Queryer, apiKeyID string) (*string, error) {
 	var project *string

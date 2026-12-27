@@ -44,7 +44,9 @@ const scalarParams = {
   startedBefore: 'started_before',
   hasFeedback: 'has_feedback',
   feedbackMin: 'feedback_min',
-  feedbackMax: 'feedback_max'
+  feedbackMax: 'feedback_max',
+  search: 'search',
+  hasPayload: 'has_payload'
 } as const satisfies Record<string, keyof RequestQuery>;
 
 const timeFields = ['startedAfter', 'startedBefore'] as const;
@@ -85,6 +87,10 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
   const maxRaw = state.feedbackMax.trim();
   const maxNum = maxRaw ? Number(maxRaw) : Number.NaN;
   query.feedback_max = maxRaw && Number.isFinite(maxNum) ? maxNum : undefined;
+  const search = state.search.trim();
+  query.search = search || undefined;
+  const hasPayload = state.hasPayload.trim().toLowerCase();
+  query.has_payload = hasPayload === 'true' ? true : hasPayload === 'false' ? false : undefined;
 
   const activeRows = state.attributions.filter((row) => row.key.trim() || row.value.trim());
   const legacyKey = state.attributionKey.trim();
@@ -161,6 +167,12 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
   if (minRaw && maxRaw && minNum > maxNum) return 'Feedback min score must be less than or equal to max score.';
   if (hasFeedback === 'false' && (minRaw || maxRaw))
     return 'Feedback score range cannot be combined with Without feedback.';
+  const search = form.search.trim();
+  if (search.length > 200) return 'Payload search must be at most 200 characters.';
+  const hasPayload = form.hasPayload.trim().toLowerCase();
+  if (hasPayload && hasPayload !== 'true' && hasPayload !== 'false')
+    return `Unknown local payload filter: ${form.hasPayload}`;
+  if (hasPayload === 'false' && search) return 'Payload search cannot be combined with Without local payload.';
   return timeRangeProblem(
     form.startedAfter,
     form.startedBefore,

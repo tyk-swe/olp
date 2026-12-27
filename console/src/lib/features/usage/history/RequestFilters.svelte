@@ -12,6 +12,7 @@
   import { stateTitle } from '#lib/format.js';
   import { timeInputType, UUID } from '#lib/listing/filters.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import { TRACE_ID, type RequestListState } from '#lib/features/usage/history/requestListState.js';
   import AttributionFilterBuilder from '../AttributionFilterBuilder.svelte';
 
@@ -36,6 +37,11 @@
   const FEEDBACK_OPTIONS = [
     { value: 'true', label: 'With feedback' },
     { value: 'false', label: 'Without feedback' }
+  ] as const;
+
+  const PAYLOAD_OPTIONS = [
+    { value: 'true', label: 'With local payload' },
+    { value: 'false', label: 'Without local payload' }
   ] as const;
 
   const COMMON_ERROR_CLASSES = [
@@ -69,6 +75,7 @@
     onStatusClassChange: () => void;
   } = $props();
 
+  const role = useRole();
   const idLookupValue = $derived(listState.requestId || listState.traceId);
   const validTraceId = $derived(TRACE_ID.test(listState.traceId.trim()) ? listState.traceId.trim().toLowerCase() : '');
   const statusPresetValue = $derived(listState.statusCode.trim() ? '__exact__' : listState.statusClass);
@@ -84,6 +91,7 @@
       listState.hasFeedback ||
       listState.feedbackMin ||
       listState.feedbackMax ||
+      listState.hasPayload ||
       listState.attributions.some((row) => row.key.trim() || row.value.trim())
     )
   );
@@ -203,6 +211,15 @@
       type={timeInputType(listState.startedBefore)}
       bind:value={listState.startedBefore}
     />
+    {#if role.allows('GET /api/v1/requests/{request_id}/payload')}
+      <InputField
+        label="Payload search"
+        name="search"
+        placeholder="Search captured prompts & responses"
+        maxlength={200}
+        bind:value={listState.search}
+      />
+    {/if}
   </div>
 
   <Advanced label="More filters" open={hasMoreFilters}>
@@ -281,6 +298,13 @@
         inputmode="decimal"
         placeholder="-10 to 10"
         bind:value={listState.feedbackMax}
+      />
+      <SelectField
+        label="Local payload"
+        name="has_payload"
+        placeholder="Any payload state"
+        options={PAYLOAD_OPTIONS}
+        bind:value={listState.hasPayload}
       />
     </div>
   </Advanced>

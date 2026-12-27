@@ -181,3 +181,121 @@ it('exposes visible-label-first accessible names on request fact copy buttons', 
     expect(keyCopy!.getAttribute('aria-label')).toBeNull();
   });
 });
+
+it('lazy-loads captured payload only on explicit click and toggles between structured and raw JSON views', async () => {
+  let payloadFetches = 0;
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/requests/req-payload-1') {
+        return json({
+          id: 'req-payload-1',
+          route: 'chat-prod',
+          operation: 'generation',
+          surface: 'openai',
+          runtime_generation_id: 'gen-1',
+          started_at: '2026-12-24T00:00:00Z',
+          payload_captured: true,
+          local_payload_available: true,
+          local_payload_expires_at: '2026-12-25T00:00:00Z',
+          attempts: [],
+          feedback: []
+        });
+      }
+      if (path === '/api/v1/requests/req-payload-1/payload') {
+        payloadFetches += 1;
+        return json({
+          request_id: 'req-payload-1',
+          policy_id: null,
+          input: { system: 'You are helpful.', messages: [{ role: 'user', content: 'Refund [REDACTED_EMAIL]' }] },
+          output: 'Refund issued.',
+          tool_calls: [{ name: 'issue_refund', arguments: { id: 'inv-1' } }],
+          byte_size: 256,
+          captured_at: '2026-12-24T00:00:01Z',
+          expires_at: '2026-12-25T00:00:00Z'
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'usage', 'read_payloads']
+  );
+
+  const { target, value: component } = mountState(({ target }) => {
+    const detail = createQuery(() => ({
+      queryKey: ['request', 'req-payload-1'],
+      queryFn: () => getRequest('req-payload-1')
+    }));
+    return mount(RequestTimeline, { target, props: { detail }, context: getAllContexts() });
+  });
+  onTestFinished(() => unmount(component));
+
+  await eventually(() => {
+    expect(target.textContent).toContain('Locally retained');
+    expect(target.textContent).toContain('Load captured payload');
+  });
+  expect(payloadFetches).toBe(0);
+
+  clickButton(target, 'Load captured payload');
+  await eventually(() => {
+    expect(payloadFetches).toBe(1);
+    expect(target.textContent).toContain('Access recorded in audit log');
+    expect(target.textContent).toContain('You are helpful.');
+    expect(target.textContent).toContain('Refund [REDACTED_EMAIL]');
+    expect(target.textContent).toContain('Refund issued.');
+    expect(target.textContent).toContain('Tool calls (1)');
+  });
+
+  const rawRadio = [...target.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(
+    (input) => input.value === 'raw'
+  );
+  expect(rawRadio).toBeDefined();
+  rawRadio!.checked = true;
+  rawRadio!.dispatchEvent(new Event('change', { bubbles: true }));
+  await eventually(() => {
+    expect(target.querySelector('pre[aria-label="Captured payload JSON"]')?.textContent).toContain('"issue_refund"');
+  });
+});
+
+it('shows permission notice without fetching payload when caller lacks read_payloads', async () => {
+  let payloadFetches = 0;
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/requests/req-payload-2') {
+        return json({
+          id: 'req-payload-2',
+          route: 'chat-prod',
+          operation: 'generation',
+          surface: 'openai',
+          runtime_generation_id: 'gen-1',
+          started_at: '2026-12-24T00:00:00Z',
+          payload_captured: true,
+          local_payload_available: true,
+          local_payload_expires_at: '2026-12-25T00:00:00Z',
+          attempts: [],
+          feedback: []
+        });
+      }
+      if (path === '/api/v1/requests/req-payload-2/payload') {
+        payloadFetches += 1;
+        return json({}, 403);
+      }
+      return json({ items: [] });
+    },
+    ['read', 'usage']
+  );
+
+  const { target, value: component } = mountState(({ target }) => {
+    const detail = createQuery(() => ({
+      queryKey: ['request', 'req-payload-2'],
+      queryFn: () => getRequest('req-payload-2')
+    }));
+    return mount(RequestTimeline, { target, props: { detail }, context: getAllContexts() });
+  });
+  onTestFinished(() => unmount(component));
+
+  await eventually(() => {
+    expect(target.textContent).toContain('read_payloads');
+  });
+  expect(payloadFetches).toBe(0);
+});

@@ -61,7 +61,7 @@ function serveInventories(operations: Parameters<typeof serve>[1], requested: UR
 
 describe('RequestFilters', () => {
   it('filters and selects Route, Provider, API key, and Project by name in RequestFilters', async () => {
-    serveInventories(['read']);
+    serveInventories(['read', 'read_payloads']);
     const listState = $state(requestUrl.state(new URLSearchParams()));
     const onApply = vi.fn((event: SubmitEvent) => event.preventDefault());
     const onReset = vi.fn();
@@ -72,6 +72,8 @@ describe('RequestFilters', () => {
       { listState, onApply, onReset, onStatusClassChange },
       { attach: true }
     );
+
+    expect(findControl(target, 'Payload search')).toBeTruthy();
 
     // Open "More filters"
     target.querySelector('summary')?.click();
@@ -114,6 +116,7 @@ describe('RequestFilters', () => {
       expect(apiKeyInput.classList.contains('mono')).toBe(true);
     });
     expect(target.querySelector('[role="alert"]')).toBeNull();
+    expect(target.querySelector('input[name="search"]')).toBeNull();
   });
 
   it('resolves Route and API key names with links in RequestFacts and falls back without permissions', async () => {

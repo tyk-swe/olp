@@ -41,6 +41,7 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
 	s.Access.Route(mux, "POST /api/v1/feedback", s.createFeedback)
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
+	s.Access.Route(mux, "GET /api/v1/requests/{request_id}/payload", s.getRequestPayload)
 	s.Access.Route(mux, "POST /api/v1/requests/{request_id}/feedback", s.createRequestFeedback)
 	s.Access.Route(mux, "GET /api/v1/traces/{trace_id}", s.getTrace)
 	s.Access.Route(mux, "GET /api/v1/sessions/{session_id}/summary", s.getSessionSummary)
@@ -255,6 +256,7 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		Model:            common.model,
 		Operation:        common.operation,
 		ErrorClass:       param.Text(query, "error_class"),
+		Search:           param.Text(query, "search"),
 		AttributionKey:   common.attributionKey,
 		AttributionValue: common.attributionValue,
 		Attributions:     common.attributions,
@@ -264,6 +266,11 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		APIKey:           common.apiKey,
 		ProjectID:        common.projectID,
 		Projects:         visibleProjects(p),
+	}
+	if filters.Search != nil {
+		if err = p.Authorize(authz.ReadPayloads); err != nil {
+			return filters, err
+		}
 	}
 	if filters.StatusCode, err = param.Status(query); err != nil {
 		return filters, err
@@ -293,6 +300,9 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		return filters, err
 	}
 	if filters.FeedbackMax, err = param.FloatRange(query, "feedback_max", reports.FeedbackMinValue, reports.FeedbackMaxValue); err != nil {
+		return filters, err
+	}
+	if filters.HasPayload, err = param.Bool(query, "has_payload"); err != nil {
 		return filters, err
 	}
 	return filters, filters.Validate()
@@ -339,6 +349,56 @@ func (s *API) getRequest(r *http.Request, p authz.Principal) (httpkit.Reply, err
 		return httpkit.Reply{}, problem.Fail(404, "not_found", "The request does not exist.")
 	}
 	return httpkit.OK(detail), nil
+}
+
+func (s *API) getRequestPayload(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "request_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	ctx := r.Context()
+	tx, err := s.Access.Pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	target, err := reports.LookupRequestByID(ctx, tx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request payload is not available.")
+		}
+		return httpkit.Reply{}, err
+	}
+	var keyProject *string
+	if target.APIKeyID != nil {
+		if keyProject, err = reports.ReadKeyProject(ctx, tx, *target.APIKeyID); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	if p.Project(keyProject, authz.View) != nil {
+		return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request payload is not available.")
+	}
+	payload, err := reports.ReadRequestPayload(ctx, tx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request payload is not available.")
+		}
+		return httpkit.Reply{}, err
+	}
+	if err = access.AuditBatch(ctx, tx, r, p.Actor(), []access.AuditItem{{
+		Action:    "request.payload.read",
+		Resource:  "request",
+		ID:        id,
+		Outcome:   "success",
+		ProjectID: keyProject,
+	}}); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(payload), nil
 }
 
 type createFeedbackBody struct {

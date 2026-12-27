@@ -61,6 +61,7 @@ func TestRequestOpenAPIContract(t *testing.T) {
 
 	assertStructMatchesSchema(t, doc.Components.Schemas, "RequestListItem", reflect.TypeFor[RequestListItem]())
 	assertStructMatchesSchema(t, doc.Components.Schemas, "RequestDetailResponse", reflect.TypeFor[RequestDetail]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "RequestPayloadResponse", reflect.TypeFor[RequestPayload]())
 
 	listItemProps := schemaProperties(t, doc.Components.Schemas, doc.Components.Schemas["RequestListItem"])
 	for _, omitted := range []string{"attribution", "guardrail_decisions", "container_sessions"} {
@@ -79,7 +80,7 @@ func TestRequestOpenAPIContract(t *testing.T) {
 	}
 
 	detailProps := schemaProperties(t, doc.Components.Schemas, doc.Components.Schemas["RequestDetailResponse"])
-	for _, required := range []string{"attribution", "guardrail_decisions", "container_sessions"} {
+	for _, required := range []string{"attribution", "guardrail_decisions", "container_sessions", "local_payload_available", "local_payload_expires_at"} {
 		if _, exists := detailProps[required]; !exists {
 			t.Errorf("RequestDetailResponse schema missing %q", required)
 		}

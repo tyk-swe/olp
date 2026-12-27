@@ -36,6 +36,7 @@ export const requestKeys = {
   page: (applied: Omit<RequestFilters, 'cursor'>, cursor?: string) =>
     ['requests', 'page', applied, cursor ?? 'first'] as const,
   detail: (id: string) => ['requests', 'detail', id] as const,
+  payload: (id: string) => ['requests', 'payload', id] as const,
   overview: () => ['requests', 'overview'] as const,
   sessionSummary: (sessionId: string, filters: SessionSummaryFilters = {}) =>
     ['sessions', 'summary', sessionId, filters] as const

@@ -499,3 +499,67 @@ func TestRequestCSVFormatAndColumns(t *testing.T) {
 		t.Fatalf("RequestCSV mismatch:\ngot:\n%s\nwant:\n%s", string(got), want)
 	}
 }
+
+func TestRequestFiltersPayloadSearchAndHasPayload(t *testing.T) {
+	term := "billing refund"
+	tooLong := strings.Repeat("a", MaxPayloadSearchLength+1)
+	if p := usageProblem(t, RequestFilters{Search: &tooLong}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("overlong search gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	noPayload := false
+	if p := usageProblem(t, RequestFilters{Search: &term, HasPayload: &noPayload}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("search + has_payload=false gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	statusClass := "errors"
+	if p := usageProblem(t, RequestFilters{Search: &term, StatusClass: &statusClass}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("search + broad filter without bounded window gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tooWideEnd := start.Add(32 * 24 * time.Hour)
+	if p := usageProblem(t, RequestFilters{Search: &term, StartedAfter: &start, StartedBefore: &tooWideEnd}.Validate()); p.Status != 400 || p.Code != "invalid_range" {
+		t.Fatalf("search with >31d window gave %d %s, want 400 invalid_range", p.Status, p.Code)
+	}
+
+	okEnd := start.Add(7 * 24 * time.Hour)
+	if err := (RequestFilters{Search: &term, StatusClass: &statusClass, StartedAfter: &start, StartedBefore: &okEnd, Projects: AllProjects()}).Validate(); err != nil {
+		t.Fatalf("search + broad filter with bounded window rejected: %v", err)
+	}
+
+	route := "support-chat"
+	if err := (RequestFilters{Search: &term, StatusClass: &statusClass, Route: &route, Projects: AllProjects()}).Validate(); err != nil {
+		t.Fatalf("search + broad filter with selective route rejected: %v", err)
+	}
+
+	var plain filterQuery
+	(RequestFilters{Route: &route, Projects: AllProjects()}).push(&plain)
+	if strings.Contains(plain.sql(), "request_captured_payloads") {
+		t.Fatalf("metadata-only query should not touch request_captured_payloads: %s", plain.sql())
+	}
+
+	var searchQ filterQuery
+	(RequestFilters{Search: &term, Projects: AllProjects()}).push(&searchQ)
+	if !strings.Contains(searchQ.sql(), "olp.request_captured_payloads filter_cp") ||
+		!strings.Contains(searchQ.sql(), "filter_cp.expires_at > now()") ||
+		!strings.Contains(searchQ.sql(), "websearch_to_tsquery('english', $1)") {
+		t.Fatalf("unexpected search SQL: %s", searchQ.sql())
+	}
+	if len(searchQ.args) != 1 || searchQ.args[0] != term {
+		t.Fatalf("search args = %v, want [%q]", searchQ.args, term)
+	}
+
+	hasPayload := true
+	var hasQ filterQuery
+	(RequestFilters{HasPayload: &hasPayload, Projects: AllProjects()}).push(&hasQ)
+	if !strings.Contains(hasQ.sql(), "EXISTS (SELECT 1 FROM olp.request_captured_payloads filter_cp WHERE filter_cp.request_id = r.id AND filter_cp.expires_at > now())") {
+		t.Fatalf("unexpected has_payload=true SQL: %s", hasQ.sql())
+	}
+
+	var noQ filterQuery
+	(RequestFilters{HasPayload: &noPayload, Projects: AllProjects()}).push(&noQ)
+	if !strings.Contains(noQ.sql(), "NOT EXISTS (SELECT 1 FROM olp.request_captured_payloads filter_cp WHERE filter_cp.request_id = r.id AND filter_cp.expires_at > now())") {
+		t.Fatalf("unexpected has_payload=false SQL: %s", noQ.sql())
+	}
+}

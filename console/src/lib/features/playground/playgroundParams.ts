@@ -23,6 +23,7 @@ export type PlaygroundInitialParams = {
   operation?: string | null;
   prompt?: string | null;
   revision?: string | null;
+  replayRequestId?: string | null;
 };
 
 export type ResolvedPlaygroundInitialParams = {
@@ -33,6 +34,7 @@ export type ResolvedPlaygroundInitialParams = {
   templateKey: string | null;
   prompt?: string;
   revision?: string;
+  replayRequestId?: string;
 };
 
 export function normalizePlaygroundSurface(raw?: string | null): PlaygroundSurface | null {
@@ -83,6 +85,7 @@ export function resolvePlaygroundInitialParams(params: PlaygroundInitialParams):
   const templateKey = composer === 'advanced' ? findTemplateForOperation(operation, surface) : null;
   const prompt = params.prompt?.trim() ?? '';
   const revision = prompt ? (params.revision?.trim() ?? '') : '';
+  const replayRequestId = params.replayRequestId?.trim() ?? '';
 
   return {
     route,
@@ -91,7 +94,8 @@ export function resolvePlaygroundInitialParams(params: PlaygroundInitialParams):
     surface,
     templateKey,
     ...(prompt ? { prompt } : {}),
-    ...(revision ? { revision } : {})
+    ...(revision ? { revision } : {}),
+    ...(replayRequestId ? { replayRequestId } : {})
   };
 }
 
@@ -102,6 +106,7 @@ export function buildPlaygroundReplayHref(baseHref: string, input: PlaygroundIni
   const rawOperation = input.operation?.trim() ?? '';
   const prompt = input.prompt?.trim() ?? '';
   const revision = prompt ? (input.revision?.trim() ?? '') : '';
+  const replayRequestId = input.replayRequestId?.trim() ?? '';
 
   if (route) params.set('route', route);
   if (rawSurface) {
@@ -112,6 +117,7 @@ export function buildPlaygroundReplayHref(baseHref: string, input: PlaygroundIni
   }
   if (prompt) params.set('prompt', prompt);
   if (revision) params.set('revision', revision);
+  if (replayRequestId) params.set('replay_request_id', replayRequestId);
 
   const query = params.toString();
   return query ? `${baseHref}?${query}` : baseHref;

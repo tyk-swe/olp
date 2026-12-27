@@ -1386,4 +1386,80 @@ describe('playground composer', () => {
     expect(state.messages.at(-1)).toEqual({ role: 'assistant', content: 'It is 22C and sunny in Paris.' });
     expect(state.standardToolResults).toEqual([]);
   });
+
+  it('hydrates prompt fields from replayRequestId via the audited payload API', async () => {
+    const reqId = '11111111-1111-1111-1111-111111111111';
+    const handler = vi.fn(async (req: Request) => {
+      route(req, 'GET', `/api/v1/requests/${reqId}/payload`);
+      return json({
+        request_id: reqId,
+        input: {
+          messages: [
+            { role: 'system', content: 'Be concise.' },
+            { role: 'user', content: 'Explain GIN indexes.' },
+            { role: 'assistant', content: 'GIN stands for Generalized Inverted Index.' },
+            { role: 'user', content: 'When should I use them?' }
+          ]
+        },
+        output: 'Use them for full-text search and JSONB.',
+        tool_calls: null,
+        byte_size: 256,
+        captured_at: '2026-04-01T12:00:00Z',
+        expires_at: '2026-04-08T12:00:00Z',
+        policy_id: null
+      });
+    });
+    serve(handler);
+
+    const state = mountState(
+      () =>
+        new PlaygroundState({
+          route: 'support-chat',
+          surface: 'openai',
+          operation: 'generation',
+          replayRequestId: reqId
+        })
+    ).value;
+
+    await eventually(() => expect(state.replayLoaded).toBe(true));
+
+    expect(handler).toHaveBeenCalledOnce();
+    expect(state.replayError).toBe('');
+    expect(state.replayLoading).toBe(false);
+    expect(state.systemPrompt).toBe('Be concise.');
+    expect(state.messages).toEqual([
+      { role: 'user', content: 'Explain GIN indexes.' },
+      { role: 'assistant', content: 'GIN stands for Generalized Inverted Index.' }
+    ]);
+    expect(state.input).toBe('When should I use them?');
+    expect(state.rawJson).toContain('Explain GIN indexes.');
+  });
+
+  it('falls back gracefully when replayRequestId payload is expired or unavailable', async () => {
+    const reqId = '22222222-2222-2222-2222-222222222222';
+    const handler = vi.fn(async (req: Request) => {
+      route(req, 'GET', `/api/v1/requests/${reqId}/payload`);
+      return json({ error: { code: 'not_found', message: 'payload not found or expired' } }, 404);
+    });
+    serve(handler);
+
+    const state = mountState(
+      () =>
+        new PlaygroundState({
+          route: 'support-chat',
+          surface: 'anthropic',
+          operation: 'generation',
+          replayRequestId: reqId
+        })
+    ).value;
+
+    await eventually(() => expect(state.replayError).not.toBe(''));
+
+    expect(handler).toHaveBeenCalledOnce();
+    expect(state.replayLoaded).toBe(false);
+    expect(state.replayLoading).toBe(false);
+    expect(state.model).toBe('support-chat');
+    expect(state.surface).toBe('anthropic');
+    expect(state.operation).toBe('generation');
+  });
 });
