@@ -54,7 +54,7 @@ func (st *geminiStreamState) apply(root oif.Value) error {
 		return err
 	}
 	st.groundedQueries += grounded
-	if candidates.Len() == 0 && wire.Present(wire.Field(root, "promptFeedback")) {
+	if candidates.Len() == 0 && geminiPromptBlocked(root) {
 		chunkFinish = "content_filter"
 		st.seen = true
 		st.blocked = true

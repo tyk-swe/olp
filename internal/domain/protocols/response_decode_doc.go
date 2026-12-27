@@ -70,6 +70,15 @@ func anthropicUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 	return st.usage()
 }
 
+func geminiPromptBlocked(root oif.Value) bool {
+	feedback := wire.Field(root, "promptFeedback")
+	if feedback.Kind() != oif.Object {
+		return false
+	}
+	reason, ok := wire.FieldString(feedback, "blockReason")
+	return ok && reason != "" && reason != "BLOCK_REASON_UNSPECIFIED"
+}
+
 func decodeGeminiDoc(doc oif.Document, route string, target wire.Format, partial bool) (*wire.Completion, error) {
 	root := doc.Root()
 	if root.Kind() != oif.Object {
@@ -86,8 +95,8 @@ func decodeGeminiDoc(doc oif.Document, route string, target wire.Format, partial
 	if candidates.Kind() == oif.Array {
 		candLen = candidates.Len()
 	}
-	hasPromptFeedback := wire.Present(wire.Field(root, "promptFeedback"))
-	if candLen == 0 && !hasPromptFeedback && !partial {
+	promptBlocked := geminiPromptBlocked(root)
+	if candLen == 0 && !promptBlocked && !partial {
 		return nil, protocolError("generation has no candidates")
 	}
 	c := &wire.Completion{
@@ -107,7 +116,7 @@ func decodeGeminiDoc(doc oif.Document, route string, target wire.Format, partial
 			return nil, err
 		}
 	}
-	if candLen == 0 && hasPromptFeedback {
+	if candLen == 0 && promptBlocked {
 		c.FinishReason = "content_filter"
 	}
 	var err error
