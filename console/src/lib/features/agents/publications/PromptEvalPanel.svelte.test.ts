@@ -35,6 +35,7 @@ it('submits the JSON schema and positive cost cap only to a route in the prompt 
     {
       publication: {
         id: 'prompt',
+        revision_id: 'revision',
         project_id: 'project',
         kind: 'prompt',
         name: 'Support',
