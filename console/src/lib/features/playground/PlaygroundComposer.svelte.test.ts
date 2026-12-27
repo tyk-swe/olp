@@ -400,25 +400,32 @@ describe('PlaygroundComposer tool builder, response format, and tool thread', ()
     expect(playground.toolChoice).toBe('auto');
   });
 
-  it('toggles JSON Schema visibility across text, json_object, and json_schema response formats', () => {
+  it('scopes Structured output response formats to JSON schema and JSON object and coerces stale text', () => {
     const playground = makePlayground([]);
-    (playground as unknown as { mode: string }).mode = 'structured';
+    playground.responseFormat = 'text';
     const { target } = mountWithState(
       PlaygroundComposer,
       { playground: playground as unknown as PlaygroundState },
       { attach: true }
     );
 
+    const structuredRadio = target.querySelector<HTMLInputElement>(
+      'input[name="playground-mode"][value="structured"]'
+    )!;
+    structuredRadio.click();
+    flushSync();
+
+    expect(playground.mode).toBe('structured');
+    expect(playground.responseFormat).toBe('json_schema');
+
     const formatSelect = findControl(target, 'Response format', HTMLSelectElement);
+    const optionValues = Array.from(formatSelect.options).map((option) => option.value);
+    expect(optionValues).toEqual(['json_schema', 'json_object']);
     expect(formatSelect.value).toBe('json_schema');
     expect(target.textContent).toContain('JSON Schema');
 
     setFieldValue(formatSelect, 'json_object');
     expect(playground.responseFormat).toBe('json_object');
-    expect(target.querySelector('textarea[spellcheck="false"]')).toBeNull();
-
-    setFieldValue(formatSelect, 'text');
-    expect(playground.responseFormat).toBe('text');
     expect(target.querySelector('textarea[spellcheck="false"]')).toBeNull();
 
     setFieldValue(formatSelect, 'json_schema');
@@ -531,5 +538,146 @@ describe('PlaygroundComposer MCP tools controls', () => {
     liveRadio.click();
     flushSync();
     expect(target.querySelector('[data-testid="mcp-grant-warning"]')?.textContent).toContain('GitHub MCP');
+  });
+});
+
+function findDisclosure(root: ParentNode, label: string): HTMLDetailsElement {
+  const details = Array.from(root.querySelectorAll<HTMLDetailsElement>('details.advanced')).find((el) =>
+    el.querySelector(':scope > summary')?.textContent?.includes(label)
+  );
+  if (!details) {
+    throw new Error(`Could not find disclosure with label "${label}"`);
+  }
+  return details;
+}
+
+describe('PlaygroundComposer secondary disclosures, hints, and setup links', () => {
+  it('collapses Model parameters by default, shows active override count badge, and auto-opens on parameter validation errors', () => {
+    const playground = makePlayground([]);
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const disclosure = findDisclosure(target, 'Model parameters');
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.querySelector('summary .badge')).toBeNull();
+
+    playground.temperature = '0.7';
+    flushSync();
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.querySelector('summary .badge')?.textContent?.trim()).toBe('1 active');
+
+    playground.maxOutputTokens = '1024';
+    flushSync();
+    expect(disclosure.querySelector('summary .badge')?.textContent?.trim()).toBe('2 active');
+
+    // Validation error on temperature auto-opens disclosure and links field error
+    playground.validationError = 'Temperature must be from 0 through 2.';
+    (playground as unknown as { validationField: string | null }).validationField = 'temperature';
+    flushSync();
+
+    expect(disclosure.open).toBe(true);
+    const tempInput = findControl(target, 'Temperature', HTMLInputElement);
+    const errorEl = target.querySelector('[role="alert"]');
+    expect(tempInput.getAttribute('aria-invalid')).toBe('true');
+    expect(tempInput.getAttribute('aria-describedby')).toContain(errorEl?.id ?? '');
+
+    // Also auto-opens for topP and maxOutputTokens validation errors
+    (playground as unknown as { validationField: string | null }).validationField = 'topP';
+    playground.validationError = 'Top P must be from 0 through 1.';
+    flushSync();
+    expect(disclosure.open).toBe(true);
+    expect(findControl(target, 'Top P', HTMLInputElement).getAttribute('aria-invalid')).toBe('true');
+
+    (playground as unknown as { validationField: string | null }).validationField = 'maxOutputTokens';
+    playground.validationError = 'Maximum output tokens must be from 1 through 1048576.';
+    flushSync();
+    expect(disclosure.open).toBe(true);
+    expect(findControl(target, 'Max output tokens', HTMLInputElement).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('collapses Tools JSON by default when valid and auto-opens on invalid JSON or validation error', () => {
+    const playground = makePlayground([]);
+    (playground as unknown as { mode: string }).mode = 'tools';
+    playground.toolsJson = '[{"name":"get_weather","input_schema":{"type":"object"}}]';
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const disclosure = findDisclosure(target, 'Tools JSON');
+    expect(disclosure.open).toBe(false);
+
+    // Invalid JSON auto-opens Tools JSON disclosure
+    playground.toolsJson = '{not valid json';
+    flushSync();
+    expect(disclosure.open).toBe(true);
+
+    // Fixing JSON collapses it again when no validation error is present
+    playground.toolsJson = '';
+    flushSync();
+    expect(disclosure.open).toBe(false);
+
+    // Validation error on toolsJson also auto-opens it with linked error ID
+    playground.validationError = 'Tools must be an array of name, description, and input_schema objects.';
+    (playground as unknown as { validationField: string | null }).validationField = 'toolsJson';
+    flushSync();
+    expect(disclosure.open).toBe(true);
+    const toolsTextarea = findControl(target, 'Tools JSON', HTMLTextAreaElement);
+    const errorEl = target.querySelector('[role="alert"]');
+    expect(toolsTextarea.getAttribute('aria-invalid')).toBe('true');
+    expect(toolsTextarea.getAttribute('aria-describedby')).toContain(errorEl?.id ?? '');
+  });
+
+  it('renders neutral execution hints and empty states in muted style with navigable Agents links while preserving warning styling for real warnings', () => {
+    const playground = makePlayground([]);
+    (playground as unknown as { mode: string }).mode = 'tools';
+    playground.toolSource = 'toolsets';
+    playground.streamEnabled = true;
+    playground.streamCheckMessage = 'Streaming is unavailable for this route.';
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    // Empty toolsets state uses muted hint styling and links to agents/toolsets
+    const toolsetsHint = target.querySelector('[data-testid="empty-toolsets-hint"]')!;
+    expect(toolsetsHint.classList.contains('composer-hint')).toBe(true);
+    expect(toolsetsHint.classList.contains('policy-note')).toBe(false);
+    const toolsetsLink = toolsetsHint.querySelector<HTMLAnchorElement>('a')!;
+    expect(toolsetsLink.textContent).toContain('Agents → Toolsets');
+    expect(toolsetsLink.getAttribute('href')).toMatch(/agents\/toolsets$/);
+
+    // Validate mode hint uses muted hint styling
+    const modeHint = target.querySelector('[data-testid="tool-mode-hint"]')!;
+    expect(modeHint.classList.contains('composer-hint')).toBe(true);
+    expect(modeHint.classList.contains('policy-note')).toBe(false);
+
+    // Streaming-ineligibility notice keeps warning styling
+    const streamWarning = Array.from(target.querySelectorAll('small.policy-note')).find((el) =>
+      el.textContent?.includes('Streaming is unavailable')
+    );
+    expect(streamWarning).not.toBeUndefined();
+
+    // Empty MCP servers state uses muted hint styling and links to mcp-servers
+    playground.toolSource = 'mcp_servers';
+    flushSync();
+    const mcpHint = target.querySelector('[data-testid="empty-mcp-servers-hint"]')!;
+    expect(mcpHint.classList.contains('composer-hint')).toBe(true);
+    expect(mcpHint.classList.contains('policy-note')).toBe(false);
+    const mcpLink = mcpHint.querySelector<HTMLAnchorElement>('a')!;
+    expect(mcpLink.textContent).toContain('Agents → MCP servers');
+    expect(mcpLink.getAttribute('href')).toMatch(/mcp-servers$/);
+
+    // Live mode hint also uses muted hint styling
+    playground.toolExecutionMode = 'live';
+    flushSync();
+    const liveHint = target.querySelector('[data-testid="tool-mode-hint"]')!;
+    expect(liveHint.classList.contains('composer-hint')).toBe(true);
+    expect(liveHint.classList.contains('policy-note')).toBe(false);
   });
 });

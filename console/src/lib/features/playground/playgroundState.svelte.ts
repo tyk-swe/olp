@@ -967,6 +967,12 @@ export class PlaygroundState {
     });
 
     $effect(() => {
+      if (this.mode === 'structured' && this.responseFormat === 'text') {
+        this.responseFormat = 'json_schema';
+      }
+    });
+
+    $effect(() => {
       if (this.toolChoice.startsWith('tool:')) {
         const selectedName = this.toolChoice.slice(5);
         if (!this.parsedTools.some((tool) => tool.name === selectedName)) {
