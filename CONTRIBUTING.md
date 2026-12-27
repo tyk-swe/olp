@@ -249,9 +249,20 @@ separately in the nonroot distroless image.
 Platform digests form separate candidate indexes for OLP and its provider
 runner. [Packaged image qualification](scripts/qualify-image.sh) uses the
 candidate OLP digest and the matching runner image, running Trivy vulnerability
-and SPDX inventory scans across both the server and runner images. A manual
-workflow dispatch qualifies the candidates without publishing a release. After
-all gates pass, a `v0.*` tag push attests and promotes both images as
+and SPDX inventory scans across both the server and runner images. Manual
+rehearsals run through
+[`.github/workflows/release-rehearsal.yml`](.github/workflows/release-rehearsal.yml)
+on `workflow_dispatch`; they verify the committed `dev-2026a` signatures, leave
+`OLP_GO_TAGS` empty, need no release signing keys, and publish
+`rehearsal-<sha>` candidate images for qualification without promoting a
+release. Actual releases run through
+[`.github/workflows/release.yml`](.github/workflows/release.yml), which triggers
+only on `v0.*` tags and runs both `candidate-build` and `promote` in the
+tag-protected `release` environment. During `candidate-build`, CI signs the
+embedded catalog and plugin index documents with `OLP_SIGNING_KEY` and
+`OLP_SIGNING_KEY_ID` and builds with `OLP_GO_TAGS=release` (see
+[signing keys](docs/develop/catalog.md#signing-keys) for environment and key
+setup). After all gates pass, `promote` attests and promotes both images as
 `:<version>` without rebuilding, and publishes the Helm chart,
 `management.json`, signed catalog and plugin assets, and `SHA256SUMS` release
 checksums with build provenance attestations. The newest release in each minor
@@ -261,7 +272,10 @@ Provider, protocol and media reviews must cover native conformance, refused or
 lossy semantics, body, time and admission limits, pricing and missing usage,
 cancellation, privacy, SDK pins and recovery or credential-reference effects.
 Publish the generated management OpenAPI contract and record deliberate 0.x
-breaking changes in the [changelog](CHANGELOG.md). Weekly scans run Trivy and
-SPDX checks across both the released server and runner images, retain
-digest-specific reports, and findings are triaged through the
-[security policy](SECURITY.md).
+breaking changes in the [changelog](CHANGELOG.md). Weekly scans in
+[`.github/workflows/released-image-scan.yml`](.github/workflows/released-image-scan.yml)
+run Trivy and SPDX checks across both `linux/amd64` and `linux/arm64` for the
+released `server` and `runner` images, retain digest-specific reports, and
+upload a per-image and per-architecture vulnerability artifact
+(`released-image-vulnerabilities-<name>-<arch>`) from each matrix leg; findings
+are triaged through the [security policy](SECURITY.md).
