@@ -17,6 +17,7 @@
     applyFilters,
     resetFilters,
     onStatusClassChange,
+    onClearSession,
     pollInterval,
     onPollChange,
     problem,
@@ -27,6 +28,7 @@
     applyFilters: (event: SubmitEvent) => void;
     resetFilters: () => void;
     onStatusClassChange: () => void;
+    onClearSession?: () => void;
     pollInterval: RequestPollInterval;
     onPollChange: (interval: RequestPollInterval) => void;
     problem: string | null;
@@ -76,6 +78,7 @@
   {exportError}
   {pollInterval}
   {onPollChange}
+  {onClearSession}
   onExport={exportCsv}
   onExportJsonl={exportJsonl}
 />

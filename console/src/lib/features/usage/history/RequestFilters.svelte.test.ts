@@ -240,8 +240,39 @@ describe('RequestFilters', () => {
     const traceId = '0123456789abcdef0123456789abcdef';
     idInput!.value = traceId;
     idInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
     expect(stateRef.requestId).toBe('');
     expect(stateRef.traceId).toBe(traceId);
+
+    const openTraceLink = [...target.querySelectorAll<HTMLAnchorElement>('a')].find(
+      (link) => link.textContent?.trim() === 'Open trace'
+    );
+    expect(openTraceLink).toBeDefined();
+    expect(openTraceLink?.getAttribute('href')).toContain(`traces/${traceId}`);
+  });
+
+  it('shows Session ID in the primary filter bar without opening More filters', () => {
+    const stateRef = $state(requestUrl.state(new URLSearchParams('session_id=sess_9f2a4c81')));
+    const { target, value: component } = mountState(({ target }) => {
+      return mount(RequestFilters, {
+        target,
+        props: {
+          listState: stateRef,
+          onApply: (event: SubmitEvent) => event.preventDefault(),
+          onReset: () => {},
+          onStatusClassChange: () => {}
+        }
+      });
+    });
+    onTestFinished(() => unmount(component));
+
+    const details = target.querySelector<HTMLDetailsElement>('details')!;
+    expect(details.open).toBe(false);
+
+    const sessionInput = target.querySelector<HTMLInputElement>('input[name="session"]');
+    expect(sessionInput).not.toBeNull();
+    expect(sessionInput?.closest('details')).toBeNull();
+    expect(sessionInput?.value).toBe('sess_9f2a4c81');
   });
 
   it('pauses polling when a cursor is active and resumes on page one', () => {

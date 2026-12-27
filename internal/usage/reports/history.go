@@ -86,6 +86,7 @@ type RequestListItem struct {
 	BudgetBoundary       string     `json:"budget_boundary,omitempty"`
 	ID                   string     `json:"id"`
 	TraceID              *string    `json:"trace_id,omitempty"`
+	SessionID            *string    `json:"session_id,omitempty"`
 	RuntimeGenerationID  string     `json:"runtime_generation_id"`
 	APIKeyID             *string    `json:"api_key_id"`
 	Origin               string     `json:"origin"`
@@ -112,12 +113,11 @@ type RequestListItem struct {
 	FeedbackScore   *float64 `json:"feedback_score"`
 }
 
-// RequestExportRow is one row for CSV export: the lean request fields plus the
-// session attribution value and aggregated container sessions, without reading
-// guardrail_decisions or the full attribution map.
+// RequestExportRow is one row for CSV export: the lean request fields plus
+// aggregated container sessions, without reading guardrail_decisions or the
+// full attribution map.
 type RequestExportRow struct {
 	RequestListItem
-	SessionID         string
 	ContainerSessions map[string]int64
 }
 
@@ -182,7 +182,7 @@ type RequestDetail struct {
 
 // requestListSelectColumns projects the lean request metadata and scalar usage
 // totals shared by list, export, and detail queries.
-const requestListSelectColumns = `r.id::text, encode(r.trace_id, 'hex'), r.runtime_generation_id::text, r.api_key_id::text,
+const requestListSelectColumns = `r.id::text, encode(r.trace_id, 'hex'), NULLIF(r.attribution->>'session', ''), r.runtime_generation_id::text, r.api_key_id::text,
         r.route_slug, r.operation, r.surface, r.started_at, r.completed_at,
         r.status_code::int, r.error_class, r.total_latency_ms::bigint, r.first_byte_ms::bigint,
         r.attempt_count::int, u.input_tokens, u.output_tokens, u.cached_input_tokens,
@@ -245,9 +245,9 @@ const requestContainerUsageJoin = `
 // nested container_sessions lateral aggregation for list views.
 const requestListProjection = requestListSelectColumns + requestListUsageJoin
 
-// requestExportProjection omits r.guardrail_decisions and projects only
-// r.attribution->>'session' alongside u.container_sessions for CSV export.
-const requestExportProjection = requestListSelectColumns + `, COALESCE(r.attribution->>'session', ''), u.container_sessions` + requestContainerUsageJoin
+// requestExportProjection omits r.guardrail_decisions and adds
+// u.container_sessions for CSV export.
+const requestExportProjection = requestListSelectColumns + `, u.container_sessions` + requestContainerUsageJoin
 
 // requestDetailProjection loads full attribution, guardrail_decisions, and
 // container_sessions for single-request detail inspection.
@@ -257,7 +257,7 @@ const requestListColumns = "SELECT " + requestListProjection
 const requestExportColumns = "SELECT " + requestExportProjection
 
 func (s *RequestListItem) scanTargets() []any {
-	return []any{&s.ID, &s.TraceID, &s.RuntimeGenerationID, &s.APIKeyID, &s.Route, &s.Operation, &s.Surface,
+	return []any{&s.ID, &s.TraceID, &s.SessionID, &s.RuntimeGenerationID, &s.APIKeyID, &s.Route, &s.Operation, &s.Surface,
 		&s.StartedAt, &s.CompletedAt, &s.StatusCode, &s.ErrorClass, &s.TotalLatencyMS,
 		&s.FirstByteMS, &s.AttemptCount, &s.InputTokens, &s.OutputTokens, &s.CachedInputTokens,
 		&s.CacheWriteInputTokens, &s.CacheWrite5MInputTokens, &s.CacheWrite1HInputTokens,
@@ -269,7 +269,7 @@ func (s *RequestListItem) scanTargets() []any {
 }
 
 func (s *RequestExportRow) scanTargets() []any {
-	return append(s.RequestListItem.scanTargets(), &s.SessionID, &s.ContainerSessions)
+	return append(s.RequestListItem.scanTargets(), &s.ContainerSessions)
 }
 
 func (s *RequestSummary) scanTargets() []any {

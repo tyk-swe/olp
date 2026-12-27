@@ -3,11 +3,8 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RequestListItem } from '#lib/domain/requests/api.js';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { mountState } from '#test/mount.js';
+import { clickButton, mountState } from '#test/mount.js';
 import SessionTimeline from './SessionTimeline.svelte';
-
-vi.mock('$app/paths', () => ({ resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`) }));
-vi.mock('$app/state', () => ({ page: { url: new URL('http://console.test/requests?session_id=sess-42') } }));
 
 const TRACE_ID = 'abcdef0123456789abcdef0123456789';
 
@@ -15,6 +12,7 @@ const pageItems: RequestListItem[] = [
   {
     id: 'req-1',
     trace_id: TRACE_ID,
+    session_id: 'sess-42',
     runtime_generation_id: 'gen-1',
     api_key_id: 'key-1',
     origin: 'caller',
@@ -57,7 +55,8 @@ const pageItems: RequestListItem[] = [
 ];
 
 describe('SessionTimeline', () => {
-  it('displays full-session rollups across pages, proportional latency bars, and trace links', async () => {
+  it('renders a compact session summary strip without duplicating request rows and triggers Clear session', async () => {
+    const onClear = vi.fn();
     serve(
       routes({
         'GET /api/v1/sessions/sess-42/summary': () =>
@@ -87,25 +86,26 @@ describe('SessionTimeline', () => {
     const { target, value: component } = mountState(({ target }) =>
       mount(SessionTimeline, {
         target,
-        props: { items: pageItems, sessionId: 'sess-42', applied: { session_id: 'sess-42' } },
+        props: { items: pageItems, sessionId: 'sess-42', applied: { session_id: 'sess-42' }, onClear },
         context: getAllContexts()
       })
     );
     onTestFinished(() => unmount(component));
 
     await eventually(() => {
-      expect(target.textContent?.replace(/\s+/g, ' ')).toContain('Showing 1 of 12 session requests on this page');
+      expect(target.textContent?.replace(/\s+/g, ' ')).toContain('Showing 1 of 12');
     });
 
-    expect(target.textContent).toContain('9.60 s');
+    expect(target.textContent).toContain('sess-42');
+    expect(target.textContent).toContain('12 requests');
+    expect(target.textContent).toContain('2 errors');
+    expect(target.textContent).toContain('Total 9.60 s');
+    expect(target.textContent).toContain('Avg 800 ms');
     expect(target.textContent).toContain('5,400 in / 1,800 out');
     expect(target.textContent).toContain('$0.13');
-    expect(target.textContent).toContain('2 errors');
-    expect(target.querySelector(`a[href="/traces/${TRACE_ID}"]`)).not.toBeNull();
-    const viewLink = target.querySelector<HTMLAnchorElement>('a[href="/requests/req-1?session_id=sess-42"]');
-    expect(viewLink).not.toBeNull();
-    expect(viewLink?.textContent?.trim()).toBe('View');
-    expect(viewLink?.getAttribute('aria-label')).toBe('View request req-1');
-    expect(target.querySelector('.latency-fill')).not.toBeNull();
+    expect(target.querySelector('ol.session-list')).toBeNull();
+
+    clickButton(target, 'Clear session');
+    expect(onClear).toHaveBeenCalledTimes(1);
   });
 });

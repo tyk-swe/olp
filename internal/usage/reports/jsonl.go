@@ -59,7 +59,7 @@ func (b *jsonlBuffer) Write(data []byte) (int, error) {
 }
 
 const requestJSONLExportColumns = `SELECT ` + requestListSelectColumns + `,
- COALESCE(r.attribution->>'session', ''), u.container_sessions,
+ u.container_sessions,
  (SELECT a.upstream_model FROM olp.attempts a WHERE a.request_id = r.id AND a.request_started_at = r.started_at ORDER BY a.committed DESC, a.ordinal DESC LIMIT 1),
  COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'id', fb_e.id::text,
@@ -226,7 +226,7 @@ func buildEvalRecordLine(item RequestJSONLRow) evalRecordLine {
 		EstimatedCost:     item.EstimatedCost,
 		Charge:            item.Charge,
 		Currency:          item.Currency,
-		SessionID:         item.SessionID,
+		SessionID:         csvOptional(item.SessionID),
 		Feedback: evalFeedbackSummary{
 			Count:           item.FeedbackCount,
 			WeightedAverage: item.FeedbackScore,

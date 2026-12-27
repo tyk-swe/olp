@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import Advanced from '#lib/components/Advanced.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
@@ -11,7 +12,7 @@
   import { stateTitle } from '#lib/format.js';
   import { timeInputType, UUID } from '#lib/listing/filters.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
-  import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import { TRACE_ID, type RequestListState } from '#lib/features/usage/history/requestListState.js';
   import AttributionFilterBuilder from '../AttributionFilterBuilder.svelte';
 
   const STATUS_PRESETS = [
@@ -69,6 +70,7 @@
   } = $props();
 
   const idLookupValue = $derived(listState.requestId || listState.traceId);
+  const validTraceId = $derived(TRACE_ID.test(listState.traceId.trim()) ? listState.traceId.trim().toLowerCase() : '');
   const statusPresetValue = $derived(listState.statusCode.trim() ? '__exact__' : listState.statusClass);
 
   const hasMoreFilters = $derived(
@@ -77,7 +79,6 @@
       listState.providerId ||
       listState.apiKeyId ||
       listState.projectId ||
-      listState.sessionId ||
       listState.attributionKey ||
       listState.attributionValue ||
       listState.hasFeedback ||
@@ -148,6 +149,15 @@
           placeholder="Paste request UUID or trace ID"
           value={idLookupValue}
           oninput={handleIdLookupInput}
+        />
+      </div>
+      <div class="session-id-field">
+        <InputField
+          label="Session ID"
+          name="session"
+          class="mono"
+          placeholder="Any session"
+          bind:value={listState.sessionId}
         />
       </div>
     </div>
@@ -244,7 +254,6 @@
           />
         {/snippet}
       </FormField>
-      <InputField label="Session ID" name="session" class="mono" bind:value={listState.sessionId} />
       <AttributionFilterBuilder
         bind:rows={listState.attributions}
         bind:match={listState.attributionMatch}
@@ -275,7 +284,11 @@
       />
     </div>
   </Advanced>
-  <FormActions submit="Apply" onCancel={onReset} cancelLabel="Reset" />
+  <FormActions submit="Apply" onCancel={onReset} cancelLabel="Reset">
+    {#if validTraceId}
+      <a class="button button-secondary" href={resolve(`traces/${encodeURIComponent(validTraceId)}`)}> Open trace </a>
+    {/if}
+  </FormActions>
 </form>
 
 <style>
@@ -293,16 +306,20 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: 0.75rem;
-    flex: 1 1 20rem;
+    flex: 1 1 28rem;
     justify-content: flex-end;
   }
   .status-code-field {
-    width: 7rem;
+    width: 6.5rem;
     flex: 0 0 auto;
   }
   .id-lookup-field {
-    flex: 1 1 16rem;
-    max-width: 24rem;
+    flex: 1 1 13rem;
+    max-width: 18rem;
+  }
+  .session-id-field {
+    flex: 1 1 11rem;
+    max-width: 16rem;
   }
   @container (min-width: 52rem) {
     .report-filters .request-fields {
