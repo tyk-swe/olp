@@ -109,9 +109,133 @@ it('keeps previous rows read only while the next page loads', async () => {
     for (const name of actions) expect(findButton(target, name)?.disabled).toBe(false);
   });
 
-  for (const button of target.querySelectorAll('button')) if (button.textContent?.trim() === 'Older') button.click();
+  for (const button of target.querySelectorAll('button')) if (button.textContent?.trim() === 'Next') button.click();
 
   await eventually(() => {
     for (const name of actions) expect(findButton(target, name)?.disabled).toBe(true);
+  });
+});
+
+it('steps forward and back through budget increase and request pages', async () => {
+  const shared = {
+    amount: '10',
+    window_kind: 'day',
+    created_at: '2026-01-01T00:00:00Z',
+    expires_at: '2999-01-01T00:00:00Z'
+  };
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      const cursor = url.searchParams.get('cursor');
+      if (url.pathname === '/api/v1/budget-increases') {
+        if (cursor === 'inc-page-2') {
+          return json({
+            items: [
+              {
+                ...shared,
+                id: 'inc-2',
+                reason: 'Second increase page',
+                created_by: 'owner',
+                target: { kind: 'api_key', id: 'key-2' }
+              }
+            ]
+          });
+        }
+        return json({
+          items: [
+            {
+              ...shared,
+              id: 'inc-1',
+              reason: 'First increase page',
+              created_by: 'owner',
+              target: { kind: 'api_key', id: 'key-1' }
+            }
+          ],
+          next_cursor: 'inc-page-2'
+        });
+      }
+      if (cursor === 'req-page-2') {
+        return json({
+          items: [
+            {
+              ...shared,
+              id: 'req-2',
+              reason: 'Second request page',
+              project_id: 'project-2',
+              base_cap: '100',
+              requested_by: 'member',
+              status: 'pending'
+            }
+          ]
+        });
+      }
+      return json({
+        items: [
+          {
+            ...shared,
+            id: 'req-1',
+            reason: 'First request page',
+            project_id: 'project-1',
+            base_cap: '100',
+            requested_by: 'member',
+            status: 'pending'
+          }
+        ],
+        next_cursor: 'req-page-2'
+      });
+    },
+    ['read', 'keys']
+  );
+
+  const { target } = mountWithState(BudgetIncreasesPage, undefined, { attach: true });
+
+  await eventually(() => {
+    expect(target.textContent).toContain('First increase page');
+    expect(target.textContent).toContain('First request page');
+  });
+
+  const increasesNav = target.querySelector<HTMLElement>('nav[aria-label="Budget increase pages"]')!;
+  const requestsNav = target.querySelector<HTMLElement>('nav[aria-label="Budget increase request pages"]')!;
+  expect(increasesNav).not.toBeNull();
+  expect(requestsNav).not.toBeNull();
+
+  expect(findButton(increasesNav, 'Previous')?.disabled).toBe(true);
+  expect(findButton(increasesNav, 'Next')?.disabled).toBe(false);
+  expect(increasesNav.textContent).toContain('Page 1');
+
+  findButton(increasesNav, 'Next')!.click();
+  await eventually(() => {
+    expect(target.textContent).toContain('Second increase page');
+    expect(increasesNav.textContent).toContain('Page 2');
+    expect(findButton(increasesNav, 'Previous')?.disabled).toBe(false);
+    expect(findButton(increasesNav, 'Next')?.disabled).toBe(true);
+  });
+
+  findButton(increasesNav, 'Previous')!.click();
+  await eventually(() => {
+    expect(target.textContent).toContain('First increase page');
+    expect(increasesNav.textContent).toContain('Page 1');
+    expect(findButton(increasesNav, 'Previous')?.disabled).toBe(true);
+    expect(findButton(increasesNav, 'Next')?.disabled).toBe(false);
+  });
+
+  expect(findButton(requestsNav, 'Previous')?.disabled).toBe(true);
+  expect(findButton(requestsNav, 'Next')?.disabled).toBe(false);
+  expect(requestsNav.textContent).toContain('Page 1');
+
+  findButton(requestsNav, 'Next')!.click();
+  await eventually(() => {
+    expect(target.textContent).toContain('Second request page');
+    expect(requestsNav.textContent).toContain('Page 2');
+    expect(findButton(requestsNav, 'Previous')?.disabled).toBe(false);
+    expect(findButton(requestsNav, 'Next')?.disabled).toBe(true);
+  });
+
+  findButton(requestsNav, 'Previous')!.click();
+  await eventually(() => {
+    expect(target.textContent).toContain('First request page');
+    expect(requestsNav.textContent).toContain('Page 1');
+    expect(findButton(requestsNav, 'Previous')?.disabled).toBe(true);
+    expect(findButton(requestsNav, 'Next')?.disabled).toBe(false);
   });
 });

@@ -19,18 +19,18 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
   const access = useRole();
   const client = useQueryClient();
-  let before = $state<string | undefined>();
+  const pagination = $state(emptyCursorHistory());
   const query = createQuery(() => ({
-    queryKey: budgetIncreaseKeys.page(before),
-    queryFn: ({ signal }) => listIncreases(before, signal),
+    queryKey: budgetIncreaseKeys.page(pagination.cursor),
+    queryFn: ({ signal }) => listIncreases(pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
-  const empty = $derived(!query.data?.items.length && !before && !query.isPlaceholderData);
-  const resultsShown = $derived(!query.isPending && !query.isError && !empty);
+  const empty = $derived(!query.data?.items.length && pagination.history.length === 0 && !query.isPlaceholderData);
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
   const canInstall = $derived(access.allows('PUT /api/v1/budgets/installation'));
   // The server also requires the caller to manage the named organization.
@@ -176,6 +176,7 @@
   emptyText="Grant a temporary budget increase to raise a daily, weekly, or monthly spend cap."
   {emptyAction}
   emptyWhen={empty}
+  pages={empty ? undefined : { state: pagination, next: query.data?.next_cursor, label: 'Budget increase pages' }}
   errorTitle="Increases could not be loaded"
   busy={query.isPlaceholderData}
 >
@@ -225,25 +226,6 @@
     </td>
   {/snippet}
 </QueryTable>
-{#if resultsShown}
-  <div class="list-pager">
-    {#if before}<Button
-        disabled={query.isPlaceholderData}
-        onclick={() => {
-          before = undefined;
-        }}
-      >
-        Newest
-      </Button>{/if}{#if query.data?.next_cursor}<Button
-        disabled={query.isPlaceholderData}
-        onclick={() => {
-          before = query.data?.next_cursor ?? undefined;
-        }}
-      >
-        Older
-      </Button>{/if}
-  </div>
-{/if}
 
 <BudgetIncreaseRequests />
 
