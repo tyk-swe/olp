@@ -33,9 +33,13 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 // body renders the native OpenAI error envelope.
 func (e *Error) body() []byte {
+	kind := e.Type
+	if (e.Status == http.StatusRequestTimeout || e.Status == http.StatusConflict) && (kind == "" || kind == "server_error") {
+		kind = "invalid_request_error"
+	}
 	data, _ := json.Marshal(map[string]any{"error": map[string]any{
 		"message": e.Message,
-		"type":    e.Type,
+		"type":    kind,
 		"param":   e.Param,
 		"code":    e.Code,
 	}})
@@ -126,6 +130,8 @@ func (e *Error) SurfaceBody(surface string) []byte {
 		switch e.Status {
 		case 404:
 			kind = "not_found_error"
+		case 408, 409:
+			kind = "invalid_request_error"
 		case 413:
 			kind = "request_too_large"
 		case 429:
@@ -149,12 +155,14 @@ func (e *Error) SurfaceBody(surface string) []byte {
 			status = "PERMISSION_DENIED"
 		case 404:
 			status = "NOT_FOUND"
+		case 408, 504:
+			status = "DEADLINE_EXCEEDED"
+		case 409:
+			status = "ABORTED"
 		case 429:
 			status = "RESOURCE_EXHAUSTED"
 		case 503:
 			status = "UNAVAILABLE"
-		case 504:
-			status = "DEADLINE_EXCEEDED"
 		}
 		detail := map[string]any{
 			"@type":  "type.googleapis.com/google.rpc.ErrorInfo",
@@ -317,11 +325,13 @@ func bedrockErrorType(e *Error) string {
 		return "AccessDeniedException"
 	case http.StatusNotFound:
 		return "ResourceNotFoundException"
+	case http.StatusConflict:
+		return "ConflictException"
 	case http.StatusTooManyRequests:
 		return "ThrottlingException"
 	case http.StatusServiceUnavailable:
 		return "ServiceUnavailableException"
-	case http.StatusGatewayTimeout:
+	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
 		return "ModelTimeoutException"
 	case http.StatusInternalServerError, http.StatusBadGateway:
 		return "InternalServerException"
