@@ -150,7 +150,18 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 			}
 		}
 		result := httpkit.Detail(activateDraftReply{RouteID: promoted.routeID, RevisionID: promoted.revisionID, Revision: promoted.revision, DraftETag: promoted.etag, RuntimeGeneration: generation}, promoted.etag)
-		return result, access.Event{Action: "route.activate", Resource: "route", ID: promoted.routeID}, nil
+		return result, access.Event{
+			Action:   "route.activate",
+			Resource: "route",
+			ID:       promoted.routeID,
+			After: map[string]any{
+				"route_id":    promoted.routeID,
+				"revision_id": promoted.revisionID,
+				"revision":    promoted.revision,
+				"slug":        candidate.Slug,
+				"state":       "active",
+			},
+		}, nil
 	})
 }
 
@@ -315,7 +326,13 @@ func (s *Server) retireRoute(r *http.Request, _ authz.Principal) (httpkit.Reply,
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		result := httpkit.Detail(retireRouteReply{ETag: etag, RuntimeGeneration: generation}, etag)
-		return result, access.Event{Action: "route.retire", Resource: "route", ID: id}, nil
+		return result, access.Event{
+			Action:   "route.retire",
+			Resource: "route",
+			ID:       id,
+			Before:   map[string]any{"state": state},
+			After:    map[string]any{"state": "retired"},
+		}, nil
 	})
 }
 

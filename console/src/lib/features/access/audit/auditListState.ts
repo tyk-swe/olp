@@ -7,7 +7,10 @@ const params = {
   action: 'action',
   resourceType: 'resource_type',
   resourceId: 'resource_id',
+  actorType: 'actor_type',
   actorUserId: 'actor_user_id',
+  actorManagementTokenId: 'actor_management_token_id',
+  sourceIp: 'source_ip',
   outcome: 'outcome',
   occurredAfter: 'occurred_after',
   occurredBefore: 'occurred_before'
@@ -25,6 +28,8 @@ function auditFilters(state: AuditForm, applied?: AuditQuery): AuditQuery {
 
 export function auditProblem(form: AuditForm, fromUrl = false, applied?: AuditQuery): string | null {
   if (form.outcome && !['success', 'failure'].includes(form.outcome)) return `Unknown audit outcome: ${form.outcome}`;
+  if (form.actorType && !['user', 'management_token', 'system'].includes(form.actorType))
+    return `Unknown actor type: ${form.actorType}`;
   return timeRangeProblem(
     form.occurredAfter,
     form.occurredBefore,

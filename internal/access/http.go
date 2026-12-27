@@ -354,10 +354,12 @@ type AuditItem struct {
 	ID        string
 	Outcome   string
 	ProjectID *string
+	Before    any
+	After     any
 }
 
-// AuditBatch records verified metadata-only audit events in a single batch
-// insert inside the mutation's transaction, without re-querying project_id.
+// AuditBatch records verified audit events in a single batch insert inside the
+// mutation's transaction, without re-querying project_id.
 func AuditBatch(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Actor, items []AuditItem) error {
 	if len(items) == 0 {
 		return nil
@@ -377,12 +379,18 @@ func AuditBatch(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Act
 			SourceIP:        source,
 			UserAgentFamily: family,
 			ProjectID:       item.ProjectID,
+			Before:          item.Before,
+			After:           item.After,
 		}
 	}
 	return audit.InsertBatch(ctx, tx, entries)
 }
 
 func AuditForProject(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Actor, action, resource, id, outcome string, projectID *string) error {
+	return auditForProjectWithDiff(ctx, tx, r, actor, action, resource, id, outcome, projectID, nil, nil)
+}
+
+func auditForProjectWithDiff(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Actor, action, resource, id, outcome string, projectID *string, before, after any) error {
 	source := auditSource(r)
 	family := auditUserAgentFamily(r)
 	var resourceProjectID *string
@@ -395,6 +403,7 @@ func AuditForProject(ctx context.Context, tx pgx.Tx, r *http.Request, actor auth
 	return audit.Insert(ctx, tx, audit.Entry{
 		UserID: userID, TokenID: tokenID, Action: action, ResourceType: resource, ResourceID: id, Outcome: outcome,
 		SourceIP: source, UserAgentFamily: family, ProjectID: cmp.Or(projectID, resourceProjectID),
+		Before: before, After: after,
 	})
 }
 

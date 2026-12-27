@@ -171,7 +171,17 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	body := map[string]any{"id": id, "lookup_id": lookup, "secret": secret, "runtime_generation": generation}
-	return httpkit.Reply{Status: 201, ETag: etag, Location: "/api/v1/api-keys/" + id, Body: body}, keyEvent("api_key.create", id), nil
+	event := keyEvent("api_key.create", id)
+	event.After = map[string]any{
+		"name":            strings.TrimSpace(input.Name),
+		"lookup_id":       lookup,
+		"project_id":      input.ProjectID,
+		"budget_group_id": group,
+		"expires_at":      input.ExpiresAt,
+		"personal":        personal,
+		"policy":          input.KeyPolicy,
+	}
+	return httpkit.Reply{Status: 201, ETag: etag, Location: "/api/v1/api-keys/" + id, Body: body}, event, nil
 }
 
 func decodeKeyPatch(r *http.Request) (map[string]json.RawMessage, error) {
@@ -277,7 +287,15 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	return httpkit.Detail(map[string]any{"etag": etag, "runtime_generation": generation}, etag), keyEvent("api_key.update", key.id), nil
+	event := keyEvent("api_key.update", key.id)
+	event.Before = json.RawMessage(key.document)
+	event.After = map[string]any{
+		"name":            strings.TrimSpace(input.Name),
+		"budget_group_id": group,
+		"expires_at":      input.ExpiresAt,
+		"policy":          input.KeyPolicy,
+	}
+	return httpkit.Detail(map[string]any{"etag": etag, "runtime_generation": generation}, etag), event, nil
 }
 
 func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -296,7 +314,10 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
-		return httpkit.Detail(generation, etag), keyEvent(auditActionRevoke, id), err
+		event := keyEvent(auditActionRevoke, id)
+		event.Before = map[string]any{"revoked": false}
+		event.After = map[string]any{"revoked": true}
+		return httpkit.Detail(generation, etag), event, err
 	})
 }
 

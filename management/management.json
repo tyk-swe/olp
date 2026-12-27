@@ -1788,12 +1788,45 @@
             }
           },
           {
+            "description": "Actor kind: `user`, `management_token`, or `system`.",
+            "in": "query",
+            "name": "actor_type",
+            "required": false,
+            "schema": {
+              "enum": [
+                "user",
+                "management_token",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Identifier of the acting user.",
             "in": "query",
             "name": "actor_user_id",
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identifier of the acting management token.",
+            "in": "query",
+            "name": "actor_management_token_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact source IP address recorded on the event.",
+            "in": "query",
+            "name": "source_ip",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },
@@ -1843,6 +1876,294 @@
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "read",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/audit/export.csv": {
+      "get": {
+        "summary": "Export audit events as CSV",
+        "description": "Download the filtered audit log as CSV including redacted before and after payloads. At most 10000 records and 32MiB; larger exports answer 422.",
+        "operationId": "exportAuditCsv",
+        "parameters": [
+          {
+            "description": "Exact audit action, such as `provider.update`.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact resource type, such as `provider`.",
+            "in": "query",
+            "name": "resource_type",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact resource identifier, as recorded on the event.",
+            "in": "query",
+            "name": "resource_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Actor kind: `user`, `management_token`, or `system`.",
+            "in": "query",
+            "name": "actor_type",
+            "required": false,
+            "schema": {
+              "enum": [
+                "user",
+                "management_token",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identifier of the acting user.",
+            "in": "query",
+            "name": "actor_user_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identifier of the acting management token.",
+            "in": "query",
+            "name": "actor_management_token_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact source IP address recorded on the event.",
+            "in": "query",
+            "name": "source_ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact outcome, `success` or `failure`.",
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Oldest event to return, inclusive.",
+            "in": "query",
+            "name": "occurred_after",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Newest event to return, inclusive.",
+            "in": "query",
+            "name": "occurred_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "CSV export."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "description": "Export exceeds the bounded record or byte limit, or filter is invalid."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "read",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/audit/export.jsonl": {
+      "get": {
+        "summary": "Export audit events as JSONL",
+        "description": "Download the filtered audit log as newline-delimited JSON including redacted before and after payloads. At most 10000 records and 32MiB; larger exports answer 422.",
+        "operationId": "exportAuditJsonl",
+        "parameters": [
+          {
+            "description": "Exact audit action, such as `provider.update`.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact resource type, such as `provider`.",
+            "in": "query",
+            "name": "resource_type",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact resource identifier, as recorded on the event.",
+            "in": "query",
+            "name": "resource_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Actor kind: `user`, `management_token`, or `system`.",
+            "in": "query",
+            "name": "actor_type",
+            "required": false,
+            "schema": {
+              "enum": [
+                "user",
+                "management_token",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identifier of the acting user.",
+            "in": "query",
+            "name": "actor_user_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identifier of the acting management token.",
+            "in": "query",
+            "name": "actor_management_token_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact source IP address recorded on the event.",
+            "in": "query",
+            "name": "source_ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact outcome, `success` or `failure`.",
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Oldest event to return, inclusive.",
+            "in": "query",
+            "name": "occurred_after",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Newest event to return, inclusive.",
+            "in": "query",
+            "name": "occurred_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "JSONL export."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "description": "Export exceeds the bounded record or byte limit, or filter is invalid."
           }
         },
         "security": [
@@ -36169,6 +36490,22 @@
             "format": "uuid",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "after_value": {
+            "additionalProperties": true,
+            "description": "Redacted resource snapshot recorded after the mutation, when captured.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "before_value": {
+            "additionalProperties": true,
+            "description": "Redacted resource snapshot recorded before the mutation, when captured.",
+            "type": [
+              "object",
               "null"
             ]
           },

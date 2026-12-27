@@ -469,7 +469,17 @@ func (s *Server) createDraft(r *http.Request, _ authz.Principal) (httpkit.Reply,
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		result := httpkit.Reply{Status: 201, Location: "/api/v1/route-drafts/" + id, ETag: etag, Body: draftCreatedView{ID: id, Slug: input.Slug, State: "draft", ETag: etag, ProjectID: input.ProjectID, Fidelity: content.Fidelity}}
-		return result, access.Event{Action: "route_draft.create", Resource: "route_draft", ID: id}, nil
+		return result, access.Event{
+			Action:   "route_draft.create",
+			Resource: "route_draft",
+			ID:       id,
+			After: map[string]any{
+				"slug":       input.Slug,
+				"project_id": input.ProjectID,
+				"state":      "draft",
+				"fidelity":   content.Fidelity,
+			},
+		}, nil
 	})
 }
 
@@ -501,7 +511,21 @@ func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return result, access.Event{Action: "route_draft.update", Resource: "route_draft", ID: id}, nil
+		return result, access.Event{
+			Action:   "route_draft.update",
+			Resource: "route_draft",
+			ID:       id,
+			Before: map[string]any{
+				"slug":     current.Slug,
+				"fidelity": current.Fidelity,
+				"targets":  current.Targets,
+			},
+			After: map[string]any{
+				"slug":     updated.Slug,
+				"fidelity": updated.Fidelity,
+				"targets":  updated.Targets,
+			},
+		}, nil
 	})
 }
 
@@ -541,6 +565,15 @@ func (s *Server) deleteDraft(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		if _, err = tx.Exec(r.Context(), "DELETE FROM olp.route_drafts WHERE id=$1", id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Reply{Status: 204}, access.Event{Action: "route_draft.delete", Resource: "route_draft", ID: id}, nil
+		return httpkit.Reply{Status: 204}, access.Event{
+			Action:   "route_draft.delete",
+			Resource: "route_draft",
+			ID:       id,
+			Before: map[string]any{
+				"id":         id,
+				"slug":       current.Slug,
+				"project_id": current.ProjectID,
+			},
+		}, nil
 	})
 }

@@ -285,7 +285,21 @@ func (s *accountService) applyUserChange(r *http.Request, tx pgx.Tx, p authz.Pri
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	return httpkit.Detail(reloaded, reloaded.ETag), access.Event{Action: "user.update", Resource: "user", ID: id}, nil
+	return httpkit.Detail(reloaded, reloaded.ETag), access.Event{
+		Action:   "user.update",
+		Resource: "user",
+		ID:       id,
+		Before: map[string]any{
+			"role":         current.Role,
+			"active":       current.Active,
+			"access_scope": current.AccessScope,
+		},
+		After: map[string]any{
+			"role":         reloaded.Role,
+			"active":       reloaded.Active,
+			"access_scope": reloaded.AccessScope,
+		},
+	}, nil
 }
 
 func (c SignInChecks) EnsureUsableOwner(ctx context.Context, tx pgx.Tx, localLoginDisabled bool) error {
