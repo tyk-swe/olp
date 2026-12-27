@@ -347,7 +347,7 @@ client := bedrockruntime.New(bedrockruntime.Options{
 })
 ```
 
-Incoming SigV4 is ignored and stripped before re-signing with the provider's AWS credentials; errors set `X-Amzn-Errortype`. See [Bedrock SDK ingress](providers.md#bedrock-sdk-ingress).
+Incoming SigV4 is ignored and stripped before re-signing with the provider's AWS credentials; errors set `X-Amzn-Errortype`. See [Bedrock SDK ingress](providers.md#bedrock-sdk-ingress) and the [Bedrock surface error contract](compatibility.md#bedrock-surface).
 
 ## Client-facing gateway rules
 

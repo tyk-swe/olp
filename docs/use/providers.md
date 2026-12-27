@@ -123,7 +123,7 @@ Native generation dialects have no cross-protocol counterpart and serve `POST /n
 
 #### Bedrock SDK ingress
 
-AWS SDK clients can call `/bedrock/model/{route}/converse`, `/converse-stream`, `/invoke`, and `/invoke-with-response-stream`, where `{route}` is an OLP route slug. Incoming SigV4 signatures are never trusted as gateway auth; send `X-OLP-API-Key` or a non-SigV4 bearer token (CORS preflights must allow `X-OLP-API-Key`). OLP strips inbound `Authorization` and `X-Amz-*` headers, rewrites `{route}` to the upstream model, re-signs with the configured Bedrock credential, and CRC-validates every event-stream frame. Converse routes run through normal gateway retry/failover, while Invoke routes pin one target and credential for the route deadline. Both the bundled Helm Ingress and Vite dev proxy route `/bedrock` to the gateway.
+AWS SDK clients can call `/bedrock/model/{route}/converse`, `/converse-stream`, `/invoke`, and `/invoke-with-response-stream`, where `{route}` is an OLP route slug. Incoming SigV4 signatures are never trusted as gateway auth; send `X-OLP-API-Key` or a non-SigV4 bearer token (CORS preflights must allow `X-OLP-API-Key`). OLP strips inbound `Authorization` and `X-Amz-*` headers, rewrites `{route}` to the upstream model, re-signs with the configured Bedrock credential, and CRC-validates every event-stream frame. Converse routes run through normal gateway retry/failover, while Invoke routes pin one target and credential for the route deadline. Both the bundled Helm Ingress and Vite dev proxy route `/bedrock` to the gateway. See the [Bedrock surface error contract](compatibility.md#bedrock-surface) for unary `X-Amzn-Errortype` mappings, path errors, EventStream exception frames, and failure redaction.
 
 ### Amazon SageMaker AI
 
