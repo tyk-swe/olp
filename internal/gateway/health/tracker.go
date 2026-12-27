@@ -10,12 +10,8 @@ import (
 )
 
 const (
-	circuitFailures    = routing.DefaultHealthFailureThreshold
-	circuitWindow      = routing.DefaultHealthFailureWindowSeconds * time.Second
-	CircuitOpenFor     = routing.DefaultHealthCircuitOpenSeconds * time.Second
-	CredentialCooldown = routing.DefaultHealthCredentialCooldownSeconds * time.Second
-	rateLimitCooldown  = routing.DefaultHealthRateLimitCooldownSeconds * time.Second
-	maxCooldown        = routing.DefaultHealthMaxCooldownSeconds * time.Second
+	circuitFailures = routing.DefaultHealthFailureThreshold
+	CircuitOpenFor  = routing.DefaultHealthCircuitOpenSeconds * time.Second
 )
 
 // Tracker keeps in-memory provider circuit state and credential slot
@@ -147,18 +143,6 @@ func (h *Tracker) EndCooldown(providerID, slotID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.provider(providerID).cooldowns, slotID)
-}
-
-// CooldownDuration bounds how long one rejection sidelines a credential slot.
-// An upstream that named no delay gets the default wait, and one that named an
-// implausible delay is not believed past the cap: a slot that never comes back
-// is a slot that silently shrinks the pool. The shared cooldown every replica
-// reads is written for the same span as the local one.
-func CooldownDuration(d time.Duration) time.Duration {
-	if d <= 0 {
-		return rateLimitCooldown
-	}
-	return min(d, maxCooldown)
 }
 
 // Record folds one attempt into the circuit. probe says
