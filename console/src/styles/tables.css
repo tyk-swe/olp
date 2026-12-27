@@ -85,11 +85,6 @@
   margin-top: 0.75rem;
 }
 
-.list-pager {
-  justify-content: flex-end;
-  margin-top: 0.75rem;
-}
-
 @media (hover: hover) {
   .data-table tbody tr:hover :is(td, th) {
     background: var(--surface-subtle);
