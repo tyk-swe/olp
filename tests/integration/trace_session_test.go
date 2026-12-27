@@ -220,7 +220,7 @@ type capturingQueryer struct {
 
 func (c *capturingQueryer) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
 	c.queries = append(c.queries, capturedQuery{sql: sql, args: append([]any(nil), args...)})
-	return c.pool.Query(ctx, sql, args...)
+	return c.pool.Query(ctx, sql, args...) //nolint:rowserrcheck // caller iterates rows and checks rows.Err()
 }
 
 func (c *capturingQueryer) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
