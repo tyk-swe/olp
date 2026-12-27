@@ -131,7 +131,8 @@ func sameLabels(labels []publications.PromptLabel, current *agent.Publication, d
 	if current == nil {
 		return len(desired.labels()) == 0
 	}
-	return maps.EqualFunc(labelsOf(labels, current.ID), desired.labels(), func(a, b agent.Draft) bool { return exportedDigest(a) == exportedDigest(b) })
+	active, err := labelsOf(labels, current.ID)
+	return err == nil && maps.EqualFunc(active, desired.labels(), func(a, b agent.Draft) bool { return exportedDigest(a) == exportedDigest(b) })
 }
 
 func reusableCredential(prior, next *agent.Draft) bool {

@@ -1,12 +1,17 @@
 package agents
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/agents/publications"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/prompts"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
@@ -74,5 +79,30 @@ func TestAgentPublicationCredentials(t *testing.T) {
 	entry.CredentialRef = new("unrelated")
 	if _, err := parse(entry); err == nil {
 		t.Error("accepted unrelated credential reference")
+	}
+}
+
+func TestPromptLabelSplitRequiresReplacement(t *testing.T) {
+	t.Parallel()
+	draft := func(message string) agent.Draft {
+		return agent.Draft{Name: "welcome", Prompt: &prompts.Definition{
+			Messages: []prompts.Message{{Role: "user", Content: message}},
+		}}
+	}
+	current := &agent.Publication{ID: ids.New(), Kind: "prompt", Draft: draft("Original")}
+	desired := Publication{Kind: Prompt{Labels: map[string]agent.Draft{"production": current.Draft}}, Draft: current.Draft}
+	labels := []publications.PromptLabel{
+		{PublicationID: current.ID, Label: "production", Definition: draft("Candidate")},
+		{PublicationID: current.ID, Label: "production", Definition: current.Draft},
+	}
+	exported, err := labelsOf(labels, current.ID)
+	if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != http.StatusUnprocessableEntity || p.Code != "non_portable_reference" || exported != nil {
+		t.Fatalf("expected export to refuse a weighted split, got %+v, %v", exported, err)
+	}
+	if actionOf(current, nil, desired, nil, labels[1:]) != contract.ConfigurationPlanItemActionReuse {
+		t.Fatal("identical single-target label should be reusable")
+	}
+	if actionOf(current, nil, desired, nil, labels) != contract.ConfigurationPlanItemActionReplace {
+		t.Fatal("replacing a weighted split with one of its targets must be a change")
 	}
 }
