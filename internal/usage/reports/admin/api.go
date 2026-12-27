@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
@@ -77,15 +78,7 @@ func (s *API) usageCompleteness(r *http.Request, p authz.Principal) (httpkit.Rep
 }
 
 func (s *API) usageBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	filters, err := usageFilters(r, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	limit, err := param.Limit(r.URL.Query())
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	dimension, err := reports.ParseDimension(r.URL.Query().Get("dimension"), filters)
+	filters, dimension, limit, err := parseBreakdownQuery(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -97,15 +90,7 @@ func (s *API) usageBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply,
 }
 
 func (s *API) usageTimeSeries(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	filters, err := usageFilters(r, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	raw := strings.TrimSpace(r.URL.Query().Get("granularity"))
-	if raw == "" {
-		raw = string(reports.GranularityHour)
-	}
-	granularity, err := reports.ParseGranularity(raw)
+	filters, granularity, err := parseGranularityQuery(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -117,15 +102,7 @@ func (s *API) usageTimeSeries(r *http.Request, p authz.Principal) (httpkit.Reply
 }
 
 func (s *API) usageTelemetry(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	filters, err := usageFilters(r, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	raw := strings.TrimSpace(r.URL.Query().Get("granularity"))
-	if raw == "" {
-		raw = string(reports.GranularityHour)
-	}
-	granularity, err := reports.ParseGranularity(raw)
+	filters, granularity, err := parseGranularityQuery(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -137,15 +114,7 @@ func (s *API) usageTelemetry(r *http.Request, p authz.Principal) (httpkit.Reply,
 }
 
 func (s *API) usageTelemetryBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	filters, err := usageFilters(r, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	limit, err := param.Limit(r.URL.Query())
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	dimension, err := reports.ParseDimension(r.URL.Query().Get("dimension"), filters)
+	filters, dimension, limit, err := parseBreakdownQuery(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -154,6 +123,38 @@ func (s *API) usageTelemetryBreakdown(r *http.Request, p authz.Principal) (httpk
 		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(report), nil
+}
+
+func parseBreakdownQuery(r *http.Request, p authz.Principal) (reports.Filters, reports.Dimension, int, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return reports.Filters{}, "", 0, err
+	}
+	limit, err := param.Limit(r.URL.Query())
+	if err != nil {
+		return reports.Filters{}, "", 0, err
+	}
+	dimension, err := reports.ParseDimension(r.URL.Query().Get("dimension"), filters)
+	if err != nil {
+		return reports.Filters{}, "", 0, err
+	}
+	return filters, dimension, limit, nil
+}
+
+func parseGranularityQuery(r *http.Request, p authz.Principal) (reports.Filters, reports.Granularity, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return reports.Filters{}, "", err
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("granularity"))
+	if raw == "" {
+		raw = string(reports.GranularityHour)
+	}
+	granularity, err := reports.ParseGranularity(raw)
+	if err != nil {
+		return reports.Filters{}, "", err
+	}
+	return filters, granularity, nil
 }
 
 type commonReportFilters struct {
@@ -338,15 +339,8 @@ func (s *API) getRequest(r *http.Request, p authz.Principal) (httpkit.Reply, err
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	// A keyless request is the installation's own and belongs to no project.
-	var keyProject *string
-	if detail.APIKeyID != nil {
-		if keyProject, err = reports.ReadKeyProject(r.Context(), s.Access.Pool, *detail.APIKeyID); err != nil {
-			return httpkit.Reply{}, err
-		}
-	}
-	if p.Project(keyProject, authz.View) != nil {
-		return httpkit.Reply{}, problem.Fail(404, "not_found", "The request does not exist.")
+	if _, err = authorizeRequestProject(r.Context(), s.Access.Pool, p, detail.APIKeyID, "The request does not exist."); err != nil {
+		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(detail), nil
 }
@@ -365,26 +359,15 @@ func (s *API) getRequestPayload(r *http.Request, p authz.Principal) (httpkit.Rep
 
 	target, err := reports.LookupRequestByID(ctx, tx, id)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request payload is not available.")
-		}
+		return httpkit.Reply{}, mapRequestNotFound(err, "The request payload is not available.")
+	}
+	keyProject, err := authorizeRequestProject(ctx, tx, p, target.APIKeyID, "The request payload is not available.")
+	if err != nil {
 		return httpkit.Reply{}, err
-	}
-	var keyProject *string
-	if target.APIKeyID != nil {
-		if keyProject, err = reports.ReadKeyProject(ctx, tx, *target.APIKeyID); err != nil {
-			return httpkit.Reply{}, err
-		}
-	}
-	if p.Project(keyProject, authz.View) != nil {
-		return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request payload is not available.")
 	}
 	payload, err := reports.ReadRequestPayload(ctx, tx, id)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request payload is not available.")
-		}
-		return httpkit.Reply{}, err
+		return httpkit.Reply{}, mapRequestNotFound(err, "The request payload is not available.")
 	}
 	if err = access.AuditBatch(ctx, tx, r, p.Actor(), []access.AuditItem{{
 		Action:    "request.payload.read",
@@ -401,13 +384,48 @@ func (s *API) getRequestPayload(r *http.Request, p authz.Principal) (httpkit.Rep
 	return httpkit.OK(payload), nil
 }
 
+type feedbackFields struct {
+	Value    *float64        `json:"value"`
+	Weight   *float64        `json:"weight"`
+	Source   *string         `json:"source"`
+	Metadata json.RawMessage `json:"metadata"`
+}
+
+func (f feedbackFields) validate() (reports.ValidatedFeedback, error) {
+	return reports.CreateFeedbackInput{
+		Value:    f.Value,
+		Weight:   f.Weight,
+		Source:   f.Source,
+		Metadata: f.Metadata,
+	}.Validate()
+}
+
 type createFeedbackBody struct {
-	RequestID *string         `json:"request_id"`
-	TraceID   *string         `json:"trace_id"`
-	Value     *float64        `json:"value"`
-	Weight    *float64        `json:"weight"`
-	Source    *string         `json:"source"`
-	Metadata  json.RawMessage `json:"metadata"`
+	RequestID *string `json:"request_id"`
+	TraceID   *string `json:"trace_id"`
+	feedbackFields
+}
+
+func mapRequestNotFound(err error, msg string) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return problem.Fail(http.StatusNotFound, "not_found", msg)
+	}
+	return err
+}
+
+func authorizeRequestProject(ctx context.Context, q database.Queryer, p authz.Principal, apiKeyID *string, notFoundMsg string) (*string, error) {
+	// A keyless request is the installation's own and belongs to no project.
+	var keyProject *string
+	if apiKeyID != nil {
+		var err error
+		if keyProject, err = reports.ReadKeyProject(ctx, q, *apiKeyID); err != nil {
+			return nil, err
+		}
+	}
+	if p.Project(keyProject, authz.View) != nil {
+		return nil, problem.Fail(http.StatusNotFound, "not_found", notFoundMsg)
+	}
+	return keyProject, nil
 }
 
 func (s *API) createFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -415,12 +433,7 @@ func (s *API) createFeedback(r *http.Request, p authz.Principal) (httpkit.Reply,
 	if err := httpkit.Decode(r, &body); err != nil {
 		return httpkit.Reply{}, err
 	}
-	validated, err := reports.CreateFeedbackInput{
-		Value:    body.Value,
-		Weight:   body.Weight,
-		Source:   body.Source,
-		Metadata: body.Metadata,
-	}.Validate()
+	validated, err := body.validate()
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -446,20 +459,11 @@ func (s *API) createFeedback(r *http.Request, p authz.Principal) (httpkit.Reply,
 	var target reports.FeedbackTarget
 	if hasRequestID {
 		target, err = reports.LookupRequestByID(r.Context(), s.Access.Pool, parsedReqID)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
-			}
-			return httpkit.Reply{}, err
-		}
 	} else {
 		target, err = reports.LookupRequestByTraceID(r.Context(), s.Access.Pool, parsedTraceID, visibleProjects(p))
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
-			}
-			return httpkit.Reply{}, err
-		}
+	}
+	if err != nil {
+		return httpkit.Reply{}, mapRequestNotFound(err, "The request does not exist.")
 	}
 	return s.persistFeedback(r, p, target, validated, parsedTraceID)
 }
@@ -469,44 +473,24 @@ func (s *API) createRequestFeedback(r *http.Request, p authz.Principal) (httpkit
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	var body struct {
-		Value    *float64        `json:"value"`
-		Weight   *float64        `json:"weight"`
-		Source   *string         `json:"source"`
-		Metadata json.RawMessage `json:"metadata"`
-	}
+	var body feedbackFields
 	if err := httpkit.Decode(r, &body); err != nil {
 		return httpkit.Reply{}, err
 	}
-	validated, err := reports.CreateFeedbackInput{
-		Value:    body.Value,
-		Weight:   body.Weight,
-		Source:   body.Source,
-		Metadata: body.Metadata,
-	}.Validate()
+	validated, err := body.validate()
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	target, err := reports.LookupRequestByID(r.Context(), s.Access.Pool, id)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
-		}
-		return httpkit.Reply{}, err
+		return httpkit.Reply{}, mapRequestNotFound(err, "The request does not exist.")
 	}
 	return s.persistFeedback(r, p, target, validated, nil)
 }
 
 func (s *API) persistFeedback(r *http.Request, p authz.Principal, target reports.FeedbackTarget, validated reports.ValidatedFeedback, expectedTraceID []byte) (httpkit.Reply, error) {
-	var keyProject *string
-	if target.APIKeyID != nil {
-		var err error
-		if keyProject, err = reports.ReadKeyProject(r.Context(), s.Access.Pool, *target.APIKeyID); err != nil {
-			return httpkit.Reply{}, err
-		}
-	}
-	if p.Project(keyProject, authz.View) != nil {
-		return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The request does not exist.")
+	if _, err := authorizeRequestProject(r.Context(), s.Access.Pool, p, target.APIKeyID, "The request does not exist."); err != nil {
+		return httpkit.Reply{}, err
 	}
 	if expectedTraceID != nil && !bytes.Equal(target.TraceID, expectedTraceID) {
 		return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "request_id and trace_id do not refer to the same request.")
