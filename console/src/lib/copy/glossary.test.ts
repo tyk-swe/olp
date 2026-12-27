@@ -15,7 +15,7 @@ const ESLINT_CONFIG_URL = new URL('../../../eslint.config.mjs', import.meta.url)
 const CONSOLE_README_PATH = fileURLToPath(new URL('../../../README.md', import.meta.url));
 const CONSOLE_DOCS_PATH = fileURLToPath(new URL('../../../../docs/use/console.md', import.meta.url));
 
-type FlatConfigEntry = { readonly rules?: Readonly<Record<string, unknown>> };
+type FlatConfigEntry = { readonly files?: readonly string[]; readonly rules?: Readonly<Record<string, unknown>> };
 
 function isRuleEnabled(setting: unknown): boolean {
   const severity = Array.isArray(setting) ? setting[0] : setting;
@@ -185,23 +185,41 @@ describe('copy glossary', () => {
     }
   });
 
-  it('keeps console/README.md synced with enabled primitives/* and console-ux/* ESLint rules', async () => {
+  it('keeps console/README.md synced with enabled primitives/* and console-ux/* ESLint rules and scopes', async () => {
     const mod = (await import(ESLINT_CONFIG_URL)) as { default: readonly FlatConfigEntry[] };
-    const ruleStates = new Map<string, boolean>();
+    const enabledRules = new Set<string>();
+    const scopes = new Set<string>();
     for (const entry of mod.default) {
       for (const [ruleId, setting] of Object.entries(entry.rules ?? {})) {
-        if (ruleId.startsWith('primitives/') || ruleId.startsWith('console-ux/')) {
-          ruleStates.set(ruleId, isRuleEnabled(setting));
-        }
+        if (!ruleId.startsWith('primitives/') && !ruleId.startsWith('console-ux/')) continue;
+        if (!isRuleEnabled(setting)) continue;
+        enabledRules.add(ruleId);
+        for (const glob of entry.files ?? []) scopes.add(glob);
       }
     }
 
-    const enabledRules = [...ruleStates.entries()].filter(([, enabled]) => enabled).map(([ruleId]) => ruleId);
-    expect(enabledRules.length).toBeGreaterThan(0);
-
+    expect(enabledRules.size).toBeGreaterThan(0);
+    expect(scopes.size).toBeGreaterThan(0);
     const readme = readFileSync(CONSOLE_README_PATH, 'utf8');
     for (const ruleId of enabledRules) {
       expect(readme, `console/README.md should document ESLint rule "${ruleId}"`).toContain(ruleId);
+    }
+    for (const glob of scopes) {
+      expect(readme, `console/README.md should document ESLint scope "${glob}"`).toContain(glob);
+    }
+  });
+
+  it('keeps console/README.md synced with every console/src/lib/features/ directory', () => {
+    const featureDirs = readdirSync(FEATURES_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+
+    expect(featureDirs.length).toBeGreaterThan(0);
+
+    const readme = readFileSync(CONSOLE_README_PATH, 'utf8');
+    for (const dir of featureDirs) {
+      expect(readme, `console/README.md should document feature "${dir}"`).toContain(`\`${dir}\``);
     }
   });
 
