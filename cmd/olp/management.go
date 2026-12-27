@@ -105,7 +105,7 @@ func (m Management) Register(mux *http.ServeMux) {
 	m.registerOperations(mux)
 	m.registerAccess(mux)
 	m.registerGuardrails(mux)
-	m.registerAgents(mux)
+	mcpServers := m.registerAgents(mux)
 	m.registerRouting(mux)
 	providerServer := m.registerProviders(mux)
 	codeadmin.NewAPI(m.Access).Register(mux)
@@ -114,7 +114,7 @@ func (m Management) Register(mux *http.ServeMux) {
 	runners.Proxy = m.core.proxy
 	runners.Register(mux)
 	m.core.runners.Register(mux)
-	m.registerInference(mux)
+	m.registerInference(mux, mcpServers)
 	m.registerAccounting(mux)
 	m.registerPromotion(mux, providerServer)
 }
@@ -249,7 +249,7 @@ func guardrailsHTTPError(err error) error {
 	return problem.Fail(failure.Status, failure.Code, "The guardrail could not be evaluated.")
 }
 
-func (m Management) registerAgents(mux *http.ServeMux) {
+func (m Management) registerAgents(mux *http.ServeMux) *registration.Server {
 	plane := m.serving.agents
 	a2aadmin.NewAPI(m.Access, plane.tasks, plane.operations).Register(mux)
 	publications.New(m.Access, m.core.policy, plane.peers.ValidateCard, m.installationSecrets(), publishRuntime).Register(mux)
@@ -261,6 +261,7 @@ func (m Management) registerAgents(mux *http.ServeMux) {
 	mcpServers.Register(mux)
 	accountingadmin.NewAPI(m.Access).Register(mux)
 	personaladmin.NewAPI(m.Access, mcpServers, plane.grants).Register(mux)
+	return mcpServers
 }
 
 func (m Management) registerRouting(mux *http.ServeMux) {
@@ -317,12 +318,14 @@ func playgroundCaller(principal authz.Principal) playground.Caller {
 			}
 			return nil
 		},
+		AuthorizeProject: principal.Project,
 	}
 }
 
-func (m Management) registerInference(mux *http.ServeMux) {
+func (m Management) registerInference(mux *http.ServeMux, mcpServers *registration.Server) {
 	retrievaladmin.NewAPI(m.Access).Register(mux)
-	runner := playground.New(m.serving.inference.MemberGeneration, m.serving.inference.Config.MaxResponseBytes)
+	runner := playground.New(m.serving.inference.MemberGeneration, m.serving.inference.Config.MaxResponseBytes).
+		WithTools(newPlaygroundToolRuntime(m.Access.Pool, mcpServers))
 	playgroundLimits := []access.RouteOption{access.MaxBody(playground.BodyLimit), access.Deadline(playground.Timeout)}
 	m.Access.Route(mux, "POST /api/v1/playground", func(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 		result, err := runner.Handle(r, playgroundCaller(principal))

@@ -1387,6 +1387,49 @@ describe('playground composer', () => {
     expect(state.standardToolResults).toEqual([]);
   });
 
+  it('keeps server tool calls out of manual turns and scopes approval to the rerun', async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    serve(async (req) => {
+      if (req.method === 'GET') return json({ items: [] });
+      route(req, 'POST', '/api/v1/playground');
+      requests.push((await req.json()) as Record<string, unknown>);
+      if (requests.length === 1) {
+        return json(
+          playgroundResponse('', {
+            tool_calls: [{ id: 'call_1', name: 'close_ticket', arguments: '{}' }],
+            tool_executions: [{ tool_call_id: 'call_1', tool_name: 'close_ticket', status: 'approval_required' }]
+          })
+        );
+      }
+      return json(playgroundResponse('Done'));
+    });
+    const state = playground();
+    state.model = 'support-chat';
+    state.mode = 'tools';
+    state.toolChoice = 'tool:get_weather';
+    state.toolSource = 'toolsets';
+    state.selectedToolsetIds = ['11111111-1111-4111-8111-111111111111'];
+    state.toolExecutionMode = 'live';
+    state.input = 'Close ticket 123';
+
+    await state.submit(submitEvent());
+    expect(requests[0]).not.toHaveProperty('tool_choice');
+    expect(state.messages).toEqual([{ role: 'user', content: 'Close ticket 123' }]);
+    expect(state.standardToolResults).toEqual([]);
+
+    await state.approveToolsAndRerun(['close_ticket']);
+    expect(requests[1]).toEqual({ ...requests[0], approved_tools: ['close_ticket'] });
+
+    state.input = 'Close ticket 456';
+    await state.submit(submitEvent());
+    expect(requests[2]).not.toHaveProperty('approved_tools');
+    expect(requests[2]?.messages).toEqual([
+      { role: 'user', content: 'Close ticket 123' },
+      { role: 'assistant', content: 'Done' },
+      { role: 'user', content: 'Close ticket 456' }
+    ]);
+  });
+
   it('hydrates prompt fields from replayRequestId via the audited payload API', async () => {
     const reqId = '11111111-1111-1111-1111-111111111111';
     const handler = vi.fn(async (req: Request) => {

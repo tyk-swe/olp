@@ -347,3 +347,89 @@ describe('playground tool choice, response format, and tool turns', () => {
     expect(strictNamedTool).toMatchObject({ ok: true, value: { tool_choice: 'required' } });
   });
 });
+
+describe('playground MCP tool sources and run limits', () => {
+  it('builds a request with published toolsets, live mode, run limits, and approved tools', () => {
+    const built = buildPlaygroundRequest({
+      advanced: false,
+      model: 'support-chat',
+      surface: 'openai',
+      operation: 'generation',
+      routing: '{}',
+      rawJson: '{}',
+      input: 'Close ticket 123',
+      mode: 'tools',
+      toolSource: 'toolsets',
+      selectedToolsetIds: ['11111111-1111-4111-8111-111111111111'],
+      toolExecutionMode: 'live',
+      maxIterations: '4',
+      maxToolCalls: '8',
+      approvedTools: ['close_ticket'],
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: '',
+      schemaJson: '',
+      stream: false
+    });
+
+    expect(built).toMatchObject({
+      ok: true,
+      value: {
+        model: 'support-chat',
+        input: 'Close ticket 123',
+        surface: 'openai',
+        toolsets: ['11111111-1111-4111-8111-111111111111'],
+        tool_execution_mode: 'live',
+        run_limits: { max_iterations: 4, max_tool_calls: 8 },
+        approved_tools: ['close_ticket']
+      }
+    });
+  });
+
+  it('requires at least one selected MCP server when MCP servers source is active', () => {
+    const built = buildPlaygroundRequest({
+      advanced: false,
+      model: 'support-chat',
+      surface: 'openai',
+      operation: 'generation',
+      routing: '{}',
+      rawJson: '{}',
+      input: 'Check status',
+      mode: 'tools',
+      toolSource: 'mcp_servers',
+      selectedMcpServerIds: [],
+      toolExecutionMode: 'validate',
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: '',
+      schemaJson: '',
+      stream: false
+    });
+
+    expect(built).toEqual({ ok: false, error: 'Select at least one registered MCP server.' });
+  });
+
+  it('validates run limits bounds', () => {
+    const built = buildPlaygroundRequest({
+      advanced: false,
+      model: 'support-chat',
+      surface: 'openai',
+      operation: 'generation',
+      routing: '{}',
+      rawJson: '{}',
+      input: 'Check status',
+      mode: 'tools',
+      toolSource: 'mcp_servers',
+      selectedMcpServerIds: ['22222222-2222-4222-8222-222222222222'],
+      toolExecutionMode: 'validate',
+      maxIterations: '99',
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: '',
+      schemaJson: '',
+      stream: false
+    });
+
+    expect(built).toEqual({ ok: false, error: 'Max iterations must be an integer from 1 through 16.' });
+  });
+});

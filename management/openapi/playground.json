@@ -60,7 +60,7 @@
     },
     "/api/v1/playground/stream": {
       "post": {
-        "description": "Generation-only streaming playground: each transient provider frame is wrapped as `event: frame`, then a metadata-only `event: done` or `event: error` terminates the stream. Frames and prompts are never stored.",
+        "description": "Generation-only streaming playground: each transient provider frame is wrapped as `event: frame`, attached MCP tool calls emit `event: tool_call` and `event: tool_result`, and a metadata-only `event: done` or `event: error` terminates the stream. Frames and prompts are never stored.",
         "operationId": "stream_playground",
         "requestBody": {
           "content": {
@@ -194,6 +194,14 @@
       },
       "PlaygroundRequest": {
         "properties": {
+          "approved_tools": {
+            "description": "Optional list of tool names explicitly approved by the signed-in member for live execution of non-read-only tools in this request.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
           "attachments": {
             "description": "Optional image attachments for the single-turn input prompt (up to 5 per message).",
             "items": {
@@ -212,6 +220,15 @@
               "integer",
               "null"
             ]
+          },
+          "mcp_servers": {
+            "description": "Optional list of registered MCP server IDs whose certified tools are attached to this Playground generation.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
           },
           "messages": {
             "items": {
@@ -234,8 +251,18 @@
           },
           "request": {
             "additionalProperties": true,
-            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, attachments, messages, system, top_p, tools, tool_choice, response_format, temperature or max_output_tokens.",
+            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, attachments, messages, system, top_p, tools, tool_choice, mcp_servers, toolsets, tool_execution_mode, run_limits, approved_tools, response_format, temperature or max_output_tokens.",
             "type": "object"
+          },
+          "run_limits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlaygroundRunLimits"
+              }
+            ]
           },
           "stream": {
             "type": [
@@ -282,10 +309,30 @@
               }
             ]
           },
+          "tool_execution_mode": {
+            "description": "Execution mode for attached MCP servers or toolsets: validate checks arguments against certified schemas without calling upstream servers; live executes read-only tools automatically and requires explicit approval for non-read-only tools.",
+            "enum": [
+              "validate",
+              "live"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tools": {
             "items": {
               "$ref": "#/components/schemas/PlaygroundToolRequest"
             },
+            "type": "array"
+          },
+          "toolsets": {
+            "description": "Optional list of published toolset IDs whose certified tools are attached to this Playground generation.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 16,
             "type": "array"
           },
           "top_p": {
@@ -368,6 +415,13 @@
           "tool_calls": {
             "items": {
               "$ref": "#/components/schemas/PlaygroundToolCall"
+            },
+            "type": "array"
+          },
+          "tool_executions": {
+            "description": "Ordered per-turn trace of attached MCP tool validations and executions.",
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundToolExecution"
             },
             "type": "array"
           },
@@ -465,6 +519,39 @@
           }
         ]
       },
+      "PlaygroundRunLimits": {
+        "description": "Bounded execution limits for Playground MCP tool loops.",
+        "properties": {
+          "max_duration_seconds": {
+            "format": "int64",
+            "maximum": 120,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_iterations": {
+            "format": "int64",
+            "maximum": 16,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_tool_calls": {
+            "format": "int64",
+            "maximum": 32,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "PlaygroundToolCall": {
         "properties": {
           "arguments": {
@@ -521,6 +608,117 @@
             "type": "object"
           }
         ]
+      },
+      "PlaygroundToolExecution": {
+        "description": "Single tool validation or live execution record from a Playground MCP loop turn.",
+        "properties": {
+          "arguments": {
+            "type": "string"
+          },
+          "classification": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "executed": {
+            "type": "boolean"
+          },
+          "is_error": {
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "validate",
+              "live"
+            ],
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "type": "boolean"
+          },
+          "server_id": {
+            "type": "string"
+          },
+          "server_name": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_name": {
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "mcp_server",
+              "toolset",
+              "inline"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "valid",
+              "invalid_arguments",
+              "succeeded",
+              "tool_error",
+              "upstream_error",
+              "approval_required",
+              "grant_required",
+              "unknown_tool",
+              "not_executed"
+            ],
+            "type": "string"
+          },
+          "tool_call_id": {
+            "type": "string"
+          },
+          "tool_name": {
+            "type": "string"
+          },
+          "turn": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "validation_errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "turn",
+          "tool_call_id",
+          "tool_name",
+          "source_type",
+          "mode",
+          "arguments",
+          "valid",
+          "validation_errors",
+          "executed",
+          "status",
+          "latency_ms",
+          "is_error"
+        ],
+        "type": "object"
       },
       "PlaygroundToolRequest": {
         "properties": {

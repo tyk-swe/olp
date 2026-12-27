@@ -8,7 +8,8 @@ import {
   streamPlayground,
   type PlaygroundRequest,
   type PlaygroundResponse,
-  type PlaygroundStreamDone
+  type PlaygroundStreamDone,
+  type PlaygroundToolExecution
 } from './api';
 import { translateAudio, type TranslationFormat } from './audioTranslation';
 import {
@@ -50,6 +51,7 @@ export class PlaygroundExecution {
   streaming = $state(false);
   streamText = $state('');
   streamAssistantText = $state('');
+  streamToolExecutions = $state<PlaygroundToolExecution[]>([]);
   streamDone = $state<PlaygroundStreamDone | null>(null);
   streamProblem = $state<string | null>(null);
   lastResponse = $state<PlaygroundResponse | null>(null);
@@ -89,7 +91,12 @@ export class PlaygroundExecution {
 
   get hasStream() {
     return Boolean(
-      this.streaming || this.streamText || this.streamAssistantText || this.streamDone || this.streamProblem
+      this.streaming ||
+      this.streamText ||
+      this.streamAssistantText ||
+      this.streamToolExecutions.length ||
+      this.streamDone ||
+      this.streamProblem
     );
   }
 
@@ -105,6 +112,7 @@ export class PlaygroundExecution {
     return Boolean(
       this.streamText ||
       this.streamAssistantText ||
+      this.streamToolExecutions.length ||
       this.streamDone ||
       this.streamProblem ||
       this.lastResponse ||
@@ -169,6 +177,7 @@ export class PlaygroundExecution {
     this.abortActiveRun();
     this.streamText = '';
     this.streamAssistantText = '';
+    this.streamToolExecutions = [];
     this.streamDone = null;
     this.streamProblem = null;
     this.lastResponse = null;
@@ -362,10 +371,35 @@ export class PlaygroundExecution {
             const delta = extractStreamText(frame);
             if (delta) this.streamAssistantText += delta;
           },
+          toolCall: (execution) => {
+            if (!canReceive()) return;
+            const idx = this.streamToolExecutions.findIndex(
+              (item) => item.turn === execution.turn && item.tool_call_id === execution.tool_call_id
+            );
+            if (idx >= 0) {
+              this.streamToolExecutions = this.streamToolExecutions.map((item, i) => (i === idx ? execution : item));
+            } else {
+              this.streamToolExecutions = [...this.streamToolExecutions, execution];
+            }
+          },
+          toolResult: (execution) => {
+            if (!canReceive()) return;
+            const idx = this.streamToolExecutions.findIndex(
+              (item) => item.turn === execution.turn && item.tool_call_id === execution.tool_call_id
+            );
+            if (idx >= 0) {
+              this.streamToolExecutions = this.streamToolExecutions.map((item, i) => (i === idx ? execution : item));
+            } else {
+              this.streamToolExecutions = [...this.streamToolExecutions, execution];
+            }
+          },
           done: (meta) => {
             if (!canReceive()) return;
             terminal = true;
             this.streamDone = meta;
+            if (meta.tool_executions?.length) {
+              this.streamToolExecutions = meta.tool_executions;
+            }
             markFirstRequestVerified();
           },
           error: (problem) => {

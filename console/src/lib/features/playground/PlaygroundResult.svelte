@@ -10,6 +10,7 @@
   import { formatCost, formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { abortError, errorMessage } from '#lib/management/http.js';
   import OperationResult from './OperationResult.svelte';
+  import type { PlaygroundToolExecution } from './api';
   import type { PlaygroundState } from './playgroundState.svelte';
 
   type Fact = { term: string; value: string; code?: boolean };
@@ -18,15 +19,75 @@
   let showRawFrames = $state(false);
 
   const response = $derived(playground.mutation.data);
+  const toolExecutions = $derived<PlaygroundToolExecution[]>(
+    playground.hasStream
+      ? playground.streamToolExecutions?.length
+        ? playground.streamToolExecutions
+        : (playground.streamDone?.tool_executions ?? [])
+      : (response?.tool_executions ?? [])
+  );
+  const pendingApprovalTools = $derived([
+    ...new Set(
+      toolExecutions
+        .filter((exec) => exec.status === 'approval_required' || exec.requires_approval)
+        .map((exec) => exec.tool_name)
+    )
+  ]);
   const hasResultContent = $derived(
     Boolean(
       response?.refusal ||
       response?.output_text ||
       response?.tool_calls?.length ||
+      toolExecutions.length ||
       response?.response !== undefined ||
       (response?.structured_output !== undefined && response?.structured_output !== null)
     )
   );
+
+  function executionTone(status: PlaygroundToolExecution['status']): 'success' | 'warning' | 'danger' | 'neutral' {
+    switch (status) {
+      case 'valid':
+      case 'succeeded':
+        return 'success';
+      case 'invalid_arguments':
+      case 'tool_error':
+      case 'approval_required':
+      case 'grant_required':
+        return 'warning';
+      case 'upstream_error':
+      case 'unknown_tool':
+        return 'danger';
+      default:
+        return 'neutral';
+    }
+  }
+
+  function executionStatusLabel(status: PlaygroundToolExecution['status']): string {
+    switch (status) {
+      case 'pending':
+        return 'Running…';
+      case 'valid':
+        return 'Arguments valid';
+      case 'invalid_arguments':
+        return 'Schema mismatch';
+      case 'succeeded':
+        return 'Succeeded';
+      case 'tool_error':
+        return 'Tool error';
+      case 'upstream_error':
+        return 'Upstream error';
+      case 'approval_required':
+        return 'Approval required';
+      case 'grant_required':
+        return 'Grant required';
+      case 'unknown_tool':
+        return 'Unknown tool';
+      case 'not_executed':
+        return 'Not executed';
+      default:
+        return status;
+    }
+  }
   const latencyMs = $derived(
     response && !playground.mutation.isPending
       ? response.latency_ms
@@ -110,6 +171,103 @@
   </dl>
 {/snippet}
 
+{#snippet toolTimeline(executions: PlaygroundToolExecution[])}
+  {#if executions.length > 0}
+    <div class="tool-timeline stack" data-testid="tool-execution-timeline">
+      <div class="output-head">
+        <h3>Tool executions ({executions.length})</h3>
+      </div>
+      {#if pendingApprovalTools.length > 0}
+        <Callout tone="warning" title="Approval required for mutating tools" live="polite">
+          <p>
+            One or more tool calls are not classified as <code>read_only</code> and were paused before live execution.
+          </p>
+          {#snippet actions()}
+            <Button
+              small
+              variant="primary"
+              busy={playground.running}
+              disabled={playground.running}
+              onclick={() => playground.approveToolsAndRerun?.(pendingApprovalTools)}
+            >
+              Approve {pendingApprovalTools.length === 1
+                ? pendingApprovalTools[0]
+                : `${pendingApprovalTools.length} tools`} &amp; re-run
+            </Button>
+          {/snippet}
+        </Callout>
+      {/if}
+      <ol class="tool-exec-list">
+        {#each executions as exec, index (`${exec.turn}-${exec.tool_call_id}-${index}`)}
+          <li class="tool-exec-item" data-testid={`tool-execution-${index}`}>
+            <div class="tool-exec-head">
+              <div class="tool-exec-title">
+                <span class="tool-exec-turn">Turn {exec.turn}</span>
+                <strong class="mono">{exec.tool_name}</strong>
+                {#if exec.source_name}
+                  <StatusBadge tone="neutral" label={exec.source_name} />
+                {/if}
+                {#if exec.classification}
+                  <StatusBadge
+                    tone={exec.classification === 'read_only' ? 'success' : 'warning'}
+                    label={exec.classification === 'read_only' ? 'Read-only' : stateTitle(exec.classification)}
+                  />
+                {/if}
+              </div>
+              <div class="tool-exec-meta">
+                <StatusBadge tone={executionTone(exec.status)} label={executionStatusLabel(exec.status)} />
+                {#if exec.executed || exec.latency_ms > 0}
+                  <span class="mono tool-exec-latency">{formatInteger(exec.latency_ms)} ms</span>
+                {/if}
+              </div>
+            </div>
+            <details open={!exec.valid}>
+              <summary>Arguments</summary>
+              <CodeBlock label={`Arguments for ${exec.tool_name}`} maxHeight="16rem">
+                {exec.arguments || '{}'}
+              </CodeBlock>
+            </details>
+            {#if !exec.valid && exec.validation_errors?.length}
+              <Callout tone="warning" title="Schema validation errors">
+                <ul class="validation-errors">
+                  {#each exec.validation_errors as errMsg, errIdx (`${errIdx}-${errMsg}`)}
+                    <li>{errMsg}</li>
+                  {/each}
+                </ul>
+              </Callout>
+            {:else if exec.error_message && exec.status === 'approval_required'}
+              <Callout tone="warning">
+                <p>{exec.error_message}</p>
+                {#snippet actions()}
+                  <Button
+                    small
+                    variant="primary"
+                    busy={playground.running}
+                    disabled={playground.running}
+                    onclick={() => playground.approveToolsAndRerun?.([exec.tool_name])}
+                  >
+                    Approve &amp; run {exec.tool_name}
+                  </Button>
+                {/snippet}
+              </Callout>
+            {:else if exec.error_message}
+              <Callout tone={exec.status === 'grant_required' ? 'warning' : 'danger'}>
+                <p>{exec.error_message}</p>
+              </Callout>
+            {/if}
+            {#if exec.output}
+              <details open>
+                <summary>Tool output</summary>
+                <CodeBlock label={`Output for ${exec.tool_name}`} maxHeight="20rem">{exec.output}</CodeBlock>
+              </details>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+    </div>
+  {/if}
+{/snippet}
+
 <section class="card result stack" aria-labelledby="result-title">
   <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
   <div class="result-heading">
@@ -140,6 +298,7 @@
     {#if playground.streamProblem}
       <Callout tone="danger">{playground.streamProblem}</Callout>
     {/if}
+    {@render toolTimeline(toolExecutions)}
     {#if showRawFrames}
       {#if playground.streamText}
         {@render block('Frames', playground.streamText, 'stream-frames')}
@@ -197,7 +356,8 @@
     {#if response.output_text}
       {@render block('Text', response.output_text)}
     {/if}
-    {#if response.tool_calls?.length}
+    {@render toolTimeline(toolExecutions)}
+    {#if response.tool_calls?.length && !toolExecutions.length}
       <div class="strict-group" data-testid="standard-tool-calls">
         <h3>Tool calls</h3>
         {#each response.tool_calls as call, index (call.id)}
@@ -481,6 +641,50 @@
   .tool-call-id {
     color: var(--foreground-muted);
     font-size: var(--text-caption);
+  }
+  .tool-timeline {
+    min-width: 0;
+  }
+  .tool-exec-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+  }
+  .tool-exec-item {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+    min-width: 0;
+  }
+  .tool-exec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .tool-exec-title,
+  .tool-exec-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .tool-exec-turn,
+  .tool-exec-latency {
+    font-size: var(--text-caption);
+    color: var(--foreground-muted);
+  }
+  .validation-errors {
+    margin: 0;
+    padding-left: 1.25rem;
+    font-size: var(--text-control-sm);
   }
   dl {
     display: grid;

@@ -64,6 +64,20 @@ type toolTestResponse struct {
 	ErrorMessage      string                 `json:"error_message,omitempty"`
 }
 
+type ToolTestResponse = toolTestResponse
+
+func ExtractSchemaValidationErrors(err error) []string {
+	return extractSchemaValidationErrors(err)
+}
+
+func (s *Server) ExecuteCertifiedTool(ctx context.Context, saved *Definition, toolName string, rawArgs json.RawMessage, mode string) (ToolTestResponse, error) {
+	return s.executeToolTest(ctx, saved, toolTestRequest{
+		ToolName:  toolName,
+		Arguments: rawArgs,
+		Mode:      mode,
+	})
+}
+
 func (s *Server) upstreamDialer() upstream.Dial {
 	if s.dialer != nil {
 		return s.dialer

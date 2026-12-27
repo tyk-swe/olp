@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -65,23 +66,45 @@ type message struct {
 	ToolCalls   []toolCall   `json:"tool_calls,omitempty"`
 }
 
+type runLimits struct {
+	MaxIterations      *int64 `json:"max_iterations,omitempty"`
+	MaxToolCalls       *int64 `json:"max_tool_calls,omitempty"`
+	MaxDurationSeconds *int64 `json:"max_duration_seconds,omitempty"`
+}
+
 type request struct {
-	Model           string               `json:"model"`
-	Operation       string               `json:"operation"`
-	Input           string               `json:"input"`
-	Attachments     []attachment         `json:"attachments,omitempty"`
-	System          *string              `json:"system"`
-	Messages        []message            `json:"messages"`
-	Request         json.RawMessage      `json:"request"`
-	Stream          *bool                `json:"stream"`
-	Surface         *string              `json:"surface"`
-	Temperature     *float64             `json:"temperature"`
-	TopP            *float64             `json:"top_p"`
-	MaxOutputTokens *int64               `json:"max_output_tokens"`
-	Tools           []tool               `json:"tools"`
-	ToolChoice      json.RawMessage      `json:"tool_choice,omitempty"`
-	ResponseFormat  *format              `json:"response_format"`
-	Routing         *routing.Preferences `json:"routing"`
+	Model             string               `json:"model"`
+	Operation         string               `json:"operation"`
+	Input             string               `json:"input"`
+	Attachments       []attachment         `json:"attachments,omitempty"`
+	System            *string              `json:"system"`
+	Messages          []message            `json:"messages"`
+	Request           json.RawMessage      `json:"request"`
+	Stream            *bool                `json:"stream"`
+	Surface           *string              `json:"surface"`
+	Temperature       *float64             `json:"temperature"`
+	TopP              *float64             `json:"top_p"`
+	MaxOutputTokens   *int64               `json:"max_output_tokens"`
+	Tools             []tool               `json:"tools"`
+	ToolChoice        json.RawMessage      `json:"tool_choice,omitempty"`
+	MCPServers        []string             `json:"mcp_servers,omitempty"`
+	Toolsets          []string             `json:"toolsets,omitempty"`
+	ToolExecutionMode *string              `json:"tool_execution_mode,omitempty"`
+	RunLimits         *runLimits           `json:"run_limits,omitempty"`
+	ApprovedTools     []string             `json:"approved_tools,omitempty"`
+	ResponseFormat    *format              `json:"response_format"`
+	Routing           *routing.Preferences `json:"routing"`
+}
+
+func (in *request) hasAttachedTools() bool {
+	return len(in.MCPServers) > 0 || len(in.Toolsets) > 0
+}
+
+func (in *request) toolExecutionMode() string {
+	if in.ToolExecutionMode == nil || strings.TrimSpace(*in.ToolExecutionMode) == "" {
+		return ToolModeValidate
+	}
+	return strings.TrimSpace(*in.ToolExecutionMode)
 }
 
 func hasRawValue(raw json.RawMessage) bool {
@@ -135,7 +158,7 @@ func chatMessageContent(text string, attachments []attachment) any {
 }
 
 // chatBody translates the playground request into a native chat request.
-func (in *request) chatBody() ([]byte, error) {
+func (in *request) chatBody(extraTools []tool) ([]byte, error) {
 	msgs := make([]map[string]any, 0, len(in.Messages)+2)
 	if in.System != nil && strings.TrimSpace(*in.System) != "" {
 		msgs = append(msgs, map[string]any{"role": "system", "content": *in.System})
@@ -185,12 +208,19 @@ func (in *request) chatBody() ([]byte, error) {
 	if in.MaxOutputTokens != nil {
 		body["max_completion_tokens"] = *in.MaxOutputTokens
 	}
-	if len(in.Tools) > 0 {
-		tools := make([]map[string]any, 0, len(in.Tools))
-		for _, tool := range in.Tools {
-			fn := map[string]any{"name": tool.Name, "parameters": tool.InputSchema}
-			if tool.Description != nil {
-				fn["description"] = *tool.Description
+	if len(in.Tools)+len(extraTools) > 0 {
+		tools := make([]map[string]any, 0, len(in.Tools)+len(extraTools))
+		for _, t := range in.Tools {
+			fn := map[string]any{"name": t.Name, "parameters": t.InputSchema}
+			if t.Description != nil {
+				fn["description"] = *t.Description
+			}
+			tools = append(tools, map[string]any{"type": "function", "function": fn})
+		}
+		for _, t := range extraTools {
+			fn := map[string]any{"name": t.Name, "parameters": t.InputSchema}
+			if t.Description != nil {
+				fn["description"] = *t.Description
 			}
 			tools = append(tools, map[string]any{"type": "function", "function": fn})
 		}
@@ -305,8 +335,8 @@ func (in *request) validate(streaming bool) error {
 		return problem.Invalid("tools", "at most 128 tools are allowed")
 	}
 	if in.Request != nil {
-		if in.Input != "" || len(in.Attachments) > 0 || len(in.Messages) > 0 || in.System != nil || in.TopP != nil || len(in.Tools) > 0 || hasRawValue(in.ToolChoice) || in.ResponseFormat != nil || in.Temperature != nil || in.MaxOutputTokens != nil {
-			return problem.Invalid("request", "request cannot be combined with input, attachments, messages, system, top_p, tools, tool_choice, response_format, temperature, or max_output_tokens")
+		if in.Input != "" || len(in.Attachments) > 0 || len(in.Messages) > 0 || in.System != nil || in.TopP != nil || len(in.Tools) > 0 || hasRawValue(in.ToolChoice) || in.hasAttachedTools() || in.ToolExecutionMode != nil || in.RunLimits != nil || len(in.ApprovedTools) > 0 || in.ResponseFormat != nil || in.Temperature != nil || in.MaxOutputTokens != nil {
+			return problem.Invalid("request", "request cannot be combined with input, attachments, messages, system, top_p, tools, tool_choice, mcp_servers, toolsets, tool_execution_mode, run_limits, approved_tools, response_format, temperature, or max_output_tokens")
 		}
 	} else {
 		if (in.Input != "" || len(in.Attachments) > 0) && len(in.Messages) > 0 {
@@ -388,10 +418,51 @@ func (in *request) validate(streaming bool) error {
 	if err := in.Routing.Validate("routing"); err != nil {
 		return err
 	}
+	if len(in.MCPServers) > MaxAttachedMCPServers {
+		return problem.Invalid("mcp_servers", "at most 16 MCP servers can be attached")
+	}
+	if err := validateUniqueUUIDs("mcp_servers", in.MCPServers); err != nil {
+		return err
+	}
+	if len(in.Toolsets) > MaxAttachedToolsets {
+		return problem.Invalid("toolsets", "at most 16 toolsets can be attached")
+	}
+	if err := validateUniqueUUIDs("toolsets", in.Toolsets); err != nil {
+		return err
+	}
+	if in.hasAttachedTools() && in.operation() != "generation" {
+		return problem.Invalid("operation", "mcp_servers and toolsets are supported on generation only")
+	}
+	if in.ToolExecutionMode != nil {
+		mode := strings.TrimSpace(*in.ToolExecutionMode)
+		if mode != ToolModeValidate && mode != ToolModeLive {
+			return problem.Invalid("tool_execution_mode", `tool_execution_mode must be "validate" or "live"`)
+		}
+	}
+	if in.RunLimits != nil {
+		if in.RunLimits.MaxIterations != nil && (*in.RunLimits.MaxIterations < 1 || *in.RunLimits.MaxIterations > MaxIterationsLimit) {
+			return problem.Invalid("run_limits", "max_iterations must be between 1 and 16")
+		}
+		if in.RunLimits.MaxToolCalls != nil && (*in.RunLimits.MaxToolCalls < 1 || *in.RunLimits.MaxToolCalls > MaxToolCallsLimit) {
+			return problem.Invalid("run_limits", "max_tool_calls must be between 1 and 32")
+		}
+		if in.RunLimits.MaxDurationSeconds != nil && (*in.RunLimits.MaxDurationSeconds < 1 || *in.RunLimits.MaxDurationSeconds > MaxDurationSecondsLimit) {
+			return problem.Invalid("run_limits", "max_duration_seconds must be between 1 and 120")
+		}
+	}
+	if len(in.ApprovedTools) > 128 {
+		return problem.Invalid("approved_tools", "at most 128 approved_tools are allowed")
+	}
+	seenInlineTools := make(map[string]struct{}, len(in.Tools))
 	for i, tool := range in.Tools {
-		if strings.TrimSpace(tool.Name) == "" || len(tool.InputSchema) == 0 {
+		name := strings.TrimSpace(tool.Name)
+		if name == "" || len(tool.InputSchema) == 0 {
 			return problem.Invalid("tools", "tool "+strconv.Itoa(i)+" needs a name and an input_schema")
 		}
+		if _, dup := seenInlineTools[name]; dup {
+			return problem.Invalid("tools", "duplicate tool name "+strconv.Quote(name))
+		}
+		seenInlineTools[name] = struct{}{}
 	}
 	if hasRawValue(in.ToolChoice) {
 		if len(in.Tools) == 0 {
@@ -415,7 +486,22 @@ func (in *request) validate(streaming bool) error {
 	return nil
 }
 
-func (in *request) parse(operation, mode string, run *kernel.MemberGeneration) (kernel.ParsedRequest, error) {
+func validateUniqueUUIDs(field string, values []string) error {
+	seen := make(map[string]struct{}, len(values))
+	for i, raw := range values {
+		trimmed := strings.TrimSpace(raw)
+		if !ids.Valid(trimmed) {
+			return problem.Invalid(field, field+"["+strconv.Itoa(i)+"] must be a valid UUID")
+		}
+		if _, dup := seen[trimmed]; dup {
+			return problem.Invalid(field, field+" must not contain duplicate IDs")
+		}
+		seen[trimmed] = struct{}{}
+	}
+	return nil
+}
+
+func (in *request) parse(operation, mode string, run *kernel.MemberGeneration, extraTools ...tool) (kernel.ParsedRequest, error) {
 	if in.Request != nil {
 		family := protocols.WireFamily(in.surface(), "", wire.Chat)
 		if family == wire.Gemini && mode == "streaming" {
@@ -475,7 +561,7 @@ func (in *request) parse(operation, mode string, run *kernel.MemberGeneration) (
 		}
 		return kernel.ParsedRequest{Request: parsed, Decoded: int64(len(data))}, nil
 	}
-	body, err := in.chatBody()
+	body, err := in.chatBody(extraTools)
 	if err != nil {
 		return kernel.ParsedRequest{}, problem.Invalid("input", "the request could not be encoded")
 	}

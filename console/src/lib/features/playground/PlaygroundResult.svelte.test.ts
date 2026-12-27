@@ -11,6 +11,7 @@ function makePlayground(overrides: Record<string, unknown> = {}) {
     streamText: '',
     streamAssistantText: '',
     streamDone: null as { id?: string; model?: string; usage?: Record<string, number> } | null,
+    streamToolExecutions: [] as Array<Record<string, unknown>>,
     streamProblem: null as string | null,
     mutation: {
       isPending: false,
@@ -39,6 +40,7 @@ function makePlayground(overrides: Record<string, unknown> = {}) {
     selectStrictTurn: vi.fn(),
     continueStrict: vi.fn(),
     continueToolCalls: vi.fn(),
+    approveToolsAndRerun: vi.fn(),
     ...overrides
   });
   return state;
@@ -322,5 +324,87 @@ describe('PlaygroundResult standard tool loop continuation', () => {
 
     submitBtn.click();
     expect(continueToolCalls).toHaveBeenCalledOnce();
+  });
+});
+
+describe('PlaygroundResult tool execution timeline', () => {
+  it('renders ordered tool calls, validation errors, outputs, and approval action', () => {
+    const approveToolsAndRerun = vi.fn();
+    const playground = makePlayground({
+      approveToolsAndRerun,
+      mutation: {
+        isPending: false,
+        isError: false,
+        error: null,
+        data: {
+          id: 'resp-tools-1',
+          model: 'support-chat',
+          output_text: 'Checked ticket and paused before closing.',
+          latency_ms: 210,
+          tool_executions: [
+            {
+              turn: 1,
+              tool_call_id: 'call-1',
+              tool_name: 'lookup_ticket',
+              arguments: '{"id":"123"}',
+              valid: true,
+              executed: true,
+              status: 'executed',
+              source_kind: 'toolset',
+              source_name: 'Support tools',
+              classification: 'read_only',
+              output: '{"status":"open"}',
+              latency_ms: 15
+            },
+            {
+              turn: 2,
+              tool_call_id: 'call-2',
+              tool_name: 'close_ticket',
+              arguments: '{"id":123}',
+              valid: false,
+              executed: false,
+              status: 'validation_failed',
+              source_kind: 'toolset',
+              source_name: 'Support tools',
+              validation_errors: ['id: expected string, got number'],
+              latency_ms: 0
+            },
+            {
+              turn: 3,
+              tool_call_id: 'call-3',
+              tool_name: 'close_ticket',
+              arguments: '{"id":"123"}',
+              valid: true,
+              executed: false,
+              status: 'approval_required',
+              source_kind: 'toolset',
+              source_name: 'Support tools',
+              classification: 'approval_required',
+              error_message: 'Live execution requires explicit approval for non-read-only tool "close_ticket".',
+              latency_ms: 0
+            }
+          ]
+        }
+      }
+    });
+
+    const { target } = mountWithState(PlaygroundResult, { playground: playground as unknown as PlaygroundState });
+
+    const timeline = target.querySelector('[data-testid="tool-execution-timeline"]');
+    expect(timeline).not.toBeNull();
+    const items = timeline!.querySelectorAll('.tool-exec-item');
+    expect(items).toHaveLength(3);
+    expect(items[0]?.textContent).toContain('Turn 1');
+    expect(items[0]?.textContent).toContain('lookup_ticket');
+    expect(items[0]?.textContent).toContain('{"status":"open"}');
+    expect(items[1]?.textContent).toContain('id: expected string, got number');
+    expect(items[2]?.textContent).toContain('Approval required');
+
+    const approveBtn = [...timeline!.querySelectorAll('button')].find((btn) =>
+      btn.textContent?.includes('Approve close_ticket')
+    )!;
+    expect(approveBtn).not.toBeNull();
+    approveBtn.click();
+    expect(approveToolsAndRerun).toHaveBeenCalledExactlyOnceWith(['close_ticket']);
   });
 });

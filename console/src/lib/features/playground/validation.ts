@@ -7,7 +7,9 @@ import type {
   PlaygroundMessage,
   PlaygroundRequest,
   PlaygroundResponseFormat,
-  PlaygroundToolChoice
+  PlaygroundToolChoice,
+  PlaygroundRunLimits,
+  PlaygroundToolExecutionMode
 } from './api';
 import { MAX_PLAYGROUND_PAYLOAD_BYTES, estimateJsonBytes, validateAttachmentList } from './imageAttachments';
 import { nativeOperationRequest } from './nativeOperation';
@@ -16,6 +18,8 @@ import { fail, parseNativeValue, type Outcome } from './publicGateway';
 import { parseRoutingPreferences } from './routingPreferences';
 
 export { parseRoutingPreferences } from './routingPreferences';
+
+export type PlaygroundToolSource = 'inline' | 'toolsets' | 'mcp_servers';
 
 export type PlaygroundTool = NonNullable<PlaygroundRequest['tools']>[number];
 export type ResponseFormatMode = 'text' | 'json_object' | 'json_schema';
@@ -40,6 +44,13 @@ type BasicRequestInput = {
   toolsJson: string;
   toolChoice?: ToolChoiceSelection;
   responseFormat?: ResponseFormatMode;
+  toolSource?: PlaygroundToolSource;
+  selectedMcpServerIds?: string[];
+  selectedToolsetIds?: string[];
+  toolExecutionMode?: PlaygroundToolExecutionMode;
+  maxIterations?: string;
+  maxToolCalls?: string;
+  approvedTools?: string[];
   schemaJson: string;
 };
 
@@ -156,6 +167,22 @@ export function parseMaxOutputTokens(value: string): Outcome<number | undefined>
   return { ok: true, value: tokens };
 }
 
+export function parseMaxIterations(value: string): Outcome<number | undefined> {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: undefined };
+  const n = Number(trimmed);
+  if (!Number.isInteger(n) || n < 1 || n > 16) return fail('Max iterations must be an integer from 1 through 16.');
+  return { ok: true, value: n };
+}
+
+export function parseMaxToolCalls(value: string): Outcome<number | undefined> {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: undefined };
+  const n = Number(trimmed);
+  if (!Number.isInteger(n) || n < 1 || n > 32) return fail('Max tool calls must be an integer from 1 through 32.');
+  return { ok: true, value: n };
+}
+
 function playgroundRequestOperation(operation: PlaygroundOperation): PlaygroundRequest['operation'] {
   switch (operation) {
     case 'generation':
@@ -184,10 +211,37 @@ function parseAdvancedRequest(
 function parseRequestControls(
   input: Pick<
     SubmitRequestInput,
-    'mode' | 'temperature' | 'topP' | 'maxOutputTokens' | 'toolsJson' | 'toolChoice' | 'responseFormat' | 'schemaJson'
+    | 'mode'
+    | 'temperature'
+    | 'topP'
+    | 'maxOutputTokens'
+    | 'toolsJson'
+    | 'toolChoice'
+    | 'responseFormat'
+    | 'toolSource'
+    | 'selectedMcpServerIds'
+    | 'selectedToolsetIds'
+    | 'toolExecutionMode'
+    | 'maxIterations'
+    | 'maxToolCalls'
+    | 'approvedTools'
+    | 'schemaJson'
   >
 ): Outcome<
-  Pick<PlaygroundRequest, 'temperature' | 'top_p' | 'max_output_tokens' | 'tools' | 'tool_choice' | 'response_format'>
+  Pick<
+    PlaygroundRequest,
+    | 'temperature'
+    | 'top_p'
+    | 'max_output_tokens'
+    | 'tools'
+    | 'tool_choice'
+    | 'mcp_servers'
+    | 'toolsets'
+    | 'tool_execution_mode'
+    | 'run_limits'
+    | 'approved_tools'
+    | 'response_format'
+  >
 > {
   const temperature = parseTemperature(input.temperature);
   if (!temperature.ok) return temperature;
@@ -195,11 +249,52 @@ function parseRequestControls(
   if (!topP.ok) return topP;
   const maxOutputTokens = parseMaxOutputTokens(input.maxOutputTokens);
   if (!maxOutputTokens.ok) return maxOutputTokens;
-  const tools = input.mode === 'tools' ? parseTools(input.toolsJson) : ({ ok: true, value: undefined } as const);
-  if (!tools.ok) return tools;
-  const toolChoice =
-    input.mode === 'tools' ? parseToolChoice(input.toolChoice, tools.value) : ({ ok: true, value: undefined } as const);
-  if (!toolChoice.ok) return toolChoice;
+
+  const toolSource = input.toolSource ?? 'inline';
+  let tools: PlaygroundTool[] | undefined;
+  let toolChoice: PlaygroundToolChoice | undefined;
+  let mcpServers: string[] | undefined;
+  let toolsets: string[] | undefined;
+  let toolExecutionMode: PlaygroundToolExecutionMode | undefined;
+  let runLimits: PlaygroundRunLimits | undefined;
+  let approvedTools: string[] | undefined;
+
+  if (input.mode === 'tools') {
+    if (toolSource === 'inline') {
+      const parsedTools = parseTools(input.toolsJson);
+      if (!parsedTools.ok) return parsedTools;
+      tools = parsedTools.value;
+      const choice = parseToolChoice(input.toolChoice, tools);
+      if (!choice.ok) return choice;
+      toolChoice = choice.value;
+    } else {
+      const servers = toolSource === 'mcp_servers' ? (input.selectedMcpServerIds ?? []).filter(Boolean) : [];
+      const sets = toolSource === 'toolsets' ? (input.selectedToolsetIds ?? []).filter(Boolean) : [];
+      if (toolSource === 'mcp_servers' && servers.length === 0) {
+        return fail('Select at least one registered MCP server.');
+      }
+      if (toolSource === 'toolsets' && sets.length === 0) {
+        return fail('Select at least one published toolset.');
+      }
+      const maxIter = parseMaxIterations(input.maxIterations ?? '');
+      if (!maxIter.ok) return maxIter;
+      const maxCalls = parseMaxToolCalls(input.maxToolCalls ?? '');
+      if (!maxCalls.ok) return maxCalls;
+      if (servers.length > 0) mcpServers = servers;
+      if (sets.length > 0) toolsets = sets;
+      toolExecutionMode = input.toolExecutionMode ?? 'validate';
+      if (maxIter.value !== undefined || maxCalls.value !== undefined) {
+        runLimits = {
+          ...(maxIter.value !== undefined ? { max_iterations: maxIter.value } : {}),
+          ...(maxCalls.value !== undefined ? { max_tool_calls: maxCalls.value } : {})
+        };
+      }
+      if (input.approvedTools?.length) {
+        approvedTools = [...new Set(input.approvedTools)];
+      }
+    }
+  }
+
   const effectiveFormat: ResponseFormatMode =
     input.mode === 'structured' ? (input.responseFormat ?? 'json_schema') : 'text';
   const responseFormat = parseResponseFormat(effectiveFormat, input.schemaJson);
@@ -210,8 +305,13 @@ function parseRequestControls(
       temperature: temperature.value,
       top_p: topP.value,
       max_output_tokens: maxOutputTokens.value,
-      tools: tools.value,
-      ...(toolChoice.value !== undefined ? { tool_choice: toolChoice.value } : {}),
+      tools,
+      ...(toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
+      ...(mcpServers ? { mcp_servers: mcpServers } : {}),
+      ...(toolsets ? { toolsets } : {}),
+      ...(toolExecutionMode ? { tool_execution_mode: toolExecutionMode } : {}),
+      ...(runLimits ? { run_limits: runLimits } : {}),
+      ...(approvedTools ? { approved_tools: approvedTools } : {}),
       response_format: responseFormat.value
     }
   };

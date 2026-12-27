@@ -9,6 +9,9 @@ export type PlaygroundMessage = components['schemas']['PlaygroundMessage'];
 export type PlaygroundToolCall = components['schemas']['PlaygroundToolCall'];
 export type PlaygroundToolChoice = components['schemas']['PlaygroundToolChoice'];
 export type PlaygroundResponseFormat = components['schemas']['PlaygroundResponseFormat'];
+export type PlaygroundRunLimits = components['schemas']['PlaygroundRunLimits'];
+export type PlaygroundToolExecution = components['schemas']['PlaygroundToolExecution'];
+export type PlaygroundToolExecutionMode = 'validate' | 'live';
 
 export type PlaygroundRequest = Omit<components['schemas']['PlaygroundRequest'], 'surface'> & {
   surface?: 'openai' | 'anthropic' | 'gemini';
@@ -29,12 +32,15 @@ export type PlaygroundStreamDone = {
   currency?: string | null;
   routing?: PlaygroundResponse['routing'];
   usage?: PlaygroundResponse['usage'];
+  tool_executions?: PlaygroundToolExecution[];
 };
 
 export type PlaygroundStreamProblem = { code?: string; message?: string; status?: number };
 
 type PlaygroundStreamHandlers = {
   frame: (data: string) => void;
+  toolCall?: (execution: PlaygroundToolExecution) => void;
+  toolResult?: (execution: PlaygroundToolExecution) => void;
   done: (meta: PlaygroundStreamDone) => void;
   error: (problem: PlaygroundStreamProblem) => void;
 };
@@ -71,6 +77,10 @@ function dispatchEvent(block: string, handlers: PlaygroundStreamHandlers): void 
   if (!payload) return;
   if (event === 'frame' && typeof payload.data === 'string') {
     handlers.frame(payload.data);
+  } else if (event === 'tool_call') {
+    handlers.toolCall?.(payload as unknown as PlaygroundToolExecution);
+  } else if (event === 'tool_result') {
+    handlers.toolResult?.(payload as unknown as PlaygroundToolExecution);
   } else if (event === 'done') {
     handlers.done(payload as PlaygroundStreamDone);
   } else if (event === 'error') {
