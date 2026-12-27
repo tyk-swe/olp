@@ -189,7 +189,7 @@ export function playgroundToPromptDefinition(source: BuildPromptDefinitionInput)
     messages.push({ role: 'system', content: source.systemPrompt });
   }
   for (const message of source.messages) {
-    if (message.content.trim() === '') continue;
+    if (message.role === 'tool' || message.content.trim() === '') continue;
     messages.push({ role: message.role, content: message.content });
   }
   if (source.input.trim() !== '') {

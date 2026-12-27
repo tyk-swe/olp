@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -35,7 +36,20 @@ func TestPlaygroundValidation(t *testing.T) {
 		{"raw with system", `"request":{},"system":"Be brief"`, false, "request"},
 		{"raw with top_p", `"request":{},"top_p":0.5`, false, "request"},
 		{"input and messages", `"input":"hi","messages":[{"role":"user","content":"hi"}]`, false, "messages"},
-		{"invalid message role", `"messages":[{"role":"tool","content":"hi"}]`, false, "messages"},
+		{"invalid message role", `"messages":[{"role":"developer","content":"hi"}]`, false, "messages"},
+		{"tool message without tool_call_id", `"messages":[{"role":"tool","content":"hi"}]`, false, "messages"},
+		{"tool_call_id on non-tool message", `"messages":[{"role":"user","content":"hi","tool_call_id":"call_1"}]`, false, "messages"},
+		{"tool_calls on non-assistant message", `"messages":[{"role":"user","content":"hi","tool_calls":[{"id":"call_1","name":"get_weather","arguments":"{}"}]}]`, false, "messages"},
+		{"tool_call missing name", `"messages":[{"role":"assistant","content":"","tool_calls":[{"id":"call_1","name":"","arguments":"{}"}]}]`, false, "messages"},
+		{"assistant tool_calls with empty content", `"messages":[{"role":"user","content":"Weather?"},{"role":"assistant","content":"","tool_calls":[{"id":"call_1","name":"get_weather","arguments":"{\"city\":\"Paris\"}"}]},{"role":"tool","tool_call_id":"call_1","content":"22C"}]`, false, ""},
+		{"tool_choice without tools", `"input":"hi","tool_choice":"auto"`, false, "tool_choice"},
+		{"tool_choice with raw request", `"request":{},"tool_choice":"auto"`, false, "request"},
+		{"tool_choice invalid string", `"input":"hi","tools":[{"name":"get_weather","input_schema":{"type":"object"}}],"tool_choice":"always"`, false, "tool_choice"},
+		{"tool_choice invalid object", `"input":"hi","tools":[{"name":"get_weather","input_schema":{"type":"object"}}],"tool_choice":{"type":"function","function":{"name":""}}`, false, "tool_choice"},
+		{"tool_choice auto", `"input":"hi","tools":[{"name":"get_weather","input_schema":{"type":"object"}}],"tool_choice":"auto"`, false, ""},
+		{"tool_choice none", `"input":"hi","tools":[{"name":"get_weather","input_schema":{"type":"object"}}],"tool_choice":"none"`, false, ""},
+		{"tool_choice required", `"input":"hi","tools":[{"name":"get_weather","input_schema":{"type":"object"}}],"tool_choice":"required"`, false, ""},
+		{"tool_choice named function", `"input":"hi","tools":[{"name":"get_weather","input_schema":{"type":"object"}}],"tool_choice":{"type":"function","function":{"name":"get_weather"}}`, false, ""},
 		{"empty message content", `"messages":[{"role":"user","content":""}]`, false, "messages"},
 		{"missing input and messages", `"temperature":0.5`, false, "input"},
 		{"tool schema", `"input":"ok","tools":[{"name":"search"}]`, false, "tools"},
@@ -411,4 +425,97 @@ func TestPlaygroundMultimodalSurfaceEncoding(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlaygroundToolLoopMultiSurfaceEncoding(t *testing.T) {
+	t.Parallel()
+	desc := "Get weather for a city"
+	base := func(surface string) request {
+		surf := surface
+		return request{
+			Model:   "tool-route",
+			Surface: &surf,
+			Tools: []tool{
+				{
+					Name:        "get_weather",
+					Description: &desc,
+					InputSchema: json.RawMessage(`{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}`),
+				},
+			},
+			ToolChoice: json.RawMessage(`{"type":"function","function":{"name":"get_weather"}}`),
+			Messages: []message{
+				{Role: "user", Content: "What is the weather in Paris?"},
+				{
+					Role:    "assistant",
+					Content: "",
+					ToolCalls: []toolCall{
+						{ID: "call_weather_1", Name: "get_weather", Arguments: `{"city":"Paris"}`},
+					},
+				},
+				{Role: "tool", ToolCallID: "call_weather_1", Content: `{"temp_c":22,"condition":"sunny"}`},
+			},
+		}
+	}
+
+	for _, tc := range []struct {
+		surface      string
+		wantContains []string
+	}{
+		{
+			surface:      "openai",
+			wantContains: []string{`"tool_calls"`, `"call_weather_1"`, `"get_weather"`, `"role":"tool"`, `"tool_call_id":"call_weather_1"`, `"tool_choice":{"type":"function","function":{"name":"get_weather"}}`},
+		},
+		{
+			surface:      "anthropic",
+			wantContains: []string{`"tool_use"`, `"call_weather_1"`, `"get_weather"`, `"tool_result"`, `"tool_use_id":"call_weather_1"`, `"tool_choice":{"name":"get_weather","type":"tool"}`},
+		},
+		{
+			surface:      "gemini",
+			wantContains: []string{`"functionCall"`, `"get_weather"`, `"functionResponse"`, `"allowedFunctionNames":["get_weather"]`},
+		},
+	} {
+		t.Run(tc.surface, func(t *testing.T) {
+			t.Parallel()
+			in := base(tc.surface)
+			if err := in.validate(false); err != nil {
+				t.Fatalf("validate(%s): %v", tc.surface, err)
+			}
+			parsed, err := in.parse("generation", "unary", nil)
+			if err != nil {
+				t.Fatalf("parse(%s): %v", tc.surface, err)
+			}
+			raw, err := json.Marshal(parsed.Request.Document())
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := string(raw)
+			for _, want := range tc.wantContains {
+				if !strings.Contains(doc, want) {
+					t.Fatalf("%s encoded doc missing %q: %s", tc.surface, want, doc)
+				}
+			}
+		})
+	}
+
+	t.Run("bedrock", func(t *testing.T) {
+		t.Parallel()
+		in := base("openai")
+		if err := in.validate(false); err != nil {
+			t.Fatalf("validate: %v", err)
+		}
+		parsed, err := in.parse("generation", "unary", nil)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		encoded, _, err := protocols.Encode(parsed.Request, "bedrock", "bedrock", "anthropic.claude-3-5-sonnet", nil)
+		if err != nil {
+			t.Fatalf("encode bedrock: %v", err)
+		}
+		doc := string(encoded)
+		for _, want := range []string{`"toolUse"`, `"call_weather_1"`, `"get_weather"`, `"toolResult"`, `"toolChoice":{"tool":{"name":"get_weather"}}`} {
+			if !strings.Contains(doc, want) {
+				t.Fatalf("bedrock encoded doc missing %q: %s", want, doc)
+			}
+		}
+	})
 }

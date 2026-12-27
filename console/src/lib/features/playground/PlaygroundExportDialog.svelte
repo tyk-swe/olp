@@ -191,7 +191,7 @@
     }
 
     const responseSchema =
-      playground.mode === 'structured'
+      playground.mode === 'structured' && (playground.responseFormat ?? 'json_schema') === 'json_schema'
         ? parseResponseSchema(playground.schemaJson)
         : ({ ok: true, value: undefined } as const);
     if (!responseSchema.ok) {

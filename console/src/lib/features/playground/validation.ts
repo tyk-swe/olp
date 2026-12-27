@@ -1,7 +1,14 @@
 import { isJsonObject, parseJson as parseJsonValue } from '#lib/editing/json.js';
 import { nativeObject, replaceNative, type NativeObject } from '#lib/nativeJson.js';
 import type { PlaygroundOperation } from '#lib/requestTemplates.js';
-import type { InspectRoutingInput, PlaygroundImageAttachment, PlaygroundMessage, PlaygroundRequest } from './api';
+import type {
+  InspectRoutingInput,
+  PlaygroundImageAttachment,
+  PlaygroundMessage,
+  PlaygroundRequest,
+  PlaygroundResponseFormat,
+  PlaygroundToolChoice
+} from './api';
 import { MAX_PLAYGROUND_PAYLOAD_BYTES, estimateJsonBytes, validateAttachmentList } from './imageAttachments';
 import { nativeOperationRequest } from './nativeOperation';
 import type { Composer, Mode, PlaygroundPlan, PlaygroundSurface } from './playgroundPlan';
@@ -11,6 +18,8 @@ import { parseRoutingPreferences } from './routingPreferences';
 export { parseRoutingPreferences } from './routingPreferences';
 
 export type PlaygroundTool = NonNullable<PlaygroundRequest['tools']>[number];
+export type ResponseFormatMode = 'text' | 'json_object' | 'json_schema';
+export type ToolChoiceSelection = 'auto' | 'none' | 'required' | `tool:${string}`;
 export type PlaygroundResponseSchema = {
   type: 'json_schema';
   name: string;
@@ -29,6 +38,8 @@ type BasicRequestInput = {
   topP?: string;
   maxOutputTokens: string;
   toolsJson: string;
+  toolChoice?: ToolChoiceSelection;
+  responseFormat?: ResponseFormatMode;
   schemaJson: string;
 };
 
@@ -87,6 +98,38 @@ export function parseResponseSchema(value: string): Outcome<PlaygroundResponseSc
   return { ok: true, value: { type: 'json_schema', name: 'playground_response', strict: true, schema: parsed.value } };
 }
 
+export function parseResponseFormat(
+  mode: ResponseFormatMode | undefined,
+  schemaJson: string
+): Outcome<PlaygroundResponseFormat | undefined> {
+  if (!mode || mode === 'text') return { ok: true, value: undefined };
+  if (mode === 'json_object') return { ok: true, value: { type: 'json_object' } };
+  return parseResponseSchema(schemaJson);
+}
+
+export function parseToolChoice(
+  selection: ToolChoiceSelection | undefined,
+  tools: readonly PlaygroundTool[] | undefined
+): Outcome<PlaygroundToolChoice | undefined> {
+  if (!selection) return { ok: true, value: undefined };
+  const hasTools = Boolean(tools && tools.length > 0);
+  if (!hasTools) {
+    if (selection === 'auto') return { ok: true, value: undefined };
+    return fail('Add at least one tool before setting tool choice.');
+  }
+  if (selection === 'auto' || selection === 'none' || selection === 'required') {
+    return { ok: true, value: selection };
+  }
+  if (selection.startsWith('tool:')) {
+    const name = selection.slice(5).trim();
+    if (!name || !tools?.some((tool) => tool.name === name)) {
+      return fail('Select a defined tool for tool choice.');
+    }
+    return { ok: true, value: { type: 'function', function: { name } } };
+  }
+  return fail('Choose a valid tool choice.');
+}
+
 export function parseTemperature(value: string): Outcome<number | undefined> {
   const trimmed = value.trim();
   if (!trimmed) return { ok: true, value: undefined };
@@ -139,8 +182,13 @@ function parseAdvancedRequest(
 }
 
 function parseRequestControls(
-  input: Pick<SubmitRequestInput, 'mode' | 'temperature' | 'topP' | 'maxOutputTokens' | 'toolsJson' | 'schemaJson'>
-): Outcome<Pick<PlaygroundRequest, 'temperature' | 'top_p' | 'max_output_tokens' | 'tools' | 'response_format'>> {
+  input: Pick<
+    SubmitRequestInput,
+    'mode' | 'temperature' | 'topP' | 'maxOutputTokens' | 'toolsJson' | 'toolChoice' | 'responseFormat' | 'schemaJson'
+  >
+): Outcome<
+  Pick<PlaygroundRequest, 'temperature' | 'top_p' | 'max_output_tokens' | 'tools' | 'tool_choice' | 'response_format'>
+> {
   const temperature = parseTemperature(input.temperature);
   if (!temperature.ok) return temperature;
   const topP = parseTopP(input.topP ?? '');
@@ -149,8 +197,12 @@ function parseRequestControls(
   if (!maxOutputTokens.ok) return maxOutputTokens;
   const tools = input.mode === 'tools' ? parseTools(input.toolsJson) : ({ ok: true, value: undefined } as const);
   if (!tools.ok) return tools;
-  const responseFormat =
-    input.mode === 'structured' ? parseResponseSchema(input.schemaJson) : ({ ok: true, value: undefined } as const);
+  const toolChoice =
+    input.mode === 'tools' ? parseToolChoice(input.toolChoice, tools.value) : ({ ok: true, value: undefined } as const);
+  if (!toolChoice.ok) return toolChoice;
+  const effectiveFormat: ResponseFormatMode =
+    input.mode === 'structured' ? (input.responseFormat ?? 'json_schema') : 'text';
+  const responseFormat = parseResponseFormat(effectiveFormat, input.schemaJson);
   if (!responseFormat.ok) return responseFormat;
   return {
     ok: true,
@@ -159,6 +211,7 @@ function parseRequestControls(
       top_p: topP.value,
       max_output_tokens: maxOutputTokens.value,
       tools: tools.value,
+      ...(toolChoice.value !== undefined ? { tool_choice: toolChoice.value } : {}),
       response_format: responseFormat.value
     }
   };
@@ -207,7 +260,12 @@ export function composeMessages(
   prompt: string,
   promptAttachments: PlaygroundImageAttachment[] = []
 ): PlaygroundMessage[] {
-  const messages = history.filter((message) => message.content.trim() !== '' || (message.attachments?.length ?? 0) > 0);
+  const messages = history.filter(
+    (message) =>
+      message.content.trim() !== '' ||
+      (message.attachments?.length ?? 0) > 0 ||
+      (message.role === 'assistant' && (message.tool_calls?.length ?? 0) > 0)
+  );
   if (prompt.trim() || promptAttachments.length > 0) {
     messages.push({
       role: 'user',
@@ -263,7 +321,20 @@ export function buildStrictBasicRequest(input: BasicRequestInput): Outcome<Nativ
   const rawMessages: PlaygroundMessage[] = input.messages?.length
     ? input.messages
     : [{ role: 'user', content: input.input, ...(hasAttachments ? { attachments: input.inputAttachments } : {}) }];
-  const messages = rawMessages.map((msg) => ({ role: msg.role, content: toOpenAIMessageContent(msg) }));
+  const messages = rawMessages.map((msg) => ({
+    role: msg.role,
+    content: toOpenAIMessageContent(msg),
+    ...(msg.role === 'tool' && msg.tool_call_id ? { tool_call_id: msg.tool_call_id } : {}),
+    ...(msg.role === 'assistant' && msg.tool_calls?.length
+      ? {
+          tool_calls: msg.tool_calls.map((call) => ({
+            id: call.id,
+            type: 'function',
+            function: { name: call.name, arguments: call.arguments || '{}' }
+          }))
+        }
+      : {})
+  }));
   const controls = parseRequestControls(input);
   if (!controls.ok) return controls;
   const responseFormat =
@@ -276,7 +347,9 @@ export function buildStrictBasicRequest(input: BasicRequestInput): Outcome<Nativ
             schema: controls.value.response_format.schema
           }
         }
-      : undefined;
+      : controls.value.response_format?.type === 'json_object'
+        ? { type: 'json_object' }
+        : undefined;
   const payload = {
     model,
     messages: system ? [{ role: 'system', content: system }, ...messages] : messages,
@@ -295,6 +368,7 @@ export function buildStrictBasicRequest(input: BasicRequestInput): Outcome<Nativ
           }))
         }
       : {}),
+    ...(controls.value.tool_choice !== undefined ? { tool_choice: controls.value.tool_choice } : {}),
     ...(responseFormat ? { response_format: responseFormat } : {})
   };
   const serialized = JSON.stringify(payload);
