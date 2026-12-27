@@ -73,8 +73,8 @@ func RunAttempts[Result any](ctx context.Context, s *Executor, x *Run, adapter A
 	}
 	x.Identity.trace.RecordSessionContext(x.Identity.surfaceName(), x.OperationName(), string(x.Identity.family), x.Plan.named().Slug, generation)
 	for {
-		out, conditions := runRoute(ctx, s, x, adapter)
-		if len(conditions) == 0 || !s.plan.fallBack(ctx, x, conditions) {
+		out, trigger := runRoute(ctx, s, x, adapter)
+		if len(trigger.conditions) == 0 || !s.plan.fallBack(ctx, x, trigger) {
 			if x.Plan.Leg.costExcluded && out.Err != nil && out.Err.Status >= 500 {
 				return AttemptOutcome[Result]{Err: costLimitExceeded()}
 			}
@@ -88,8 +88,8 @@ func RunAttempts[Result any](ctx context.Context, s *Executor, x *Run, adapter A
 
 // runRoute tries the attempts planned for the request's current route. When
 // they all fail before anything is committed, it also returns the fallback
-// conditions the route met.
-func runRoute[Result any](ctx context.Context, s *Executor, x *Run, adapter AttemptAdapter[Result]) (AttemptOutcome[Result], []string) {
+// conditions and exhausted model_limits models the route met.
+func runRoute[Result any](ctx context.Context, s *Executor, x *Run, adapter AttemptAdapter[Result]) (AttemptOutcome[Result], fallbackTrigger) {
 	deadline, _ := ctx.Deadline()
 	run := routeRun[Result]{ctx: ctx, server: s, call: x, adapter: adapter, deadline: deadline}
 	var seen routeEvidence
@@ -108,11 +108,11 @@ func runRoute[Result any](ctx context.Context, s *Executor, x *Run, adapter Atte
 			}
 		}
 		if e := x.CheckCallerTarget(&provider, attempt.UpstreamModel); e != nil {
-			return AttemptOutcome[Result]{Err: e}, nil
+			return AttemptOutcome[Result]{Err: e}, fallbackTrigger{}
 		}
 		step := run.target(attempt, &provider)
 		if step.then == finished {
-			return step.out, step.conditions
+			return step.out, fallbackTrigger{conditions: step.conditions}
 		}
 		seen = seen.and(step.seen)
 		if step.then == leaveRoute {
@@ -130,10 +130,16 @@ type routeRun[Result any] struct {
 	deadline time.Time
 }
 
+type fallbackTrigger struct {
+	conditions   []string
+	budgetModels []string
+}
+
 type routeEvidence struct {
-	last        *AttemptFailure
-	unmeterable bool
-	met         []string
+	last         *AttemptFailure
+	unmeterable  bool
+	met          []string
+	budgetModels []string
 }
 
 func (e routeEvidence) and(later routeEvidence) routeEvidence {
@@ -143,14 +149,24 @@ func (e routeEvidence) and(later routeEvidence) routeEvidence {
 			met = append(met, condition)
 		}
 	}
-	return routeEvidence{last: cmp.Or(later.last, e.last), unmeterable: e.unmeterable || later.unmeterable, met: met}
+	budgetModels := slices.Clone(e.budgetModels)
+	for _, model := range later.budgetModels {
+		if !slices.Contains(budgetModels, model) {
+			budgetModels = append(budgetModels, model)
+		}
+	}
+	return routeEvidence{last: cmp.Or(later.last, e.last), unmeterable: e.unmeterable || later.unmeterable, met: met, budgetModels: budgetModels}
 }
 
 func refusedBy(failure *AttemptFailure) routeEvidence {
+	ev := routeEvidence{last: failure}
 	if condition := fallbackCondition(failure.class); condition != "" {
-		return routeEvidence{last: failure, met: []string{condition}}
+		ev.met = []string{condition}
 	}
-	return routeEvidence{last: failure}
+	if failure.class == classBudget && failure.quota == quota.Model && failure.model != "" {
+		ev.budgetModels = []string{failure.model}
+	}
+	return ev
 }
 
 type routeFlow int
@@ -303,24 +319,27 @@ func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, 
 	return routeStep[Result]{then: tryNextSlot, seen: refusedBy(failure)}
 }
 
-func (r routeRun[Result]) exhausted(seen routeEvidence) (AttemptOutcome[Result], []string) {
+func (r routeRun[Result]) exhausted(seen routeEvidence) (AttemptOutcome[Result], fallbackTrigger) {
 	switch {
 	case r.ctx.Err() != nil && errors.Is(context.Cause(r.ctx), context.DeadlineExceeded):
-		return AttemptOutcome[Result]{Err: (&AttemptFailure{class: ClassTimeout}).Fault()}, nil
+		return AttemptOutcome[Result]{Err: (&AttemptFailure{class: ClassTimeout}).Fault()}, fallbackTrigger{}
 	case r.ctx.Err() != nil:
-		return AttemptOutcome[Result]{Err: (&AttemptFailure{class: ClassCancelled}).Fault(), Cancelled: true}, nil
+		return AttemptOutcome[Result]{Err: (&AttemptFailure{class: ClassCancelled}).Fault(), Cancelled: true}, fallbackTrigger{}
 	}
 	// Every attempt the route could make failed in a way another target, or
 	// another route, might not.
-	met := append(slices.Clone(seen.met), routing.FallbackExhausted)
+	trigger := fallbackTrigger{
+		conditions:   append(slices.Clone(seen.met), routing.FallbackExhausted),
+		budgetModels: seen.budgetModels,
+	}
 	switch {
 	case seen.last != nil:
-		return AttemptOutcome[Result]{Err: seen.last.Fault()}, met
+		return AttemptOutcome[Result]{Err: seen.last.Fault()}, trigger
 	case seen.unmeterable:
 		// Every eligible target had a quota that could not be consulted.
-		return AttemptOutcome[Result]{Err: quota.LimitsUnavailable()}, met
+		return AttemptOutcome[Result]{Err: quota.LimitsUnavailable()}, trigger
 	}
-	return AttemptOutcome[Result]{Err: fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+r.call.Plan.named().Slug+"`.")}, met
+	return AttemptOutcome[Result]{Err: fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+r.call.Plan.named().Slug+"`.")}, trigger
 }
 
 // retryWait reports how long to wait before retrying a failed attempt on the

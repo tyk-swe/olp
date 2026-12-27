@@ -85,7 +85,7 @@ func (s *Planner) dispatchableAttempts(x *Run) int {
 		}
 		n += s.dispatchCount(x, attempt, remaining-n)
 	}
-	if x.Plan.mayLeaveRoute() {
+	if x.mayLeaveRoute() {
 		// Fallback and delegating routes may spend the rest of the budget.
 		return max(n, x.Plan.Budget.allowance-x.Plan.Budget.spent)
 	}
@@ -137,6 +137,7 @@ type AttemptFailure struct {
 	overall      bool                // the route deadline, not the attempt deadline, expired
 	dispatched   bool                // the request reached the upstream before the failure
 	quota        string              // a quota this gateway enforces rejected the attempt
+	model        string              // upstream model whose per-model quota rejected the attempt
 	dimension    limits.Dimension    // the exhausted dimension of that quota, when it named one
 	contractCode string              // safe runtime interaction guard violation
 	policyCode   string              // local output guardrail refusal after upstream completion

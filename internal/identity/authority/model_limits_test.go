@@ -1,6 +1,7 @@
 package authority
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -86,5 +87,44 @@ func TestTotalBudgetScope(t *testing.T) {
 	got, err := templates.Resolve(new("project"), total)
 	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "20" || got.BudgetDuration == nil || *got.BudgetDuration != "7d" || got.DailyCostLimit == nil || *got.DailyCostLimit != "5" {
 		t.Fatalf("binding a daily template changed the key's total budget: %+v, %v", got, err)
+	}
+}
+
+func TestBudgetFallbacksNormalized(t *testing.T) {
+	t.Parallel()
+
+	if got, err := BudgetFallbacks(nil).Normalized(); err != nil || got != nil {
+		t.Fatalf("nil BudgetFallbacks = (%v, %v), want (nil, nil)", got, err)
+	}
+	valid := BudgetFallbacks{
+		"gpt-4o":   {"gpt-4o-mini", "openai/gpt-4o-nano"},
+		"claude-3": {"haiku"},
+	}
+	got, err := valid.Normalized()
+	if err != nil {
+		t.Fatalf("valid BudgetFallbacks rejected: %v", err)
+	}
+	if len(got) != 2 || len(got["gpt-4o"]) != 2 || got["gpt-4o"][1] != "openai/gpt-4o-nano" {
+		t.Fatalf("unexpected normalized BudgetFallbacks: %+v", got)
+	}
+
+	tooManyModels := make(BudgetFallbacks, MaxBudgetFallbackModels+1)
+	for i := range MaxBudgetFallbackModels + 1 {
+		tooManyModels[fmt.Sprintf("model-%d", i)] = []string{"fallback"}
+	}
+	for name, bad := range map[string]BudgetFallbacks{
+		"too many models":  tooManyModels,
+		"invalid model":    {"bad model": {"fallback"}},
+		"empty routes":     {"gpt-4o": {}},
+		"too many routes":  {"gpt-4o": {"r1", "r2", "r3", "r4", "r5"}},
+		"duplicate routes": {"gpt-4o": {"r1", "r1"}},
+		"invalid slug":     {"gpt-4o": {"bad slug"}},
+		"literal wildcard": {"gpt-4o": {"openai/*"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := bad.Normalized(); err == nil {
+				t.Fatalf("expected error for %s", name)
+			}
+		})
 	}
 }

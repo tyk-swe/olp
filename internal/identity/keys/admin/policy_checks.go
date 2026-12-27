@@ -2,14 +2,19 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/netip"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/projects"
 )
 
 func validateKeyCIDRs(cidrs []string) error {
@@ -85,6 +90,66 @@ func checkBudgetGroup(ctx context.Context, q database.Queryer, groupID, projectI
 	}
 	if (groupProject == nil) != (projectID == nil) || (groupProject != nil && *groupProject != *projectID) {
 		return problem.Invalid("budget_group_id", "Budget group must belong to the key's project.")
+	}
+	return nil
+}
+
+func checkBudgetFallbackRoutes(ctx context.Context, q database.Queryer, fallbacks authority.BudgetFallbacks, projectID *string) error {
+	if len(fallbacks) == 0 {
+		return nil
+	}
+	var slugs []string
+	seen := make(map[string]bool)
+	for _, routes := range fallbacks {
+		for _, slug := range routes {
+			if !seen[slug] {
+				seen[slug] = true
+				slugs = append(slugs, slug)
+			}
+		}
+	}
+	slices.Sort(slugs)
+	if err := projects.ValidateRouteReferences(ctx, q, slugs, projectID); err != nil {
+		if _, ok := errors.AsType[*problem.Problem](err); ok {
+			return problem.Invalid("budget_fallbacks", "Budget fallback routes must belong to the key's project.")
+		}
+		return err
+	}
+	rows, err := q.Query(ctx, "SELECT slug FROM olp.routes WHERE project_id IS NOT DISTINCT FROM $1::uuid AND (slug=ANY($2::text[]) OR slug LIKE '%/*')", projectID, slugs)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	exact := make(map[string]bool, len(slugs))
+	var prefixes []string
+	for rows.Next() {
+		var routeSlug string
+		if err := rows.Scan(&routeSlug); err != nil {
+			return err
+		}
+		if prefix, ok := ids.WildcardRoutePrefix(routeSlug); ok {
+			prefixes = append(prefixes, prefix)
+		} else {
+			exact[routeSlug] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, slug := range slugs {
+		if exact[slug] {
+			continue
+		}
+		matched := false
+		for _, prefix := range prefixes {
+			if suffix, ok := strings.CutPrefix(slug, prefix); ok && ids.ValidWildcardModelSuffix(suffix) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return problem.Invalid("budget_fallbacks", "Every fallback route must exist in the key's project.")
+		}
 	}
 	return nil
 }

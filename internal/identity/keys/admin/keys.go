@@ -79,6 +79,10 @@ func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, 
 	if err != nil {
 		return keyInput{}, err
 	}
+	budgetFallbacks, err := input.BudgetFallbacks.Normalized()
+	if err != nil {
+		return keyInput{}, err
+	}
 	if err := input.RegionalLimits.Validate(); err != nil {
 		return keyInput{}, err
 	}
@@ -140,6 +144,7 @@ func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, 
 	out := input
 	out.RouteLimits = routeLimits
 	out.ModelLimits = modelLimits
+	out.BudgetFallbacks = budgetFallbacks
 	out.EndUserPolicy = endUserPolicy
 	out.DailyCostLimit = normalizedLimits.DailyCostLimit
 	out.MonthlyCostLimit = normalizedLimits.MonthlyCostLimit
@@ -155,7 +160,7 @@ const keyFields = `'run_limits',k.policy->'run_limits','allowed_toolsets',COALES
  'rotation_due_at',CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END,
  'id',k.id,'lookup_id',k.lookup_id,'name',k.name,'project_id',k.project_id,'project_name',pr.name,'budget_group_id',k.budget_group_id,'created_by',k.created_by,'created_by_email',u.email,'etag',k.etag,'created_at',k.created_at,'expires_at',k.expires_at,'revoked_at',k.revoked_at,'paused_at',k.paused_at,'rotated_at',k.rotated_at,'scopes',k.policy->'scopes','allowed_routes',k.policy->'allowed_routes',
  'regional_limits',COALESCE(NULLIF(k.policy->'regional_limits','null'::jsonb),'{}'::jsonb),'limit_template',k.policy->'limit_template','route_limits',COALESCE(NULLIF(k.policy->'route_limits','null'::jsonb),'{}'::jsonb),'allowed_route_groups',COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),'allowed_cidrs',COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),'requests_per_minute',k.policy->'requests_per_minute','tokens_per_minute',k.policy->'tokens_per_minute','max_concurrency',k.policy->'max_concurrency','allowed_attribution_keys',COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),'allow_provider_state',COALESCE(k.policy->'allow_provider_state','false'::jsonb),'forbid_response_cache',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),'response_metadata',COALESCE(k.policy->'response_metadata','false'::jsonb),'required_attribution_keys',COALESCE(NULLIF(k.policy->'required_attribution_keys','null'::jsonb),'[]'::jsonb),'attribution_defaults',COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),'end_user_policy',k.policy->'end_user_policy','end_user_source',k.policy->'end_user_source','priority',k.policy->'priority','max_priority',k.policy->'max_priority','effective_limits',k.effective_limits,'cost_basis',COALESCE(k.policy->>'cost_basis','cost'),'enforcement_mode',COALESCE(k.policy->>'enforcement_mode','hard')`
-const keyExtraFields = `'personal',k.personal,'spend_reset_at',k.spend_reset_at,'model_limits',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),'total_cost_limit',k.policy->'total_cost_limit','budget_duration',k.policy->'budget_duration'`
+const keyExtraFields = `'personal',k.personal,'spend_reset_at',k.spend_reset_at,'model_limits',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),'budget_fallbacks',COALESCE(NULLIF(k.policy->'budget_fallbacks','null'::jsonb),'{}'::jsonb),'total_cost_limit',k.policy->'total_cost_limit','budget_duration',k.policy->'budget_duration'`
 const keyFrom = " FROM olp.api_keys_with_limits k JOIN olp.users u ON u.id=k.created_by LEFT JOIN olp.projects pr ON pr.id=k.project_id"
 
 const overlapErrorAt = `GREATEST(o.last_recording_error_at, ($2::jsonb->>o.lookup_id)::timestamptz)`
@@ -196,6 +201,7 @@ type apiKeyListItem struct {
 	AttributionDefaults     json.RawMessage `json:"attribution_defaults"`
 	Budget                  json.RawMessage `json:"budget"`
 	BudgetDuration          json.RawMessage `json:"budget_duration"`
+	BudgetFallbacks         json.RawMessage `json:"budget_fallbacks"`
 	BudgetGroupID           *string         `json:"budget_group_id"`
 	CostBasis               string          `json:"cost_basis"`
 	CreatedAt               string          `json:"created_at"`
@@ -321,7 +327,7 @@ func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply
 	items, err := database.QueryRows[apiKeyListItem](r.Context(), a.server.Pool, `SELECT `+keyOverlapsSQL("")+`,COALESCE(k.policy->'allow_provider_state','false'::jsonb),COALESCE(NULLIF(k.policy->'allowed_agents','null'::jsonb),'[]'::jsonb),
 	COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),
 	k.policy->'allowed_routes',COALESCE(NULLIF(k.policy->'allowed_toolsets','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),
-	`+a.keyBudgetSQL()+`,k.policy->'budget_duration',k.budget_group_id::text,COALESCE(k.policy->>'cost_basis','cost'),
+	`+a.keyBudgetSQL()+`,k.policy->'budget_duration',COALESCE(NULLIF(k.policy->'budget_fallbacks','null'::jsonb),'{}'::jsonb),k.budget_group_id::text,COALESCE(k.policy->>'cost_basis','cost'),
 	to_json(k.created_at)#>>'{}',k.created_by::text,u.email,
 	k.effective_limits,k.policy->'end_user_policy',k.policy->'end_user_source',
 	COALESCE(k.policy->>'enforcement_mode','hard'),k.etag::text,to_json(k.expires_at)#>>'{}',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),

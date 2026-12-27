@@ -128,7 +128,7 @@ func (s *Executor) gateAttemptForRoute(ctx context.Context, x *Run, attempt rout
 			if failure.Code == "budget_exhausted" {
 				class = classBudget
 			}
-			return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: class, quota: quota.Model, retryAfter: failure.RetryAfter, faultErr: failure}}
+			return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: class, quota: quota.Model, model: attempt.UpstreamModel, retryAfter: failure.RetryAfter, faultErr: failure}}
 		}
 	}
 	return gate

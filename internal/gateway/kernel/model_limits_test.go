@@ -184,3 +184,189 @@ func TestModelCostsOnConcurrentCollectionEntries(t *testing.T) {
 		t.Fatalf("reservations=%v settlements=%v", store.reserved, store.settled)
 	}
 }
+
+func TestKeyBudgetFallbacksSuccessAndPrecedence(t *testing.T) {
+	store := &modelStore{denyCost: true}
+	h := newHarness(t, Config{}, limitsWithClient(t, store))
+	key := h.rt.keys[fullKey]
+	key.Policy.ModelLimits = authority.ModelLimits{
+		modelA: {DailyCostLimit: new("1")},
+	}
+	key.Policy.BudgetFallbacks = authority.BudgetFallbacks{
+		modelA: {"key-fallback"},
+	}
+	h.rt.keys[fullKey] = key
+	h.republish(func(s *routing.Snapshot, _, b routing.Provider) {
+		route := s.Routes[routeSlug]
+		keyFB := route
+		keyFB.ID, keyFB.RoutingID, keyFB.RevisionID = b.ID, b.ID, uuid.NewString()
+		keyFB.Slug, keyFB.Targets = "key-fallback", route.Targets[1:]
+		s.Routes[keyFB.Slug] = keyFB
+
+		routeFB := route
+		routeFB.ID, routeFB.RoutingID, routeFB.RevisionID = uuid.NewString(), uuid.NewString(), uuid.NewString()
+		routeFB.Slug, routeFB.Targets = "route-fallback", route.Targets[1:]
+		s.Routes[routeFB.Slug] = routeFB
+
+		route.Targets = route.Targets[:1]
+		route.Fallbacks = []routing.Fallback{{Route: routeFB.Slug, On: []string{routing.FallbackBudget}}}
+		s.Routes[routeSlug] = route
+	})
+	got := enter(t, h, nil, entryChat)
+	if got.status != http.StatusOK || h.mock.count("a") != 0 || h.mock.count("b") != 1 {
+		t.Fatalf("key budget fallback reply=%+v calls=%d/%d", got, h.mock.count("a"), h.mock.count("b"))
+	}
+	env := h.sink.last(t)
+	if len(env.Attempts) != 2 || !env.Attempts[0].AdmissionRefused || env.Attempts[0].UpstreamModel != modelA {
+		t.Fatalf("unexpected primary attempt: %+v", env.Attempts)
+	}
+	last := env.Attempts[1]
+	if last.Leg == nil || last.Leg.Route != "key-fallback" || last.UpstreamModel != modelB || last.Status != http.StatusOK {
+		t.Fatalf("expected key-fallback ahead of route-fallback serving %s, got %+v", modelB, last)
+	}
+}
+
+func TestKeyBudgetFallbacksSkipsForbiddenAndExhausted(t *testing.T) {
+	store := &modelStore{denyCost: true}
+	h := newHarness(t, Config{}, limitsWithClient(t, store))
+	key := h.rt.keys[fullKey]
+	key.Policy.AllowedRoutes = []string{routeSlug, "exhausted-fb", "allowed-fb"}
+	key.Policy.ModelLimits = authority.ModelLimits{
+		modelA: {DailyCostLimit: new("1")},
+	}
+	key.Policy.BudgetFallbacks = authority.BudgetFallbacks{
+		modelA: {"forbidden-fb", "exhausted-fb", "allowed-fb"},
+	}
+	h.rt.keys[fullKey] = key
+	h.republish(func(s *routing.Snapshot, _, b routing.Provider) {
+		route := s.Routes[routeSlug]
+		primaryTarget := route.Targets[0]
+		backupTarget := route.Targets[1]
+
+		forbidden := route
+		forbidden.ID, forbidden.RoutingID, forbidden.RevisionID = uuid.NewString(), uuid.NewString(), uuid.NewString()
+		forbidden.Slug, forbidden.Targets = "forbidden-fb", []routing.Target{backupTarget}
+		s.Routes[forbidden.Slug] = forbidden
+
+		exhausted := route
+		exhausted.ID, exhausted.RoutingID, exhausted.RevisionID = uuid.NewString(), uuid.NewString(), uuid.NewString()
+		exhausted.Slug, exhausted.Targets = "exhausted-fb", []routing.Target{primaryTarget}
+		s.Routes[exhausted.Slug] = exhausted
+
+		allowed := route
+		allowed.ID, allowed.RoutingID, allowed.RevisionID = b.ID, b.ID, uuid.NewString()
+		allowed.Slug, allowed.Targets = "allowed-fb", []routing.Target{backupTarget}
+		s.Routes[allowed.Slug] = allowed
+
+		route.Targets = []routing.Target{primaryTarget}
+		route.MaxAttempts = 4
+		s.Routes[routeSlug] = route
+	})
+	got := enter(t, h, nil, entryChat)
+	if got.status != http.StatusOK || h.mock.count("a") != 0 || h.mock.count("b") != 1 {
+		t.Fatalf("skip forbidden/exhausted reply=%+v calls=%d/%d", got, h.mock.count("a"), h.mock.count("b"))
+	}
+	env := h.sink.last(t)
+	last := env.Attempts[len(env.Attempts)-1]
+	if last.Leg == nil || last.Leg.Route != "allowed-fb" || last.UpstreamModel != modelB {
+		t.Fatalf("expected allowed-fb serving %s, got %+v", modelB, last)
+	}
+}
+
+func TestKeyBudgetFallbacksCircularTerminatesWith429(t *testing.T) {
+	store := &modelStore{denyCost: true}
+	h := newHarness(t, Config{}, limitsWithClient(t, store))
+	key := h.rt.keys[fullKey]
+	key.Policy.ModelLimits = authority.ModelLimits{
+		modelA: {DailyCostLimit: new("1")},
+		modelB: {DailyCostLimit: new("1")},
+	}
+	key.Policy.BudgetFallbacks = authority.BudgetFallbacks{
+		modelA: {"cycle-b"},
+		modelB: {routeSlug},
+	}
+	h.rt.keys[fullKey] = key
+	h.republish(func(s *routing.Snapshot, _, b routing.Provider) {
+		route := s.Routes[routeSlug]
+		cycleB := route
+		cycleB.ID, cycleB.RoutingID, cycleB.RevisionID = b.ID, b.ID, uuid.NewString()
+		cycleB.Slug, cycleB.Targets = "cycle-b", route.Targets[1:]
+		s.Routes[cycleB.Slug] = cycleB
+
+		route.Targets = route.Targets[:1]
+		route.MaxAttempts = 6
+		s.Routes[routeSlug] = route
+	})
+	got := enter(t, h, nil, entryChat)
+	if got.status != http.StatusTooManyRequests || got.code != "budget_exhausted" || got.param != "model_limits."+modelB {
+		t.Fatalf("circular chain reply=%+v, want 429 budget_exhausted model_limits.%s", got, modelB)
+	}
+	if h.mock.count("a") != 0 || h.mock.count("b") != 0 {
+		t.Fatalf("expected zero upstream calls on exhausted circular chain, got %d/%d", h.mock.count("a"), h.mock.count("b"))
+	}
+}
+
+func TestKeyBudgetFallbacksSoftModeStaysOnPrimary(t *testing.T) {
+	store := &modelStore{denyCost: true}
+	h := newHarness(t, Config{}, limitsWithClient(t, store))
+	key := h.rt.keys[fullKey]
+	key.Policy.EnforcementMode = "soft"
+	key.Policy.ModelLimits = authority.ModelLimits{
+		modelA: {DailyCostLimit: new("1")},
+	}
+	key.Policy.BudgetFallbacks = authority.BudgetFallbacks{
+		modelA: {"backup"},
+	}
+	h.rt.keys[fullKey] = key
+	h.republish(func(s *routing.Snapshot, _, b routing.Provider) {
+		route := s.Routes[routeSlug]
+		backup := route
+		backup.ID, backup.RoutingID, backup.RevisionID = b.ID, b.ID, uuid.NewString()
+		backup.Slug, backup.Targets = "backup", route.Targets[1:]
+		s.Routes[backup.Slug] = backup
+
+		route.Targets = route.Targets[:1]
+		s.Routes[routeSlug] = route
+	})
+	got := enter(t, h, nil, entryChat)
+	if got.status != http.StatusOK || h.mock.count("a") != 1 || h.mock.count("b") != 0 {
+		t.Fatalf("soft mode should serve primary model: reply=%+v calls=%d/%d", got, h.mock.count("a"), h.mock.count("b"))
+	}
+}
+
+func TestKeyBudgetFallbacksWildcardBoundRoute(t *testing.T) {
+	store := &modelStore{denyCost: true}
+	h := newHarness(t, Config{}, limitsWithClient(t, store))
+	key := h.rt.keys[fullKey]
+	key.Policy.AllowedRoutes = []string{routeSlug, "wild/*"}
+	key.Policy.ModelLimits = authority.ModelLimits{
+		modelA: {DailyCostLimit: new("1")},
+	}
+	key.Policy.BudgetFallbacks = authority.BudgetFallbacks{
+		modelA: {"wild/" + modelB},
+	}
+	h.rt.keys[fullKey] = key
+	h.republish(func(s *routing.Snapshot, _, b routing.Provider) {
+		route := s.Routes[routeSlug]
+		wild := route
+		wild.ID, wild.RoutingID, wild.RevisionID = b.ID, b.ID, uuid.NewString()
+		wild.Slug = "wild/*"
+		wildTarget := route.Targets[1]
+		wildTarget.ProviderModel = "*"
+		wild.Targets = []routing.Target{wildTarget}
+		wild.UncatalogedModels = routing.UncatalogedModelsAllow
+		s.Routes[wild.Slug] = wild
+
+		route.Targets = route.Targets[:1]
+		s.Routes[routeSlug] = route
+	})
+	got := enter(t, h, nil, entryChat)
+	if got.status != http.StatusOK || h.mock.count("a") != 0 || h.mock.count("b") != 1 {
+		t.Fatalf("wildcard budget fallback reply=%+v calls=%d/%d", got, h.mock.count("a"), h.mock.count("b"))
+	}
+	env := h.sink.last(t)
+	last := env.Attempts[len(env.Attempts)-1]
+	if last.Leg == nil || last.Leg.Route != "wild/*" || last.UpstreamModel != modelB {
+		t.Fatalf("expected wild/* bound to %s, got %+v", modelB, last)
+	}
+}

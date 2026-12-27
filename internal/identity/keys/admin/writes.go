@@ -22,7 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "model_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "cost_basis", "enforcement_mode", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
+var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "model_limits", "budget_fallbacks", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "cost_basis", "enforcement_mode", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
 
 var keyRotationFields = []string{"cost_basis", "enforcement_mode", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "budget_group_id", "overlap_seconds"}
 
@@ -107,7 +107,10 @@ func checkKeyReferences(r *http.Request, q database.Queryer, policy, agentResour
 	if err := checkKeyAgentResources(r.Context(), q, agentResources, project); err != nil {
 		return err
 	}
-	return projects.ValidateRouteReferences(r.Context(), q, policy.AllowedRoutes, project)
+	if err := projects.ValidateRouteReferences(r.Context(), q, policy.AllowedRoutes, project); err != nil {
+		return err
+	}
+	return checkBudgetFallbackRoutes(r.Context(), q, policy.BudgetFallbacks, project)
 }
 
 func keyEvent(action, id string) access.Event {

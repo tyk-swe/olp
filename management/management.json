@@ -34290,6 +34290,25 @@
           }
         }
       },
+      "ApiKeyBudgetFallbacks": {
+        "type": "object",
+        "maxProperties": 100,
+        "propertyNames": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$"
+        },
+        "additionalProperties": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+            "maxLength": 256
+          }
+        },
+        "description": "Optional per-model fallback route chains keyed by upstream model identifier (at most 100 models, 1 to 4 concrete fallback route slugs per model). When a hard model_limits cost budget is exhausted during attempt admission, the gateway tries these authorized routes in order ahead of route-level fallbacks."
+      },
       "ApiKeyBudgetResponse": {
         "properties": {
           "daily": {
@@ -34688,6 +34707,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_fallbacks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyBudgetFallbacks"
               },
               {
                 "type": "null"
@@ -44798,6 +44827,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_fallbacks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyBudgetFallbacks"
               },
               {
                 "type": "null"
@@ -67405,6 +67444,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ApiKeyModelLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_fallbacks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyBudgetFallbacks"
               },
               {
                 "type": "null"
