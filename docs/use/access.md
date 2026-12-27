@@ -16,8 +16,12 @@ Each key policy supports these additional controls through `POST /api/v1/api-key
 
 | Field | Behavior |
 | --- | --- |
-| `cost_basis` | Selects `cost` (the default, measuring provider cost) or `charge` (measuring consumer charge under the applicable rate card) for daily, weekly and monthly cost limits. |
+| `cost_basis` | Selects `cost` (the default, measuring provider cost) or `charge` (measuring consumer charge under the applicable rate card) for daily, weekly, monthly and total cost limits. |
 | `enforcement_mode` | Selects `hard` (the default, rejecting exhausted cost limits with HTTP `429 budget_exhausted`) or `soft` (allowing requests past exhausted cost limits while logging a warning and incrementing `olp_key_budget_rejections_total`). Rate limits and fail-closed HTTP 503 behavior for unknown balances still apply. |
+| `total_cost_limit` | Optional exact-decimal lifetime or custom-duration USD cost ceiling for key-scoped accounts. Non-resetting unless `budget_duration` is also set or spend is explicitly reset. |
+| `budget_duration` | Optional recurring rolling window for `total_cost_limit` matching `^[1-9][0-9]*(m|h|d|w)$` between `1m` and `3650d` (for example `1h`, `10d` or `30d`). Requires `total_cost_limit`. |
+| `model_limits` | Maps up to 100 upstream model identifiers (`^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$`) to per-model RPM, TPM, concurrency and daily, weekly, monthly or total/custom-duration USD limits enforced at attempt admission. |
+| `spend_reset_at` | Read-only RFC 3339 timestamp returned on key reads and spend resets recording the watermark of the most recent explicit spend reset (`null` if never reset). |
 | `regional_limits` | Maps up to 64 region slugs to per-region `requests_per_minute`, `tokens_per_minute` and `max_concurrency` overrides. Omitted dimensions inherit default limits, cost accounts stay global, and project limit templates still impose ceilings. |
 | `priority` and `max_priority` | Sets default admission queue class (`critical`, `high`, `normal` or `low`, defaulting to `normal`) and the highest class a request may select by header (defaulting to `priority`). `priority` cannot exceed `max_priority`. |
 | `forbid_response_cache` | Defaults to `false`. Disables response cache lookup and storage for the key. On delegated calls, response caching is forbidden when either the delegating key or the workload agent sets this flag. |
@@ -228,11 +232,17 @@ Each non-null template dimension acts as a ceiling that inline policy and digest
 
 ## Limits by route
 
-Key `route_limits` maps up to 100 route slugs to RPM, TPM, concurrency and exact daily, weekly and monthly USD limits. Empty dimensions are unlimited, and `null` or an empty map clears the limits. This policy grants no route access and supplements every other boundary.
+Key `route_limits` maps up to 100 route slugs—including trailing `/*` wildcard route slugs such as `team/chat/*` (`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$`, up to 256 characters)—to RPM, TPM, concurrency and exact daily, weekly, monthly and key-scoped total (`total_cost_limit`, optional `budget_duration`) USD limits. Empty dimensions are unlimited, and `null` or an empty map clears the limits. This policy grants no route access and supplements every other boundary.
 
 All gateways and secret versions share each key and route counter. Fallback and retry cost belongs to the original ingress route, while classifiers use their own route. Collections without a single route use other limits. Code mode keeps USD exemptions, and system shadow or probe work is exempt from caller key limits.
 
 Refusals use existing rate and budget errors and include `param` set to `route_limits.<slug>` where supported. Oversized estimates return `request_exceeds_token_limit`, and unknown cost balances return 503. Enabling a cap reconstructs prior window spend, while clearing it preserves history. Policy stays local with stable owners and numeric windows in the aggregate budget ledger.
+
+## Limits by model
+
+Key `model_limits` maps up to 100 upstream model identifiers (`^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$`) to RPM, TPM, concurrency and exact daily, weekly, monthly and key-scoped total (`total_cost_limit`, optional `budget_duration`) USD limits. Empty dimensions are unlimited, and `null` or an empty map clears the limits.
+
+Unlike ingress-scoped route caps, `model_limits` is enforced during attempt admission once the gateway resolves the target upstream model. Refusals use existing rate and budget errors with `param` set to `model_limits.<model>` where supported, and oversized estimates return `request_exceeds_token_limit`. Exhausting one model's cap preserves fallback to uncapped models on the same route, while retries targeting the same model grow and settle a shared per-model cost hold. Clearing entries preserves history, unknown cost balances fail closed with HTTP 503, and code mode keeps USD exemptions.
 
 ## Installation and project budgets
 
@@ -251,9 +261,23 @@ Portable project `budget` omission or `null` clears the budget. `installation_bu
 
 ## Weekly budget windows
 
-`weekly_cost_limit` applies independently to keys, groups, templates, aggregate, end-user, key-route and attribution budgets. ISO weeks start Monday at local midnight and may cross months or years. Supply connection, slot and route budgets retain day and month dimensions, and subscription USD exemptions remain.
+`weekly_cost_limit` applies independently to keys, groups, templates, aggregate, end-user, key-route, key-model and attribution budgets. ISO weeks start Monday at local midnight and may cross months or years. Supply connection, slot and route budgets retain day and month dimensions, and subscription USD exemptions remain.
 
 Admission uses Valkey time, accrued spend and active reservations. Cost exhaustion returns 429 in `hard` mode (or logs a warning and increments `olp_key_budget_rejections_total` while allowing requests in `soft` mode), while unknown, stale or incomplete reconstruction returns 503. Reports expose `weekly`, notifications accept `window_kind` set to `"week"`, and limiter metrics use `window="weekly"`. Unpriced counts remain monthly.
+
+## Total and custom-duration budgets
+
+`total_cost_limit` sets an exact-decimal USD ceiling over a lifetime or custom rolling window, and optional `budget_duration` configures a recurring window matching `^[1-9][0-9]*(m|h|d|w)$` bounded between `1m` and `3650d` (for example `30m`, `1h`, `10d` or `2w`). Setting `budget_duration` requires `total_cost_limit`.
+
+When `budget_duration` is omitted, `total_cost_limit` acts as a non-resetting lifetime cap anchored at key creation or the latest spend reset (with sentinel end timestamp `2100-01-01T00:00:00Z`) unless spend is explicitly reset. When `budget_duration` is set, windows roll forward in fixed intervals of that duration from the anchor. Total and custom-duration budgets apply only to key-scoped accounts (API keys, `route_limits` and `model_limits`) and are rejected on shared non-key accounts such as budget groups, limit templates and end-user policies. Key detail responses expose the active total or lifetime window under `budget.total`, and cost-exhaustion behavior follows the key's `cost_basis` and `enforcement_mode` (`olp_key_budget_rejections_total` tracks `daily`, `weekly` and `monthly` labels only).
+
+## Resetting API-key spend
+
+`POST /api/v1/api-keys/{api_key_id}/reset-spend` (`reset_api_key_spend`) zeroes accrued spend from now forward without deleting historical usage records in `olp.attempt_usage_facts`. Calls require `keys` authority (plus `X-CSRF-Token` for browser sessions), a strong `If-Match` ETag header and an `Idempotency-Key` header. Revoked keys cannot be reset (`409`).
+
+Send an optional JSON body `{"model":"<upstream-model-id>"}` to reset only that upstream model's per-model spend account; omit the body, send `{}` or send `{"model":null}` to reset total key spend and all key-scoped aggregate budget accounts. The operation advances the `spend_reset_at` watermark, clears materialized cost-window rows, updates the key ETag, advances key authority (`runtime_generation`), emits the `api_key.reset_spend` audit event, and returns `id`, `etag`, `spend_reset_at`, `runtime_generation` and optional `model`.
+
+After recording the reset in PostgreSQL, the server immediately overwrites live Valkey counters with fresh zeroed snapshots. If that immediate Valkey refresh fails, the reset remains recorded and the endpoint returns HTTP `503 spend_reset_refresh_failed` so callers can retry or wait for reconciliation.
 
 ## Budget time zone
 
