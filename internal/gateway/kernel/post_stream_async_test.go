@@ -122,7 +122,7 @@ func TestStreamingExternalOutputBlockPassAndErrorInBand(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer resp.Body.Close()
+				defer func() { _ = resp.Body.Close() }()
 				bodyBytes, err := io.ReadAll(resp.Body)
 				if err != nil {
 					t.Fatal(err)
@@ -186,7 +186,7 @@ func TestStreamingExternalOutputAnnotateTrailersAndTelemetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestStreamingExternalOutputRedactStillReturns422(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422 (body: %s)", resp.StatusCode, string(bodyBytes))
@@ -287,7 +287,7 @@ func TestOutputAsyncZeroLatencyAndCorrelatedEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, _ = io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status = %d, want 200", resp.StatusCode)
 			}
