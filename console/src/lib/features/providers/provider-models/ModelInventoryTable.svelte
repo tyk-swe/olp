@@ -64,16 +64,17 @@
   key={(entry) => `${entry.provider_id}-${entry.model.id}`}
   label="Provider models"
   busy={updating}
+  tableClass="model-inventory-table"
   columns={[
     ...(canSelect ? [{ label: 'Select', class: 'select-col', header: selectionHeader }] : []),
-    'Model',
-    'Provider',
-    'Context',
-    'Max output',
-    'Price (in / out / 1M)',
-    'Capabilities and source',
-    'Route eligibility',
-    'Route'
+    { label: 'Model', class: 'model-col' },
+    { label: 'Provider', class: 'provider-col' },
+    { label: 'Context', class: 'num-col' },
+    { label: 'Max output', class: 'num-col' },
+    { label: 'Price (in / out / 1M)', class: 'price-cell' },
+    { label: 'Capabilities and source', class: 'capabilities-col' },
+    { label: 'Route eligibility', class: 'eligibility-col' },
+    { label: 'Route', class: 'route-col' }
   ]}
 >
   {#snippet row(entry)}
@@ -94,7 +95,7 @@
         />
       </td>
     {/if}
-    <td>
+    <td class="model-col">
       <strong>{entry.model.display_name}</strong><br /><code>
         {entry.model.upstream_model}
       </code>{#if lifecycle}<small class="lifecycle-notice" class:danger={lifecycle.tone === 'danger'}>
@@ -110,15 +111,15 @@
         </details>
       {/if}
     </td>
-    <td>
+    <td class="provider-col">
       <a class="table-link" href={resolve(`providers/${entry.provider_id}`)}>
         {entry.provider_name}
       </a>
       <br />
       <StatusBadge label={stateLabel(entry.provider_kind)} />
     </td>
-    <td>{formatInteger(entry.metadata.context_length)}</td>
-    <td>{formatInteger(entry.metadata.max_output_tokens)}</td>
+    <td class="num-col">{formatInteger(entry.metadata.context_length)}</td>
+    <td class="num-col">{formatInteger(entry.metadata.max_output_tokens)}</td>
     <td class="price-cell">
       {#if price.listed}
         <span class="price-rates">{price.summary}</span>
@@ -129,7 +130,7 @@
         <span class="price-unlisted">{price.summary}</span>
       {/if}
     </td>
-    <td>
+    <td class="capabilities-col">
       <div class="capabilities">
         {#each entry.model.capabilities as capability (`${capability.operation}-${capability.surface}-${capability.mode}`)}
           <StatusBadge tone={capability.source === 'certified' ? 'success' : 'neutral'}>
@@ -152,7 +153,7 @@
         </Button>
       {/if}
     </td>
-    <td>
+    <td class="eligibility-col">
       <label class="check-field">
         {#key `${entry.model.id}:${eligibilityVersion}`}<input
             type="checkbox"
@@ -165,7 +166,7 @@
         </span>
       </label>
     </td>
-    <td>
+    <td class="route-col">
       {#if entry.model.enabled && entry.available}
         <a class="table-link" href={`${resolve('routes/new')}?model=${encodeURIComponent(entry.model.id)}`}>
           Create route <span class="sr-only">for {entry.model.display_name}</span>
@@ -176,9 +177,32 @@
 </QueryTable>
 
 <style>
-  .select-col {
+  :global(.data-table.model-inventory-table) {
+    min-width: 72rem;
+  }
+  :global(.data-table.model-inventory-table .select-col) {
     width: 2.25rem;
     text-align: center;
+  }
+  :global(.data-table.model-inventory-table .model-col) {
+    min-width: 15rem;
+  }
+  :global(.data-table.model-inventory-table .provider-col) {
+    min-width: 10rem;
+  }
+  :global(.data-table.model-inventory-table .num-col) {
+    white-space: nowrap;
+  }
+  :global(.data-table.model-inventory-table .capabilities-col) {
+    min-width: 17rem;
+  }
+  :global(.data-table.model-inventory-table .eligibility-col),
+  :global(.data-table.model-inventory-table .route-col) {
+    white-space: nowrap;
+  }
+  .eligibility-col .check-field,
+  .route-col .table-link {
+    white-space: nowrap;
   }
   .price-cell {
     white-space: nowrap;
@@ -232,7 +256,10 @@
   }
   .capabilities :global(.badge) {
     gap: 0.25rem;
-    white-space: normal;
+  }
+  .capabilities + :global(.button) {
+    margin-top: 0.35rem;
+    white-space: nowrap;
   }
   .lifecycle-notice {
     display: block;
@@ -242,5 +269,10 @@
   }
   .lifecycle-notice.danger {
     color: var(--danger);
+  }
+  @media (max-width: 40rem) {
+    :global(.data-table.model-inventory-table .model-col:first-child) {
+      min-width: 0;
+    }
   }
 </style>

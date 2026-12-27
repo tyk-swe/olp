@@ -161,3 +161,67 @@ it('gates row selection to eligible models when only canPublish is true', () => 
   expect(disabledRowCheckbox).not.toBeNull();
   expect(disabledRowCheckbox?.disabled).toBe(true);
 });
+
+it('applies table and column layout classes for desktop horizontal scrolling', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: true,
+    canPublish: true,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  const table = target.querySelector<HTMLTableElement>('table.data-table.model-inventory-table');
+  expect(table).not.toBeNull();
+
+  const headerClasses = [...target.querySelectorAll<HTMLTableCellElement>('thead th')].map((th) => th.className.trim());
+  expect(headerClasses).toEqual([
+    'select-col',
+    'model-col',
+    'provider-col',
+    'num-col',
+    'num-col',
+    'price-cell',
+    'capabilities-col',
+    'eligibility-col',
+    'route-col'
+  ]);
+
+  expect(target.querySelectorAll('tbody td.model-col')).toHaveLength(2);
+  expect(target.querySelectorAll('tbody td.provider-col')).toHaveLength(2);
+  expect(target.querySelectorAll('tbody td.num-col')).toHaveLength(4);
+  expect(target.querySelectorAll('tbody td.capabilities-col')).toHaveLength(2);
+  expect(target.querySelectorAll('tbody td.eligibility-col')).toHaveLength(2);
+  expect(target.querySelectorAll('tbody td.route-col')).toHaveLength(2);
+});
+
+it('keeps column layout classes aligned when row selection is disabled', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: false,
+    canPublish: false,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  expect(target.querySelector('table.data-table.model-inventory-table')).not.toBeNull();
+  const headerClasses = [...target.querySelectorAll<HTMLTableCellElement>('thead th')].map((th) => th.className.trim());
+  expect(headerClasses).toEqual([
+    'model-col',
+    'provider-col',
+    'num-col',
+    'num-col',
+    'price-cell',
+    'capabilities-col',
+    'eligibility-col',
+    'route-col'
+  ]);
+  expect(target.querySelectorAll('tbody td.select-col')).toHaveLength(0);
+  expect(target.querySelectorAll('tbody td.model-col')).toHaveLength(2);
+});
