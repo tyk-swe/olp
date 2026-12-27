@@ -2,17 +2,14 @@
   import MediaJobDetail from './MediaJobDetail.svelte';
   import MediaJobList from './MediaJobList.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import PageHeader from '#lib/components/PageHeader.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import LiveRefreshControl from '#lib/components/LiveRefreshControl.svelte';
+  import AsyncJobsPage from '#lib/components/AsyncJobsPage.svelte';
   import { mediaJobKeys } from '#lib/features/media/api.js';
 
   import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
+  import { useQueryClient } from '@tanstack/svelte-query';
   import {
     deleteMediaJob,
     downloadMediaJobContent,
@@ -21,6 +18,7 @@
     refreshMediaJob,
     type MediaContentVariant
   } from '#lib/features/media/api.js';
+  import { useJobPolling } from '#lib/listing/jobPolling.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { downloadBlob } from '#lib/download.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -28,7 +26,6 @@
     MEDIA_JOB_POLL_INTERVAL,
     mediaJobList,
     mediaJobPending,
-    mediaJobPollInterval,
     type MediaJobListState
   } from '#lib/features/media/mediaJobListState.js';
 
@@ -43,45 +40,17 @@
   const actionBusy = $derived(jobAction.key || null);
   const actionError = $derived(jobAction.error || null);
   let downloadVariant = $state<MediaContentVariant>('video');
-  let paused = $state(false);
-  let previousJobId: string | undefined;
 
-  $effect(() => {
-    const currentJobId = jobId;
-    if (previousJobId !== undefined && previousJobId !== currentJobId) {
-      paused = false;
-    }
-    previousJobId = currentJobId;
+  const polling = useJobPolling({
+    jobId: () => jobId,
+    filters,
+    intervalMs: MEDIA_JOB_POLL_INTERVAL,
+    isPending: mediaJobPending,
+    listQueryKey: mediaJobKeys.page,
+    listQueryFn: (applied, cursor, signal) => listMediaJobs({ ...applied, cursor }, signal),
+    detailQueryKey: mediaJobKeys.detail,
+    detailQueryFn: getMediaJob
   });
-
-  const jobs = createQuery(() => {
-    const { applied, cursor } = filters;
-    const isPaused = paused;
-    return {
-      queryKey: mediaJobKeys.page(applied, cursor),
-      queryFn: ({ signal }) => listMediaJobs({ ...applied, cursor }, signal),
-      placeholderData: keepPreviousData,
-      enabled: !jobId && !filters.urlProblem,
-      refetchInterval: isPaused
-        ? false
-        : (query) => mediaJobPollInterval(query.state.data?.items.some(mediaJobPending) ?? false, isPaused),
-      refetchIntervalInBackground: false
-    };
-  });
-  const detail = createQuery(() => {
-    const isPaused = paused;
-    return {
-      queryKey: mediaJobKeys.detail(jobId),
-      queryFn: ({ signal }) => getMediaJob(jobId, signal),
-      enabled: Boolean(jobId),
-      refetchInterval: isPaused
-        ? false
-        : (query) => mediaJobPollInterval(query.state.data != null && mediaJobPending(query.state.data), isPaused),
-      refetchIntervalInBackground: false
-    };
-  });
-  const jobsPollingActive = $derived(!filters.urlProblem && (jobs.data?.items.some(mediaJobPending) ?? false));
-  const detailPollingActive = $derived(detail.data != null && mediaJobPending(detail.data));
 
   async function refreshNow() {
     if (actionBusy) return;
@@ -107,7 +76,7 @@
   }
 
   async function remove() {
-    const job = detail.data;
+    const job = polling.detail.data;
     if (!job || actionBusy) return;
     if (
       !(await confirmAction({
@@ -139,61 +108,29 @@
   }
 </script>
 
-<PageTitle title="Media jobs" />
-
-{#if jobId}
-  <PageHeader title="Media job" back={{ href: resolve(`media-jobs${page.url.search}`), label: 'All media jobs' }}>
-    {#snippet actions()}
-      {#key jobId}
-        <LiveRefreshControl
-          bind:paused
-          active={detailPollingActive}
-          intervalMs={MEDIA_JOB_POLL_INTERVAL}
-          refreshing={detail.isFetching}
-          lastUpdatedAt={detail.dataUpdatedAt}
-          onRefresh={() => detail.refetch({ throwOnError: true })}
-        />
-      {/key}
-    {/snippet}
-  </PageHeader>
-  <QueryView
-    query={detail}
-    loading="Loading media job…"
-    failure={errorMessage(detail.error, 'The media job could not be loaded.')}
-  >
-    {#if detail.data}
-      <MediaJobDetail
-        job={detail.data}
-        {canOperate}
-        {actionBusy}
-        {actionError}
-        bind:downloadVariant
-        onDownload={download}
-        onRefresh={refreshNow}
-        onRemove={remove}
-      />
-    {/if}
-  </QueryView>
-{:else}
-  <PageHeader title="Media jobs">
-    {#snippet actions()}
-      <LiveRefreshControl
-        bind:paused
-        active={jobsPollingActive}
-        intervalMs={MEDIA_JOB_POLL_INTERVAL}
-        refreshing={jobs.isFetching}
-        refreshDisabled={Boolean(filters.urlProblem)}
-        lastUpdatedAt={jobs.dataUpdatedAt}
-        onRefresh={() => jobs.refetch({ throwOnError: true })}
-      />
-    {/snippet}
-  </PageHeader>
-  <MediaJobList
-    bind:listState
-    problem={filters.problem}
-    blocked={Boolean(filters.urlProblem)}
-    query={jobs}
-    onApply={filters.apply}
-    onClear={filters.reset}
-  />
-{/if}
+<AsyncJobsPage
+  {jobId}
+  title="Media jobs"
+  detailTitle="Media job"
+  back={{ href: resolve(`media-jobs${page.url.search}`), label: 'All media jobs' }}
+  detailLoading="Loading media job…"
+  detailFailure="The media job could not be loaded."
+  {polling}
+  {filters}
+>
+  {#snippet list(listProps)}
+    <MediaJobList bind:listState {...listProps} />
+  {/snippet}
+  {#snippet detail(job)}
+    <MediaJobDetail
+      {job}
+      {canOperate}
+      {actionBusy}
+      {actionError}
+      bind:downloadVariant
+      onDownload={download}
+      onRefresh={refreshNow}
+      onRemove={remove}
+    />
+  {/snippet}
+</AsyncJobsPage>

@@ -2,16 +2,13 @@
   import BatchJobDetail from './BatchJobDetail.svelte';
   import BatchJobList from './BatchJobList.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import PageHeader from '#lib/components/PageHeader.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import LiveRefreshControl from '#lib/components/LiveRefreshControl.svelte';
+  import AsyncJobsPage from '#lib/components/AsyncJobsPage.svelte';
   import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
+  import { useQueryClient } from '@tanstack/svelte-query';
   import {
     batchJobKeys,
     cancelBatchJob,
@@ -22,6 +19,7 @@
     retryBatchJobFailedLines,
     type BatchStreamKind
   } from '#lib/features/batches/api.js';
+  import { useJobPolling } from '#lib/listing/jobPolling.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { downloadBlob } from '#lib/download.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -29,7 +27,6 @@
     BATCH_JOB_POLL_INTERVAL,
     batchJobList,
     batchJobPending,
-    batchJobPollInterval,
     type BatchJobListState
   } from '#lib/features/batches/batchJobListState.js';
 
@@ -46,47 +43,17 @@
   const jobAction = useAction();
   const actionBusy = $derived(jobAction.key || null);
   const actionError = $derived(jobAction.error || null);
-  let paused = $state(false);
-  let previousJobId: string | undefined;
 
-  $effect(() => {
-    const currentJobId = jobId;
-    if (previousJobId !== undefined && previousJobId !== currentJobId) {
-      paused = false;
-    }
-    previousJobId = currentJobId;
+  const polling = useJobPolling({
+    jobId: () => jobId,
+    filters,
+    intervalMs: BATCH_JOB_POLL_INTERVAL,
+    isPending: batchJobPending,
+    listQueryKey: batchJobKeys.page,
+    listQueryFn: (applied, cursor, signal) => listBatchJobs({ ...applied, cursor }, signal),
+    detailQueryKey: batchJobKeys.detail,
+    detailQueryFn: getBatchJob
   });
-
-  const jobs = createQuery(() => {
-    const { applied, cursor } = filters;
-    const isPaused = paused;
-    return {
-      queryKey: batchJobKeys.page(applied, cursor),
-      queryFn: ({ signal }) => listBatchJobs({ ...applied, cursor }, signal),
-      placeholderData: keepPreviousData,
-      enabled: !jobId && !filters.urlProblem,
-      refetchInterval: isPaused
-        ? false
-        : (query) => batchJobPollInterval(query.state.data?.items.some(batchJobPending) ?? false, isPaused),
-      refetchIntervalInBackground: false
-    };
-  });
-
-  const detail = createQuery(() => {
-    const isPaused = paused;
-    return {
-      queryKey: batchJobKeys.detail(jobId),
-      queryFn: ({ signal }) => getBatchJob(jobId, signal),
-      enabled: Boolean(jobId),
-      refetchInterval: isPaused
-        ? false
-        : (query) => batchJobPollInterval(query.state.data != null && batchJobPending(query.state.data), isPaused),
-      refetchIntervalInBackground: false
-    };
-  });
-
-  const jobsPollingActive = $derived(!filters.urlProblem && (jobs.data?.items.some(batchJobPending) ?? false));
-  const detailPollingActive = $derived(detail.data != null && batchJobPending(detail.data));
 
   async function refreshNow() {
     if (actionBusy) return;
@@ -163,64 +130,32 @@
   }
 </script>
 
-<PageTitle title="Batch jobs" />
-
-{#if jobId}
-  <PageHeader title="Batch job" back={{ href: resolve(`batch-jobs${page.url.search}`), label: 'All batch jobs' }}>
-    {#snippet actions()}
-      {#key jobId}
-        <LiveRefreshControl
-          bind:paused
-          active={detailPollingActive}
-          intervalMs={BATCH_JOB_POLL_INTERVAL}
-          refreshing={detail.isFetching}
-          lastUpdatedAt={detail.dataUpdatedAt}
-          onRefresh={() => detail.refetch({ throwOnError: true })}
-        />
-      {/key}
-    {/snippet}
-  </PageHeader>
-  <QueryView
-    query={detail}
-    loading="Loading batch job…"
-    failure={errorMessage(detail.error, 'The batch job could not be loaded.')}
-  >
-    {#if detail.data}
-      <BatchJobDetail
-        job={detail.data}
-        {canOperate}
-        {canDownload}
-        {canRetry}
-        {actionBusy}
-        {actionError}
-        onRefresh={refreshNow}
-        onCancel={cancelJob}
-        onRetry={retryFailed}
-        onDownload={downloadStream}
-        onSettlementChanged={() => void detail.refetch()}
-      />
-    {/if}
-  </QueryView>
-{:else}
-  <PageHeader title="Batch jobs">
-    {#snippet actions()}
-      <LiveRefreshControl
-        bind:paused
-        active={jobsPollingActive}
-        intervalMs={BATCH_JOB_POLL_INTERVAL}
-        refreshing={jobs.isFetching}
-        refreshDisabled={Boolean(filters.urlProblem)}
-        lastUpdatedAt={jobs.dataUpdatedAt}
-        onRefresh={() => jobs.refetch({ throwOnError: true })}
-      />
-    {/snippet}
-  </PageHeader>
-  <BatchJobList
-    bind:listState
-    problem={filters.problem}
-    blocked={Boolean(filters.urlProblem)}
-    query={jobs}
-    onApply={filters.apply}
-    onClear={filters.reset}
-  />
-{/if}
+<AsyncJobsPage
+  {jobId}
+  title="Batch jobs"
+  detailTitle="Batch job"
+  back={{ href: resolve(`batch-jobs${page.url.search}`), label: 'All batch jobs' }}
+  detailLoading="Loading batch job…"
+  detailFailure="The batch job could not be loaded."
+  {polling}
+  {filters}
+>
+  {#snippet list(listProps)}
+    <BatchJobList bind:listState {...listProps} />
+  {/snippet}
+  {#snippet detail(job)}
+    <BatchJobDetail
+      {job}
+      {canOperate}
+      {canDownload}
+      {canRetry}
+      {actionBusy}
+      {actionError}
+      onRefresh={refreshNow}
+      onCancel={cancelJob}
+      onRetry={retryFailed}
+      onDownload={downloadStream}
+      onSettlementChanged={() => void polling.detail.refetch()}
+    />
+  {/snippet}
+</AsyncJobsPage>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rangeProblem, timeOrder, timeValid } from './filters';
+import { buildFilterQuery, filterOptions, rangeProblem, timeOrder, timeValid } from './filters';
 
 describe('time filters', () => {
   it.each([
@@ -37,5 +37,44 @@ describe('time filters', () => {
     expect(rangeProblem(later, earlier, 'Invalid range')).toBe('Invalid range');
     expect(rangeProblem(earlier, earlier, 'Invalid range')).toBe('Invalid range');
     expect(rangeProblem(undefined, earlier, 'Invalid range')).toBeNull();
+  });
+});
+
+describe('buildFilterQuery', () => {
+  it('supports empty timeFields and trims scalar values', () => {
+    type Form = { route: string; jobState: string; apiKeyId: string };
+    type Query = { limit: number; route?: string; state?: string; api_key_id?: string };
+    const params = { route: 'route', jobState: 'state', apiKeyId: 'api_key_id' } as const;
+
+    const query = buildFilterQuery<Form, Query>(
+      { route: '  gpt-4o  ', jobState: 'in_progress', apiKeyId: '   ' },
+      params,
+      { limit: 25, timeFields: [] }
+    );
+
+    expect(query).toEqual({ limit: 25, route: 'gpt-4o', state: 'in_progress' });
+    expect(query.api_key_id).toBeUndefined();
+  });
+});
+
+describe('filterOptions', () => {
+  it('formats known options and prepends unknown current values as fallback', () => {
+    const formatLabel = (value: string) => value.toUpperCase();
+
+    expect(filterOptions(['queued', 'running'], '', formatLabel)).toEqual([
+      { value: 'queued', label: 'QUEUED' },
+      { value: 'running', label: 'RUNNING' }
+    ]);
+
+    expect(filterOptions(['queued', 'running'], 'running', formatLabel)).toEqual([
+      { value: 'queued', label: 'QUEUED' },
+      { value: 'running', label: 'RUNNING' }
+    ]);
+
+    expect(filterOptions(['queued', 'running'], 'legacy_state', formatLabel)).toEqual([
+      { value: 'legacy_state', label: 'legacy_state' },
+      { value: 'queued', label: 'QUEUED' },
+      { value: 'running', label: 'RUNNING' }
+    ]);
   });
 });
