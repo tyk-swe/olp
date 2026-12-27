@@ -67,28 +67,36 @@ func detailPolicyReply(field string, value any) func(pgx.Tx, string) (httpkit.Re
 	}
 }
 
+func decodeProjectPolicyPut[T any](r *http.Request, invalidMessage string) (string, *T, error) {
+	id, err := httpkit.IDParam(r, "project_id")
+	if err != nil {
+		return "", nil, err
+	}
+	var body struct {
+		Policy json.RawMessage `json:"policy"`
+	}
+	if err = httpkit.Decode(r, &body); err != nil {
+		return "", nil, err
+	}
+	if len(body.Policy) == 0 {
+		return "", nil, problem.Invalid("policy", "A policy or explicit null is required.")
+	}
+	var policy *T
+	if err = oif.DecodeStrict(body.Policy, &policy); err != nil {
+		return "", nil, problem.Invalid("policy", invalidMessage)
+	}
+	return id, policy, nil
+}
+
 func (s *Server) projectAttributionPolicy(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var policy json.RawMessage
 	return s.readProjectPolicyColumn(r, p, "COALESCE(attribution_policy,'null'::jsonb)", "policy", &policy)
 }
 
 func (s *Server) putProjectAttributionPolicy(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "project_id")
+	id, policy, err := decodeProjectPolicyPut[attribution.Policy](r, "The attribution policy is invalid.")
 	if err != nil {
 		return httpkit.Reply{}, err
-	}
-	var body struct {
-		Policy json.RawMessage `json:"policy"`
-	}
-	if err = httpkit.Decode(r, &body); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if len(body.Policy) == 0 {
-		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
-	}
-	var policy *attribution.Policy
-	if err = oif.DecodeStrict(body.Policy, &policy); err != nil {
-		return httpkit.Reply{}, problem.Invalid("policy", "The attribution policy is invalid.")
 	}
 	if err = attribution.ValidatePolicy(policy); err != nil {
 		return httpkit.Reply{}, err
@@ -108,22 +116,9 @@ func (s *Server) projectEndUserPolicy(r *http.Request, p authz.Principal) (httpk
 }
 
 func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "project_id")
+	id, policy, err := decodeProjectPolicyPut[authority.EndUserPolicy](r, "The end-user policy is invalid.")
 	if err != nil {
 		return httpkit.Reply{}, err
-	}
-	var body struct {
-		Policy json.RawMessage `json:"policy"`
-	}
-	if err = httpkit.Decode(r, &body); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if len(body.Policy) == 0 {
-		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
-	}
-	var policy *authority.EndUserPolicy
-	if err = oif.DecodeStrict(body.Policy, &policy); err != nil {
-		return httpkit.Reply{}, problem.Invalid("policy", "The end-user policy is invalid.")
 	}
 	normalized, err := policy.Normalized()
 	if err != nil {
@@ -151,22 +146,9 @@ func (s *Server) projectSelfServiceKeysPolicy(r *http.Request, p authz.Principal
 }
 
 func (s *Server) putProjectSelfServiceKeysPolicy(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "project_id")
+	id, policy, err := decodeProjectPolicyPut[authority.SelfServiceKeysPolicy](r, "The self-service keys policy is invalid.")
 	if err != nil {
 		return httpkit.Reply{}, err
-	}
-	var body struct {
-		Policy json.RawMessage `json:"policy"`
-	}
-	if err = httpkit.Decode(r, &body); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if len(body.Policy) == 0 {
-		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
-	}
-	var policy *authority.SelfServiceKeysPolicy
-	if err = oif.DecodeStrict(body.Policy, &policy); err != nil {
-		return httpkit.Reply{}, problem.Invalid("policy", "The self-service keys policy is invalid.")
 	}
 	normalized, err := policy.Normalized()
 	if err != nil {
