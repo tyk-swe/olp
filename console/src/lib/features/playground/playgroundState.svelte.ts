@@ -31,8 +31,12 @@ import {
   parseResponseSchema,
   parseRoutingPreferences,
   parseTemperature,
+  parseToolChoice,
   parseTools,
-  parseTopP
+  parseTopP,
+  type PlaygroundTool,
+  type ResponseFormatMode,
+  type ToolChoiceSelection
 } from './validation';
 
 export type PlaygroundValidationField =
@@ -47,6 +51,7 @@ export type PlaygroundValidationField =
   | 'maxOutputTokens'
   | 'input'
   | 'toolsJson'
+  | 'toolChoice'
   | 'schemaJson'
   | 'rawJson'
   | 'stream'
@@ -105,7 +110,10 @@ export class PlaygroundState {
   topP = $state('');
   maxOutputTokens = $state('');
   toolsJson = $state(defaultToolsJson);
+  toolChoice = $state<ToolChoiceSelection>('auto');
+  responseFormat = $state<ResponseFormatMode>('json_schema');
   schemaJson = $state(defaultSchemaJson);
+  standardToolResults = $state<string[]>([]);
   publicApiKey = $state('');
   audioFiles = $state.raw<FileList | undefined>(undefined);
   audioPrompt = $state('');
@@ -144,6 +152,10 @@ export class PlaygroundState {
   strictSelected = $derived(this.selectedRoute?.latest_revision?.fidelity?.mode === 'strict');
   bedrockSelected = $derived(routeHasBedrockTarget(this.selectedRoute));
   hasExternalImageAttachments = $derived(hasExternalImageUrls(this.messages, this.inputAttachments));
+  parsedTools = $derived.by<PlaygroundTool[]>(() => {
+    const parsed = parseTools(this.toolsJson);
+    return parsed.ok && parsed.value ? parsed.value : [];
+  });
   routeOperations = $derived(this.selectedRoute?.latest_revision?.operations ?? null);
   activeOperation = $derived<PlaygroundOperation>(this.composer === 'advanced' ? this.operation : 'generation');
   operationKnown = $derived(this.routeOperations == null || this.routeOperations.includes(this.activeOperation));
@@ -160,6 +172,8 @@ export class PlaygroundState {
     this.messages = [];
     this.inputAttachments = [];
     this.attachmentError = '';
+    this.standardToolResults = [];
+    this.toolChoice = 'auto';
     this.validationError = '';
     this.validationField = null;
     this.boundWildcardSlug = null;
@@ -412,12 +426,39 @@ export class PlaygroundState {
       if (i !== index) return msg;
       const updated = { ...msg, ...patch };
       if (updated.role !== 'user' && updated.attachments?.length) {
-        const rest = { ...updated };
-        delete rest.attachments;
-        return rest;
+        delete updated.attachments;
+      }
+      if (updated.role !== 'tool' && updated.tool_call_id !== undefined) {
+        delete updated.tool_call_id;
+      }
+      if (updated.role !== 'assistant' && updated.tool_calls !== undefined) {
+        delete updated.tool_calls;
       }
       return updated;
     });
+  };
+
+  addTool = (tool: PlaygroundTool): boolean => {
+    const parsed = parseTools(this.toolsJson);
+    if (!parsed.ok) return false;
+    const next = [...(parsed.value ?? []), tool];
+    this.toolsJson = JSON.stringify(next, null, 2);
+    if (this.validationField === 'toolsJson' || this.validationField === 'toolChoice') {
+      this.validationError = '';
+      this.validationField = null;
+    }
+    return true;
+  };
+
+  removeTool = (index: number) => {
+    const parsed = parseTools(this.toolsJson);
+    if (!parsed.ok || !parsed.value) return;
+    const removed = parsed.value[index];
+    const next = parsed.value.filter((_, i) => i !== index);
+    this.toolsJson = next.length > 0 ? JSON.stringify(next, null, 2) : '';
+    if (removed && this.toolChoice === `tool:${removed.name}` && !next.some((tool) => tool.name === removed.name)) {
+      this.toolChoice = 'auto';
+    }
   };
 
   addInputAttachments = (attachments: readonly PlaygroundImageAttachment[]): boolean => {
@@ -479,6 +520,7 @@ export class PlaygroundState {
   clearThread = () => {
     this.submitEpoch += 1;
     this.messages = [];
+    this.standardToolResults = [];
     this.execution.clear();
   };
 
@@ -509,6 +551,7 @@ export class PlaygroundState {
     this.submitEpoch += 1;
     this.execution.clear();
     this.messages = [];
+    this.standardToolResults = [];
   };
 
   selectStrictTurn = (index: number) => {
@@ -531,15 +574,102 @@ export class PlaygroundState {
   }
 
   private basicValidationField(): PlaygroundValidationField | null {
-    const hasMessages = this.messages.some((m) => m.content.trim() !== '' || (m.attachments?.length ?? 0) > 0);
+    const hasMessages = this.messages.some(
+      (m) =>
+        m.content.trim() !== '' ||
+        (m.attachments?.length ?? 0) > 0 ||
+        (m.role === 'assistant' && (m.tool_calls?.length ?? 0) > 0)
+    );
     if (!hasMessages && !this.input.trim() && this.inputAttachments.length === 0) return 'input';
     if (!parseTemperature(this.temperature).ok) return 'temperature';
     if (!parseTopP(this.topP).ok) return 'topP';
     if (!parseMaxOutputTokens(this.maxOutputTokens).ok) return 'maxOutputTokens';
-    if (this.mode === 'tools' && !parseTools(this.toolsJson).ok) return 'toolsJson';
-    if (this.mode === 'structured' && !parseResponseSchema(this.schemaJson).ok) return 'schemaJson';
+    if (this.mode === 'tools') {
+      const parsed = parseTools(this.toolsJson);
+      if (!parsed.ok) return 'toolsJson';
+      if (!parseToolChoice(this.toolChoice, parsed.value).ok) return 'toolChoice';
+    }
+    if (this.mode === 'structured' && this.responseFormat === 'json_schema' && !parseResponseSchema(this.schemaJson).ok)
+      return 'schemaJson';
     return null;
   }
+
+  continueToolCalls = async () => {
+    if (this.running || this.composer === 'advanced' || this.plan.kind !== 'composer') return;
+    const calls = this.execution.lastResponse?.tool_calls ?? this.mutation.data?.tool_calls ?? [];
+    if (calls.length === 0) return;
+    if (calls.some((_, index) => !(this.standardToolResults[index] ?? '').trim())) return;
+
+    this.validationError = '';
+    this.validationField = null;
+    this.inspection.clearRun();
+
+    const route = this.model.trim();
+    if (!route) {
+      this.failValidation('Enter an active route slug.', 'model');
+      return;
+    }
+    if (this.streamEnabled && this.streamCheck !== 'ok') {
+      this.failValidation('Streaming has not been verified as available for this route.', 'stream');
+      return;
+    }
+
+    const toolTurns: PlaygroundMessage[] = calls.map((call, index) => ({
+      role: 'tool',
+      tool_call_id: call.id,
+      content: this.standardToolResults[index] ?? ''
+    }));
+    const nextMessages = [...this.messages, ...toolTurns];
+    const renderedMessages = this.promptLibrary.renderMessages(nextMessages);
+    const renderedSystem = this.promptLibrary.renderText(this.systemPrompt);
+
+    const built = buildPlaygroundRequest({
+      model: route,
+      input: '',
+      system: renderedSystem,
+      messages: renderedMessages,
+      mode: this.mode,
+      temperature: this.temperature,
+      topP: this.topP,
+      maxOutputTokens: this.maxOutputTokens,
+      toolsJson: this.toolsJson,
+      toolChoice: this.toolChoice,
+      responseFormat: this.responseFormat,
+      schemaJson: this.schemaJson,
+      advanced: false,
+      surface: this.surface,
+      operation: this.activeOperation,
+      routing: this.routing,
+      rawJson: this.rawJson,
+      stream: this.streamEnabled
+    });
+    if (!built.ok) {
+      const field: PlaygroundValidationField | null = !parseRoutingPreferences(this.routing).ok
+        ? null
+        : this.basicValidationField();
+      this.failValidation(built.error, field);
+      return;
+    }
+
+    const epoch = ++this.submitEpoch;
+    const prevMessages = this.messages;
+    this.messages = nextMessages;
+
+    const result = await this.execution.run(built.value, this.streamEnabled);
+    if (epoch !== this.submitEpoch) return;
+    if (!result.ok) {
+      this.messages = prevMessages;
+      return;
+    }
+    const nextCalls = result.response?.tool_calls ?? [];
+    if (result.assistantText || nextCalls.length > 0) {
+      this.messages = [
+        ...this.messages,
+        { role: 'assistant', content: result.assistantText, ...(nextCalls.length > 0 ? { tool_calls: nextCalls } : {}) }
+      ];
+    }
+    this.standardToolResults = nextCalls.map(() => '');
+  };
 
   submit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -619,6 +749,8 @@ export class PlaygroundState {
       topP: this.topP,
       maxOutputTokens: this.maxOutputTokens,
       toolsJson: this.toolsJson,
+      toolChoice: this.toolChoice,
+      responseFormat: this.responseFormat,
       schemaJson: this.schemaJson
     };
 
@@ -677,8 +809,19 @@ export class PlaygroundState {
       }
       return;
     }
-    if (!isAdvanced && result.ok && result.assistantText) {
-      this.messages = [...this.messages, { role: 'assistant', content: result.assistantText }];
+    if (!isAdvanced && result.ok) {
+      const toolCalls = result.response?.tool_calls ?? [];
+      if (result.assistantText || toolCalls.length > 0) {
+        this.messages = [
+          ...this.messages,
+          {
+            role: 'assistant',
+            content: result.assistantText,
+            ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {})
+          }
+        ];
+      }
+      this.standardToolResults = toolCalls.map(() => '');
     }
   };
 
@@ -726,6 +869,15 @@ export class PlaygroundState {
 
     $effect(() => {
       if (this.viewMode === 'compare') this.seedCompareRoutes();
+    });
+
+    $effect(() => {
+      if (this.toolChoice.startsWith('tool:')) {
+        const selectedName = this.toolChoice.slice(5);
+        if (!this.parsedTools.some((tool) => tool.name === selectedName)) {
+          this.toolChoice = 'auto';
+        }
+      }
     });
 
     onDestroy(() => {

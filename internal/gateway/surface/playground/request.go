@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -50,10 +51,18 @@ type format struct {
 	Description *string         `json:"description"`
 }
 
+type toolCall struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
 type message struct {
 	Role        string       `json:"role"`
 	Content     string       `json:"content"`
 	Attachments []attachment `json:"attachments,omitempty"`
+	ToolCallID  string       `json:"tool_call_id,omitempty"`
+	ToolCalls   []toolCall   `json:"tool_calls,omitempty"`
 }
 
 type request struct {
@@ -70,8 +79,41 @@ type request struct {
 	TopP            *float64             `json:"top_p"`
 	MaxOutputTokens *int64               `json:"max_output_tokens"`
 	Tools           []tool               `json:"tools"`
+	ToolChoice      json.RawMessage      `json:"tool_choice,omitempty"`
 	ResponseFormat  *format              `json:"response_format"`
 	Routing         *routing.Preferences `json:"routing"`
+}
+
+func hasRawValue(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+
+func validateToolChoice(raw json.RawMessage) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	var mode string
+	if err := json.Unmarshal(trimmed, &mode); err == nil {
+		if slices.Contains([]string{"auto", "none", "required"}, mode) {
+			return nil
+		}
+		return problem.Invalid("tool_choice", "tool_choice must be auto, none, required, or a function tool choice")
+	}
+	var named struct {
+		Type     string `json:"type"`
+		Function *struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	}
+	if err := json.Unmarshal(trimmed, &named); err != nil {
+		return problem.Invalid("tool_choice", "tool_choice must be auto, none, required, or a function tool choice")
+	}
+	if named.Type != "function" || named.Function == nil || strings.TrimSpace(named.Function.Name) == "" {
+		return problem.Invalid("tool_choice", "named tool_choice must have type function and a non-empty function.name")
+	}
+	return nil
 }
 
 func chatMessageContent(text string, attachments []attachment) any {
@@ -100,7 +142,29 @@ func (in *request) chatBody() ([]byte, error) {
 	}
 	if len(in.Messages) > 0 {
 		for _, m := range in.Messages {
-			msgs = append(msgs, map[string]any{"role": m.Role, "content": chatMessageContent(m.Content, m.Attachments)})
+			msg := map[string]any{"role": m.Role, "content": chatMessageContent(m.Content, m.Attachments)}
+			if m.Role == "tool" {
+				msg["tool_call_id"] = strings.TrimSpace(m.ToolCallID)
+			}
+			if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+				calls := make([]map[string]any, 0, len(m.ToolCalls))
+				for _, tc := range m.ToolCalls {
+					args := tc.Arguments
+					if strings.TrimSpace(args) == "" {
+						args = "{}"
+					}
+					calls = append(calls, map[string]any{
+						"id":   strings.TrimSpace(tc.ID),
+						"type": "function",
+						"function": map[string]any{
+							"name":      strings.TrimSpace(tc.Name),
+							"arguments": args,
+						},
+					})
+				}
+				msg["tool_calls"] = calls
+			}
+			msgs = append(msgs, msg)
 		}
 	} else {
 		msgs = append(msgs, map[string]any{"role": "user", "content": chatMessageContent(in.Input, in.Attachments)})
@@ -131,6 +195,9 @@ func (in *request) chatBody() ([]byte, error) {
 			tools = append(tools, map[string]any{"type": "function", "function": fn})
 		}
 		body["tools"] = tools
+	}
+	if hasRawValue(in.ToolChoice) {
+		body["tool_choice"] = in.ToolChoice
 	}
 	if f := in.ResponseFormat; f != nil {
 		switch f.Type {
@@ -238,8 +305,8 @@ func (in *request) validate(streaming bool) error {
 		return problem.Invalid("tools", "at most 128 tools are allowed")
 	}
 	if in.Request != nil {
-		if in.Input != "" || len(in.Attachments) > 0 || len(in.Messages) > 0 || in.System != nil || in.TopP != nil || len(in.Tools) > 0 || in.ResponseFormat != nil || in.Temperature != nil || in.MaxOutputTokens != nil {
-			return problem.Invalid("request", "request cannot be combined with input, attachments, messages, system, top_p, tools, response_format, temperature, or max_output_tokens")
+		if in.Input != "" || len(in.Attachments) > 0 || len(in.Messages) > 0 || in.System != nil || in.TopP != nil || len(in.Tools) > 0 || hasRawValue(in.ToolChoice) || in.ResponseFormat != nil || in.Temperature != nil || in.MaxOutputTokens != nil {
+			return problem.Invalid("request", "request cannot be combined with input, attachments, messages, system, top_p, tools, tool_choice, response_format, temperature, or max_output_tokens")
 		}
 	} else {
 		if (in.Input != "" || len(in.Attachments) > 0) && len(in.Messages) > 0 {
@@ -260,16 +327,32 @@ func (in *request) validate(streaming bool) error {
 			totalPayloadBytes += n
 		}
 		for i, m := range in.Messages {
-			if !slices.Contains([]string{"system", "user", "assistant"}, m.Role) {
-				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" role must be system, user, or assistant")
+			if !slices.Contains([]string{"system", "user", "assistant", "tool"}, m.Role) {
+				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" role must be system, user, assistant, or tool")
 			}
-			if m.Content == "" && len(m.Attachments) == 0 {
+			if m.Role == "tool" {
+				if strings.TrimSpace(m.ToolCallID) == "" {
+					return problem.Invalid("messages", "message "+strconv.Itoa(i)+" tool_call_id is required for tool messages")
+				}
+			} else if strings.TrimSpace(m.ToolCallID) != "" {
+				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" tool_call_id is supported on tool messages only")
+			}
+			if m.Role != "assistant" && len(m.ToolCalls) > 0 {
+				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" tool_calls are supported on assistant messages only")
+			}
+			for _, tc := range m.ToolCalls {
+				if strings.TrimSpace(tc.ID) == "" || strings.TrimSpace(tc.Name) == "" {
+					return problem.Invalid("messages", "message "+strconv.Itoa(i)+" tool_calls require id and name")
+				}
+				totalPayloadBytes += len(tc.ID) + len(tc.Name) + len(tc.Arguments)
+			}
+			if m.Content == "" && len(m.Attachments) == 0 && !(m.Role == "assistant" && len(m.ToolCalls) > 0) {
 				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" content or attachments is required")
 			}
 			if m.Role != "user" && len(m.Attachments) > 0 {
 				return problem.Invalid("messages", "message "+strconv.Itoa(i)+" attachments are supported on user messages only")
 			}
-			totalPayloadBytes += len(m.Content)
+			totalPayloadBytes += len(m.Content) + len(m.ToolCallID)
 			if len(m.Attachments) > 0 {
 				n, err := validateAttachments("messages", m.Attachments)
 				if err != nil {
@@ -308,6 +391,14 @@ func (in *request) validate(streaming bool) error {
 	for i, tool := range in.Tools {
 		if strings.TrimSpace(tool.Name) == "" || len(tool.InputSchema) == 0 {
 			return problem.Invalid("tools", "tool "+strconv.Itoa(i)+" needs a name and an input_schema")
+		}
+	}
+	if hasRawValue(in.ToolChoice) {
+		if len(in.Tools) == 0 {
+			return problem.Invalid("tool_choice", "tool_choice requires at least one tool")
+		}
+		if err := validateToolChoice(in.ToolChoice); err != nil {
+			return err
 		}
 	}
 	if f := in.ResponseFormat; f != nil {

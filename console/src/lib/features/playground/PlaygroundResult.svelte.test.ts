@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { mountWithState } from '#test/mount.js';
+import { findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import PlaygroundResult from './PlaygroundResult.svelte';
 import type { PlaygroundState } from './playgroundState.svelte';
 
@@ -32,11 +32,13 @@ function makePlayground(overrides: Record<string, unknown> = {}) {
     strictToolCalls: [],
     strictToolResults: [],
     strictRoute: '',
+    standardToolResults: [] as string[],
     publicApiKey: '',
     running: false,
     recoverStrict: vi.fn(),
     selectStrictTurn: vi.fn(),
     continueStrict: vi.fn(),
+    continueToolCalls: vi.fn(),
     ...overrides
   });
   return state;
@@ -278,5 +280,47 @@ describe('PlaygroundResult telemetry deduplication', () => {
 
     expect(target.querySelector('[data-testid="result-metrics-bar"]')).toBeNull();
     expect(target.querySelector('.result-heading-controls')?.textContent).toContain('325 ms');
+  });
+});
+
+describe('PlaygroundResult standard tool loop continuation', () => {
+  it('renders interactive mock tool result inputs and submits standard tool calls', () => {
+    const continueToolCalls = vi.fn();
+    const playground = makePlayground({
+      standardToolResults: [''],
+      continueToolCalls,
+      mutation: {
+        isPending: false,
+        isError: false,
+        error: null,
+        data: {
+          id: 'resp-tool-1',
+          model: 'support-chat',
+          output_text: '',
+          latency_ms: 150,
+          tool_calls: [{ id: 'call_1', name: 'get_weather', arguments: '{"city":"Paris"}' }]
+        }
+      }
+    });
+    const { target } = mountWithState(
+      PlaygroundResult,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const card = target.querySelector('[data-testid="standard-tool-call-0"]');
+    expect(card?.textContent).toContain('get_weather');
+    expect(card?.textContent).toContain('call_1');
+
+    const submitBtn = findButton(target, 'Submit tool results')!;
+    expect(submitBtn.disabled).toBe(true);
+
+    const resultField = findControl(target, 'Mock result for call 1 (get_weather)', HTMLTextAreaElement);
+    setFieldValue(resultField, '{"temp_c":22}');
+    expect(playground.standardToolResults[0]).toBe('{"temp_c":22}');
+    expect(submitBtn.disabled).toBe(false);
+
+    submitBtn.click();
+    expect(continueToolCalls).toHaveBeenCalledOnce();
   });
 });

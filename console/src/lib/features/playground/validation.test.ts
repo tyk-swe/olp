@@ -4,9 +4,11 @@ import {
   buildStrictBasicRequest,
   composeMessages,
   parseMaxOutputTokens,
+  parseResponseFormat,
   parseResponseSchema,
   parseRoutingPreferences,
   parseTemperature,
+  parseToolChoice,
   parseTopP,
   parseTools
 } from './validation';
@@ -221,5 +223,127 @@ describe('playground multimodal image attachments', () => {
         ]
       });
     }
+  });
+});
+
+describe('playground tool choice, response format, and tool turns', () => {
+  const weatherToolsJson = JSON.stringify([
+    {
+      name: 'get_weather',
+      description: 'Get weather',
+      input_schema: { type: 'object', properties: { city: { type: 'string' } } }
+    }
+  ]);
+
+  it('validates and serializes tool_choice modes and named functions', () => {
+    const tools = [{ name: 'get_weather', input_schema: { type: 'object' } }];
+    expect(parseToolChoice('auto', tools)).toEqual({ ok: true, value: 'auto' });
+    expect(parseToolChoice('none', tools)).toEqual({ ok: true, value: 'none' });
+    expect(parseToolChoice('required', tools)).toEqual({ ok: true, value: 'required' });
+    expect(parseToolChoice('tool:get_weather', tools)).toEqual({
+      ok: true,
+      value: { type: 'function', function: { name: 'get_weather' } }
+    });
+    expect(parseToolChoice('auto', [])).toEqual({ ok: true, value: undefined });
+    expect(parseToolChoice('required', [])).toEqual({
+      ok: false,
+      error: 'Add at least one tool before setting tool choice.'
+    });
+    expect(parseToolChoice('tool:missing', tools)).toEqual({
+      ok: false,
+      error: 'Select a defined tool for tool choice.'
+    });
+  });
+
+  it('parses text, json_object, and json_schema response formats', () => {
+    expect(parseResponseFormat('text', '{"type":"object"}')).toEqual({ ok: true, value: undefined });
+    expect(parseResponseFormat('json_object', '{invalid')).toEqual({ ok: true, value: { type: 'json_object' } });
+    expect(parseResponseFormat('json_schema', '{"type":"object"}')).toEqual({
+      ok: true,
+      value: { type: 'json_schema', name: 'playground_response', strict: true, schema: { type: 'object' } }
+    });
+  });
+
+  it('preserves assistant tool_calls with empty content and tool turns in composeMessages', () => {
+    const composed = composeMessages(
+      [
+        { role: 'user', content: 'Weather in Paris?' },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ id: 'call_1', name: 'get_weather', arguments: '{"city":"Paris"}' }]
+        },
+        { role: 'tool', tool_call_id: 'call_1', content: '{"temp_c":22}' }
+      ],
+      ''
+    );
+    expect(composed).toHaveLength(3);
+    expect(composed[1]?.tool_calls).toHaveLength(1);
+    expect(composed[2]?.tool_call_id).toBe('call_1');
+  });
+
+  it('serializes tool_choice and json_object in buildPlaygroundRequest and buildStrictBasicRequest', () => {
+    const standardTools = buildPlaygroundRequest({
+      advanced: false,
+      model: 'tool-route',
+      surface: 'openai',
+      operation: 'generation',
+      routing: '{}',
+      rawJson: '{}',
+      input: 'Weather in Paris?',
+      mode: 'tools',
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: weatherToolsJson,
+      toolChoice: 'tool:get_weather',
+      schemaJson: '',
+      stream: false
+    });
+    expect(standardTools).toMatchObject({
+      ok: true,
+      value: { tool_choice: { type: 'function', function: { name: 'get_weather' } } }
+    });
+
+    const standardJsonObject = buildPlaygroundRequest({
+      advanced: false,
+      model: 'json-route',
+      surface: 'openai',
+      operation: 'generation',
+      routing: '{}',
+      rawJson: '{}',
+      input: 'Return JSON',
+      mode: 'structured',
+      responseFormat: 'json_object',
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: '',
+      schemaJson: '{ignored',
+      stream: false
+    });
+    expect(standardJsonObject).toMatchObject({ ok: true, value: { response_format: { type: 'json_object' } } });
+
+    const strictJsonObject = buildStrictBasicRequest({
+      model: 'strict-route',
+      input: 'Return JSON',
+      mode: 'structured',
+      responseFormat: 'json_object',
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: '',
+      schemaJson: ''
+    });
+    expect(strictJsonObject).toMatchObject({ ok: true, value: { response_format: { type: 'json_object' } } });
+
+    const strictNamedTool = buildStrictBasicRequest({
+      model: 'strict-route',
+      input: 'Weather?',
+      mode: 'tools',
+      temperature: '',
+      maxOutputTokens: '',
+      toolsJson: weatherToolsJson,
+      toolChoice: 'required',
+      schemaJson: ''
+    });
+    expect(strictNamedTool).toMatchObject({ ok: true, value: { tool_choice: 'required' } });
   });
 });

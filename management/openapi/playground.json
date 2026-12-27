@@ -169,9 +169,21 @@
             "enum": [
               "system",
               "user",
-              "assistant"
+              "assistant",
+              "tool"
             ],
             "type": "string"
+          },
+          "tool_call_id": {
+            "description": "ID of the assistant tool call this tool message responds to (required when role is tool).",
+            "type": "string"
+          },
+          "tool_calls": {
+            "description": "Tool calls requested by an assistant turn.",
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundToolCall"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -222,7 +234,7 @@
           },
           "request": {
             "additionalProperties": true,
-            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, attachments, messages, system, top_p, tools, response_format, temperature or max_output_tokens.",
+            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, attachments, messages, system, top_p, tools, tool_choice, response_format, temperature or max_output_tokens.",
             "type": "object"
           },
           "stream": {
@@ -258,6 +270,16 @@
             "type": [
               "number",
               "null"
+            ]
+          },
+          "tool_choice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlaygroundToolChoice"
+              }
             ]
           },
           "tools": {
@@ -461,6 +483,44 @@
           "arguments"
         ],
         "type": "object"
+      },
+      "PlaygroundToolChoice": {
+        "oneOf": [
+          {
+            "enum": [
+              "auto",
+              "none",
+              "required"
+            ],
+            "type": "string"
+          },
+          {
+            "properties": {
+              "function": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "function"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "function"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "PlaygroundToolRequest": {
         "properties": {

@@ -28,9 +28,11 @@
   import { nativeDialects } from './nativeOperation';
   import { playgroundTemplates } from '#lib/requestTemplates.js';
   import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
+  import { isJsonObject, parseJson } from '#lib/editing/json.js';
   import { errorMessage } from '#lib/management/http.js';
   import { isApplePlatform } from '#lib/platform.js';
   import type { PlaygroundState, PlaygroundValidationField } from './playgroundState.svelte';
+  import type { ResponseFormatMode, ToolChoiceSelection } from './validation';
 
   let { playground }: { playground: PlaygroundState } = $props();
   const id = $props.id();
@@ -81,12 +83,26 @@
     { value: 'tools', label: 'Tools' },
     { value: 'structured', label: 'Structured output' }
   ];
+  const responseFormatOptions: Array<{ value: ResponseFormatMode; label: string }> = [
+    { value: 'text', label: 'Text' },
+    { value: 'json_object', label: 'JSON object' },
+    { value: 'json_schema', label: 'JSON schema' }
+  ];
+  const defaultNewToolSchema = '{\n  "type": "object",\n  "properties": {},\n  "required": []\n}';
   const isMac = isApplePlatform();
 
   const running = $derived(playground.running);
+  const parsedTools = $derived(playground.parsedTools ?? []);
+  const toolChoiceOptions = $derived([
+    { value: 'auto', label: 'Auto (model decides)' },
+    { value: 'none', label: 'None (disable tool calls)' },
+    { value: 'required', label: 'Required (must call a tool)' },
+    ...parsedTools.map((tool) => ({ value: `tool:${tool.name}`, label: `Function: ${tool.name}` }))
+  ]);
   let composerEl = $state<HTMLFormElement>();
   let wildcardSuffixInputEl = $state<HTMLInputElement>();
   let threadListEl = $state<HTMLDivElement>();
+  let toolListEl = $state<HTMLDivElement>();
   let promptFileInputEl = $state<HTMLInputElement>();
   let turnFileInputEl = $state<HTMLInputElement>();
   let activeTurnAttachIndex = $state<number | null>(null);
@@ -94,6 +110,11 @@
   let urlEntryOpen = $state(false);
   let imageUrlDraft = $state('');
   let imageUrlError = $state('');
+  let toolBuilderOpen = $state(false);
+  let newToolName = $state('');
+  let newToolDescription = $state('');
+  let newToolSchema = $state(defaultNewToolSchema);
+  let newToolError = $state('');
 
   function promptTextarea() {
     return composerEl?.querySelector<HTMLTextAreaElement>('textarea[data-prompt-input]');
@@ -225,6 +246,44 @@
       origin,
       getItems: () => threadListEl?.querySelectorAll<HTMLButtonElement>('[data-remove-turn]'),
       fallback: promptTextarea
+    });
+  }
+
+  function saveNewTool() {
+    newToolError = '';
+    const name = newToolName.trim();
+    if (!name) {
+      newToolError = 'Enter a tool name.';
+      return;
+    }
+    const parsedSchema = parseJson(newToolSchema.trim() || '{}');
+    if (!parsedSchema.ok || !isJsonObject(parsedSchema.value)) {
+      newToolError = 'Parameters schema must be a valid JSON object.';
+      return;
+    }
+    const description = newToolDescription.trim();
+    const added = playground.addTool?.({
+      name,
+      ...(description ? { description } : {}),
+      input_schema: parsedSchema.value
+    });
+    if (!added) {
+      newToolError = 'Fix invalid Tools JSON before adding a tool.';
+      return;
+    }
+    newToolName = '';
+    newToolDescription = '';
+    newToolSchema = defaultNewToolSchema;
+    toolBuilderOpen = false;
+  }
+
+  function removeConfiguredTool(index: number, origin?: Element | null) {
+    playground.removeTool?.(index);
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => toolListEl?.querySelectorAll<HTMLButtonElement>('[data-remove-tool]'),
+      fallback: () => composerEl?.querySelector<HTMLButtonElement>('[data-add-tool]')
     });
   }
 
@@ -526,11 +585,12 @@
                   value={msg.role}
                   options={[
                     { value: 'user', label: 'User' },
-                    { value: 'assistant', label: 'Assistant' }
+                    { value: 'assistant', label: 'Assistant' },
+                    { value: 'tool', label: 'Tool' }
                   ]}
                   onchange={(event) => {
                     const role = event.currentTarget.value;
-                    if (role === 'user' || role === 'assistant' || role === 'system') {
+                    if (role === 'user' || role === 'assistant' || role === 'system' || role === 'tool') {
                       playground.updateMessage(index, { role });
                     }
                   }}
@@ -560,6 +620,26 @@
                   </Button>
                 </div>
               </div>
+              {#if msg.role === 'tool'}
+                <InputField
+                  label={`Turn ${index + 1} tool call ID`}
+                  value={msg.tool_call_id ?? ''}
+                  oninput={(event) => playground.updateMessage(index, { tool_call_id: event.currentTarget.value })}
+                  placeholder="call_123"
+                  class="mono"
+                />
+              {/if}
+              {#if msg.role === 'assistant' && msg.tool_calls?.length}
+                <div class="turn-tool-calls" data-testid={`turn-${index}-tool-calls`}>
+                  {#each msg.tool_calls as call (call.id)}
+                    <div class="turn-tool-call">
+                      <span class="mono turn-tool-call-name">{call.name}</span>
+                      <span class="mono turn-tool-call-id">{call.id}</span>
+                      <code class="turn-tool-call-args">{call.arguments}</code>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
               <TextareaField
                 inline
                 label={`Turn ${index + 1} content`}
@@ -567,7 +647,7 @@
                 value={msg.content}
                 oninput={(event) => playground.updateMessage(index, { content: event.currentTarget.value })}
                 onpaste={msg.role === 'user' ? (event) => handlePaste(event, index) : undefined}
-                placeholder="Turn message content…"
+                placeholder={msg.role === 'tool' ? 'Tool result content…' : 'Turn message content…'}
               />
               {#if msg.attachments?.length}
                 <div class="attachment-strip" data-testid={`turn-${index}-attachments`}>
@@ -730,24 +810,132 @@
         </small>
       {/if}
     </div>
-    {#if playground.mode === 'tools'}<TextareaField
-        label="Tools JSON"
-        bind:value={playground.toolsJson}
-        rows={12}
-        class="mono"
-        onkeydown={submitShortcut}
-        spellcheck="false"
-        externalErrorId={errorIdFor('toolsJson')}
-      />{/if}
-    {#if playground.mode === 'structured'}<TextareaField
-        label="JSON Schema"
-        bind:value={playground.schemaJson}
-        rows={12}
-        class="mono"
-        onkeydown={submitShortcut}
-        spellcheck="false"
-        externalErrorId={errorIdFor('schemaJson')}
-      />{/if}
+    {#if playground.mode === 'tools'}
+      <div class="tools-builder-panel stack" data-testid="tools-builder">
+        <div class="tools-builder-head">
+          <SelectField
+            label="Tool choice"
+            bind:value={
+              () => playground.toolChoice ?? 'auto',
+              (value: string) => {
+                playground.toolChoice = value as ToolChoiceSelection;
+              }
+            }
+            options={toolChoiceOptions}
+            disabled={parsedTools.length === 0}
+            externalErrorId={errorIdFor('toolChoice')}
+          />
+          <div class="tools-builder-head-action">
+            <Button
+              small
+              data-add-tool
+              onclick={() => {
+                toolBuilderOpen = !toolBuilderOpen;
+                newToolError = '';
+              }}
+            >
+              <NavIcon name="plus" size={13} />
+              Add tool
+            </Button>
+          </div>
+        </div>
+        {#if parsedTools.length > 0}
+          <div class="tool-list" bind:this={toolListEl} data-testid="configured-tools-list">
+            {#each parsedTools as tool, toolIndex (`${tool.name}-${toolIndex}`)}
+              <div class="tool-row" data-testid={`configured-tool-${toolIndex}`}>
+                <div class="tool-row-meta">
+                  <strong class="mono">{tool.name}</strong>
+                  {#if tool.description}
+                    <small>{tool.description}</small>
+                  {/if}
+                </div>
+                <Button
+                  variant="quiet"
+                  icon
+                  small
+                  data-remove-tool
+                  aria-label={`Remove tool ${tool.name}`}
+                  onclick={(event) => removeConfiguredTool(toolIndex, event.currentTarget)}
+                >
+                  <NavIcon name="close" size={14} />
+                </Button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        {#if toolBuilderOpen}
+          <div class="tool-builder-form stack" data-testid="add-tool-form">
+            <div class="route-grid">
+              <InputField label="Tool name" bind:value={newToolName} placeholder="lookup_order" class="mono" />
+              <InputField
+                label="Description (optional)"
+                bind:value={newToolDescription}
+                placeholder="Look up an order by ID"
+              />
+            </div>
+            <TextareaField
+              label="Parameters JSON schema"
+              bind:value={newToolSchema}
+              rows={5}
+              class="mono"
+              spellcheck="false"
+            />
+            {#if newToolError}
+              <FieldError id={`${id}-add-tool-error`} message={newToolError} />
+            {/if}
+            <div class="url-entry-actions">
+              <Button small variant="primary" onclick={saveNewTool}>Save tool</Button>
+              <Button
+                small
+                variant="quiet"
+                onclick={() => {
+                  toolBuilderOpen = false;
+                  newToolError = '';
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        {/if}
+        <TextareaField
+          label="Tools JSON"
+          bind:value={playground.toolsJson}
+          rows={12}
+          class="mono"
+          onkeydown={submitShortcut}
+          spellcheck="false"
+          externalErrorId={errorIdFor('toolsJson')}
+        />
+      </div>
+    {/if}
+    {#if playground.mode === 'structured'}
+      <div class="stack" data-testid="response-format-controls">
+        <SelectField
+          label="Response format"
+          bind:value={
+            () => playground.responseFormat ?? 'json_schema',
+            (value: string) => {
+              if (value === 'text' || value === 'json_object' || value === 'json_schema') {
+                playground.responseFormat = value;
+              }
+            }
+          }
+          options={responseFormatOptions}
+        />
+        {#if (playground.responseFormat ?? 'json_schema') === 'json_schema'}
+          <TextareaField
+            label="JSON Schema"
+            bind:value={playground.schemaJson}
+            rows={12}
+            class="mono"
+            onkeydown={submitShortcut}
+            spellcheck="false"
+            externalErrorId={errorIdFor('schemaJson')}
+          />
+        {/if}
+      </div>
+    {/if}
   {:else}
     <TextareaField
       label="Request JSON"
@@ -944,6 +1132,79 @@
     display: flex;
     align-items: center;
     gap: 0.25rem;
+  }
+  .turn-tool-calls {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .turn-tool-call {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.375rem;
+    padding: 0.375rem 0.5rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+    font-size: var(--text-caption);
+  }
+  .turn-tool-call-name {
+    font-weight: 600;
+  }
+  .turn-tool-call-id {
+    color: var(--foreground-muted);
+  }
+  .turn-tool-call-args {
+    color: var(--foreground-muted);
+    overflow-wrap: anywhere;
+  }
+  .tools-builder-panel {
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+  }
+  .tools-builder-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+  }
+  .tools-builder-head > :first-child {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+  .tools-builder-head-action {
+    flex-shrink: 0;
+  }
+  .tool-list {
+    display: grid;
+    gap: 0.375rem;
+  }
+  .tool-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+  }
+  .tool-row-meta {
+    display: grid;
+    gap: 0.125rem;
+    min-width: 0;
+  }
+  .tool-row-meta small {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+  .tool-builder-form {
+    padding: 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface);
   }
   .prompt-dropzone {
     display: grid;

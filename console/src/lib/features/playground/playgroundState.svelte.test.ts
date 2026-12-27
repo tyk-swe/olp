@@ -1329,4 +1329,61 @@ describe('playground composer', () => {
     expect(handler).toHaveBeenCalledOnce();
     expect(state.completedRequest?.model).toBe('team/chat/gpt-4o');
   });
+
+  it('runs a standard multi-turn tool loop with tool_choice, mock tool results, and continuation', async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    serve(async (req) => {
+      route(req, 'POST', '/api/v1/playground');
+      const body = (await req.json()) as Record<string, unknown>;
+      requests.push(body);
+      if (requests.length === 1) {
+        return json({
+          ...playgroundResponse(''),
+          finish_reason: 'tool_calls',
+          tool_calls: [{ id: 'call_weather_1', name: 'get_weather', arguments: '{"city":"Paris"}' }]
+        });
+      }
+      return json(playgroundResponse('It is 22C and sunny in Paris.'));
+    });
+
+    const state = playground();
+    state.model = 'support-chat';
+    state.mode = 'tools';
+    state.toolChoice = 'tool:get_weather';
+    state.input = 'What is the weather in Paris?';
+
+    await state.submit(submitEvent());
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      model: 'support-chat',
+      tool_choice: { type: 'function', function: { name: 'get_weather' } }
+    });
+    expect(state.messages).toEqual([
+      { role: 'user', content: 'What is the weather in Paris?' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'call_weather_1', name: 'get_weather', arguments: '{"city":"Paris"}' }]
+      }
+    ]);
+    expect(state.standardToolResults).toEqual(['']);
+
+    state.standardToolResults[0] = '{"temp_c":22,"condition":"sunny"}';
+    await state.continueToolCalls();
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.messages).toEqual([
+      { role: 'user', content: 'What is the weather in Paris?' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'call_weather_1', name: 'get_weather', arguments: '{"city":"Paris"}' }]
+      },
+      { role: 'tool', tool_call_id: 'call_weather_1', content: '{"temp_c":22,"condition":"sunny"}' }
+    ]);
+    await eventually(() => expect(state.mutation.data?.output_text).toBe('It is 22C and sunny in Paris.'));
+    expect(state.messages.at(-1)).toEqual({ role: 'assistant', content: 'It is 22C and sunny in Paris.' });
+    expect(state.standardToolResults).toEqual([]);
+  });
 });

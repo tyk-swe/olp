@@ -1,10 +1,11 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState } from '#test/mount.js';
+import { findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
 import PlaygroundComposer from './PlaygroundComposer.svelte';
 import type { PlaygroundState } from './playgroundState.svelte';
+import { parseTools, type PlaygroundTool, type ResponseFormatMode, type ToolChoiceSelection } from './validation';
 
 function makePlayground(messages: PlaygroundMessage[], options: { bedrockSelected?: boolean } = {}) {
   const state = $state({
@@ -26,7 +27,29 @@ function makePlayground(messages: PlaygroundMessage[], options: { bedrockSelecte
     inputAttachments: [] as PlaygroundImageAttachment[],
     attachmentError: '',
     toolsJson: '',
+    toolChoice: 'auto' as ToolChoiceSelection,
+    responseFormat: 'json_schema' as ResponseFormatMode,
     schemaJson: '',
+    get parsedTools(): PlaygroundTool[] {
+      const parsed = parseTools(state.toolsJson);
+      return parsed.ok && parsed.value ? parsed.value : [];
+    },
+    addTool(tool: PlaygroundTool) {
+      const parsed = parseTools(state.toolsJson);
+      if (!parsed.ok) return false;
+      state.toolsJson = JSON.stringify([...(parsed.value ?? []), tool], null, 2);
+      return true;
+    },
+    removeTool(index: number) {
+      const parsed = parseTools(state.toolsJson);
+      if (!parsed.ok || !parsed.value) return;
+      const removed = parsed.value[index];
+      const next = parsed.value.filter((_, i) => i !== index);
+      state.toolsJson = next.length > 0 ? JSON.stringify(next, null, 2) : '';
+      if (removed && state.toolChoice === `tool:${removed.name}`) {
+        state.toolChoice = 'auto';
+      }
+    },
     rawJson: '',
     publicApiKey: '',
     nativeDialect: '',
@@ -299,5 +322,94 @@ describe('PlaygroundComposer wildcard suffix picker', () => {
     expect(suffixInput.value).toBe('gpt-4o');
     expect(picker?.textContent).toContain('Sending team/chat/gpt-4o');
     expect(suffixInput.getAttribute('aria-invalid')).toBeNull();
+  });
+});
+
+describe('PlaygroundComposer tool builder, response format, and tool thread', () => {
+  it('adds and removes tools synchronized with toolsJson and resets tool_choice when a selected tool is removed', () => {
+    const playground = makePlayground([]);
+    (playground as unknown as { mode: string }).mode = 'tools';
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    findButton(target, 'Add tool')!.click();
+    flushSync();
+
+    setFieldValue(findControl(target, 'Tool name', HTMLInputElement), 'lookup_order');
+    setFieldValue(findControl(target, 'Description (optional)', HTMLInputElement), 'Look up an order');
+    setFieldValue(
+      findControl(target, 'Parameters JSON schema', HTMLTextAreaElement),
+      '{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}'
+    );
+
+    findButton(target, 'Save tool')!.click();
+    flushSync();
+
+    expect(playground.toolsJson).toContain('"lookup_order"');
+    expect(target.querySelector('[data-testid="configured-tool-0"]')?.textContent).toContain('lookup_order');
+
+    const toolChoiceSelect = findControl(target, 'Tool choice', HTMLSelectElement);
+    setFieldValue(toolChoiceSelect, 'tool:lookup_order');
+    expect(playground.toolChoice).toBe('tool:lookup_order');
+
+    const removeBtn = target.querySelector<HTMLButtonElement>('button[aria-label="Remove tool lookup_order"]')!;
+    removeBtn.click();
+    flushSync();
+
+    expect(playground.toolsJson).toBe('');
+    expect(playground.toolChoice).toBe('auto');
+  });
+
+  it('toggles JSON Schema visibility across text, json_object, and json_schema response formats', () => {
+    const playground = makePlayground([]);
+    (playground as unknown as { mode: string }).mode = 'structured';
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const formatSelect = findControl(target, 'Response format', HTMLSelectElement);
+    expect(formatSelect.value).toBe('json_schema');
+    expect(target.textContent).toContain('JSON Schema');
+
+    setFieldValue(formatSelect, 'json_object');
+    expect(playground.responseFormat).toBe('json_object');
+    expect(target.querySelector('textarea[spellcheck="false"]')).toBeNull();
+
+    setFieldValue(formatSelect, 'text');
+    expect(playground.responseFormat).toBe('text');
+    expect(target.querySelector('textarea[spellcheck="false"]')).toBeNull();
+
+    setFieldValue(formatSelect, 'json_schema');
+    expect(target.querySelector('textarea[spellcheck="false"]')).not.toBeNull();
+  });
+
+  it('renders assistant tool_calls and tool turns with tool_call_id in the conversation thread', () => {
+    const playground = makePlayground([
+      { role: 'user', content: 'Weather in Paris?' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'call_1', name: 'get_weather', arguments: '{"city":"Paris"}' }]
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: '{"temp_c":22}' }
+    ]);
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const callsEl = target.querySelector('[data-testid="turn-1-tool-calls"]');
+    expect(callsEl?.textContent).toContain('get_weather');
+    expect(callsEl?.textContent).toContain('call_1');
+    expect(callsEl?.textContent).toContain('{"city":"Paris"}');
+
+    const toolIdInput = findControl(target, 'Turn 3 tool call ID', HTMLInputElement);
+    expect(toolIdInput.value).toBe('call_1');
   });
 });

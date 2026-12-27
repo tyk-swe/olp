@@ -6,6 +6,9 @@ import { apiClient } from '#lib/session/client.js';
 
 export type PlaygroundImageAttachment = components['schemas']['PlaygroundImageAttachment'];
 export type PlaygroundMessage = components['schemas']['PlaygroundMessage'];
+export type PlaygroundToolCall = components['schemas']['PlaygroundToolCall'];
+export type PlaygroundToolChoice = components['schemas']['PlaygroundToolChoice'];
+export type PlaygroundResponseFormat = components['schemas']['PlaygroundResponseFormat'];
 
 export type PlaygroundRequest = Omit<components['schemas']['PlaygroundRequest'], 'surface'> & {
   surface?: 'openai' | 'anthropic' | 'gemini';
