@@ -4,8 +4,10 @@ import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
 import PlaygroundComposer from './PlaygroundComposer.svelte';
-import type { PlaygroundState } from './playgroundState.svelte';
+import type { PlaygroundState, PlaygroundValidationField } from './playgroundState.svelte';
 import { parseTools, type PlaygroundTool, type ResponseFormatMode, type ToolChoiceSelection } from './validation';
+
+vi.mock('$app/paths', () => ({ resolve: (path: string) => `/${path}` }));
 
 function makePlayground(messages: PlaygroundMessage[], options: { bedrockSelected?: boolean } = {}) {
   const state = $state({
@@ -102,7 +104,7 @@ function makePlayground(messages: PlaygroundMessage[], options: { bedrockSelecte
     canCancel: false,
     hasOutput: false,
     validationError: '',
-    validationField: null,
+    validationField: null as PlaygroundValidationField | null,
     routing: {
       strategy: 'balanced',
       prefer_providers: [],
@@ -400,28 +402,35 @@ describe('PlaygroundComposer tool builder, response format, and tool thread', ()
     expect(playground.toolChoice).toBe('auto');
   });
 
-  it('toggles JSON Schema visibility across text, json_object, and json_schema response formats', () => {
+  it('scopes Response format in structured output mode to json_schema and json_object and coerces stale text', () => {
     const playground = makePlayground([]);
-    (playground as unknown as { mode: string }).mode = 'structured';
+    playground.responseFormat = 'text';
     const { target } = mountWithState(
       PlaygroundComposer,
       { playground: playground as unknown as PlaygroundState },
       { attach: true }
     );
 
+    const structuredRadio = target.querySelector<HTMLInputElement>(
+      'input[name="playground-mode"][value="structured"]'
+    )!;
+    structuredRadio.click();
+    flushSync();
+
+    expect(playground.mode).toBe('structured');
+    expect(playground.responseFormat).toBe('json_schema');
+
     const formatSelect = findControl(target, 'Response format', HTMLSelectElement);
+    expect(Array.from(formatSelect.options).map((option) => option.value)).toEqual(['json_schema', 'json_object']);
     expect(formatSelect.value).toBe('json_schema');
-    expect(target.textContent).toContain('JSON Schema');
+    expect(target.querySelector('textarea[spellcheck="false"]')).not.toBeNull();
 
     setFieldValue(formatSelect, 'json_object');
     expect(playground.responseFormat).toBe('json_object');
     expect(target.querySelector('textarea[spellcheck="false"]')).toBeNull();
 
-    setFieldValue(formatSelect, 'text');
-    expect(playground.responseFormat).toBe('text');
-    expect(target.querySelector('textarea[spellcheck="false"]')).toBeNull();
-
     setFieldValue(formatSelect, 'json_schema');
+    expect(playground.responseFormat).toBe('json_schema');
     expect(target.querySelector('textarea[spellcheck="false"]')).not.toBeNull();
   });
 
@@ -531,5 +540,134 @@ describe('PlaygroundComposer MCP tools controls', () => {
     liveRadio.click();
     flushSync();
     expect(target.querySelector('[data-testid="mcp-grant-warning"]')?.textContent).toContain('GitHub MCP');
+  });
+});
+
+function findDisclosure(target: HTMLElement, summaryText: string): HTMLDetailsElement {
+  const details = Array.from(target.querySelectorAll<HTMLDetailsElement>('details.advanced')).find((el) =>
+    el.querySelector('summary')?.textContent?.includes(summaryText)
+  );
+  if (!details) throw new Error(`Disclosure "${summaryText}" not found`);
+  return details;
+}
+
+describe('PlaygroundComposer collapsed disclosures, muted hints, and Agents links', () => {
+  it('keeps Model parameters collapsed by default, shows an active count badge, and auto-opens on validation errors', () => {
+    const playground = makePlayground([]);
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const disclosure = findDisclosure(target, 'Model parameters');
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.querySelector('summary .badge')).toBeNull();
+
+    // Setting parameters updates the active count badge while keeping the disclosure collapsed
+    playground.temperature = '0.7';
+    flushSync();
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.querySelector('summary .badge')?.textContent?.trim()).toBe('1 active');
+
+    playground.maxOutputTokens = '512';
+    flushSync();
+    expect(disclosure.querySelector('summary .badge')?.textContent?.trim()).toBe('2 active');
+
+    // Validation failure on temperature, topP, or maxOutputTokens auto-opens and links aria-describedby
+    for (const [field, label, message] of [
+      ['temperature', 'Temperature', 'Temperature must be from 0 through 2.'],
+      ['topP', 'Top P', 'Top P must be from 0 through 1.'],
+      ['maxOutputTokens', 'Max output tokens', 'Maximum output tokens must be from 1 through 1048576.']
+    ] as const) {
+      playground.validationField = field;
+      playground.validationError = message;
+      flushSync();
+
+      expect(disclosure.open).toBe(true);
+      const input = findControl(target, label, HTMLInputElement);
+      const errorEl = target.querySelector('[role="alert"]');
+      expect(errorEl?.textContent).toContain(message);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby') ?? '').toContain(errorEl?.id ?? '');
+
+      playground.validationField = null;
+      playground.validationError = '';
+      flushSync();
+    }
+  });
+
+  it('keeps Tools JSON collapsed when valid and auto-opens when toolsJson is invalid JSON or fails validation', () => {
+    const playground = makePlayground([]);
+    (playground as unknown as { mode: string }).mode = 'tools';
+    playground.toolsJson = '[{"name":"get_weather","input_schema":{"type":"object"}}]';
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const disclosure = findDisclosure(target, 'Tools JSON');
+    expect(disclosure.open).toBe(false);
+
+    playground.toolsJson = '{invalid json';
+    flushSync();
+    expect(disclosure.open).toBe(true);
+
+    playground.toolsJson = '';
+    flushSync();
+    expect(disclosure.open).toBe(false);
+
+    playground.validationField = 'toolsJson';
+    playground.validationError = 'Enter valid JSON.';
+    flushSync();
+    expect(disclosure.open).toBe(true);
+    const textarea = findControl(target, 'Tools JSON', HTMLTextAreaElement);
+    const errorEl = target.querySelector('[role="alert"]');
+    expect(textarea.getAttribute('aria-invalid')).toBe('true');
+    expect(textarea.getAttribute('aria-describedby') ?? '').toContain(errorEl?.id ?? '');
+  });
+
+  it('renders muted neutral hints with navigable Agents links while preserving warning styling on grant warnings', () => {
+    const playground = makePlayground([]);
+    (playground as unknown as { mode: string }).mode = 'tools';
+    playground.toolSource = 'toolsets';
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const toolsetsEmptyHint = target.querySelector<HTMLElement>('[data-testid="empty-toolsets-hint"]')!;
+    expect(toolsetsEmptyHint.classList.contains('helper-note')).toBe(true);
+    expect(toolsetsEmptyHint.classList.contains('policy-note')).toBe(false);
+    const toolsetsLink = toolsetsEmptyHint.querySelector<HTMLAnchorElement>('a')!;
+    expect(toolsetsLink.getAttribute('href')).toBe('/agents/toolsets');
+    expect(toolsetsLink.textContent).toContain('Agents → Toolsets');
+
+    const modeHint = target.querySelector<HTMLElement>('[data-testid="tool-mode-hint"]')!;
+    expect(modeHint.classList.contains('helper-note')).toBe(true);
+    expect(modeHint.classList.contains('policy-note')).toBe(false);
+
+    // Switch to MCP servers empty state -> muted hint with /mcp-servers link
+    playground.toolSource = 'mcp_servers';
+    flushSync();
+    const mcpEmptyHint = target.querySelector<HTMLElement>('[data-testid="empty-mcp-servers-hint"]')!;
+    expect(mcpEmptyHint.classList.contains('helper-note')).toBe(true);
+    expect(mcpEmptyHint.classList.contains('policy-note')).toBe(false);
+    const mcpLink = mcpEmptyHint.querySelector<HTMLAnchorElement>('a')!;
+    expect(mcpLink.getAttribute('href')).toBe('/mcp-servers');
+    expect(mcpLink.textContent).toContain('Agents → MCP servers');
+
+    // Add an OAuth MCP server and switch to Live mode -> grant warning retains warning styling
+    playground.mcpServers.data = [
+      { id: 'srv-1', name: 'GitHub MCP', enabled: true, transport: 'streamable_http', oauth: { enabled: true } }
+    ];
+    playground.selectedMcpServerIds = ['srv-1'];
+    playground.toolExecutionMode = 'live';
+    flushSync();
+    const grantWarning = target.querySelector<HTMLElement>('[data-testid="mcp-grant-warning"]')!;
+    expect(grantWarning.classList.contains('grant-warning')).toBe(true);
+    expect(grantWarning.classList.contains('policy-note')).toBe(true);
   });
 });
