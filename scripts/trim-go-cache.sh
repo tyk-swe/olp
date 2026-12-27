@@ -2,44 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-parse_size_bytes() {
-  local raw=$1
-  local num
-  case $raw in
-    *GiB)
-      num=${raw%GiB}
-      [[ $num =~ ^[0-9]+$ ]] || { printf 'Unsupported size format: %s\n' "$raw" >&2; return 1; }
-      printf '%s\n' $((num * 1024 * 1024 * 1024))
-      ;;
-    *MiB)
-      num=${raw%MiB}
-      [[ $num =~ ^[0-9]+$ ]] || { printf 'Unsupported size format: %s\n' "$raw" >&2; return 1; }
-      printf '%s\n' $((num * 1024 * 1024))
-      ;;
-    *KiB)
-      num=${raw%KiB}
-      [[ $num =~ ^[0-9]+$ ]] || { printf 'Unsupported size format: %s\n' "$raw" >&2; return 1; }
-      printf '%s\n' $((num * 1024))
-      ;;
-    *B)
-      num=${raw%B}
-      [[ $num =~ ^[0-9]+$ ]] || { printf 'Unsupported size format: %s\n' "$raw" >&2; return 1; }
-      printf '%s\n' "$num"
-      ;;
-    *)
-      [[ $raw =~ ^[0-9]+$ ]] || { printf 'Unsupported size format: %s\n' "$raw" >&2; return 1; }
-      printf '%s\n' "$raw"
-      ;;
-  esac
-}
-
-trim_dir() {
-  local dir=$1
-  local limit=$2
-  [[ $dir == /* && -d $dir ]] || exit 0
+# The lint cache is only trimmed on Linux CI runners after the linter exits.
+trim_lint_cache() {
+  local dir="$HOME/.cache/golangci-lint" limit=$1
+  [[ $dir == /* && -d $dir && ! -L $dir ]] || return 0
 
   local max_bytes
-  max_bytes=$(parse_size_bytes "$limit")
+  if [[ ! $limit =~ ^[0-9]+([KMG]iB|B)?$ ]]; then
+    printf 'Unsupported size format: %s\n' "$limit" >&2
+    return 1
+  fi
+  max_bytes=$(numfmt --from=iec-i -- "${limit%B}")
 
   local kept_bytes=0
   local initial_bytes=0
@@ -47,7 +20,7 @@ trim_dir() {
   local -a to_delete=()
   local blocks size_bytes path
 
-  while IFS=' ' read -r _ blocks path; do
+  while IFS=' ' read -r -d '' _ blocks path; do
     size_bytes=$((blocks * 512))
     initial_bytes=$((initial_bytes + size_bytes))
     if ((kept_bytes + size_bytes <= max_bytes)); then
@@ -60,7 +33,7 @@ trim_dir() {
         to_delete=()
       fi
     fi
-  done < <(find "$dir" -type f -printf '%T@ %b %p\n' | sort -rn)
+  done < <(find "$dir" -type f -printf '%T@ %b %p\0' | sort -zrn)
 
   if ((${#to_delete[@]} > 0)); then
     rm -f -- "${to_delete[@]}"
@@ -69,12 +42,12 @@ trim_dir() {
     find "$dir" -mindepth 1 -type d -empty -delete
   fi
 
-  printf 'trim-dir dir=%s limit=%s initial_bytes=%s final_bytes=%s deleted=%s\n' \
+  printf 'trim-lint-cache dir=%s limit=%s initial_bytes=%s final_bytes=%s deleted=%s\n' \
     "$dir" "$limit" "$initial_bytes" "$kept_bytes" "$deleted"
 }
 
-if [[ ${1:-} == --trim-dir ]]; then
-  trim_dir "$2" "$3"
+if [[ ${1:-} == --trim-lint-cache ]]; then
+  trim_lint_cache "$2"
   exit 0
 fi
 

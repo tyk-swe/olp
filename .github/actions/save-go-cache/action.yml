@@ -30,7 +30,7 @@ runs:
         ./scripts/trim-go-cache.sh --ci "$(go env GOCACHE)" "$MAX_SIZE" "$MIN_AGE"
         lint_cache="$HOME/.cache/golangci-lint"
         if [[ -d $lint_cache ]] && grep -Fxq "$lint_cache" <<<"$CACHE_PATHS"; then
-          ./scripts/trim-go-cache.sh --trim-dir "$lint_cache" "$LINT_CACHE_MAX_SIZE"
+          ./scripts/trim-go-cache.sh --trim-lint-cache "$LINT_CACHE_MAX_SIZE"
         fi
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
