@@ -26,15 +26,10 @@ Run these commands from the repository root after setup.
 
 | Command                    | Purpose                                                                                                                                |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `make check-console`       | Generate types and check Prettier formatting, types (`svelte-check --tsgo --fail-on-warnings`), and ESLint (`eslint --max-warnings=0`) |
+| `make check-console`       | Generate types and check Prettier formatting, Svelte types (`svelte-check --fail-on-warnings`), and ESLint (`eslint --max-warnings=0`) |
 | `make test-unit-console`   | Run Vitest `unit` and `svelte` projects                                                                                                |
 | `make test-e2e-browser`    | Run Playwright browser journeys against a built console                                                                                |
 | `pnpm --dir console build` | Static assets                                                                                                                          |
-
-`make check-console` runs TypeScript 7 through `svelte-check --tsgo` and the
-Svelte content mapper. The workspace installs that compiler as
-`@typescript/native` alongside TypeScript 6, whose JavaScript API is still
-required by `typescript-eslint` and `openapi-typescript`.
 
 Management requests use the generated `openapi-fetch` client and route
 authorization metadata. Update the fragments in `management/openapi/` alongside
