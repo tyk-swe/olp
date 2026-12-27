@@ -3,10 +3,13 @@ package observability
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
 
 	"github.com/tyk-swe/olp/internal/access"
@@ -25,21 +28,24 @@ type Management struct {
 	Access *access.Server
 	Cache  *Cache
 	Pool   database.Queryer
-	// Fleet reads the circuit and probe state gateways share; nil when no
-	// shared state is configured.
+	// Fleet reads and resets the circuit, cooldown, and probe state gateways
+	// share; nil when no shared state is configured.
 	Fleet FleetHealth
 }
 
-// FleetHealth reads the provider health the gateway fleet shares.
+// FleetHealth reads and clears the provider health the gateway fleet shares.
 type FleetHealth interface {
 	Circuits(ctx context.Context, now time.Time) (map[string]time.Time, error)
 	Probes(ctx context.Context) (map[string]fleet.ProbeResult, error)
+	PublishCircuit(ctx context.Context, providerID string, until time.Time) error
+	ClearProviderCooldowns(ctx context.Context, providerID string, now time.Time) error
 }
 
 // Register mounts the health routes on the management surface.
 func (m *Management) Register(mux *http.ServeMux) {
 	m.Access.Route(mux, "GET /api/v1/health/ready", m.ready)
 	m.Access.Route(mux, "GET /api/v1/provider-health", m.providerHealth)
+	m.Access.Route(mux, "POST /api/v1/provider-health/{provider_id}/reset-circuit", m.resetProviderCircuit)
 }
 
 func (m *Management) ready(_ *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -97,6 +103,39 @@ func (m *Management) providerHealth(r *http.Request, p authz.Principal) (httpkit
 		response.NextCursor = nullable.NewNullableWithValue(base64.RawURLEncoding.EncodeToString([]byte(*page.NextCursor)))
 	}
 	return httpkit.OK(response), nil
+}
+
+func (m *Management) resetProviderCircuit(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	providerID, err := httpkit.IDParam(r, "provider_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	var projectID *string
+	err = m.Pool.QueryRow(r.Context(), `SELECT project_id::text FROM olp.providers WHERE id = $1`, providerID).Scan(&projectID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpkit.Reply{}, problem.NotFound
+		}
+		return httpkit.Reply{}, err
+	}
+	if err := p.Project(projectID, authz.Change); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if m.Fleet == nil {
+		return httpkit.Reply{}, problem.Fail(http.StatusServiceUnavailable, "fleet_health_unavailable", "Shared fleet health state is not configured.")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), fleetReadTimeout)
+	defer cancel()
+	if err := m.Fleet.PublishCircuit(ctx, providerID, time.Time{}); err != nil {
+		return httpkit.Reply{}, problem.Fail(http.StatusServiceUnavailable, "fleet_health_unavailable", "Shared fleet health state is unavailable.")
+	}
+	if err := m.Fleet.ClearProviderCooldowns(ctx, providerID, time.Now()); err != nil {
+		return httpkit.Reply{}, problem.Fail(http.StatusServiceUnavailable, "fleet_health_unavailable", "Shared fleet health state is unavailable.")
+	}
+	return httpkit.OK(contract.ProviderCircuitResetResponse{
+		ProviderId: uuid.MustParse(providerID),
+		Reset:      true,
+	}), nil
 }
 
 // fleet reads the shared circuits and probe results. An unreadable store

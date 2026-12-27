@@ -48,6 +48,14 @@ async function listProviderHealth(windowMinutes: number, signal: AbortSignal) {
   return { window_minutes: responseWindow, items };
 }
 
+export async function resetProviderCircuit(providerId: string) {
+  return unwrap(
+    await apiClient.POST('/api/v1/provider-health/{provider_id}/reset-circuit', {
+      params: { path: { provider_id: providerId } }
+    })
+  );
+}
+
 async function listGenerations(cursor: string | undefined, signal: AbortSignal) {
   return unwrapPage(
     await apiClient.GET('/api/v1/runtime-generations', {

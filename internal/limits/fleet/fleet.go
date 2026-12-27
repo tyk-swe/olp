@@ -3,7 +3,9 @@ package fleet
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/limits"
@@ -78,6 +80,32 @@ func (s *State) Cooldowns(ctx context.Context, now time.Time) (map[string]time.T
 		return nil, limits.ErrUnexpectedResponse
 	}
 	return parseScoredCooldowns(items, now)
+}
+
+// ClearProviderCooldowns removes active credential-scoped cooldowns for one
+// provider from both the per-scope keys and the shared fleet sorted set.
+func (s *State) ClearProviderCooldowns(ctx context.Context, providerID string, now time.Time) error {
+	cooldowns, err := s.Cooldowns(ctx, now)
+	if err != nil {
+		return err
+	}
+	prefix := limits.HyphenatedUUID(providerID) + ":"
+	var scopes []string
+	for scope := range cooldowns {
+		if strings.HasPrefix(scope, prefix) {
+			scopes = append(scopes, scope)
+		}
+	}
+	slices.Sort(scopes)
+	for _, scope := range scopes {
+		if err := s.Cooldown(ctx, scope, 0); err != nil {
+			return err
+		}
+		if err := s.PublishCooldown(ctx, scope, time.Time{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func parseScoredCooldowns(items []any, now time.Time) (map[string]time.Time, error) {

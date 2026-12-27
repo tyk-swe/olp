@@ -116,6 +116,59 @@
           "health"
         ]
       }
+    },
+    "/api/v1/provider-health/{provider_id}/reset-circuit": {
+      "post": {
+        "operationId": "reset_provider_circuit",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ProviderIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCircuitResetResponse"
+                }
+              }
+            },
+            "description": "Provider circuit and cooldown state cleared"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "tags": [
+          "health"
+        ]
+      }
     }
   },
   "components": {
@@ -383,6 +436,22 @@
           "cost_admission",
           "cost_gap_until",
           "cost_gap_window"
+        ],
+        "type": "object"
+      },
+      "ProviderCircuitResetResponse": {
+        "properties": {
+          "provider_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reset": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider_id",
+          "reset"
         ],
         "type": "object"
       },

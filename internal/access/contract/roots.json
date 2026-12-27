@@ -96,6 +96,7 @@
   "PortkeyImportRequest",
   "PortkeyImportResponse",
   "PortkeyImportWarning",
+  "ProviderCircuitResetResponse",
   "ProviderConfiguration",
   "ProviderHealthItem",
   "ProviderHealthResponse",

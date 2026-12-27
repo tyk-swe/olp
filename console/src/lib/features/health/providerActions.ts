@@ -2,7 +2,7 @@ import { resolve } from '$app/paths';
 import type { ProviderHealth } from '#lib/features/health/api.js';
 import { requestUrl } from '#lib/features/usage/history/requestListState.js';
 
-export type ProviderCardBusy = 'probe' | 'disable' | 'activate' | 'refresh';
+export type ProviderCardBusy = 'probe' | 'disable' | 'activate' | 'refresh' | 'reset_circuit';
 
 export type ProviderCardFeedback = {
   readonly tone: 'success' | 'danger';

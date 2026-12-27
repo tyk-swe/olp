@@ -418,6 +418,7 @@
     "POST /api/v1/projects": "Y-------Y-----",
     "POST /api/v1/prompts": "YYYY----YYYY--",
     "POST /api/v1/prompts/{publication_id}/publish": "YYYY----YYYY--",
+    "POST /api/v1/provider-health/{provider_id}/reset-circuit": "YYYY----YYYY--",
     "POST /api/v1/provider-resources/{id}/reconcile": "YYYY----YYYY--",
     "POST /api/v1/provider-resources/{id}/usage-evidence": "Y-Y-----Y-Y---",
     "POST /api/v1/providers": "YYYY----YYYY--",
