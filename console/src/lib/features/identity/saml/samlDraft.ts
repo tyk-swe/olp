@@ -1,10 +1,6 @@
-import { isJsonObject, parseJson } from '#lib/editing/json.js';
-import { formProblem, type Validation } from '#lib/editing/validation.js';
-import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
+import type { Validation } from '#lib/editing/validation.js';
 import { parseRoleMappingJson } from '../roleMappings';
 import type { getSAML, SAMLWrite } from './api';
-
-export type SamlRoleMapping = { claim_value: string; role: FixedRole };
 
 export type SamlDraft = {
   enabled: boolean;
@@ -40,54 +36,6 @@ export const SAML_GROUP_MAPPINGS_TEMPLATE = JSON.stringify(
   null,
   2
 );
-
-export function parseSamlRoleMappingLines(value: string): Validation<SamlRoleMapping[], never> {
-  const mappings: SamlRoleMapping[] = [];
-  for (const raw of value.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    const separator = line.lastIndexOf('=');
-    if (separator < 1) return formProblem(`Mapping “${line}” must use claim-value=role.`);
-    const claim_value = line.slice(0, separator).trim();
-    const role = line.slice(separator + 1).trim();
-    if (!isFixedRole(role)) return formProblem(`Mapping “${line}” has an invalid fixed role.`);
-    mappings.push({ claim_value, role });
-  }
-  return { ok: true, value: mappings };
-}
-
-export function formatSamlRoleMappingLines(jsonText: string): string | null {
-  if (!jsonText.trim()) return '';
-  const parsed = parseJson(jsonText);
-  if (!parsed.ok || !Array.isArray(parsed.value)) return null;
-  const lines: string[] = [];
-  for (const entry of parsed.value) {
-    if (!isJsonObject(entry)) return null;
-    if (typeof entry.claim_value === 'string' && typeof entry.role === 'string') {
-      lines.push(`${entry.claim_value}=${entry.role}`);
-    }
-  }
-  return lines.join('\n');
-}
-
-export function syncSamlMappingsFromLines(
-  linesText: string,
-  existingJsonText: string
-): { ok: true; json: string } | { ok: false; error: string } {
-  const parsedLines = parseSamlRoleMappingLines(linesText);
-  if (!parsedLines.ok) return { ok: false, error: parsedLines.formError ?? 'Invalid role mapping.' };
-  const existingParsed = existingJsonText.trim() ? parseJson(existingJsonText) : null;
-  const existingArray = existingParsed?.ok && Array.isArray(existingParsed.value) ? existingParsed.value : [];
-  const merged = parsedLines.value.map((mapping, index) => {
-    const byClaim = existingArray.find(
-      (item): item is Record<string, unknown> => isJsonObject(item) && item.claim_value === mapping.claim_value
-    );
-    const byIndex = isJsonObject(existingArray[index]) ? existingArray[index] : undefined;
-    const base = byClaim ?? byIndex ?? {};
-    return { ...base, claim_value: mapping.claim_value, role: mapping.role };
-  });
-  return { ok: true, json: JSON.stringify(merged, null, 2) };
-}
 
 export function samlDraft(saved?: NonNullable<Awaited<ReturnType<typeof getSAML>>>): SamlDraft {
   return {
