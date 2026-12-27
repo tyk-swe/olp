@@ -190,14 +190,25 @@
     margin-bottom: var(--space);
   }
   .playground-grid {
+    --playground-composer-max-height: calc(100dvh - 10.5rem);
     display: grid;
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
     gap: var(--space);
     align-items: start;
   }
+  .playground-grid > :global(.composer) {
+    position: sticky;
+    top: 1.5rem;
+    max-height: max(24rem, var(--playground-composer-max-height));
+  }
   @media (max-width: 64rem) {
     .playground-grid {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .playground-grid > :global(.composer) {
+      position: static;
+      top: auto;
+      max-height: none;
     }
   }
 </style>
