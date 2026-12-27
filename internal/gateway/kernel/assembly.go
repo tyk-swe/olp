@@ -61,6 +61,10 @@ type Config struct {
 	// MaxShadowInFlight bounds the mirrored requests in flight on this
 	// gateway; mirrors beyond it are dropped. Zero means the default.
 	MaxShadowInFlight int
+	// MaxAsyncGuardrailInFlight bounds background output_async guardrail
+	// evaluations in flight on this gateway; excess evaluations are dropped.
+	// Zero means the default.
+	MaxAsyncGuardrailInFlight int
 }
 
 // Runtime is the pinned authority, release and credential source.
@@ -168,6 +172,7 @@ type Services struct {
 	connections *egress.ConnectionClientCache
 	health      *health.Coordinator
 	shadows     *shadowing
+	asyncGuards *asyncGuardrails
 }
 
 const UpstreamHeaderTimeout = 5 * time.Minute
@@ -204,11 +209,12 @@ func New(deps Options, cfg Config) Assembly {
 		Services: deps.Workflows, Ledger: deps.Debits, Admission: deps.Admission, Log: log, Now: now,
 	}
 	shadows := newShadowing(config.MaxShadowInFlight)
+	asyncGuards := newAsyncGuardrails(config.MaxAsyncGuardrailInFlight)
 	services := &Services{
 		Digester: deps.Digester, Sink: sink, Business: deps.Business,
 		Admission: deps.Admission, Egress: policy, Log: log, Now: now, Runtime: deps.Runtime,
 		auth: auth, client: policy.Client(UpstreamHeaderTimeout), connections: egress.NewConnectionClientCache(128),
-		health: tracker, shadows: shadows,
+		health: tracker, shadows: shadows, asyncGuards: asyncGuards,
 	}
 	settle := &Settlement{
 		Log: log, Now: now, Refs: references, Runtime: deps.Runtime, business: deps.Business, cache: deps.Cache,
@@ -242,7 +248,7 @@ func New(deps Options, cfg Config) Assembly {
 		Admission: deps.Admission, Config: config, Gate: gate, Log: log, Now: now, Refs: references, Runtime: deps.Runtime,
 		capture: deps.Capture, guards: guardeval.NewBinder(policy, deps.GuardrailPlugins, deps.Guardrails),
 		entry: entry, plan: plan, settle: settle, services: services, sessions: sessions, executor: executor,
-		retained: retained, flow: flow, shadows: shadows,
+		retained: retained, flow: flow, shadows: shadows, asyncGuards: asyncGuards,
 	}
 	// Planning can itself require inference for classifiers and model guardrails.
 	plan.inference = inference
@@ -281,7 +287,7 @@ func normalizedConfig(cfg Config) Config {
 		MaxMediaBodyBytes: positiveOrDefault(cfg.MaxMediaBodyBytes, 64<<20), MaxResponseBytes: cfg.MaxResponseBytes, MaxEventBytes: cfg.MaxEventBytes,
 		TrustedProxies: slices.Clone(cfg.TrustedProxies), CORSAllowedOrigins: slices.Clone(cfg.CORSAllowedOrigins),
 		InlineMedia: normalizedInlineMedia(cfg.InlineMedia), AdmissionPool: cfg.AdmissionPool, Predicates: cfg.Predicates, Signer: cfg.Signer,
-		MaxShadowInFlight: cfg.MaxShadowInFlight,
+		MaxShadowInFlight: cfg.MaxShadowInFlight, MaxAsyncGuardrailInFlight: cfg.MaxAsyncGuardrailInFlight,
 	}
 }
 

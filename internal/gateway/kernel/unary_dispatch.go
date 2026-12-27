@@ -137,11 +137,15 @@ func (run unaryRun) inspect(sent unarySent, result unary.Result) *attemptEnd {
 	if guardErr := sent.parallel.Join(true); guardErr != nil {
 		return ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code, noRetry: true, overall: true})
 	}
-	if !x.Accounting.guard.Engine.HasPhase(guardrail.Output) {
-		return nil
+	if x.Accounting.guard.Engine.HasPhase(guardrail.Output) {
+		if guardErr := run.inspectOutput(sent.plan, result); guardErr != nil {
+			return ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code, noRetry: true, overall: true})
+		}
 	}
-	if guardErr := run.inspectOutput(sent.plan, result); guardErr != nil {
-		return ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code, noRetry: true, overall: true})
+	if x.Accounting.guard.Engine.HasPhase(guardrail.OutputAsync) {
+		if texts, err := sent.plan.GuardrailOutput(result); err == nil {
+			x.Accounting.guard.SetAsyncOutput(x.inspection().OperationSegments(texts), false)
+		}
 	}
 	return nil
 }

@@ -20,6 +20,27 @@ type State struct {
 	all           []guardrail.Evidence
 	attemptActive bool
 	attempt       []guardrail.Evidence
+	asyncCaptured bool
+	asyncOverflow bool
+	asyncSegments []guardrails.Segment
+}
+
+func (s *State) Masks() *guardrails.Masking {
+	return s.masks
+}
+
+func (s *State) SetAsyncOutput(segments []guardrails.Segment, overflow bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asyncCaptured = true
+	s.asyncOverflow = overflow
+	s.asyncSegments = slices.Clone(segments)
+}
+
+func (s *State) AsyncOutput() (segments []guardrails.Segment, overflow, captured bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.asyncSegments), s.asyncOverflow, s.asyncCaptured
 }
 
 func (s *State) Record(values []guardrail.Evidence) {

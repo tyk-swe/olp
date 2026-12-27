@@ -24,24 +24,25 @@ import (
 )
 
 type Inference struct {
-	Admission *quota.Admission
-	Config    Config
-	Gate      *ingress.Gate
-	Log       *slog.Logger
-	Now       func() time.Time
-	Refs      *refs.Service
-	Runtime   Runtime
-	capture   *capture.Manager
-	entry     *Admission
-	plan      *Planner
-	settle    *Settlement
-	services  *Services
-	sessions  *Sessions
-	executor  *Executor
-	retained  *Retained
-	guards    *guardeval.Binder
-	flow      *workflow.Engine
-	shadows   *shadowing
+	Admission   *quota.Admission
+	Config      Config
+	Gate        *ingress.Gate
+	Log         *slog.Logger
+	Now         func() time.Time
+	Refs        *refs.Service
+	Runtime     Runtime
+	capture     *capture.Manager
+	entry       *Admission
+	plan        *Planner
+	settle      *Settlement
+	services    *Services
+	sessions    *Sessions
+	executor    *Executor
+	retained    *Retained
+	guards      *guardeval.Binder
+	flow        *workflow.Engine
+	shadows     *shadowing
+	asyncGuards *asyncGuardrails
 }
 
 const RequestBodyTimeout = 2 * time.Minute
@@ -103,10 +104,11 @@ func (q inferenceRequest) finish() {
 	// client is gone: a concurrency slot nobody releases is a slot
 	// every replica keeps counting.
 	q.server.settle.SettleAdmission(q.r.Context(), q.x)
-	// Mirrors start once the caller's response is complete, so they
-	// never add to its latency.
+	// Mirrors and async output guardrails start once the caller's response is
+	// complete, so they never add to its latency.
 	if q.end.out != nil {
 		q.server.mirror(q.x)
+		q.server.dispatchAsyncGuardrails(q.x, q.end.out)
 	}
 }
 

@@ -153,6 +153,10 @@ func (g Inspection) OperationInput(texts []operations.Text) ([]guardrail.Evidenc
 	return result.Decisions, err
 }
 
+func (g Inspection) OperationSegments(texts []operations.Text) []guardrails.Segment {
+	return segmentsOf(texts)
+}
+
 func (g Inspection) OperationOutput(texts []operations.Text) error {
 	segments := segmentsOf(texts)
 	result, err := g.Engine.Evaluate(g.Context, guardrails.Evaluation{RequestID: g.RequestID, Route: g.Route, Phase: guardrail.Output, Segments: segments, InternalModel: g.InternalModel}, nil)

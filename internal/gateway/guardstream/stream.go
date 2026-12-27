@@ -14,26 +14,39 @@ import (
 )
 
 type Config struct {
-	Engine        *guardrails.Engine
-	Masks         *guardrails.Masking
-	Input         []guardrails.Segment
-	RequestID     string
-	Route         string
-	InternalModel bool
-	Family        wire.Format
-	Window        int
-	Strict        bool
-	Translated    bool
-	ToolContext   context.Context
-	Record        func([]guardrail.Evidence)
+	Engine          *guardrails.Engine
+	Masks           *guardrails.Masking
+	Input           []guardrails.Segment
+	RequestID       string
+	Route           string
+	InternalModel   bool
+	Family          wire.Format
+	Window          int
+	MaxContentBytes int
+	Strict          bool
+	Translated      bool
+	ToolContext     context.Context
+	Record          func([]guardrail.Evidence)
 }
 
 type Stream struct {
-	config       Config
-	calls        map[string]*toolCall
-	pending      [][]byte
-	pendingBytes int
-	stream       *guardrails.Stream
+	config            Config
+	calls             map[string]*toolCall
+	pending           [][]byte
+	pendingBytes      int
+	stream            *guardrails.Stream
+	needsPostStream   bool
+	holdTerminal      bool
+	needsAsync        bool
+	needsInlineTools  bool
+	heldTerminal      [][]byte
+	assembledOrder    []string
+	assembledTexts    map[string]*strings.Builder
+	assembledTools    []guardrails.Segment
+	assembledBytes    int
+	assembledOverflow bool
+	maxContentBytes   int
+	postDecisions     []guardrail.Evidence
 }
 
 func New(config Config) (*Stream, error) {
@@ -49,7 +62,21 @@ func New(config Config) (*Stream, error) {
 			return config.rewriteFrame(frame, texts)
 		})
 	}
-	return &Stream{stream: s, config: config, calls: map[string]*toolCall{}}, nil
+	maxBytes := config.MaxContentBytes
+	if maxBytes <= 0 {
+		maxBytes = guardrails.MaxContentBytes
+	}
+	return &Stream{
+		stream:           s,
+		config:           config,
+		calls:            map[string]*toolCall{},
+		needsPostStream:  config.Engine.HasPostStream(),
+		holdTerminal:     config.Engine.HasBlockingPostStream(),
+		needsAsync:       config.Engine.HasPhase(guardrail.OutputAsync),
+		needsInlineTools: config.Engine.HasInlineStream() || config.Engine.HasAction(guardrail.Input, guardrail.Mask),
+		assembledTexts:   map[string]*strings.Builder{},
+		maxContentBytes:  maxBytes,
+	}, nil
 }
 
 func (c Config) request() guardrails.Evaluation {
@@ -60,14 +87,118 @@ func (c Config) evaluation(segments []guardrails.Segment) guardrails.Evaluation 
 	return guardrails.Evaluation{RequestID: c.RequestID, Route: c.Route, InternalModel: c.InternalModel, Phase: guardrail.OutputStream, Segments: segments}
 }
 
-func (g *Stream) Decisions() []guardrail.Evidence { return g.stream.Decisions() }
+func (g *Stream) Decisions() []guardrail.Evidence {
+	return guardrail.MergeEvidence(g.stream.Decisions(), g.postDecisions)
+}
+
+func (g *Stream) needsAssemble() bool {
+	return g.needsPostStream || g.needsAsync
+}
+
+func (g *Stream) accumulateText(id, text string, snapshot bool) {
+	if !g.needsAssemble() || g.assembledOverflow {
+		return
+	}
+	if !snapshot && text == "" {
+		return
+	}
+	if snapshot {
+		if existing, ok := g.assembledTexts[id]; ok {
+			g.assembledBytes -= existing.Len()
+			existing.Reset()
+		}
+	}
+	if g.assembledBytes+len(text) > g.maxContentBytes {
+		g.assembledOverflow = true
+		return
+	}
+	b, ok := g.assembledTexts[id]
+	if !ok {
+		b = &strings.Builder{}
+		g.assembledTexts[id] = b
+		g.assembledOrder = append(g.assembledOrder, id)
+	}
+	b.WriteString(text)
+	g.assembledBytes += len(text)
+}
+
+func (g *Stream) accumulateTool(seg guardrails.Segment) {
+	if !g.needsAssemble() || g.assembledOverflow {
+		return
+	}
+	if g.assembledBytes+len(seg.Text) > g.maxContentBytes {
+		g.assembledOverflow = true
+		return
+	}
+	g.assembledTools = append(g.assembledTools, seg)
+	g.assembledBytes += len(seg.Text)
+}
+
+// AssembledSegments returns the accumulated text and tool-call segments and
+// whether accumulation exceeded MaxContentBytes.
+func (g *Stream) AssembledSegments() ([]guardrails.Segment, bool) {
+	if g.assembledOverflow {
+		return nil, true
+	}
+	total := g.assembledBytes
+	segments := make([]guardrails.Segment, 0, len(g.assembledOrder)+len(g.assembledTools)+len(g.calls))
+	for _, id := range g.assembledOrder {
+		text := g.assembledTexts[id].String()
+		if g.config.Masks != nil {
+			text = g.config.Masks.Restore(text)
+		}
+		segments = append(segments, guardrails.Segment{ID: id, Role: guardrails.Assistant, Text: text})
+	}
+	segments = append(segments, g.assembledTools...)
+	if !g.needsInlineTools && len(g.calls) > 0 {
+		ids := make([]string, 0, len(g.calls))
+		for id := range g.calls {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		for _, id := range ids {
+			call := g.calls[id]
+			args := call.arguments()
+			if g.config.Masks != nil {
+				args = g.config.Masks.Restore(args)
+			}
+			total += len(args)
+			if total > g.maxContentBytes {
+				return nil, true
+			}
+			segments = append(segments, guardrails.Segment{
+				ID:       "tool_" + id,
+				Kind:     guardrails.ToolCall,
+				ToolName: call.name,
+				Text:     args,
+				Role:     guardrails.Assistant,
+			})
+		}
+	}
+	return segments, false
+}
+
+func (g *Stream) filterTerminal(frames [][]byte) [][]byte {
+	if !g.holdTerminal || len(frames) == 0 {
+		return frames
+	}
+	ready := make([][]byte, 0, len(frames))
+	for _, f := range frames {
+		if Terminal(g.config.Family, f) {
+			g.heldTerminal = append(g.heldTerminal, bytes.Clone(f))
+			continue
+		}
+		ready = append(ready, f)
+	}
+	return ready
+}
 
 func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 	touched, payload, err := g.collectTools(frame)
 	if err != nil {
 		return nil, err
 	}
-	if touched || len(g.pending) > 0 {
+	if g.needsInlineTools && (touched || len(g.pending) > 0) {
 		g.pendingBytes += len(frame)
 		if g.pendingBytes > g.config.Window {
 			return nil, guardrails.ErrSurface
@@ -94,8 +225,10 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 			arguments := g.config.Masks.Restore(string(encoded))
 			segments = append(segments, guardrails.Segment{ID: "tool_" + id, Kind: guardrails.ToolCall, ToolName: call.name, Text: arguments, Role: guardrails.Assistant})
 		}
-		result, err := g.config.Engine.Evaluate(g.config.ToolContext, g.config.evaluation(slices.Concat(segments, guardrails.InputProvenance(g.config.Input))), g.config.Masks)
-		g.config.Record(result.Decisions)
+		result, err := g.config.Engine.EvaluateInlineStream(g.config.ToolContext, g.config.evaluation(slices.Concat(segments, guardrails.InputProvenance(g.config.Input))), g.config.Masks)
+		if g.config.Record != nil {
+			g.config.Record(result.Decisions)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -122,6 +255,13 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 				return nil, err
 			}
 		}
+		if g.needsAssemble() {
+			for _, segment := range result.Segments {
+				if strings.HasPrefix(segment.ID, "tool_") {
+					g.accumulateTool(segment)
+				}
+			}
+		}
 		var out [][]byte
 		for _, pending := range g.pending {
 			frames, err := g.pushText(ctx, pending, nil)
@@ -133,9 +273,23 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 		g.pending = nil
 		g.pendingBytes = 0
 		g.calls = map[string]*toolCall{}
-		return out, nil
+		return g.filterTerminal(out), nil
 	}
-	return g.pushText(ctx, frame, payload)
+	if touched && !g.needsInlineTools && g.needsAssemble() && !g.assembledOverflow {
+		toolBytes := 0
+		for _, call := range g.calls {
+			toolBytes += call.args.Len()
+		}
+		if g.assembledBytes+toolBytes > g.maxContentBytes {
+			g.assembledOverflow = true
+			g.calls = map[string]*toolCall{}
+		}
+	}
+	out, err := g.pushText(ctx, frame, payload)
+	if err != nil {
+		return nil, err
+	}
+	return g.filterTerminal(out), nil
 }
 
 func (g *Stream) pushText(ctx context.Context, frame []byte, payload []byte) ([][]byte, error) {
@@ -155,15 +309,19 @@ func (g *Stream) pushText(ctx context.Context, frame []byte, payload []byte) ([]
 			}
 		}
 		if field.snapshot {
+			g.accumulateText(field.id, field.text, true)
 			originals[field.id] = field.text
 			snapshots = append(snapshots, guardrails.Segment{ID: field.id, Role: guardrails.Assistant, Text: g.config.Masks.Restore(field.text)})
 		} else {
+			g.accumulateText(field.id, field.text, false)
 			deltas = append(deltas, guardrails.Delta{ID: field.id, Text: field.text, Group: field.group})
 		}
 	}
-	if len(snapshots) > 0 {
-		result, err := g.config.Engine.Evaluate(ctx, g.config.evaluation(snapshots), nil)
-		g.config.Record(result.Decisions)
+	if len(snapshots) > 0 && g.needsInlineTools {
+		result, err := g.config.Engine.EvaluateInlineStream(ctx, g.config.evaluation(snapshots), nil)
+		if g.config.Record != nil {
+			g.config.Record(result.Decisions)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -185,11 +343,41 @@ func (g *Stream) pushText(ctx context.Context, frame []byte, payload []byte) ([]
 	}
 	return g.stream.PushSegments(ctx, frame, deltas, completed...)
 }
+
 func (g *Stream) Finish(ctx context.Context) ([][]byte, error) {
 	if len(g.pending) > 0 {
 		return nil, guardrails.ErrSurface
 	}
-	return g.stream.Finish(ctx)
+	out, err := g.stream.Finish(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out = g.filterTerminal(out)
+	if g.needsPostStream {
+		var res guardrails.Result
+		var postErr error
+		segments, overflow := g.AssembledSegments()
+		if overflow {
+			res, postErr = g.config.Engine.PostStreamOverflow()
+		} else {
+			eval := g.config.request()
+			eval.Segments = slices.Concat(segments, guardrails.InputProvenance(g.config.Input))
+			res, postErr = g.config.Engine.EvaluatePostStream(ctx, eval, g.config.Masks)
+		}
+		g.postDecisions = guardrail.MergeEvidence(g.postDecisions, res.Decisions)
+		if g.config.Record != nil {
+			g.config.Record(res.Decisions)
+		}
+		if postErr != nil {
+			g.heldTerminal = nil
+			return nil, postErr
+		}
+	}
+	if len(g.heldTerminal) > 0 {
+		out = append(out, g.heldTerminal...)
+		g.heldTerminal = nil
+	}
+	return out, nil
 }
 
 // Terminal tells the parallel input check when it must finish before delivery.

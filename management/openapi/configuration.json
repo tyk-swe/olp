@@ -2021,7 +2021,8 @@
                     "input",
                     "input_parallel",
                     "output",
-                    "output_stream"
+                    "output_stream",
+                    "output_async"
                   ]
                 },
                 "action": {

@@ -9,13 +9,14 @@ const (
 	InputParallel Phase = "input_parallel"
 	Output        Phase = "output"
 	OutputStream  Phase = "output_stream"
+	OutputAsync   Phase = "output_async"
 )
 
-var phases = [...]Phase{Input, InputParallel, Output, OutputStream}
+var phases = [...]Phase{Input, InputParallel, Output, OutputStream, OutputAsync}
 
 func (p Phase) Valid() bool { return slices.Contains(phases[:], p) }
 
-func OutputPhase(p Phase) bool { return p == Output || p == OutputStream }
+func OutputPhase(p Phase) bool { return p == Output || p == OutputStream || p == OutputAsync }
 
 type Action string
 
