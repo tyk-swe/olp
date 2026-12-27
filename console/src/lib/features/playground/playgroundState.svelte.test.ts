@@ -1261,4 +1261,72 @@ describe('playground composer', () => {
       { role: 'assistant', content: 'I see a 1x1 pixel.' }
     ]);
   });
+
+  it('recognizes a literal wildcard route, seeds target suffix suggestions, expands to a concrete slug, and blocks unexpanded submission', async () => {
+    const wildcardRoute = {
+      id: 'route-wild-1',
+      slug: 'team/chat/*',
+      state: 'active',
+      latest_revision: {
+        id: 'rev-wild-1',
+        revision: 1,
+        fidelity: { mode: 'transformed' },
+        operations: ['generation'],
+        targets: [
+          { provider_model: 'gpt-4o', available: true },
+          { provider_model: 'gpt-4o-mini', available: true },
+          { provider_model: '*', available: true }
+        ]
+      }
+    } as unknown as Awaited<ReturnType<typeof listRoutes>>[number];
+    const exactRoute = {
+      ...strictRouteFixture('support-chat'),
+      latest_revision: { id: 'rev-2', revision: 1, fidelity: { mode: 'transformed' }, operations: ['generation'] }
+    } as unknown as Awaited<ReturnType<typeof listRoutes>>[number];
+    vi.mocked(listRoutes).mockResolvedValue([wildcardRoute, exactRoute]);
+
+    const handler = vi.fn(async (req: Request) => {
+      route(req, 'POST', '/api/v1/playground');
+      expect(await req.json()).toMatchObject({ model: 'team/chat/gpt-4o', input: 'Hello' });
+      return json(playgroundResponse('Expanded reply'));
+    });
+    serve(handler);
+
+    const state = mountState(() => new PlaygroundState('team/chat/*')).value;
+    await eventually(() => expect(state.wildcardRoute?.slug).toBe('team/chat/*'));
+
+    expect(state.selectedRoute).toBeUndefined();
+    expect(state.wildcardPrefix).toBe('team/chat/');
+    expect(state.wildcardSuffix).toBe('');
+    expect(state.wildcardSuffixSuggestions).toEqual(['gpt-4o', 'gpt-4o-mini']);
+
+    // Submitting with empty suffix blocks request and points validation to wildcardSuffix
+    state.input = 'Hello';
+    await state.submit(submitEvent());
+    expect(state.validationField).toBe('wildcardSuffix');
+    expect(state.validationError).toContain('team/chat/*');
+    expect(handler).not.toHaveBeenCalled();
+
+    // Typing an invalid suffix stays bound to the wildcard route and blocks submission
+    state.setWildcardSuffix('../bad');
+    expect(state.wildcardRoute?.slug).toBe('team/chat/*');
+    expect(state.selectedRoute).toBeUndefined();
+    await state.submit(submitEvent());
+    expect(state.validationField).toBe('wildcardSuffix');
+    expect(handler).not.toHaveBeenCalled();
+
+    // Selecting a concrete suffix resolves selectedRoute, feeds Compare mode, and runs immediately
+    state.setWildcardSuffix('gpt-4o');
+    expect(state.model).toBe('team/chat/gpt-4o');
+    expect(state.selectedRoute?.slug).toBe('team/chat/*');
+    expect(state.validationError).toBe('');
+
+    state.setViewMode('compare');
+    expect(state.compare.lanes.map((lane) => lane.model)).toEqual(['team/chat/gpt-4o', 'support-chat']);
+    state.setViewMode('single');
+
+    await state.submit(submitEvent());
+    expect(handler).toHaveBeenCalledOnce();
+    expect(state.completedRequest?.model).toBe('team/chat/gpt-4o');
+  });
 });

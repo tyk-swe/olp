@@ -47,6 +47,14 @@ describe('route validation and serialization', () => {
     if (slug) expect(policyError({ ...policyForm(), enabled: true, limitTemplate: slug }) === '').toBe(valid);
   });
 
+  it('explains the single trailing /* rule when slug validation fails', () => {
+    for (const invalidWildcard of ['org/*/chat', 'org/*/*', 'org*', '*', '/*', 'org//*']) {
+      const error = validateRouteEditor({ ...route, slug: invalidWildcard });
+      expect(error).toMatch(/single trailing \/\*/i);
+    }
+    expect(validateRouteEditor({ ...route, slug: '.leading-dot' })).toMatch(/\/\*.*wildcard/i);
+  });
+
   it.each([
     ['route', 100],
     ['template', 64]

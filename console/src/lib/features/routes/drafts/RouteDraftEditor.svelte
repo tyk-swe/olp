@@ -22,11 +22,13 @@
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import RouteConnectDialog from './RouteConnectDialog.svelte';
+  import { isWildcardRouteSlug, wildcardRoutePrefix } from '#lib/routeIdentity.js';
   import { untrack } from 'svelte';
   let { routeId, draft, modelId, cloneId }: { routeId?: string; draft?: boolean; modelId?: string; cloneId?: string } =
     $props();
   const editor = untrack(() => new RouteDraftEditorState(routeId, draft, modelId, cloneId));
   let connectOpen = $state(false);
+  const wildcardPrefix = $derived(isWildcardRouteSlug(editor.slug) ? wildcardRoutePrefix(editor.slug) : '');
 </script>
 
 <PageTitle title={editor.isNew ? 'New route' : (editor.resource.data?.slug ?? 'Route')} />
@@ -108,7 +110,7 @@
         <div class="form-grid">
           <InputField
             label="Model slug"
-            hint="Sent by clients as the model name."
+            hint="Sent by clients as the model name. End with /* for a wildcard prefix route (e.g. team/chat/*)."
             autocomplete="off"
             error={editor.fieldErrors.slug}
             bind:value={editor.slug}
@@ -123,6 +125,12 @@
             </div>
           {/if}
         </div>
+        {#if wildcardPrefix}
+          <p class="wildcard-note" role="status" data-testid="route-wildcard-notice">
+            Wildcard prefix route: callers send concrete model names under <code>{wildcardPrefix}</code> (for example,
+            <code>{wildcardPrefix}gpt-4o</code>).
+          </p>
+        {/if}
       </section>
       <RouteTargets {editor} />
       <div>
@@ -203,5 +211,18 @@
   .operations :global(.check-field) {
     min-height: var(--control-height);
     font-weight: 400;
+  }
+  .wildcard-note {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
+  }
+  .wildcard-note code {
+    color: var(--foreground);
+    font-family: var(--font-mono);
   }
 </style>

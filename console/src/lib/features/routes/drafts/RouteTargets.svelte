@@ -23,9 +23,11 @@
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
+  import { isWildcardRouteSlug, wildcardRoutePrefix } from '#lib/routeIdentity.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const id = $props.id();
   const inventoryReady = $derived(editor.providerModels.isSuccess);
+  const wildcardPrefix = $derived(isWildcardRouteSlug(editor.slug) ? wildcardRoutePrefix(editor.slug) : '');
   let sectionEl = $state<HTMLElement>();
   let targetsListEl = $state<HTMLOListElement>();
 
@@ -54,6 +56,12 @@
       Add target
     </Button>
   </div>
+  {#if wildcardPrefix}
+    <p class="wildcard-targets-note" role="status" data-testid="targets-wildcard-notice">
+      Wildcard targets: requests under <code>{wildcardPrefix}</code> capture the trailing suffix and route to these targets—fixed
+      provider models serve matching suffixes directly, while wildcard targets forward the captured suffix.
+    </p>
+  {/if}
   <InputField
     type="search"
     label="Find provider models"
@@ -268,6 +276,19 @@
   }
   .target-lifecycle.danger {
     color: var(--danger);
+  }
+  .wildcard-targets-note {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
+  }
+  .wildcard-targets-note code {
+    color: var(--foreground);
+    font-family: var(--font-mono);
   }
 
   @media (max-width: 40rem) {
