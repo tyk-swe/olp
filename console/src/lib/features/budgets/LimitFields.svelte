@@ -1,12 +1,20 @@
 <script lang="ts">
+  import type { FieldErrors } from '#lib/editing/validation.js';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { costBasisLabels, keyScopedLimitFields, limitFields, type LimitForm } from './limitForm';
+  import { costBasisLabels, keyScopedLimitFields, limitFields, type LimitForm, type LimitKey } from './limitForm';
   let {
     form = $bindable(),
     keyScoped = false,
-    allowInheritedBasis = false
-  }: { form: LimitForm; prefix: string; keyScoped?: boolean; allowInheritedBasis?: boolean } = $props();
+    allowInheritedBasis = false,
+    errors = {}
+  }: {
+    form: LimitForm;
+    prefix: string;
+    keyScoped?: boolean;
+    allowInheritedBasis?: boolean;
+    errors?: FieldErrors<LimitKey>;
+  } = $props();
 </script>
 
 <div class="limits-grid">
@@ -16,6 +24,7 @@
       type="text"
       inputmode={field.kind === 'numeric' ? 'numeric' : field.kind === 'decimal' ? 'decimal' : undefined}
       placeholder={field.placeholder}
+      error={errors[field.key]}
       bind:value={form[field.key]}
     />
   {/each}

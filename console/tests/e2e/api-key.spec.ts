@@ -13,7 +13,9 @@ test('a new API key serves the published route and its usage is reported', async
   await page.getByLabel('Expires at (optional)', { exact: true }).fill(expiryA);
   await page.getByRole('button', { name: 'Create and show key' }).click();
   await expect(page.getByText('Select routes or groups, or explicitly allow all routes.')).toBeVisible();
-  await page.getByRole('checkbox', { name: route, exact: true }).check();
+  const routesPicker = page.getByRole('combobox', { name: 'Routes', exact: true });
+  await routesPicker.fill(route);
+  await page.getByRole('option', { name: new RegExp(`^${route}`) }).click();
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Create and show key' }).click();

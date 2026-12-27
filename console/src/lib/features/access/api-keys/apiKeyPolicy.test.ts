@@ -140,3 +140,22 @@ it('defaults enforcement_mode to hard, preserves soft mode on edit, and maps ser
   expect(buildApiKeyPolicyInput(edited, softKey).enforcement_mode).toBe('soft');
   expect(serverFields.enforcement_mode).toBe('enforcementMode');
 });
+
+it('allows switching to allowAllRoutes without clearing preserved route and route-group selections until save', () => {
+  const form = {
+    ...createApiKeyFormState(null),
+    name: 'Scoped-to-all key',
+    allowAllRoutes: true,
+    allowedRoutes: ['openai/gpt-4o'],
+    allowedRouteGroups: 'checkout-tier-1'
+  };
+  const compiled = compileApiKeyPolicy(form, { kind: 'create' });
+  expect(compiled.ok).toBe(true);
+  if (compiled.ok) {
+    expect(compiled.value.input).toMatchObject({
+      allow_all_routes: true,
+      allowed_routes: [],
+      allowed_route_groups: []
+    });
+  }
+});

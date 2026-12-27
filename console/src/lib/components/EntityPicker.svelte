@@ -20,6 +20,7 @@
     readonly = false,
     required = false,
     allowCustom = false,
+    maxlength,
     manualLabel,
     manualPlaceholder: customManualPlaceholder,
     onchange,
@@ -40,6 +41,7 @@
     readonly?: boolean;
     required?: boolean;
     allowCustom?: boolean;
+    maxlength?: number;
     manualLabel?: string;
     manualPlaceholder?: string;
     onchange?: (value: string) => void;
@@ -382,6 +384,9 @@
         } else {
           selectSingle(chosen.value);
         }
+      } else if (open && multiple && allowCustom && search.trim()) {
+        event.preventDefault();
+        toggleMulti(search.trim());
       }
     } else if (event.key === 'Backspace' && multiple && search === '' && selectedValues.length > 0) {
       event.preventDefault();
@@ -431,6 +436,7 @@
           {id}
           {name}
           class="mono"
+          {maxlength}
           value={manualValue}
           {disabled}
           {readonly}
@@ -496,6 +502,7 @@
           {name}
           type="text"
           role="combobox"
+          {maxlength}
           class="combobox-input"
           class:has-left-icon={open}
           class:has-clear={!multiple && !!value && !required && !disabled && !readonly}

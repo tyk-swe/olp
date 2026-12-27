@@ -294,7 +294,7 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
     await eventually(() => expect(findButton(target, '+ Add alert')?.disabled).toBe(false));
 
     setFieldValue(findControl(target, 'Key name'), 'soft-key');
-    const allowAll = findControl(target, 'Allow all current and future routes in scope', HTMLInputElement);
+    const allowAll = findControl(target, 'All routes in scope', HTMLInputElement);
     allowAll.click();
     setFieldValue(findControl(target, 'Monthly cost budget'), '250');
     setFieldValue(findControl(target, 'Enforcement mode', HTMLSelectElement), 'soft', 'change');
@@ -385,6 +385,138 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
       expect(target.textContent).toContain('API key saved, but threshold alerts could not be updated.')
     );
     expect(navigation.navigated).toEqual([]);
+  });
+
+  it('switches route scope in one click while preserving selections, searches routes and route groups, unifies Budgets & Limits, and aligns spend reset copy', async () => {
+    const patches = vi.fn<(body: UpdateApiKeyInput) => void>();
+    const projectKey = apiKey({
+      ...baseKey,
+      project_id: 'proj-1',
+      project_name: 'Core Platform Production',
+      allowed_routes: ['openai/gpt-4o'],
+      allowed_route_groups: ['checkout-tier-1'],
+      model_limits: { 'anthropic/claude-sonnet-4-20250514': { monthly_cost_limit: '400.00' } }
+    });
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${projectKey.id}`]: () => projectKey,
+        'GET /api/v1/routes': {
+          items: [
+            {
+              id: 'r-1',
+              slug: 'openai/gpt-4o',
+              etag: 'e1',
+              state: 'active',
+              project_id: 'proj-1',
+              revision_count: 1,
+              latest_revision: {
+                revision: 1,
+                operations: ['generation'],
+                targets: [],
+                activated_at: '2026-01-01T00:00:00Z'
+              }
+            },
+            {
+              id: 'r-2',
+              slug: 'anthropic/claude-sonnet-4',
+              etag: 'e2',
+              state: 'active',
+              project_id: 'proj-1',
+              revision_count: 1,
+              latest_revision: {
+                revision: 1,
+                operations: ['generation'],
+                targets: [],
+                activated_at: '2026-01-01T00:00:00Z'
+              }
+            }
+          ]
+        },
+        'GET /api/v1/projects/proj-1/route-groups': {
+          etag: 'rg-1',
+          groups: { 'checkout-tier-1': ['openai/gpt-4o'], 'batch-jobs': ['anthropic/claude-sonnet-4'] }
+        },
+        [`PATCH /api/v1/api-keys/${projectKey.id}`]: async (request) => {
+          patches((await request.json()) as UpdateApiKeyInput);
+          return { etag: 'etag-next', runtime_generation: runtimeGeneration };
+        }
+      }),
+      ['read', 'keys', 'configure']
+    );
+
+    const { target } = mountWithState(
+      ApiKeyEditorPage,
+      { keyId: projectKey.id, RoutingPolicyEditor },
+      { attach: true }
+    );
+    await eventually(() => expect(findButton(target, 'Save and publish')).toBeDefined());
+
+    // Verify unified Budgets & Limits section and three focused disclosures
+    const headings = [...target.querySelectorAll('h2')].map((h) => h.textContent?.trim());
+    expect(headings).toContain('Budgets & Limits');
+    const summaries = [...target.querySelectorAll('details > summary')].map((s) => s.textContent?.trim());
+    expect(summaries).toContain('Access & Identity');
+    expect(summaries).toContain('Network & Rotation');
+    expect(summaries).toContain('Attribution & Metadata');
+    expect(summaries).not.toContain('Advanced access & limits');
+
+    // Verify spend reset selector and confirmation modal copy
+    const resetSelect = await eventually(() => {
+      const el = target.querySelector<HTMLSelectElement>('select[aria-label="Reset scope"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(resetSelect.options[0].textContent).toBe('All budget windows');
+    clickButton(target, 'Reset spend');
+    await eventually(() => expect(target.textContent).toContain('Historical usage records are preserved'));
+    expect(target.textContent).not.toContain('Historical usage facts');
+    clickButton(target, 'Cancel');
+
+    // Verify route and route-group chips exist and switching to All routes in scope disables pickers without losing selections
+    const routesInput = findControl(target, 'Routes', HTMLInputElement);
+    const groupsInput = findControl(target, 'Route groups', HTMLInputElement);
+    expect(routesInput.disabled).toBe(false);
+    expect(groupsInput.disabled).toBe(false);
+    expect(target.textContent).toContain('openai/gpt-4o');
+    expect(target.textContent).toContain('checkout-tier-1');
+
+    // Search and add a second route group via EntityPicker
+    groupsInput.focus();
+    await eventually(() =>
+      expect([...target.querySelectorAll('[role="option"]')].some((o) => o.textContent?.includes('batch-jobs'))).toBe(
+        true
+      )
+    );
+    const batchOption = [...target.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
+      o.textContent?.includes('batch-jobs')
+    )!;
+    batchOption.click();
+    await eventually(() => expect(target.textContent).toContain('batch-jobs'));
+
+    // One-click switch to All routes in scope
+    const allRoutesRadio = findControl(target, 'All routes in scope', HTMLInputElement);
+    allRoutesRadio.click();
+    await eventually(() => expect(routesInput.disabled).toBe(true));
+    expect(groupsInput.disabled).toBe(true);
+
+    // Switching back restores preserved chips
+    const selectedRoutesRadio = findControl(target, 'Selected routes and groups', HTMLInputElement);
+    selectedRoutesRadio.click();
+    await eventually(() => expect(routesInput.disabled).toBe(false));
+    expect(target.textContent).toContain('openai/gpt-4o');
+    expect(target.textContent).toContain('batch-jobs');
+
+    // Switch to All routes in scope and save -> sends allow_all_routes: true with empty arrays
+    allRoutesRadio.click();
+    await eventually(() => expect(routesInput.disabled).toBe(true));
+    submitForm(target);
+    await eventually(() => expect(patches).toHaveBeenCalledOnce());
+    expect(patches.mock.calls[0][0]).toMatchObject({
+      allow_all_routes: true,
+      allowed_routes: [],
+      allowed_route_groups: []
+    });
   });
 });
 
@@ -832,10 +964,19 @@ describe('ApiKeyEditorPage onboarding handoffs', () => {
   async function createKeyWithDialog() {
     navigation.currentPath = '/keys/new';
     const { target } = mountWithState(ApiKeyEditorPage, { RoutingPolicyEditor }, { attach: true });
-    await eventually(() => expect(findControl(target, 'chat-route')).toBeDefined());
+    await eventually(() => expect(findControl(target, 'Routes', HTMLInputElement)).toBeDefined());
     setFieldValue(findControl(target, 'Key name'), 'onboarding-key');
-    const routeCheckbox = findControl(target, 'chat-route');
-    if (routeCheckbox instanceof HTMLInputElement && !routeCheckbox.checked) routeCheckbox.click();
+    const routesInput = findControl(target, 'Routes', HTMLInputElement);
+    routesInput.focus();
+    await eventually(() =>
+      expect([...target.querySelectorAll('[role="option"]')].some((o) => o.textContent?.includes('chat-route'))).toBe(
+        true
+      )
+    );
+    const routeOption = [...target.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
+      o.textContent?.includes('chat-route')
+    )!;
+    routeOption.click();
     submitForm(target);
     await eventually(() => expect(target.textContent).toContain('olp_test_secret_123'));
     return target;

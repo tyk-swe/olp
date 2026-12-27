@@ -132,11 +132,11 @@ export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey |
     project_id: state.projectId || null,
     budget_group_id: state.budgetGroupId || null,
     scopes: state.scopes,
-    allowed_routes: state.allowedRoutes,
+    allowed_routes: state.allowAllRoutes ? [] : state.allowedRoutes,
     allow_all_routes: state.allowAllRoutes,
     allowed_toolsets: groupNames(state.allowedToolsets),
     allowed_agents: groupNames(state.allowedAgents),
-    allowed_route_groups: groupNames(state.allowedRouteGroups),
+    allowed_route_groups: state.allowAllRoutes ? [] : groupNames(state.allowedRouteGroups),
     rotation_interval_days: state.rotationIntervalDays.trim() ? Number(state.rotationIntervalDays) : null,
     allowed_cidrs: keyCIDRs(state.allowedCIDRs),
     requests_per_minute: optionalWholeNumber(state.requestsPerMinute),
@@ -248,7 +248,7 @@ export function compileApiKeyPolicy(
   );
   const restricted = Boolean(form.allowedRoutes.length || groupNames(form.allowedRouteGroups).length);
   const routeError =
-    form.allowAllRoutes === restricted
+    !form.allowAllRoutes && !restricted
       ? { allowedRoutes: 'Select routes or groups, or explicitly allow all routes.' }
       : {};
   const errors = {
@@ -265,6 +265,10 @@ export function compileApiKeyPolicy(
       )
     : undefined;
   const limitTemplate = form.limitTemplate.trim();
+  const routeGroupError = form.allowAllRoutes
+    ? ''
+    : groupNamesError(groupNames(form.allowedRouteGroups)) ||
+      (groupNames(form.allowedRouteGroups).length && !project ? 'Route groups require a project-scoped key.' : '');
   const formError = rotationError
     ? rotationError
     : limitTemplate && (!project || !validRouteSlug(limitTemplate))
@@ -275,13 +279,18 @@ export function compileApiKeyPolicy(
           namedLimitsError(form.modelLimits, 'model') ||
           policyError(form.endUserPolicy) ||
           attributionError(form.attributionPolicy) ||
-          groupNamesError(groupNames(form.allowedRouteGroups)) ||
-          (groupNames(form.allowedRouteGroups).length && !project
-            ? 'Route groups require a project-scoped key.'
-            : '') ||
+          routeGroupError ||
           (form.scopes.length ? '' : 'Select at least one scope.');
   if (formError || Object.keys(errors).length)
-    return { ok: false, fieldErrors: { ...errors, ...(formError ? { advanced: formError } : {}) } };
+    return {
+      ok: false,
+      fieldErrors: {
+        ...errors,
+        ...(rotationError ? { rotationIntervalDays: rotationError } : {}),
+        ...(routeGroupError ? { allowedRouteGroups: routeGroupError } : {}),
+        ...(formError ? { advanced: formError } : {})
+      }
+    };
   const input = buildApiKeyPolicyInput(form, editing);
   if (context.kind === 'create') return { ok: true, value: { kind: 'create', input } };
   const { project_id: _project, ...update } = input;
