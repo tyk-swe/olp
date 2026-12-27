@@ -1,20 +1,12 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
-  import { page } from '$app/state';
   import GuardrailsPage from '#lib/features/guardrails/GuardrailsPage.svelte';
-  import type { TestDrawerMode } from '#lib/features/guardrails/GuardrailTestDrawer.svelte';
+  import { useGuardrailsTestDrawerUrl } from '#lib/features/guardrails/testDrawerUrl.svelte.js';
 
-  const testParam = $derived(page.url.searchParams.get('test'));
-  const initialTestMode = $derived<TestDrawerMode | null>(
-    testParam === 'preview' || testParam === 'try' ? testParam : null
-  );
-
-  function clearTestParam() {
-    if (!page.url.searchParams.has('test')) return;
-    const search = new URLSearchParams([...page.url.searchParams].filter(([key]) => key !== 'test')).toString();
-    void goto(resolve(`guardrails/policies${search ? `?${search}` : ''}`), { replace: true, reset: false });
-  }
+  const testDrawerUrl = useGuardrailsTestDrawerUrl('policies');
 </script>
 
-<GuardrailsPage tab="policies" {initialTestMode} onCloseTestDrawer={clearTestParam} />
+<GuardrailsPage
+  tab="policies"
+  initialTestMode={testDrawerUrl.initialTestMode}
+  onCloseTestDrawer={testDrawerUrl.clearTestParam}
+/>
