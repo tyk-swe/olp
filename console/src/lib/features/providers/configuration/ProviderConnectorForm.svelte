@@ -10,7 +10,7 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ConnectionField } from '#lib/features/providers/wizard/connectionValidation.js';
@@ -92,31 +92,26 @@
           error={errors.profileId}
         />{/if}
       {#if manual && (!plugin || draft.profileId)}
-        <FormField
+        <InputField
           label={draft.kind === 'azure_ai_search' ? 'Index name' : probePrompt.label}
           error={errors.model}
           required
-        >
-          {#snippet control(attributes)}<input
-              {...attributes}
-              bind:value={draft.model}
-              placeholder={probePrompt.placeholder}
-            />{/snippet}
-        </FormField>
+          bind:value={draft.model}
+          placeholder={probePrompt.placeholder}
+        />
       {/if}
       {#if credentialRequired && !draft.useExternalCredential}
-        <FormField
+        <InputField
           label={draft.authMode === 'api_key'
             ? 'API key'
             : (selectedSpec.auth_modes.find((auth) => auth.mode === draft.authMode)?.label ?? 'Credential')}
           error={errors.credential}
           full
           required={!lockKind}
-        >
-          {#snippet control(attributes)}
-            <input {...attributes} type="password" autocomplete="new-password" bind:value={draft.credential} />
-          {/snippet}
-        </FormField>
+          type="password"
+          autocomplete="new-password"
+          bind:value={draft.credential}
+        />
       {/if}
     </div>
     <Advanced
@@ -136,13 +131,13 @@
         <ProjectScopeField id="provider-project" bind:value={draft.projectId} disabled={Boolean(busy) || lockKind} />
         <ProviderConnectionFields bind:values={draft} spec={selectedSpec} advanced {showEndpoint} {errors} />
         {#if draft.authMode === 'headers'}
-          <FormField label="Credential header names" error={errors.credentialHeaders} full>
-            {#snippet control(attributes)}<input
-                {...attributes}
-                bind:value={draft.credentialHeaders}
-                placeholder="authorization, x-account-id"
-              />{/snippet}
-          </FormField>
+          <InputField
+            label="Credential header names"
+            error={errors.credentialHeaders}
+            full
+            bind:value={draft.credentialHeaders}
+            placeholder="authorization, x-account-id"
+          />
         {/if}
         {#if credentialRequired}
           <CheckField label="Use an external secret reference" bind:checked={draft.useExternalCredential} />
@@ -154,13 +149,12 @@
           {/if}
         {/if}
         {#if !manual}
-          <FormField label="Seed model (optional)" error={errors.model}>
-            {#snippet control(attributes)}<input
-                {...attributes}
-                bind:value={draft.model}
-                placeholder={probePrompt.placeholder}
-              />{/snippet}
-          </FormField>
+          <InputField
+            label="Seed model (optional)"
+            error={errors.model}
+            bind:value={draft.model}
+            placeholder={probePrompt.placeholder}
+          />
         {/if}
       </div>
       {#if advancedOpened}

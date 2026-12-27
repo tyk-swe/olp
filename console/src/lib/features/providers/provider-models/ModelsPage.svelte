@@ -5,6 +5,7 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import FilterStatus from '#lib/components/FilterStatus.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import CapabilityEditor from './CapabilityEditor.svelte';
@@ -251,18 +252,19 @@
 </div>
 
 <div class="filter-bar" role="search">
-  <label class="form-field search">
-    <span class="sr-only">Search models</span><input
-      bind:this={searchInputEl}
-      type="search"
-      bind:value={search}
-      oninput={() => {
-        if (search === '') debounce.applyNow();
-        else debounce.schedule();
-      }}
-      placeholder="Search models or providers"
-    />
-  </label>
+  <InputField
+    inline
+    class="search"
+    bind:inputEl={searchInputEl}
+    label="Search models"
+    type="search"
+    bind:value={search}
+    oninput={() => {
+      if (search === '') debounce.applyNow();
+      else debounce.schedule();
+    }}
+    placeholder="Search models or providers"
+  />
   <SelectField label="Client surface" bind:value={surface} onchange={debounce.applyNow} options={surfaceLabels} />
   <SelectField
     label="Route eligibility"
@@ -388,7 +390,7 @@
 {/if}
 
 <style>
-  .search {
+  .filter-bar :global(.search) {
     flex: 1 1 16rem;
     max-width: 30rem;
   }

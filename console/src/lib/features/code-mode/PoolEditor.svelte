@@ -7,7 +7,6 @@
   import { ownedPairedQuery } from './runners/api.js';
   import { hasPairedRunnerAccount } from './inventory';
   import FieldError from '#lib/components/FieldError.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -202,21 +201,19 @@
         {#each accountIds as id (id)}
           {@const account = accounts.find((item) => item.id === id)}
           {#if account}
-            <FormField label={`Weight for ${account.name}`} error={fieldErrors[`weight:${id}`]} full>
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  type="number"
-                  min="1"
-                  max="2147483647"
-                  step="1"
-                  value={accountWeights[account.id] ?? 1}
-                  oninput={(event) => {
-                    accountWeights = { ...accountWeights, [account.id]: event.currentTarget.valueAsNumber };
-                  }}
-                />
-              {/snippet}
-            </FormField>
+            <InputField
+              label={`Weight for ${account.name}`}
+              error={fieldErrors[`weight:${id}`]}
+              full
+              type="number"
+              min="1"
+              max="2147483647"
+              step="1"
+              value={accountWeights[account.id] ?? 1}
+              oninput={(event) => {
+                accountWeights = { ...accountWeights, [account.id]: event.currentTarget.valueAsNumber };
+              }}
+            />
           {/if}
         {/each}
       </Advanced>

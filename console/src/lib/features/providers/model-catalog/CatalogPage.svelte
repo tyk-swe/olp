@@ -10,6 +10,7 @@
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import FilterStatus from '#lib/components/FilterStatus.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
 
@@ -33,9 +34,9 @@
     {@render refresh()}
   </div>
 {/if}
-<label class="form-field catalog-search">
-  Find a route<input type="search" bind:value={search} placeholder="Route name" />
-</label>
+<div class="catalog-search">
+  <InputField label="Find a route" type="search" bind:value={search} placeholder="Route name" />
+</div>
 <FilterStatus
   count={models.length}
   filtering={Boolean(search.trim())}

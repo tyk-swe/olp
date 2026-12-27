@@ -3,7 +3,6 @@
   import FormDialog from '#lib/components/FormDialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
@@ -133,17 +132,14 @@
             {/if}
           {/if}
           {#each ruleEvents[ruleEvent].fields as field (field.key)}
-            <FormField label={field.label} error={errors[field.key]}>
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  inputmode={field.inputmode}
-                  value={draft.values[field.key] ?? ''}
-                  oninput={(e) => (draft.values = { ...draft.values, [field.key]: e.currentTarget.value })}
-                  placeholder="Default"
-                />
-              {/snippet}
-            </FormField>
+            <InputField
+              label={field.label}
+              error={errors[field.key]}
+              inputmode={field.inputmode}
+              value={draft.values[field.key] ?? ''}
+              oninput={(e) => (draft.values = { ...draft.values, [field.key]: e.currentTarget.value })}
+              placeholder="Default"
+            />
           {/each}
           {#if draft.event === 'route.latency'}
             <SelectField

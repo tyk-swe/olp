@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { listSettings, settingsKeys } from '#lib/features/settings/api.js';
@@ -122,29 +122,23 @@
         ? `Overrides installation default (${inherited} ${spec.unit}).`
         : `Inherits installation default (${inherited} ${spec.unit}).`}
       {@const hint = `${spec.providerHelp} ${statusHint}`}
-      <FormField
+      <InputField
         id={`${idPrefix}-health-${spec.field}`}
         label={spec.providerLabel}
         {hint}
         {error}
         unit={spec.unit}
         unitLabel={spec.unit}
-      >
-        {#snippet control(attrs)}
-          <input
-            {...attrs}
-            type="number"
-            inputmode="numeric"
-            min={spec.min}
-            max={spec.max}
-            step="1"
-            placeholder={`${inherited} (default)`}
-            value={currentValue}
-            {disabled}
-            oninput={(event) => updateField(spec, event.currentTarget.value)}
-          />
-        {/snippet}
-      </FormField>
+        type="number"
+        inputmode="numeric"
+        min={spec.min}
+        max={spec.max}
+        step="1"
+        placeholder={`${inherited} (default)`}
+        value={currentValue}
+        {disabled}
+        oninput={(event) => updateField(spec, event.currentTarget.value)}
+      />
     {/each}
   </div>
   {#if hasOverrides}

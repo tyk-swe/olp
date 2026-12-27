@@ -4,7 +4,6 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -112,12 +111,13 @@
       <FormRequiredLegend />
       <fieldset class="stack" disabled={saml.busy || !editable}>
         <legend>Identity provider</legend><CheckField bind:checked={draft.enabled} label="Enable SAML sign-in" />
-        <FormField label="Metadata URL" error={saml.fieldErrors.url}>
-          {#snippet control(attributes)}
-            <input {...attributes} type="url" bind:value={url} />
-            <small>Review the imported XML before saving.</small>
-          {/snippet}
-        </FormField>
+        <InputField
+          label="Metadata URL"
+          error={saml.fieldErrors.url}
+          hint="Review the imported XML before saving."
+          type="url"
+          bind:value={url}
+        />
         <Button busy={saml.key === 'import'} disabled={!url.trim() || saml.busy} onclick={importMetadata}>
           Import metadata
         </Button>
