@@ -2,10 +2,22 @@ import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { mountWithState } from '#test/mount.js';
+import { findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import BatchJobsPage from './BatchJobsPage.svelte';
 import { batchJobUrl } from './batchJobListState.js';
 import type { BatchJob } from './api.js';
+
+const gotoMock = vi.hoisted(() => vi.fn());
+let currentUrl = $state(new URL('http://console.test/batch-jobs'));
+
+vi.mock('$app/state', () => ({
+  page: {
+    get url() {
+      return currentUrl;
+    }
+  }
+}));
+vi.mock('$app/navigation', () => ({ goto: gotoMock }));
 
 const sampleJob: BatchJob = {
   id: '11111111-1111-1111-1111-111111111111',
@@ -141,4 +153,55 @@ it('renders batch job detail, bounded preview, and guardrails tab', async () => 
     expect(target.textContent).toContain('pii-check');
     expect(target.textContent).toContain('Drop line');
   });
+});
+
+it('announces batch job filter counts and restored counts through the QueryTable live status region', async () => {
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/batch-jobs') {
+        const stateFilter = url.searchParams.get('state');
+        if (stateFilter === 'failed') {
+          return json({ items: [], next_cursor: null });
+        }
+        return json({ items: [sampleJob], next_cursor: null });
+      }
+      if (
+        url.pathname === '/api/v1/routes' ||
+        url.pathname === '/api/v1/api-keys' ||
+        url.pathname === '/api/v1/providers'
+      ) {
+        return json({ items: [] });
+      }
+      return json({ title: 'not found' }, 404);
+    },
+    ['read']
+  );
+
+  const listState = $state(batchJobUrl.state(new URLSearchParams()));
+  currentUrl = new URL('http://console.test/batch-jobs');
+  gotoMock.mockImplementation(async (href: string) => {
+    const nextUrl = new URL(href, 'http://console.test');
+    currentUrl = nextUrl;
+    Object.assign(listState, batchJobUrl.state(nextUrl.searchParams));
+  });
+  const { target } = mountWithState(BatchJobsPage, { listState }, { attach: true });
+
+  await eventually(() => expect(target.textContent).toContain('gpt-4o-batch'));
+  const status = target.querySelector('.job-results p.sr-only[role="status"]');
+  expect(status).not.toBeNull();
+  expect(status?.textContent).toBe('');
+
+  const stateSelect = findControl(target, 'State', HTMLSelectElement);
+  setFieldValue(stateSelect, 'completed');
+  submitForm(target);
+  await eventually(() => expect(status?.textContent).toBe('1 matching batch job'));
+
+  setFieldValue(stateSelect, 'failed');
+  submitForm(target);
+  await eventually(() => expect(status?.textContent).toBe('No matching batch jobs'));
+
+  findButton(target, 'Clear')?.click();
+  flushSync();
+  await eventually(() => expect(status?.textContent).toBe('1 batch job'));
 });

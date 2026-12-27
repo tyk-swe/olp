@@ -8,6 +8,7 @@
     label?: string;
     copiedLabel?: string;
     context?: string;
+    disabled?: boolean;
     autofocus?: boolean;
     class?: ClassValue;
   };
@@ -22,6 +23,7 @@
     copiedLabel = 'Copied',
     context,
     ariaLabel,
+    disabled = false,
     autofocus = false,
     iconOnly = false,
     class: className = 'button button-secondary button-sm'
@@ -35,6 +37,7 @@
   const iconAriaLabel = $derived(ariaLabel ?? composedLabel);
 
   async function copy() {
+    if (disabled) return;
     const copying = value;
     let copied: boolean;
     try {
@@ -54,6 +57,7 @@
 <button
   class={className}
   type="button"
+  {disabled}
   aria-label={iconOnly ? iconAriaLabel : undefined}
   title={iconOnly ? (current?.copied ? copiedLabel : iconAriaLabel) : undefined}
   data-autofocus={autofocus || undefined}

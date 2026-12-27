@@ -1,9 +1,14 @@
 import { flushSync } from 'svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toasts } from '#lib/components/toasts.svelte.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import SavedFilters from './SavedFilters.svelte';
+
+afterEach(() => {
+  toasts.clear();
+});
 
 const projectId = '00000000-0000-4000-8000-000000000404';
 
@@ -129,6 +134,7 @@ describe('SavedFilters', () => {
       expect(writeText).toHaveBeenCalledTimes(1);
       expect(writeText.mock.calls[0][0]).toContain('dimension=model');
       expect(writeText.mock.calls[0][0]).toContain('attribution=env%3Dprod');
+      expect(target.querySelector('[role="status"]')?.textContent?.trim()).toBe('Link copied');
     });
 
     // Select personal editable view and delete it.
@@ -142,6 +148,7 @@ describe('SavedFilters', () => {
       expect(requests.some((r) => r.method === 'DELETE' && r.path === `/api/v1/saved-views/${personalView.id}`)).toBe(
         true
       );
+      expect(toasts.items.map((toast) => toast.message)).toContain('Deleted view “My personal slice”.');
     });
 
     // Save current multi-tag filters as a new view.
@@ -167,6 +174,7 @@ describe('SavedFilters', () => {
           attribution_match: 'any'
         }
       });
+      expect(toasts.items.map((toast) => toast.message)).toContain('Saved view “Payments OR Prod”.');
     });
   });
 });
