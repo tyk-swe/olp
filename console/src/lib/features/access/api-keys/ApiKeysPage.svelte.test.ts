@@ -593,6 +593,73 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
       route_limits: { 'openai/gpt-4o': { daily_cost_limit: '25.00' } }
     });
   });
+
+  it('does not mark the policy form dirty when changing the reset scope selector', async () => {
+    const keyWithModelLimit = {
+      ...baseKey,
+      model_limits: { 'claude-sonnet-4-20250514': { monthly_cost_limit: '250.00' } }
+    };
+    const editor = renderEditor({ onGetKey: () => json(keyWithModelLimit) });
+
+    let select: HTMLSelectElement | null = null;
+    await eventually(() => {
+      select = editor.target.querySelector<HTMLSelectElement>('select[aria-label="Reset scope"]');
+      expect(select).not.toBeNull();
+    });
+
+    select!.value = 'claude-sonnet-4-20250514';
+    select!.dispatchEvent(new Event('input', { bubbles: true }));
+    select!.dispatchEvent(new Event('change', { bubbles: true }));
+
+    // Navigating away via Cancel should proceed without triggering the unsaved-changes guard
+    clickButton(editor.target, 'Cancel');
+    await eventually(() => expect(navigation.navigated).toEqual(['/keys']));
+
+    // Real policy edits still trigger the unsaved-changes guard
+    navigation.navigated.length = 0;
+    setFieldValue(editor.nameInput(), 'renamed-key');
+    clickButton(editor.target, 'Cancel');
+    await tick();
+    expect(navigation.navigated).toEqual([]);
+  });
+
+  it('reports a spend-reset error instead of an API key save error when post-reset refresh fails', async () => {
+    let getCount = 0;
+    const keyWithModelLimit = {
+      ...baseKey,
+      model_limits: { 'claude-sonnet-4-20250514': { monthly_cost_limit: '250.00' } }
+    };
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${baseKey.id}`]: () => {
+          getCount++;
+          return getCount === 1 ? json(keyWithModelLimit) : problem(503, 'Database unavailable');
+        },
+        [`POST /api/v1/api-keys/${baseKey.id}/reset-spend`]: () => ({
+          etag: 'etag-reset-1',
+          spend_reset_at: '2026-01-02T00:00:00Z'
+        })
+      }),
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Reset spend')).toBeDefined());
+
+    clickButton(target, 'Reset spend');
+    await eventually(() => expect(target.querySelector('dialog')).not.toBeNull());
+
+    const confirmButton = findButton(target.querySelector('dialog')!, 'Reset spend');
+    expect(confirmButton).toBeDefined();
+    confirmButton!.click();
+
+    await eventually(() => {
+      const alert = target.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain('Spend reset, but refreshing failed.');
+      expect(alert?.textContent).not.toContain('API key saved');
+    });
+  });
 });
 
 it('opens one key without reading the key list', async () => {

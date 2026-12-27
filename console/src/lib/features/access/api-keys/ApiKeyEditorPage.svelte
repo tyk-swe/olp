@@ -102,7 +102,11 @@
     void goto(resolve('keys'));
   }
 
-  async function refreshSaved(current: () => boolean, includeNotifications = false) {
+  async function refreshSaved(
+    current: () => boolean,
+    includeNotifications = false,
+    failurePrefix = 'API key saved, but refreshing failed.'
+  ) {
     const refreshed = await readResult(() =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: apiKeyKeys.root }, { throwOnError: true }),
@@ -112,8 +116,7 @@
           : [])
       ])
     );
-    if (!refreshed.ok && current())
-      write.check(formProblem(`API key saved, but refreshing failed. ${errorMessage(refreshed.error)}`));
+    if (!refreshed.ok && current()) write.check(formProblem(`${failurePrefix} ${errorMessage(refreshed.error)}`));
   }
 
   function submit(result: ApiKeyPolicyResult, alertsPlan: InlineAlertsPlan | null = null) {
@@ -225,7 +228,7 @@
           editing = { ...editing, etag: result.etag, spend_reset_at: result.spend_reset_at };
         }
         notify(model ? `Reset spend for ${target.name} (${model}).` : `Reset spend for ${target.name}.`);
-        await refreshSaved(current);
+        await refreshSaved(current, false, 'Spend reset, but refreshing failed.');
       },
       { key: 'reset-spend', serverFields }
     );

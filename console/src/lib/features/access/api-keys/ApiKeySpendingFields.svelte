@@ -27,6 +27,12 @@
   let selectedModel = $state('');
   let confirmingReset = $state(false);
 
+  $effect(() => {
+    if (selectedModel && !modelLimitNames.includes(selectedModel)) {
+      selectedModel = '';
+    }
+  });
+
   const resetScopeLabel = $derived(selectedModel ? `model "${selectedModel}"` : 'all budget windows on this key');
 </script>
 
@@ -73,7 +79,7 @@
 </div>
 
 {#if canReset && onResetSpend}
-  <div class="spend-reset">
+  <div class="spend-reset" oninput={(event) => event.stopPropagation()} onchange={(event) => event.stopPropagation()}>
     <div class="spend-reset-info">
       <strong>Reset spend</strong>
       <small>
@@ -158,6 +164,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-tight);
+    min-width: 0;
+    max-width: 100%;
     padding: 0.875rem 1rem;
     border: 1px solid var(--border-hairline);
     border-radius: var(--radius-item);
@@ -165,20 +173,24 @@
 
   .spend-reset-info {
     display: grid;
+    min-width: 0;
     gap: 0.125rem;
   }
 
   .spend-reset-controls {
     display: flex;
-    max-width: 100%;
-    min-width: 0;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .spend-reset-controls :global(select) {
+    min-width: 0;
     max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   @media (max-width: 40rem) {

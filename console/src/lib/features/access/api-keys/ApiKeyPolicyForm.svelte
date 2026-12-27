@@ -178,7 +178,8 @@
 
   guardUnsavedChanges(() => dirty || alertsDirty);
 
-  function touch() {
+  function touch(event?: Event) {
+    if (event?.target instanceof Element && event.target.closest('.spend-reset')) return;
     editRevision++;
     dirty = true;
   }
