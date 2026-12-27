@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
@@ -16,7 +18,10 @@ import (
 )
 
 type stubStreamableRuntime struct {
-	auth *authority.Authority
+	auth            *authority.Authority
+	rel             *release.Release
+	authResourceErr error
+	authMCPToolErr  error
 }
 
 func (r *stubStreamableRuntime) AuthenticateTaskCapability(context.Context, string) (*authority.Authority, error) {
@@ -31,14 +36,14 @@ func (r *stubStreamableRuntime) Authenticate(string) (*authority.Authority, erro
 	return r.auth, nil
 }
 
-func (r *stubStreamableRuntime) Release() *release.Release { return nil }
+func (r *stubStreamableRuntime) Release() *release.Release { return r.rel }
 
 func (r *stubStreamableRuntime) AuthorizeAgentResource(authority.Authority, string, string, string, string) error {
-	return nil
+	return r.authResourceErr
 }
 
 func (r *stubStreamableRuntime) AuthorizeMCPTool(authority.Authority, string, string, string, string, string) error {
-	return nil
+	return r.authMCPToolErr
 }
 
 type streamableSessionCommander struct {
@@ -375,4 +380,204 @@ func TestStreamableGETRemainsMethodNotAllowed(t *testing.T) {
 	if allow := rec.Header().Get("Allow"); allow != "POST, DELETE" {
 		t.Fatalf("Allow = %q, want POST, DELETE", allow)
 	}
+}
+
+func TestStreamablePreInitPingAndParamsValidation(t *testing.T) {
+	t.Parallel()
+
+	digest := strings.Repeat("a", 64)
+	liveAlias := ids.ToolAlias(testMCPLiveServerID, "lookup")
+	protocol := messages.SupportedProtocols()[0]
+
+	makeServer := func(t *testing.T, authResourceErr, authMCPToolErr error) *http.ServeMux {
+		t.Helper()
+		auth := testMCPAuthority()
+		auth.Policy = authority.KeyPolicy{Scopes: []string{"tools"}}
+		rel := newMixedToolsetRelease(t, []agent.Tool{
+			{ServerID: testMCPLiveServerID, RevisionID: testMCPLiveServerRev, CatalogDigest: digest, Name: "lookup", Alias: liveAlias},
+		})
+
+		src := &sessionReplySource{}
+		tmp, err := sessions.New(src, "test:capture")
+		if err != nil {
+			t.Fatal(err)
+		}
+		created, err := tmp.Create(t.Context(), sessions.Record{
+			ID:                "sess-1",
+			Binding:           sessions.BindingOf(auth),
+			Protocol:          protocol,
+			ToolsetID:         testMCPToolsetID,
+			ToolsetRevisionID: testMCPRevisionID,
+			ReleaseID:         testMCPReleaseID,
+			Initialized:       false,
+		})
+		if err != nil || !created {
+			t.Fatalf("capture session fields: created=%v err=%v", created, err)
+		}
+
+		commander := &streamableSessionCommander{
+			touchFields: src.fields,
+			initReply:   int64(1),
+		}
+		store, err := sessions.New(commander, "test:streamable")
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := New(ServerOptions{
+			Runtime: &stubStreamableRuntime{
+				auth:            &auth,
+				rel:             rel,
+				authResourceErr: authResourceErr,
+				authMCPToolErr:  authMCPToolErr,
+			},
+			Sessions: store,
+		})
+		mux := http.NewServeMux()
+		server.Register(mux)
+		return mux
+	}
+
+	postMCP := func(mux *http.ServeMux, body, sessionID, protoVersion string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer test-secret")
+		if sessionID != "" {
+			req.Header.Set("Mcp-Session-Id", sessionID)
+		}
+		if protoVersion != "" {
+			req.Header.Set("MCP-Protocol-Version", protoVersion)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("uninitialized session allows ping", func(t *testing.T) {
+		mux := makeServer(t, nil, nil)
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{name: "omitted params", body: `{"jsonrpc":"2.0","id":1,"method":"ping"}`},
+			{name: "empty object params", body: `{"jsonrpc":"2.0","id":2,"method":"ping","params":{}}`},
+			{name: "empty array params", body: `{"jsonrpc":"2.0","id":3,"method":"ping","params":[]}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rec := postMCP(mux, tc.body, "sess-1", protocol)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusOK, rec.Body.String())
+				}
+				var env messages.Envelope
+				if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+					t.Fatalf("decode envelope (%s): %v", rec.Body.String(), err)
+				}
+				if env.Error != nil {
+					t.Fatalf("unexpected error: %+v", env.Error)
+				}
+				if string(env.Result) != "{}" {
+					t.Fatalf("result = %s, want {}", string(env.Result))
+				}
+			})
+		}
+	})
+
+	t.Run("uninitialized ping still enforces session headers and authorization", func(t *testing.T) {
+		mux := makeServer(t, nil, nil)
+
+		rec := postMCP(mux, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, "", protocol)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("missing session status = %d, want %d (%s)", rec.Code, http.StatusBadRequest, rec.Body.String())
+		}
+		env, data := decodeRPCError(t, rec)
+		if env.Error.Code != rpcInvalidRequest || data.Code != "session_required" {
+			t.Fatalf("missing session error = (%d, %q), want (%d, session_required)", env.Error.Code, data.Code, rpcInvalidRequest)
+		}
+
+		rec = postMCP(mux, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, "sess-1", "1999-01-01")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("mismatched protocol status = %d, want %d (%s)", rec.Code, http.StatusBadRequest, rec.Body.String())
+		}
+		env, data = decodeRPCError(t, rec)
+		if env.Error.Code != rpcInvalidRequest || data.Code != "protocol_version_mismatch" {
+			t.Fatalf("mismatched protocol error = (%d, %q), want (%d, protocol_version_mismatch)", env.Error.Code, data.Code, rpcInvalidRequest)
+		}
+
+		deniedMux := makeServer(t, errors.New("denied"), errors.New("denied"))
+		rec = postMCP(deniedMux, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, "sess-1", protocol)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("unauthorized ping status = %d, want %d (%s)", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		env, data = decodeRPCError(t, rec)
+		if env.Error.Code != rpcServerError || data.Code != "toolset_not_found" {
+			t.Fatalf("unauthorized ping error = (%d, %q), want (%d, toolset_not_found)", env.Error.Code, data.Code, rpcServerError)
+		}
+	})
+
+	t.Run("uninitialized session rejects non-ping methods", func(t *testing.T) {
+		mux := makeServer(t, nil, nil)
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{name: "tools/list", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`},
+			{name: "tools/call", body: `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"lookup"}}`},
+			{name: "unsupported method", body: `{"jsonrpc":"2.0","id":3,"method":"resources/list"}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rec := postMCP(mux, tc.body, "sess-1", protocol)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusOK, rec.Body.String())
+				}
+				env, data := decodeRPCError(t, rec)
+				if env.Error.Code != rpcNotInitialized || data.Code != "session_not_initialized" {
+					t.Fatalf("error = (%d, %q), want (%d, session_not_initialized)", env.Error.Code, data.Code, rpcNotInitialized)
+				}
+			})
+		}
+	})
+
+	t.Run("primitive params rejected on ping and notifications", func(t *testing.T) {
+		mux := makeServer(t, nil, nil)
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{name: "ping null params", body: `{"jsonrpc":"2.0","id":1,"method":"ping","params":null}`},
+			{name: "ping bool params", body: `{"jsonrpc":"2.0","id":1,"method":"ping","params":true}`},
+			{name: "ping number params", body: `{"jsonrpc":"2.0","id":1,"method":"ping","params":42}`},
+			{name: "ping string params", body: `{"jsonrpc":"2.0","id":1,"method":"ping","params":"bad"}`},
+			{name: "notification initialized null params", body: `{"jsonrpc":"2.0","method":"notifications/initialized","params":null}`},
+			{name: "notification initialized bool params", body: `{"jsonrpc":"2.0","method":"notifications/initialized","params":false}`},
+			{name: "notification initialized number params", body: `{"jsonrpc":"2.0","method":"notifications/initialized","params":1}`},
+			{name: "notification initialized string params", body: `{"jsonrpc":"2.0","method":"notifications/initialized","params":"bad"}`},
+			{name: "other notification string params", body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":"bad"}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rec := postMCP(mux, tc.body, "sess-1", protocol)
+				if rec.Code != http.StatusBadRequest {
+					t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusBadRequest, rec.Body.String())
+				}
+				env, data := decodeRPCError(t, rec)
+				if env.Error.Code != rpcInvalidRequest || data.Code != "invalid_request" {
+					t.Fatalf("error = (%d, %q), want (%d, invalid_request)", env.Error.Code, data.Code, rpcInvalidRequest)
+				}
+			})
+		}
+
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{name: "notification empty object params", body: `{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}`},
+			{name: "notification empty array params", body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":[]}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rec := postMCP(mux, tc.body, "sess-1", protocol)
+				if rec.Code != http.StatusAccepted {
+					t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusAccepted, rec.Body.String())
+				}
+			})
+		}
+	})
 }

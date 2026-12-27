@@ -85,11 +85,16 @@ func Parse(raw []byte, limits oif.Limits) (Message, int) {
 		return Message{}, jsonrpc.CodeInvalidRequest
 	}
 	method, hasMethod := root.Lookup("method")
-	params, _ := root.Lookup("params")
+	params, hasParams := root.Lookup("params")
 	if hasMethod {
 		name, ok := method.Text()
 		if !ok || name == "" {
 			return Message{}, jsonrpc.CodeInvalidRequest
+		}
+		if hasParams {
+			if pk := params.Kind(); pk != oif.Object && pk != oif.Array {
+				return Message{}, jsonrpc.CodeInvalidRequest
+			}
 		}
 		kind := func() Kind {
 			if hasID {
