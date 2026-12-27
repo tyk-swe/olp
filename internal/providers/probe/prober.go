@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -161,6 +162,7 @@ func (p *Prober) do(ctx context.Context, t Target, r request) (response, error) 
 	case err != nil:
 		return response{}, &Failure{Reason: CredentialInvalid, Detail: err.Error()}
 	}
+	mergeAnthropicBeta(req.Header, r.header)
 	client, err := p.Client(ctx, t)
 	if err != nil {
 		return response{}, &Failure{Reason: NetworkCredentialInvalid, Detail: "The configured provider network connection is unavailable."}
@@ -197,6 +199,26 @@ func (p *Prober) resolve(base *url.URL, path string) (string, error) {
 
 func anthropicFilesBeta() http.Header {
 	return http.Header{"Anthropic-Beta": {"files-api-2025-04-14"}}
+}
+
+func mergeAnthropicBeta(dst, required http.Header) {
+	reqValues := required.Values("Anthropic-Beta")
+	if len(reqValues) == 0 {
+		return
+	}
+	var joined []string
+	for _, values := range [...][]string{dst.Values("Anthropic-Beta"), reqValues} {
+		for _, raw := range values {
+			for entry := range strings.SplitSeq(raw, ",") {
+				if entry = strings.TrimSpace(entry); entry != "" && !slices.Contains(joined, entry) {
+					joined = append(joined, entry)
+				}
+			}
+		}
+	}
+	if len(joined) > 0 {
+		dst.Set("Anthropic-Beta", strings.Join(joined, ","))
+	}
 }
 
 func (p *Prober) slot(ctx context.Context) (context.Context, func(), error) {
