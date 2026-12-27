@@ -223,7 +223,7 @@ type compiledArtifacts struct {
 	hasBodyLimits        bool
 	codeRevisions        map[string]codeRevision
 	routeSlugs           []string
-	wildcardRoutes       []wildcardRoute
+	wildcardByPrefix     map[string]string
 	routeCapabilities    map[string]RouteCapabilities
 }
 
