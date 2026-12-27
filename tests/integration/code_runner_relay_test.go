@@ -257,7 +257,7 @@ func TestCodeRunnerCapacityReservation(t *testing.T) {
 	insertRunner := func(name string) string {
 		id := uuid.NewString()
 		mustExec(t, pool, `INSERT INTO olp.code_plugin_runners(id,project_id,owner_id,build_id,placement,name,provider,fingerprint,settings_digest,etag,execution_mode,desired_state,runtime_state)
- VALUES($1,$2,$3,$4,'managed',$5,'chat',$6,$6,$1,'container','sleeping','sleeping')`, id, project, owner, build, name, digest)
+ VALUES($1,$2,$3,$4,'managed',$5,'chat',$6,$7,$1,'container','sleeping','sleeping')`, id, project, owner, build, name, runtime.Token(), digest)
 		return id
 	}
 	r1, r2, r3 := insertRunner("r1"), insertRunner("r2"), insertRunner("r3")
