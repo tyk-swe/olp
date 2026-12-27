@@ -585,6 +585,30 @@ describe('console-ux ESLint rules', () => {
         {/each}
       `)
     ).toEqual([]);
+
+    // Allowed when guarded by a single-iteration index check (consequent branch only)
+    expect(
+      await lintSvelte(`
+        {#each steps as step, index (step.label)}
+          {#if index === 0 && !step.complete}
+            <a href="/settings">Import LiteLLM config</a>
+          {/if}
+        {/each}
+      `)
+    ).toEqual([]);
+
+    // Still flagged in the {:else} branch of a single-iteration index check
+    expect(
+      await lintSvelte(`
+        {#each steps as step, index (step.label)}
+          {#if index === 0}
+            <a href="/settings">Import LiteLLM config</a>
+          {:else}
+            <a href="/other">Configure</a>
+          {/if}
+        {/each}
+      `)
+    ).toContain('console-ux/require-repeated-button-context');
   });
 
   it('flags standalone unlinked FieldError outside FormField.svelte while allowing linked FieldError', async () => {

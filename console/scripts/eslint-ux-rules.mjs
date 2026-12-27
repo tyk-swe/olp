@@ -617,6 +617,30 @@ function expressionReferencesAny(expr, names) {
 }
 
 /**
+ * @param {AstNode | null | undefined} expr
+ * @param {Set<string>} out
+ */
+function collectPinnedIndexNames(expr, out) {
+  if (!expr || typeof expr !== 'object') return;
+  if (expr.type === 'LogicalExpression' && expr.operator === '&&') {
+    collectPinnedIndexNames(expr.left, out);
+    collectPinnedIndexNames(expr.right, out);
+    return;
+  }
+  if (expr.type === 'BinaryExpression' && (expr.operator === '===' || expr.operator === '==')) {
+    if (expr.left?.type === 'Identifier' && expr.right?.type === 'Literal' && typeof expr.right.value === 'number') {
+      out.add(expr.left.name);
+    } else if (
+      expr.right?.type === 'Identifier' &&
+      expr.left?.type === 'Literal' &&
+      typeof expr.left.value === 'number'
+    ) {
+      out.add(expr.right.name);
+    }
+  }
+}
+
+/**
  * @param {AstNode} attr
  * @param {Set<string>} names
  */
@@ -1305,18 +1329,31 @@ export const consoleUxPlugin = {
         /** @type {boolean[]} */
         const snippetIsRowStack = [];
         let queryTableRowDepth = 0;
+        /** @type {Array<{ vars: Set<string>; indexName: string | null }>} */
+        const loopFrameStack = [];
+        /** @type {Array<{ vars: Set<string>; indexName: string | null } | undefined>} */
+        const savedElseLoopFrames = [];
         /** @type {Set<string>[]} */
-        const loopVarStack = [];
+        const ifPinnedStack = [];
         /** @type {Array<Set<string> | undefined>} */
-        const savedElseLoopVars = [];
+        const savedElsePinned = [];
 
         function activeLoopVars() {
           /** @type {Set<string>} */
           const vars = new Set();
-          for (const frame of loopVarStack) {
-            for (const name of frame) vars.add(name);
+          for (const frame of loopFrameStack) {
+            for (const name of frame.vars) vars.add(name);
           }
           return vars;
+        }
+
+        function hasUnpinnedLoopFrame() {
+          /** @type {Set<string>} */
+          const pinned = new Set();
+          for (const set of ifPinnedStack) {
+            for (const name of set) pinned.add(name);
+          }
+          return loopFrameStack.some((frame) => !frame.indexName || !pinned.has(frame.indexName));
         }
 
         return {
@@ -1324,23 +1361,43 @@ export const consoleUxPlugin = {
           SvelteEachBlock(node) {
             eachDepth += 1;
             /** @type {Set<string>} */
-            const frame = new Set();
-            collectPatternIdentifiers(node.context, frame);
-            collectPatternIdentifiers(node.index, frame);
-            loopVarStack.push(frame);
+            const vars = new Set();
+            collectPatternIdentifiers(node.context, vars);
+            collectPatternIdentifiers(node.index, vars);
+            const indexName = node.index?.type === 'Identifier' ? node.index.name : null;
+            loopFrameStack.push({ vars, indexName });
           },
           'SvelteEachBlock:exit'() {
             eachDepth -= 1;
-            loopVarStack.pop();
+            loopFrameStack.pop();
           },
           'SvelteEachBlock > SvelteElseBlock'() {
             eachDepth -= 1;
-            savedElseLoopVars.push(loopVarStack.pop());
+            savedElseLoopFrames.push(loopFrameStack.pop());
           },
           'SvelteEachBlock > SvelteElseBlock:exit'() {
             eachDepth += 1;
-            const restored = savedElseLoopVars.pop();
-            if (restored) loopVarStack.push(restored);
+            const restored = savedElseLoopFrames.pop();
+            if (restored) loopFrameStack.push(restored);
+          },
+          /** @param {AstNode} node */
+          SvelteIfBlock(node) {
+            /** @type {Set<string>} */
+            const pinned = new Set();
+            collectPinnedIndexNames(node.expression, pinned);
+            ifPinnedStack.push(pinned);
+          },
+          'SvelteIfBlock:exit'() {
+            ifPinnedStack.pop();
+          },
+          'SvelteIfBlock > SvelteElseBlock'() {
+            savedElsePinned.push(ifPinnedStack.pop());
+            ifPinnedStack.push(new Set());
+          },
+          'SvelteIfBlock > SvelteElseBlock:exit'() {
+            ifPinnedStack.pop();
+            const restored = savedElsePinned.pop();
+            if (restored) ifPinnedStack.push(restored);
           },
           /** @param {AstNode} node */
           SvelteSnippetBlock(node) {
@@ -1349,25 +1406,25 @@ export const consoleUxPlugin = {
             if (isQueryTableRow) {
               queryTableRowDepth += 1;
               /** @type {Set<string>} */
-              const frame = new Set();
+              const vars = new Set();
               for (const param of node.parameters ?? []) {
-                collectPatternIdentifiers(param, frame);
+                collectPatternIdentifiers(param, vars);
               }
-              loopVarStack.push(frame);
+              loopFrameStack.push({ vars, indexName: null });
             }
           },
           'SvelteSnippetBlock:exit'() {
             if (snippetIsRowStack.pop()) {
               queryTableRowDepth -= 1;
-              loopVarStack.pop();
+              loopFrameStack.pop();
             }
           },
           /** @param {AstNode} node */
           SvelteConstTag(node) {
-            if (loopVarStack.length === 0) return;
+            if (loopFrameStack.length === 0) return;
             const decl = node.declaration;
             if (decl?.type === 'VariableDeclarator' && expressionReferencesAny(decl.init, activeLoopVars())) {
-              collectPatternIdentifiers(decl.id, loopVarStack[loopVarStack.length - 1]);
+              collectPatternIdentifiers(decl.id, loopFrameStack[loopFrameStack.length - 1].vars);
             }
           },
           /** @param {AstNode} node */
@@ -1379,6 +1436,7 @@ export const consoleUxPlugin = {
             }
             if (name !== 'Button' && name !== 'a') return;
             if (eachDepth === 0 && queryTableRowDepth === 0) return;
+            if (!hasUnpinnedLoopFrame()) return;
 
             const loopVars = activeLoopVars();
             const attrs = node.startTag?.attributes ?? [];
