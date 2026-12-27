@@ -101,8 +101,8 @@ func TestRequestListExportAndDetailProjections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRequests: %v", err)
 	}
-	if next != nil || len(items) != 1 || items[0].ID != ev1.RequestID {
-		t.Fatalf("ListRequests = %+v (next=%v), want single item %s", items, next, ev1.RequestID)
+	if next != nil || len(items) != 1 || items[0].ID != ev1.RequestID || items[0].SessionID == nil || *items[0].SessionID != "sess-alpha" {
+		t.Fatalf("ListRequests = %+v (next=%v), want single item %s with session sess-alpha", items, next, ev1.RequestID)
 	}
 	rawList, err := json.Marshal(items[0])
 	if err != nil {
@@ -127,7 +127,7 @@ func TestRequestListExportAndDetailProjections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadRequestExport: %v", err)
 	}
-	if len(exportRows) != 1 || exportRows[0].SessionID != "sess-alpha" || exportRows[0].ContainerSessions["1g"] != 2 {
+	if len(exportRows) != 1 || exportRows[0].SessionID == nil || *exportRows[0].SessionID != "sess-alpha" || exportRows[0].ContainerSessions["1g"] != 2 {
 		t.Fatalf("ReadRequestExport = %+v", exportRows)
 	}
 	csvBytes, err := reports.RequestCSV(exportRows)
