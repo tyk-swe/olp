@@ -303,9 +303,6 @@
           }}
         />
       </div>
-      {#if errors.allowedRoutes}<p class="inline-problem" role="alert" tabindex="-1" data-error-summary>
-          {errors.allowedRoutes}
-        </p>{/if}
       <div class="form-grid route-pickers" class:is-single={!formProject}>
         <FormField
           label="Routes"
