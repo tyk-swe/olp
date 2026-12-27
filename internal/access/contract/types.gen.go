@@ -458,6 +458,7 @@ const (
 	ConfigurationGuardrailPolicyEntryEntriesPhaseInput         ConfigurationGuardrailPolicyEntryEntriesPhase = "input"
 	ConfigurationGuardrailPolicyEntryEntriesPhaseInputParallel ConfigurationGuardrailPolicyEntryEntriesPhase = "input_parallel"
 	ConfigurationGuardrailPolicyEntryEntriesPhaseOutput        ConfigurationGuardrailPolicyEntryEntriesPhase = "output"
+	ConfigurationGuardrailPolicyEntryEntriesPhaseOutputAsync   ConfigurationGuardrailPolicyEntryEntriesPhase = "output_async"
 	ConfigurationGuardrailPolicyEntryEntriesPhaseOutputStream  ConfigurationGuardrailPolicyEntryEntriesPhase = "output_stream"
 )
 
@@ -469,6 +470,8 @@ func (e ConfigurationGuardrailPolicyEntryEntriesPhase) Valid() bool {
 	case ConfigurationGuardrailPolicyEntryEntriesPhaseInputParallel:
 		return true
 	case ConfigurationGuardrailPolicyEntryEntriesPhaseOutput:
+		return true
+	case ConfigurationGuardrailPolicyEntryEntriesPhaseOutputAsync:
 		return true
 	case ConfigurationGuardrailPolicyEntryEntriesPhaseOutputStream:
 		return true
@@ -1193,6 +1196,7 @@ const (
 	GuardrailEvidencePhaseInput         GuardrailEvidencePhase = "input"
 	GuardrailEvidencePhaseInputParallel GuardrailEvidencePhase = "input_parallel"
 	GuardrailEvidencePhaseOutput        GuardrailEvidencePhase = "output"
+	GuardrailEvidencePhaseOutputAsync   GuardrailEvidencePhase = "output_async"
 	GuardrailEvidencePhaseOutputStream  GuardrailEvidencePhase = "output_stream"
 )
 
@@ -1204,6 +1208,8 @@ func (e GuardrailEvidencePhase) Valid() bool {
 	case GuardrailEvidencePhaseInputParallel:
 		return true
 	case GuardrailEvidencePhaseOutput:
+		return true
+	case GuardrailEvidencePhaseOutputAsync:
 		return true
 	case GuardrailEvidencePhaseOutputStream:
 		return true
@@ -1355,6 +1361,7 @@ const (
 	GuardrailPolicyEntryPhaseInput         GuardrailPolicyEntryPhase = "input"
 	GuardrailPolicyEntryPhaseInputParallel GuardrailPolicyEntryPhase = "input_parallel"
 	GuardrailPolicyEntryPhaseOutput        GuardrailPolicyEntryPhase = "output"
+	GuardrailPolicyEntryPhaseOutputAsync   GuardrailPolicyEntryPhase = "output_async"
 	GuardrailPolicyEntryPhaseOutputStream  GuardrailPolicyEntryPhase = "output_stream"
 )
 
@@ -1366,6 +1373,8 @@ func (e GuardrailPolicyEntryPhase) Valid() bool {
 	case GuardrailPolicyEntryPhaseInputParallel:
 		return true
 	case GuardrailPolicyEntryPhaseOutput:
+		return true
+	case GuardrailPolicyEntryPhaseOutputAsync:
 		return true
 	case GuardrailPolicyEntryPhaseOutputStream:
 		return true

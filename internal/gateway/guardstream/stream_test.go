@@ -2,9 +2,11 @@ package guardstream
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/smithy-go/eventstream"
@@ -170,5 +172,238 @@ func TestBedrockTextThatMustChangeIsRefused(t *testing.T) {
 	}})
 	if !errors.Is(got.err, guardrails.ErrSurface) || len(got.all()) != 0 {
 		t.Fatalf("error = %v, output %q", got.err, got.all())
+	}
+}
+
+func externalPostStreamEngine(t *testing.T, phase guardrail.Phase, action guardrail.Action, monitor bool, onError guardrail.OnError, eval guardrails.EvaluatorFunc) *guardrails.Engine {
+	t.Helper()
+	rev := guardrails.Revision{
+		ID:            "rev-ext",
+		GuardrailID:   "guard-ext",
+		ProjectID:     "project",
+		Name:          "External Guard",
+		Type:          "plugin",
+		Configuration: json.RawMessage(`{"plugin_id":"example","plugin_version":"` + strings.Repeat("a", 64) + `"}`),
+		TimeoutMS:     1000,
+		OnError:       onError,
+	}
+	engine, err := guardrails.Compile([]guardrails.Entry{{
+		GuardrailID: rev.GuardrailID,
+		RevisionID:  rev.ID,
+		Phase:       phase,
+		Action:      action,
+		Monitor:     monitor,
+	}}, map[string]guardrails.Revision{rev.ID: rev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return engine.Bind(eval)
+}
+
+func TestPostStreamTerminalHoldingAcrossProtocols(t *testing.T) {
+	t.Parallel()
+	protocols := []struct {
+		name     string
+		family   wire.Format
+		content  [][]byte
+		terminal []byte
+	}{
+		{
+			name:   "chat",
+			family: wire.Chat,
+			content: [][]byte{
+				sse(`{"choices":[{"index":0,"delta":{"content":"hello "}}]}`),
+				sse(`{"choices":[{"index":0,"delta":{"content":"world"}}]}`),
+			},
+			terminal: []byte("data: [DONE]\n\n"),
+		},
+		{
+			name:   "responses",
+			family: wire.Responses,
+			content: [][]byte{
+				sse(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"hello "}`),
+				sse(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"world"}`),
+			},
+			terminal: wire.SSEFrame("response.completed", `{"type":"response.completed","response":{}}`),
+		},
+		{
+			name:   "anthropic",
+			family: wire.Anthropic,
+			content: [][]byte{
+				sse(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello "}}`),
+				sse(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"world"}}`),
+			},
+			terminal: wire.SSEFrame("message_stop", `{"type":"message_stop"}`),
+		},
+		{
+			name:   "gemini",
+			family: wire.Gemini,
+			content: [][]byte{
+				sse(`{"candidates":[{"content":{"parts":[{"text":"hello "}]}}]}`),
+			},
+			terminal: sse(`{"candidates":[{"content":{"parts":[{"text":"world"}]},"finishReason":"STOP"}]}`),
+		},
+		{
+			name:   "bedrock",
+			family: wire.Bedrock,
+			content: [][]byte{
+				bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"hello "}}`),
+				bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"world"}}`),
+			},
+			terminal: bedrock(t, "messageStop", `{"stopReason":"end_turn"}`),
+		},
+	}
+
+	for _, proto := range protocols {
+		for _, phase := range []guardrail.Phase{guardrail.Output, guardrail.OutputStream} {
+			for _, blocked := range []bool{false, true} {
+				name := proto.name + "/" + string(phase)
+				if blocked {
+					name += "/blocked"
+				} else {
+					name += "/passed"
+				}
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					var calls int
+					var seenText string
+					engine := externalPostStreamEngine(t, phase, guardrail.Block, false, guardrail.FailClosed, func(_ context.Context, _ guardrails.Revision, _ guardrails.Spec, e guardrails.Evaluation) (guardrails.Verdict, error) {
+						calls++
+						for _, seg := range e.Segments {
+							seenText += seg.Text
+						}
+						if blocked {
+							return guardrails.Flag("policy.violation"), nil
+						}
+						return guardrails.Verdict{}, nil
+					})
+					s, err := New(Config{
+						Engine:      engine,
+						Family:      proto.family,
+						Window:      guardrails.DefaultWindowBytes,
+						ToolContext: t.Context(),
+					})
+					if err != nil {
+						t.Fatalf("New: %v", err)
+					}
+					// Content frames must stream immediately without holding.
+					for i, frame := range proto.content {
+						emitted, err := s.Push(t.Context(), frame)
+						if err != nil {
+							t.Fatalf("Push content[%d]: %v", i, err)
+						}
+						if len(emitted) != 1 || !bytes.Equal(emitted[0], frame) {
+							t.Fatalf("content[%d] was buffered instead of emitted immediately: got %d frames", i, len(emitted))
+						}
+					}
+					if calls != 0 {
+						t.Fatalf("external evaluator called %d times mid-stream, want 0", calls)
+					}
+					// Terminal marker must be held until Finish.
+					emitted, err := s.Push(t.Context(), proto.terminal)
+					if err != nil {
+						t.Fatalf("Push terminal: %v", err)
+					}
+					if len(emitted) != 0 {
+						t.Fatalf("terminal frame was not held for blocking post-stream guardrail: got %d frames", len(emitted))
+					}
+					// Finish evaluates assembled segments.
+					finalFrames, finishErr := s.Finish(t.Context())
+					if calls != 1 {
+						t.Fatalf("evaluator called %d times, want 1", calls)
+					}
+					if seenText != "hello world" {
+						t.Fatalf("assembled text = %q, want %q", seenText, "hello world")
+					}
+					if blocked {
+						if !errors.Is(finishErr, guardrails.ErrBlocked) {
+							t.Fatalf("Finish err = %v, want ErrBlocked", finishErr)
+						}
+						if len(finalFrames) != 0 {
+							t.Fatalf("blocked stream emitted %d terminal frames, want 0", len(finalFrames))
+						}
+					} else {
+						if finishErr != nil {
+							t.Fatalf("Finish err = %v, want nil", finishErr)
+						}
+						if len(finalFrames) != 1 || !bytes.Equal(finalFrames[0], proto.terminal) {
+							t.Fatalf("passing stream did not emit held terminal frame: got %d frames", len(finalFrames))
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestPostStreamAnnotateAndOverflow(t *testing.T) {
+	t.Parallel()
+	// Annotate does not hold even the terminal marker.
+	var calls int
+	engine := externalPostStreamEngine(t, guardrail.Output, guardrail.Annotate, false, guardrail.FailOpen, func(_ context.Context, _ guardrails.Revision, _ guardrails.Spec, _ guardrails.Evaluation) (guardrails.Verdict, error) {
+		calls++
+		return guardrails.Flag("audit.flag"), nil
+	})
+	s, err := New(Config{Engine: engine, Family: wire.Chat, Window: guardrails.DefaultWindowBytes, ToolContext: t.Context()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term := []byte("data: [DONE]\n\n")
+	if out, err := s.Push(t.Context(), sse(`{"choices":[{"index":0,"delta":{"content":"hi"}}]}`)); err != nil || len(out) != 1 {
+		t.Fatalf("content frame: out=%d err=%v", len(out), err)
+	}
+	if out, err := s.Push(t.Context(), term); err != nil || len(out) != 1 || !bytes.Equal(out[0], term) {
+		t.Fatalf("annotate should not hold terminal frame: out=%d err=%v", len(out), err)
+	}
+	if _, err := s.Finish(t.Context()); err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
+	}
+	decisions := s.Decisions()
+	if len(decisions) != 1 || decisions[0].Outcome != guardrail.Annotated {
+		t.Fatalf("decisions = %+v, want 1 Annotated", decisions)
+	}
+
+	// MaxContentBytes overflow honors OnError (fail_closed vs fail_open).
+	for _, onError := range []guardrail.OnError{guardrail.FailClosed, guardrail.FailOpen} {
+		t.Run("overflow_"+string(onError), func(t *testing.T) {
+			evalCalled := false
+			eng := externalPostStreamEngine(t, guardrail.Output, guardrail.Block, false, onError, func(_ context.Context, _ guardrails.Revision, _ guardrails.Spec, _ guardrails.Evaluation) (guardrails.Verdict, error) {
+				evalCalled = true
+				return guardrails.Verdict{}, nil
+			})
+			st, err := New(Config{
+				Engine:          eng,
+				Family:          wire.Chat,
+				Window:          guardrails.DefaultWindowBytes,
+				MaxContentBytes: 10,
+				ToolContext:     t.Context(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.Push(t.Context(), sse(`{"choices":[{"index":0,"delta":{"content":"123456789012345"}}]}`)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.Push(t.Context(), term); err != nil {
+				t.Fatal(err)
+			}
+			_, finishErr := st.Finish(t.Context())
+			if evalCalled {
+				t.Fatal("evaluator should not be called on overflow")
+			}
+			decs := st.Decisions()
+			if onError == guardrail.FailClosed {
+				if !errors.Is(finishErr, guardrails.ErrBlocked) || len(decs) != 1 || decs[0].Outcome != guardrail.FailedClosed {
+					t.Fatalf("fail_closed overflow: err=%v decisions=%+v", finishErr, decs)
+				}
+			} else {
+				if finishErr != nil || len(decs) != 1 || decs[0].Outcome != guardrail.FailedOpen {
+					t.Fatalf("fail_open overflow: err=%v decisions=%+v", finishErr, decs)
+				}
+			}
+		})
 	}
 }

@@ -42913,7 +42913,8 @@
                     "input",
                     "input_parallel",
                     "output",
-                    "output_stream"
+                    "output_stream",
+                    "output_async"
                   ]
                 },
                 "action": {
@@ -48131,7 +48132,8 @@
               "input",
               "input_parallel",
               "output",
-              "output_stream"
+              "output_stream",
+              "output_async"
             ]
           },
           "segments": {
@@ -48237,7 +48239,8 @@
               "input",
               "input_parallel",
               "output",
-              "output_stream"
+              "output_stream",
+              "output_async"
             ]
           },
           "segments": {
@@ -48409,7 +48412,8 @@
               "input",
               "input_parallel",
               "output",
-              "output_stream"
+              "output_stream",
+              "output_async"
             ]
           },
           "action": {
@@ -48713,7 +48717,8 @@
               "input",
               "input_parallel",
               "output",
-              "output_stream"
+              "output_stream",
+              "output_async"
             ]
           },
           "action": {
@@ -48793,7 +48798,8 @@
               "input",
               "input_parallel",
               "output",
-              "output_stream"
+              "output_stream",
+              "output_async"
             ]
           },
           "mode": {

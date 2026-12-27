@@ -57,7 +57,7 @@ func NewStream(engine *Engine, request Evaluation, window int) (*Stream, error) 
 	var streamEntries []compiledEntry
 	if engine != nil {
 		for r := range engine.all {
-			if r.entry.Phase == guardrail.OutputStream {
+			if r.entry.Phase == guardrail.OutputStream && !r.postStream() {
 				streamEntries = append(streamEntries, r)
 				width = max(width, r.detector.width()+utf8.UTFMax)
 			}

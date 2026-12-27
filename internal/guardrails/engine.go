@@ -173,6 +173,9 @@ func validatePolicyEntry(entry Entry, d Revision, found bool) error {
 	if entry.Action == guardrail.Redact && entry.Phase == guardrail.InputParallel && !entry.Monitor {
 		return errors.New("parallel input cannot transform a dispatched request")
 	}
+	if entry.Phase == guardrail.OutputAsync && !entry.Monitor && entry.Action != guardrail.Annotate {
+		return errors.New("async output requires annotate or monitor mode")
+	}
 	return nil
 }
 
@@ -209,7 +212,9 @@ func (e *Engine) Unavailable(phases ...guardrail.Phase) (Result, error) {
 				continue
 			}
 			outcome := guardrail.FailedOpen
-			if r.enforcesUnavailable() {
+			if r.entry.Phase == guardrail.OutputAsync {
+				outcome = guardrail.Skipped
+			} else if r.enforcesUnavailable() {
 				outcome = guardrail.FailedClosed
 				err = ErrSurface
 			}
@@ -248,18 +253,50 @@ func (e *Engine) ValidateStream(window int) error {
 	return nil
 }
 
+func (r compiledEntry) postStream() bool {
+	if r.entry.Phase != guardrail.Output && r.entry.Phase != guardrail.OutputStream {
+		return false
+	}
+	if r.entry.Phase == guardrail.OutputStream && r.definition.Type == "builtin.tools" {
+		return false
+	}
+	return r.detector.width() == 0
+}
+
+func (e *Engine) HasPostStream() bool {
+	return e.entriesWhere(compiledEntry.postStream)
+}
+
+func (e *Engine) HasBlockingPostStream() bool {
+	return e.entriesWhere(func(r compiledEntry) bool {
+		return r.postStream() && r.enforcesUnavailable()
+	})
+}
+
+func (e *Engine) HasInlineStream() bool {
+	return e.entriesWhere(func(r compiledEntry) bool {
+		return r.entry.Phase == guardrail.OutputStream && !r.postStream()
+	})
+}
+
 func (r compiledEntry) streamConflict(window int) bool {
-	if !r.enforcesUnavailable() || r.entry.Phase == guardrail.OutputStream && r.definition.Type == "builtin.tools" {
+	if r.entry.Phase == guardrail.OutputAsync || !r.enforcesUnavailable() {
+		return false
+	}
+	if r.entry.Phase == guardrail.OutputStream && r.definition.Type == "builtin.tools" {
 		return false
 	}
 	if r.entry.Phase == guardrail.Output {
-		return true
+		return r.detector.width() > 0 || r.entry.Action != guardrail.Block
 	}
 	if r.entry.Phase != guardrail.OutputStream {
 		return false
 	}
 	width := r.detector.width()
-	return width == 0 || width+utf8.UTFMax > window
+	if width == 0 {
+		return r.entry.Action != guardrail.Block
+	}
+	return width+utf8.UTFMax > window
 }
 
 type syncDeadlineContext struct {
@@ -308,6 +345,111 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 		}
 	}
 	return result, nil
+}
+
+// EvaluateInlineStream evaluates only inline OutputStream entries (excluding
+// zero-width detectors that run post-stream on assembled output).
+func (e *Engine) EvaluateInlineStream(ctx context.Context, request Evaluation, masks *Masking) (Result, error) {
+	result := Result{Segments: request.Segments}
+	if e == nil || !e.HasInlineStream() {
+		return result, nil
+	}
+	request.Phase = guardrail.OutputStream
+	if !request.validated {
+		if err := ValidateSegments(request.Segments); err != nil {
+			return result, err
+		}
+	}
+	var deadlineCtx syncDeadlineContext
+	for r := range e.all {
+		if r.entry.Phase != guardrail.OutputStream || r.postStream() {
+			continue
+		}
+		var ev guardrail.Evidence
+		result, ev = e.evaluateEntry(ctx, r, request, result, masks, &deadlineCtx)
+		if blocks(ev.Outcome) {
+			return result, ErrBlocked
+		}
+	}
+	return result, nil
+}
+
+// EvaluatePostStream evaluates zero-width output and output_stream entries
+// against the complete assembled stream segments.
+func (e *Engine) EvaluatePostStream(ctx context.Context, request Evaluation, masks *Masking) (Result, error) {
+	result := Result{Segments: request.Segments}
+	if e == nil || !e.HasPostStream() {
+		return result, nil
+	}
+	if !request.validated {
+		if err := ValidateSegments(request.Segments); err != nil {
+			return result, err
+		}
+	}
+	var deadlineCtx syncDeadlineContext
+	for r := range e.all {
+		if !r.postStream() {
+			continue
+		}
+		entryReq := request
+		entryReq.Phase = r.entry.Phase
+		var ev guardrail.Evidence
+		result, ev = e.evaluateEntry(ctx, r, entryReq, result, masks, &deadlineCtx)
+		if blocks(ev.Outcome) {
+			return result, ErrBlocked
+		}
+	}
+	return result, nil
+}
+
+// PostStreamOverflow records fail-closed or fail-open decisions for post-stream
+// entries when accumulated stream content exceeds MaxContentBytes.
+func (e *Engine) PostStreamOverflow() (Result, error) {
+	var result Result
+	if e == nil {
+		return result, nil
+	}
+	for r := range e.all {
+		if !r.postStream() {
+			continue
+		}
+		outcome := errorOutcome(r)
+		result.Decisions = append(result.Decisions, guardrail.Evidence{
+			GuardrailID: r.definition.GuardrailID,
+			Revision:    r.definition.ID,
+			Phase:       r.entry.Phase,
+			Action:      r.entry.Action,
+			Outcome:     outcome,
+			Categories:  []string{"content.too_large"},
+		})
+		if blocks(outcome) {
+			return result, ErrBlocked
+		}
+	}
+	return result, nil
+}
+
+// AsyncOverflow records overflow decisions for output_async entries when
+// accumulated stream content exceeds MaxContentBytes.
+func (e *Engine) AsyncOverflow() Result {
+	var result Result
+	if e == nil {
+		return result
+	}
+	for r := range e.all {
+		if r.entry.Phase != guardrail.OutputAsync {
+			continue
+		}
+		result.Decisions = append(result.Decisions, guardrail.Evidence{
+			GuardrailID: r.definition.GuardrailID,
+			Revision:    r.definition.ID,
+			Phase:       r.entry.Phase,
+			Action:      r.entry.Action,
+			Outcome:     errorOutcome(r),
+			Categories:  []string{"content.too_large"},
+		})
+	}
+	return result
 }
 
 func (e *Engine) evaluateEntries(ctx context.Context, entries []compiledEntry, request Evaluation, masks *Masking, decisions []guardrail.Evidence, deadlineCtx *syncDeadlineContext) (Result, error) {

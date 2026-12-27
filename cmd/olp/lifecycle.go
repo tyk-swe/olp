@@ -423,6 +423,12 @@ func (r *running) drainShadows(shutdown context.Context) {
 			r.serving.accounting.MarkUnclean()
 		}
 	}
+	if err := r.serving.gateway.DrainAsyncGuardrails(shutdown); err != nil {
+		r.log.Warn("shutdown budget reached before async guardrails drained", "error", err)
+		if r.serving.accounting != nil {
+			r.serving.accounting.MarkUnclean()
+		}
+	}
 }
 
 // closeDependency starts closure even when the shared drain deadline expired.

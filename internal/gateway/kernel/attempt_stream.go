@@ -74,6 +74,10 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 	if guarded != nil {
 		flushed, flushErr := stream.flushGuarded(seen, err)
 		x.Accounting.guard.Record(guarded.Decisions())
+		if flushErr == nil && x.Accounting.guard.Engine.HasPhase(guardrail.OutputAsync) {
+			segments, overflow := guarded.AssembledSegments()
+			x.Accounting.guard.SetAsyncOutput(segments, overflow)
+		}
 		return stream.conclude(completion, flushed, flushErr)
 	}
 	return stream.conclude(completion, seen, err)
@@ -81,7 +85,8 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 
 func (run attemptRun) guardedStream(format wire.Format) (*guardstream.Stream, error) {
 	x := run.x
-	if !x.Accounting.guard.Engine.HasPhase(guardrail.OutputStream) && !x.Accounting.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
+	engine := x.Accounting.guard.Engine
+	if !engine.HasPhase(guardrail.OutputStream) && !engine.HasPostStream() && !engine.HasPhase(guardrail.OutputAsync) && !engine.HasAction(guardrail.Input, guardrail.Mask) {
 		return nil, nil
 	}
 	translated := format != x.Identity.family && !(format == wire.Gemini && x.Identity.family == wire.GeminiStream) && !x.Plan.Strict()

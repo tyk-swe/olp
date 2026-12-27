@@ -635,3 +635,148 @@ func BenchmarkGuardrailStreamingMultiGuardrail(b *testing.B) {
 		})
 	}
 }
+
+func TestOutputAsyncValidationAndUnavailable(t *testing.T) {
+	t.Parallel()
+	if !guardrail.OutputAsync.Valid() || !guardrail.OutputPhase(guardrail.OutputAsync) {
+		t.Fatal("OutputAsync must be valid and an OutputPhase")
+	}
+	rev := Revision{
+		ID:            "rev-plugin",
+		GuardrailID:   "guard-plugin",
+		ProjectID:     "project",
+		Name:          "Plugin Guard",
+		Type:          "plugin",
+		Configuration: json.RawMessage(`{"plugin_id":"example","plugin_version":"` + strings.Repeat("a", 64) + `"}`),
+		TimeoutMS:     1000,
+		OnError:       guardrail.FailClosed,
+	}
+	defs := map[string]Revision{rev.ID: rev}
+
+	for _, tc := range []struct {
+		name    string
+		action  guardrail.Action
+		monitor bool
+		wantErr bool
+	}{
+		{name: "annotate_allowed", action: guardrail.Annotate, monitor: false, wantErr: false},
+		{name: "monitor_block_allowed", action: guardrail.Block, monitor: true, wantErr: false},
+		{name: "monitor_redact_allowed", action: guardrail.Redact, monitor: true, wantErr: false},
+		{name: "enforcing_block_rejected", action: guardrail.Block, monitor: false, wantErr: true},
+		{name: "enforcing_redact_rejected", action: guardrail.Redact, monitor: false, wantErr: true},
+		{name: "mask_rejected", action: guardrail.Mask, monitor: true, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, err := Compile([]Entry{{
+				GuardrailID: rev.GuardrailID,
+				RevisionID:  rev.ID,
+				Phase:       guardrail.OutputAsync,
+				Action:      tc.action,
+				Monitor:     tc.monitor,
+			}}, defs)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for %s, got nil", tc.name)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected compile error: %v", err)
+			}
+			if err := engine.ValidateStream(DefaultWindowBytes); err != nil {
+				t.Fatalf("output_async should never conflict with streaming: %v", err)
+			}
+			res, unavailErr := engine.Unavailable()
+			if unavailErr != nil {
+				t.Fatalf("output_async Unavailable should not return error: %v", unavailErr)
+			}
+			if len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.Skipped || res.Decisions[0].Phase != guardrail.OutputAsync {
+				t.Fatalf("expected Skipped decision for output_async, got %+v", res.Decisions)
+			}
+		})
+	}
+}
+
+func TestZeroWidthStreamConflictAndPostStream(t *testing.T) {
+	t.Parallel()
+	rev := Revision{
+		ID:            "rev-ext",
+		GuardrailID:   "guard-ext",
+		ProjectID:     "project",
+		Name:          "External Guard",
+		Type:          "plugin",
+		Configuration: json.RawMessage(`{"plugin_id":"example","plugin_version":"` + strings.Repeat("a", 64) + `"}`),
+		TimeoutMS:     1000,
+		OnError:       guardrail.FailClosed,
+	}
+	defs := map[string]Revision{rev.ID: rev}
+
+	for _, tc := range []struct {
+		name       string
+		phase      guardrail.Phase
+		action     guardrail.Action
+		monitor    bool
+		wantErr    bool
+		postStream bool
+		blocking   bool
+	}{
+		{name: "output_block_allowed", phase: guardrail.Output, action: guardrail.Block, postStream: true, blocking: true},
+		{name: "output_stream_block_allowed", phase: guardrail.OutputStream, action: guardrail.Block, postStream: true, blocking: true},
+		{name: "output_annotate_allowed", phase: guardrail.Output, action: guardrail.Annotate, postStream: true, blocking: false},
+		{name: "output_stream_monitor_allowed", phase: guardrail.OutputStream, action: guardrail.Block, monitor: true, postStream: true, blocking: false},
+		{name: "output_redact_rejected", phase: guardrail.Output, action: guardrail.Redact, wantErr: true, postStream: true, blocking: true},
+		{name: "output_stream_redact_rejected", phase: guardrail.OutputStream, action: guardrail.Redact, wantErr: true, postStream: true, blocking: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, err := Compile([]Entry{{
+				GuardrailID: rev.GuardrailID,
+				RevisionID:  rev.ID,
+				Phase:       tc.phase,
+				Action:      tc.action,
+				Monitor:     tc.monitor,
+			}}, defs)
+			if err != nil {
+				t.Fatalf("compile: %v", err)
+			}
+			if got := engine.HasPostStream(); got != tc.postStream {
+				t.Fatalf("HasPostStream() = %v, want %v", got, tc.postStream)
+			}
+			if got := engine.HasBlockingPostStream(); got != tc.blocking {
+				t.Fatalf("HasBlockingPostStream() = %v, want %v", got, tc.blocking)
+			}
+			err = engine.ValidateStream(DefaultWindowBytes)
+			if tc.wantErr {
+				if !errors.Is(err, ErrSurface) {
+					t.Fatalf("ValidateStream() = %v, want ErrSurface", err)
+				}
+			} else if err != nil {
+				t.Fatalf("ValidateStream() = %v, want nil", err)
+			}
+		})
+	}
+
+	// Verify PostStreamOverflow honors fail_closed vs fail_open.
+	for _, onError := range []guardrail.OnError{guardrail.FailClosed, guardrail.FailOpen} {
+		r := rev
+		r.OnError = onError
+		engine, err := Compile([]Entry{{
+			GuardrailID: r.GuardrailID,
+			RevisionID:  r.ID,
+			Phase:       guardrail.Output,
+			Action:      guardrail.Block,
+		}}, map[string]Revision{r.ID: r})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, overflowErr := engine.PostStreamOverflow()
+		if onError == guardrail.FailClosed {
+			if !errors.Is(overflowErr, ErrBlocked) || len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.FailedClosed {
+				t.Fatalf("fail_closed overflow: err=%v decisions=%+v", overflowErr, res.Decisions)
+			}
+		} else {
+			if overflowErr != nil || len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.FailedOpen {
+				t.Fatalf("fail_open overflow: err=%v decisions=%+v", overflowErr, res.Decisions)
+			}
+		}
+	}
+}

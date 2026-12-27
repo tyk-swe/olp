@@ -15,6 +15,7 @@ func TestVocabularyMatchesManagementContract(t *testing.T) {
 		guardrail.InputParallel: contract.GuardrailPolicyEntryPhaseInputParallel,
 		guardrail.Output:        contract.GuardrailPolicyEntryPhaseOutput,
 		guardrail.OutputStream:  contract.GuardrailPolicyEntryPhaseOutputStream,
+		guardrail.OutputAsync:   contract.GuardrailPolicyEntryPhaseOutputAsync,
 	})
 	checkVocabulary(t, publishedEnum(t, "GuardrailPolicyEntry", "action"), map[guardrail.Action]contract.GuardrailPolicyEntryAction{
 		guardrail.Block:    contract.GuardrailPolicyEntryActionBlock,
