@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
@@ -26,12 +26,14 @@
     policies: providedPolicies,
     initialRouteId = '',
     initialKeyId = '',
+    initialProjectId = '',
     compact = false
   }: {
     definitions?: readonly Definition[];
     policies?: readonly Policy[];
     initialRouteId?: string;
     initialKeyId?: string;
+    initialProjectId?: string;
     compact?: boolean;
   } = $props();
 
@@ -52,10 +54,14 @@
     ['gemini-batch', 'Gemini Batch'],
     ['cloud-batch', 'Cloud Batch']
   ] as const;
-  const uninspected: Readonly<Record<string, readonly string[]>> = {
-    bedrock_invoke: ['bedrock-invoke'],
-    realtime: ['openai-realtime', 'gemini-live', 'native-duplex'],
-    passthrough: ['native']
+  const uninspected: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
+    bedrock_invoke: [['bedrock-invoke', 'Bedrock Invoke']],
+    realtime: [
+      ['openai-realtime', 'OpenAI Realtime'],
+      ['gemini-live', 'Gemini Live'],
+      ['native-duplex', 'Native Duplex']
+    ],
+    passthrough: [['native', 'Native Passthrough']]
   };
   const transformed: readonly string[] = [
     'openai-embeddings',
@@ -98,6 +104,7 @@
       providedPolicies ?? policiesQuery.data?.items ?? []
     )
   );
+  const hasAttachmentContext = untrack(() => Boolean(initialRouteId || initialKeyId || initialProjectId));
   let routeId = $state(untrack(() => initialRouteId));
   let keyId = $state(untrack(() => initialKeyId));
   let operation = $state('');
@@ -105,24 +112,17 @@
   let delivery = $state<PreviewSelection['mode']>('unary');
   let retainsOutput = $state(false);
   let showIds = $state(false);
-  let submitted = $state<PreviewSelection | null>(null);
-  let prefilledRouteFromKey = $state(false);
+  let prefilledRoute = $state(false);
+  let prefilledKey = $state(false);
+  let prefilledOperation = $state(false);
+  let prefilledSurface = $state(false);
 
   const activeRoutes = $derived(selectActiveRoutes(routes.data ?? []));
-  $effect(() => {
-    if (prefilledRouteFromKey || routeId || !initialKeyId || !keys.data || !activeRoutes.length) return;
-    const matchedKey = keys.data.find((item) => item.id === initialKeyId);
-    if (!matchedKey) return;
-    const matchedRoute = activeRoutes.find((item) => item.project_id === (matchedKey.project_id ?? null));
-    if (matchedRoute) {
-      routeId = matchedRoute.id;
-      prefilledRouteFromKey = true;
-    }
-  });
   const selectedRoute = $derived(activeRoutes.find((item) => item.id === routeId));
   const availableKeys = $derived(
     selectedRoute ? (keys.data ?? []).filter((key) => (key.project_id ?? null) === selectedRoute.project_id) : []
   );
+  const availableOperations = $derived(selectedRoute?.latest_revision.operations ?? []);
   const operationDialects = $derived(
     (dialects.data?.items ?? []).filter(
       (item) =>
@@ -139,7 +139,7 @@
         ? batchSurfaces.map(([id, label]) => ({ id, label }))
         : [
             ...operationDialects.map(({ id, label }) => ({ id, label })),
-            ...(uninspected[operation] ?? []).map((id) => ({ id, label: id })),
+            ...(uninspected[operation] ?? []).map(([id, label]) => ({ id, label })),
             ...(!uninspected[operation] && operation && !operationDialects.length
               ? [{ id: 'openai', label: 'OpenAI' }]
               : [])
@@ -148,45 +148,157 @@
   const canStream = $derived(
     ['generation', 'bedrock_invoke', 'image_generation', 'image_edit', 'speech', 'transcription'].includes(operation)
   );
+
+  $effect(() => {
+    if (!routes.data) return;
+    if (!activeRoutes.length) {
+      if (routeId) routeId = '';
+      return;
+    }
+    if (routeId && !activeRoutes.some((item) => item.id === routeId)) {
+      routeId = '';
+    }
+    if (routeId) return;
+
+    if (!prefilledRoute && initialKeyId) {
+      if (!keys.data) return;
+      const matchedKey = keys.data.find((item) => item.id === initialKeyId);
+      if (matchedKey) {
+        const matchedRoute = activeRoutes.find((item) => item.project_id === (matchedKey.project_id ?? null));
+        if (matchedRoute) {
+          routeId = matchedRoute.id;
+          prefilledRoute = true;
+          return;
+        }
+      }
+      prefilledRoute = true;
+    }
+
+    if (!prefilledRoute && initialProjectId) {
+      const matchedRoute = activeRoutes.find((item) => item.project_id === initialProjectId);
+      if (matchedRoute) {
+        routeId = matchedRoute.id;
+        prefilledRoute = true;
+        return;
+      }
+      prefilledRoute = true;
+    }
+
+    if (activeRoutes.length === 1) {
+      routeId = activeRoutes[0].id;
+    }
+  });
+
+  $effect(() => {
+    if (!routes.data || !keys.data) return;
+    if (!selectedRoute) {
+      if (keyId && !(initialKeyId && !prefilledRoute)) {
+        keyId = '';
+      }
+      return;
+    }
+    if (keyId && availableKeys.some((item) => item.id === keyId)) {
+      prefilledKey = true;
+      return;
+    }
+    if (availableKeys.length === 1) {
+      keyId = availableKeys[0].id;
+      prefilledKey = true;
+    } else if (hasAttachmentContext && !prefilledKey && availableKeys.length > 1) {
+      keyId = availableKeys[0].id;
+      prefilledKey = true;
+    } else if (keyId) {
+      keyId = '';
+    }
+  });
+
+  $effect(() => {
+    if (!routes.data) return;
+    if (!selectedRoute) {
+      if (operation) operation = '';
+      return;
+    }
+    if (operation && availableOperations.includes(operation)) {
+      prefilledOperation = true;
+      return;
+    }
+    if (availableOperations.length === 1) {
+      operation = availableOperations[0];
+      prefilledOperation = true;
+    } else if (hasAttachmentContext && !prefilledOperation && availableOperations.length > 1) {
+      operation = availableOperations[0];
+      prefilledOperation = true;
+    } else if (operation) {
+      operation = '';
+    }
+  });
+
+  $effect(() => {
+    if (!routes.data || !dialects.data) return;
+    if (!operation || !surfaces.length) {
+      if (surface) surface = '';
+      return;
+    }
+    if (surface && surfaces.some((item) => item.id === surface)) {
+      prefilledSurface = true;
+      return;
+    }
+    if (surfaces.length === 1) {
+      surface = surfaces[0].id;
+      prefilledSurface = true;
+    } else if (hasAttachmentContext && !prefilledSurface && surfaces.length > 1) {
+      surface = surfaces[0].id;
+      prefilledSurface = true;
+    } else if (surface) {
+      surface = '';
+    }
+  });
+
+  $effect(() => {
+    if (!canStream && delivery !== 'unary') {
+      delivery = 'unary';
+    }
+    if (surface !== 'openai-responses' && retainsOutput) {
+      retainsOutput = false;
+    }
+  });
+
+  const activeSelection = $derived<PreviewSelection | null>(
+    selectedRoute &&
+      availableKeys.some((item) => item.id === keyId) &&
+      availableOperations.includes(operation) &&
+      surfaces.some((item) => item.id === surface)
+      ? {
+          route_id: routeId,
+          api_key_id: keyId,
+          operation,
+          surface,
+          mode: canStream ? delivery : 'unary',
+          retains_output: surface === 'openai-responses' && retainsOutput
+        }
+      : null
+  );
+
   const preview = createQuery(() => ({
-    queryKey: guardrailKeys.preview(submitted),
+    queryKey: guardrailKeys.preview(activeSelection),
     queryFn: ({ queryKey: [, , input], signal }) => (input ? getGuardrailPreview(input, signal) : null),
-    enabled: submitted !== null,
+    enabled: activeSelection !== null,
+    placeholderData: keepPreviousData,
+    notifyOnChangeProps: 'all',
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false
   }));
 
-  function clearRouteSelection() {
-    keyId = '';
-    operation = '';
-    clearSurfaceSelection();
-  }
-
-  function clearSurfaceSelection() {
-    surface = '';
-    delivery = 'unary';
-    retainsOutput = false;
-  }
-
-  function inspect(event: SubmitEvent) {
+  function refreshPreview(event: SubmitEvent) {
     event.preventDefault();
-    if (submitted) {
+    if (activeSelection) {
       void preview.refetch();
-      return;
     }
-    submitted = {
-      route_id: routeId,
-      api_key_id: keyId,
-      operation,
-      surface,
-      mode: canStream ? delivery : 'unary',
-      retains_output: surface === 'openai-responses' && retainsOutput
-    };
   }
 
   const inputs = $derived(combinedQuery([routes, keys, dialects]));
-  const previewRows = $derived(preview.data?.entries.map((entry, index) => ({ entry, index })));
+  const previewRows = $derived(preview.data?.entries?.map((entry, index) => ({ entry, index })));
 </script>
 
 <section
@@ -207,13 +319,7 @@
         Publish an active route first to preview which guardrail policies apply at dispatch time.
       </EmptyState>
     {/snippet}
-    <form
-      class="card form-card"
-      onsubmit={inspect}
-      oninput={() => {
-        submitted = null;
-      }}
-    >
+    <form class="card form-card" onsubmit={refreshPreview}>
       <FormRequiredLegend />
       <SelectField
         label="Route"
@@ -221,7 +327,6 @@
         placeholder="Choose an active route"
         options={activeRoutes.map((item) => ({ value: item.id, label: item.slug }))}
         bind:value={routeId}
-        onchange={clearRouteSelection}
       />
       <SelectField
         label="API key"
@@ -236,12 +341,8 @@
         required
         disabled={!selectedRoute}
         placeholder="Choose an operation"
-        options={(selectedRoute?.latest_revision.operations ?? []).map((item) => ({
-          value: item,
-          label: stateTitle(item)
-        }))}
+        options={availableOperations.map((item) => ({ value: item, label: stateTitle(item) }))}
         bind:value={operation}
-        onchange={clearSurfaceSelection}
       />
       <SelectField
         label="Surface"
@@ -259,22 +360,17 @@
             label="Provider retains output"
             bind:checked={retainsOutput}
           />{/if}
-        <Button
-          variant="primary"
-          type="submit"
-          busy={preview.isFetching}
-          disabled={!routeId || !keyId || !operation || !surface}
-        >
-          Preview guardrails
+        <Button variant="secondary" type="submit" busy={preview.isFetching} disabled={!activeSelection}>
+          Refresh preview
         </Button>
       </div>
     </form>
   </QueryView>
 </section>
 
-{#if submitted}
+{#if activeSelection}
   <section class="section" aria-label="Preview result" aria-live="polite">
-    {#if preview.data && !preview.isError}
+    {#if preview.data && (!preview.isError || preview.isRefetchError)}
       {@const result = preview.data}
       <div class="preview-header">
         <h2>Serving release {result.release_sequence}</h2>
@@ -305,6 +401,8 @@
       key={(row) => row.index}
       label="Guardrails in serving order"
       loading="Inspecting the serving release…"
+      updating={preview.isFetching}
+      keepOnRefreshError
       emptyTitle={preview.data?.partial_visibility
         ? 'No visible guardrails for this selection'
         : 'No guardrails apply to this selection'}

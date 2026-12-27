@@ -43,6 +43,7 @@
   let testDrawerMode = $state<TestDrawerMode>('preview');
   let testRouteId = $state('');
   let testKeyId = $state('');
+  let testProjectId = $state('');
   let testPolicyRevisionId = $state('');
   let consumedInitialTestMode = $state<TestDrawerMode | null>(null);
 
@@ -166,7 +167,7 @@
 
   function openTestDrawer(
     requestedMode?: TestDrawerMode,
-    options?: { routeId?: string; keyId?: string; policyRevisionId?: string }
+    options?: { routeId?: string; keyId?: string; projectId?: string; policyRevisionId?: string }
   ) {
     if (!canTest) return;
     const mode: TestDrawerMode =
@@ -180,6 +181,7 @@
     testDrawerMode = mode;
     testRouteId = options?.routeId ?? '';
     testKeyId = options?.keyId ?? '';
+    testProjectId = options?.projectId ?? '';
     testPolicyRevisionId = options?.policyRevisionId ?? '';
     testDrawerOpen = true;
   }
@@ -188,6 +190,7 @@
     testDrawerOpen = false;
     testRouteId = '';
     testKeyId = '';
+    testProjectId = '';
     testPolicyRevisionId = '';
     if (initialTestMode) onCloseTestDrawer?.();
   }
@@ -263,7 +266,8 @@
         ? (attachment) =>
             openTestDrawer('preview', {
               routeId: attachment.scope === 'route' ? attachment.scope_id : '',
-              keyId: attachment.scope === 'api-key' ? attachment.scope_id : ''
+              keyId: attachment.scope === 'api-key' ? attachment.scope_id : '',
+              projectId: attachment.scope === 'project' ? attachment.scope_id : ''
             })
         : undefined}
     />
@@ -299,6 +303,7 @@
     {canTry}
     initialRouteId={testRouteId}
     initialKeyId={testKeyId}
+    initialProjectId={testProjectId}
     initialPolicyRevisionId={testPolicyRevisionId}
     onClose={closeTestDrawer}
   />

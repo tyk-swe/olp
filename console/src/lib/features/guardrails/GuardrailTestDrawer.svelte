@@ -18,6 +18,7 @@
     canTry,
     initialRouteId = '',
     initialKeyId = '',
+    initialProjectId = '',
     initialPolicyRevisionId = '',
     onClose
   }: {
@@ -26,6 +27,7 @@
     canTry: boolean;
     initialRouteId?: string;
     initialKeyId?: string;
+    initialProjectId?: string;
     initialPolicyRevisionId?: string;
     onClose: () => void;
   } = $props();
@@ -71,13 +73,14 @@
     {/if}
 
     {#if activeMode === 'preview'}
-      {#key `${initialRouteId}:${initialKeyId}`}
+      {#key `${initialRouteId}:${initialKeyId}:${initialProjectId}`}
         <GuardrailPreview
           compact
           definitions={definitions.data}
           policies={policies.data?.items}
           {initialRouteId}
           {initialKeyId}
+          {initialProjectId}
         />
       {/key}
     {:else}

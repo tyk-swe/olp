@@ -699,52 +699,131 @@ it('opens the Test guardrails drawer pre-selected for a policy when clicking Try
   });
 });
 
-it('opens the Test guardrails drawer pre-filled for a route when clicking Preview on an attachment card', async () => {
-  const routeId = '00000000-0000-4000-8000-000000000022';
-  serve(
-    routes({
-      'GET /api/v1/guardrail-attachments': () => ({
-        items: [policyAttachment({ scope: 'route', scope_id: routeId, policy_revision_id: 'pol-rev-4' })]
+it.each([
+  {
+    scope: 'route' as const,
+    scopeId: '00000000-0000-4000-8000-000000000022',
+    buttonLabel: 'Preview prod-chat-gateway',
+    expectedRoute: '00000000-0000-4000-8000-000000000022',
+    expectedKey: 'key-1'
+  },
+  {
+    scope: 'project' as const,
+    scopeId: 'project-2',
+    buttonLabel: 'Preview Payments',
+    expectedRoute: '00000000-0000-4000-8000-000000000033',
+    expectedKey: 'key-2'
+  },
+  {
+    scope: 'api-key' as const,
+    scopeId: 'key-2b',
+    buttonLabel: 'Preview payments-worker',
+    expectedRoute: '00000000-0000-4000-8000-000000000033',
+    expectedKey: 'key-2b'
+  }
+])(
+  'opens the Test guardrails drawer pre-filled and loads preview automatically for a $scope attachment',
+  async ({ scope, scopeId, buttonLabel, expectedRoute, expectedKey }) => {
+    const previewRequests = vi.fn<(params: Record<string, string>) => void>();
+    serve(
+      routes({
+        'GET /api/v1/guardrail-attachments': () => ({
+          items: [policyAttachment({ scope, scope_id: scopeId, policy_revision_id: 'pol-rev-4' })]
+        }),
+        'GET /api/v1/guardrail-policies': () => ({
+          items: [
+            {
+              ...original,
+              policy_id: 'original',
+              name: 'Production PII & Secrets',
+              revision: 4,
+              revision_id: 'pol-rev-4'
+            }
+          ]
+        }),
+        'GET /api/v1/project-memberships': () => ({
+          items: [
+            { id: 'project', name: 'Core', role: 'viewer' },
+            { id: 'project-2', name: 'Payments', role: 'viewer' }
+          ]
+        }),
+        'GET /api/v1/routes': () => ({
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000000022',
+              slug: 'prod-chat-gateway',
+              project_id: 'project',
+              state: 'active',
+              latest_revision: {
+                id: 'r1',
+                revision: 1,
+                operations: ['generation', 'batch'],
+                fidelity: { mode: 'transformed' }
+              }
+            },
+            {
+              id: '00000000-0000-4000-8000-000000000033',
+              slug: 'payments-gateway',
+              project_id: 'project-2',
+              state: 'active',
+              latest_revision: {
+                id: 'r2',
+                revision: 1,
+                operations: ['generation', 'batch'],
+                fidelity: { mode: 'transformed' }
+              }
+            }
+          ]
+        }),
+        'GET /api/v1/api-keys': () => ({
+          items: [
+            { id: 'key-1', name: 'prod-checkout', project_id: 'project' },
+            { id: 'key-2', name: 'payments-api', project_id: 'project-2' },
+            { id: 'key-2b', name: 'payments-worker', project_id: 'project-2' }
+          ]
+        }),
+        'GET /api/v1/operation-dialects': () => ({ items: [] }),
+        'GET /api/v1/guardrails/preview': (request) => {
+          const url = new URL(request.url);
+          previewRequests(Object.fromEntries(url.searchParams));
+          return {
+            release_id: 'rel-88',
+            release_sequence: 88,
+            stale: false,
+            partial_visibility: false,
+            static_compatible: true,
+            entries: []
+          };
+        }
       }),
-      'GET /api/v1/guardrail-policies': () => ({
-        items: [
-          {
-            ...original,
-            policy_id: 'original',
-            name: 'Production PII & Secrets',
-            revision: 4,
-            revision_id: 'pol-rev-4'
-          }
-        ]
-      }),
-      'GET /api/v1/routes': () => ({
-        items: [
-          {
-            id: routeId,
-            slug: 'prod-chat-gateway',
-            project_id: 'project',
-            state: 'active',
-            latest_revision: { id: 'r1', revision: 1, operations: ['generation'], fidelity: { mode: 'transformed' } }
-          }
-        ]
-      }),
-      'GET /api/v1/api-keys': () => ({ items: [{ id: 'key-1', name: 'prod-checkout', project_id: 'project' }] })
-    }),
-    ['read']
-  );
+      ['read']
+    );
 
-  const { target } = mountWithState(GuardrailsPage, { tab: 'attachments' }, { attach: true });
-  await eventually(() => {
-    expect(target.textContent).toContain('prod-chat-gateway');
-  });
-  clickButton(target, 'Preview prod-chat-gateway');
-  await eventually(() => {
-    const dialog = target.querySelector('dialog[open]');
-    expect(dialog).not.toBeNull();
-    const routeSelect = dialog?.querySelector<HTMLSelectElement>('select');
-    expect(routeSelect?.value).toBe(routeId);
-  });
-});
+    const { target } = mountWithState(GuardrailsPage, { tab: 'attachments' }, { attach: true });
+    await eventually(() => {
+      expect(findButton(target, buttonLabel)).toBeDefined();
+    });
+    clickButton(target, buttonLabel);
+    await eventually(() => {
+      const dialog = target.querySelector('dialog[open]');
+      expect(dialog).not.toBeNull();
+      const selects = dialog?.querySelectorAll<HTMLSelectElement>('select') ?? [];
+      expect(selects[0]?.value).toBe(expectedRoute);
+      expect(selects[1]?.value).toBe(expectedKey);
+      expect(selects[2]?.value).toBe('generation');
+      expect(selects[3]?.value).toBe('openai-chat');
+      expect(previewRequests).toHaveBeenCalledExactlyOnceWith({
+        route_id: expectedRoute,
+        api_key_id: expectedKey,
+        operation: 'generation',
+        surface: 'openai-chat',
+        mode: 'unary',
+        retains_output: 'false'
+      });
+      expect(dialog?.textContent).toContain('Serving release 88');
+    });
+  }
+);
 
 it('re-opens the Test guardrails drawer on repeat initialTestMode navigation after closing and clearing', async () => {
   const onCloseTestDrawer = vi.fn();
