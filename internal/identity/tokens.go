@@ -217,7 +217,12 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 			Secret: secret,
 		}
 		result := httpkit.Reply{Status: 201, ETag: etag, Location: "/api/v1/management-tokens/" + id, Body: body}
-		return result, access.Event{Action: "management_token.create", Resource: "management_token", ID: id}, nil
+		return result, access.Event{
+			Action:   "management_token.create",
+			Resource: "management_token",
+			ID:       id,
+			After:    body.managementTokenRecord,
+		}, nil
 	})
 }
 
@@ -228,11 +233,12 @@ func (s *accountService) revokeManagementToken(r *http.Request, _ authz.Principa
 	}
 	type lockedToken struct {
 		etag    string
+		name    string
 		revoked *time.Time
 	}
 	return access.Mutate(s.access, r, access.Row("management_tokens", id).Permissions(id), nil, func(tx pgx.Tx, _ authz.Principal) (lockedToken, error) {
 		var current lockedToken
-		err := tx.QueryRow(r.Context(), "SELECT etag::text,revoked_at FROM olp.management_tokens WHERE id=$1 FOR UPDATE", id).Scan(&current.etag, &current.revoked)
+		err := tx.QueryRow(r.Context(), "SELECT etag::text,name,revoked_at FROM olp.management_tokens WHERE id=$1 FOR UPDATE", id).Scan(&current.etag, &current.name, &current.revoked)
 		return current, err
 	}, func(tx pgx.Tx, _ authz.Principal, current lockedToken) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.etag); err != nil {
@@ -246,6 +252,12 @@ func (s *accountService) revokeManagementToken(r *http.Request, _ authz.Principa
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		result := httpkit.Detail(revokedManagementToken{ID: id, ETag: nextETag}, nextETag)
-		return result, access.Event{Action: "management_token.revoke", Resource: "management_token", ID: id}, nil
+		return result, access.Event{
+			Action:   "management_token.revoke",
+			Resource: "management_token",
+			ID:       id,
+			Before:   map[string]any{"name": current.name, "revoked": false},
+			After:    map[string]any{"name": current.name, "revoked": true},
+		}, nil
 	})
 }

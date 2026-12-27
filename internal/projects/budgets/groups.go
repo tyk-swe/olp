@@ -166,7 +166,7 @@ func (a *API) createGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 		id, etag := ids.New(), ids.New()
 		_, err := tx.Exec(r.Context(), "INSERT INTO olp.budget_groups(id,name,project_id,daily_cost_limit,monthly_cost_limit,etag,created_by,limit_template,requests_per_minute,tokens_per_minute,max_concurrency,weekly_cost_limit,cost_basis,enforcement_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)", id, input.Name, input.ProjectID, input.DailyCostLimit, input.MonthlyCostLimit, etag, p.UserID(), input.LimitTemplate, input.RequestsPerMinute, input.TokensPerMinute, input.MaxConcurrency, input.WeeklyCostLimit, input.CostBasis, input.EnforcementMode)
 		reply := httpkit.Reply{Status: 201, ETag: etag, Location: "/api/v1/budget-groups/" + id, Body: map[string]any{"id": id, "etag": etag}}
-		return reply, access.Event{Action: "budget_group.create", Resource: "budget_group", ID: id}, err
+		return reply, access.Event{Action: "budget_group.create", Resource: "budget_group", ID: id, After: input}, err
 	})
 }
 
@@ -214,7 +214,13 @@ func (a *API) updateGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		_, err = release.AdvanceAuthority(r.Context(), tx)
-		return httpkit.Detail(map[string]any{"etag": etag}, etag), access.Event{Action: "budget_group.update", Resource: "budget_group", ID: id}, err
+		return httpkit.Detail(map[string]any{"etag": etag}, etag), access.Event{
+			Action:   "budget_group.update",
+			Resource: "budget_group",
+			ID:       id,
+			Before:   json.RawMessage(current.fields),
+			After:    input,
+		}, err
 	})
 }
 

@@ -99,6 +99,7 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 	stored := authority.NormalizedBudget(normalized)
 	type lockedBudget struct {
 		id, table, level, etag string
+		beforePolicy           json.RawMessage
 	}
 	return access.Transact(a.server, r, budgetPlan(r).Authority(), func(tx pgx.Tx, p authz.Principal) (lockedBudget, error) {
 		id, table, column, level, err := a.budgetBoundary(r, p, project, true)
@@ -106,10 +107,11 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 			return lockedBudget{}, err
 		}
 		var etag string
-		if err := tx.QueryRow(r.Context(), "SELECT "+column+"::text FROM "+table+" WHERE id=$1 FOR UPDATE", id).Scan(&etag); err != nil {
+		var beforePolicy json.RawMessage
+		if err := tx.QueryRow(r.Context(), "SELECT "+column+"::text,COALESCE(budget_policy,'null'::jsonb) FROM "+table+" WHERE id=$1 FOR UPDATE", id).Scan(&etag, &beforePolicy); err != nil {
 			return lockedBudget{}, err
 		}
-		return lockedBudget{id: id, table: table, level: level, etag: etag}, nil
+		return lockedBudget{id: id, table: table, level: level, etag: etag, beforePolicy: beforePolicy}, nil
 	}, func(tx pgx.Tx, _ authz.Principal, target lockedBudget) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, target.etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -139,7 +141,13 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 		if err = tx.QueryRow(r.Context(), "SELECT "+aggregateReportSQL(target.level)+" FROM "+target.table+" p WHERE id=$1", target.id).Scan(&usage); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(map[string]any{"policy": stored, "etag": etag, "usage": usage, "subject_id": target.id}, etag), access.Event{Action: target.level + ".budget.update", Resource: target.level, ID: target.id}, nil
+		return httpkit.Detail(map[string]any{"policy": stored, "etag": etag, "usage": usage, "subject_id": target.id}, etag), access.Event{
+			Action:   target.level + ".budget.update",
+			Resource: target.level,
+			ID:       target.id,
+			Before:   map[string]any{"policy": target.beforePolicy},
+			After:    map[string]any{"policy": stored},
+		}, nil
 	})
 }
 

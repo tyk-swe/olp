@@ -97,7 +97,19 @@ func (s *Server) createProvider(r *http.Request, _ authz.Principal) (httpkit.Rep
 				ProjectID: input.ProjectID,
 			},
 		}
-		return result, access.Event{Action: "provider.create", Resource: "provider", ID: id}, nil
+		return result, access.Event{
+			Action:   "provider.create",
+			Resource: "provider",
+			ID:       id,
+			After: map[string]any{
+				"name":          input.Name,
+				"kind":          created.Kind,
+				"state":         stateDraft,
+				"model":         input.Model,
+				"project_id":    input.ProjectID,
+				"configuration": input.Configuration,
+			},
+		}, nil
 	})
 }
 
@@ -130,7 +142,20 @@ func (s *Server) updateProvider(r *http.Request, _ authz.Principal) (httpkit.Rep
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply, err := s.drafts.detailReply(r.Context(), tx, id)
-		return reply, access.Event{Action: "provider.update", Resource: "provider", ID: id}, err
+		return reply, access.Event{
+			Action:   "provider.update",
+			Resource: "provider",
+			ID:       id,
+			Before: map[string]any{
+				"name":          current.Name,
+				"state":         current.State,
+				"configuration": current.Connection.Document(),
+			},
+			After: map[string]any{
+				"name":          input.Name,
+				"configuration": input.Configuration,
+			},
+		}, err
 	})
 }
 

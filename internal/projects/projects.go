@@ -2,6 +2,7 @@ package projects
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -249,6 +250,10 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 		if !exists {
 			return httpkit.Reply{}, access.Event{}, pgx.ErrNoRows
 		}
+		var previousRole *string
+		if err := tx.QueryRow(r.Context(), "SELECT role FROM olp.project_members WHERE project_id=$1 AND user_id=$2", projectID, userID).Scan(&previousRole); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return httpkit.Reply{}, access.Event{}, err
+		}
 		if remove {
 			tag, err := tx.Exec(r.Context(), "DELETE FROM olp.project_members WHERE project_id=$1 AND user_id=$2", projectID, userID)
 			if err != nil {
@@ -279,14 +284,29 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.projects SET etag=$2,updated_at=now() WHERE id=$1", projectID, nextETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
+		var before any
+		if previousRole != nil {
+			before = map[string]any{"user_id": userID, "role": *previousRole}
+		}
 		if remove {
-			return httpkit.Reply{Status: 204}, access.Event{Action: "project.member.remove", Resource: "project", ID: projectID}, nil
+			return httpkit.Reply{Status: 204}, access.Event{
+				Action:   "project.member.remove",
+				Resource: "project",
+				ID:       projectID,
+				Before:   before,
+			}, nil
 		}
 		var data []byte
 		if err := tx.QueryRow(r.Context(), "SELECT jsonb_build_object("+projectMemberFields+")"+projectMemberFrom+" WHERE m.project_id=$1 AND m.user_id=$2", projectID, userID).Scan(&data); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(json.RawMessage(data), nextETag), access.Event{Action: "project.member.assign", Resource: "project", ID: projectID}, nil
+		return httpkit.Detail(json.RawMessage(data), nextETag), access.Event{
+			Action:   "project.member.assign",
+			Resource: "project",
+			ID:       projectID,
+			Before:   before,
+			After:    map[string]any{"user_id": userID, "role": input.Role},
+		}, nil
 	})
 }
 

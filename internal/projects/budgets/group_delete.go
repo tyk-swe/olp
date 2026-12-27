@@ -18,22 +18,33 @@ func (a *API) deleteGroup(r *http.Request, caller authz.Principal) (httpkit.Repl
 	if err := a.managesGroup(r, caller, id); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Remove(a.server, r, access.ProjectRow("budget_groups", id).Authority(), map[string]string{"budget_group_id": id}, func(tx pgx.Tx, p authz.Principal) (*string, error) {
+	type lockedGroup struct {
+		projectID *string
+		name      string
+	}
+	return access.Remove(a.server, r, access.ProjectRow("budget_groups", id).Authority(), map[string]string{"budget_group_id": id}, func(tx pgx.Tx, p authz.Principal) (lockedGroup, error) {
 		var etag string
-		var projectID *string
-		if err := tx.QueryRow(r.Context(), "SELECT etag::text,project_id::text FROM olp.budget_groups WHERE id=$1 AND retired_at IS NULL FOR UPDATE", id).Scan(&etag, &projectID); err != nil {
-			return nil, err
+		var target lockedGroup
+		if err := tx.QueryRow(r.Context(), "SELECT etag::text,project_id::text,name FROM olp.budget_groups WHERE id=$1 AND retired_at IS NULL FOR UPDATE", id).Scan(&etag, &target.projectID, &target.name); err != nil {
+			return lockedGroup{}, err
 		}
-		if err := p.Project(projectID, authz.Change); err != nil {
-			return nil, err
+		if err := p.Project(target.projectID, authz.Change); err != nil {
+			return lockedGroup{}, err
 		}
-		return projectID, httpkit.Match(r, etag)
-	}, func(tx pgx.Tx, _ authz.Principal, projectID *string) (httpkit.Reply, access.Event, error) {
+		return target, httpkit.Match(r, etag)
+	}, func(tx pgx.Tx, _ authz.Principal, target lockedGroup) (httpkit.Reply, access.Event, error) {
 		if err := retireBudgetGroup(r.Context(), tx, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		_, err := release.AdvanceAuthority(r.Context(), tx)
-		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "budget_group.delete", Resource: "budget_group", ID: id, Project: projectID}, err
+		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{
+			Action:   "budget_group.delete",
+			Resource: "budget_group",
+			ID:       id,
+			Project:  target.projectID,
+			Before:   map[string]any{"id": id, "name": target.name, "retired": false},
+			After:    map[string]any{"id": id, "name": target.name, "retired": true},
+		}, err
 	})
 }
 

@@ -20,6 +20,8 @@ type Entry struct {
 	SourceIP        string
 	UserAgentFamily string
 	ProjectID       *string
+	Before          any
+	After           any
 }
 
 func Insert(ctx context.Context, tx pgx.Tx, entry Entry) error {
@@ -42,6 +44,8 @@ func InsertBatch(ctx context.Context, tx pgx.Tx, entries []Entry) error {
 	sourceIPs := make([]*string, n)
 	userAgentFamilies := make([]string, n)
 	projectIDs := make([]*string, n)
+	beforeValues := make([]*string, n)
+	afterValues := make([]*string, n)
 	for i, e := range entries {
 		entryIDs[i] = ids.New()
 		userIDs[i] = ptr.NonZero(e.UserID)
@@ -53,8 +57,10 @@ func InsertBatch(ctx context.Context, tx pgx.Tx, entries []Entry) error {
 		sourceIPs[i] = ptr.NonZero(e.SourceIP)
 		userAgentFamilies[i] = e.UserAgentFamily
 		projectIDs[i] = e.ProjectID
+		beforeValues[i] = jsonTextPtr(RedactPayload(e.Before))
+		afterValues[i] = jsonTextPtr(RedactPayload(e.After))
 	}
-	_, err := tx.Exec(ctx, insertBatchSQL, entryIDs, userIDs, tokenIDs, actions, resourceTypes, resourceIDs, outcomes, sourceIPs, userAgentFamilies, projectIDs)
+	_, err := tx.Exec(ctx, insertBatchSQL, entryIDs, userIDs, tokenIDs, actions, resourceTypes, resourceIDs, outcomes, sourceIPs, userAgentFamilies, projectIDs, beforeValues, afterValues)
 	return err
 }
 
@@ -64,5 +70,26 @@ func Purge(ctx context.Context, tx pgx.Tx, before time.Time, limit int) (int64, 
 }
 
 func (e Entry) values() []any {
-	return []any{ids.New(), ptr.NonZero(e.UserID), ptr.NonZero(e.TokenID), e.Action, e.ResourceType, e.ResourceID, e.Outcome, ptr.NonZero(e.SourceIP), e.UserAgentFamily, e.ProjectID}
+	return []any{
+		ids.New(),
+		ptr.NonZero(e.UserID),
+		ptr.NonZero(e.TokenID),
+		e.Action,
+		e.ResourceType,
+		e.ResourceID,
+		e.Outcome,
+		ptr.NonZero(e.SourceIP),
+		e.UserAgentFamily,
+		e.ProjectID,
+		jsonTextPtr(RedactPayload(e.Before)),
+		jsonTextPtr(RedactPayload(e.After)),
+	}
+}
+
+func jsonTextPtr(raw []byte) *string {
+	if len(raw) == 0 {
+		return nil
+	}
+	s := string(raw)
+	return &s
 }

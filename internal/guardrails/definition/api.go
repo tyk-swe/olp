@@ -124,7 +124,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		}
 		reply := httpkit.Detail(value, value.ETag)
 		reply.Status, reply.Location = http.StatusCreated, "/api/v1/guardrails/"+value.ID
-		return reply, access.Event{Action: "guardrail.create", Resource: "guardrail", ID: value.ID}, nil
+		return reply, access.Event{Action: "guardrail.create", Resource: "guardrail", ID: value.ID, After: value}, nil
 	})
 }
 
@@ -148,7 +148,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(value, value.ETag), access.Event{Action: "guardrail.update", Resource: "guardrail", ID: value.ID}, nil
+		return httpkit.Detail(value, value.ETag), access.Event{Action: "guardrail.update", Resource: "guardrail", ID: value.ID, Before: current, After: value}, nil
 	})
 }
 
@@ -165,7 +165,13 @@ func (a *API) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		if err := retire(ctx, tx, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "guardrail.retire", Resource: "guardrail", ID: id}, nil
+		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{
+			Action:   "guardrail.retire",
+			Resource: "guardrail",
+			ID:       id,
+			Before:   current,
+			After:    map[string]any{"id": id, "retired": true},
+		}, nil
 	})
 }
 

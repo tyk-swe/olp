@@ -321,6 +321,17 @@ func (s *Server) deleteProvider(r *http.Request, _ authz.Principal) (httpkit.Rep
 		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "provider.delete", Resource: "provider", ID: id, Project: current.ProjectID}, nil
+		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{
+			Action:   "provider.delete",
+			Resource: "provider",
+			ID:       id,
+			Project:  current.ProjectID,
+			Before: map[string]any{
+				"id":         id,
+				"name":       current.Name,
+				"state":      current.State,
+				"project_id": current.ProjectID,
+			},
+		}, nil
 	})
 }

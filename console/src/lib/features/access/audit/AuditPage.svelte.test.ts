@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -17,7 +17,9 @@ const auditEvents = [
     resource_id: 'prov-123',
     outcome: 'success',
     source_ip: '10.0.0.1',
-    user_agent_family: 'Chrome'
+    user_agent_family: 'Chrome',
+    before_value: { name: 'Old Provider', max_budget: 100 },
+    after_value: { name: 'New Provider', max_budget: 200 }
   },
   {
     id: 'evt-2',
@@ -102,5 +104,86 @@ describe('AuditPage structured pickers and resource links', () => {
     const providerLink = [...target.querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === 'prov-123');
     expect(providerLink).toBeUndefined();
     expect(target.querySelector('button[aria-label="Copy Provider ID prov-123"]')).not.toBeNull();
+  });
+
+  it('exposes Export CSV and Export JSONL buttons, expanded More filters, and expandable diff rows', async () => {
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:audit-export');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      let csvRequested = false;
+      let jsonlRequested = false;
+      serve(
+        routes({
+          'GET /api/v1/audit': { items: auditEvents },
+          'GET /api/v1/audit/export.csv': () => {
+            csvRequested = true;
+            return new Response('id,action\nevt-1,provider.update\n', {
+              status: 200,
+              headers: { 'Content-Type': 'text/csv; charset=utf-8' }
+            });
+          },
+          'GET /api/v1/audit/export.jsonl': () => {
+            jsonlRequested = true;
+            return new Response('{"id":"evt-1"}\n', {
+              status: 200,
+              headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' }
+            });
+          },
+          'GET /api/v1/users': { items: [] },
+          'GET /api/v1/management-tokens': { items: [] }
+        }),
+        ['read', 'access_read']
+      );
+
+      const { target } = mountWithState(AuditPage, {}, { attach: true });
+
+      await eventually(() => {
+        expect(target.textContent).toContain('View diff');
+      });
+
+      const buttons = [...target.querySelectorAll('button')];
+      const exportCsvBtn = buttons.find((b) => b.textContent?.trim() === 'Export CSV');
+      const exportJsonlBtn = buttons.find((b) => b.textContent?.trim() === 'Export JSONL');
+      expect(exportCsvBtn).toBeDefined();
+      expect(exportJsonlBtn).toBeDefined();
+
+      // Open More filters and verify Actor type, Management token, and Source IP inputs exist
+      const moreSummary = target.querySelector('summary');
+      expect(moreSummary).not.toBeNull();
+      moreSummary!.click();
+      flushSync();
+
+      await eventually(() => {
+        expect(target.textContent).toContain('Actor type');
+        expect(target.textContent).toContain('Management token');
+        expect(target.textContent).toContain('Source IP');
+      });
+
+      // Expand diff on the first event row and verify formatted before/after values appear
+      const viewDiffBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('View diff'));
+      expect(viewDiffBtn).toBeDefined();
+      viewDiffBtn!.click();
+      flushSync();
+
+      await eventually(() => {
+        const diffRegion = target.querySelector('[role="region"][aria-label="Change diff"]');
+        expect(diffRegion).not.toBeNull();
+        expect(diffRegion?.textContent).toContain('Old Provider');
+        expect(diffRegion?.textContent).toContain('New Provider');
+        expect(diffRegion?.textContent).toContain('max_budget');
+      });
+
+      // Trigger CSV and JSONL export requests
+      exportCsvBtn!.click();
+      exportJsonlBtn!.click();
+      await eventually(() => {
+        expect(csvRequested).toBe(true);
+        expect(jsonlRequested).toBe(true);
+        expect(createUrl).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      createUrl.mockRestore();
+      revokeUrl.mockRestore();
+    }
   });
 });

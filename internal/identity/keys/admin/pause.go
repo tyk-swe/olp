@@ -112,7 +112,10 @@ func (a *API) changePause(r *http.Request, change pauseChange, personal bool) (h
 				eventAction = "api_key.personal.resume"
 			}
 		}
-		return httpkit.Detail(reply, etag), keyEvent(eventAction, id), nil
+		event := keyEvent(eventAction, id)
+		event.Before = map[string]any{"paused": !change.paused}
+		event.After = map[string]any{"paused": change.paused}
+		return httpkit.Detail(reply, etag), event, nil
 	})
 }
 

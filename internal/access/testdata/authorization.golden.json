@@ -72,6 +72,8 @@
     "GET /api/v1/api-keys/{api_key_id}": "YYYYYYYYYYYY--",
     "GET /api/v1/api-keys/{api_key_id}/pause-rollout": "YYYYYYYYYYYY--",
     "GET /api/v1/audit": "Y-Y-Y-Y-Y-YY--",
+    "GET /api/v1/audit/export.csv": "Y-Y-Y-Y-Y-YY--",
+    "GET /api/v1/audit/export.jsonl": "Y-Y-Y-Y-Y-YY--",
     "GET /api/v1/auth/capabilities": "YYYYYYYYYYYYYY",
     "GET /api/v1/batch-jobs": "YYYYYYYYYYYY--",
     "GET /api/v1/batch-jobs/{job_id}": "YYYYYYYYYYYY--",

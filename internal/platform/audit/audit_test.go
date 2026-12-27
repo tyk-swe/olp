@@ -58,6 +58,8 @@ func TestInsertBatch(t *testing.T) {
 				SourceIP:        "198.51.100.1",
 				UserAgentFamily: "Chrome",
 				ProjectID:       &projID,
+				Before:          map[string]any{"paused": false, "api_key": "olp_secret"},
+				After:           map[string]any{"paused": true},
 			},
 			{
 				TokenID:         tokenID,
@@ -81,8 +83,8 @@ func TestInsertBatch(t *testing.T) {
 		if !strings.Contains(call.sql, "INSERT INTO olp.audit") || !strings.Contains(call.sql, "unnest(") {
 			t.Fatalf("unexpected SQL: %s", call.sql)
 		}
-		if len(call.args) != 10 {
-			t.Fatalf("expected 10 slice args, got %d", len(call.args))
+		if len(call.args) != 12 {
+			t.Fatalf("expected 12 slice args, got %d", len(call.args))
 		}
 		entryIDs := call.args[0].([]string)
 		if len(entryIDs) != 2 || entryIDs[0] == entryIDs[1] {
@@ -107,6 +109,14 @@ func TestInsertBatch(t *testing.T) {
 		projectIDs := call.args[9].([]*string)
 		if ptr.Value(projectIDs[0]) != projID || projectIDs[1] != nil {
 			t.Fatalf("unexpected projectIDs: %+v", projectIDs)
+		}
+		beforeValues := call.args[10].([]*string)
+		if beforeValues[0] == nil || strings.Contains(*beforeValues[0], "olp_secret") || !strings.Contains(*beforeValues[0], `"paused":false`) || beforeValues[1] != nil {
+			t.Fatalf("unexpected beforeValues: %+v", beforeValues)
+		}
+		afterValues := call.args[11].([]*string)
+		if afterValues[0] == nil || !strings.Contains(*afterValues[0], `"paused":true`) || afterValues[1] != nil {
+			t.Fatalf("unexpected afterValues: %+v", afterValues)
 		}
 	})
 }

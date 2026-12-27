@@ -10,11 +10,18 @@ import (
 
 // Event is the audit record of one committed change. Failed records an
 // attempt that changed nothing but is still worth a row, such as a failed
-// provider validation. The zero Event records nothing.
+// provider validation. Before and After hold optional pre- and post-mutation
+// snapshots that are redacted and size-capped before persistence. The zero
+// Event records nothing.
 type Event struct {
 	Action, Resource, ID string
 	Project              *string
 	Failed               bool
+	Before, After        any
+}
+
+func (e Event) isZero() bool {
+	return e.Action == "" && e.Resource == "" && e.ID == "" && e.Project == nil && !e.Failed && e.Before == nil && e.After == nil
 }
 
 // Apply makes the change inside the mutation transaction and names its audit
@@ -22,14 +29,14 @@ type Event struct {
 type Apply[T any] func(pgx.Tx, authz.Principal, T) (httpkit.Reply, Event, error)
 
 func (s *Server) record(r *http.Request, tx pgx.Tx, p authz.Principal, e Event) error {
-	if e == (Event{}) {
+	if e.isZero() {
 		return nil
 	}
 	outcome := "success"
 	if e.Failed {
 		outcome = "failure"
 	}
-	return AuditForProject(r.Context(), tx, r, p.Actor(), e.Action, e.Resource, e.ID, outcome, e.Project)
+	return auditForProjectWithDiff(r.Context(), tx, r, p.Actor(), e.Action, e.Resource, e.ID, outcome, e.Project, e.Before, e.After)
 }
 
 // Unlocked is the lock step of a change that loads and authorizes nothing

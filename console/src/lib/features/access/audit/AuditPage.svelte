@@ -5,6 +5,7 @@
   import FormField from '#lib/components/FormField.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import EntityLink from '#lib/components/EntityLink.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
@@ -15,7 +16,16 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TruncatedValue from '#lib/components/TruncatedValue.svelte';
-  import { auditKeys } from '#lib/features/access/audit/api.js';
+  import AuditDiffView from './AuditDiffView.svelte';
+  import {
+    auditKeys,
+    exportAuditCsv,
+    exportAuditJsonl,
+    listAudit,
+    managementTokenOptions,
+    type AuditEvent,
+    type AuditExportFilters
+  } from '#lib/features/access/audit/api.js';
   import {
     auditActionLabel,
     auditActionOptions,
@@ -23,9 +33,10 @@
     auditResourceTypeOptions
   } from '#lib/features/access/audit/auditTaxonomy.js';
   import { normalizeAuditResourceKind } from '#lib/navigation/entityLinks.js';
+  import { downloadBlob } from '#lib/download.js';
+  import { readResult } from '#lib/editing/result.js';
 
   import { createQuery } from '@tanstack/svelte-query';
-  import { listAudit } from '#lib/features/access/audit/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import { timeInputType } from '#lib/listing/filters.js';
   import { formatDate, stateTitle } from '#lib/format.js';
@@ -35,6 +46,7 @@
     AUDIT_RANGE_MESSAGE,
     auditActorLabel
   } from '#lib/features/access/audit/auditListState.js';
+  import { SvelteSet } from 'svelte/reactivity';
 
   const listState = auditList.init();
   const filters = auditList.useFilters(() => listState);
@@ -50,7 +62,16 @@
   });
   const auditEmpty = $derived(audit.data?.items.length === 0 && listState.history.length === 0);
 
-  const hasMoreFilters = $derived(Boolean(listState.resourceType || listState.resourceId || listState.actorUserId));
+  const hasMoreFilters = $derived(
+    Boolean(
+      listState.resourceType ||
+      listState.resourceId ||
+      listState.actorType ||
+      listState.actorUserId ||
+      listState.actorManagementTokenId ||
+      listState.sourceIp
+    )
+  );
 
   const actionOptions = staticOptions(() =>
     auditActionOptions([listState.action, ...(audit.data?.items.map((event) => event.action) ?? [])])
@@ -58,17 +79,71 @@
   const resourceTypeOptions = staticOptions(() =>
     auditResourceTypeOptions([listState.resourceType, ...(audit.data?.items.map((event) => event.resource_type) ?? [])])
   );
+
+  let exportingCsv = $state(false);
+  let exportingJsonl = $state(false);
+  let exportError = $state('');
+  const expanded = new SvelteSet<string>();
+
+  function exportFilters(): AuditExportFilters {
+    const { limit: _limit, ...rest } = filters.applied;
+    void _limit;
+    return rest;
+  }
+
+  async function onExportCsv() {
+    if (exportingCsv) return;
+    exportingCsv = true;
+    exportError = '';
+    const result = await readResult(() => exportAuditCsv(exportFilters()));
+    exportingCsv = false;
+    if (!result.ok) {
+      exportError = errorMessage(result.error, 'The CSV export could not be created.');
+      return;
+    }
+    downloadBlob(new Blob([result.value], { type: 'text/csv' }), 'olp-audit.csv');
+  }
+
+  async function onExportJsonl() {
+    if (exportingJsonl) return;
+    exportingJsonl = true;
+    exportError = '';
+    const result = await readResult(() => exportAuditJsonl(exportFilters()));
+    exportingJsonl = false;
+    if (!result.ok) {
+      exportError = errorMessage(result.error, 'The JSONL export could not be created.');
+      return;
+    }
+    downloadBlob(new Blob([result.value], { type: 'application/x-ndjson' }), 'olp-audit.jsonl');
+  }
+
+  function hasDiff(event: AuditEvent): boolean {
+    return event.before_value != null || event.after_value != null;
+  }
+
+  function toggleExpanded(id: string) {
+    if (expanded.has(id)) {
+      expanded.delete(id);
+    } else {
+      expanded.add(id);
+    }
+  }
 </script>
 
 <PageTitle title="Audit" />
 
 <PageHeader title="Audit log">
   {#snippet actions()}
+    <Button onclick={onExportCsv} busy={exportingCsv} disabled={Boolean(filters.urlProblem)}>Export CSV</Button>
+    <Button onclick={onExportJsonl} busy={exportingJsonl} disabled={Boolean(filters.urlProblem)}>Export JSONL</Button>
     <Button onclick={() => audit.refetch()} busy={audit.isFetching} disabled={Boolean(filters.urlProblem)}>
       Refresh
     </Button>
   {/snippet}
 </PageHeader>
+{#if exportError}
+  <Callout tone="danger">{exportError}</Callout>
+{/if}
 <form class="filter-bar filters" aria-label="Audit filters" onsubmit={filters.apply}>
   <FormField label="Action">
     {#snippet control(attributes)}
@@ -121,6 +196,15 @@
           {/snippet}
         </FormField>
         <InputField label="Resource ID" bind:value={listState.resourceId} class="mono" placeholder="All resources" />
+        <SelectField label="Actor type" bind:value={listState.actorType}>
+          <option value="">All actor types</option>
+          {#if listState.actorType && !['user', 'management_token', 'system'].includes(listState.actorType)}
+            <option value={listState.actorType}>{listState.actorType}</option>
+          {/if}
+          <option value="user">User</option>
+          <option value="management_token">Management token</option>
+          <option value="system">System</option>
+        </SelectField>
         <FormField label="Done by">
           {#snippet control(attributes)}
             <EntityPicker
@@ -131,6 +215,20 @@
             />
           {/snippet}
         </FormField>
+        <FormField label="Management token">
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              source={managementTokenOptions}
+              bind:value={listState.actorManagementTokenId}
+              emptyLabel="Any token"
+              allowCustom
+              manualLabel="Enter token ID"
+              manualPlaceholder="Token UUID"
+            />
+          {/snippet}
+        </FormField>
+        <InputField label="Source IP" bind:value={listState.sourceIp} class="mono" placeholder="Any IP address" />
       </div>
     </Advanced>
   </div>
@@ -156,7 +254,7 @@
     filtering={Boolean(auditSearch(filters.applied))}
     itemLabel={['audit event', 'audit events']}
     caption="Audit events, newest first"
-    columns={['Occurred', 'Actor', 'Action', 'Resource', 'Outcome', 'Source IP', 'User agent']}
+    columns={['Occurred', 'Actor', 'Action', 'Resource', 'Outcome', 'Source IP', 'User agent', 'Changes']}
     pages={auditEmpty ? undefined : { state: listState, next: audit.data?.nextCursor, label: 'Audit pages' }}
   >
     {#snippet row(event)}
@@ -189,6 +287,30 @@
       </td>
       <td class="mono">{event.source_ip ?? '—'}</td>
       <td>{event.user_agent_family ?? '—'}</td>
+      <td>
+        {#if hasDiff(event)}
+          <Button
+            variant="quiet"
+            small
+            aria-expanded={expanded.has(event.id)}
+            srContext={`for ${actionLabel} on ${resourceLabel}`}
+            onclick={() => toggleExpanded(event.id)}
+          >
+            {expanded.has(event.id) ? 'Hide diff' : 'View diff'}
+          </Button>
+        {:else}
+          —
+        {/if}
+      </td>
+    {/snippet}
+    {#snippet detail(event)}
+      {#if hasDiff(event) && expanded.has(event.id)}
+        <tr class="diff-row">
+          <td colspan="8" class="diff-cell">
+            <AuditDiffView before={event.before_value} after={event.after_value} />
+          </td>
+        </tr>
+      {/if}
     {/snippet}
   </QueryTable>
 {/if}
@@ -216,5 +338,9 @@
     margin-top: 0.15rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
+  }
+
+  .diff-cell {
+    padding: 0;
   }
 </style>

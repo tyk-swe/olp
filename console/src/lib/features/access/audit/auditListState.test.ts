@@ -7,12 +7,19 @@ const blank = auditUrl.state(new URLSearchParams());
 describe('audit filters', () => {
   it.each([
     [{ outcome: 'unknown' }, 'Unknown audit outcome: unknown'],
+    [{ actorType: 'robot' }, 'Unknown actor type: robot'],
     [
       { occurredAfter: '2025-04-02T00:00', occurredBefore: '2025-04-01T00:00' },
       'Occurred before must be later than occurred after.'
     ]
   ] satisfies [Partial<AuditForm>, string][])('rejects invalid filters %o', (fields, error) => {
     expect(auditProblem({ ...blank, ...fields })).toBe(error);
+  });
+
+  it('accepts actor_type, actor_management_token_id, and source_ip filters', () => {
+    expect(
+      auditProblem({ ...blank, actorType: 'management_token', actorManagementTokenId: id, sourceIp: '198.51.100.7' })
+    ).toBeNull();
   });
 });
 

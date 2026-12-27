@@ -114,7 +114,7 @@ func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		var data json.RawMessage
 		readErr := tx.QueryRow(r.Context(), "SELECT "+increaseJSON+" FROM olp.budget_increases i WHERE id=$1", id).Scan(&data)
 		reply := httpkit.Reply{Status: 201, Body: data, ETag: etag, Location: "/api/v1/budget-increases/" + id}
-		return reply, access.Event{Action: "budget.increase.create", Resource: "budget_increase", ID: id}, readErr
+		return reply, access.Event{Action: "budget.increase.create", Resource: "budget_increase", ID: id, After: data}, readErr
 	})
 }
 
@@ -162,15 +162,15 @@ func (a *API) revokeIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, access.ProjectRow("budget_increases", id).Authority(), func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Transact(a.server, r, access.ProjectRow("budget_increases", id).Authority(), func(tx pgx.Tx, p authz.Principal) (BudgetTarget, error) {
 		var target BudgetTarget
 		var project *string
 		var etag string
 		if err := tx.QueryRow(r.Context(), "SELECT target,project_id::text,etag::text FROM olp.budget_increases WHERE id=$1 FOR UPDATE", id).Scan(&target, &project, &etag); err != nil {
-			return struct{}{}, err
+			return BudgetTarget{}, err
 		}
 		if err := budgetIncreaseScope(p, target, project, authz.Change); err != nil {
-			return struct{}{}, err
+			return BudgetTarget{}, err
 		}
 		operations := map[string]authz.Operation{"installation": authz.Settings, "organization": authz.ManageOrganization}
 		operation, special := operations[target.Kind]
@@ -178,15 +178,21 @@ func (a *API) revokeIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 			operation = authz.Keys
 		}
 		if err := p.Authorize(operation); err != nil {
-			return struct{}{}, err
+			return BudgetTarget{}, err
 		}
-		return struct{}{}, httpkit.Match(r, etag)
-	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+		return target, httpkit.Match(r, etag)
+	}, func(tx pgx.Tx, p authz.Principal, target BudgetTarget) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(r.Context(), `UPDATE olp.budget_increases SET revoked_at=COALESCE(revoked_at,now()),revoked_by=COALESCE(revoked_by,$2),etag=$3 WHERE id=$1`, id, p.UserID(), ids.New()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		_, err := release.AdvanceAuthority(r.Context(), tx)
-		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "budget.increase.revoke", Resource: "budget_increase", ID: id}, err
+		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{
+			Action:   "budget.increase.revoke",
+			Resource: "budget_increase",
+			ID:       id,
+			Before:   map[string]any{"target": target, "revoked": false},
+			After:    map[string]any{"target": target, "revoked": true},
+		}, err
 	})
 }
 
