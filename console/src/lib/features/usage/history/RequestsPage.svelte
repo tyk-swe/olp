@@ -18,7 +18,12 @@
   import { getRequest } from '#lib/features/usage/history/api.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
 
-  import { requestList, requestSearch, type RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import {
+    requestList,
+    requestSearch,
+    type RequestListState,
+    type RequestQuery
+  } from '#lib/features/usage/history/requestListState.js';
 
   let { requestId = '', listState = $bindable() }: { requestId?: string; listState: RequestListState } = $props();
 
@@ -45,6 +50,15 @@
     const search = requestSearch(other);
     if (!lookupId) return filters.applySearch(search);
     void goto(resolve(`requests/${lookupId}${search ? `?${search}` : ''}`), { reset: false });
+  }
+
+  function applyFiltersForExport(): RequestQuery | null {
+    const query = filters.validate();
+    if (!query) return null;
+    const { request_id: _lookupId, ...other } = query;
+    void _lookupId;
+    filters.applySearch(requestSearch(other));
+    return other;
   }
 
   function clearSession() {
@@ -97,6 +111,8 @@
     {requests}
     bind:listState
     {applyFilters}
+    {applyFiltersForExport}
+    hasUnappliedChanges={filters.hasUnappliedChanges}
     resetFilters={filters.reset}
     onStatusClassChange={filters.apply}
     onClearSession={clearSession}

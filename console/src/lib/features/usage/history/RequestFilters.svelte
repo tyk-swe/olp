@@ -67,12 +67,14 @@
     listState = $bindable(),
     onApply,
     onReset,
-    onStatusClassChange
+    onStatusClassChange,
+    hasUnappliedChanges = false
   }: {
     listState: RequestListState;
     onApply: (event: SubmitEvent) => void;
     onReset: () => void;
     onStatusClassChange: () => void;
+    hasUnappliedChanges?: boolean;
   } = $props();
 
   const role = useRole();
@@ -309,6 +311,12 @@
     </div>
   </Advanced>
   <FormActions submit="Apply" onCancel={onReset} cancelLabel="Reset">
+    {#if hasUnappliedChanges}
+      <span class="unapplied-indicator" role="status">
+        <span class="unapplied-dot" aria-hidden="true"></span>
+        <span>Unapplied changes</span>
+      </span>
+    {/if}
     {#if validTraceId}
       <a class="button button-secondary" href={resolve(`traces/${encodeURIComponent(validTraceId)}`)}> Open trace </a>
     {/if}
@@ -349,5 +357,21 @@
     .report-filters .request-fields {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
+  }
+  .unapplied-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin-left: 0.25rem;
+    color: var(--warning);
+    font-size: var(--text-caption);
+    font-weight: 500;
+  }
+  .unapplied-dot {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: var(--radius-pill);
+    background: var(--warning);
+    flex: none;
   }
 </style>

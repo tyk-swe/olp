@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
+  import ExportMenu from '#lib/components/ExportMenu.svelte';
   import InfoPopover from '#lib/components/InfoPopover.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
@@ -30,9 +31,13 @@
     exporting,
     exportingJsonl = false,
     exportError,
+    hasUnappliedChanges = false,
     pollInterval,
     onPollChange,
     onClearSession,
+    onApplyFilters,
+    onApplyAndExport,
+    onApplyAndExportJsonl,
     onExport,
     onExportJsonl
   }: {
@@ -42,9 +47,13 @@
     exporting: boolean;
     exportingJsonl?: boolean;
     exportError: string;
+    hasUnappliedChanges?: boolean;
     pollInterval: RequestPollInterval;
     onPollChange: (interval: RequestPollInterval) => void;
     onClearSession?: () => void;
+    onApplyFilters?: () => void;
+    onApplyAndExport?: () => void;
+    onApplyAndExportJsonl?: (format?: JsonlExportFormat) => void;
     onExport: () => void;
     onExportJsonl?: (format?: JsonlExportFormat) => void;
   } = $props();
@@ -245,12 +254,16 @@
         items={POLL_OPTIONS}
         onChange={handlePollChange}
       />
-      <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
-      {#if onExportJsonl}
-        <Button small onclick={() => onExportJsonl('eval_record')} busy={exportingJsonl}>
-          {exportingJsonl ? 'Exporting JSONL…' : 'Export JSONL'}
-        </Button>
-      {/if}
+      <ExportMenu
+        small
+        busy={exporting || exportingJsonl}
+        {hasUnappliedChanges}
+        onExportCsv={onExport}
+        onExportJsonl={onExportJsonl ? () => onExportJsonl('eval_record') : undefined}
+        {onApplyFilters}
+        onApplyAndExportCsv={onApplyAndExport}
+        onApplyAndExportJsonl={onApplyAndExportJsonl ? () => onApplyAndExportJsonl('eval_record') : undefined}
+      />
       <Button small onclick={refresh} busy={requests.isFetching}>Refresh</Button>
     </div>
   </div>

@@ -7,6 +7,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EntityLink from '#lib/components/EntityLink.svelte';
+  import ExportMenu from '#lib/components/ExportMenu.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { staticOptions } from '#lib/components/entityOptions.js';
@@ -24,7 +25,8 @@
     listAudit,
     managementTokenOptions,
     type AuditEvent,
-    type AuditExportFilters
+    type AuditExportFilters,
+    type AuditQuery
   } from '#lib/features/access/audit/api.js';
   import {
     auditActionLabel,
@@ -83,19 +85,27 @@
   let exportingCsv = $state(false);
   let exportingJsonl = $state(false);
   let exportError = $state('');
+  const exporting = $derived(exportingCsv || exportingJsonl);
   const expanded = new SvelteSet<string>();
 
-  function exportFilters(): AuditExportFilters {
-    const { limit: _limit, ...rest } = filters.applied;
+  function exportFilters(query: AuditQuery = filters.applied): AuditExportFilters {
+    const { limit: _limit, ...rest } = query;
     void _limit;
     return rest;
   }
 
-  async function onExportCsv() {
+  function applyDraftFilters(): AuditQuery | null {
+    const query = filters.validate();
+    if (!query) return null;
+    filters.applySearch(auditSearch(query));
+    return query;
+  }
+
+  async function onExportCsv(query: AuditQuery = filters.applied) {
     if (exportingCsv) return;
     exportingCsv = true;
     exportError = '';
-    const result = await readResult(() => exportAuditCsv(exportFilters()));
+    const result = await readResult(() => exportAuditCsv(exportFilters(query)));
     exportingCsv = false;
     if (!result.ok) {
       exportError = errorMessage(result.error, 'The CSV export could not be created.');
@@ -104,17 +114,29 @@
     downloadBlob(new Blob([result.value], { type: 'text/csv' }), 'olp-audit.csv');
   }
 
-  async function onExportJsonl() {
+  async function onExportJsonl(query: AuditQuery = filters.applied) {
     if (exportingJsonl) return;
     exportingJsonl = true;
     exportError = '';
-    const result = await readResult(() => exportAuditJsonl(exportFilters()));
+    const result = await readResult(() => exportAuditJsonl(exportFilters(query)));
     exportingJsonl = false;
     if (!result.ok) {
       exportError = errorMessage(result.error, 'The JSONL export could not be created.');
       return;
     }
     downloadBlob(new Blob([result.value], { type: 'application/x-ndjson' }), 'olp-audit.jsonl');
+  }
+
+  function onApplyAndExportCsv() {
+    const query = applyDraftFilters();
+    if (!query) return;
+    void onExportCsv(query);
+  }
+
+  function onApplyAndExportJsonl() {
+    const query = applyDraftFilters();
+    if (!query) return;
+    void onExportJsonl(query);
   }
 
   function hasDiff(event: AuditEvent): boolean {
@@ -134,8 +156,16 @@
 
 <PageHeader title="Audit log">
   {#snippet actions()}
-    <Button onclick={onExportCsv} busy={exportingCsv} disabled={Boolean(filters.urlProblem)}>Export CSV</Button>
-    <Button onclick={onExportJsonl} busy={exportingJsonl} disabled={Boolean(filters.urlProblem)}>Export JSONL</Button>
+    <ExportMenu
+      busy={exporting}
+      disabled={Boolean(filters.urlProblem)}
+      hasUnappliedChanges={filters.hasUnappliedChanges}
+      onExportCsv={() => void onExportCsv()}
+      onExportJsonl={() => void onExportJsonl()}
+      onApplyFilters={() => filters.apply()}
+      {onApplyAndExportCsv}
+      {onApplyAndExportJsonl}
+    />
     <Button onclick={() => audit.refetch()} busy={audit.isFetching} disabled={Boolean(filters.urlProblem)}>
       Refresh
     </Button>
@@ -235,6 +265,12 @@
   <FieldError id="audit-range-error" class="wide" message={filters.problem ?? undefined} />
   <div class="form-actions wide">
     <Button variant="primary" type="submit">Apply</Button><Button variant="quiet" onclick={filters.reset}>Reset</Button>
+    {#if filters.hasUnappliedChanges}
+      <span class="unapplied-indicator" role="status">
+        <span class="unapplied-dot" aria-hidden="true"></span>
+        <span>Unapplied changes</span>
+      </span>
+    {/if}
   </div>
 </form>
 
@@ -342,5 +378,23 @@
 
   .diff-cell {
     padding: 0;
+  }
+
+  .unapplied-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin-left: 0.25rem;
+    color: var(--warning);
+    font-size: var(--text-caption);
+    font-weight: 500;
+  }
+
+  .unapplied-dot {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: var(--radius-pill);
+    background: var(--warning);
+    flex: none;
   }
 </style>

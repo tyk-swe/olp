@@ -3,7 +3,11 @@
   import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
 
-  let { label, children }: { label: string; children: Snippet } = $props();
+  let {
+    label,
+    trigger,
+    children
+  }: { label: string; trigger?: Snippet<[{ id: string; popovertarget: string }]>; children: Snippet } = $props();
 
   const id = $props.id();
   let panel: HTMLDivElement;
@@ -33,9 +37,13 @@
   }
 </script>
 
-<Button id="{id}-trigger" class="trigger muted" variant="quiet" icon popovertarget="{id}-menu" aria-label={label}>
-  <NavIcon name="more" size={18} />
-</Button>
+{#if trigger}
+  {@render trigger({ id: `${id}-trigger`, popovertarget: `${id}-menu` })}
+{:else}
+  <Button id="{id}-trigger" class="trigger muted" variant="quiet" icon popovertarget="{id}-menu" aria-label={label}>
+    <NavIcon name="more" size={18} />
+  </Button>
+{/if}
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Clicks bubble from the menu's own buttons and links, which handle keyboard activation.) -->
 <div
   bind:this={panel}

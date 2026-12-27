@@ -74,7 +74,14 @@ export function customFilteredUrlList<Form extends object, Query>(
   function useFilters(getState: () => State) {
     const form = $derived(read(page.url.searchParams));
     const applied = $derived(spec.toQuery(form));
+    const appliedSearch = $derived(search(applied));
     const urlProblem = $derived(spec.problem(form, true));
+    const hasUnappliedChanges = $derived.by(() => {
+      const list = getState();
+      const draftProblem = spec.problem(list, false, applied);
+      if (draftProblem && draftProblem !== urlProblem) return true;
+      return search(spec.toQuery(list, applied)) !== appliedSearch;
+    });
     let validation = $state<string | null>(null);
     $effect(() => {
       void page.url.search;
@@ -102,7 +109,10 @@ export function customFilteredUrlList<Form extends object, Query>(
       get cursor() {
         // Navigation can change the URL before the layout resets its cursor.
         const list = getState();
-        return search(applied) === search(list.applied) ? list.cursor : undefined;
+        return appliedSearch === search(list.applied) ? list.cursor : undefined;
+      },
+      get hasUnappliedChanges() {
+        return hasUnappliedChanges;
       },
       get urlProblem() {
         return urlProblem;

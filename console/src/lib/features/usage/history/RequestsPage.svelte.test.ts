@@ -288,3 +288,58 @@ it('shows a clear fallback note in Export code for non-generation operations on 
   expect(target.querySelector('dialog[open]')?.textContent).toContain('chat and generation templates only');
   expect(target.querySelector('dialog[open]')?.textContent).toContain('Embeddings');
 });
+
+it('guards Exports in the unified Export menu when request filters have unapplied edits', async () => {
+  const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:requests-export');
+  const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  try {
+    const csvUrls: string[] = [];
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': () => json(capabilities),
+        'GET /api/v1/requests': () => json({ items: [], next_cursor: null }),
+        'GET /api/v1/requests/export.csv': (request) => {
+          csvUrls.push(request.url);
+          return new Response('id,route\n', { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8' } });
+        }
+      }),
+      ['read', 'usage']
+    );
+
+    const listState = $state(requestUrl.state(new URLSearchParams()));
+    const { target } = mountWithState(RequestsPage, { listState }, { attach: true });
+
+    await eventually(() => {
+      expect(findControl(target, 'Model')).toBeDefined();
+    });
+
+    // Clean state: Export menu has no dirty notice
+    expect(target.querySelector('.export-dirty-dot')).toBeNull();
+
+    // Edit Model without clicking Apply
+    setFieldValue(findControl(target, 'Model'), 'gpt-4o');
+    flushSync();
+
+    expect(target.textContent).toContain('Unapplied changes');
+    expect(target.textContent).toContain('Unapplied filter changes');
+
+    // Apply & export CSV applies the draft model filter and exports with it
+    clickButton(target, 'Apply & export CSV');
+    await eventually(() => {
+      expect(csvUrls).toHaveLength(1);
+      expect(new URL(csvUrls[0]).searchParams.get('model')).toBe('gpt-4o');
+    });
+
+    // Invalid status code blocks Apply & export CSV and surfaces validation error
+    setFieldValue(findControl(target, 'Status code'), '-1');
+    flushSync();
+
+    clickButton(target, 'Apply & export CSV');
+    flushSync();
+    expect(target.textContent).toContain('Status code must be an integer');
+    expect(csvUrls).toHaveLength(1);
+  } finally {
+    createUrl.mockRestore();
+    revokeUrl.mockRestore();
+  }
+});

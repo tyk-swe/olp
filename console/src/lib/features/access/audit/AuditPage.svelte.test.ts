@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { goto } from '$app/navigation';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { mountWithState, setFieldValue } from '#test/mount.js';
 import AuditPage from './AuditPage.svelte';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 const auditEvents = [
   {
@@ -106,24 +109,24 @@ describe('AuditPage structured pickers and resource links', () => {
     expect(target.querySelector('button[aria-label="Copy Provider ID prov-123"]')).not.toBeNull();
   });
 
-  it('exposes Export CSV and Export JSONL buttons, expanded More filters, and expandable diff rows', async () => {
+  it('exposes unified Export menu, expanded More filters, and expandable filtered diff rows', async () => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:audit-export');
     const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     try {
-      let csvRequested = false;
-      let jsonlRequested = false;
+      const csvUrls: string[] = [];
+      const jsonlUrls: string[] = [];
       serve(
         routes({
           'GET /api/v1/audit': { items: auditEvents },
-          'GET /api/v1/audit/export.csv': () => {
-            csvRequested = true;
+          'GET /api/v1/audit/export.csv': (request) => {
+            csvUrls.push(request.url);
             return new Response('id,action\nevt-1,provider.update\n', {
               status: 200,
               headers: { 'Content-Type': 'text/csv; charset=utf-8' }
             });
           },
-          'GET /api/v1/audit/export.jsonl': () => {
-            jsonlRequested = true;
+          'GET /api/v1/audit/export.jsonl': (request) => {
+            jsonlUrls.push(request.url);
             return new Response('{"id":"evt-1"}\n', {
               status: 200,
               headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' }
@@ -140,6 +143,9 @@ describe('AuditPage structured pickers and resource links', () => {
       await eventually(() => {
         expect(target.textContent).toContain('View diff');
       });
+
+      const exportTrigger = target.querySelector<HTMLButtonElement>('header button[popovertarget]');
+      expect(exportTrigger?.textContent?.trim()).toBe('Export');
 
       const buttons = [...target.querySelectorAll('button')];
       const exportCsvBtn = buttons.find((b) => b.textContent?.trim() === 'Export CSV');
@@ -159,7 +165,7 @@ describe('AuditPage structured pickers and resource links', () => {
         expect(target.textContent).toContain('Source IP');
       });
 
-      // Expand diff on the first event row and verify formatted before/after values appear
+      // Expand diff on the first event row and verify formatted before/after values and StatusBadge appear
       const viewDiffBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('View diff'));
       expect(viewDiffBtn).toBeDefined();
       viewDiffBtn!.click();
@@ -168,19 +174,57 @@ describe('AuditPage structured pickers and resource links', () => {
       await eventually(() => {
         const diffRegion = target.querySelector('[role="region"][aria-label="Change diff"]');
         expect(diffRegion).not.toBeNull();
+        expect(diffRegion?.textContent).toContain('2 changed · 0 unchanged');
+        expect(diffRegion?.textContent).toContain('Modified');
         expect(diffRegion?.textContent).toContain('Old Provider');
         expect(diffRegion?.textContent).toContain('New Provider');
         expect(diffRegion?.textContent).toContain('max_budget');
       });
 
-      // Trigger CSV and JSONL export requests
+      // Trigger CSV and JSONL export requests in clean state
       exportCsvBtn!.click();
       exportJsonlBtn!.click();
       await eventually(() => {
-        expect(csvRequested).toBe(true);
-        expect(jsonlRequested).toBe(true);
+        expect(csvUrls).toHaveLength(1);
+        expect(jsonlUrls).toHaveLength(1);
         expect(createUrl).toHaveBeenCalledTimes(2);
       });
+
+      // Edit Outcome filter without clicking Apply -> dirty indicator and inline warning appear
+      const outcomeSelect = target.querySelector<HTMLSelectElement>('select');
+      expect(outcomeSelect).not.toBeNull();
+      setFieldValue(outcomeSelect!, 'failure');
+      flushSync();
+
+      expect(target.textContent).toContain('Unapplied changes');
+      expect(target.textContent).toContain('Unapplied filter changes');
+
+      // Apply & export CSV sends the newly selected outcome filter
+      const applyAndExportCsv = [...target.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Apply & export CSV'
+      );
+      expect(applyAndExportCsv).toBeDefined();
+      applyAndExportCsv!.click();
+      await eventually(() => {
+        expect(csvUrls).toHaveLength(2);
+        expect(new URL(csvUrls[1]).searchParams.get('outcome')).toBe('failure');
+        expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe('/audit?outcome=failure');
+      });
+
+      // Invalid time range blocks Apply & export CSV and surfaces validation message without downloading
+      const dateInputs = [...target.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')];
+      expect(dateInputs).toHaveLength(2);
+      setFieldValue(dateInputs[0], '2026-12-27T12:00');
+      setFieldValue(dateInputs[1], '2026-12-27T11:00');
+      flushSync();
+
+      const applyAndExportInvalid = [...target.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Apply & export CSV'
+      );
+      applyAndExportInvalid!.click();
+      flushSync();
+      expect(target.textContent).toContain('Occurred before must be later than occurred after.');
+      expect(csvUrls).toHaveLength(2);
     } finally {
       createUrl.mockRestore();
       revokeUrl.mockRestore();
