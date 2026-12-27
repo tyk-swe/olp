@@ -575,4 +575,15 @@ func TestPersonalKeyQuotaAndReplay(t *testing.T) {
 	mustExec(t, pool, "UPDATE olp.api_keys SET expires_at=now()-interval '1 hour' WHERE id=$1", key.ID)
 	expectStatus(t, "replace an expired key", client.call(t, "POST", path, "", body, "replacement"), http.StatusCreated)
 	expectStatus(t, "renewal also counts toward the quota", client.call(t, "PATCH", path+"/"+key.ID, created.etag, `{"expires_at":null}`), http.StatusUnprocessableEntity)
+	expectStatus(t, "revoke personal key", client.call(t, "POST", path+"/"+key.ID+"/revoke", created.etag, ""), http.StatusOK)
+	var recorded bool
+	if err := pool.QueryRow(t.Context(), `SELECT EXISTS (
+		SELECT 1 FROM olp.audit WHERE action='api_key.personal.revoke' AND resource_id=$1
+		AND before_value @> '{"revoked":false}' AND after_value @> '{"revoked":true}'
+	)`, key.ID).Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if !recorded {
+		t.Fatal("personal key revocation did not record the revoked flag changing from false to true")
+	}
 }

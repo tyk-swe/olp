@@ -290,6 +290,10 @@ func parseKeyListFilter(r *http.Request) (keyListFilter, error) {
 }
 
 func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
+	return a.listAPIKeys(r, principal, false)
+}
+
+func (a *API) listAPIKeys(r *http.Request, principal authz.Principal, personal bool) (httpkit.Reply, error) {
 	p, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -298,8 +302,7 @@ func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	const whereClause = ` WHERE k.id<$1
- AND ($2::uuid IS NULL OR k.created_by=$2)
+	const commonFilters = `
  AND ($3 OR k.project_id=ANY($4::uuid[]))
  AND ($5::text IS NULL OR k.name ILIKE $5 ESCAPE '\' OR k.lookup_id ILIKE $5 ESCAPE '\')
  AND ($6::text = '' OR CASE $6::text
@@ -308,9 +311,24 @@ func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply
   WHEN 'paused' THEN k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()) AND k.paused_at IS NOT NULL
   WHEN 'active' THEN k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()) AND k.paused_at IS NULL
   ELSE false
- END)
+ END)`
+	var whereClause string
+	var args []any
+	if personal {
+		whereClause = ` WHERE k.id<$1
+ AND k.created_by=$2 AND k.personal
+ AND k.project_id IS NOT NULL
+ AND k.workload_issuer_id IS NULL` + commonFilters + `
+ AND ($7::uuid IS NULL OR k.project_id=$7)
+ ORDER BY k.id DESC LIMIT $8`
+		args = []any{p.Before, principal.UserID(), principal.AllProjects, principal.ProjectIDs(), filter.searchPattern, filter.status, filter.projectFilter, p.Limit + 1}
+	} else {
+		whereClause = ` WHERE k.id<$1
+ AND ($2::uuid IS NULL OR k.created_by=$2)` + commonFilters + `
  AND ((NOT $7 AND $8::uuid IS NULL) OR ($7 AND k.project_id IS NULL) OR ($8::uuid IS NOT NULL AND k.project_id=$8))
  ORDER BY k.id DESC LIMIT $9`
+		args = []any{p.Before, filter.createdBy, principal.AllProjects, principal.ProjectIDs(), filter.searchPattern, filter.status, filter.installationOnly, filter.projectFilter, p.Limit + 1}
+	}
 	items, err := database.QueryRows[apiKeyListItem](r.Context(), a.server.Pool, `SELECT `+keyOverlapsSQL("")+`,COALESCE(k.policy->'allow_provider_state','false'::jsonb),COALESCE(NULLIF(k.policy->'allowed_agents','null'::jsonb),'[]'::jsonb),
 	COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),
 	k.policy->'allowed_routes',COALESCE(NULLIF(k.policy->'allowed_toolsets','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),
@@ -326,7 +344,7 @@ func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply
 	to_json(k.rotated_at)#>>'{}',to_json(CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END)#>>'{}',k.policy->'rotation_interval_days',
 	COALESCE(NULLIF(k.policy->'route_limits','null'::jsonb),'{}'::jsonb),k.policy->'run_limits',k.policy->'scopes',
 	to_json(k.spend_reset_at)#>>'{}',k.policy->'tokens_per_minute',k.policy->'total_cost_limit',k.workload_digest,k.workload_issuer_id::text,
-	k.workload_mapping`+keyFrom+whereClause, p.Before, filter.createdBy, principal.AllProjects, principal.ProjectIDs(), filter.searchPattern, filter.status, filter.installationOnly, filter.projectFilter, p.Limit+1)
+	k.workload_mapping`+keyFrom+whereClause, args...)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
