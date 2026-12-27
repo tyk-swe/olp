@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -30,6 +31,7 @@ type StreamWriter struct {
 	// has none.
 	Headers           *StreamHeaders
 	Committed         bool
+	Written           int64
 	SSEErrorDeadline  time.Time
 	rc                *http.ResponseController
 	deadlineUpdated   time.Time
@@ -85,7 +87,7 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 			h.Set("Content-Type", "application/vnd.amazon.eventstream")
 		}
 		h.Set("X-Accel-Buffering", "no")
-		if sw.Headers != nil {
+		if sw.Headers != nil && sw.Headers.Opening != nil {
 			sw.Headers.Opening(h)
 		}
 		sw.W.WriteHeader(http.StatusOK)
@@ -94,14 +96,22 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 	if deadline.IsZero() {
 		sw.refreshDeadline(rc)
 	}
-	if _, err := sw.W.Write(frame); err != nil {
+	if n, err := sw.W.Write(frame); err != nil || n != len(frame) {
+		sw.Written += int64(n)
+		if err == nil {
+			err = io.ErrShortWrite
+		}
 		return fmt.Errorf("%w: %v", ErrClientWrite, err)
 	}
+	sw.Written += int64(len(frame))
 	if err := rc.Flush(); err != nil {
 		return fmt.Errorf("%w: %v", ErrClientWrite, err)
 	}
-	if sw.Family == wire.Responses {
+	switch sw.Family {
+	case wire.Responses:
 		sw.trackResponsesFrame(frame)
+	case wire.GeminiInteractions:
+		sw.trackGeminiInteractionsFrame(frame)
 	}
 	return nil
 }
@@ -114,10 +124,18 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 			return
 		}
 		var envelope struct {
-			SequenceNumber *int `json:"sequence_number"`
+			Type           string `json:"type"`
+			SequenceNumber *int   `json:"sequence_number"`
 		}
-		if err := json.Unmarshal(dataBuf.Bytes(), &envelope); err == nil && envelope.SequenceNumber != nil {
-			sw.nextSequence = max(sw.nextSequence, *envelope.SequenceNumber+1)
+		if err := json.Unmarshal(dataBuf.Bytes(), &envelope); err == nil {
+			if envelope.Type == "response.failed" || envelope.Type == "error" {
+				sw.terminalDelivered = true
+			}
+			if envelope.SequenceNumber != nil {
+				sw.nextSequence = max(sw.nextSequence, *envelope.SequenceNumber+1)
+			} else {
+				sw.nextSequence++
+			}
 		} else {
 			sw.nextSequence++
 		}
@@ -141,7 +159,61 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 			continue
 		}
 		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
-			if bytes.Equal(bytes.TrimSpace(name), []byte("response.failed")) {
+			trimmed := bytes.TrimSpace(name)
+			if bytes.Equal(trimmed, []byte("response.failed")) || bytes.Equal(trimmed, []byte("error")) {
+				sw.terminalDelivered = true
+			}
+			continue
+		}
+		if payload, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			payload = bytes.TrimPrefix(payload, []byte(" "))
+			if hasData {
+				dataBuf.WriteByte('\n')
+			}
+			dataBuf.Write(payload)
+			hasData = true
+		}
+	}
+	flushEvent()
+}
+
+func (sw *StreamWriter) trackGeminiInteractionsFrame(frame []byte) {
+	var dataBuf bytes.Buffer
+	var hasData bool
+	flushEvent := func() {
+		if !hasData {
+			return
+		}
+		var envelope struct {
+			EventType string `json:"event_type"`
+		}
+		if err := json.Unmarshal(dataBuf.Bytes(), &envelope); err == nil {
+			if envelope.EventType == "interaction.completed" || envelope.EventType == "error" {
+				sw.terminalDelivered = true
+			}
+		}
+		dataBuf.Reset()
+		hasData = false
+	}
+
+	remaining := frame
+	for len(remaining) > 0 {
+		var line []byte
+		if idx := bytes.IndexByte(remaining, '\n'); idx >= 0 {
+			line = remaining[:idx]
+			remaining = remaining[idx+1:]
+		} else {
+			line = remaining
+			remaining = nil
+		}
+		line = bytes.TrimSuffix(line, []byte("\r"))
+		if len(line) == 0 {
+			flushEvent()
+			continue
+		}
+		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
+			trimmed := bytes.TrimSpace(name)
+			if bytes.Equal(trimmed, []byte("interaction.completed")) || bytes.Equal(trimmed, []byte("error")) {
 				sw.terminalDelivered = true
 			}
 			continue
@@ -160,7 +232,7 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 
 // Finish completes the client response and returns the status it carried.
 func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
-	if sw.Headers != nil {
+	if sw.Headers != nil && sw.Headers.Closing != nil {
 		sw.Headers.Closing(sw.W.Header(), sw.Committed)
 	}
 	if failure == nil {
@@ -203,7 +275,7 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 		body = failure.StreamBody(sw.Family)
 	}
 	frame := "data: " + string(body) + "\n\n"
-	if sw.Family == wire.Responses || sw.Family.Surface() == "anthropic" {
+	if sw.Family == wire.Responses || sw.Family == wire.GeminiInteractions || sw.Family.Surface() == "anthropic" {
 		frame = "event: error\n" + frame
 	}
 	_ = sw.EmitBefore([]byte(frame), sw.SSEErrorDeadline)

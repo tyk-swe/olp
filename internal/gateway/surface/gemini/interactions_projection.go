@@ -73,9 +73,10 @@ func (t turn) deliver(response *kernel.PinnedResponse, projection []byte, undeli
 	response.Exchange.Delivery(usage.ClientTerminal)
 }
 
-func (t turn) streamed(committed bool, err error, incomplete string) {
+func (t turn) streamed(writer *fault.StreamWriter, err error, incomplete string) {
 	if err == nil {
-		t.end.status, t.end.out = http.StatusOK, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}
+		t.end.status = writer.Finish(nil, false)
+		t.end.out = &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: writer.Committed}
 		return
 	}
 	if errors.Is(err, fault.ErrClientWrite) || t.r.Context().Err() != nil {
@@ -83,15 +84,13 @@ func (t turn) streamed(committed bool, err error, incomplete string) {
 		if !t.x.Caller.ResourceCall() {
 			t.x.Accounting.Failure.NoRetry = true
 		}
-		t.end.status, t.end.out = 0, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: committed, Cancelled: true}
+		t.end.status = writer.Finish(t.x.Accounting.Failure, true)
+		t.end.out = &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: writer.Committed, Cancelled: true}
 		return
 	}
 	t.x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "interaction_incomplete", incomplete)
-	t.end.status = t.x.Accounting.Failure.Status
-	if !committed {
-		fault.WriteSurfaceError(t.w, t.x.Accounting.Failure, "gemini")
-	}
-	t.end.out = &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: committed}
+	t.end.status = writer.Finish(t.x.Accounting.Failure, false)
+	t.end.out = &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: writer.Committed}
 }
 
 // Untouched OIF strings keep their source escape spelling. Inspect decoded

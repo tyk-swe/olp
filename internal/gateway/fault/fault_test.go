@@ -152,6 +152,21 @@ func TestStreamWriterResponsesFlatErrorAndUnaryEnvelope(t *testing.T) {
 		}
 	})
 
+	t.Run("committed wire.Responses after event: error omits duplicate event: error", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.Responses}
+		if err := sw.Emit([]byte("event: error\ndata: {\"type\":\"error\",\"code\":\"upstream_error\",\"message\":\"boom\",\"sequence_number\":1}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		if strings.Count(rec.Body.String(), "event: error\n") != 1 {
+			t.Fatalf("unexpected duplicate event: error after event: error: %q", rec.Body.String())
+		}
+	})
+
 	t.Run("unary WriteSurfaceError keeps nested OpenAI envelope", func(t *testing.T) {
 		t.Parallel()
 		rec := httptest.NewRecorder()
@@ -840,4 +855,174 @@ func TestSurfaceErrorHTTP408And409Mappings(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestStreamWriterGeminiInteractionsErrorFraming(t *testing.T) {
+	t.Parallel()
+	failure := ServerError(http.StatusBadGateway, "interaction_incomplete", "The Interaction stream ended before its terminal contract.")
+
+	assertInteractionsErrorEvent := func(t *testing.T, body string) {
+		t.Helper()
+		if strings.Count(body, "event: error\n") != 1 {
+			t.Fatalf("expected 1 event: error frame, got body: %q", body)
+		}
+		_, rest, found := strings.Cut(body, "event: error\ndata: ")
+		if !found {
+			t.Fatalf("missing event: error data line in %q", body)
+		}
+		line, _, _ := strings.Cut(rest, "\n")
+		var got map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(line)), &got); err != nil {
+			t.Fatalf("invalid JSON payload %q: %v", line, err)
+		}
+		if got["event_type"] != "error" {
+			t.Fatalf("event_type = %v, want error", got["event_type"])
+		}
+		errObj, ok := got["error"].(map[string]any)
+		if !ok {
+			t.Fatalf("expected error object, got %v", got)
+		}
+		if errObj["code"] != failure.Code || errObj["message"] != failure.Message {
+			t.Fatalf("unexpected error object: %v", errObj)
+		}
+	}
+
+	t.Run("StreamBody(wire.GeminiInteractions) formats Interactions ErrorEvent", func(t *testing.T) {
+		t.Parallel()
+		var got map[string]any
+		if err := json.Unmarshal(failure.StreamBody(wire.GeminiInteractions), &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if got["event_type"] != "error" {
+			t.Fatalf("event_type = %v, want error", got["event_type"])
+		}
+		errObj, ok := got["error"].(map[string]any)
+		if !ok || errObj["code"] != failure.Code || errObj["message"] != failure.Message {
+			t.Fatalf("unexpected error body: %v", got)
+		}
+	})
+
+	t.Run("committed wire.GeminiInteractions emits event: error frame", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
+		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"turn\"}}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		assertInteractionsErrorEvent(t, rec.Body.String())
+	})
+
+	t.Run("committed wire.GeminiInteractions suppresses duplicate after error event_type", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
+		if err := sw.Emit([]byte("data: {\"event_type\":\"error\",\"error\":{\"code\":\"upstream\",\"message\":\"failed\"}}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		if strings.Contains(rec.Body.String(), "event: error\n") {
+			t.Fatalf("unexpected duplicate error frame: %q", rec.Body.String())
+		}
+	})
+
+	t.Run("committed wire.GeminiInteractions suppresses duplicate after interaction.completed", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
+		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"id\":\"turn\",\"status\":\"completed\"}}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		if strings.Contains(rec.Body.String(), "event: error\n") {
+			t.Fatalf("unexpected error frame after interaction.completed: %q", rec.Body.String())
+		}
+	})
+
+	t.Run("committed wire.GeminiInteractions suppresses duplicate after event: error header", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
+		if err := sw.Emit([]byte("event: error\ndata: {\"event_type\":\"error\",\"error\":{\"message\":\"failed\"}}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		if strings.Count(rec.Body.String(), "event: error\n") != 1 {
+			t.Fatalf("unexpected duplicate event: error frame: %q", rec.Body.String())
+		}
+	})
+
+	t.Run("uncommitted wire.GeminiInteractions keeps unary Gemini error envelope", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
+		if status := sw.Finish(failure, false); status != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", status)
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+			t.Fatalf("Content-Type = %q, want application/json", ct)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if _, hasEventType := got["event_type"]; hasEventType {
+			t.Fatalf("unary Gemini error should not have event_type: %v", got)
+		}
+		errObj, ok := got["error"].(map[string]any)
+		if !ok || errObj["code"] != float64(http.StatusBadGateway) || errObj["status"] != "INTERNAL" {
+			t.Fatalf("unexpected unary Gemini error envelope: %v", got)
+		}
+	})
+
+	t.Run("committed wire.GeminiStream keeps Gemini SurfaceBody without event: error", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiStream}
+		if err := sw.Emit([]byte("data: {\"candidates\":[]}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, "event: error\n") {
+			t.Fatalf("wire.GeminiStream should not emit event: error: %q", body)
+		}
+		_, data, found := strings.CutLast(body, "data: ")
+		if !found {
+			t.Fatalf("missing data frame: %q", body)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(data)), &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		errObj, ok := got["error"].(map[string]any)
+		if !ok || errObj["code"] != float64(http.StatusBadGateway) {
+			t.Fatalf("wire.GeminiStream should keep Gemini SurfaceBody, got %v", got)
+		}
+	})
+
+	t.Run("cancelled committed stream omits error frame and returns status 0", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
+		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"turn\"}}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, true); status != 0 {
+			t.Fatalf("status = %d, want 0", status)
+		}
+		if strings.Contains(rec.Body.String(), "event: error\n") {
+			t.Fatalf("cancelled stream must not emit error frame: %q", rec.Body.String())
+		}
+	})
 }
