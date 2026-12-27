@@ -12,7 +12,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   const services = useServiceCapabilities();
-  import { focusFormError, focusErrorSummary } from '#lib/editing/focusError.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { limitTemplateOptions, routeGroupOptions, routeSlugOptions } from '#lib/domain/options.js';
   import InlineThresholdAlerts from '#lib/features/budgets/InlineThresholdAlerts.svelte';
@@ -165,15 +165,7 @@
   title={editing ? (canManage ? 'Edit key' : 'Key details') : 'New API key'}
   description={!services.limitsEnforced ? 'Limits are saved but not enforced on this installation.' : undefined}
 />
-{#if submitError || alerts.error}<div
-    class="inline-problem"
-    role="alert"
-    tabindex="-1"
-    data-error-summary
-    use:focusErrorSummary
-  >
-    {submitError || alerts.error}
-  </div>{/if}
+<FormErrorSummary message={submitError || alerts.error} focus />
 
 <p class="sr-only" role="status">{busy ? 'Saving key policy…' : ''}</p>
 <form class="card key-form" aria-busy={Boolean(busy)} onsubmit={submit} oninput={touch} onchange={touch} novalidate>

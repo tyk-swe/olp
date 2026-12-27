@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { nativeEntries, nativeObject, type NativePath } from '#lib/nativeJson.js';
   import type { ConfigurationDraft } from './configurationDraft.svelte.js';
@@ -36,9 +37,9 @@
 </script>
 
 <div class="defaults-editor stack">
-  {#if value !== undefined && !nativeObject(value)}<p class="inline-problem" role="alert">
-      Operation defaults must be a JSON object. Correct the advanced JSON.
-    </p>{/if}
+  {#if value !== undefined && !nativeObject(value)}
+    <FormErrorSummary message="Operation defaults must be a JSON object. Correct the advanced JSON." />
+  {/if}
   {#each entries as [name, settings] (name)}
     {@const dialect = profile.operation_dialects[name]}
     <details open class="operation">
@@ -50,9 +51,7 @@
           </code>
         </p>
         {#if draft.text([...path, name, 'dialect']) !== dialect}
-          <p class="inline-problem" role="alert">
-            This default set does not match the selected profile's operation dialect.
-          </p>
+          <FormErrorSummary message="This default set does not match the selected profile's operation dialect." />
           {#if dialect}<Button
               {disabled}
               srContext={`for ${name}`}
@@ -81,9 +80,11 @@
           {disabled}
           {onChange}
         />
-      {:else}<p class="inline-problem" role="alert">
-          The default set must be an object with a dialect. Correct the advanced JSON or remove this set.
-        </p>{/if}
+      {:else}
+        <FormErrorSummary
+          message="The default set must be an object with a dialect. Correct the advanced JSON or remove this set."
+        />
+      {/if}
       <Button
         {disabled}
         onclick={() => {

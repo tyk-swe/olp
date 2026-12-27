@@ -3,6 +3,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { getProvider, type ProviderModelInventory } from '#lib/domain/providers/api.js';
@@ -152,12 +153,8 @@
 >
   {#snippet children(close)}
     <div class="stack">
-      {#if loadAction.error}
-        <p role="alert" class="inline-problem">{loadAction.error}</p>
-      {/if}
-      {#if publishAction.error}
-        <p role="alert" class="inline-problem">{publishAction.error}</p>
-      {/if}
+      <FormErrorSummary message={loadAction.error} />
+      <FormErrorSummary message={publishAction.error} />
 
       {#if loaded}
         <BulkRoutePublishPanel

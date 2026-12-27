@@ -119,9 +119,9 @@
 
 <section class="editor-shell stack" aria-label={`Code-mode ${title} editor`}>
   {#if referenceError}
-    <p role="alert" class="inline-problem">
-      Some choices could not be loaded. Existing selections are kept. Close and reopen to retry.
-    </p>
+    <FormErrorSummary
+      message="Some choices could not be loaded. Existing selections are kept. Close and reopen to retry."
+    />
   {/if}
   <form class="stack" bind:this={formElement} novalidate onsubmit={save} oninput={markDirty} onchange={markDirty}>
     <fieldset class="stack" disabled={mutation.busy || !allowed}>

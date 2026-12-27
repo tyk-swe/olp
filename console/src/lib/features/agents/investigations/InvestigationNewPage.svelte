@@ -231,9 +231,7 @@
       <InputField label="Evidence ID" bind:value={evidenceID} />
       <Button data-add-evidence onclick={addEvidence}>Add evidence</Button>
     </div>
-    {#if evidenceError}<p class="inline-problem" role="alert">
-        {evidenceError}
-      </p>{/if}
+    <FormErrorSummary message={evidenceError} />
   </fieldset>
   <TextareaField
     label="Summary"

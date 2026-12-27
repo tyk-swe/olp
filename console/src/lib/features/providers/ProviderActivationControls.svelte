@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import type { Provider } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from './providerEditor.svelte';
@@ -93,10 +94,11 @@
     </Callout>
   </div>
 {/if}
-{#if editorView.referenceConflict}<p class="inline-problem" role="alert">
-    {editorView.referenceConflict} Retarget every route that still uses this provider's models, and let live media jobs finish,
-    before disabling it.
-  </p>{/if}
+<FormErrorSummary
+  message={editorView.referenceConflict
+    ? `${editorView.referenceConflict} Retarget every route that still uses this provider's models, and let live media jobs finish, before disabling it.`
+    : undefined}
+/>
 {#if current.last_probe_at}<p class="live-note">
     Last probe {stateLabel(current.last_probe_status)} on {formatDate(current.last_probe_at)}. {current.last_probe_detail}
   </p>{/if}

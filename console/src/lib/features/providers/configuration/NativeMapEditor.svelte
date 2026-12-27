@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { IncompleteJSON, nativeEntries, nativeObject, type NativePath } from '#lib/nativeJson.js';
@@ -58,9 +59,8 @@
 
 <fieldset class="native-map stack" {disabled}>
   <legend>{title}</legend>
-  {#if !valid}<p class="inline-problem" role="alert">
-      This setting must be a JSON object. Correct the advanced JSON or remove it.
-    </p>
+  {#if !valid}
+    <FormErrorSummary message="This setting must be a JSON object. Correct the advanced JSON or remove it." />
     <Button
       onclick={() => {
         draft.set(path, undefined);
@@ -97,7 +97,7 @@
       </Button>
     </div>
   {/if}
-  {#if issue}<p class="inline-problem" role="alert">{issue}</p>{/if}
+  <FormErrorSummary message={issue} />
 </fieldset>
 
 <style>

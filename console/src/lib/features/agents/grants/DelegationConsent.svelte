@@ -315,13 +315,13 @@
       {/if}
       {#if selectedAgent}
         {#if routes.length > 0 && !routesAllowed}
-          <p class="inline-problem" role="alert">Choose only eligible routes.</p>
+          <FormErrorSummary message="Choose only eligible routes." />
         {/if}
         {#if toolsets.length > 0 && !toolsetsAllowed}
-          <p class="inline-problem" role="alert">Choose only eligible toolsets.</p>
+          <FormErrorSummary message="Choose only eligible toolsets." />
         {/if}
         {#if remoteAgents.length > 0 && !remoteAgentsAllowed}
-          <p class="inline-problem" role="alert">Choose only remote agents listed above.</p>
+          <FormErrorSummary message="Choose only remote agents listed above." />
         {/if}
       {/if}
       {#if ready}
