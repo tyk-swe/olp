@@ -50,7 +50,7 @@ func (s *API) listRateCards(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 	for i := range items {
 		items[i].Revisions = summaries[items[i].ID]
 		if items[i].Revisions == nil {
-			items[i].Revisions = []pricebook.CardRevision{}
+			items[i].Revisions = []pricebook.CardRevisionSummary{}
 		}
 	}
 	return httpkit.ListReplyBy(items, page, func(c pricebook.RateCard) string { return c.ID }), nil
@@ -114,6 +114,38 @@ func (s *API) listRateCardRevisions(r *http.Request, _ authz.Principal) (httpkit
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	includePrices, err := parseIncludePrices(r)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if !includePrices {
+		rows, err := s.Access.Pool.Query(r.Context(), pricebook.CardRevisionSummaryColumns+
+			" WHERE r.rate_card_id=$1::uuid AND ($2::int IS NULL OR r.revision < $2) ORDER BY r.revision DESC LIMIT $3",
+			id, before, int64(limit)+1)
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+		defer rows.Close()
+		items := []pricebook.CardRevisionSummary{}
+		for rows.Next() {
+			revision, err := pricebook.ScanCardRevisionSummary(rows)
+			if err != nil {
+				return httpkit.Reply{}, err
+			}
+			items = append(items, revision)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return httpkit.Reply{}, err
+		}
+		var next *string
+		if len(items) > limit {
+			items = items[:limit]
+			cursor := fmt.Sprint(items[len(items)-1].Revision)
+			next = &cursor
+		}
+		return httpkit.OK(param.Page[pricebook.CardRevisionSummary]{Items: items, NextCursor: next}), nil
+	}
 	rows, err := s.Access.Pool.Query(r.Context(), pricebook.CardRevisionColumns+
 		" WHERE r.rate_card_id=$1::uuid AND ($2::int IS NULL OR r.revision < $2) ORDER BY r.revision DESC LIMIT $3",
 		id, before, int64(limit)+1)
@@ -152,8 +184,29 @@ func (s *API) listRateCardRevisions(r *http.Request, _ authz.Principal) (httpkit
 		if items[i].Prices == nil {
 			items[i].Prices = []rates.Price{}
 		}
+		items[i].PriceCount = len(items[i].Prices)
+		if len(items[i].Prices) > 0 {
+			c := items[i].Prices[0].Currency
+			items[i].Currency = &c
+		}
 	}
 	return httpkit.OK(param.Page[pricebook.CardRevision]{Items: items, NextCursor: next}), nil
+}
+
+func (s *API) getRateCardRevision(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	cardID, err := httpkit.IDParam(r, "rate_card_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	revisionID, err := httpkit.IDParam(r, "rate_card_revision_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	revision, err := pricebook.GetCardRevision(r.Context(), s.Access.Pool, cardID, revisionID)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(revision), nil
 }
 
 func (s *API) createRateCardRevision(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

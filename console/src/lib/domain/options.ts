@@ -144,13 +144,13 @@ export const toolsetRevisionOptions = (params?: EntitySourceParams) =>
     params
   );
 
-type PricingRevision = components['schemas']['PricingRevisionResponse'];
+type PricingRevisionSummary = components['schemas']['PricingRevisionSummary'];
 
 async function listPricingRevisionPage(
   cursor?: string,
   signal?: AbortSignal,
   limit = PICKER_PAGE_SIZE
-): Promise<CursorPage<PricingRevision>> {
+): Promise<CursorPage<PricingRevisionSummary>> {
   return unwrapPage(await apiClient.GET('/api/v1/pricing/revisions', { params: { query: { limit, cursor } }, signal }));
 }
 
@@ -160,7 +160,7 @@ export const pricingRevisionOptions = (params?: EntitySourceParams) =>
       queryKey: () => ['pricing', 'revisions', 'picker'] as const,
       queryFn: ({ cursor, signal }) => listPricingRevisionPage(cursor, signal, PICKER_PAGE_SIZE),
       route: 'GET /api/v1/pricing/revisions',
-      format: (revision: PricingRevision) => ({
+      format: (revision: PricingRevisionSummary) => ({
         value: revision.id,
         label: `Revision ${revision.revision}`,
         detail: revision.source_name ?? revision.id.slice(0, 8)

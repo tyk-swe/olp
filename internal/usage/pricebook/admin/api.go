@@ -23,6 +23,7 @@ type API struct {
 func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/pricing/revisions", s.listPricingRevisions)
 	s.Access.Route(mux, "POST /api/v1/pricing/revisions", s.createPricingRevision, access.MaxBody(1<<20))
+	s.Access.Route(mux, "GET /api/v1/pricing/revisions/{pricing_revision_id}", s.getPricingRevision)
 	s.Access.Route(mux, "GET /api/v1/reference-catalog", s.referenceCatalog)
 	s.Access.Route(mux, "GET /api/v1/pricing/discounts", s.listPricingDiscounts)
 	s.Access.Route(mux, "POST /api/v1/pricing/discounts", s.createPricingDiscount)
@@ -32,6 +33,7 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/rate-cards/{rate_card_id}", s.getRateCard)
 	s.Access.Route(mux, "GET /api/v1/rate-cards/{rate_card_id}/revisions", s.listRateCardRevisions)
 	s.Access.Route(mux, "POST /api/v1/rate-cards/{rate_card_id}/revisions", s.createRateCardRevision, access.MaxBody(1<<20))
+	s.Access.Route(mux, "GET /api/v1/rate-cards/{rate_card_id}/revisions/{rate_card_revision_id}", s.getRateCardRevision)
 	s.Access.Route(mux, "GET /api/v1/pricing/sources", s.listPricingSources)
 	s.Access.Route(mux, "POST /api/v1/pricing/sources", s.createPricingSource)
 	s.Access.Route(mux, "GET /api/v1/pricing/sources/{pricing_source_id}", s.getPricingSource)
