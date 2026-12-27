@@ -37,9 +37,14 @@ type Worker struct {
 	Log          *slog.Logger
 	Concurrency  int
 
-	attempts atomic.Int64
-	failed   atomic.Int64
-	nextPair atomic.Int64
+	attempts     atomic.Int64
+	failed       atomic.Int64
+	nextPair     atomic.Int64
+	lastMaintain time.Time
+}
+
+func (w *Worker) shouldMaintain(now time.Time) bool {
+	return w.lastMaintain.IsZero() || now.Sub(w.lastMaintain) >= interval
 }
 
 func (w *Worker) concurrency() int {
@@ -66,11 +71,14 @@ type pairJob struct {
 }
 
 func (w *Worker) pass(ctx context.Context) (bool, error) {
-	maintain, done := context.WithTimeout(context.WithoutCancel(ctx), boundedWindow)
-	_, err := w.Pool.Exec(maintain, maintainSQL, maintainBatch)
-	done()
-	if err != nil {
-		return false, err
+	if now := time.Now(); w.shouldMaintain(now) {
+		maintain, done := context.WithTimeout(context.WithoutCancel(ctx), boundedWindow)
+		_, err := w.Pool.Exec(maintain, maintainSQL, maintainBatch)
+		done()
+		if err != nil {
+			return false, err
+		}
+		w.lastMaintain = now
 	}
 	rows, err := w.Pool.Query(ctx, activePairsSQL)
 	if err != nil {

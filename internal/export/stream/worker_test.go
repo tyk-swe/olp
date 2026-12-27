@@ -1,6 +1,9 @@
 package stream
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestStreamWorkerDefaults(t *testing.T) {
 	t.Parallel()
@@ -34,5 +37,22 @@ func TestBackoffSeconds(t *testing.T) {
 		if got := backoffSeconds(tc.attempts); got != tc.want {
 			t.Errorf("backoffSeconds(%d) = %d, want %d", tc.attempts, got, tc.want)
 		}
+	}
+}
+
+func TestStreamWorkerShouldMaintain(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var w Worker
+	if !w.shouldMaintain(base) {
+		t.Fatal("expected zero lastMaintain to run maintenance")
+	}
+	w.lastMaintain = base
+	if w.shouldMaintain(base.Add(interval - time.Millisecond)) {
+		t.Fatal("expected maintenance to be throttled within interval")
+	}
+	if !w.shouldMaintain(base.Add(interval)) {
+		t.Fatal("expected maintenance to run once interval has elapsed")
 	}
 }
