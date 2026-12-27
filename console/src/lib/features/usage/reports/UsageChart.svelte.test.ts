@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import type { CreateQueryResult } from '@tanstack/svelte-query';
 import type { UsagePoint, UsageTelemetry } from '#lib/domain/usage/api.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { mountWithState } from '#test/mount.js';
 import UsageChart from './UsageChart.svelte';
 import type { UsageState } from './usageState.js';
@@ -210,5 +211,170 @@ describe('UsageChart', () => {
     flushSync();
     expect(target.textContent).not.toContain('retained raw request history');
     expect(target.querySelector('svg')).not.toBeNull();
+  });
+
+  it('keeps the readout link mounted when Tab moves focus from the scrubber to the readout link and dismisses on external focusout', () => {
+    serve(routes({}), ['read', 'usage']);
+    const points = [
+      makePoint({ bucket: '2026-06-01T10:00:00Z', request_count: 100 }),
+      makePoint({ bucket: '2026-06-01T11:00:00Z', request_count: 250 })
+    ];
+    const { target } = mountWithState(
+      UsageChart,
+      { points, granularity: 'hour', applied: sampleApplied },
+      { attach: true }
+    );
+
+    const interactive = target.querySelector('.chart-interactive') as HTMLDivElement | null;
+    const chart = target.querySelector('.chart') as HTMLDivElement | null;
+    const readout = target.querySelector('.readout') as HTMLDivElement | null;
+    const scrubber = target.querySelector('.chart-scrubber') as HTMLInputElement | null;
+    expect(interactive).not.toBeNull();
+    expect(chart).not.toBeNull();
+    expect(readout).not.toBeNull();
+    expect(scrubber).not.toBeNull();
+    expect(interactive!.contains(chart)).toBe(true);
+    expect(interactive!.contains(readout)).toBe(true);
+    // .chart precedes .readout in DOM order so forward Tab reaches .readout-link directly
+    expect(Boolean(chart!.compareDocumentPosition(readout!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+    scrubber!.focus();
+    scrubber!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+
+    const readoutLink = target.querySelector('.readout-link') as HTMLAnchorElement | null;
+    expect(readoutLink).not.toBeNull();
+    expect(readoutLink!.textContent?.trim()).toBe('View requests');
+
+    // Moving keyboard focus from scrubber to readout link keeps the link mounted
+    scrubber!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: readoutLink }));
+    readoutLink!.focus();
+    flushSync();
+    expect(target.querySelector('.readout-link')).toBe(readoutLink);
+    expect(document.activeElement).toBe(readoutLink);
+
+    // Moving focus outside the interactive container dismisses the readout
+    const outsideButton = document.createElement('button');
+    target.append(outsideButton);
+    readoutLink!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outsideButton }));
+    outsideButton.focus();
+    flushSync();
+    expect(target.querySelector('.readout-link')).toBeNull();
+    expect(readout!.textContent).toContain('Hover or focus chart to inspect buckets');
+  });
+
+  it('keeps the readout link mounted when moving the pointer from the chart to the readout and dismisses on wrapper pointerleave', () => {
+    serve(routes({}), ['read', 'usage']);
+    const points = [
+      makePoint({ bucket: '2026-06-01T10:00:00Z', request_count: 100 }),
+      makePoint({ bucket: '2026-06-01T11:00:00Z', request_count: 250 })
+    ];
+    const { target } = mountWithState(
+      UsageChart,
+      { points, granularity: 'hour', applied: sampleApplied },
+      { attach: true }
+    );
+
+    const interactive = target.querySelector('.chart-interactive') as HTMLDivElement;
+    const chart = target.querySelector('.chart') as HTMLDivElement;
+    const scrubber = target.querySelector('.chart-scrubber') as HTMLInputElement;
+    vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 640,
+      bottom: 260,
+      width: 640,
+      height: 260,
+      toJSON: () => ({})
+    });
+
+    interactive.dispatchEvent(new Event('pointerenter'));
+    chart.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 60 }));
+    flushSync();
+
+    const readoutLink = target.querySelector('.readout-link') as HTMLAnchorElement | null;
+    expect(readoutLink).not.toBeNull();
+
+    // Leaving .chart into sibling .readout inside .chart-interactive keeps the link mounted
+    chart.dispatchEvent(new Event('pointerleave'));
+    flushSync();
+    expect(target.querySelector('.readout-link')).toBe(readoutLink);
+
+    // Safari/WebKit click on <a> can emit focusout with null relatedTarget while pointer is inside
+    scrubber.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    flushSync();
+    expect(target.querySelector('.readout-link')).toBe(readoutLink);
+
+    // Leaving .chart-interactive while focus is inside keeps the readout mounted
+    readoutLink!.focus();
+    interactive.dispatchEvent(new Event('pointerleave'));
+    flushSync();
+    expect(target.querySelector('.readout-link')).toBe(readoutLink);
+
+    // Leaving .chart-interactive when focus is outside dismisses the readout
+    readoutLink!.blur();
+    interactive.dispatchEvent(new Event('pointerenter'));
+    interactive.dispatchEvent(new Event('pointerleave'));
+    flushSync();
+    expect(target.querySelector('.readout-link')).toBeNull();
+  });
+
+  it('dismisses the readout on Escape and restores focus to the scrubber when Escape runs from the readout link', () => {
+    serve(routes({}), ['read', 'usage']);
+    const points = [
+      makePoint({ bucket: '2026-06-01T10:00:00Z', request_count: 100 }),
+      makePoint({ bucket: '2026-06-01T11:00:00Z', request_count: 250 })
+    ];
+    const { target } = mountWithState(
+      UsageChart,
+      { points, granularity: 'hour', applied: sampleApplied },
+      { attach: true }
+    );
+
+    const scrubber = target.querySelector('.chart-scrubber') as HTMLInputElement;
+    scrubber.focus();
+    scrubber.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+
+    const readoutLink = target.querySelector('.readout-link') as HTMLAnchorElement;
+    expect(readoutLink).not.toBeNull();
+    readoutLink.focus();
+    expect(document.activeElement).toBe(readoutLink);
+
+    readoutLink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+
+    expect(target.querySelector('.readout-link')).toBeNull();
+    expect(document.activeElement).toBe(scrubber);
+
+    // Selecting again and pressing Escape directly on the scrubber also dismisses and keeps focus on the scrubber
+    scrubber.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+    expect(target.querySelector('.readout-link')).not.toBeNull();
+
+    scrubber.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+    expect(target.querySelector('.readout-link')).toBeNull();
+    expect(document.activeElement).toBe(scrubber);
+  });
+
+  it('omits the readout link when the user cannot view requests or applied state is absent', () => {
+    serve(routes({}), []);
+    const points = [makePoint({ bucket: '2026-06-01T10:00:00Z', request_count: 100 })];
+    const { target } = mountWithState(
+      UsageChart,
+      { points, granularity: 'hour', applied: sampleApplied },
+      { attach: true }
+    );
+
+    const scrubber = target.querySelector('.chart-scrubber') as HTMLInputElement;
+    scrubber.focus();
+    scrubber.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+
+    expect(target.querySelector('.readout')?.textContent).toContain('100 req');
+    expect(target.querySelector('.readout-link')).toBeNull();
   });
 });
