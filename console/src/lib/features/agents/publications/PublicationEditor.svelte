@@ -1,24 +1,37 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { createQuery } from '@tanstack/svelte-query';
   import type { Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
-  import NavIcon from '#lib/components/NavIcon.svelte';
-
   import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import { confirmAction } from '#lib/components/confirm.js';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import { staticOptions } from '#lib/components/entityOptions.js';
   import FormField from '#lib/components/FormField.svelte';
   import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
-  import { confirmAction } from '#lib/components/confirm.js';
   import InputField from '#lib/components/InputField.svelte';
-  import { staticOptions } from '#lib/components/entityOptions.js';
+  import NavIcon from '#lib/components/NavIcon.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
+  import { publicationKeys, type PublicationKind } from '#lib/domain/publications/api.js';
+  import { readResult } from '#lib/editing/result.js';
+  import { listServers } from '#lib/features/agents/servers/serverApi.js';
+  import { buildPlaygroundReplayHref } from '#lib/features/playground/playgroundParams.js';
+  import { formatDate } from '#lib/format.js';
+  import { errorMessage } from '#lib/management/http.js';
+  import PromptRevisionDiff from './PromptRevisionDiff.svelte';
   import PublicationPromptFields from './PublicationPromptFields.svelte';
   import PublicationTools from './PublicationTools.svelte';
   import PublicationTrustFields from './PublicationTrustFields.svelte';
-  import type { PublicationAction, PublicationEditorDraft } from './form.js';
-  import type { Publication, Revision } from './publicationApi.js';
-  import { listServers } from '#lib/features/agents/servers/serverApi.js';
-  import type { PublicationKind } from '#lib/domain/publications/api.js';
-  import { buildPlaygroundReplayHref } from '#lib/features/playground/playgroundParams.js';
+  import { publicationForm, publicationInput, type PublicationAction, type PublicationEditorDraft } from './form.js';
+  import {
+    getRevision,
+    listRevisions,
+    type Publication,
+    type Revision,
+    type RevisionSummary
+  } from './publicationApi.js';
 
   let {
     kind,
@@ -54,22 +67,37 @@
     projects: readonly { id: string; name: string }[];
     servers: Awaited<ReturnType<typeof listServers>>;
     draft: PublicationEditorDraft;
-    onWrite: (action: PublicationAction) => void;
+    onWrite: (action: PublicationAction, revisionID?: string) => void;
     onAbandon: () => void;
     onChooseServer: () => void;
     onSavePricing: () => void;
     onAddTool: (name: string) => void;
-    onInspect: () => void;
+    onInspect: (revisionID?: string) => void;
   } = $props();
 
   const formID = $props.id();
 
+  let loadingRevisionID = $state('');
+  let loadError = $state('');
+  let showDiff = $state(false);
+
+  const revisionsQuery = createQuery(() => ({
+    queryKey: publicationKeys.revisions(kind, current?.id ?? ''),
+    queryFn: ({ signal }) => listRevisions(kind, current!.id, signal),
+    enabled: Boolean(current),
+    notifyOnChangeProps: 'all'
+  }));
+
+  const revisionList = $derived(revisionsQuery.data ?? []);
   const projectSource = staticOptions(() => projects.map((project) => ({ value: project.id, label: project.name })));
   const revisionSource = staticOptions(() =>
-    current?.revision_id
-      ? [{ value: current.revision_id, label: 'Current published revision', detail: current.revision_id.slice(0, 8) }]
-      : []
+    revisionList.map((item) => {
+      const tags = [item.current ? 'current' : '', ...item.labels].filter(Boolean);
+      const label = tags.length ? `${item.id.slice(0, 8)} (${tags.join(', ')})` : item.id.slice(0, 8);
+      return { value: item.id, label, detail: `${item.digest.slice(0, 12)} · ${formatDate(item.created_at)}` };
+    })
   );
+  const draftPrompt = $derived(kind === 'prompts' ? publicationInput('prompts', draft.form).prompt : undefined);
   const playgroundHref = $derived(
     kind === 'prompts' && current
       ? buildPlaygroundReplayHref(resolve('playground'), {
@@ -81,6 +109,35 @@
 
   function changeProject() {
     draft = { ...draft, server: null, serverID: '', pricing: null, form: { ...draft.form, tools: [] } };
+  }
+
+  async function assignLabel(label: 'staging' | 'production', revisionID: string) {
+    if (!current || busy || !canManage || !revisionID) return;
+    if (label === 'production') {
+      const confirmed = await confirmAction({
+        title: `Set production to ${revisionID.slice(0, 8)}?`,
+        body: `This moves the live production label for ${current.name} to revision ${revisionID}.`,
+        confirmLabel: 'Set production',
+        danger: true
+      });
+      if (!confirmed) return;
+    }
+    onWrite(label, revisionID);
+  }
+
+  async function loadIntoDraft(item: RevisionSummary) {
+    if (!current || busy || !canManage || loadingRevisionID) return;
+    loadingRevisionID = item.id;
+    loadError = '';
+    const result = await readResult(() => getRevision(kind, current.id, item.id));
+    loadingRevisionID = '';
+    if (!result.ok) {
+      loadError = errorMessage(result.error);
+      return;
+    }
+    draft.form = publicationForm({ ...current, draft: result.value.definition });
+    draft.revisionID = item.id;
+    notify(`Loaded revision ${item.id.slice(0, 8)} into draft. Save draft to persist changes.`);
   }
 
   async function retirePublication() {
@@ -171,11 +228,106 @@
           Publish saved draft
         </Button>
       </div>
-      {#if unsaved}<p class="inline-status">Save edits before publishing.</p>{/if}
+      {#if unsaved}<p class="inline-status">Save edits before publishing or updating labels.</p>{/if}
     </div>
     <div class="stack">
-      <h3>Revisions</h3>
-      <FormField label="Revision">
+      <div class="revisions-header">
+        <h3>Revision history</h3>
+        {#if kind === 'prompts' && revisionList.length > 0}
+          <Button small onclick={() => (showDiff = !showDiff)}>
+            {showDiff ? 'Hide compare' : 'Compare revisions'}
+          </Button>
+        {/if}
+      </div>
+
+      {#if loadError}
+        <p class="inline-status" role="alert">{loadError}</p>
+      {/if}
+
+      <QueryTable
+        query={revisionsQuery}
+        rows={revisionsQuery.data}
+        key={(item) => item.id}
+        label="Revision history"
+        loading="Loading revision history…"
+        keepOnRefreshError
+        emptyTitle="No published revisions yet"
+        emptyText="Publish this draft to record the first immutable revision."
+        columns={['Revision', 'Created', 'Digest', 'Labels', { label: 'Actions', hidden: true }]}
+      >
+        {#snippet row(item)}
+          <td><code>{item.id}</code></td>
+          <td>
+            {formatDate(item.created_at)}<br />
+            <small class="revision-creator">By <code>{item.created_by}</code></small>
+          </td>
+          <td><code>{item.digest.slice(0, 12)}</code></td>
+          <td>
+            <div class="badge-group">
+              {#if item.current}
+                <StatusBadge label="current" tone="accent" />
+              {/if}
+              {#if item.labels.includes('staging')}
+                <StatusBadge label="staging" tone="warning" />
+              {/if}
+              {#if item.labels.includes('production')}
+                <StatusBadge label="production" tone="success" />
+              {/if}
+              {#if !item.current && item.labels.length === 0}
+                <span class="revision-creator">—</span>
+              {/if}
+            </div>
+          </td>
+          <td>
+            <div class="row-actions">
+              <Button
+                small
+                disabled={busy}
+                busy={busyKey === `inspect:${item.id}`}
+                srContext={item.id.slice(0, 8)}
+                onclick={() => onInspect(item.id)}
+              >
+                Inspect
+              </Button>
+              {#if kind === 'prompts'}
+                <Button
+                  small
+                  disabled={busy || !canManage || Boolean(loadingRevisionID)}
+                  busy={loadingRevisionID === item.id}
+                  srContext={item.id.slice(0, 8)}
+                  onclick={() => loadIntoDraft(item)}
+                >
+                  Load into draft
+                </Button>
+                <Button
+                  small
+                  disabled={busy || !canManage || unsaved || item.labels.includes('staging')}
+                  busy={busyKey === `staging:${item.id}`}
+                  srContext={item.id.slice(0, 8)}
+                  onclick={() => assignLabel('staging', item.id)}
+                >
+                  Set staging
+                </Button>
+                <Button
+                  small
+                  disabled={busy || !canManage || unsaved || item.labels.includes('production')}
+                  busy={busyKey === `production:${item.id}`}
+                  srContext={item.id.slice(0, 8)}
+                  onclick={() => assignLabel('production', item.id)}
+                >
+                  Set production
+                </Button>
+              {/if}
+            </div>
+          </td>
+        {/snippet}
+      </QueryTable>
+
+      {#if kind === 'prompts' && showDiff && revisionList.length > 0}
+        <PromptRevisionDiff publicationId={current.id} revisions={revisionList} {draftPrompt} />
+      {/if}
+
+      <FormField label="Selected revision">
         {#snippet control(attributes)}
           <EntityPicker
             {...attributes}
@@ -187,21 +339,25 @@
         {/snippet}
       </FormField>
       <div class="page-actions">
-        <Button disabled={busy || !draft.revisionID} busy={busyKey === 'inspect'} onclick={onInspect}>
+        <Button
+          disabled={busy || !draft.revisionID}
+          busy={busyKey === 'inspect' || busyKey === `inspect:${draft.revisionID}`}
+          onclick={() => onInspect(draft.revisionID)}
+        >
           Inspect immutable revision
         </Button>
         {#if kind === 'prompts'}
           <Button
             disabled={busy || !canManage || !draft.revisionID || unsaved}
-            busy={busyKey === 'staging'}
-            onclick={() => onWrite('staging')}
+            busy={busyKey === 'staging' || busyKey === `staging:${draft.revisionID}`}
+            onclick={() => assignLabel('staging', draft.revisionID)}
           >
             Set staging
           </Button>
           <Button
             disabled={busy || !canManage || !draft.revisionID || unsaved}
-            busy={busyKey === 'production'}
-            onclick={() => onWrite('production')}
+            busy={busyKey === 'production' || busyKey === `production:${draft.revisionID}`}
+            onclick={() => assignLabel('production', draft.revisionID)}
           >
             Set production
           </Button>
@@ -238,3 +394,25 @@
     <Button variant="quiet" disabled={busy} onclick={onAbandon}>Close</Button>
   </div>
 </section>
+
+<style>
+  .revisions-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-tight);
+  }
+  .revisions-header h3 {
+    margin: 0;
+  }
+  .revision-creator {
+    color: var(--foreground-muted);
+  }
+  .badge-group,
+  .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+</style>
