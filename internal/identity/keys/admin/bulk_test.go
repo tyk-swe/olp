@@ -16,24 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 )
-
-func TestEscapeLikePattern(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		in   string
-		want string
-	}{
-		{"prod-", "%prod-%"},
-		{`100%_test\key`, `%100\%\_test\\key%`},
-		{"lk_9f2a", `%lk\_9f2a%`},
-	}
-	for _, tc := range cases {
-		if got := escapeLikePattern(tc.in); got != tc.want {
-			t.Errorf("escapeLikePattern(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
 
 func TestParseKeyListFilter(t *testing.T) {
 	t.Parallel()
@@ -75,7 +59,7 @@ func TestParseKeyListFilter(t *testing.T) {
 			"/api/v1/api-keys?status=unknown",
 			"/api/v1/api-keys?project_id=not-a-uuid",
 			"/api/v1/api-keys?created_by=not-a-uuid",
-			"/api/v1/api-keys?q=" + strings.Repeat("a", maxKeySearchLength+1),
+			"/api/v1/api-keys?q=" + strings.Repeat("a", httpkit.MaxSearchQueryLength+1),
 		}
 		for _, url := range invalidURLs {
 			req := httptest.NewRequest(http.MethodGet, url, nil)

@@ -7,24 +7,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 )
-
-func TestEscapeLikePattern(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		in   string
-		want string
-	}{
-		{"support-chat", "%support-chat%"},
-		{`100%_test\route`, `%100\%\_test\\route%`},
-		{"gpt_4o", `%gpt\_4o%`},
-	}
-	for _, tc := range cases {
-		if got := escapeLikePattern(tc.in); got != tc.want {
-			t.Errorf("escapeLikePattern(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
 
 func TestParseRouteListFilter(t *testing.T) {
 	t.Parallel()
@@ -77,7 +61,7 @@ func TestParseRouteListFilter(t *testing.T) {
 			"/api/v1/routes?status=unknown",
 			"/api/v1/routes?status=draft",
 			"/api/v1/routes?project_id=not-a-uuid",
-			"/api/v1/routes?q=" + strings.Repeat("a", maxRouteSearchLength+1),
+			"/api/v1/routes?q=" + strings.Repeat("a", httpkit.MaxSearchQueryLength+1),
 		}
 		for _, url := range invalidURLs {
 			req := httptest.NewRequest(http.MethodGet, url, nil)

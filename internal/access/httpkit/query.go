@@ -11,6 +11,50 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
+const (
+	MaxSearchQueryLength = 200
+	installationSentinel = "installation"
+)
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func EscapeLikePattern(raw string) string {
+	return "%" + likeEscaper.Replace(raw) + "%"
+}
+
+func OptionalSearchPattern(raw, field string) (*string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if len(trimmed) > MaxSearchQueryLength {
+		return nil, problem.Invalid(field, "Use a search query of at most 200 characters.")
+	}
+	pattern := EscapeLikePattern(trimmed)
+	return &pattern, nil
+}
+
+type ProjectScopeFilter struct {
+	ProjectID        *string
+	InstallationOnly bool
+}
+
+func OptionalProjectScope(raw, field string) (ProjectScopeFilter, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ProjectScopeFilter{}, nil
+	}
+	if strings.EqualFold(trimmed, installationSentinel) {
+		return ProjectScopeFilter{InstallationOnly: true}, nil
+	}
+	id, err := uuid.Parse(trimmed)
+	if err != nil {
+		return ProjectScopeFilter{}, problem.Invalid(field, "Use a project UUID or installation.")
+	}
+	canonical := id.String()
+	return ProjectScopeFilter{ProjectID: &canonical}, nil
+}
+
 func OptionalUUID(raw, field, message string) (*uuid.UUID, error) {
 	if raw == "" {
 		return nil, nil

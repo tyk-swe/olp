@@ -188,11 +188,6 @@ func scanRoute(row pgx.Row) (*routeRow, error) {
 	return &r, nil
 }
 
-const (
-	maxRouteSearchLength      = 200
-	routeInstallationSentinel = "installation"
-)
-
 type routeListFilter struct {
 	searchPattern    any
 	status           string
@@ -200,20 +195,15 @@ type routeListFilter struct {
 	installationOnly bool
 }
 
-var routeLikeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-
-func escapeLikePattern(raw string) string {
-	return "%" + routeLikeEscaper.Replace(raw) + "%"
-}
-
 func parseRouteListFilter(r *http.Request) (routeListFilter, error) {
 	query := r.URL.Query()
 	var filter routeListFilter
-	if raw := strings.TrimSpace(query.Get("q")); raw != "" {
-		if len(raw) > maxRouteSearchLength {
-			return routeListFilter{}, problem.Invalid("q", "Use a search query of at most 200 characters.")
-		}
-		filter.searchPattern = escapeLikePattern(raw)
+	searchPattern, err := httpkit.OptionalSearchPattern(query.Get("q"), "q")
+	if err != nil {
+		return routeListFilter{}, err
+	}
+	if searchPattern != nil {
+		filter.searchPattern = *searchPattern
 	}
 	if raw := strings.TrimSpace(query.Get("status")); raw != "" {
 		switch raw {
@@ -223,16 +213,13 @@ func parseRouteListFilter(r *http.Request) (routeListFilter, error) {
 			return routeListFilter{}, problem.Invalid("status", "Use active or retired.")
 		}
 	}
-	if raw := strings.TrimSpace(query.Get("project_id")); raw != "" {
-		if strings.EqualFold(raw, routeInstallationSentinel) {
-			filter.installationOnly = true
-		} else {
-			projectID, err := ids.Parse(raw)
-			if err != nil {
-				return routeListFilter{}, problem.Invalid("project_id", "Use a project UUID or installation.")
-			}
-			filter.projectFilter = projectID
-		}
+	projectScope, err := httpkit.OptionalProjectScope(query.Get("project_id"), "project_id")
+	if err != nil {
+		return routeListFilter{}, err
+	}
+	filter.installationOnly = projectScope.InstallationOnly
+	if projectScope.ProjectID != nil {
+		filter.projectFilter = *projectScope.ProjectID
 	}
 	return filter, nil
 }
