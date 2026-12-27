@@ -9,7 +9,7 @@
   import { useQueryClient, type CreateQueryResult } from '@tanstack/svelte-query';
   import SelectField from '#lib/components/SelectField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
-  import type { ProviderHealth } from '#lib/features/health/api.js';
+  import { resetProviderCircuit, type ProviderHealth } from '#lib/features/health/api.js';
   import {
     isDegradedProvider,
     isProbeFeedbackSuperseded,
@@ -353,6 +353,38 @@
       setBusy(provider.provider_id, undefined);
     }
   }
+
+  async function resetCircuit(provider: ProviderHealth) {
+    if (!canManage || busyById[provider.provider_id]) return;
+    setBusy(provider.provider_id, 'reset_circuit');
+    setFeedback(provider.provider_id, undefined);
+    try {
+      let committed = false;
+      try {
+        await resetProviderCircuit(provider.provider_id);
+        committed = true;
+        setFeedback(provider.provider_id, {
+          tone: 'success',
+          kind: 'mutation',
+          message: 'Circuit breaker reset. Gateways clear cached state on their next poll.'
+        });
+      } catch (error) {
+        setFeedback(provider.provider_id, {
+          tone: 'danger',
+          kind: 'mutation',
+          message: errorMessage(error, 'Could not reset circuit breaker.')
+        });
+      }
+      if (committed) {
+        const refreshError = await refreshProviderHealth();
+        if (refreshError) {
+          attachRefreshWarning(provider.provider_id, refreshError, 'health');
+        }
+      }
+    } finally {
+      setBusy(provider.provider_id, undefined);
+    }
+  }
 </script>
 
 {#snippet fact(term: string, value: string, at?: string | null)}
@@ -442,6 +474,9 @@
               {@render fact('5xx / transport', `${provider.server_error_count} / ${provider.transport_error_count}`)}
             </dl>
             <dl class="activity">
+              {#if provider.circuit_open_until}
+                {@render fact('Circuit breaker', `Open until ${formatDate(provider.circuit_open_until)}`)}
+              {/if}
               {#if provider.active_probe}
                 {@render fact(
                   'Active health check',
@@ -508,6 +543,18 @@
                 >
                   {busy === 'probe' ? 'Testing…' : 'Test connection'}
                 </Button>
+                {#if provider.circuit_open_until}
+                  <Button
+                    small
+                    variant="secondary"
+                    busy={busy === 'reset_circuit'}
+                    disabled={Boolean(busy)}
+                    srContext={`for ${provider.provider_name}`}
+                    onclick={() => void resetCircuit(provider)}
+                  >
+                    {busy === 'reset_circuit' ? 'Resetting…' : 'Reset circuit'}
+                  </Button>
+                {/if}
               {/if}
               <a
                 class="requests-link"

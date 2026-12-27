@@ -1,6 +1,8 @@
 package health
 
 import (
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,12 +27,18 @@ type Tracker struct {
 	changes chan circuitChange
 }
 
+type cooldown struct {
+	started, until time.Time
+}
+
 type providerHealth struct {
+	openedAt      time.Time
+	lastReset     time.Time
 	failureTimes  []time.Time
 	openUntil     time.Time
 	openUntilNano atomic.Int64
 	probing       atomic.Bool
-	cooldowns     map[string]time.Time
+	cooldowns     map[string]cooldown
 }
 
 func NewTracker(now func() time.Time) *Tracker {
@@ -58,7 +66,7 @@ func (h *Tracker) policy(providerID string) routing.HealthPolicy {
 func (h *Tracker) provider(id string) *providerHealth {
 	p := h.providers[id]
 	if p == nil {
-		p = &providerHealth{cooldowns: map[string]time.Time{}}
+		p = &providerHealth{cooldowns: map[string]cooldown{}}
 		h.providers[id] = p
 	}
 	return p
@@ -82,6 +90,29 @@ func (p *providerHealth) isOpen(now time.Time) bool {
 	}
 	until := p.openUntilNano.Load()
 	return until != 0 && now.UnixNano() < until
+}
+
+// applyReset releases only state that predates the operator's reset. A
+// later failure or an in-flight half-open probe still owns its outcome.
+func (h *Tracker) applyReset(provider string, at time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p := h.providers[provider]
+	if p == nil || !at.After(p.lastReset) {
+		return
+	}
+	p.lastReset = at
+	if p.openedAt.UnixMilli() <= at.UnixMilli() {
+		p.setOpenUntil(time.Time{})
+	}
+	p.failureTimes = slices.DeleteFunc(p.failureTimes, func(t time.Time) bool {
+		return t.UnixMilli() <= at.UnixMilli()
+	})
+	for key, entry := range p.cooldowns {
+		if strings.HasPrefix(key, "credential:") && entry.started.UnixMilli() <= at.UnixMilli() {
+			delete(p.cooldowns, key)
+		}
+	}
 }
 
 // Open reports whether the provider circuit currently rejects attempts.
@@ -122,7 +153,7 @@ func (h *Tracker) CoolingDown(providerID, slotID string) bool {
 		h.mu.RUnlock()
 		return false
 	}
-	until := p.cooldowns[slotID]
+	until := p.cooldowns[slotID].until
 	h.mu.RUnlock()
 	return !until.IsZero() && h.now().Before(until)
 }
@@ -135,7 +166,8 @@ func (h *Tracker) Cooldown(providerID, slotID string, d time.Duration) {
 func (h *Tracker) setCooldown(providerID, slotID string, d time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.provider(providerID).cooldowns[slotID] = h.now().Add(d)
+	now := h.now()
+	h.provider(providerID).cooldowns[slotID] = cooldown{started: now, until: now.Add(d)}
 }
 
 // EndCooldown ends a credential slot's cooldown before it runs out.
@@ -167,8 +199,8 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	}
 	// Grant generations have separate cooldowns. Retire expired ones
 	// even when a gateway missed intermediate refresh notifications.
-	for key, until := range p.cooldowns {
-		if !now.Before(until) {
+	for key, entry := range p.cooldowns {
+		if !now.Before(entry.until) {
 			delete(p.cooldowns, key)
 		}
 	}
@@ -199,6 +231,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 		return
 	}
 	if probe {
+		p.openedAt = now
 		p.setOpenUntil(now.Add(policy.CircuitOpenDuration()))
 		p.failureTimes = nil
 		h.publish(providerID, p.openUntil)
@@ -216,6 +249,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	}
 	p.failureTimes = append(p.failureTimes, now)
 	if len(p.failureTimes) >= policy.FailureThreshold {
+		p.openedAt = now
 		p.setOpenUntil(now.Add(policy.CircuitOpenDuration()))
 		p.failureTimes = nil
 		h.publish(providerID, p.openUntil)

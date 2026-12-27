@@ -5004,6 +5004,12 @@ type PromptVariableSchemaType string
 // ProviderAuthMode How a provider authenticates. `ibm_iam` exchanges an IBM Cloud API key for IAM access tokens. `static_credential` is a plugin provider's static credential, which its profile's hosting adaptation places; `grant` is a plugin provider's grant, which grant enrollment obtains through the plugin.
 type ProviderAuthMode string
 
+// ProviderCircuitResetResponse defines model for ProviderCircuitResetResponse.
+type ProviderCircuitResetResponse struct {
+	ProviderId openapi_types.UUID `json:"provider_id"`
+	Reset      bool               `json:"reset"`
+}
+
 // ProviderConfiguration defines model for ProviderConfiguration.
 type ProviderConfiguration struct {
 	ApiVersion nullable.Nullable[string] `json:"api_version,omitempty"`

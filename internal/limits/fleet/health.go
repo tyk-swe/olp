@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/limits"
 )
 
 const healthRetention = 24 * time.Hour
+const resetPrefix = "reset:"
 
 type ProbeStatus string
 
@@ -38,21 +40,33 @@ func (s *State) PublishCircuit(ctx context.Context, providerID string, until tim
 }
 
 func (s *State) Circuits(ctx context.Context, now time.Time) (map[string]time.Time, error) {
+	open, _, err := s.CircuitSnapshot(ctx, now)
+	return open, err
+}
+
+// CircuitSnapshot returns live circuits and recent manual resets in a single read.
+func (s *State) CircuitSnapshot(ctx context.Context, now time.Time) (open, resets map[string]time.Time, err error) {
 	fields, err := s.hash(ctx, s.healthKey("circuits"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	open := make(map[string]time.Time, len(fields))
+	open = make(map[string]time.Time, len(fields))
+	resets = make(map[string]time.Time)
 	for provider, raw := range fields {
 		ms, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
-			return nil, limits.ErrUnexpectedResponse
+			return nil, nil, limits.ErrUnexpectedResponse
 		}
-		if until := time.UnixMilli(ms); until.After(now) {
-			open[provider] = until
+		stamp := time.UnixMilli(ms)
+		if id, reset := strings.CutPrefix(provider, resetPrefix); reset {
+			if now.Sub(stamp) < healthRetention {
+				resets[id] = stamp
+			}
+		} else if stamp.After(now) {
+			open[provider] = stamp
 		}
 	}
-	return open, nil
+	return open, resets, nil
 }
 
 func (s *State) ClaimProbe(ctx context.Context, target string, ttl time.Duration) (bool, error) {

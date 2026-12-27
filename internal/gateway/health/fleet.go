@@ -113,7 +113,7 @@ func (f *Fleet) PublishCooldown(scope string, until time.Time) {
 func (f *Fleet) Follow(ctx context.Context, local *Tracker, shared *fleet.State, timeout time.Duration, log *slog.Logger) {
 	ticker := time.NewTicker(fleetPoll)
 	defer ticker.Stop()
-	f.poll(ctx, shared, timeout)
+	f.poll(ctx, local, shared, timeout)
 	for {
 		select {
 		case <-ctx.Done():
@@ -133,18 +133,18 @@ func (f *Fleet) Follow(ctx context.Context, local *Tracker, shared *fleet.State,
 				log.Warn("cooldown transition not shared with the fleet", "scope", change.scope, "error", err.Error())
 			}
 		case <-ticker.C:
-			f.poll(ctx, shared, timeout)
+			f.poll(ctx, local, shared, timeout)
 		}
 	}
 }
 
 // poll replaces the fleet's circuits with the shared state. An unreadable
 // state forgets them: a stale mark would outlive its bound.
-func (f *Fleet) poll(ctx context.Context, shared *fleet.State, timeout time.Duration) {
+func (f *Fleet) poll(ctx context.Context, local *Tracker, shared *fleet.State, timeout time.Duration) {
 	call, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	now := f.now()
-	open, err := shared.Circuits(call, now)
+	open, resets, err := shared.CircuitSnapshot(call, now)
 	if err != nil {
 		f.open.Store(nil)
 		f.cooldowns.Store(nil)
@@ -152,6 +152,9 @@ func (f *Fleet) poll(ctx context.Context, shared *fleet.State, timeout time.Dura
 		return
 	}
 	f.open.Store(&open)
+	for provider, resetAt := range resets {
+		local.applyReset(provider, resetAt)
+	}
 	cooldowns, err := shared.Cooldowns(call, now)
 	if err != nil {
 		f.cooldownMu.Lock()

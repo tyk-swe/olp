@@ -626,3 +626,116 @@ it('clears superseded probe banners on newer live polls while preserving active 
   clickButton(conflictCard, 'Dismiss');
   expect(conflictCard.querySelector('[role="alert"]')).toBeNull();
 });
+
+it('displays open circuit expiry on provider cards while hiding Reset circuit for read-only principals', async () => {
+  serve(
+    routes({
+      'GET /api/v1/health/ready': readyPayload(),
+      'GET /api/v1/provider-health': {
+        window_minutes: 15,
+        items: [
+          providerItem({
+            provider_id: 'prov-open',
+            provider_name: 'OpenAI Tripped',
+            status: 'unavailable',
+            circuit_open_until: '2026-12-23T11:00:00Z'
+          }),
+          providerItem({
+            provider_id: 'prov-closed',
+            provider_name: 'Anthropic Healthy',
+            status: 'healthy',
+            circuit_open_until: null
+          })
+        ]
+      }
+    }),
+    ['read']
+  );
+
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('article.provider-card')).toHaveLength(2));
+
+  const openCard = findCard(target, 'OpenAI Tripped');
+  expect(openCard.textContent).toContain('Circuit breaker');
+  expect(openCard.textContent).toContain('Open until');
+  expect(findButton(openCard, 'Reset circuit')).toBeUndefined();
+
+  const closedCard = findCard(target, 'Anthropic Healthy');
+  expect(closedCard.textContent).not.toContain('Circuit breaker');
+  expect(findButton(closedCard, 'Reset circuit')).toBeUndefined();
+});
+
+it('resets an open circuit breaker, shows feedback, refetches provider health, and surfaces reset errors', async () => {
+  let healthCalls = 0;
+  let circuitOpenUntil: string | null = '2026-12-23T11:00:00Z';
+  let resetCalls = 0;
+  let failReset = false;
+
+  serve(
+    routes({
+      'GET /api/v1/health/ready': readyPayload(),
+      'GET /api/v1/provider-health': () => {
+        healthCalls += 1;
+        return {
+          window_minutes: 15,
+          items: [
+            providerItem({
+              provider_id: 'prov-open',
+              provider_name: 'OpenAI Tripped',
+              status: circuitOpenUntil ? 'unavailable' : 'healthy',
+              circuit_open_until: circuitOpenUntil
+            }),
+            providerItem({
+              provider_id: 'prov-closed',
+              provider_name: 'Anthropic Healthy',
+              status: 'healthy',
+              circuit_open_until: null
+            })
+          ]
+        };
+      },
+      'POST /api/v1/provider-health/*/reset-circuit': (_req, [id]) => {
+        resetCalls += 1;
+        if (failReset) {
+          return problem(503, 'Shared fleet health state is unavailable.');
+        }
+        circuitOpenUntil = null;
+        return json({ provider_id: id, reset: true });
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('article.provider-card')).toHaveLength(2));
+  const initialHealthCalls = healthCalls;
+
+  const openCard = findCard(target, 'OpenAI Tripped');
+  const closedCard = findCard(target, 'Anthropic Healthy');
+
+  expect(openCard.textContent).toContain('Circuit breaker');
+  expect(findButton(openCard, 'Reset circuit')).toBeDefined();
+  expect(findButton(closedCard, 'Reset circuit')).toBeUndefined();
+
+  // First try failing reset -> inline alert, circuit still open
+  failReset = true;
+  clickButton(openCard, 'Reset circuit');
+  await eventually(() => {
+    const alert = openCard.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Shared fleet health state is unavailable.');
+  });
+  expect(resetCalls).toBe(1);
+  expect(openCard.textContent).toContain('Circuit breaker');
+
+  // Succeeding reset -> inline status, health refetches, circuit row & button clear
+  failReset = false;
+  clickButton(openCard, 'Reset circuit');
+  await eventually(() => {
+    expect(resetCalls).toBe(2);
+    expect(healthCalls).toBeGreaterThan(initialHealthCalls);
+    const status = openCard.querySelector('[role="status"]');
+    expect(status?.textContent).toContain('Circuit breaker reset.');
+    expect(openCard.textContent).not.toContain('Circuit breaker\n');
+    expect(findButton(openCard, 'Reset circuit')).toBeUndefined();
+  });
+});
