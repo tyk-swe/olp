@@ -24,6 +24,8 @@ import (
 
 var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "model_limits", "budget_fallbacks", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "cost_basis", "enforcement_mode", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
 
+var keyPatchNonNullFields = []string{"name", "scopes", "allowed_routes"}
+
 var keyRotationFields = []string{"cost_basis", "enforcement_mode", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "budget_group_id", "overlap_seconds"}
 
 type storedKey struct {
@@ -184,7 +186,7 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	return httpkit.Reply{Status: 201, ETag: etag, Location: "/api/v1/api-keys/" + id, Body: body}, event, nil
 }
 
-func decodeKeyPatch(r *http.Request) (map[string]json.RawMessage, error) {
+func decodeKeyPatchWithFields(r *http.Request, allowedFields []string, disallowedDetail string, nonNullFields []string) (map[string]json.RawMessage, error) {
 	var patch map[string]json.RawMessage
 	if err := httpkit.Decode(r, &patch); err != nil {
 		return nil, err
@@ -193,14 +195,18 @@ func decodeKeyPatch(r *http.Request) (map[string]json.RawMessage, error) {
 		return nil, problem.Invalid("policy", "Send a policy object.")
 	}
 	for field, value := range patch {
-		if !slices.Contains(keyPatchFields, field) {
-			return nil, problem.Invalid(field, "Unknown policy field.")
+		if !slices.Contains(allowedFields, field) {
+			return nil, problem.Invalid(field, disallowedDetail)
 		}
-		if string(value) == "null" && (field == "name" || field == "scopes" || field == "allowed_routes") {
+		if string(value) == "null" && slices.Contains(nonNullFields, field) {
 			return nil, problem.Invalid(field, "This field cannot be null.")
 		}
 	}
 	return patch, nil
+}
+
+func decodeKeyPatch(r *http.Request) (map[string]json.RawMessage, error) {
+	return decodeKeyPatchWithFields(r, keyPatchFields, "Unknown policy field.", keyPatchNonNullFields)
 }
 
 func (a *API) updateAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -299,12 +305,16 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 }
 
 func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	return a.revokeKey(r, false)
+}
+
+func (a *API) revokeKey(r *http.Request, personal bool) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "api_key_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
-		return lockKey(r, tx, p, id, false)
+		return lockKey(r, tx, p, id, personal)
 	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
 		if err := key.live(r, "This key is already revoked."); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -314,14 +324,18 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
-		event := keyEvent(auditActionRevoke, id)
+		eventAction := auditActionRevoke
+		if personal {
+			eventAction = "api_key.personal.revoke"
+		}
+		event := keyEvent(eventAction, id)
 		event.Before = map[string]any{"revoked": false}
 		event.After = map[string]any{"revoked": true}
 		return httpkit.Detail(generation, etag), event, err
 	})
 }
 
-func decodeRotation(r *http.Request) (map[string]json.RawMessage, int, error) {
+func decodeRotationWithFields(r *http.Request, allowedFields []string, disallowedDetail string) (map[string]json.RawMessage, int, error) {
 	if r.ContentLength == 0 {
 		return nil, 0, nil
 	}
@@ -330,8 +344,8 @@ func decodeRotation(r *http.Request) (map[string]json.RawMessage, int, error) {
 		return nil, 0, err
 	}
 	for field := range input {
-		if !slices.Contains(keyRotationFields, field) {
-			return nil, 0, problem.Invalid(field, "Only cost budgets and overlap_seconds may accompany rotation.")
+		if !slices.Contains(allowedFields, field) {
+			return nil, 0, problem.Invalid(field, disallowedDetail)
 		}
 	}
 	raw, ok := input["overlap_seconds"]
@@ -343,6 +357,10 @@ func decodeRotation(r *http.Request) (map[string]json.RawMessage, int, error) {
 		return nil, 0, problem.Invalid("overlap_seconds", "Use 0–86400 seconds of overlap.")
 	}
 	return input, overlap, nil
+}
+
+func decodeRotation(r *http.Request) (map[string]json.RawMessage, int, error) {
+	return decodeRotationWithFields(r, keyRotationFields, "Only cost budgets and overlap_seconds may accompany rotation.")
 }
 
 func (a *API) rotateAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

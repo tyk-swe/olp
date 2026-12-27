@@ -201,3 +201,140 @@ func TestDecodePersonalRotationRejectsBudgetChanges(t *testing.T) {
 		t.Fatalf("overlap = %d, err = %v; want 300, nil", overlap, err)
 	}
 }
+
+func TestDecodePersonalKeyPatchNullAndDisallowedFields(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		body       string
+		wantField  string
+		wantDetail string
+	}{
+		{
+			name:       "null policy object",
+			body:       `null`,
+			wantField:  "policy",
+			wantDetail: "Send a policy object.",
+		},
+		{
+			name:       "disallowed field",
+			body:       `{"scopes":["inference"]}`,
+			wantField:  "scopes",
+			wantDetail: "This field cannot be edited on a personal key.",
+		},
+		{
+			name:       "null name",
+			body:       `{"name":null}`,
+			wantField:  "name",
+			wantDetail: "This field cannot be null.",
+		},
+		{
+			name:       "null allowed_routes",
+			body:       `{"allowed_routes":null}`,
+			wantField:  "allowed_routes",
+			wantDetail: "This field cannot be null.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("PATCH", "/api/v1/personal-api-keys/id", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			_, err := decodePersonalKeyPatch(req)
+			if err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.body)
+			}
+			p, ok := errors.AsType[*problem.Problem](err)
+			if !ok {
+				t.Fatalf("expected *problem.Problem, got %T (%v)", err, err)
+			}
+			if p.Field != tc.wantField || p.Detail != tc.wantDetail {
+				t.Fatalf("problem = (%q, %q), want (%q, %q)", p.Field, p.Detail, tc.wantField, tc.wantDetail)
+			}
+		})
+	}
+
+	// Clearing nullable cost limit with null is accepted.
+	clearReq := httptest.NewRequest("PATCH", "/api/v1/personal-api-keys/id", strings.NewReader(`{"daily_cost_limit":null}`))
+	clearReq.Header.Set("Content-Type", "application/json")
+	if _, err := decodePersonalKeyPatch(clearReq); err != nil {
+		t.Fatalf("decodePersonalKeyPatch rejected null daily_cost_limit: %v", err)
+	}
+}
+
+func TestDecodePersonalRotationOverlapBoundaries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty body defaults to zero overlap", func(t *testing.T) {
+		req := httptest.NewRequest("POST", "/api/v1/personal-api-keys/id/rotate", nil)
+		overlap, err := decodePersonalRotation(req)
+		if err != nil || overlap != 0 {
+			t.Fatalf("decodePersonalRotation(empty) = (%d, %v), want (0, nil)", overlap, err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		body string
+		want int
+	}{
+		{name: "min boundary 0", body: `{"overlap_seconds":0}`, want: 0},
+		{name: "max boundary 86400", body: `{"overlap_seconds":86400}`, want: 86400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/api/v1/personal-api-keys/id/rotate", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			overlap, err := decodePersonalRotation(req)
+			if err != nil || overlap != tc.want {
+				t.Fatalf("decodePersonalRotation(%s) = (%d, %v), want (%d, nil)", tc.body, overlap, err, tc.want)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name       string
+		body       string
+		wantField  string
+		wantDetail string
+	}{
+		{
+			name:       "negative overlap",
+			body:       `{"overlap_seconds":-1}`,
+			wantField:  "overlap_seconds",
+			wantDetail: "Use 0–86400 seconds of overlap.",
+		},
+		{
+			name:       "overlap above max",
+			body:       `{"overlap_seconds":86401}`,
+			wantField:  "overlap_seconds",
+			wantDetail: "Use 0–86400 seconds of overlap.",
+		},
+		{
+			name:       "null overlap",
+			body:       `{"overlap_seconds":null}`,
+			wantField:  "overlap_seconds",
+			wantDetail: "Use 0–86400 seconds of overlap.",
+		},
+		{
+			name:       "disallowed field",
+			body:       `{"daily_cost_limit":"5"}`,
+			wantField:  "daily_cost_limit",
+			wantDetail: "Only overlap_seconds may accompany personal key rotation.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/api/v1/personal-api-keys/id/rotate", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			_, err := decodePersonalRotation(req)
+			if err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.body)
+			}
+			p, ok := errors.AsType[*problem.Problem](err)
+			if !ok {
+				t.Fatalf("expected *problem.Problem, got %T (%v)", err, err)
+			}
+			if p.Field != tc.wantField || p.Detail != tc.wantDetail {
+				t.Fatalf("problem = (%q, %q), want (%q, %q)", p.Field, p.Detail, tc.wantField, tc.wantDetail)
+			}
+		})
+	}
+}
