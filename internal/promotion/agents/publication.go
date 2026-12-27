@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -221,7 +222,11 @@ func Read(ctx context.Context, q database.Queryer, directory promotion.Directory
 		if !ok {
 			return Publication{}, fmt.Errorf("agent publication %s belongs to an unknown project", record.ID)
 		}
-		return exported(record, name, labelsOf(labels, record.ID)), nil
+		active, err := labelsOf(labels, record.ID)
+		if err != nil {
+			return Publication{}, err
+		}
+		return exported(record, name, active), nil
 	})
 	if err != nil {
 		return nil, err
@@ -229,14 +234,21 @@ func Read(ctx context.Context, q database.Queryer, directory promotion.Directory
 	return slices.SortedFunc(slices.Values(exports), byKey), nil
 }
 
-func labelsOf(labels []publications.PromptLabel, publication string) map[string]agent.Draft {
+// Configuration v2 has one draft per label. Collapsing multiple targets
+// would silently promote one revision to receive all traffic.
+func labelsOf(labels []publications.PromptLabel, publication string) (map[string]agent.Draft, error) {
 	out := make(map[string]agent.Draft)
 	for _, label := range labels {
-		if label.PublicationID == publication {
-			out[label.Label] = exportDraft(label.Definition)
+		if label.PublicationID != publication {
+			continue
 		}
+		if _, duplicate := out[label.Label]; duplicate {
+			return nil, problem.Fail(http.StatusUnprocessableEntity, "non_portable_reference",
+				fmt.Sprintf("Configuration export supports one revision per label. Prompt %s has a weighted %s split.", publication, label.Label))
+		}
+		out[label.Label] = exportDraft(label.Definition)
 	}
-	return out
+	return out, nil
 }
 
 func exported(record publications.ActivePublication, projectName string, labels map[string]agent.Draft) Publication {

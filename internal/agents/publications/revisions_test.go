@@ -50,6 +50,7 @@ func (r *fakeRevisionRows) Scan(dest ...any) error {
 	*dest[4].(*time.Time) = item.CreatedAt
 	*dest[5].(*bool) = item.Current
 	*dest[6].(*[]string) = item.Labels
+	*dest[7].(*map[string]int) = item.LabelWeights
 	return nil
 }
 
@@ -114,7 +115,7 @@ func TestListRevisionsReturnsNewestFirstAndCursor(t *testing.T) {
 			RevisionID: &rev2,
 		},
 		revisions: []RevisionSummary{
-			{ID: rev2, PublicationID: pubID, Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", CreatedBy: actorID, CreatedAt: now, Current: true, Labels: []string{"staging"}},
+			{ID: rev2, PublicationID: pubID, Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", CreatedBy: actorID, CreatedAt: now, Current: true, Labels: []string{"staging"}, LabelWeights: map[string]int{"staging": 90}},
 			{ID: rev1, PublicationID: pubID, Digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", CreatedBy: actorID, CreatedAt: now.Add(-time.Hour), Current: false, Labels: []string{"production"}},
 			{ID: rev0, PublicationID: pubID, Digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", CreatedBy: actorID, CreatedAt: now.Add(-2 * time.Hour), Current: false, Labels: nil},
 		},
@@ -152,7 +153,7 @@ func TestListRevisionsReturnsNewestFirstAndCursor(t *testing.T) {
 	if len(payload.Items) != 2 {
 		t.Fatalf("expected 2 items on page, got %d", len(payload.Items))
 	}
-	if payload.Items[0].ID != rev2 || !payload.Items[0].Current || len(payload.Items[0].Labels) != 1 || payload.Items[0].Labels[0] != "staging" {
+	if payload.Items[0].ID != rev2 || !payload.Items[0].Current || len(payload.Items[0].Labels) != 1 || payload.Items[0].Labels[0] != "staging" || payload.Items[0].LabelWeights["staging"] != 90 {
 		t.Fatalf("unexpected first revision: %+v", payload.Items[0])
 	}
 	if payload.Items[1].ID != rev1 || payload.Items[1].Current || len(payload.Items[1].Labels) != 1 || payload.Items[1].Labels[0] != "production" {

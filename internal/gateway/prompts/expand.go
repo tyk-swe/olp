@@ -19,6 +19,8 @@ type Scope struct {
 	Snapshot     *routing.View
 	MaxBodyBytes int64
 	Admit        func(*routing.Route) *fault.Error
+	AffinityKey  string
+	RequestID    string
 }
 
 func Referenced(doc oif.Document, family wire.Format) bool {
@@ -64,7 +66,7 @@ func Expand(scope Scope, family wire.Format, doc oif.Document, pathModel string)
 	if int64(expanded.Len()) > scope.MaxBodyBytes {
 		return oif.Document{}, nil, ingress.BodyTooLarge()
 	}
-	return expanded, &usage.PromptReference{ID: revision.PublicationID, RevisionID: revision.ID}, nil
+	return expanded, &usage.PromptReference{ID: revision.PublicationID, RevisionID: revision.ID, Label: chosen.Label}, nil
 }
 
 func (scope Scope) route(doc oif.Document, family wire.Format, pathModel string, ref reference) (routing.Route, *fault.Error) {
@@ -92,7 +94,14 @@ func (scope Scope) revision(route routing.Route, publication string, chosen sele
 	if route.ProjectID == nil {
 		return agent.Revision{}, false
 	}
-	return scope.Snapshot.FindPromptPublication(*route.ProjectID, publication, chosen.RevisionID, chosen.Label)
+	affinity := chosen.AffinityKey
+	if affinity == "" {
+		affinity = scope.AffinityKey
+	}
+	if affinity == "" {
+		affinity = scope.RequestID
+	}
+	return scope.Snapshot.SelectPromptPublication(*route.ProjectID, publication, chosen.RevisionID, chosen.Label, []byte(affinity))
 }
 
 func (ref reference) replace(doc oif.Document, family wire.Format, rendered []prompts.Message, parameters *prompts.Parameters) (oif.Document, error) {

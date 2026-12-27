@@ -51,7 +51,7 @@ func (s *Inference) MemberGeneration(r *http.Request, member Member) *MemberGene
 }
 
 func (g *MemberGeneration) ExpandPrompt(family wire.Format, doc oif.Document, model string, bindings []oif.Change) (ParsedRequest, *fault.Error) {
-	return g.server.parsePromptDocument(g.source.base.release, g.source.body, family, doc, model, g.member.Admit, bindings)
+	return g.server.parsePromptDocument(g.source.base.release, g.source.body, family, doc, model, g.member.Admit, bindings, g.member.UserID, g.source.base.id)
 }
 
 func (g *MemberGeneration) Run(ctx context.Context, parsed ParsedRequest, emit func([]byte) error) (*Outcome, MemberTrail) {

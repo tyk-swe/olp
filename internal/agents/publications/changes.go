@@ -25,8 +25,24 @@ type draftRequest struct {
 	EntraClientSecret *string         `json:"entra_client_secret,omitempty"`
 }
 type labelRequest struct {
-	RevisionID string `json:"revision_id"`
+	RevisionID                 string                    `json:"revision_id,omitempty"`
+	Targets                    []agent.PromptLabelTarget `json:"targets,omitempty"`
+	AllowIncompatibleVariables bool                      `json:"allow_incompatible_variables,omitempty"`
 }
+
+func (l labelRequest) resolvedTargets() ([]agent.PromptLabelTarget, error) {
+	if len(l.Targets) > 0 && l.RevisionID != "" {
+		return nil, problem.Invalid("targets", "Specify either revision_id or targets, not both.")
+	}
+	if len(l.Targets) > 0 {
+		return l.Targets, nil
+	}
+	if l.RevisionID == "" {
+		return nil, problem.Invalid("revision_id", "Specify a revision_id or weighted targets.")
+	}
+	return []agent.PromptLabelTarget{{RevisionID: l.RevisionID, Weight: 100}}, nil
+}
+
 type change struct {
 	draft draftRequest
 	label labelRequest
@@ -47,7 +63,10 @@ func decodeChange(r *http.Request, kind, action string) (change, error) {
 		return change{draft: request, input: input}, err
 	case "label":
 		var label labelRequest
-		if err := httpwire.DecodeUnique(r, &label, 1024); err != nil {
+		if err := httpwire.DecodeUnique(r, &label, 8192); err != nil {
+			return change{}, err
+		}
+		if _, err := label.resolvedTargets(); err != nil {
 			return change{}, err
 		}
 		input, err := json.Marshal(label)
@@ -90,7 +109,11 @@ func (s *Server) apply(r *http.Request, tx pgx.Tx, p authz.Principal, current *a
 	case "retire", "label":
 		next := agent.Publication{ID: current.ID, Kind: current.Kind, ProjectID: current.ProjectID, Name: current.Name, ETag: ids.New(), Draft: current.Draft, RevisionID: current.RevisionID, Retired: action == "retire"}
 		if action == "label" {
-			if err := SetLabel(r.Context(), tx, next, r.PathValue("label"), input.label.RevisionID, next.ETag); err != nil {
+			targets, err := input.label.resolvedTargets()
+			if err != nil {
+				return agent.Publication{}, err
+			}
+			if err := SetLabelTargets(r.Context(), tx, next, r.PathValue("label"), targets, input.label.AllowIncompatibleVariables, next.ETag); err != nil {
 				return agent.Publication{}, err
 			}
 		}
@@ -190,6 +213,13 @@ func (s *Server) write(r *http.Request, kind, action string) (httpkit.Reply, err
 					return httpkit.Reply{}, access.Event{}, err
 				}
 			}
+		}
+		if kind == "prompt" && action != "retire" {
+			labels, err := LoadPromptLabels(r.Context(), tx, next.ID)
+			if err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			next.Labels = labels
 		}
 		return publicationReply(next, action), access.Event{Action: kind + "." + action, Resource: kind, ID: next.ID, Project: &next.ProjectID}, nil
 	})

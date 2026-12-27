@@ -32,7 +32,7 @@ func ReadActive(ctx context.Context, q database.Queryer) ([]ActivePublication, e
 }
 
 func ReadActivePromptLabels(ctx context.Context, q database.Queryer) ([]PromptLabel, error) {
-	rows, err := q.Query(ctx, `SELECT l.publication_id::text,l.label,v.definition FROM olp.prompt_labels l JOIN olp.agent_publication_revisions v ON v.id=l.revision_id JOIN olp.agent_publications p ON p.id=l.publication_id WHERE NOT p.retired AND p.kind='prompt'`)
+	rows, err := q.Query(ctx, `SELECT l.publication_id::text,l.label,v.definition FROM olp.prompt_labels l JOIN olp.agent_publication_revisions v ON v.id=l.revision_id JOIN olp.agent_publications p ON p.id=l.publication_id WHERE NOT p.retired AND p.kind='prompt' ORDER BY l.publication_id,l.label,l.weight DESC,l.revision_id`)
 	if err != nil {
 		return nil, err
 	}

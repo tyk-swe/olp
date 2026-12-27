@@ -24,6 +24,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/internal/evals"
 	captureadmin "github.com/tyk-swe/olp/internal/export/capture/admin"
 	destinationadmin "github.com/tyk-swe/olp/internal/export/destination/admin"
 	"github.com/tyk-swe/olp/internal/export/focus"
@@ -253,6 +254,7 @@ func (m Management) registerAgents(mux *http.ServeMux) *registration.Server {
 	plane := m.serving.agents
 	a2aadmin.NewAPI(m.Access, plane.tasks, plane.operations).Register(mux)
 	publications.New(m.Access, m.core.policy, plane.peers.ValidateCard, m.installationSecrets(), publishRuntime).Register(mux)
+	evals.New(m.Access, m.serving.inference.MemberGeneration, m.log).Register(mux)
 	runsadmin.NewAPI(m.Access).Register(mux)
 	tasksadmin.NewAPI(m.Access).Register(mux)
 	investigations.NewManagement(m.Access).Register(mux)

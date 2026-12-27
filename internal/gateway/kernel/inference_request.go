@@ -232,10 +232,14 @@ func (q inferenceRequest) decode(body []byte, doc oif.Document) (*wire.Request, 
 	case wire.Chat, wire.Responses, wire.Anthropic, wire.Gemini, wire.GeminiStream:
 		var prompt ParsedRequest
 		var e *fault.Error
+		affinityKey := q.r.Header.Get("X-Prompt-Affinity")
+		if affinityKey == "" {
+			affinityKey = q.r.Header.Get("X-Session-Affinity")
+		}
 		if doc.Valid() {
-			prompt, e = s.parsePromptDocument(x.Identity.release, x.Input.body, q.family, doc, model, s.plan.keyAuthorizer(x.Caller.authority), nil)
+			prompt, e = s.parsePromptDocument(x.Identity.release, x.Input.body, q.family, doc, model, s.plan.keyAuthorizer(x.Caller.authority), nil, affinityKey, x.Identity.id)
 		} else {
-			prompt, e = s.parsePrompt(x, q.family, body, model, s.plan.keyAuthorizer(x.Caller.authority))
+			prompt, e = s.parsePrompt(x, q.family, body, model, s.plan.keyAuthorizer(x.Caller.authority), affinityKey)
 		}
 		x.model.prompt = prompt.Reference
 		if x.Input.body != nil {

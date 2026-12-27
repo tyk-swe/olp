@@ -206,6 +206,7 @@ type UsageQuantities struct {
 type PromptReference struct {
 	ID         string `json:"id"`
 	RevisionID string `json:"revision_id"`
+	Label      string `json:"label,omitempty"`
 }
 
 func (p *PromptReference) validate() error {
@@ -217,6 +218,9 @@ func (p *PromptReference) validate() error {
 	}
 	if _, err := uuid.Parse(p.RevisionID); err != nil {
 		return errors.New("routing.prompt.revision_id is invalid")
+	}
+	if p.Label != "" && p.Label != "production" && p.Label != "staging" {
+		return errors.New("routing.prompt.label is invalid")
 	}
 	return nil
 }

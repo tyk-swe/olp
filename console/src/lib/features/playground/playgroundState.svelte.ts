@@ -192,6 +192,7 @@ export class PlaygroundState {
   activeOperation = $derived<PlaygroundOperation>(this.composer === 'advanced' ? this.operation : 'generation');
   operationKnown = $derived(this.routeOperations == null || this.routeOperations.includes(this.activeOperation));
 
+  evaluationContext = $state.raw<{ projectId?: string; variables: Record<string, string> } | null>(null);
   private submitEpoch = 0;
 
   private readonly capturePrincipal = usePrincipalLifetime(() => {
@@ -199,6 +200,7 @@ export class PlaygroundState {
     this.publicApiKey = '';
     this.streamCapability.reset();
     this.execution.resetForPrincipalChange();
+    this.evaluationContext = null;
     this.compare.resetForPrincipalChange();
     this.promptLibrary.resetForPrincipalChange();
     this.messages = [];
@@ -564,6 +566,7 @@ export class PlaygroundState {
     this.messages = [];
     this.standardToolResults = [];
     this.execution.clear();
+    this.evaluationContext = null;
   };
 
   applyTemplate = (key: string) => {
@@ -592,6 +595,7 @@ export class PlaygroundState {
   clearResult = () => {
     this.submitEpoch += 1;
     this.execution.clear();
+    this.evaluationContext = null;
     this.messages = [];
     this.standardToolResults = [];
   };
@@ -868,6 +872,13 @@ export class PlaygroundState {
     }
 
     const epoch = ++this.submitEpoch;
+    this.evaluationContext = {
+      projectId:
+        (!isAdvanced && this.promptLibrary.loadedPublication?.project_id) ||
+        this.selectedRoute?.project_id ||
+        undefined,
+      variables: isAdvanced ? {} : this.promptLibrary.exportVariableValues()
+    };
     let pendingTurn: PlaygroundMessage | undefined;
     if (!isAdvanced && (this.input.trim() || this.inputAttachments.length > 0)) {
       this.messages = messages;

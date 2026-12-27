@@ -53,15 +53,20 @@ type CallbackAttempt struct {
 	DispatchID, TaskID, Kind, AccountingID string
 	Limit                                  int
 }
+type PromptLabelTarget struct {
+	RevisionID string `json:"revision_id"`
+	Weight     int    `json:"weight"`
+}
 type Publication struct {
-	ID         string  `json:"id"`
-	Kind       string  `json:"kind"`
-	ProjectID  string  `json:"project_id"`
-	Name       string  `json:"name"`
-	ETag       string  `json:"etag"`
-	Draft      Draft   `json:"draft"`
-	RevisionID *string `json:"revision_id"`
-	Retired    bool    `json:"retired"`
+	ID         string                         `json:"id"`
+	Kind       string                         `json:"kind"`
+	ProjectID  string                         `json:"project_id"`
+	Name       string                         `json:"name"`
+	ETag       string                         `json:"etag"`
+	Draft      Draft                          `json:"draft"`
+	RevisionID *string                        `json:"revision_id"`
+	Retired    bool                           `json:"retired"`
+	Labels     map[string][]PromptLabelTarget `json:"labels,omitempty"`
 }
 
 func (d Draft) Validate(kind string) error {
@@ -172,12 +177,20 @@ func priceWithinBound(price, bound string) bool {
 }
 
 type Revision struct {
-	ID            string   `json:"id"`
-	PublicationID string   `json:"publication_id"`
-	ProjectID     string   `json:"project_id"`
-	Kind          string   `json:"kind"`
-	Digest        string   `json:"digest"`
-	Definition    Draft    `json:"definition"`
-	Current       bool     `json:"current"`
-	Labels        []string `json:"labels"`
+	ID            string         `json:"id"`
+	PublicationID string         `json:"publication_id"`
+	ProjectID     string         `json:"project_id"`
+	Kind          string         `json:"kind"`
+	Digest        string         `json:"digest"`
+	Definition    Draft          `json:"definition"`
+	Current       bool           `json:"current"`
+	Labels        []string       `json:"labels"`
+	LabelWeights  map[string]int `json:"label_weights,omitempty"`
+}
+
+func (r Revision) LabelWeight(label string) int {
+	if w, ok := r.LabelWeights[label]; ok && w > 0 {
+		return w
+	}
+	return 100
 }

@@ -11,6 +11,9 @@ export type Revision = components['schemas']['AgentPublicationRevision'];
 export type RevisionSummary = components['schemas']['AgentPublicationRevisionSummary'];
 export type PromptDefinition = components['schemas']['PromptDefinition'];
 export type PublicationLabel = NonNullable<Revision['labels']>[number];
+export type PromptLabelTarget = components['schemas']['PromptLabelTarget'];
+export type PromptRevisionMetrics = components['schemas']['PromptRevisionMetrics'];
+export type PromptMetricsReport = components['schemas']['PromptMetricsReport'];
 export type PublicationIdentity = Pick<Publication, 'id' | 'etag'>;
 export type PublicationCommand =
   | { action: 'create'; kind: PublicationKind; input: Draft }
@@ -49,6 +52,29 @@ export const getRevision = async (kind: PublicationKind, id: string, revision: s
   unwrap(
     await apiClient.GET(revisions[kind], { params: { path: { publication_id: id, revision_id: revision } }, signal })
   );
+
+export const getPromptMetrics = async (
+  id: string,
+  query?: { start?: string; end?: string; label?: PublicationLabel }
+) =>
+  unwrap(
+    await apiClient.GET('/api/v1/prompts/{publication_id}/metrics', { params: { path: { publication_id: id }, query } })
+  );
+
+export async function setPromptLabelSplit(
+  current: PublicationIdentity,
+  label: PublicationLabel,
+  targets: PromptLabelTarget[],
+  allowIncompatibleVariables: boolean,
+  requestId: string
+) {
+  return unwrap(
+    await apiClient.PUT('/api/v1/prompts/{publication_id}/labels/{label}', {
+      params: { path: { publication_id: current.id, label }, header: mutationHeaders(current.etag, requestId) },
+      body: { targets, ...(allowIncompatibleVariables ? { allow_incompatible_variables: true } : {}) }
+    })
+  );
+}
 
 async function savePublication(
   kind: PublicationKind,

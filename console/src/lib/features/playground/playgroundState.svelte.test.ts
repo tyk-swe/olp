@@ -477,6 +477,50 @@ describe('playground composer', () => {
     expect(state.messages).toHaveLength(4);
   });
 
+  it('saves the completed user turn and variables, even after the draft changes', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    serve(
+      async (req) => {
+        const path = new URL(req.url).pathname;
+        if (path === '/api/v1/playground') return json(playgroundResponse('Hello back'));
+        if (path === '/api/v1/evals/datasets')
+          return json({ items: [{ id: 'dataset', name: 'Cases', item_count: 0 }] });
+        if (path === '/api/v1/evals/datasets/dataset/items') {
+          saved.push((await req.json()) as Record<string, unknown>);
+          return json({}, 201);
+        }
+        return json({ items: [] });
+      },
+      ['read', 'playground', 'configure']
+    );
+    const state = playground();
+    const { target } = mountWithState(PlaygroundResult, { playground: state });
+    state.model = 'support-chat';
+    state.promptLibrary.setVariableValue('name', 'Ana');
+    for (const input of ['Hello {{name}}', 'Follow up']) {
+      state.input = input;
+      await state.submit(submitEvent());
+      state.model = 'next-route';
+      state.input = 'Unsent draft';
+      state.promptLibrary.setVariableValue('name', 'New draft');
+      await eventually(() => expect(target.querySelector('[data-testid="save-to-dataset-btn"]')).not.toBeNull());
+      clickButton(target, 'Save to dataset');
+      await eventually(() => expect(findControl(target, 'Target dataset', HTMLSelectElement).value).toBe('dataset'));
+      clickButton(target, 'Save test case');
+      await eventually(() => expect(target.querySelector('[data-testid="save-to-dataset-panel"]')).toBeNull());
+      state.model = 'support-chat';
+      state.promptLibrary.setVariableValue('name', 'Ana');
+    }
+    expect(saved).toEqual(
+      ['Hello Ana', 'Follow up'].map((input) => ({
+        input,
+        variables: { name: 'Ana' },
+        expected_output: 'Hello back',
+        metadata: { source: 'playground', route: 'support-chat' }
+      }))
+    );
+  });
+
   it('uses the selected compare surface even when the hidden single operation requires OpenAI', async () => {
     const surfaces: string[] = [];
     serve(async (request) => {
