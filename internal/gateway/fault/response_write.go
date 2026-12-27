@@ -133,28 +133,15 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 	return nil
 }
 
-func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
+func scanSSEFrame(frame []byte, onEvent func(name []byte), onData func(data []byte)) {
 	var dataBuf bytes.Buffer
 	var hasData bool
 	flushEvent := func() {
 		if !hasData {
 			return
 		}
-		var envelope struct {
-			Type           string `json:"type"`
-			SequenceNumber *int   `json:"sequence_number"`
-		}
-		if err := json.Unmarshal(dataBuf.Bytes(), &envelope); err == nil {
-			if envelope.Type == "response.failed" || envelope.Type == "error" {
-				sw.terminalDelivered = true
-			}
-			if envelope.SequenceNumber != nil {
-				sw.nextSequence = max(sw.nextSequence, *envelope.SequenceNumber+1)
-			} else {
-				sw.nextSequence++
-			}
-		} else {
-			sw.nextSequence++
+		if onData != nil {
+			onData(dataBuf.Bytes())
 		}
 		dataBuf.Reset()
 		hasData = false
@@ -176,9 +163,8 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 			continue
 		}
 		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
-			trimmed := bytes.TrimSpace(name)
-			if bytes.Equal(trimmed, []byte("response.failed")) || bytes.Equal(trimmed, []byte("error")) {
-				sw.terminalDelivered = true
+			if onEvent != nil {
+				onEvent(bytes.TrimSpace(name))
 			}
 			continue
 		}
@@ -194,57 +180,54 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 	flushEvent()
 }
 
-func (sw *StreamWriter) trackGeminiInteractionsFrame(frame []byte) {
-	var dataBuf bytes.Buffer
-	var hasData bool
-	flushEvent := func() {
-		if !hasData {
-			return
-		}
-		var envelope struct {
-			EventType string `json:"event_type"`
-		}
-		if err := json.Unmarshal(dataBuf.Bytes(), &envelope); err == nil {
-			if envelope.EventType == "interaction.completed" || envelope.EventType == "error" {
+func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
+	scanSSEFrame(
+		frame,
+		func(name []byte) {
+			if bytes.Equal(name, []byte("response.failed")) || bytes.Equal(name, []byte("error")) {
 				sw.terminalDelivered = true
 			}
-		}
-		dataBuf.Reset()
-		hasData = false
-	}
+		},
+		func(data []byte) {
+			var envelope struct {
+				Type           string `json:"type"`
+				SequenceNumber *int   `json:"sequence_number"`
+			}
+			if err := json.Unmarshal(data, &envelope); err == nil {
+				if envelope.Type == "response.failed" || envelope.Type == "error" {
+					sw.terminalDelivered = true
+				}
+				if envelope.SequenceNumber != nil {
+					sw.nextSequence = max(sw.nextSequence, *envelope.SequenceNumber+1)
+				} else {
+					sw.nextSequence++
+				}
+			} else {
+				sw.nextSequence++
+			}
+		},
+	)
+}
 
-	remaining := frame
-	for len(remaining) > 0 {
-		var line []byte
-		if idx := bytes.IndexByte(remaining, '\n'); idx >= 0 {
-			line = remaining[:idx]
-			remaining = remaining[idx+1:]
-		} else {
-			line = remaining
-			remaining = nil
-		}
-		line = bytes.TrimSuffix(line, []byte("\r"))
-		if len(line) == 0 {
-			flushEvent()
-			continue
-		}
-		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
-			trimmed := bytes.TrimSpace(name)
-			if bytes.Equal(trimmed, []byte("interaction.completed")) || bytes.Equal(trimmed, []byte("error")) {
+func (sw *StreamWriter) trackGeminiInteractionsFrame(frame []byte) {
+	scanSSEFrame(
+		frame,
+		func(name []byte) {
+			if bytes.Equal(name, []byte("interaction.completed")) || bytes.Equal(name, []byte("error")) {
 				sw.terminalDelivered = true
 			}
-			continue
-		}
-		if payload, ok := bytes.CutPrefix(line, []byte("data:")); ok {
-			payload = bytes.TrimPrefix(payload, []byte(" "))
-			if hasData {
-				dataBuf.WriteByte('\n')
+		},
+		func(data []byte) {
+			var envelope struct {
+				EventType string `json:"event_type"`
 			}
-			dataBuf.Write(payload)
-			hasData = true
-		}
-	}
-	flushEvent()
+			if err := json.Unmarshal(data, &envelope); err == nil {
+				if envelope.EventType == "interaction.completed" || envelope.EventType == "error" {
+					sw.terminalDelivered = true
+				}
+			}
+		},
+	)
 }
 
 // Finish completes the client response and returns the status it carried.
