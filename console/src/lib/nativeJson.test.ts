@@ -68,9 +68,8 @@ describe('native JSON documents', () => {
   });
 
   it('parses and serializes losslessly without ES2025 JSON.rawJSON', () => {
-    const jsonGlobal = JSON as typeof JSON & { rawJSON?: unknown };
-    const descriptor = Object.getOwnPropertyDescriptor(jsonGlobal, 'rawJSON');
-    Object.defineProperty(jsonGlobal, 'rawJSON', { value: undefined, configurable: true, writable: true });
+    const descriptor = Object.getOwnPropertyDescriptor(JSON, 'rawJSON');
+    Object.defineProperty(JSON, 'rawJSON', { value: undefined, configurable: true, writable: true });
     try {
       const source = '{"status":200,"configuration":{"limit":9007199254740993,"rate":1.2500e+2}}';
       const parsed = parseNativeJSON(source);
@@ -78,8 +77,8 @@ describe('native JSON documents', () => {
 
       expect(() => JSON.stringify(new NativeNumber('42'))).toThrow('stringifyNativeJSON');
     } finally {
-      if (descriptor) Object.defineProperty(jsonGlobal, 'rawJSON', descriptor);
-      else delete jsonGlobal.rawJSON;
+      if (descriptor) Object.defineProperty(JSON, 'rawJSON', descriptor);
+      else Reflect.deleteProperty(JSON, 'rawJSON');
     }
   });
 
