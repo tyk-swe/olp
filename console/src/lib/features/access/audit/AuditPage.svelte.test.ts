@@ -186,4 +186,42 @@ describe('AuditPage structured pickers and resource links', () => {
       revokeUrl.mockRestore();
     }
   });
+
+  it('pins expanded diffs inside .diff-pin with explicit Before/After labels and supports multiple expanded rows', async () => {
+    const multiDiffEvents = [
+      auditEvents[0],
+      { ...auditEvents[1], before_value: { retention_days: 30 }, after_value: { retention_days: 90 } }
+    ];
+    serve(routes({ 'GET /api/v1/audit': { items: multiDiffEvents }, 'GET /api/v1/users': { items: [] } }), [
+      'read',
+      'access_read'
+    ]);
+
+    const { target } = mountWithState(AuditPage, {}, { attach: true });
+
+    await eventually(() => {
+      const viewButtons = [...target.querySelectorAll('button')].filter((b) => b.textContent?.includes('View diff'));
+      expect(viewButtons).toHaveLength(2);
+    });
+
+    const viewButtons = [...target.querySelectorAll('button')].filter((b) => b.textContent?.includes('View diff'));
+    viewButtons[0].click();
+    viewButtons[1].click();
+    flushSync();
+
+    await eventually(() => {
+      const pinnedDiffs = [...target.querySelectorAll('tr.diff-row td.diff-cell > .diff-pin')];
+      expect(pinnedDiffs).toHaveLength(2);
+      for (const pin of pinnedDiffs) {
+        const region = pin.querySelector('[role="region"][aria-label="Change diff"]');
+        expect(region).not.toBeNull();
+        const entries = [...region!.querySelectorAll('.diff-entry')];
+        expect(entries.length).toBeGreaterThan(0);
+        for (const entry of entries) {
+          expect(entry.querySelector('.diff-before .diff-label')?.textContent?.trim()).toBe('Before');
+          expect(entry.querySelector('.diff-after .diff-label')?.textContent?.trim()).toBe('After');
+        }
+      }
+    });
+  });
 });

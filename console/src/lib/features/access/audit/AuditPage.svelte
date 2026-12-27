@@ -307,7 +307,9 @@
       {#if hasDiff(event) && expanded.has(event.id)}
         <tr class="diff-row">
           <td colspan="8" class="diff-cell">
-            <AuditDiffView before={event.before_value} after={event.after_value} />
+            <div class="diff-pin">
+              <AuditDiffView before={event.before_value} after={event.after_value} />
+            </div>
           </td>
         </tr>
       {/if}
@@ -342,5 +344,13 @@
 
   .diff-cell {
     padding: 0;
+  }
+
+  .diff-pin {
+    position: sticky;
+    z-index: 2;
+    left: 0;
+    width: 100cqi;
+    max-width: 100%;
   }
 </style>
