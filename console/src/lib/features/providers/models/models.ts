@@ -100,6 +100,8 @@ export async function setProviderModel(
   );
 }
 
+export const MAX_BATCH_MODELS = 64;
+
 export async function setProviderModels(provider: Provider, modelIds: string[], enabled: boolean): Promise<Provider> {
   return requestNative(
     apiClient,
