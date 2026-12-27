@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"io"
 	"net/http"
 	"net/url"
@@ -143,9 +144,6 @@ func rewriteObject(body []byte, edit func(fields map[string]json.RawMessage)) []
 }
 
 func (c Config) Rejection(status int, headers http.Header, body []byte) (int, *wire.UpstreamError) {
-	if c.Kind == KindBedrock {
-		return status, ParseBedrockError(headers, body)
-	}
 	if c.Kind == KindSageMaker && status == http.StatusFailedDependency {
 		var modelError struct {
 			OriginalStatusCode int
@@ -155,7 +153,205 @@ func (c Config) Rejection(status int, headers http.Header, body []byte) (int, *w
 			return modelError.OriginalStatusCode, openai.ParseErrorBody([]byte(modelError.OriginalMessage))
 		}
 	}
-	return status, openai.ParseErrorBody(body)
+	switch c.errorFormat() {
+	case vendors.ErrorFormatAWSSmithy:
+		return status, ParseBedrockError(headers, body)
+	case vendors.ErrorFormatCohere:
+		return status, parseCohereError(body)
+	case vendors.ErrorFormatMistral:
+		return status, parseMistralError(body)
+	case vendors.ErrorFormatVoyage:
+		return status, parseVoyageError(body)
+	default:
+		return status, openai.ParseErrorBody(body)
+	}
+}
+
+func (c Config) errorFormat() vendors.ErrorFormat {
+	if c.compiled != nil {
+		return c.compiled.errorFormat
+	}
+	return c.errorFormatUncached()
+}
+
+func (c Config) errorFormatUncached() vendors.ErrorFormat {
+	if format := c.directErrorFormat(); format != "" {
+		return format
+	}
+	if c.VendorID != "" {
+		return vendors.ErrorFormatOpenAI
+	}
+	if p, err := c.profile(); err == nil {
+		return profileErrorFormat(p)
+	}
+	return vendors.ErrorFormatOpenAI
+}
+
+func (c Config) resolveErrorFormat(p Profile) vendors.ErrorFormat {
+	if format := c.directErrorFormat(); format != "" {
+		return format
+	}
+	if c.VendorID != "" {
+		return vendors.ErrorFormatOpenAI
+	}
+	return profileErrorFormat(p)
+}
+
+func (c Config) directErrorFormat() vendors.ErrorFormat {
+	if c.VendorID != "" {
+		if format := vendors.ErrorFormatFor(c.VendorID); format != "" {
+			return format
+		}
+	}
+	return vendors.ErrorFormatFor(vendors.DefaultFor(string(c.Kind)))
+}
+
+func profileErrorFormat(p Profile) vendors.ErrorFormat {
+	if p.vendor != "" {
+		if format := vendors.ErrorFormatFor(p.vendor); format != "" {
+			return format
+		}
+	}
+	if format := dialectErrorFormat(p.Dialect); format != "" {
+		return format
+	}
+	for _, dialect := range p.OperationDialects {
+		if format := dialectErrorFormat(dialect); format != "" {
+			return format
+		}
+	}
+	return vendors.ErrorFormatOpenAI
+}
+
+func dialectErrorFormat(dialect string) vendors.ErrorFormat {
+	if vendor, ok := vendors.SoleSpeaker(dialect); ok {
+		if format := vendors.ErrorFormatFor(vendor); format != "" {
+			return format
+		}
+	}
+	switch dialect {
+	case "cohere-embed-v2", "cohere-rerank-v2":
+		return vendors.ErrorFormatFor("cohere-native-v2")
+	case "voyage-embeddings", "voyage-rerank":
+		return vendors.ErrorFormatFor("voyage")
+	default:
+		return vendors.ErrorFormatOpenAI
+	}
+}
+
+func parseCohereError(body []byte) *wire.UpstreamError {
+	var payload struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &payload) == nil && payload.Message != "" {
+		return &wire.UpstreamError{Type: "upstream_error", Message: payload.Message}
+	}
+	return openai.ParseErrorBody(body)
+}
+
+func parseMistralError(body []byte) *wire.UpstreamError {
+	var payload struct {
+		Error   json.RawMessage `json:"error"`
+		Errors  json.RawMessage `json:"errors"`
+		Message json.RawMessage `json:"message"`
+		Type    string          `json:"type"`
+		Code    json.RawMessage `json:"code"`
+		Detail  json.RawMessage `json:"detail"`
+	}
+	if json.Unmarshal(body, &payload) == nil {
+		if len(payload.Error) > 0 || len(payload.Errors) > 0 {
+			if stated := openai.ParseErrorBody(body); stated != nil {
+				return stated
+			}
+		}
+		code := rawErrorCode(payload.Code)
+		errType := payload.Type
+		message := ""
+		if len(payload.Message) > 0 {
+			var text string
+			if json.Unmarshal(payload.Message, &text) == nil {
+				message = text
+			} else {
+				var nested struct {
+					Detail json.RawMessage `json:"detail"`
+				}
+				if json.Unmarshal(payload.Message, &nested) == nil && len(nested.Detail) > 0 {
+					dt, dc, dm := parseDetailField(nested.Detail)
+					errType = cmp.Or(errType, dt)
+					code = cmp.Or(code, dc)
+					message = dm
+				}
+			}
+		}
+		if message == "" && len(payload.Detail) > 0 {
+			dt, dc, dm := parseDetailField(payload.Detail)
+			errType = cmp.Or(errType, dt)
+			code = cmp.Or(code, dc)
+			message = dm
+		}
+		if message != "" || errType != "" || code != "" {
+			return &wire.UpstreamError{
+				Type:    cmp.Or(errType, "upstream_error"),
+				Code:    code,
+				Message: message,
+			}
+		}
+	}
+	return openai.ParseErrorBody(body)
+}
+
+func parseVoyageError(body []byte) *wire.UpstreamError {
+	var payload struct {
+		Detail json.RawMessage `json:"detail"`
+	}
+	if json.Unmarshal(body, &payload) == nil && len(payload.Detail) > 0 {
+		if errType, code, message := parseDetailField(payload.Detail); message != "" || errType != "" || code != "" {
+			return &wire.UpstreamError{
+				Type:    cmp.Or(errType, "upstream_error"),
+				Code:    code,
+				Message: message,
+			}
+		}
+	}
+	return openai.ParseErrorBody(body)
+}
+
+func parseDetailField(raw json.RawMessage) (errType, code, message string) {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return "", "", text
+	}
+	type detailEntry struct {
+		Type    string          `json:"type"`
+		Code    json.RawMessage `json:"code"`
+		Message string          `json:"message"`
+		Msg     string          `json:"msg"`
+	}
+	var entry detailEntry
+	if json.Unmarshal(raw, &entry) == nil {
+		return entry.Type, rawErrorCode(entry.Code), cmp.Or(entry.Message, entry.Msg)
+	}
+	var entries []detailEntry
+	if json.Unmarshal(raw, &entries) == nil && len(entries) > 0 {
+		first := entries[0]
+		return first.Type, rawErrorCode(first.Code), cmp.Or(first.Message, first.Msg)
+	}
+	return "", "", ""
+}
+
+func rawErrorCode(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return ""
+	}
+	return trimmed
 }
 
 // ParseBedrockError parses an AWS Bedrock Smithy restJson1 HTTP error response

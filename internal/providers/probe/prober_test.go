@@ -422,3 +422,72 @@ func TestMergeAnthropicBetaEdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestSageMakerAndVendorStatusErrorClassification(t *testing.T) {
+	t.Parallel()
+
+	sagemakerStored, err := json.Marshal(connection.Configuration{Identity: config.Identity[*string]{
+		Kind:            connectors.KindSageMaker,
+		AuthMode:        connectors.AuthStatic,
+		ProfileID:       "sagemaker-openai-chat",
+		ProfileRevision: connectors.ProfileRevision,
+		CloudRegion:     new("us-east-1"),
+		Endpoint:        new("https://runtime.sagemaker.us-east-1.amazonaws.com"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sagemakerPrepared, err := connection.Load(sagemakerStored, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sagemakerTarget := Target{ProviderID: "sagemaker-fixture", Connection: sagemakerPrepared}
+
+	for _, tc := range []struct {
+		name       string
+		status     int
+		headers    http.Header
+		body       string
+		wantReason Reason
+	}{
+		{
+			name:       "sagemaker ThrottlingException maps to UpstreamRateLimit",
+			status:     http.StatusBadRequest,
+			headers:    http.Header{"X-Amzn-Errortype": {"com.amazonaws.sagemaker#ThrottlingException"}},
+			body:       `{"message":"Rate exceeded for secret-value"}`,
+			wantReason: UpstreamRateLimit,
+		},
+		{
+			name:       "sagemaker AccessDeniedException on 400 maps to UpstreamAuthenticationFailed",
+			status:     http.StatusBadRequest,
+			headers:    http.Header{"X-Amzn-Errortype": {"AccessDeniedException"}},
+			body:       `{"Message":"Denied for secret-value"}`,
+			wantReason: UpstreamAuthenticationFailed,
+		},
+		{
+			name:       "sagemaker AccessDeniedException on 403 maps to UpstreamPermissionDenied",
+			status:     http.StatusForbidden,
+			headers:    http.Header{"X-Amzn-Errortype": {"AccessDeniedException"}},
+			body:       `{"Message":"Forbidden for secret-value"}`,
+			wantReason: UpstreamPermissionDenied,
+		},
+		{
+			name:       "sagemaker ValidationError maps to UpstreamRejected",
+			status:     http.StatusBadRequest,
+			headers:    http.Header{"X-Amzn-Errortype": {"ValidationError"}},
+			body:       `{"message":"Invalid endpoint for secret-value"}`,
+			wantReason: UpstreamRejected,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			failure := statusError(sagemakerTarget, tc.status, tc.headers, []byte(tc.body))
+			if failure.Reason != tc.wantReason {
+				t.Fatalf("reason = %q, want %q (detail=%q)", failure.Reason, tc.wantReason, failure.Detail)
+			}
+			if strings.Contains(failure.Detail, "secret-value") {
+				t.Fatalf("raw upstream text leaked in Failure.Detail: %q", failure.Detail)
+			}
+		})
+	}
+}

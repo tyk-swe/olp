@@ -78,8 +78,8 @@ var contracts = []Contract{
 		MediaWires: map[string]string{"image_generation": "gemini", "speech": "gemini", "transcription": "gemini"}},
 	{ID: "amazon-bedrock", Name: "Amazon Bedrock", Maintainer: "Amazon Web Services", Connector: "bedrock", KindDefault: true, Documentation: Link{"Amazon Bedrock", "https://docs.aws.amazon.com/bedrock"}, Discovery: true, Operations: []string{"generation", "token_count", "embeddings", "bedrock_invoke", "image_generation", "rerank", "speech", "realtime"}, Dialects: []string{"bedrock-converse", "anthropic-messages", "bedrock-realtime"},
 		Parameters: []string{"temperature", "top_p", "max_tokens", "max_completion_tokens", "max_output_tokens", "stop", "tools", "tool_choice", "response_format", "seed", "presence_penalty", "frequency_penalty", "logit_bias", "n", "user"},
-		Requests:   map[string]RequestShape{"rerank": {Unsupported: []string{"truncation"}}}, MediaWires: map[string]string{"speech": "polly"}},
-	{ID: "amazon-sagemaker", Name: "Amazon SageMaker AI", Maintainer: "Amazon Web Services", Connector: "sagemaker", KindDefault: true, Documentation: Link{"SageMaker AI OpenAI-compatible endpoints", "https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints-openai-compatible.html"}, Operations: []string{"generation"}, Dialects: []string{"openai-chat"}, Parameters: generationParameters},
+		Requests:   map[string]RequestShape{"rerank": {Unsupported: []string{"truncation"}}}, MediaWires: map[string]string{"speech": "polly"}, ErrorFormat: ErrorFormatAWSSmithy},
+	{ID: "amazon-sagemaker", Name: "Amazon SageMaker AI", Maintainer: "Amazon Web Services", Connector: "sagemaker", KindDefault: true, Documentation: Link{"SageMaker AI OpenAI-compatible endpoints", "https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints-openai-compatible.html"}, Operations: []string{"generation"}, Dialects: []string{"openai-chat"}, Parameters: generationParameters, ErrorFormat: ErrorFormatAWSSmithy},
 	{ID: "ibm-watsonx", Name: "IBM watsonx.ai", Maintainer: "IBM", Connector: "watsonx", KindDefault: true, Documentation: Link{"watsonx.ai chat API", "https://dataplatform.cloud.ibm.com/docs/content/wsj/analyze-data/fm-api-chat.html?context=wx"}, Discovery: true,
 		Operations: []string{"generation"}, Dialects: []string{"openai-chat"},
 		Parameters:  []string{"temperature", "top_p", "max_tokens", "max_completion_tokens", "stop", "tools", "tool_choice", "response_format", "seed", "presence_penalty", "frequency_penalty", "n", "reasoning_effort"},
@@ -92,7 +92,7 @@ var contracts = []Contract{
 		MediaWires: map[string]string{"transcription": "groq-audio", "translation": "groq-audio"}, AccountProbe: "models"}, exactChat),
 	compatiblePreset("mistral", "Mistral", "Mistral AI", "Mistral La Plateforme.", "https://api.mistral.ai/v1", Link{"Mistral chat API", "https://docs.mistral.ai/api/endpoint/chat"}, Contract{Discovery: true, BatchAPI: "mistral", BatchDocumentation: "https://docs.mistral.ai/api/endpoint/batch", BatchOperations: []string{"generation", "embeddings"},
 		BatchWindow: &BatchWindow{MinHours: 1, MaxHours: 168}, Operations: []string{"generation", "embeddings", "ocr", "batch"}, Dialects: []string{"openai-chat", "mistral-fim", "mistral-ocr"},
-		Requests: map[string]RequestShape{"generation": {Rewrites: []Rewrite{maxTokens, {From: "seed", To: "random_seed"}}}}}, nil),
+		Requests: map[string]RequestShape{"generation": {Rewrites: []Rewrite{maxTokens, {From: "seed", To: "random_seed"}}}}, ErrorFormat: ErrorFormatMistral}, nil),
 	compatiblePreset("openrouter", "OpenRouter", "OpenRouter", "OpenRouter unified API.", "https://openrouter.ai/api/v1", Link{"OpenRouter API reference", "https://openrouter.ai/docs/api/reference/overview"}, Contract{Discovery: true, Operations: []string{"generation", "embeddings"}, Dialects: openAIDialects}, exactChat),
 	compatiblePreset("together", "Together AI", "Together AI", "Together AI inference.", "https://api.together.ai/v1", Link{"Together OpenAI compatibility", "https://docs.together.ai/docs/openai-api-compatibility"}, Contract{Operations: []string{"generation", "embeddings", "rerank", "batch"}, Dialects: slices.Concat(chatDialect, completionsDialects), Unsupported: []string{"logit_bias", "metadata", "prediction", "service_tier", "store"},
 		BatchAPI: "together", BatchDocumentation: "https://docs.together.ai/reference/batch-create", BatchOperations: []string{"generation"},
@@ -114,11 +114,12 @@ var contracts = []Contract{
 			// echoes documents; results restore them from the request.
 			"rerank": {Unsupported: []string{"truncation"}, Drop: []string{"return_documents"}},
 		},
-		OperationEndpoints: map[string]string{"rerank": "https://api.cohere.ai/v2/rerank"}}, nil),
+		OperationEndpoints: map[string]string{"rerank": "https://api.cohere.ai/v2/rerank"}, ErrorFormat: ErrorFormatCohere}, nil),
 	compatiblePreset("cohere-native-v2", "Cohere native v2", "Cohere", "Cohere native v2 compatible API.", "https://api.cohere.ai/v2", Link{"Cohere native v2 API", "https://docs.cohere.com/reference/embed"}, Contract{
 		Operations: []string{"embeddings", "rerank", "generation"}, Dialects: []string{"cohere-chat-v2"}, ProbeOperation: "embeddings",
 		Parameters: []string{"input_type", "texts", "images", "inputs", "embedding_types", "output_dimension", "truncate", "max_tokens", "top_n", "max_tokens_per_doc", "priority",
-			"messages", "documents", "citation_options", "tools", "tool_choice", "strict_tools", "response_format", "safety_mode", "temperature", "p", "k", "seed", "stop_sequences", "frequency_penalty", "presence_penalty", "logprobs", "thinking"}}, &ProfileRef{ID: "cohere-v2", Revision: "1"}),
+			"messages", "documents", "citation_options", "tools", "tool_choice", "strict_tools", "response_format", "safety_mode", "temperature", "p", "k", "seed", "stop_sequences", "frequency_penalty", "presence_penalty", "logprobs", "thinking"},
+		ErrorFormat: ErrorFormatCohere}, &ProfileRef{ID: "cohere-v2", Revision: "1"}),
 	compatiblePreset("jina", "Jina AI", "Jina AI", "Jina AI embeddings and reranking.", "https://api.jina.ai/v1", Link{"Jina AI API", "https://api.jina.ai/openapi.json"}, Contract{
 		Operations: []string{"embeddings", "rerank"}, ProbeOperation: "embeddings",
 		Parameters: []string{"task", "dimensions", "embedding_type", "normalized", "late_chunking", "truncate", "top_n", "return_documents", "max_doc_length"},
@@ -157,7 +158,7 @@ var contracts = []Contract{
 		Requests: map[string]RequestShape{
 			"embeddings": {TextInput: true, Rewrites: []Rewrite{{From: "dimensions", To: "output_dimension"}, {From: "encoding_format", To: "output_dtype", Value: json.RawMessage(`"float"`)}}},
 			"rerank":     {Rewrites: []Rewrite{{From: "top_n", To: "top_k"}}},
-		}}, nil),
+		}, ErrorFormat: ErrorFormatVoyage}, nil),
 
 	compatiblePreset("perplexity", "Perplexity", "Perplexity", "Perplexity Search API.", "https://api.perplexity.ai", Link{"Perplexity Search API", "https://docs.perplexity.ai/api-reference/search-post"}, Contract{Operations: []string{"search"}, ProbeOperation: "search", Dialects: []string{"perplexity-search"}, Parameters: []string{}}, &ProfileRef{ID: "perplexity-search", Revision: "1"}),
 	compatiblePreset("tavily", "Tavily", "Tavily", "Tavily Search API.", "https://api.tavily.com", Link{"Tavily Search API", "https://docs.tavily.com/api-reference/endpoint/search"}, Contract{Operations: []string{"search"}, ProbeOperation: "search", Dialects: []string{"tavily-search"}, Parameters: []string{}}, &ProfileRef{ID: "tavily-search", Revision: "1"}),
@@ -306,6 +307,9 @@ func (c Contract) validate() error {
 		if rule.Status < 400 || rule.Status > 599 || !slices.Contains([]string{"credential", "rate_limit", "upstream_server", "upstream_client", "content_filter"}, rule.Class) {
 			return fmt.Errorf("an error class needs an unsuccessful status and a routing class")
 		}
+	}
+	if !slices.Contains([]ErrorFormat{ErrorFormatOpenAI, ErrorFormatAWSSmithy, ErrorFormatCohere, ErrorFormatMistral, ErrorFormatVoyage}, c.ErrorFormat) {
+		return fmt.Errorf("unsupported error format %q", c.ErrorFormat)
 	}
 	if c.AccountProbe != "" && (strings.HasPrefix(c.AccountProbe, "/") || strings.Contains(c.AccountProbe, "..") || strings.ContainsAny(c.AccountProbe, "#\\")) {
 		return fmt.Errorf("the account probe must be a relative path")

@@ -26,6 +26,7 @@ type Contract struct {
 	Headers              map[string]string
 	MediaWires           map[string]string
 	ErrorClasses         []ErrorClass
+	ErrorFormat          ErrorFormat
 	AccountProbe         string
 	BatchWindow          *BatchWindow
 	BatchEndpoints       []string
@@ -81,6 +82,24 @@ func ErrorClassesFor(vendor string) []ErrorClass {
 		return nil
 	}
 	return slices.Clone(contracts[i].ErrorClasses)
+}
+
+type ErrorFormat string
+
+const (
+	ErrorFormatOpenAI    ErrorFormat = ""
+	ErrorFormatAWSSmithy ErrorFormat = "aws_smithy"
+	ErrorFormatCohere    ErrorFormat = "cohere"
+	ErrorFormatMistral   ErrorFormat = "mistral"
+	ErrorFormatVoyage    ErrorFormat = "voyage"
+)
+
+func ErrorFormatFor(vendor string) ErrorFormat {
+	i, ok := index[vendor]
+	if !ok {
+		return ErrorFormatOpenAI
+	}
+	return contracts[i].ErrorFormat
 }
 
 type Credential struct{ Header, Scheme string }
