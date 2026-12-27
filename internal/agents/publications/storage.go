@@ -24,6 +24,27 @@ func Load(ctx context.Context, q database.Queryer, id, kind string, lock bool) (
 	return p, err
 }
 
+func LoadPromptLabels(ctx context.Context, q database.Queryer, publicationID string) (map[string][]agent.PromptLabelTarget, error) {
+	rows, err := q.Query(ctx, `SELECT label,revision_id::text,weight FROM olp.prompt_labels WHERE publication_id=$1 ORDER BY label,weight DESC,revision_id`, publicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string][]agent.PromptLabelTarget)
+	for rows.Next() {
+		var label, revID string
+		var weight int
+		if err := rows.Scan(&label, &revID, &weight); err != nil {
+			return nil, err
+		}
+		out[label] = append(out[label], agent.PromptLabelTarget{RevisionID: revID, Weight: weight})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func validateEndpoint(d agent.Draft, policy *egress.Policy) error {
 	if d.Agent == nil {
 		return nil
@@ -70,7 +91,7 @@ func SaveDraft(ctx context.Context, tx pgx.Tx, actor string, current *agent.Publ
 			return agent.Publication{}, problem.Invalid("oauth", "Remove the OAuth credential before changing the endpoint, then enroll a new grant.")
 		}
 	}
-	next := agent.Publication{ID: current.ID, ProjectID: draft.ProjectID, Kind: kind, Name: draft.Name, Draft: draft, ETag: ids.New(), RevisionID: current.RevisionID}
+	next := agent.Publication{ID: current.ID, ProjectID: draft.ProjectID, Kind: kind, Name: draft.Name, Draft: draft, ETag: ids.New(), RevisionID: current.RevisionID, Labels: current.Labels}
 	_, err := tx.Exec(ctx, `UPDATE olp.agent_publications SET name=$2,draft=$3,etag=$4 WHERE id=$1`, next.ID, next.Name, next.Draft, next.ETag)
 	return next, err
 }
@@ -176,7 +197,7 @@ func EnsureRetainedRevision(ctx context.Context, tx pgx.Tx, actor string, public
 }
 
 func selectedRevision(publication agent.Publication, draft agent.Draft, revision, etag string) agent.Publication {
-	return agent.Publication{ID: publication.ID, Kind: publication.Kind, ProjectID: publication.ProjectID, Name: publication.Name, Draft: draft, ETag: etag, RevisionID: &revision, Retired: publication.Retired}
+	return agent.Publication{ID: publication.ID, Kind: publication.Kind, ProjectID: publication.ProjectID, Name: publication.Name, Draft: draft, ETag: etag, RevisionID: &revision, Retired: publication.Retired, Labels: publication.Labels}
 }
 
 func validatePublication(ctx context.Context, tx pgx.Tx, publication agent.Publication, draft agent.Draft) error {
@@ -219,19 +240,60 @@ func insertRevision(ctx context.Context, tx pgx.Tx, actor string, p agent.Public
 
 func LoadRevision(ctx context.Context, q database.Queryer, publication, id string) (agent.Revision, error) {
 	var v agent.Revision
-	err := q.QueryRow(ctx, `SELECT v.id::text,v.publication_id::text,v.project_id::text,v.kind,v.digest,v.definition,COALESCE(p.latest_revision_id=v.id,false),COALESCE((SELECT array_agg(label ORDER BY label) FROM olp.prompt_labels WHERE publication_id=p.id AND revision_id=v.id),'{}'::text[]) FROM olp.agent_publication_revisions v JOIN olp.agent_publications p ON p.id=v.publication_id WHERE v.publication_id=$1 AND v.id=$2`, publication, id).Scan(&v.ID, &v.PublicationID, &v.ProjectID, &v.Kind, &v.Digest, &v.Definition, &v.Current, &v.Labels)
+	var weights map[string]int
+	err := q.QueryRow(ctx, `SELECT v.id::text,v.publication_id::text,v.project_id::text,v.kind,v.digest,v.definition,COALESCE(p.latest_revision_id=v.id,false),COALESCE((SELECT array_agg(label ORDER BY label) FROM olp.prompt_labels WHERE publication_id=p.id AND revision_id=v.id),'{}'::text[]),COALESCE((SELECT jsonb_object_agg(label,weight) FROM olp.prompt_labels WHERE publication_id=p.id AND revision_id=v.id),'{}'::jsonb) FROM olp.agent_publication_revisions v JOIN olp.agent_publications p ON p.id=v.publication_id WHERE v.publication_id=$1 AND v.id=$2`, publication, id).Scan(&v.ID, &v.PublicationID, &v.ProjectID, &v.Kind, &v.Digest, &v.Definition, &v.Current, &v.Labels, &weights)
+	if len(weights) > 0 {
+		v.LabelWeights = weights
+	}
 	return v, err
 }
 
 func SetLabel(ctx context.Context, tx pgx.Tx, p agent.Publication, label, revision, etag string) error {
+	return SetLabelTargets(ctx, tx, p, label, []agent.PromptLabelTarget{{RevisionID: revision, Weight: 100}}, false, etag)
+}
+
+func SetLabelTargets(ctx context.Context, tx pgx.Tx, p agent.Publication, label string, targets []agent.PromptLabelTarget, allowIncompatibleVariables bool, etag string) error {
 	if p.Kind != "prompt" || p.Retired || (label != "staging" && label != "production") {
 		return problem.Invalid("label", "Use production or staging on an active prompt.")
 	}
-	if _, err := LoadRevision(ctx, tx, p.ID, revision); err != nil {
-		return problem.Invalid("revision_id", "Use a revision of this prompt.")
+	if len(targets) == 0 || len(targets) > 10 {
+		return problem.Invalid("targets", "Provide between 1 and 10 target revisions.")
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO olp.prompt_labels(publication_id,label,revision_id,etag) VALUES($1,$2,$3,$4) ON CONFLICT(publication_id,label) DO UPDATE SET revision_id=EXCLUDED.revision_id,etag=EXCLUDED.etag`, p.ID, label, revision, etag)
-	return err
+	seen := make(map[string]bool, len(targets))
+	totalWeight := 0
+	revisions := make([]agent.Revision, 0, len(targets))
+	for _, target := range targets {
+		if !ids.Valid(target.RevisionID) || seen[target.RevisionID] {
+			return problem.Invalid("targets", "Each target must reference a unique published revision UUID.")
+		}
+		if target.Weight < 1 || target.Weight > 100 {
+			return problem.Invalid("targets", "Each target weight must be an integer between 1 and 100.")
+		}
+		seen[target.RevisionID] = true
+		totalWeight += target.Weight
+		rev, err := LoadRevision(ctx, tx, p.ID, target.RevisionID)
+		if err != nil {
+			return problem.Invalid("revision_id", "Use a revision of this prompt.")
+		}
+		revisions = append(revisions, rev)
+	}
+	if totalWeight != 100 {
+		return problem.Invalid("targets", "Target weights must sum to 100.")
+	}
+	if len(revisions) > 1 && !allowIncompatibleVariables {
+		if err := agent.ValidatePromptVariableCompatibility(revisions); err != nil {
+			return problem.Fail(422, "incompatible_variable_schema", "Candidate revisions have incompatible variable schemas: "+err.Error()+". Pass allow_incompatible_variables=true to acknowledge.")
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM olp.prompt_labels WHERE publication_id=$1 AND label=$2`, p.ID, label); err != nil {
+		return err
+	}
+	for _, target := range targets {
+		if _, err := tx.Exec(ctx, `INSERT INTO olp.prompt_labels(publication_id,label,revision_id,weight,etag) VALUES($1,$2,$3,$4,$5)`, p.ID, label, target.RevisionID, target.Weight, etag); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type LabelSelection struct {

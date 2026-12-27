@@ -13,7 +13,7 @@ import (
 )
 
 func readAgentPublications(ctx context.Context, tx pgx.Tx) ([]agent.Revision, error) {
-	rows, err := tx.Query(ctx, `SELECT v.id::text,v.publication_id::text,v.project_id::text,v.kind,v.digest,v.definition,COALESCE(p.latest_revision_id=v.id,false),COALESCE((SELECT array_agg(label ORDER BY label) FROM olp.prompt_labels WHERE publication_id=p.id AND revision_id=v.id),'{}'::text[]) FROM olp.agent_publication_revisions v JOIN olp.agent_publications p ON p.id=v.publication_id WHERE NOT p.retired ORDER BY v.id LIMIT 8193`)
+	rows, err := tx.Query(ctx, `SELECT v.id::text,v.publication_id::text,v.project_id::text,v.kind,v.digest,v.definition,COALESCE(p.latest_revision_id=v.id,false),COALESCE((SELECT array_agg(label ORDER BY label) FROM olp.prompt_labels WHERE publication_id=p.id AND revision_id=v.id),'{}'::text[]),COALESCE((SELECT jsonb_object_agg(label,weight) FROM olp.prompt_labels WHERE publication_id=p.id AND revision_id=v.id),'{}'::jsonb) FROM olp.agent_publication_revisions v JOIN olp.agent_publications p ON p.id=v.publication_id WHERE NOT p.retired ORDER BY v.id LIMIT 8193`)
 	if err != nil {
 		return nil, err
 	}
@@ -21,8 +21,12 @@ func readAgentPublications(ctx context.Context, tx pgx.Tx) ([]agent.Revision, er
 	var out []agent.Revision
 	for rows.Next() {
 		var v agent.Revision
-		if err = rows.Scan(&v.ID, &v.PublicationID, &v.ProjectID, &v.Kind, &v.Digest, &v.Definition, &v.Current, &v.Labels); err != nil {
+		var weights map[string]int
+		if err = rows.Scan(&v.ID, &v.PublicationID, &v.ProjectID, &v.Kind, &v.Digest, &v.Definition, &v.Current, &v.Labels, &weights); err != nil {
 			return nil, err
+		}
+		if len(weights) > 0 {
+			v.LabelWeights = weights
 		}
 		out = append(out, v)
 	}

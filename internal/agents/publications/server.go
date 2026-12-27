@@ -39,6 +39,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 		s.access.Route(mux, "GET "+root+"/{publication_id}/revisions", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.listRevisions(r, p, kind) })
 		s.access.Route(mux, "GET "+root+"/{publication_id}/revisions/{revision_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.revision(r, p, kind) })
 	}
+	s.access.Route(mux, "GET /api/v1/prompts/{publication_id}/metrics", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.metrics(r, p) })
 	s.access.Route(mux, "PUT /api/v1/prompts/{publication_id}/labels/{label}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, "prompt", "label") })
 }
 
@@ -86,6 +87,12 @@ func (s *Server) get(r *http.Request, p authz.Principal, kind string) (httpkit.R
 	d, err := s.visible(r, p, kind)
 	if err != nil {
 		return httpkit.Reply{}, err
+	}
+	if kind == "prompt" {
+		d.Labels, err = LoadPromptLabels(r.Context(), s.access.Pool, d.ID)
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
 	}
 	return httpkit.Detail(d, d.ETag), nil
 }

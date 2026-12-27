@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -11,7 +12,7 @@ import (
 
 func NormalizeDraft(d Draft) Draft { return cloneDraft(d, true) }
 func CloneRevision(v Revision) Revision {
-	return Revision{ID: v.ID, PublicationID: v.PublicationID, Kind: v.Kind, ProjectID: v.ProjectID, Definition: cloneDraft(v.Definition, false), Digest: v.Digest, Current: v.Current, Labels: slices.Clone(v.Labels)}
+	return Revision{ID: v.ID, PublicationID: v.PublicationID, Kind: v.Kind, ProjectID: v.ProjectID, Definition: cloneDraft(v.Definition, false), Digest: v.Digest, Current: v.Current, Labels: slices.Clone(v.Labels), LabelWeights: maps.Clone(v.LabelWeights)}
 }
 func cloneDraft(d Draft, normalize bool) Draft {
 	return Draft{ProjectID: d.ProjectID, Name: d.Name, Toolset: cloneToolset(d.Toolset, normalize), Agent: cloneAgent(d.Agent, normalize), Prompt: clonePrompt(d.Prompt, normalize)}
@@ -51,6 +52,12 @@ func ValidateRevisions(values []Revision) error {
 	}
 	seen := map[string]bool{}
 	current := map[string]bool{}
+	type pubLabelKey struct {
+		publicationID string
+		label         string
+	}
+	labelWeightSums := map[pubLabelKey]int{}
+	labelHasExplicitWeights := map[pubLabelKey]bool{}
 	for _, v := range values {
 		if !ids.Valid(v.ID) || !ids.Valid(v.PublicationID) || seen[v.ID] || v.ProjectID != v.Definition.ProjectID || v.Digest != DraftDigest(v.Definition) {
 			return fmt.Errorf("invalid published agent revision")
@@ -71,6 +78,58 @@ func ValidateRevisions(values []Revision) error {
 				return fmt.Errorf("invalid prompt label")
 			}
 			labels[label] = true
+			key := pubLabelKey{publicationID: v.PublicationID, label: label}
+			if w, ok := v.LabelWeights[label]; ok {
+				if w < 1 || w > 100 {
+					return fmt.Errorf("invalid prompt label weight")
+				}
+				labelHasExplicitWeights[key] = true
+				labelWeightSums[key] += w
+			} else {
+				labelWeightSums[key] += 100
+			}
+		}
+		for label, w := range v.LabelWeights {
+			if v.Kind != "prompt" || (label != "production" && label != "staging") || !labels[label] || w < 1 || w > 100 {
+				return fmt.Errorf("invalid prompt label weight")
+			}
+		}
+	}
+	for key, sum := range labelWeightSums {
+		if labelHasExplicitWeights[key] && sum != 100 {
+			return fmt.Errorf("prompt label weights for %s must sum to 100", key.label)
+		}
+	}
+	return nil
+}
+
+// ValidatePromptVariableCompatibility verifies that all candidate revisions in
+// a weighted prompt label split accept compatible variable schemas so callers
+// sending valid variables for one revision do not fail on another.
+func ValidatePromptVariableCompatibility(revisions []Revision) error {
+	if len(revisions) < 2 {
+		return nil
+	}
+	baseline := revisions[0].Definition.Prompt
+	if baseline == nil || baseline.VariableSchema == nil {
+		return fmt.Errorf("prompt variable schema is missing")
+	}
+	baseRequired := slices.Clone(baseline.VariableSchema.Required)
+	slices.Sort(baseRequired)
+	for _, rev := range revisions[1:] {
+		if rev.Definition.Prompt == nil || rev.Definition.Prompt.VariableSchema == nil {
+			return fmt.Errorf("prompt variable schema is missing")
+		}
+		other := rev.Definition.Prompt.VariableSchema
+		otherRequired := slices.Clone(other.Required)
+		slices.Sort(otherRequired)
+		if !slices.Equal(baseRequired, otherRequired) {
+			return fmt.Errorf("candidate revisions require different variable sets (%v vs %v)", baseRequired, otherRequired)
+		}
+		for name, prop := range other.Properties {
+			if baseProp, exists := baseline.VariableSchema.Properties[name]; exists && baseProp.Type != prop.Type {
+				return fmt.Errorf("variable %q has conflicting types (%s vs %s)", name, baseProp.Type, prop.Type)
+			}
 		}
 	}
 	return nil

@@ -7778,6 +7778,761 @@
         "summary": "List eligible agents and routes for member consent"
       }
     },
+    "/api/v1/evals/datasets": {
+      "get": {
+        "operationId": "list_eval_datasets",
+        "tags": [
+          "evals"
+        ],
+        "summary": "list evaluation datasets",
+        "description": "List project-scoped evaluation datasets visible to the caller.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluation datasets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          }
+        }
+      },
+      "post": {
+        "operationId": "create_eval_dataset",
+        "tags": [
+          "evals"
+        ],
+        "summary": "create evaluation dataset",
+        "description": "Create a project-scoped evaluation dataset for storing prompt test cases.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalDatasetWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created dataset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDataset"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "409": {
+            "description": "Conflicting dataset name"
+          },
+          "422": {
+            "description": "Invalid dataset"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/datasets/{dataset_id}": {
+      "get": {
+        "operationId": "get_eval_dataset",
+        "tags": [
+          "evals"
+        ],
+        "summary": "get evaluation dataset",
+        "description": "Fetch metadata for a single evaluation dataset.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluation dataset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDataset"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      },
+      "put": {
+        "operationId": "update_eval_dataset",
+        "tags": [
+          "evals"
+        ],
+        "summary": "update evaluation dataset",
+        "description": "Update an evaluation dataset's name or description.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalDatasetWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated dataset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDataset"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "409": {
+            "description": "Conflicting dataset name"
+          },
+          "412": {
+            "description": "Stale ETag"
+          },
+          "422": {
+            "description": "Invalid dataset"
+          },
+          "428": {
+            "description": "Observed ETag required"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_eval_dataset",
+        "tags": [
+          "evals"
+        ],
+        "summary": "delete evaluation dataset",
+        "description": "Delete an evaluation dataset and its items.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Dataset deleted"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/datasets/{dataset_id}/items": {
+      "get": {
+        "operationId": "list_eval_dataset_items",
+        "tags": [
+          "evals"
+        ],
+        "summary": "list evaluation dataset items",
+        "description": "List test cases in an evaluation dataset.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dataset items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetItemList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      },
+      "post": {
+        "operationId": "create_eval_dataset_item",
+        "tags": [
+          "evals"
+        ],
+        "summary": "create evaluation dataset item",
+        "description": "Append a test case to an evaluation dataset.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalDatasetItemWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created dataset item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid item"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/datasets/{dataset_id}/items/{item_id}": {
+      "put": {
+        "operationId": "update_eval_dataset_item",
+        "tags": [
+          "evals"
+        ],
+        "summary": "update evaluation dataset item",
+        "description": "Update an existing test case in an evaluation dataset.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/EvalDatasetItemIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalDatasetItemWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated dataset item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid item"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_eval_dataset_item",
+        "tags": [
+          "evals"
+        ],
+        "summary": "delete evaluation dataset item",
+        "description": "Delete a test case from an evaluation dataset.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/EvalDatasetItemIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Item deleted"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/runs": {
+      "get": {
+        "operationId": "list_eval_runs",
+        "tags": [
+          "evals"
+        ],
+        "summary": "list evaluation runs",
+        "description": "List evaluation runs visible to the caller, optionally filtered by prompt_id or dataset_id.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "name": "prompt_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluation runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          }
+        }
+      },
+      "post": {
+        "operationId": "create_eval_run",
+        "tags": [
+          "evals"
+        ],
+        "summary": "start evaluation run",
+        "description": "Start a bounded background evaluation run for a prompt revision against a dataset and route.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalRunCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Evaluation run accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Dataset or prompt revision not visible"
+          },
+          "422": {
+            "description": "Invalid evaluation run configuration"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/runs/{run_id}": {
+      "get": {
+        "operationId": "get_eval_run",
+        "tags": [
+          "evals"
+        ],
+        "summary": "get evaluation run",
+        "description": "Retrieve status, summary metrics, and per-item results for an evaluation run.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalRunIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluation run detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/runs/{run_id}/cancel": {
+      "post": {
+        "operationId": "cancel_eval_run",
+        "tags": [
+          "evals"
+        ],
+        "summary": "cancel evaluation run",
+        "description": "Cancel a queued or running evaluation run.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalRunIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled evaluation run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
     "/api/v1/execution-debits": {
       "get": {
         "operationId": "list_execution_debits",
@@ -19643,6 +20398,87 @@
         }
       }
     },
+    "/api/v1/prompts/{publication_id}/metrics": {
+      "get": {
+        "operationId": "get_prompt_metrics",
+        "tags": [
+          "agents"
+        ],
+        "summary": "get prompt revision metrics",
+        "description": "Aggregate request volume, error rate, latency, token counts, and estimated cost per prompt revision and label over a time window.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicationIdPath"
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "label",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "production",
+                "staging"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-revision prompt metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptMetricsReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid time range or label filter"
+          }
+        }
+      }
+    },
     "/api/v1/prompts/{publication_id}/publish": {
       "post": {
         "operationId": "publish_prompt",
@@ -19722,7 +20558,7 @@
           "agents"
         ],
         "summary": "list prompt revisions",
-        "description": "Project-owned metadata-only draft/publication management. Does not execute tools or agents. Lists immutable revisions newest first.",
+        "description": "Lists immutable prompt revisions newest first with their active label weights.",
         "security": [
           {
             "sessionCookie": [
@@ -32867,6 +33703,33 @@
           "type": "string"
         }
       },
+      "EvalDatasetIdPath": {
+        "name": "dataset_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "EvalDatasetItemIdPath": {
+        "name": "item_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "EvalRunIdPath": {
+        "name": "run_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
       "ExcludedAttributesQuery": {
         "name": "excludedAttributes",
         "in": "query",
@@ -34222,6 +35085,15 @@
           },
           "draft": {
             "$ref": "#/components/schemas/AgentPublicationDraft"
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/PromptLabelTarget"
+              }
+            }
           }
         },
         "required": [
@@ -34328,6 +35200,14 @@
               ]
             },
             "maxItems": 2
+          },
+          "label_weights": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           }
         },
         "required": [
@@ -34399,6 +35279,14 @@
               ]
             },
             "maxItems": 2
+          },
+          "label_weights": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           }
         },
         "required": [
@@ -48034,6 +48922,525 @@
         ],
         "type": "object"
       },
+      "EvalDataset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "description",
+          "etag",
+          "item_count",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "EvalDatasetItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input": {
+            "type": "string"
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "expected_output": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "dataset_id",
+          "input",
+          "variables",
+          "expected_output",
+          "metadata",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "EvalDatasetItemList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalDatasetItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "EvalDatasetItemWrite": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string"
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "expected_output": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "EvalDatasetList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalDataset"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "EvalDatasetWrite": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "project_id",
+          "name"
+        ]
+      },
+      "EvalGraderConfig": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "exact_match",
+              "substring",
+              "regex",
+              "json_schema",
+              "llm_rubric"
+            ]
+          },
+          "value": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "rubric": {
+            "type": "string"
+          },
+          "judge_route": {
+            "type": "string"
+          },
+          "case_sensitive": {
+            "type": "boolean"
+          },
+          "trim_whitespace": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ]
+      },
+      "EvalGraderResult": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "exact_match",
+              "substring",
+              "regex",
+              "json_schema",
+              "llm_rubric"
+            ]
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "score": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "passed",
+          "score"
+        ]
+      },
+      "EvalRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prompt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "route_slug": {
+            "type": "string"
+          },
+          "graders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalGraderConfig"
+            }
+          },
+          "max_items": {
+            "type": "integer"
+          },
+          "max_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "total_items": {
+            "type": "integer"
+          },
+          "completed_items": {
+            "type": "integer"
+          },
+          "passed_items": {
+            "type": "integer"
+          },
+          "failed_items": {
+            "type": "integer"
+          },
+          "error_items": {
+            "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "type": "number"
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "dataset_id",
+          "prompt_id",
+          "revision_id",
+          "route_slug",
+          "graders",
+          "max_items",
+          "status",
+          "total_items",
+          "completed_items",
+          "passed_items",
+          "failed_items",
+          "error_items",
+          "estimated_cost_usd",
+          "created_at"
+        ]
+      },
+      "EvalRunCreate": {
+        "type": "object",
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prompt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "route_slug": {
+            "type": "string"
+          },
+          "graders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalGraderConfig"
+            },
+            "maxItems": 16
+          },
+          "max_items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "max_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dataset_id",
+          "prompt_id",
+          "revision_id",
+          "route_slug"
+        ]
+      },
+      "EvalRunDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EvalRun"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EvalRunResult"
+                }
+              }
+            },
+            "required": [
+              "results"
+            ]
+          }
+        ]
+      },
+      "EvalRunList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalRun"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "EvalRunResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "error"
+            ]
+          },
+          "output_text": {
+            "type": "string"
+          },
+          "expected_output": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "estimated_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "grader_results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalGraderResult"
+            }
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "item_id",
+          "status",
+          "output_text",
+          "expected_output",
+          "grader_results",
+          "created_at"
+        ]
+      },
       "ExecutionDebit": {
         "type": "object",
         "properties": {
@@ -58499,17 +59906,43 @@
           "variable_schema"
         ]
       },
+      "PromptLabelTarget": {
+        "type": "object",
+        "properties": {
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "revision_id",
+          "weight"
+        ]
+      },
       "PromptLabelWrite": {
         "type": "object",
         "properties": {
           "revision_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptLabelTarget"
+            },
+            "minItems": 1,
+            "maxItems": 10
+          },
+          "allow_incompatible_variables": {
+            "type": "boolean"
           }
-        },
-        "required": [
-          "revision_id"
-        ]
+        }
       },
       "PromptMessage": {
         "type": "object",
@@ -58530,6 +59963,92 @@
         "required": [
           "role",
           "content"
+        ]
+      },
+      "PromptMetricsReport": {
+        "type": "object",
+        "properties": {
+          "publication_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptRevisionMetrics"
+            }
+          }
+        },
+        "required": [
+          "publication_id",
+          "start",
+          "end",
+          "items"
+        ]
+      },
+      "PromptRevisionMetrics": {
+        "type": "object",
+        "properties": {
+          "revision_id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "error_rate": {
+            "type": "number"
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "estimated_cost": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "label",
+          "requests",
+          "errors",
+          "error_rate",
+          "mean_latency_ms",
+          "p95_latency_ms",
+          "input_tokens",
+          "output_tokens",
+          "estimated_cost"
         ]
       },
       "PromptVariableProperty": {

@@ -10,10 +10,11 @@ import (
 )
 
 type selection struct {
-	ID         string                     `json:"id"`
-	Label      string                     `json:"label"`
-	RevisionID string                     `json:"revision_id"`
-	Variables  map[string]json.RawMessage `json:"variables"`
+	ID          string                     `json:"id"`
+	Label       string                     `json:"label"`
+	RevisionID  string                     `json:"revision_id"`
+	Variables   map[string]json.RawMessage `json:"variables"`
+	AffinityKey string                     `json:"affinity_key,omitempty"`
 }
 
 type reference struct {

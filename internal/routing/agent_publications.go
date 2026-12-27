@@ -1,8 +1,10 @@
 package routing
 
 import (
+	"crypto/sha256"
 	"slices"
 
+	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 )
 
@@ -23,10 +25,16 @@ type promptLabelKey struct {
 	label         string
 }
 
+type weightedPromptTarget struct {
+	index      int
+	weight     int
+	revisionID string
+}
+
 type agentPublicationIndex struct {
 	byID          map[string]int
 	current       map[agentPublicationKey]int
-	promptByLabel map[promptLabelKey]int
+	promptByLabel map[promptLabelKey][]weightedPromptTarget
 	promptFirst   map[promptPublicationKey]int
 }
 
@@ -34,7 +42,7 @@ func (s *Snapshot) compileAgentPublications() {
 	index := &agentPublicationIndex{
 		byID:          make(map[string]int, len(s.AgentPublications)),
 		current:       make(map[agentPublicationKey]int),
-		promptByLabel: make(map[promptLabelKey]int),
+		promptByLabel: make(map[promptLabelKey][]weightedPromptTarget),
 		promptFirst:   make(map[promptPublicationKey]int),
 	}
 	for i := range s.AgentPublications {
@@ -61,9 +69,11 @@ func (s *Snapshot) compileAgentPublications() {
 					publicationID: rev.PublicationID,
 					label:         label,
 				}
-				if _, exists := index.promptByLabel[labelKey]; !exists {
-					index.promptByLabel[labelKey] = i
-				}
+				index.promptByLabel[labelKey] = append(index.promptByLabel[labelKey], weightedPromptTarget{
+					index:      i,
+					weight:     rev.LabelWeight(label),
+					revisionID: rev.ID,
+				})
 			}
 		}
 	}
@@ -178,11 +188,19 @@ func (v *View) FindPromptPublication(projectID, publicationID, revisionID, label
 			return agent.CloneRevision(*rev), true
 		}
 		if label != "" {
-			return lookupClonedPublication(v, idx.promptByLabel, promptLabelKey{
+			targets := idx.promptByLabel[promptLabelKey{
 				projectID:     projectID,
 				publicationID: publicationID,
 				label:         label,
-			})
+			}]
+			if len(targets) == 0 {
+				return agent.Revision{}, false
+			}
+			rev, ok := v.publicationAt(targets[0].index)
+			if !ok {
+				return agent.Revision{}, false
+			}
+			return agent.CloneRevision(*rev), true
 		}
 		return lookupClonedPublication(v, idx.promptFirst, promptPublicationKey{
 			projectID:     projectID,
@@ -200,4 +218,87 @@ func (v *View) FindPromptPublication(projectID, publicationID, revisionID, label
 		return agent.CloneRevision(*rev), true
 	}
 	return agent.Revision{}, false
+}
+
+// SelectPromptPublication resolves a prompt publication revision in memory.
+// When a label maps to multiple weighted revisions, it selects one
+// deterministically using weighted rendezvous hashing (Score) seeded with
+// affinity.
+func (v *View) SelectPromptPublication(projectID, publicationID, revisionID, label string, affinity []byte) (agent.Revision, bool) {
+	if v == nil || v.snapshot == nil {
+		return agent.Revision{}, false
+	}
+	if revisionID != "" || label == "" {
+		return v.FindPromptPublication(projectID, publicationID, revisionID, label)
+	}
+	if idx := v.snapshot.artifacts.agentPublications; idx != nil {
+		targets := idx.promptByLabel[promptLabelKey{
+			projectID:     projectID,
+			publicationID: publicationID,
+			label:         label,
+		}]
+		if len(targets) == 0 {
+			return agent.Revision{}, false
+		}
+		if len(targets) == 1 {
+			rev, ok := v.publicationAt(targets[0].index)
+			if !ok {
+				return agent.Revision{}, false
+			}
+			return agent.CloneRevision(*rev), true
+		}
+		chosen := pickWeightedPromptTarget(publicationID, label, targets, affinity)
+		rev, ok := v.publicationAt(chosen.index)
+		if !ok {
+			return agent.Revision{}, false
+		}
+		return agent.CloneRevision(*rev), true
+	}
+	var targets []weightedPromptTarget
+	for i := range v.snapshot.AgentPublications {
+		rev := &v.snapshot.AgentPublications[i]
+		if rev.Kind != "prompt" || rev.PublicationID != publicationID || rev.ProjectID != projectID || rev.Definition.Prompt == nil {
+			continue
+		}
+		if !slices.Contains(rev.Labels, label) {
+			continue
+		}
+		targets = append(targets, weightedPromptTarget{
+			index:      i,
+			weight:     rev.LabelWeight(label),
+			revisionID: rev.ID,
+		})
+	}
+	if len(targets) == 0 {
+		return agent.Revision{}, false
+	}
+	if len(targets) == 1 {
+		return agent.CloneRevision(v.snapshot.AgentPublications[targets[0].index]), true
+	}
+	chosen := pickWeightedPromptTarget(publicationID, label, targets, affinity)
+	return agent.CloneRevision(v.snapshot.AgentPublications[chosen.index]), true
+}
+
+func pickWeightedPromptTarget(publicationID, label string, targets []weightedPromptTarget, affinity []byte) weightedPromptTarget {
+	pubUUID := parseOrHashUUID(publicationID)
+	best := targets[0]
+	bestScore := Score(pubUUID, parseOrHashUUID(best.revisionID), int64(best.weight), "prompt_label", label, "", affinity)
+	for _, candidate := range targets[1:] {
+		score := Score(pubUUID, parseOrHashUUID(candidate.revisionID), int64(candidate.weight), "prompt_label", label, "", affinity)
+		if score > bestScore || (score == bestScore && candidate.revisionID < best.revisionID) {
+			best = candidate
+			bestScore = score
+		}
+	}
+	return best
+}
+
+func parseOrHashUUID(raw string) uuid.UUID {
+	if id, err := uuid.Parse(raw); err == nil {
+		return id
+	}
+	sum := sha256.Sum256([]byte(raw))
+	var id uuid.UUID
+	copy(id[:], sum[:16])
+	return id
 }

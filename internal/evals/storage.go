@@ -1,0 +1,396 @@
+package evals
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
+)
+
+func LoadDataset(ctx context.Context, q database.Queryer, id string) (Dataset, error) {
+	var d Dataset
+	err := q.QueryRow(ctx, `
+		SELECT d.id::text, d.project_id::text, d.name, d.description, d.etag::text,
+		       (SELECT count(*)::int FROM olp.eval_dataset_items i WHERE i.dataset_id = d.id),
+		       d.created_at, d.updated_at
+		FROM olp.eval_datasets d
+		WHERE d.id = $1`, id,
+	).Scan(&d.ID, &d.ProjectID, &d.Name, &d.Description, &d.ETag, &d.ItemCount, &d.CreatedAt, &d.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return d, problem.Fail(404, "not_found", "The requested dataset was not found.")
+	}
+	return d, err
+}
+
+func ListDatasets(ctx context.Context, q database.Queryer, allProjects bool, projectIDs []string, filterProject string, before string, limit int) ([]Dataset, error) {
+	rows, err := q.Query(ctx, `
+		SELECT d.id::text, d.project_id::text, d.name, d.description, d.etag::text,
+		       (SELECT count(*)::int FROM olp.eval_dataset_items i WHERE i.dataset_id = d.id),
+		       d.created_at, d.updated_at
+		FROM olp.eval_datasets d
+		WHERE d.id < $1
+		  AND ($2 OR d.project_id = ANY($3::uuid[]))
+		  AND ($4 = '' OR d.project_id = $4::uuid)
+		ORDER BY d.id DESC
+		LIMIT $5`, before, allProjects, projectIDs, filterProject, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Dataset{}
+	for rows.Next() {
+		var d Dataset
+		if err := rows.Scan(&d.ID, &d.ProjectID, &d.Name, &d.Description, &d.ETag, &d.ItemCount, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, d)
+	}
+	return items, rows.Err()
+}
+
+func CreateDataset(ctx context.Context, tx pgx.Tx, actor string, in DatasetWrite) (Dataset, error) {
+	id := ids.New()
+	etag := ids.New()
+	now := time.Now().UTC()
+	_, err := tx.Exec(ctx, `
+		INSERT INTO olp.eval_datasets(id, project_id, name, description, etag, created_by, created_at, updated_at)
+		VALUES($1, $2, $3, $4, $5, $6, $7, $7)`,
+		id, in.ProjectID, strings.TrimSpace(in.Name), strings.TrimSpace(in.Description), etag, actor, now,
+	)
+	if err != nil {
+		if database.IsUniqueViolation(err) {
+			return Dataset{}, problem.Fail(409, "dataset_exists", "Choose an unused dataset name in this project.")
+		}
+		return Dataset{}, err
+	}
+	return Dataset{
+		ID:          id,
+		ProjectID:   in.ProjectID,
+		Name:        strings.TrimSpace(in.Name),
+		Description: strings.TrimSpace(in.Description),
+		ETag:        etag,
+		ItemCount:   0,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}, nil
+}
+
+func UpdateDataset(ctx context.Context, tx pgx.Tx, current Dataset, in DatasetWrite) (Dataset, error) {
+	if current.ProjectID != in.ProjectID {
+		return Dataset{}, problem.Fail(409, "dataset_immutable", "Dataset project ownership cannot be changed.")
+	}
+	etag := ids.New()
+	now := time.Now().UTC()
+	name := strings.TrimSpace(in.Name)
+	desc := strings.TrimSpace(in.Description)
+	_, err := tx.Exec(ctx, `UPDATE olp.eval_datasets SET name=$2, description=$3, etag=$4, updated_at=$5 WHERE id=$1`,
+		current.ID, name, desc, etag, now,
+	)
+	if err != nil {
+		if database.IsUniqueViolation(err) {
+			return Dataset{}, problem.Fail(409, "dataset_exists", "Choose an unused dataset name in this project.")
+		}
+		return Dataset{}, err
+	}
+	current.Name = name
+	current.Description = desc
+	current.ETag = etag
+	current.UpdatedAt = now
+	return current, nil
+}
+
+func DeleteDataset(ctx context.Context, tx pgx.Tx, id string) error {
+	_, err := tx.Exec(ctx, `DELETE FROM olp.eval_datasets WHERE id=$1`, id)
+	return err
+}
+
+func ListDatasetItems(ctx context.Context, q database.Queryer, datasetID string, limit int) ([]DatasetItem, error) {
+	if limit <= 0 || limit > HardMaxItems {
+		limit = HardMaxItems
+	}
+	rows, err := q.Query(ctx, `
+		SELECT id::text, dataset_id::text, input, variables, expected_output, metadata, created_at, updated_at
+		FROM olp.eval_dataset_items
+		WHERE dataset_id = $1
+		ORDER BY created_at ASC, id ASC
+		LIMIT $2`, datasetID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DatasetItem{}
+	for rows.Next() {
+		var item DatasetItem
+		var varsRaw, metaRaw []byte
+		if err := rows.Scan(&item.ID, &item.DatasetID, &item.Input, &varsRaw, &item.ExpectedOutput, &metaRaw, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			return nil, err
+		}
+		item.Variables = map[string]json.RawMessage{}
+		if len(varsRaw) > 0 {
+			_ = json.Unmarshal(varsRaw, &item.Variables)
+		}
+		item.Metadata = map[string]any{}
+		if len(metaRaw) > 0 {
+			_ = json.Unmarshal(metaRaw, &item.Metadata)
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func CreateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in DatasetItemWrite) (DatasetItem, error) {
+	id := ids.New()
+	now := time.Now().UTC()
+	vars := in.Variables
+	if vars == nil {
+		vars = map[string]json.RawMessage{}
+	}
+	meta := in.Metadata
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	varsJSON, err := json.Marshal(vars)
+	if err != nil {
+		return DatasetItem{}, problem.Invalid("variables", "Variables must be a valid JSON object.")
+	}
+	metaJSON, err := json.Marshal(meta)
+	if err != nil {
+		return DatasetItem{}, problem.Invalid("metadata", "Metadata must be a valid JSON object.")
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO olp.eval_dataset_items(id, dataset_id, input, variables, expected_output, metadata, created_at, updated_at)
+		VALUES($1, $2, $3, $4, $5, $6, $7, $7)`,
+		id, datasetID, in.Input, varsJSON, in.ExpectedOutput, metaJSON, now,
+	)
+	if err != nil {
+		return DatasetItem{}, err
+	}
+	return DatasetItem{
+		ID:             id,
+		DatasetID:      datasetID,
+		Input:          in.Input,
+		Variables:      vars,
+		ExpectedOutput: in.ExpectedOutput,
+		Metadata:       meta,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}, nil
+}
+
+func UpdateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID, itemID string, in DatasetItemWrite) (DatasetItem, error) {
+	now := time.Now().UTC()
+	vars := in.Variables
+	if vars == nil {
+		vars = map[string]json.RawMessage{}
+	}
+	meta := in.Metadata
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	varsJSON, err := json.Marshal(vars)
+	if err != nil {
+		return DatasetItem{}, problem.Invalid("variables", "Variables must be a valid JSON object.")
+	}
+	metaJSON, err := json.Marshal(meta)
+	if err != nil {
+		return DatasetItem{}, problem.Invalid("metadata", "Metadata must be a valid JSON object.")
+	}
+	var createdAt time.Time
+	err = tx.QueryRow(ctx, `
+		UPDATE olp.eval_dataset_items
+		SET input=$3, variables=$4, expected_output=$5, metadata=$6, updated_at=$7
+		WHERE dataset_id=$1 AND id=$2
+		RETURNING created_at`,
+		datasetID, itemID, in.Input, varsJSON, in.ExpectedOutput, metaJSON, now,
+	).Scan(&createdAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DatasetItem{}, problem.Fail(404, "not_found", "The requested dataset item was not found.")
+	}
+	if err != nil {
+		return DatasetItem{}, err
+	}
+	return DatasetItem{
+		ID:             itemID,
+		DatasetID:      datasetID,
+		Input:          in.Input,
+		Variables:      vars,
+		ExpectedOutput: in.ExpectedOutput,
+		Metadata:       meta,
+		CreatedAt:      createdAt,
+		UpdatedAt:      now,
+	}, nil
+}
+
+func DeleteDatasetItem(ctx context.Context, tx pgx.Tx, datasetID, itemID string) error {
+	tag, err := tx.Exec(ctx, `DELETE FROM olp.eval_dataset_items WHERE dataset_id=$1 AND id=$2`, datasetID, itemID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return problem.Fail(404, "not_found", "The requested dataset item was not found.")
+	}
+	return nil
+}
+
+func InsertEvalRun(ctx context.Context, tx pgx.Tx, run EvalRun, actor string) error {
+	gradersJSON, err := json.Marshal(run.Graders)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO olp.eval_runs(
+			id, project_id, dataset_id, prompt_id, revision_id, route_slug, graders,
+			max_items, max_cost_usd, status, total_items, created_by, created_at
+		) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		run.ID, run.ProjectID, run.DatasetID, run.PromptID, run.RevisionID, run.RouteSlug,
+		gradersJSON, run.MaxItems, run.MaxCostUSD, run.Status, run.TotalItems, actor, run.CreatedAt,
+	)
+	return err
+}
+
+func LoadEvalRun(ctx context.Context, q database.Queryer, runID string) (EvalRun, error) {
+	var run EvalRun
+	var gradersRaw []byte
+	err := q.QueryRow(ctx, `
+		SELECT id::text, project_id::text, dataset_id::text, prompt_id::text, revision_id::text,
+		       route_slug, graders, max_items, max_cost_usd::float8, status,
+		       total_items, completed_items, passed_items, failed_items, error_items,
+		       estimated_cost_usd::float8, mean_latency_ms, error_message,
+		       created_at, started_at, completed_at
+		FROM olp.eval_runs
+		WHERE id = $1`, runID,
+	).Scan(
+		&run.ID, &run.ProjectID, &run.DatasetID, &run.PromptID, &run.RevisionID,
+		&run.RouteSlug, &gradersRaw, &run.MaxItems, &run.MaxCostUSD, &run.Status,
+		&run.TotalItems, &run.CompletedItems, &run.PassedItems, &run.FailedItems, &run.ErrorItems,
+		&run.EstimatedCostUSD, &run.MeanLatencyMS, &run.ErrorMessage,
+		&run.CreatedAt, &run.StartedAt, &run.CompletedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return run, problem.Fail(404, "not_found", "The requested evaluation run was not found.")
+	}
+	if err != nil {
+		return run, err
+	}
+	run.Graders = []GraderConfig{}
+	if len(gradersRaw) > 0 {
+		_ = json.Unmarshal(gradersRaw, &run.Graders)
+	}
+	return run, nil
+}
+
+func ListEvalRuns(ctx context.Context, q database.Queryer, allProjects bool, projectIDs []string, filterProject, filterPrompt, filterDataset string, before string, limit int) ([]EvalRun, error) {
+	rows, err := q.Query(ctx, `
+		SELECT id::text, project_id::text, dataset_id::text, prompt_id::text, revision_id::text,
+		       route_slug, graders, max_items, max_cost_usd::float8, status,
+		       total_items, completed_items, passed_items, failed_items, error_items,
+		       estimated_cost_usd::float8, mean_latency_ms, error_message,
+		       created_at, started_at, completed_at
+		FROM olp.eval_runs
+		WHERE id < $1
+		  AND ($2 OR project_id = ANY($3::uuid[]))
+		  AND ($4 = '' OR project_id = $4::uuid)
+		  AND ($5 = '' OR prompt_id = $5::uuid)
+		  AND ($6 = '' OR dataset_id = $6::uuid)
+		ORDER BY id DESC
+		LIMIT $7`, before, allProjects, projectIDs, filterProject, filterPrompt, filterDataset, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EvalRun{}
+	for rows.Next() {
+		var run EvalRun
+		var gradersRaw []byte
+		if err := rows.Scan(
+			&run.ID, &run.ProjectID, &run.DatasetID, &run.PromptID, &run.RevisionID,
+			&run.RouteSlug, &gradersRaw, &run.MaxItems, &run.MaxCostUSD, &run.Status,
+			&run.TotalItems, &run.CompletedItems, &run.PassedItems, &run.FailedItems, &run.ErrorItems,
+			&run.EstimatedCostUSD, &run.MeanLatencyMS, &run.ErrorMessage,
+			&run.CreatedAt, &run.StartedAt, &run.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		run.Graders = []GraderConfig{}
+		if len(gradersRaw) > 0 {
+			_ = json.Unmarshal(gradersRaw, &run.Graders)
+		}
+		items = append(items, run)
+	}
+	return items, rows.Err()
+}
+
+func ListEvalRunResults(ctx context.Context, q database.Queryer, runID string) ([]EvalRunResult, error) {
+	rows, err := q.Query(ctx, `
+		SELECT id::text, run_id::text, item_id::text, status, output_text, expected_output,
+		       latency_ms, estimated_cost_usd::float8, grader_results, error_message, created_at
+		FROM olp.eval_run_results
+		WHERE run_id = $1
+		ORDER BY created_at ASC, id ASC`, runID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EvalRunResult{}
+	for rows.Next() {
+		var res EvalRunResult
+		var gradersRaw []byte
+		if err := rows.Scan(
+			&res.ID, &res.RunID, &res.ItemID, &res.Status, &res.OutputText, &res.ExpectedOutput,
+			&res.LatencyMS, &res.EstimatedCostUSD, &gradersRaw, &res.ErrorMessage, &res.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		res.GraderResults = []GraderResult{}
+		if len(gradersRaw) > 0 {
+			_ = json.Unmarshal(gradersRaw, &res.GraderResults)
+		}
+		items = append(items, res)
+	}
+	return items, rows.Err()
+}
+
+type pgxExecer interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
+
+func InsertEvalRunResult(ctx context.Context, q pgxExecer, res EvalRunResult) error {
+	gradersJSON, err := json.Marshal(res.GraderResults)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, `
+		INSERT INTO olp.eval_run_results(
+			id, run_id, item_id, status, output_text, expected_output,
+			latency_ms, estimated_cost_usd, grader_results, error_message, created_at
+		) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		res.ID, res.RunID, res.ItemID, res.Status, res.OutputText, res.ExpectedOutput,
+		res.LatencyMS, res.EstimatedCostUSD, gradersJSON, res.ErrorMessage, res.CreatedAt,
+	)
+	return err
+}
+
+func UpdateEvalRunProgress(ctx context.Context, q pgxExecer, run EvalRun) error {
+	_, err := q.Exec(ctx, `
+		UPDATE olp.eval_runs
+		SET status=$2, total_items=$3, completed_items=$4, passed_items=$5, failed_items=$6,
+		    error_items=$7, estimated_cost_usd=$8, mean_latency_ms=$9, error_message=$10,
+		    started_at=$11, completed_at=$12
+		WHERE id=$1`,
+		run.ID, run.Status, run.TotalItems, run.CompletedItems, run.PassedItems, run.FailedItems,
+		run.ErrorItems, run.EstimatedCostUSD, run.MeanLatencyMS, run.ErrorMessage,
+		run.StartedAt, run.CompletedAt,
+	)
+	return err
+}
