@@ -640,3 +640,132 @@ func TestStrictSessionEvidenceUsesTransportContract(t *testing.T) {
 		}
 	}
 }
+
+func TestAttemptAcceptVendorErrorEnvelopeRejections(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1_700_000_000, 0).UTC()
+	endpoint, err := url.Parse("https://upstream.example/v1/chat/completions")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name           string
+		cfg            connectors.Config
+		status         int
+		headers        http.Header
+		body           string
+		wantClass      string
+		wantFaultCode  string
+		wantFaultMsg   string
+		wantRetryAfter time.Duration
+	}{
+		{
+			name:   "sagemaker non-424 ThrottlingException triggers rate limit and retry-after",
+			cfg:    connectors.Config{Kind: connectors.KindSageMaker},
+			status: http.StatusBadRequest,
+			headers: http.Header{
+				"X-Amzn-Errortype": {"com.amazonaws.sagemaker#ThrottlingException"},
+				"Retry-After":      {"5"},
+			},
+			body:           `{"message":"Rate exceeded for secret-token-123"}`,
+			wantClass:      classRateLimit,
+			wantFaultCode:  "upstream_rate_limit",
+			wantRetryAfter: 5 * time.Second,
+		},
+		{
+			name:          "sagemaker non-424 context length code triggers context window class",
+			cfg:           connectors.Config{Kind: connectors.KindSageMaker},
+			status:        http.StatusBadRequest,
+			headers:       http.Header{"X-Amzn-Errortype": {"ContextLengthExceeded"}},
+			body:          `{"message":"Input exceeds window for secret-token-123"}`,
+			wantClass:     classContextWindow,
+			wantFaultCode: "upstream_rejected",
+			wantFaultMsg:  "Input exceeds window for [REDACTED]",
+		},
+		{
+			name:          "mistral typed context_length_exceeded code classifies as context window",
+			cfg:           connectors.Config{Kind: connectors.KindOpenAICompatible, VendorID: "mistral"},
+			status:        http.StatusBadRequest,
+			body:          `{"object":"error","type":"invalid_request_error","code":"context_length_exceeded","message":"Prompt too long for secret-token-123"}`,
+			wantClass:     classContextWindow,
+			wantFaultCode: "upstream_rejected",
+			wantFaultMsg:  "Prompt too long for [REDACTED]",
+		},
+		{
+			name:          "mistral typed content_policy_violation classifies as content filter",
+			cfg:           connectors.Config{Kind: connectors.KindOpenAICompatible, VendorID: "mistral"},
+			status:        http.StatusBadRequest,
+			body:          `{"object":"error","type":"content_policy_violation","message":"Blocked content for secret-token-123"}`,
+			wantClass:     classContentFilter,
+			wantFaultCode: "content_filter",
+			wantFaultMsg:  "Blocked content for [REDACTED]",
+		},
+		{
+			name:          "cohere top-level message is parsed and redacted",
+			cfg:           connectors.Config{Kind: connectors.KindOpenAICompatible, ProfileID: "cohere-v2"},
+			status:        http.StatusBadRequest,
+			body:          `{"id":"req-1","message":"Invalid request with secret-token-123"}`,
+			wantClass:     ClassUpstreamClient,
+			wantFaultCode: "upstream_rejected",
+			wantFaultMsg:  "Invalid request with [REDACTED]",
+		},
+		{
+			name:          "voyage top-level detail is parsed and redacted",
+			cfg:           connectors.Config{Kind: connectors.KindOpenAICompatible, VendorID: "voyage"},
+			status:        http.StatusBadRequest,
+			body:          `{"detail":"Invalid model for secret-token-123"}`,
+			wantClass:     ClassUpstreamClient,
+			wantFaultCode: "upstream_rejected",
+			wantFaultMsg:  "Invalid model for [REDACTED]",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			x := &Run{}
+			x.Accounting.SensitiveRef().Add("secret-token-123")
+			run := attemptRun{
+				server: &Executor{Now: func() time.Time { return now }},
+				x:      x,
+				state: &attemptState{classifier: upstream.Classifier{
+					ContextWindow: true,
+					Declared:      tc.cfg.Classification(),
+				}},
+			}
+			resp := &http.Response{
+				StatusCode: tc.status,
+				Header:     tc.headers,
+				Body:       io.NopCloser(strings.NewReader(tc.body)),
+			}
+			_, end := run.accept(attemptSent{
+				config:   tc.cfg,
+				fact:     events.AttemptFact{StartedAt: now},
+				response: resp,
+			}, endpoint)
+			if end == nil || end.failure == nil {
+				t.Fatal("expected attempt failure")
+			}
+			if end.class != tc.wantClass {
+				t.Fatalf("class = %q, want %q", end.class, tc.wantClass)
+			}
+			if end.failure.upstream == nil {
+				t.Fatal("expected populated AttemptFailure.upstream")
+			}
+			if strings.Contains(end.failure.upstream.Message, "secret-token-123") {
+				t.Fatalf("sensitive value leaked in upstream message: %q", end.failure.upstream.Message)
+			}
+			if tc.wantRetryAfter > 0 && end.failure.retryAfter != tc.wantRetryAfter {
+				t.Fatalf("retryAfter = %v, want %v", end.failure.retryAfter, tc.wantRetryAfter)
+			}
+			end.failure.class = end.class
+			faultErr := end.failure.Fault()
+			if faultErr.Code != tc.wantFaultCode {
+				t.Fatalf("fault.Code = %q, want %q", faultErr.Code, tc.wantFaultCode)
+			}
+			if tc.wantFaultMsg != "" && faultErr.Message != tc.wantFaultMsg {
+				t.Fatalf("fault.Message = %q, want %q", faultErr.Message, tc.wantFaultMsg)
+			}
+		})
+	}
+}

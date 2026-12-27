@@ -119,3 +119,28 @@ func TestBedrockExcludesReasoningParameters(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorFormatFor(t *testing.T) {
+	t.Parallel()
+	want := map[string]ErrorFormat{
+		"amazon-bedrock":   ErrorFormatAWSSmithy,
+		"amazon-sagemaker": ErrorFormatAWSSmithy,
+		"cohere":           ErrorFormatCohere,
+		"cohere-native-v2": ErrorFormatCohere,
+		"mistral":          ErrorFormatMistral,
+		"voyage":           ErrorFormatVoyage,
+		"openai":           ErrorFormatOpenAI,
+		"groq":             ErrorFormatOpenAI,
+		"test-unknown":     ErrorFormatOpenAI,
+	}
+	for vendor, expected := range want {
+		if got := ErrorFormatFor(vendor); got != expected {
+			t.Errorf("ErrorFormatFor(%q) = %q, want %q", vendor, got, expected)
+		}
+	}
+	for _, c := range All() {
+		if got := ErrorFormatFor(c.ID); got != c.ErrorFormat {
+			t.Errorf("ErrorFormatFor(%q) = %q, want contract value %q", c.ID, got, c.ErrorFormat)
+		}
+	}
+}

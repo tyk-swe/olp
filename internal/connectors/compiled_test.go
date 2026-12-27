@@ -556,3 +556,53 @@ func TestRevalidationPerAttemptAllocsBounded(t *testing.T) {
 		t.Fatalf("per-attempt allocations grew with binding count: 50 bindings=%.1f, 1000 bindings=%.1f", allocs50, allocs1000)
 	}
 }
+
+func TestCompiledProfileErrorFormatParity(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		cfg     Config
+		headers http.Header
+		body    string
+	}{
+		{
+			name:    "sagemaker",
+			cfg:     Config{Kind: KindSageMaker, AuthMode: AuthStatic, ProfileID: "sagemaker-openai-chat", ProfileRevision: ProfileRevision},
+			headers: http.Header{"X-Amzn-Errortype": {"ThrottlingException"}},
+			body:    `{"message":"Rate exceeded"}`,
+		},
+		{
+			name: "cohere_profile_fallback",
+			cfg:  Config{Kind: KindOpenAICompatible, AuthMode: AuthAPIKey, ProfileID: "cohere-v2", ProfileRevision: ProfileRevision},
+			body: `{"id":"req-1","message":"invalid token"}`,
+		},
+		{
+			name: "mistral_vendor",
+			cfg:  Config{Kind: KindOpenAICompatible, AuthMode: AuthAPIKey, ProfileID: "compatible-chat", ProfileRevision: ProfileRevision, VendorID: "mistral"},
+			body: `{"object":"error","message":"too long","type":"invalid_request_error","code":"context_length_exceeded"}`,
+		},
+		{
+			name: "voyage_profile_fallback",
+			cfg:  Config{Kind: KindOpenAICompatible, AuthMode: AuthAPIKey, ProfileID: "voyage-embeddings", ProfileRevision: ProfileRevision},
+			body: `{"detail":"Invalid API key"}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cp, err := tc.cfg.CompileProfile()
+			if err != nil {
+				t.Fatalf("CompileProfile() error = %v", err)
+			}
+			compiled := tc.cfg.WithCompiledProfile(cp)
+			if compiled.compiled.errorFormat == "" {
+				t.Fatalf("expected non-empty pre-indexed errorFormat for %s", tc.name)
+			}
+			wantStatus, wantErr := tc.cfg.Rejection(http.StatusBadRequest, tc.headers, []byte(tc.body))
+			gotStatus, gotErr := compiled.Rejection(http.StatusBadRequest, tc.headers, []byte(tc.body))
+			if gotStatus != wantStatus || !reflect.DeepEqual(gotErr, wantErr) {
+				t.Fatalf("compiled Rejection = (%d, %+v), want (%d, %+v)", gotStatus, gotErr, wantStatus, wantErr)
+			}
+		})
+	}
+}

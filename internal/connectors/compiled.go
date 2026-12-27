@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
 type defaultsKey struct {
@@ -31,6 +32,7 @@ func (d compiledDefaults) clone() (map[string]json.RawMessage, []DefaultProvenan
 // indexed runtime lookups compiled once during Snapshot.Compile.
 type CompiledProfile struct {
 	profile           Profile
+	errorFormat       vendors.ErrorFormat
 	operationDefaults map[string]compiledDefaults
 	bindingDefaults   map[defaultsKey]compiledDefaults
 	models            map[string]string
@@ -49,7 +51,8 @@ func (c Config) CompileProfile() (*CompiledProfile, error) {
 	}
 
 	compiled := &CompiledProfile{
-		profile: p,
+		profile:     p,
+		errorFormat: c.resolveErrorFormat(p),
 	}
 
 	if len(c.OperationDefaults) > 0 {
