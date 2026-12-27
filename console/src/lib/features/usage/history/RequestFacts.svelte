@@ -142,7 +142,7 @@
       <dd>{data.surface}</dd>
     </div>
     <div>
-      <dt>Runtime generation</dt>
+      <dt>Config snapshot</dt>
       <dd class="mono">{data.runtime_generation_id}</dd>
     </div>
     <div>

@@ -34,6 +34,57 @@ const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
 const REMOVE_ACTION_RE = /\b(?:remove|delete)\b/i;
 const LIST_MUTATION_RE = /\.(?:filter|splice)\s*\(/;
 const FOCUS_HANDOFF_IMPORT_RE = /(?:^|\/)focusHandoff(?:\.[cm]?[jt]s)?$/;
+const BANNED_JARGON_PATTERNS = [
+  { term: 'runtime generation', re: /\bruntime generations?\b/i },
+  { term: 'read_payloads', re: /(?<![a-z0-9_])read_payloads(?![a-z0-9_])/i },
+  { term: 'raw-vector-storage/', re: /raw-vector-storage\//i },
+  { term: 'immutable revision', re: /\bimmutable revisions?\b/i }
+];
+const COPY_BEARING_ATTRS = new Set([
+  'label',
+  'title',
+  'caption',
+  'emptyTitle',
+  'emptyText',
+  'loading',
+  'placeholder',
+  'hint',
+  'description',
+  'aria-label',
+  'errorTitle',
+  'failure',
+  'submit',
+  'confirmLabel',
+  'body',
+  'help'
+]);
+
+/** @param {string} text */
+function findBannedJargon(text) {
+  for (const entry of BANNED_JARGON_PATTERNS) {
+    if (entry.re.test(text)) return entry.term;
+  }
+  return null;
+}
+
+/**
+ * @param {AstNode | null | undefined} expr
+ * @returns {string[]}
+ */
+function collectStaticTemplateStrings(expr) {
+  if (!expr) return [];
+  if (expr.type === 'Literal' && typeof expr.value === 'string') return [expr.value];
+  if (expr.type === 'TemplateLiteral') {
+    return (expr.quasis ?? []).map(/** @param {AstNode} q */ (q) => q.value?.cooked ?? q.value?.raw ?? '');
+  }
+  if (expr.type === 'ConditionalExpression') {
+    return [...collectStaticTemplateStrings(expr.consequent), ...collectStaticTemplateStrings(expr.alternate)];
+  }
+  if (expr.type === 'LogicalExpression' || expr.type === 'BinaryExpression') {
+    return [...collectStaticTemplateStrings(expr.left), ...collectStaticTemplateStrings(expr.right)];
+  }
+  return [];
+}
 
 /** @param {AstNode} attr */
 function getAttrName(attr) {
@@ -1275,6 +1326,75 @@ export const consoleUxPlugin = {
             for (const { node, onclickAttr } of candidates) {
               if (onclickMutatesList(onclickAttr, sourceCode, scriptFunctions)) {
                 context.report({ node, messageId: 'missingFocusHandoff' });
+              }
+            }
+          }
+        };
+      }
+    },
+
+    'no-backend-jargon': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow internal backend jargon (runtime generation, read_payloads, raw-vector-storage/, immutable revision) in Svelte template copy.'
+        },
+        schema: [],
+        messages: {
+          bannedJargon:
+            'Avoid internal backend jargon "{{term}}" in user-facing template copy. Use plain operator language instead.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        return {
+          /** @param {AstNode} node */
+          SvelteText(node) {
+            if (typeof node.value !== 'string') return;
+            const term = findBannedJargon(node.value);
+            if (term) {
+              context.report({ node, messageId: 'bannedJargon', data: { term } });
+            }
+          },
+          /** @param {AstNode} node */
+          SvelteAttribute(node) {
+            const attrName = getAttrName(node);
+            if (!attrName || !COPY_BEARING_ATTRS.has(attrName)) return;
+            const staticValue = getStaticStringAttrValue(node);
+            if (staticValue !== null) {
+              const term = findBannedJargon(staticValue);
+              if (term) {
+                context.report({ node, messageId: 'bannedJargon', data: { term } });
+              }
+              return;
+            }
+            for (const part of node.value ?? []) {
+              if (part.type === 'SvelteLiteral' && typeof part.value === 'string') {
+                const term = findBannedJargon(part.value);
+                if (term) {
+                  context.report({ node, messageId: 'bannedJargon', data: { term } });
+                  return;
+                }
+              } else if (part.type === 'SvelteMustacheTag') {
+                for (const text of collectStaticTemplateStrings(part.expression)) {
+                  const term = findBannedJargon(text);
+                  if (term) {
+                    context.report({ node, messageId: 'bannedJargon', data: { term } });
+                    return;
+                  }
+                }
+              }
+            }
+          },
+          /** @param {AstNode} node */
+          SvelteMustacheTag(node) {
+            if (node.parent?.type === 'SvelteAttribute') return;
+            for (const text of collectStaticTemplateStrings(node.expression)) {
+              const term = findBannedJargon(text);
+              if (term) {
+                context.report({ node, messageId: 'bannedJargon', data: { term } });
+                return;
               }
             }
           }

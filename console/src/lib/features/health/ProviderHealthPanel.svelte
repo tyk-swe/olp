@@ -280,7 +280,7 @@
     if (!canManage || busyById[provider.provider_id]) return;
     const confirmed = await confirmAction({
       title: `Disable ${provider.provider_name}?`,
-      body: 'This provider stops serving traffic as soon as the next runtime generation is published.',
+      body: 'This provider stops serving new traffic as soon as the update takes effect.',
       confirmLabel: 'Disable',
       danger: true
     });
@@ -329,12 +329,12 @@
       let committed = false;
       try {
         const detail = await getProvider(provider.provider_id);
-        const generation = await activateProvider({ id: detail.id, etag: detail.etag }, crypto.randomUUID());
+        await activateProvider({ id: detail.id, etag: detail.etag }, crypto.randomUUID());
         committed = true;
         setFeedback(provider.provider_id, {
           tone: 'success',
           kind: 'mutation',
-          message: `Activated in runtime generation ${generation}.`
+          message: 'Provider reactivated. Traffic resumes as soon as the update takes effect.'
         });
       } catch (error) {
         setFeedback(provider.provider_id, {
@@ -366,7 +366,7 @@
         setFeedback(provider.provider_id, {
           tone: 'success',
           kind: 'mutation',
-          message: 'Circuit breaker reset. Gateways clear cached state on their next poll.'
+          message: 'Circuit breaker reset. Traffic resumes automatically within a few seconds.'
         });
       } catch (error) {
         setFeedback(provider.provider_id, {

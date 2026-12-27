@@ -399,6 +399,8 @@ describe('PlaygroundResult tool execution timeline', () => {
     expect(items[0]?.textContent).toContain('{"status":"open"}');
     expect(items[1]?.textContent).toContain('id: expected string, got number');
     expect(items[2]?.textContent).toContain('Approval required');
+    expect(timeline!.textContent).toContain('can modify data or external state');
+    expect(timeline!.textContent).not.toContain('read_only');
 
     const approveBtn = [...timeline!.querySelectorAll('button')].find((btn) =>
       btn.textContent?.includes('Approve close_ticket')

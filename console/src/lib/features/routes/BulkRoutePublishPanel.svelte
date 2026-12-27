@@ -101,7 +101,7 @@
 
   <p class="publish-note muted">
     Publishes {candidates.length}
-    {candidates.length === 1 ? 'route' : 'routes'} in 1 atomic runtime generation.
+    {candidates.length === 1 ? 'route' : 'routes'} together.
   </p>
 </div>
 

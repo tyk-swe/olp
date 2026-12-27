@@ -21,7 +21,8 @@ const linter = new ESLint({
         'console-ux/no-dangling-aria-controls': 'error',
         'console-ux/no-noninteractive-title': 'error',
         'console-ux/require-unmount-focus-handoff': 'error',
-        'console-ux/require-form-field-required': 'error'
+        'console-ux/require-form-field-required': 'error',
+        'console-ux/no-backend-jargon': 'error'
       }
     }
   ]
@@ -518,6 +519,34 @@ describe('console-ux ESLint rules', () => {
             <input {...attributes} required={false} />
           {/snippet}
         </FormField>
+      `)
+    ).toEqual([]);
+  });
+
+  it('flags banned internal backend jargon in Svelte template copy while allowing plain language and script identifiers', async () => {
+    expect(await lintSvelte(`<p>Activated in runtime generation 12.</p>`)).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<p>You do not have <code>read_payloads</code> permission.</p>`)).toContain(
+      'console-ux/no-backend-jargon'
+    );
+    expect(
+      await lintSvelte(`<small>Keeps native vector bytes with <code>raw-vector-storage/1</code>.</small>`)
+    ).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<Button>Inspect immutable revision</Button>`)).toContain('console-ux/no-backend-jargon');
+    expect(
+      await lintSvelte(`<QueryTable {query} emptyTitle="None" emptyText="Publish the first immutable revision." />`)
+    ).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<p>{'Published in runtime generation'}</p>`)).toContain('console-ux/no-backend-jargon');
+
+    // Allowed: plain operator language and script-level identifiers/contracts
+    expect(
+      await lintSvelte(`
+        <script>
+          const scopeLabels = { read_payloads: 'Read captured request payloads' };
+          const header = 'raw-vector-storage/1';
+        </script>
+        <p>You need the "Read captured request payloads" permission to inspect captured payload content.</p>
+        <small>Preserves raw native embedding vectors.</small>
+        <Button>Inspect revision</Button>
       `)
     ).toEqual([]);
   });

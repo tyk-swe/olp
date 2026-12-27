@@ -5,6 +5,7 @@
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
+  import EntityName from '#lib/components/EntityName.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { staticOptions } from '#lib/components/entityOptions.js';
   import FormField from '#lib/components/FormField.svelte';
@@ -13,7 +14,9 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { userLookup } from '#lib/domain/entityLookup.svelte.js';
   import { publicationKeys, type PublicationKind } from '#lib/domain/publications/api.js';
   import { readResult } from '#lib/editing/result.js';
   import { listServers } from '#lib/features/agents/servers/serverApi.js';
@@ -92,6 +95,7 @@
     enabled: Boolean(current),
     notifyOnChangeProps: 'all'
   }));
+  const users = userLookup(() => Boolean(current));
 
   const revisionList = $derived(revisionsQuery.data ?? []);
   const projectSource = staticOptions(() => projects.map((project) => ({ value: project.id, label: project.name })));
@@ -257,16 +261,35 @@
         loading="Loading revision history…"
         keepOnRefreshError
         emptyTitle="No published revisions yet"
-        emptyText="Publish this draft to record the first immutable revision."
+        emptyText="Publish this draft to record the first revision."
         columns={['Revision', 'Created', 'Digest', 'Labels', { label: 'Actions', hidden: true }]}
       >
         {#snippet row(item)}
-          <td><code>{item.id}</code></td>
           <td>
-            {formatDate(item.created_at)}<br />
-            <small class="revision-creator">By <code>{item.created_by}</code></small>
+            <TruncatedValue value={item.id} display={item.id.slice(0, 8)} label="Revision ID" mono />
           </td>
-          <td><code>{item.digest.slice(0, 12)}</code></td>
+          <td>
+            {formatDate(item.created_at)}
+            {#if item.created_by}
+              <br />
+              <small class="revision-creator">
+                By
+                {#if users.name(item.created_by)}
+                  <EntityName id={item.created_by} lookup={users} inline />
+                {:else}
+                  <TruncatedValue
+                    value={item.created_by}
+                    display={item.created_by.slice(0, 8)}
+                    label="Creator ID"
+                    mono
+                  />
+                {/if}
+              </small>
+            {/if}
+          </td>
+          <td>
+            <TruncatedValue value={item.digest} display={item.digest.slice(0, 12)} label="Revision digest" mono />
+          </td>
           <td>
             <div class="badge-group">
               {#if item.current}
@@ -361,7 +384,7 @@
           busy={busyKey === 'inspect' || busyKey === `inspect:${draft.revisionID}`}
           onclick={() => onInspect(draft.revisionID)}
         >
-          Inspect immutable revision
+          Inspect revision
         </Button>
         {#if kind === 'prompts'}
           <Button

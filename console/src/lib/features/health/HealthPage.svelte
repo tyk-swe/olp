@@ -93,22 +93,22 @@
 
 {#if readiness.data && access.globalScope}
   <section class="section" aria-labelledby="runtime-title">
-    <h2 id="runtime-title">Runtime generations</h2>
+    <h2 id="runtime-title">Configuration snapshots</h2>
     <QueryTable
       query={generations}
       rows={generations.data?.items}
       key={(generation) => generation.id}
-      label="Runtime generation history"
-      loading="Loading runtime generations…"
-      columns={['Generation', 'Digest', 'Activated by', 'Created', 'Gateway state']}
-      caption="Recently published immutable runtime generations"
-      emptyTitle="No runtime generations"
-      emptyText="Published immutable runtime generations will appear here after configuration changes."
+      label="Configuration snapshot history"
+      loading="Loading configuration snapshots…"
+      columns={['Snapshot', 'Digest', 'Activated by', 'Created', 'Gateway state']}
+      caption="Recently published configuration snapshots"
+      emptyTitle="No configuration snapshots"
+      emptyText="Published configuration snapshots will appear here after configuration changes."
       emptyWhen={false}
-      failure={errorMessage(generations.error, 'Runtime generations are unavailable.')}
+      failure={errorMessage(generations.error, 'Configuration snapshots are unavailable.')}
       compact
       busy={generations.isPlaceholderData}
-      pages={{ state: generationPagination, next: generations.data?.nextCursor, label: 'Runtime generation pages' }}
+      pages={{ state: generationPagination, next: generations.data?.nextCursor, label: 'Configuration snapshot pages' }}
     >
       {#snippet row(generation)}
         <td><strong>#{generation.sequence}</strong></td>
