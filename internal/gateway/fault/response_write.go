@@ -29,7 +29,9 @@ type StreamWriter struct {
 	// Headers adds the streamed request's own headers, once as the stream is
 	// committed and once as it finishes. A writer that only reports an error
 	// has none.
-	Headers           *StreamHeaders
+	Headers *StreamHeaders
+	// ContentType overrides the default stream Content-Type when non-empty.
+	ContentType       string
 	Committed         bool
 	Written           int64
 	SSEErrorDeadline  time.Time
@@ -37,6 +39,16 @@ type StreamWriter struct {
 	deadlineUpdated   time.Time
 	terminalDelivered bool
 	nextSequence      int
+}
+
+func (sw *StreamWriter) isBedrock() bool {
+	return sw.Family == wire.Bedrock || sw.Family == wire.BedrockInvoke
+}
+
+// MarkTerminalDelivered records that a terminal failure frame has already been
+// written to the client so Finish will not append a synthetic error frame.
+func (sw *StreamWriter) MarkTerminalDelivered() {
+	sw.terminalDelivered = true
 }
 
 type StreamHeaders struct {
@@ -82,10 +94,14 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 	}
 	if !sw.Committed {
 		h := sw.W.Header()
-		h.Set("Content-Type", "text/event-stream; charset=utf-8")
-		if sw.Family == wire.Bedrock {
-			h.Set("Content-Type", "application/vnd.amazon.eventstream")
+		contentType := sw.ContentType
+		if contentType == "" {
+			contentType = "text/event-stream; charset=utf-8"
+			if sw.isBedrock() {
+				contentType = "application/vnd.amazon.eventstream"
+			}
 		}
+		h.Set("Content-Type", contentType)
 		h.Set("X-Accel-Buffering", "no")
 		if sw.Headers != nil && sw.Headers.Opening != nil {
 			sw.Headers.Opening(h)
@@ -253,7 +269,7 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 	// The response is committed: signal the failure in-band the way the
 	// official SDKs detect it, then end the stream without a completion
 	// marker so the client cannot mistake it for success.
-	if sw.Family == wire.Bedrock {
+	if sw.isBedrock() {
 		rc := sw.controller()
 		headers := eventstream.Headers{}
 		headers.Set(":message-type", eventstream.StringValue("exception"))

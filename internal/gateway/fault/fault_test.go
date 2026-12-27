@@ -579,6 +579,90 @@ func TestBedrockStreamWriterExceptionHeaders(t *testing.T) {
 			t.Fatalf("X-Amzn-Errortype = %q, want ThrottlingException", got)
 		}
 	})
+
+	t.Run("wire.BedrockInvoke uncommitted delegates to WriteSurfaceError", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.BedrockInvoke}
+		failure := ServerError(http.StatusBadGateway, "upstream_error", "Stream ended early.")
+		if status := sw.Finish(failure, false); status != http.StatusBadGateway {
+			t.Fatalf("Finish status = %d, want 502", status)
+		}
+		if got := rec.Header().Get("X-Amzn-Errortype"); got != "InternalServerException" {
+			t.Fatalf("X-Amzn-Errortype = %q, want InternalServerException", got)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "application/json" {
+			t.Fatalf("Content-Type = %q, want application/json", got)
+		}
+	})
+
+	t.Run("wire.BedrockInvoke committed emits EventStream exception and default Content-Type", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.BedrockInvoke}
+		if err := sw.Emit([]byte("frame")); err != nil {
+			t.Fatal(err)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "application/vnd.amazon.eventstream" {
+			t.Fatalf("Content-Type = %q, want application/vnd.amazon.eventstream", got)
+		}
+		failure := ServerError(http.StatusBadGateway, "upstream_error", "Mid-stream failure.")
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("Finish status = %d, want 200", status)
+		}
+		tail := bytes.TrimPrefix(rec.Body.Bytes(), []byte("frame"))
+		msg, err := eventstream.NewDecoder().Decode(bytes.NewReader(tail), nil)
+		if err != nil {
+			t.Fatalf("decode EventStream exception: %v", err)
+		}
+		if msg.Headers.Get(":message-type") != eventstream.StringValue("exception") ||
+			msg.Headers.Get(":content-type") != eventstream.StringValue("application/json") ||
+			msg.Headers.Get(":exception-type") != eventstream.StringValue("internalServerException") {
+			t.Fatalf("unexpected exception headers: %+v", msg.Headers)
+		}
+	})
+
+	t.Run("wire.BedrockInvoke preserves non-empty upstream ContentType", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.BedrockInvoke, ContentType: "application/vnd.amazon.eventstream; charset=binary"}
+		if err := sw.Emit([]byte("frame")); err != nil {
+			t.Fatal(err)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "application/vnd.amazon.eventstream; charset=binary" {
+			t.Fatalf("Content-Type = %q, want preserved upstream Content-Type", got)
+		}
+	})
+
+	t.Run("MarkTerminalDelivered suppresses synthetic exception frame", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.BedrockInvoke}
+		if err := sw.Emit([]byte("redacted-error-frame")); err != nil {
+			t.Fatal(err)
+		}
+		sw.MarkTerminalDelivered()
+		failure := ServerError(http.StatusBadGateway, "upstream_error", "Provider failed.")
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("Finish status = %d, want 200", status)
+		}
+		if got := rec.Body.String(); got != "redacted-error-frame" {
+			t.Fatalf("body = %q, want only delivered terminal frame", got)
+		}
+	})
+
+	t.Run("cancelled bedrock stream omits exception frame", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.BedrockInvoke, Committed: true}
+		failure := ServerError(http.StatusBadGateway, "client_delivery_failed", "Client gone.")
+		if status := sw.Finish(failure, true); status != 0 {
+			t.Fatalf("Finish status = %d, want 0", status)
+		}
+		if rec.Body.Len() != 0 {
+			t.Fatalf("expected no exception frame on cancellation, got %d bytes", rec.Body.Len())
+		}
+	})
 }
 
 func TestSurfaceErrorHTTP408And409Mappings(t *testing.T) {

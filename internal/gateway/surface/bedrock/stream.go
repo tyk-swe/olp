@@ -1,6 +1,7 @@
 package bedrock
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/aws/smithy-go/eventstream"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -133,7 +133,6 @@ type bedrockStreamState struct {
 	authoritativeUsage bool
 	initialUsage       bool
 	finalUsage         bool
-	deadlineUpdated    time.Time
 }
 
 func (st *bedrockStreamState) observeUsage(observation protocols.BedrockObservation) bool {
@@ -153,34 +152,30 @@ func (st *bedrockStreamState) observeUsage(observation protocols.BedrockObservat
 }
 
 func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resp *kernel.PinnedResponse) {
-	contentType := resp.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/vnd.amazon.eventstream"
-	}
-	w.Header().Set("Content-Type", contentType)
-	x.ResponseHeaders(w.Header(), true)
-	w.WriteHeader(http.StatusOK)
+	sw := x.StreamWriter(w)
+	sw.ContentType = resp.Header.Get("Content-Type")
 	resp.Exchange.Delivery(usage.ClientUnobserved)
-	rc := http.NewResponseController(w)
 	encoder := eventstream.NewEncoder()
 	limit := int(s.kernel.Entry.Config.MaxEventBytes)
 	if limit <= 0 {
 		limit = 1 << 20
 	}
 	st := bedrockStreamState{class: kernel.ClassProtocol}
-	for s.relayStreamFrame(ctx, w, rc, encoder, x, resp, limit, &st) {
+	for s.relayStreamFrame(ctx, sw, encoder, x, resp, limit, &st) {
 	}
 	completeUsage := st.terminal && (st.authoritativeUsage || st.initialUsage && st.finalUsage)
 	resp.Exchange.ObserveUsage(st.usage, completeUsage)
 	resp.Exchange.RecordEvidence()
+	cancelled := st.class == kernel.ClassCancelled
 	if st.failure != nil {
 		x.Accounting.Failure = st.failure
-		resp.Exchange.Interrupt(st.class, st.class == kernel.ClassCancelled)
+		resp.Exchange.Interrupt(st.class, cancelled)
 	}
-	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: true, Err: st.failure, Cancelled: st.class == kernel.ClassCancelled}, http.StatusOK)
+	status := sw.Finish(st.failure, cancelled)
+	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: sw.Committed, Err: st.failure, Cancelled: cancelled}, status)
 }
 
-func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, encoder *eventstream.Encoder, x *kernel.Run, resp *kernel.PinnedResponse, limit int, st *bedrockStreamState) bool {
+func (s surface) relayStreamFrame(ctx context.Context, sw *fault.StreamWriter, encoder *eventstream.Encoder, x *kernel.Run, resp *kernel.PinnedResponse, limit int, st *bedrockStreamState) bool {
 	message, err := awsframe.ReadEvent(resp.Body, limit)
 	if errors.Is(err, io.EOF) {
 		if !st.terminal {
@@ -220,20 +215,22 @@ func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc
 	if observation.Terminal && !observation.Failed {
 		resp.Exchange.Complete(kernel.ClassSuccess)
 	}
-	if now := time.Now(); st.deadlineUpdated.IsZero() || now.Sub(st.deadlineUpdated) >= time.Second {
-		_ = rc.SetWriteDeadline(now.Add(fault.ResponseWriteTimeout))
-		st.deadlineUpdated = now
+	var encoded bytes.Buffer
+	if err := encoder.Encode(&encoded, message); err != nil {
+		resp.Exchange.InvalidNative()
+		st.failure = fault.ServerError(http.StatusBadGateway, "upstream_error", "The native stream event could not be encoded.")
+		return false
 	}
-	if err := encoder.Encode(w, message); err != nil {
+	if err := sw.Emit(encoded.Bytes()); err != nil {
+		if sw.Committed {
+			resp.Exchange.Delivery(usage.ClientPartial)
+		}
 		st.failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The native stream could not be delivered.")
 		st.class = kernel.ClassCancelled
 		return false
 	}
-	if err := rc.Flush(); err != nil {
-		resp.Exchange.Delivery(usage.ClientPartial)
-		st.failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The native stream could not be delivered.")
-		st.class = kernel.ClassCancelled
-		return false
+	if observation.Failed {
+		sw.MarkTerminalDelivered()
 	}
 	x.Delivered(s.kernel.Entry.Now())
 	if st.terminal {
