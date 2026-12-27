@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
@@ -142,6 +144,345 @@ func TestAnthropicResourceRefusals(t *testing.T) {
 		}
 		if w.Code != tc.status || json.Unmarshal(w.Body.Bytes(), &resp) != nil || resp.Type != "error" || resp.Error.Type == "" || !strings.Contains(resp.Error.Message, tc.detail) {
 			t.Fatalf("%s %s got %d %s", tc.method, tc.path, w.Code, w.Body)
+		}
+	}
+}
+
+func TestCommonModelFromDoc(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		body      string
+		wantModel string
+		wantOK    bool
+	}{
+		{
+			name:      "single item",
+			body:      `{"requests":[` + batchLine("a", "claude-route") + `]}`,
+			wantModel: "claude-route",
+			wantOK:    true,
+		},
+		{
+			name:      "multiple matching items with escaped string",
+			body:      `{"requests":[` + batchLine("a", `claude\u002droute`) + `,` + batchLine("b", "claude-route") + `]}`,
+			wantModel: "claude-route",
+			wantOK:    true,
+		},
+		{
+			name:   "mismatched models",
+			body:   `{"requests":[` + batchLine("a", "one") + `,` + batchLine("b", "two") + `]}`,
+			wantOK: false,
+		},
+		{
+			name:   "empty requests",
+			body:   `{"requests":[]}`,
+			wantOK: false,
+		},
+		{
+			name:   "non-object root",
+			body:   `[]`,
+			wantOK: false,
+		},
+		{
+			name:   "missing model",
+			body:   `{"requests":[{"custom_id":"a","params":{"messages":[{"role":"user","content":"hi"}],"max_tokens":10}}]}`,
+			wantOK: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			doc, err := oif.ParseJSON([]byte(tc.body), oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(tc.body)})
+			if err != nil {
+				t.Fatalf("oif.ParseJSON failed: %v", err)
+			}
+			got, ok := commonModelFromDoc(doc)
+			if ok != tc.wantOK || got != tc.wantModel {
+				t.Fatalf("commonModelFromDoc = (%q, %v), want (%q, %v)", got, ok, tc.wantModel, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestParseBatchRequestRejections(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		body      string
+		routeSlug string
+		wantMsg   string
+	}{
+		{
+			name:      "non-object body",
+			body:      `[]`,
+			routeSlug: "claude-route",
+			wantMsg:   "The request body must be a JSON object containing requests.",
+		},
+		{
+			name:      "empty requests array",
+			body:      `{"requests":[]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests must contain between 1 and 100000 entries.",
+		},
+		{
+			name:      "non-object entry",
+			body:      `{"requests":[123]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0] must be an object containing custom_id and params.",
+		},
+		{
+			name:      "missing params",
+			body:      `{"requests":[{"custom_id":"a"}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0] must contain custom_id and params.",
+		},
+		{
+			name:      "invalid custom_id chars",
+			body:      `{"requests":[` + batchLine("bad id!", "claude-route") + `]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].custom_id is invalid.",
+		},
+		{
+			name:      "non-string custom_id",
+			body:      `{"requests":[{"custom_id":42,"params":{"model":"claude-route","messages":[{"role":"user","content":"hi"}],"max_tokens":10}}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].custom_id is invalid.",
+		},
+		{
+			name:      "duplicate custom_id",
+			body:      `{"requests":[` + batchLine("dup", "claude-route") + `,` + batchLine("dup", "claude-route") + `]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[1].custom_id is duplicated.",
+		},
+		{
+			name:      "params not object",
+			body:      `{"requests":[{"custom_id":"a","params":[]}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].params must be an object.",
+		},
+		{
+			name:      "stream true unsupported",
+			body:      `{"requests":[{"custom_id":"a","params":{"model":"claude-route","stream":true,"messages":[{"role":"user","content":"hi"}],"max_tokens":10}}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].params.stream is unsupported.",
+		},
+		{
+			name:      "invalid params missing max_tokens",
+			body:      `{"requests":[{"custom_id":"a","params":{"model":"claude-route","messages":[{"role":"user","content":"hi"}]}}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].params is invalid.",
+		},
+		{
+			name:      "mismatched common model when routeSlug empty",
+			body:      `{"requests":[` + batchLine("a", "one") + `,` + batchLine("b", "two") + `]}`,
+			routeSlug: "",
+			wantMsg:   "A single common params.model or X-OLP-Route is required.",
+		},
+		{
+			name:      "container_upload rejected",
+			body:      `{"requests":[{"custom_id":"a","params":{"model":"claude-route","max_tokens":10,"messages":[{"role":"user","content":[{"type":"container_upload","file_id":"f1"}]}]}}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].params contains an invalid file source.",
+		},
+		{
+			name:      "invalid file source extra field",
+			body:      `{"requests":[{"custom_id":"a","params":{"model":"claude-route","max_tokens":10,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"f1","extra":true}}]}]}}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].params contains an invalid file source.",
+		},
+		{
+			name:      "invalid file source empty file_id",
+			body:      `{"requests":[{"custom_id":"a","params":{"model":"claude-route","max_tokens":10,"messages":[{"role":"user","content":[{"type":"image","source":{"type":"file","file_id":""}}]}]}}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].params contains an invalid file source.",
+		},
+		{
+			name:      "invalid file source nested in tool_result",
+			body:      `{"requests":[{"custom_id":"a","params":{"model":"claude-route","max_tokens":10,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"file","file_id":123}}]}]}]}}]}`,
+			routeSlug: "claude-route",
+			wantMsg:   "requests[0].params contains an invalid file source.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			doc, err := oif.ParseJSON([]byte(tc.body), oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(tc.body)})
+			if err != nil {
+				t.Fatalf("oif.ParseJSON failed: %v", err)
+			}
+			_, faultErr := parseBatchRequest(doc, tc.routeSlug)
+			if faultErr == nil || faultErr.Status != http.StatusBadRequest || faultErr.Message != tc.wantMsg {
+				t.Fatalf("parseBatchRequest error = %v, want 400 %q", faultErr, tc.wantMsg)
+			}
+		})
+	}
+}
+
+func TestParseBatchRequestVerifyModelsAndSplice(t *testing.T) {
+	t.Parallel()
+	// Exercises:
+	// - top-level unknown field ("extra") stripped in outbound {"requests":...}
+	// - messages appearing before system, and model appearing after messages (out-of-order byte spans)
+	// - nested tool_result file references, system file references, image & document file references
+	// - tool_use application JSON untouched (even with fake file_id and container_upload)
+	// - JSON-escaped model and file_id values
+	// - JSON-escaped replacement strings with quotes and backslashes
+	// - duplicate keys normalized by oif.ParseJSON
+	body := `{
+		"extra": "must-not-be-forwarded",
+		"requests": [
+			{
+				"custom_id": "req-1",
+				"params": {
+					"messages": [
+						{
+							"role": "user",
+							"content": [
+								{"type": "image", "source": {"type": "file", "file_id": "file\u005f1"}},
+								{"type": "tool_use", "id": "tu1", "name": "inspect", "input": {"type": "container_upload", "source": {"type": "file", "file_id": "file_1"}}},
+								{"type": "tool_result", "tool_use_id": "tu1", "content": [
+									{"type": "document", "source": {"type": "file", "file_id": "file_2"}}
+								]}
+							]
+						}
+					],
+					"system": [
+						{"type": "document", "source": {"type": "file", "file_id": "file_1"}}
+					],
+					"max_tokens": 64,
+					"model": "stale-model",
+					"model": "claude\u002droute"
+				}
+			}
+		]
+	}`
+	doc, err := oif.ParseJSON([]byte(body), oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
+	if err != nil {
+		t.Fatalf("oif.ParseJSON failed: %v", err)
+	}
+	parsed, faultErr := parseBatchRequest(doc, "claude-route")
+	if faultErr != nil {
+		t.Fatalf("parseBatchRequest failed: %v", faultErr)
+	}
+	if parsed.itemCount != 1 {
+		t.Fatalf("itemCount = %d, want 1", parsed.itemCount)
+	}
+	if len(parsed.fileIDs) != 2 || parsed.fileIDs[0] != "file_1" || parsed.fileIDs[1] != "file_2" {
+		t.Fatalf("fileIDs = %v, want [file_1 file_2]", parsed.fileIDs)
+	}
+	if err := parsed.verifyModels("claude-route", "claude-3-5-sonnet"); err != nil {
+		t.Fatalf("verifyModels failed: %v", err)
+	}
+	if err := parsed.verifyModels("other-route", "other-model"); err == nil || err.Message != "requests[0].params.model does not match the route." {
+		t.Fatalf("verifyModels mismatch = %v", err)
+	}
+
+	boundModel := `claude-"upstream"\v1`
+	files := []*resources.Resource{
+		{ID: "file_1", UpstreamID: `up_"1"\a`},
+		{ID: "file_2", UpstreamID: "up_2"},
+	}
+	spliced, faultErr := parsed.splice(boundModel, files)
+	if faultErr != nil {
+		t.Fatalf("splice failed: %v", faultErr)
+	}
+
+	var out map[string]any
+	if err := json.Unmarshal(spliced, &out); err != nil {
+		t.Fatalf("spliced output is not valid JSON: %v\n%s", err, spliced)
+	}
+	if _, hasExtra := out["extra"]; hasExtra {
+		t.Fatalf("top-level unknown field was forwarded: %s", spliced)
+	}
+	if len(out) != 1 {
+		t.Fatalf("expected only requests key, got %v", out)
+	}
+	reqs := out["requests"].([]any)
+	params := reqs[0].(map[string]any)["params"].(map[string]any)
+	if params["model"] != boundModel {
+		t.Fatalf("params.model = %q, want %q", params["model"], boundModel)
+	}
+	sysFileID := params["system"].([]any)[0].(map[string]any)["source"].(map[string]any)["file_id"]
+	if sysFileID != `up_"1"\a` {
+		t.Fatalf("system file_id = %q, want %q", sysFileID, `up_"1"\a`)
+	}
+	content := params["messages"].([]any)[0].(map[string]any)["content"].([]any)
+	if got := content[0].(map[string]any)["source"].(map[string]any)["file_id"]; got != `up_"1"\a` {
+		t.Fatalf("image file_id = %q, want %q", got, `up_"1"\a`)
+	}
+	if got := content[1].(map[string]any)["input"].(map[string]any)["source"].(map[string]any)["file_id"]; got != "file_1" {
+		t.Fatalf("tool_use input was modified: got %q, want %q", got, "file_1")
+	}
+	if got := content[2].(map[string]any)["content"].([]any)[0].(map[string]any)["source"].(map[string]any)["file_id"]; got != "up_2" {
+		t.Fatalf("tool_result nested file_id = %q, want %q", got, "up_2")
+	}
+
+	// Missing file mapping must fail cleanly.
+	if _, err := parsed.splice(boundModel, files[:1]); err == nil || err.Message != "A referenced file could not be bound." {
+		t.Fatalf("expected missing file error, got %v", err)
+	}
+}
+
+func buildBenchBatchPayload(count int, withFiles bool) []byte {
+	var b strings.Builder
+	b.Grow(count * 240)
+	b.WriteString(`{"requests":[`)
+	for i := range count {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		if withFiles {
+			fmt.Fprintf(&b, `{"custom_id":"req-%d","params":{"model":"claude-route","max_tokens":256,"messages":[{"role":"user","content":[{"type":"text","text":"summarize"},{"type":"document","source":{"type":"file","file_id":"file_%d"}}]}]}}`, i, i%8)
+		} else {
+			fmt.Fprintf(&b, `{"custom_id":"req-%d","params":{"model":"claude-route","max_tokens":256,"messages":[{"role":"user","content":"hello world %d"}]}}`, i, i)
+		}
+	}
+	b.WriteString(`]}`)
+	return []byte(b.String())
+}
+
+func BenchmarkAnthropicBatchPipeline(b *testing.B) {
+	files := make([]*resources.Resource, 8)
+	for i := range files {
+		files[i] = &resources.Resource{
+			ID:         fmt.Sprintf("file_%d", i),
+			UpstreamID: fmt.Sprintf("file_upstream_%d", i),
+		}
+	}
+	for _, withFiles := range []bool{false, true} {
+		mode := "without_files"
+		if withFiles {
+			mode = "with_files"
+		}
+		for _, count := range []int{100, 1000, 10000} {
+			body := buildBenchBatchPayload(count, withFiles)
+			var benchFiles []*resources.Resource
+			if withFiles {
+				benchFiles = files
+			}
+			b.Run(fmt.Sprintf("%s/%d", mode, count), func(b *testing.B) {
+				b.ReportAllocs()
+				b.SetBytes(int64(len(body)))
+				for b.Loop() {
+					source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
+					if err != nil {
+						b.Fatal(err)
+					}
+					route, ok := commonModelFromDoc(source)
+					if !ok {
+						b.Fatal("commonModelFromDoc failed")
+					}
+					parsed, faultErr := parseBatchRequest(source, route)
+					if faultErr != nil {
+						b.Fatal(faultErr)
+					}
+					if faultErr = parsed.verifyModels(route, "claude-3-5-sonnet-20241022"); faultErr != nil {
+						b.Fatal(faultErr)
+					}
+					out, faultErr := parsed.splice("claude-3-5-sonnet-20241022", benchFiles)
+					if faultErr != nil || len(out) == 0 {
+						b.Fatalf("splice failed: %v", faultErr)
+					}
+				}
+			})
 		}
 	}
 }
