@@ -150,28 +150,3 @@ func (c Config) WrapDocument(doc oif.Document, encodedWire wire.Format) (oif.Doc
 	}
 	return wrapped, true, nil
 }
-
-func (c Config) WrapBody(body []byte, encodedWire wire.Format) ([]byte, error) {
-	hosting := c.Hosting()
-	if !envelopsMessages(hosting) {
-		return body, nil
-	}
-	if encodedWire != wire.Anthropic {
-		return nil, errors.New("Anthropic cloud profile requires the Messages dialect")
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(body, &fields) != nil || fields == nil {
-		return nil, errors.New("cloud request must be a JSON object")
-	}
-	p, _ := c.profile()
-	version, _ := json.Marshal(p.DialectRevision)
-	if prior, found := fields["anthropic_version"]; found && string(prior) != string(version) {
-		return nil, errors.New("native cloud version collides with the configured profile")
-	}
-	fields["anthropic_version"] = version
-	delete(fields, "model")
-	if hosting == "bedrock-anthropic-invoke" {
-		delete(fields, "stream")
-	}
-	return json.Marshal(fields)
-}
