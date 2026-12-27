@@ -1,12 +1,10 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
-  import CodeBlock from '#lib/components/CodeBlock.svelte';
-  import CopyButton from '#lib/components/CopyButton.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import CodeExportDialog, { type ExportLanguage } from '#lib/components/CodeExportDialog.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { nativeObject } from '#lib/nativeJson.js';
-  import { generateCodeSnippet, type ExportLanguage, type PromptReferenceExport } from './codeExport';
+  import { generateCodeSnippet, type PromptReferenceExport } from './codeExport';
   import { nativeOperationRequest } from './nativeOperation';
   import type { PlaygroundState } from './playgroundState.svelte';
   import { parseNativeValue } from './publicGateway';
@@ -29,12 +27,6 @@
   let selectedLaneIndex = $state('0');
   let promptExportMode = $state<PromptExportMode>('expanded');
   let promptTarget = $state<PromptTarget>('revision');
-
-  const languages = [
-    { value: 'curl', label: 'curl' },
-    { value: 'python', label: 'Python' },
-    { value: 'typescript', label: 'TypeScript' }
-  ];
 
   const promptExportModes = [
     { value: 'expanded', label: 'Expanded messages' },
@@ -229,69 +221,54 @@
   const warnings = $derived(exportResult.warnings);
 </script>
 
-<Dialog
-  title="Export code"
-  description="Copy a runnable snippet targeting the active route slug and client surface."
-  size="wide"
-  {onClose}
->
-  <div class="export-body stack">
-    <div class="export-controls">
+{#snippet compareControls()}
+  <SelectField label="Route lane" bind:value={selectedLaneIndex} options={laneOptions} />
+{/snippet}
+
+{#snippet exportNotice()}
+  {#if publishedPrompt}
+    <div class="prompt-controls" data-testid="export-prompt-controls">
       <SegmentedRadioGroup
-        label="Language"
-        name="playground-export-language"
-        value={language}
-        items={languages}
+        label="Prompt format"
+        name="playground-export-prompt-mode"
+        value={effectivePromptExportMode}
+        items={promptExportModes}
         onChange={(value) => {
-          if (value === 'curl' || value === 'python' || value === 'typescript') language = value;
+          if (value === 'expanded' || value === 'reference') promptExportMode = value;
         }}
       />
-      {#if isCompare && laneOptions.length > 1}
-        <SelectField label="Route lane" bind:value={selectedLaneIndex} options={laneOptions} />
+      {#if effectivePromptExportMode === 'reference'}
+        <SelectField label="Prompt target" bind:value={promptTarget} options={promptTargetOptions} />
       {/if}
     </div>
+  {/if}
 
-    {#if publishedPrompt}
-      <div class="export-controls" data-testid="export-prompt-controls">
-        <SegmentedRadioGroup
-          label="Prompt format"
-          name="playground-export-prompt-mode"
-          value={effectivePromptExportMode}
-          items={promptExportModes}
-          onChange={(value) => {
-            if (value === 'expanded' || value === 'reference') promptExportMode = value;
-          }}
-        />
-        {#if effectivePromptExportMode === 'reference'}
-          <SelectField label="Prompt target" bind:value={promptTarget} options={promptTargetOptions} />
-        {/if}
-      </div>
-    {/if}
-
-    {#if warnings.length > 0}
-      <div data-testid="export-validation-warnings">
-        <Callout tone="warning" title="Some request fields could not be exported">
-          <ul class="warning-list">
-            {#each warnings as warning (warning)}
-              <li>{warning}</li>
-            {/each}
-          </ul>
-        </Callout>
-      </div>
-    {/if}
-
-    <div class="snippet-wrap">
-      <div class="snippet-head">
-        <span class="surface-pill mono">{targetBadge}</span>
-        <CopyButton value={snippet} context="code snippet" class="button button-sm" />
-      </div>
-      <CodeBlock label="Exported code snippet" maxHeight="26rem" data-testid="export-code-snippet">{snippet}</CodeBlock>
+  {#if warnings.length > 0}
+    <div data-testid="export-validation-warnings">
+      <Callout tone="warning" title="Some request fields could not be exported">
+        <ul class="warning-list">
+          {#each warnings as warning (warning)}
+            <li>{warning}</li>
+          {/each}
+        </ul>
+      </Callout>
     </div>
-  </div>
-</Dialog>
+  {/if}
+{/snippet}
+
+<CodeExportDialog
+  description="Copy a runnable snippet targeting the active route slug and client surface."
+  languageGroupName="playground-export-language"
+  bind:language
+  {snippet}
+  badges={[targetBadge]}
+  controls={isCompare && laneOptions.length > 1 ? compareControls : undefined}
+  notice={publishedPrompt || warnings.length > 0 ? exportNotice : undefined}
+  {onClose}
+/>
 
 <style>
-  .export-controls {
+  .prompt-controls {
     display: flex;
     flex-wrap: wrap;
     align-items: end;
@@ -303,27 +280,5 @@
     padding-left: 1.125rem;
     display: grid;
     gap: 0.25rem;
-  }
-  .snippet-wrap {
-    display: grid;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-  .snippet-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-  .surface-pill {
-    padding: 0.125rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface-subtle);
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .snippet-wrap :global(.code-block) {
-    margin: 0;
   }
 </style>
