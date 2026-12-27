@@ -75,11 +75,6 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		writeStatusError(w, status)
 		return
 	}
-	version := requestProtocol(r)
-	if version == "" {
-		writeJSONError(w, http.StatusBadRequest, "unsupported_a2a_version", "Unsupported A2A version")
-		return
-	}
 	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaErr != nil || mediaType != "application/json" {
 		writeJSONError(w, http.StatusUnsupportedMediaType, "unsupported_binding", "Unsupported binding")
@@ -105,6 +100,11 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 	}
 	if request.JSONRPC != "2.0" || request.Method == "" {
 		fail(w, request.ID, -32600, "Request payload validation error")
+		return
+	}
+	version := requestProtocol(r)
+	if version == "" {
+		reply(w, request.ID, nil, rpcFailure(agents.ErrVersionNotSupported))
 		return
 	}
 	call := agents.Call{

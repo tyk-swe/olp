@@ -42,12 +42,19 @@ func requestProtocol(r *http.Request) string {
 }
 
 func protocolVersion(version string) string {
-	switch version {
-	case string(protocol.Version), "1.0.0":
+	if version == string(protocol.Version) {
 		return currentProtocol
-	default:
+	}
+	patch, ok := strings.CutPrefix(version, string(protocol.Version)+".")
+	if !ok || patch == "" || (len(patch) > 1 && patch[0] == '0') {
 		return ""
 	}
+	for i := range len(patch) {
+		if patch[i] < '0' || patch[i] > '9' {
+			return ""
+		}
+	}
+	return currentProtocol
 }
 
 type Runtime interface {

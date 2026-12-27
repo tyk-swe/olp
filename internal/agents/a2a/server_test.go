@@ -960,3 +960,214 @@ func TestRPCDecodeDispatchAndPushErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestRPCVersionNegotiation(t *testing.T) {
+	ownedTask := tasks.Task{
+		ID:         "public-task",
+		UpstreamID: "remote-task",
+		ContextID:  "remote-context",
+	}
+	newServer := func(t *testing.T) (http.Handler, string) {
+		t.Helper()
+		peer := rpcPeer{
+			get: func(*protocol.GetTaskRequest) (*protocol.Task, error) {
+				return &protocol.Task{
+					ID:     "remote-task",
+					Status: protocol.TaskStatus{State: protocol.TaskStateCompleted},
+				}, nil
+			},
+		}
+		return newTestRPCServer(t, rpcTaskStore{owned: ownedTask}, rpcPeers{peer: peer})
+	}
+
+	t.Run("supported versions", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			header string
+			query  string
+			id     string
+		}{
+			{name: "omitted defaults to current", id: "1"},
+			{name: "header 1.0", header: "1.0", id: "2"},
+			{name: "header 1.0.0", header: "1.0.0", id: "3"},
+			{name: "header 1.0.1", header: "1.0.1", id: `"req-101"`},
+			{name: "header 1.0.12", header: "1.0.12", id: "12"},
+			{name: "query 1.0.1", query: "1.0.1", id: "13"},
+			{name: "compatible header and query", header: "1.0.0", query: "1.0.1", id: `"compat"`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				mux, publicationID := newServer(t)
+				target := "/a2a/" + publicationID
+				if tc.query != "" {
+					target += "?A2A-Version=" + tc.query
+				}
+				body := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"GetTask","params":{"id":"public-task"}}`, tc.id)
+				req := httptest.NewRequest(http.MethodPost, target, bytes.NewBufferString(body))
+				req.Header.Set("Authorization", "Bearer olp_test_key")
+				req.Header.Set("Content-Type", "application/json")
+				if tc.header != "" {
+					req.Header.Set("A2A-Version", tc.header)
+				}
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusOK {
+					t.Fatalf("HTTP status = %d, body = %s, want 200", rec.Code, rec.Body.String())
+				}
+				var resp struct {
+					JSONRPC string          `json:"jsonrpc"`
+					ID      json.RawMessage `json:"id"`
+					Result  json.RawMessage `json:"result"`
+					Error   *struct {
+						Code    int    `json:"code"`
+						Message string `json:"message"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("unmarshal response %s: %v", rec.Body.String(), err)
+				}
+				if resp.Error != nil {
+					t.Fatalf("unexpected JSON-RPC error: (%d, %q)", resp.Error.Code, resp.Error.Message)
+				}
+				if resp.JSONRPC != "2.0" {
+					t.Fatalf("jsonrpc = %q, want 2.0", resp.JSONRPC)
+				}
+				if string(resp.ID) != tc.id {
+					t.Fatalf("JSON-RPC id = %s, want %s", string(resp.ID), tc.id)
+				}
+				if len(resp.Result) == 0 {
+					t.Fatalf("expected non-empty result, got %s", rec.Body.String())
+				}
+			})
+		}
+	})
+
+	t.Run("unsupported and malformed versions return -32009", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			header string
+			query  string
+			id     string
+		}{
+			{name: "older minor 0.3 with numeric id", header: "0.3", id: "42"},
+			{name: "newer minor 1.1 with string id", header: "1.1", id: `"req-11"`},
+			{name: "newer major 2.0", header: "2.0", id: "20"},
+			{name: "query unsupported 2.0", query: "2.0", id: `"q-20"`},
+			{name: "prerelease suffix 1.0.1-rc1", header: "1.0.1-rc1", id: "101"},
+			{name: "negative patch 1.0.-1", header: "1.0.-1", id: "102"},
+			{name: "signed positive patch 1.0.+1", header: "1.0.+1", id: "103"},
+			{name: "non-numeric patch 1.0.abc", header: "1.0.abc", id: "104"},
+			{name: "empty patch 1.0.", header: "1.0.", id: "105"},
+			{name: "leading zero patch 1.0.01", header: "1.0.01", id: "106"},
+			{name: "extra dot segment 1.0.1.0", header: "1.0.1.0", id: "107"},
+			{name: "v-prefixed v1.0", header: "v1.0", id: "108"},
+			{name: "conflicting header valid and query invalid", header: "1.0", query: "2.0", id: `"conflict-1"`},
+			{name: "conflicting header invalid and query valid", header: "2.0", query: "1.0.1", id: "109"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				mux, publicationID := newServer(t)
+				target := "/a2a/" + publicationID
+				if tc.query != "" {
+					target += "?A2A-Version=" + tc.query
+				}
+				body := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"GetTask","params":{"id":"public-task"}}`, tc.id)
+				req := httptest.NewRequest(http.MethodPost, target, bytes.NewBufferString(body))
+				req.Header.Set("Authorization", "Bearer olp_test_key")
+				req.Header.Set("Content-Type", "application/json")
+				if tc.header != "" {
+					req.Header.Set("A2A-Version", tc.header)
+				}
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusOK {
+					t.Fatalf("HTTP status = %d, body = %s, want 200", rec.Code, rec.Body.String())
+				}
+				var resp struct {
+					JSONRPC string          `json:"jsonrpc"`
+					ID      json.RawMessage `json:"id"`
+					Error   *struct {
+						Code    int    `json:"code"`
+						Message string `json:"message"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("unmarshal response %s: %v", rec.Body.String(), err)
+				}
+				if resp.JSONRPC != "2.0" {
+					t.Fatalf("jsonrpc = %q, want 2.0", resp.JSONRPC)
+				}
+				if resp.Error == nil {
+					t.Fatalf("expected JSON-RPC error, got response %s", rec.Body.String())
+				}
+				if resp.Error.Code != -32009 || resp.Error.Message != "Version not supported" {
+					t.Fatalf("JSON-RPC error = (%d, %q), want (-32009, %q)", resp.Error.Code, resp.Error.Message, "Version not supported")
+				}
+				if string(resp.ID) != tc.id {
+					t.Fatalf("JSON-RPC id = %s, want %s", string(resp.ID), tc.id)
+				}
+			})
+		}
+	})
+
+	t.Run("envelope validation precedes version check", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			body     string
+			wantCode int
+			wantID   string
+		}{
+			{
+				name:     "invalid JSON returns -32700 despite unsupported version",
+				body:     `{"jsonrpc":"2.0"`,
+				wantCode: -32700,
+				wantID:   "null",
+			},
+			{
+				name:     "missing request id returns -32600 despite unsupported version",
+				body:     `{"jsonrpc":"2.0","method":"GetTask"}`,
+				wantCode: -32600,
+				wantID:   "null",
+			},
+			{
+				name:     "invalid jsonrpc version returns -32600 despite unsupported version",
+				body:     `{"jsonrpc":"1.0","id":7,"method":"GetTask"}`,
+				wantCode: -32600,
+				wantID:   "7",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				mux, publicationID := newServer(t)
+				req := httptest.NewRequest(http.MethodPost, "/a2a/"+publicationID, bytes.NewBufferString(tc.body))
+				req.Header.Set("Authorization", "Bearer olp_test_key")
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("A2A-Version", "2.0")
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusOK {
+					t.Fatalf("HTTP status = %d, body = %s, want 200", rec.Code, rec.Body.String())
+				}
+				var resp struct {
+					ID    json.RawMessage `json:"id"`
+					Error *struct {
+						Code    int    `json:"code"`
+						Message string `json:"message"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("unmarshal response %s: %v", rec.Body.String(), err)
+				}
+				if resp.Error == nil {
+					t.Fatalf("expected JSON-RPC error, got response %s", rec.Body.String())
+				}
+				if resp.Error.Code != tc.wantCode {
+					t.Fatalf("JSON-RPC error code = %d (%q), want %d", resp.Error.Code, resp.Error.Message, tc.wantCode)
+				}
+				if string(resp.ID) != tc.wantID {
+					t.Fatalf("JSON-RPC id = %s, want %s", string(resp.ID), tc.wantID)
+				}
+			})
+		}
+	})
+}
