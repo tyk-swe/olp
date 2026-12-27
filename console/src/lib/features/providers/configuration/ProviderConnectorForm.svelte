@@ -29,6 +29,7 @@
     errors = {},
     issues = [],
     grantEnrolled = false,
+    onEdit,
     onTest,
     onSubmit
   }: {
@@ -45,6 +46,7 @@
     /** Set while a live grant of the plugin build the form pins backs the
      * draft, so saving skips upstream sign-in. */
     grantEnrolled?: boolean;
+    onEdit?: () => void;
     onTest?: (event: MouseEvent) => void | Promise<void>;
     onSubmit: (event: SubmitEvent) => void | Promise<void>;
   } = $props();
@@ -66,7 +68,14 @@
   let advancedOpened = $state(false);
 </script>
 
-<form class="card editor stack" aria-busy={Boolean(busy)} onsubmit={onSubmit} novalidate>
+<form
+  class="card editor stack"
+  aria-busy={Boolean(busy)}
+  oninput={() => onEdit?.()}
+  onchange={() => onEdit?.()}
+  onsubmit={onSubmit}
+  novalidate
+>
   <FormRequiredLegend />
   <fieldset class="stack" disabled={Boolean(busy)}>
     <div class="form-grid">
@@ -160,7 +169,7 @@
           idPrefix="provider"
           disabled={Boolean(busy)}
           error={plugin ? undefined : errors.profileId}
-          onChange={() => {}}
+          onChange={() => onEdit?.()}
         />
       {/if}
     </Advanced>

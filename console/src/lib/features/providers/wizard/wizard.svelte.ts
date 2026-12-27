@@ -68,6 +68,7 @@ export function useProviderWizard(copyFrom: string | null) {
       if (busy || !saved.provider) return;
       activation.retire();
       operation.resolveConflict();
+      operation.clearFeedback();
       form.restore(saved.provider);
       step = 1;
     }

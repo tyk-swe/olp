@@ -53,6 +53,11 @@ export function useWizardOperation(allowed: () => boolean) {
       reportedConflict = false;
       action.reset();
     },
+    clearFeedback() {
+      notice = '';
+      problem = noProblem;
+      action.dismiss();
+    },
     announce(message: string) {
       notice = message;
     },
@@ -65,6 +70,7 @@ export function useWizardOperation(allowed: () => boolean) {
       problem = { message: `The provider change succeeded, but refreshing failed. ${message}`, issues: [] };
     },
     check<Value>(validation: Validation<Value, WizardField>): validation is Valid<Value> {
+      notice = '';
       problem = noProblem;
       return action.check(validation);
     },
