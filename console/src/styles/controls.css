@@ -356,7 +356,7 @@ label.form-field :is(input, select, textarea, small, .field-error) {
 }
 
 @media (hover: hover) {
-  .form-field-control.has-unit:hover:not(:has(> input:disabled)) {
+  .form-field-control.has-unit:hover:where(:not(:has(> input:disabled))) {
     border-color: var(--foreground-subtle);
   }
 }
@@ -378,6 +378,7 @@ label.form-field :is(input, select, textarea, small, .field-error) {
 
 .form-field-control.has-unit > input {
   flex: 1 1 0%;
+  align-self: stretch;
   width: 100%;
   min-width: 0;
   min-height: 0;

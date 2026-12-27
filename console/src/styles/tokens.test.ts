@@ -407,3 +407,18 @@ describe('responsive OIDC role mapping rows and sticky bar clearance', () => {
     expect(roleMappingListFieldSvelte).not.toMatch(/@media\s*\(max-width:\s*36rem\)/);
   });
 });
+
+describe('unit-adorned form field control styles', () => {
+  it('keeps unit wrapper hover specificity below focus-visible and aria-invalid states and stretches the inner input', () => {
+    expect(controlsCss).toMatch(
+      /\.form-field-control\.has-unit:hover:where\(:not\(:has\(> input:disabled\)\)\)\s*\{[^}]*border-color:\s*var\(--foreground-subtle\);/
+    );
+    expect(controlsCss).toMatch(
+      /\.form-field-control\.has-unit:has\(> input:focus-visible\)\s*\{[^}]*border-color:\s*var\(--focus\);/
+    );
+    expect(controlsCss).toMatch(
+      /\.form-field-control\.has-unit:has\(> input\[aria-invalid='true'\]\)\s*\{[^}]*border-color:\s*var\(--danger\);/
+    );
+    expect(controlsCss).toMatch(/\.form-field-control\.has-unit > input\s*\{[^}]*align-self:\s*stretch;/);
+  });
+});
