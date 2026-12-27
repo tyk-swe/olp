@@ -5,14 +5,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"mime"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
@@ -39,20 +38,18 @@ func (b binding) previousID() string {
 }
 
 type relay struct {
-	turn            turn
-	pin             *kernel.Pin
-	exchange        *kernel.PinnedExchange
-	binding         binding
-	state           *gemini.InteractionStream
-	limit           int
-	controller      *http.ResponseController
-	deadlineUpdated time.Time
+	turn     turn
+	pin      *kernel.Pin
+	exchange *kernel.PinnedExchange
+	binding  binding
+	state    *gemini.InteractionStream
+	limit    int
+	writer   *fault.StreamWriter
 }
 
 type relayed struct {
-	local     *resources.Resource
-	localID   string
-	committed bool
+	local   *resources.Resource
+	localID string
 }
 
 func (b binding) unrelayed() relayed {
@@ -68,12 +65,12 @@ func (e *localRefusal) Error() string { return "interaction projection or persis
 
 func (e *localRefusal) Unwrap() error { return e.cause }
 
-func (t turn) relay(ctx context.Context, pin *kernel.Pin, response *kernel.PinnedResponse, b binding) (bool, error) {
+func (t turn) relay(ctx context.Context, pin *kernel.Pin, response *kernel.PinnedResponse, b binding) (*fault.StreamWriter, error) {
+	r := t.newRelay(pin, response.Exchange, b)
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || mediaType != "text/event-stream" {
-		return false, errors.New("provider did not return Interaction SSE")
+		return r.writer, errors.New("provider did not return Interaction SSE")
 	}
-	r := t.newRelay(pin, response.Exchange, b)
 	seen := b.unrelayed()
 	err = sse.Decode(response.Body, r.limit, func(frame sse.Frame) error {
 		next, err := r.forward(ctx, frame, seen)
@@ -81,20 +78,34 @@ func (t turn) relay(ctx context.Context, pin *kernel.Pin, response *kernel.Pinne
 		return err
 	})
 	if err == nil && r.state.Done {
-		return seen.committed, nil
+		return r.writer, nil
 	}
 	r.interrupt(ctx, err)
 	if err == nil {
-		return seen.committed, errors.New("Interaction SSE ended before terminal event")
+		return r.writer, errors.New("Interaction SSE ended before terminal event")
 	}
-	return seen.committed, err
+	return r.writer, err
 }
 
 func (t turn) newRelay(pin *kernel.Pin, exchange *kernel.PinnedExchange, b binding) *relay {
 	return &relay{
 		turn: t, pin: pin, exchange: exchange, binding: b, limit: cmp.Or(max(int(t.kernel.Entry.Config.MaxEventBytes), 0), 1<<20),
-		state:      &gemini.InteractionStream{ID: b.upstream, Created: b.resumed, Resumed: b.resumed},
-		controller: http.NewResponseController(t.w),
+		state: &gemini.InteractionStream{ID: b.upstream, Created: b.resumed, Resumed: b.resumed},
+		writer: &fault.StreamWriter{
+			W:      t.w,
+			Family: wire.GeminiInteractions,
+			Headers: &fault.StreamHeaders{
+				Opening: func(h http.Header) {
+					h.Set("Content-Type", "text/event-stream")
+					h.Set("Cache-Control", "no-store")
+					t.x.ResponseHeaders(h, true)
+					if !t.x.Caller.ResourceCall() {
+						h.Set("X-Should-Retry", "false")
+					}
+					exchange.Delivery(usage.ClientUnobserved)
+				},
+			},
+		},
 	}
 }
 
@@ -116,7 +127,7 @@ func (r *relay) forward(ctx context.Context, frame sse.Frame, seen relayed) (rel
 	if len(output) > r.limit {
 		return bound, errors.New("projected Interaction event exceeds byte limit")
 	}
-	return relayed{local: bound.local, localID: bound.localID, committed: true}, r.write(output, event, bound.committed)
+	return relayed{local: bound.local, localID: bound.localID}, r.write(output, event)
 }
 
 func (r *relay) accept(frame sse.Frame) (gemini.InteractionEvent, error) {
@@ -144,7 +155,7 @@ func (r relay) account(event gemini.InteractionEvent, seen relayed) relayed {
 		r.complete(event)
 	}
 	if !r.binding.store && seen.local == nil {
-		return relayed{localID: r.state.ID, committed: seen.committed}
+		return relayed{localID: r.state.ID}
 	}
 	return seen
 }
@@ -187,7 +198,7 @@ func (r relay) bind(ctx context.Context, event gemini.InteractionEvent, seen rel
 	if err != nil {
 		return seen, err
 	}
-	return relayed{local: local, localID: local.ID, committed: seen.committed}, nil
+	return relayed{local: local, localID: local.ID}, nil
 }
 
 func (r relay) project(event gemini.InteractionEvent, seen relayed) ([]byte, error) {
@@ -210,33 +221,15 @@ func (r relay) project(event gemini.InteractionEvent, seen relayed) ([]byte, err
 	return projected, nil
 }
 
-func (r *relay) write(output []byte, event gemini.InteractionEvent, committed bool) error {
-	t := r.turn
-	controller := r.controller
-	if now := time.Now(); r.deadlineUpdated.IsZero() || now.Sub(r.deadlineUpdated) >= time.Second {
-		_ = controller.SetWriteDeadline(now.Add(fault.ResponseWriteTimeout))
-		r.deadlineUpdated = now
-	}
-	if !committed {
-		t.w.Header().Set("Content-Type", "text/event-stream")
-		t.w.Header().Set("Cache-Control", "no-store")
-		t.x.ResponseHeaders(t.w.Header(), true)
-		if !t.x.Caller.ResourceCall() {
-			t.w.Header().Set("X-Should-Retry", "false")
-		}
-		t.w.WriteHeader(http.StatusOK)
-		r.exchange.Delivery(usage.ClientUnobserved)
-	}
-	if n, err := t.w.Write(output); err != nil || n != len(output) {
-		if n > 0 {
+func (r *relay) write(output []byte, event gemini.InteractionEvent) error {
+	before := r.writer.Written
+	if err := r.writer.Emit(output); err != nil {
+		if r.writer.Written > before {
 			r.exchange.Delivery(usage.ClientPartial)
 		}
-		return fmt.Errorf("%w: %v", fault.ErrClientWrite, err)
+		return err
 	}
-	if err := controller.Flush(); err != nil {
-		return fmt.Errorf("%w: %v", fault.ErrClientWrite, err)
-	}
-	t.x.Delivered(t.kernel.Entry.Now())
+	r.turn.x.Delivered(r.turn.kernel.Entry.Now())
 	switch {
 	case r.state.Done:
 		r.exchange.Delivery(usage.ClientTerminal)

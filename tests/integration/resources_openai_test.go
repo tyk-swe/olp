@@ -795,9 +795,9 @@ func TestStoredResponseStreamResumeAndSettlement(t *testing.T) {
 		{name: "a response the provider failed", id: first, query: stream, events: []string{opened, responseEvent(1, "response.failed", provider(1), "failed", `,"error":{"code":"server_error","message":"refused listed-secret"}`)},
 			kinds: "created failed", asked: "api-version=&stream=true", outcome: "failure", class: "upstream_response_failed", attempt: "streaming upstream_server committed=true"},
 		{name: "a stream that turns to another response", id: first, query: stream, events: []string{opened, delta, responseEvent(3, "response.completed", provider(2), "completed", usage)},
-			kinds: "created output_text.delta", asked: "api-version=&stream=true", outcome: "failure", class: "response_stream_incomplete", attempt: "streaming protocol committed=true"},
+			kinds: "created output_text.delta error", asked: "api-version=&stream=true", outcome: "failure", class: "response_stream_incomplete", attempt: "streaming protocol committed=true"},
 		{name: "a stream without its end", id: first, query: stream, events: []string{opened, delta},
-			kinds: "created output_text.delta", asked: "api-version=&stream=true", outcome: "failure", class: "response_stream_incomplete", attempt: "streaming protocol committed=true"},
+			kinds: "created output_text.delta error", asked: "api-version=&stream=true", outcome: "failure", class: "response_stream_incomplete", attempt: "streaming protocol committed=true"},
 	} {
 		upstream.answers(200, sse, tc.events...)
 		header, raw, envelope := read("owner", tc.id, tc.query, 200)

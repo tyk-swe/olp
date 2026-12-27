@@ -93,8 +93,8 @@ func (s interactionsSurface) resource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if asked.stream {
-		committed, err := t.relay(ctx, pin, response, binding{store: true, existing: interaction.resource, upstream: interaction.upstream, resumed: asked.resumed})
-		t.streamed(committed, err, "The Interaction retrieval stream ended before its terminal contract.")
+		writer, err := t.relay(ctx, pin, response, binding{store: true, existing: interaction.resource, upstream: interaction.upstream, resumed: asked.resumed})
+		t.streamed(writer, err, "The Interaction retrieval stream ended before its terminal contract.")
 		return
 	}
 	t.answerStored(ctx, response, interaction)

@@ -116,12 +116,24 @@ func (e *Error) ResponsesStreamBody(sequenceNumber int) []byte {
 
 // StreamBody renders an in-band SSE error payload for the given wire family.
 // Committed OpenAI Responses streams use a flat ResponseErrorEvent object,
-// while unary HTTP responses and all other stream families use SurfaceBody.
+// committed Gemini Interactions streams use an Interactions ErrorEvent object,
+// and unary HTTP responses and all other stream families use SurfaceBody.
 func (e *Error) StreamBody(family wire.Format) []byte {
-	if family == wire.Responses {
+	switch family {
+	case wire.Responses:
 		return e.ResponsesStreamBody(0)
+	case wire.GeminiInteractions:
+		b, _ := json.Marshal(map[string]any{
+			"event_type": "error",
+			"error": map[string]any{
+				"code":    e.Code,
+				"message": e.Message,
+			},
+		})
+		return b
+	default:
+		return e.SurfaceBody(family.Surface())
 	}
-	return e.SurfaceBody(family.Surface())
 }
 
 func (e *Error) SurfaceBody(surface string) []byte {

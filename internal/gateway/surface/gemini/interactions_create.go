@@ -65,8 +65,8 @@ func (s interactionsSurface) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Stream {
-		committed, err := t.relay(ctx, pin, response, binding{store: input.Store, parent: parent.resource})
-		t.streamed(committed, err, "The Interaction stream ended before its terminal contract.")
+		writer, err := t.relay(ctx, pin, response, binding{store: input.Store, parent: parent.resource})
+		t.streamed(writer, err, "The Interaction stream ended before its terminal contract.")
 		return
 	}
 	t.answerGeneration(ctx, pin, response, input, parent)

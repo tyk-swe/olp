@@ -5,12 +5,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -36,6 +33,7 @@ type storedStream struct {
 	exchange   *kernel.PinnedExchange
 	limit      int
 	usage      openai.ResponseStreamUsage
+	writer     *fault.StreamWriter
 }
 
 type storedStreamStatus struct {
@@ -81,22 +79,38 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 	if err != nil || mediaType != "text/event-stream" {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider did not return a Responses event stream.")
 	}
-	stream := storedStream{surface: s, x: x, resource: res, projection: projection, exchange: resp.Exchange, limit: s.storedEventLimit()}
-	var committed bool
+	stream := storedStream{
+		surface:    s,
+		x:          x,
+		resource:   res,
+		projection: projection,
+		exchange:   resp.Exchange,
+		limit:      s.storedEventLimit(),
+		writer: &fault.StreamWriter{
+			W:      w,
+			Family: wire.Responses,
+			Headers: &fault.StreamHeaders{
+				Opening: func(h http.Header) {
+					h.Set("Content-Type", "text/event-stream")
+					h.Set("Cache-Control", "no-store")
+					x.ResponseHeaders(h, true)
+					resp.Exchange.Delivery(usage.ClientUnobserved)
+				},
+			},
+		},
+	}
 	var seen storedStreamStatus
 	_, streamErr := protocols.StreamWithEvents(wire.Responses, wire.Responses,
 		p.Provider.Connector().StreamPayload(resp.Body, stream.limit), stream.limit, projection.Route, true,
 		func(frame []byte) error {
-			var err error
-			committed, err = stream.emit(ctx, w, frame, committed)
-			return err
+			return stream.emit(ctx, frame)
 		},
 		func(event oif.Event) error {
 			var err error
 			seen, err = stream.observe(ctx, event, seen)
 			return err
 		})
-	return stream.end(ctx, streamErr, committed, seen)
+	return stream.end(ctx, streamErr, seen)
 }
 
 func storedStreamProjection(res *resources.Resource, contract *refs.StoredResponseContract, p *kernel.Pin) (refs.ResponseProjection, *fault.Error) {
@@ -171,34 +185,21 @@ func (t storedStream) settle(seen storedStreamStatus, status string) {
 	}
 }
 
-func (t storedStream) emit(ctx context.Context, w http.ResponseWriter, frame []byte, committed bool) (bool, error) {
+func (t *storedStream) emit(ctx context.Context, frame []byte) error {
 	projected, err := t.project(ctx, frame)
 	if err != nil {
-		return committed, err
+		return err
 	}
-	if !committed {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-store")
-		t.x.ResponseHeaders(w.Header(), true)
-		w.WriteHeader(http.StatusOK)
-		t.exchange.Delivery(usage.ClientUnobserved)
-	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
-	if n, err := w.Write(projected); err != nil || n != len(projected) {
-		if n > 0 {
+	before := t.writer.Written
+	if err := t.writer.Emit(projected); err != nil {
+		if t.writer.Written > before {
 			t.exchange.Delivery(usage.ClientPartial)
 		}
-		if err == nil {
-			err = io.ErrShortWrite
-		}
-		return true, fmt.Errorf("%w: %v", fault.ErrClientWrite, err)
-	}
-	if err := http.NewResponseController(w).Flush(); err != nil {
-		return true, fmt.Errorf("%w: %v", fault.ErrClientWrite, err)
+		return err
 	}
 	t.x.Delivered(t.surface.kernel.Entry.Now())
 	t.exchange.Delivery(usage.ClientPartial)
-	return true, nil
+	return nil
 }
 
 func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error) {
@@ -233,29 +234,32 @@ func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error)
 	return redacted, nil
 }
 
-func (t storedStream) end(ctx context.Context, streamErr error, committed bool, seen storedStreamStatus) *fault.Error {
+func (t *storedStream) end(ctx context.Context, streamErr error, seen storedStreamStatus) *fault.Error {
 	switch {
 	case streamErr != nil && (errors.Is(streamErr, fault.ErrClientWrite) || errors.Is(ctx.Err(), context.Canceled)):
 		t.x.Accounting.Failure = kernel.ClassFailure(kernel.ClassCancelled)
 		t.exchange.Interrupt(kernel.ClassCancelled, true)
-		t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: committed, Cancelled: true}, 0)
+		status := t.writer.Finish(t.x.Accounting.Failure, true)
+		t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: t.writer.Committed, Cancelled: true}, status)
 		return nil
 	case streamErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
 		t.x.Accounting.Failure = kernel.ClassFailure(kernel.ClassTimeout)
 		t.exchange.Interrupt(kernel.ClassTimeout, false)
-		return t.undelivered(committed)
+		return t.undelivered()
 	case streamErr != nil:
 		t.x.Accounting.Failure = t.broken(streamErr, seen)
-		return t.undelivered(committed)
+		return t.undelivered()
 	case seen.incomplete && t.strict():
 		t.x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "response_incomplete", "The retained provider response ended incomplete.")
 		t.exchange.Delivery(usage.ClientTerminal)
-		t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}, http.StatusOK)
+		status := t.writer.Finish(nil, false)
+		t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}, status)
 		return nil
 	}
 	t.exchange.Complete(kernel.ClassSuccess)
 	t.exchange.Delivery(usage.ClientTerminal)
-	t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Committed: true}, http.StatusOK)
+	status := t.writer.Finish(nil, false)
+	t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Committed: true}, status)
 	return nil
 }
 
@@ -268,11 +272,12 @@ func (t storedStream) broken(streamErr error, seen storedStreamStatus) *fault.Er
 	return fault.ServerError(http.StatusBadGateway, "response_stream_incomplete", "The retained response stream ended before its terminal contract.")
 }
 
-func (t storedStream) undelivered(committed bool) *fault.Error {
-	if !committed {
+func (t *storedStream) undelivered() *fault.Error {
+	if !t.writer.Committed {
 		return t.x.Accounting.Failure
 	}
-	t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}, http.StatusOK)
+	status := t.writer.Finish(t.x.Accounting.Failure, false)
+	t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}, status)
 	return nil
 }
 
