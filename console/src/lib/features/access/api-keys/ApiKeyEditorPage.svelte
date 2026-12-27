@@ -85,6 +85,7 @@
     enabled: Boolean(keyId),
     queryFn: ({ signal }) => getApiKey(keyId ?? '', signal)
   }));
+  const modelLimitNames = $derived(loaded.data ? Object.keys(loaded.data.model_limits ?? {}) : undefined);
   $effect(() => {
     if (loaded.data && editing?.id !== loaded.data.id) edit(loaded.data);
   });
@@ -267,6 +268,7 @@
     {editing}
     overlaps={loaded.data?.active_overlaps}
     budget={loaded.data?.budget}
+    {modelLimitNames}
     busy={write.key || (policyBusy ? 'routing' : '')}
     publicationBlocked={policyDirty || policyBusy}
     submitError={write.error}

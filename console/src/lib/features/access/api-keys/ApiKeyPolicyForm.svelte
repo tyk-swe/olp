@@ -54,6 +54,7 @@
     editing,
     overlaps,
     budget,
+    modelLimitNames,
     busy,
     submitError,
     canManage: permissionToManage,
@@ -68,6 +69,7 @@
     editing: ApiKey | null;
     overlaps: ApiKey['active_overlaps'];
     budget: ApiKey['budget'] | undefined;
+    modelLimitNames?: string[];
     busy: string;
     submitError: string;
     canManage: boolean;
@@ -420,7 +422,7 @@
           {budget}
           budgetDuration={editing?.budget_duration}
           spendResetAt={editing?.spend_reset_at}
-          modelLimitNames={Object.keys(editing?.model_limits ?? {})}
+          modelLimitNames={modelLimitNames ?? Object.keys(editing?.model_limits ?? {})}
           canReset={Boolean(editing && canManage && canResetSpend && onResetSpend)}
           resetting={busy === 'reset-spend'}
           {onResetSpend}

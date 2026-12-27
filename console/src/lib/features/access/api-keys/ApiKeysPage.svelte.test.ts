@@ -660,6 +660,88 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
       expect(alert?.textContent).not.toContain('API key saved');
     });
   });
+
+  it('reconciles selected spend-reset model when a refetched key removes model limits', async () => {
+    let getCount = 0;
+    const resetBodies: unknown[] = [];
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${baseKey.id}`]: () => {
+          getCount++;
+          if (getCount === 1) {
+            return json({
+              ...baseKey,
+              model_limits: {
+                'claude-sonnet-4-20250514': { monthly_cost_limit: '250.00' },
+                'gpt-4o': { monthly_cost_limit: '100.00' }
+              }
+            });
+          }
+          if (getCount === 2) {
+            return json({
+              ...baseKey,
+              etag: 'etag-reset-1',
+              model_limits: { 'gpt-4o': { monthly_cost_limit: '100.00' } }
+            });
+          }
+          return json({ ...baseKey, etag: 'etag-reset-2', model_limits: undefined });
+        },
+        [`POST /api/v1/api-keys/${baseKey.id}/reset-spend`]: async (request) => {
+          resetBodies.push(await request.json());
+          return { etag: `etag-reset-${resetBodies.length}`, spend_reset_at: '2026-01-02T00:00:00Z' };
+        }
+      }),
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+    const select = await eventually(() => {
+      const el = target.querySelector<HTMLSelectElement>('select[aria-label="Reset scope"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    // Select claude-sonnet-4-20250514 and reset spend; refetch removes that model limit
+    setFieldValue(select, 'claude-sonnet-4-20250514', 'change');
+    clickButton(target, 'Reset spend');
+    await eventually(() => expect(target.querySelector('dialog')).not.toBeNull());
+    findButton(target.querySelector('dialog')!, 'Reset spend')!.click();
+
+    await eventually(() => {
+      expect(resetBodies).toEqual([{ model: 'claude-sonnet-4-20250514' }]);
+      expect(getCount).toBe(2);
+      expect(select.value).toBe('');
+      expect([...select.options].map((o) => o.value)).toEqual(['', 'gpt-4o']);
+    });
+
+    // Select remaining gpt-4o and reset spend; next refetch removes all model limits
+    setFieldValue(select, 'gpt-4o', 'change');
+    clickButton(target, 'Reset spend');
+    await eventually(() => expect(target.querySelector('dialog')).not.toBeNull());
+    findButton(target.querySelector('dialog')!, 'Reset spend')!.click();
+
+    await eventually(() => {
+      expect(resetBodies).toEqual([{ model: 'claude-sonnet-4-20250514' }, { model: 'gpt-4o' }]);
+      expect(getCount).toBe(3);
+      expect(target.querySelector('select[aria-label="Reset scope"]')).toBeNull();
+    });
+
+    // Subsequent reset targets all budget windows with an empty body
+    clickButton(target, 'Reset spend');
+    const dialog = await eventually(() => {
+      const el = target.querySelector('dialog');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(dialog.textContent).toContain('all budget windows on this key');
+    expect(dialog.textContent).not.toContain('gpt-4o');
+    findButton(dialog, 'Reset spend')!.click();
+
+    await eventually(() =>
+      expect(resetBodies).toEqual([{ model: 'claude-sonnet-4-20250514' }, { model: 'gpt-4o' }, {}])
+    );
+  });
 });
 
 it('opens one key without reading the key list', async () => {
