@@ -22,6 +22,7 @@ const (
 	maxConcurrentProxyList = 4
 	maxProxyListPages      = 16
 	maxProxyItemsPerServer = 512
+	maxProxyCursorBytes    = 1024
 )
 
 type pinnedServerTarget struct {
@@ -230,8 +231,26 @@ func fanOutProxyList[T any](
 	return combined, nil
 }
 
-func (s *Server) sessionListResources(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
-	if invalid := parseListCursorParams(message.Params, "resources/list"); invalid != nil {
+type proxySessionListConfig[Item, Page, Result any] struct {
+	method        string
+	wantResources bool
+	wantPrompts   bool
+	fetchPage     func(ctx context.Context, peer upstream.Upstream, cursor string) (Page, error)
+	extractPage   func(page Page) (items []Item, nextCursor string)
+	namespaceItem func(serverID string, item Item) Item
+	wrapResult    func(items []Item) Result
+}
+
+func proxySessionList[Item, Page, Result any](
+	s *Server,
+	w http.ResponseWriter,
+	r *http.Request,
+	authority keyauthority.Authority,
+	current sessions.Record,
+	message messages.Message,
+	cfg proxySessionListConfig[Item, Page, Result],
+) {
+	if invalid := parseListCursorParams(message.Params, cfg.method); invalid != nil {
 		writeRPCFailure(w, message.ID, *invalid)
 		return
 	}
@@ -239,38 +258,39 @@ func (s *Server) sessionListResources(w http.ResponseWriter, r *http.Request, au
 	if !ok {
 		return
 	}
-	targets := pinnedServersForCapability(toolsets, current, true, false)
+	targets := pinnedServersForCapability(toolsets, current, cfg.wantResources, cfg.wantPrompts)
 	namespace := current.IsFederated() || len(targets) > 1
-	resources, failure := fanOutProxyList(r.Context(), targets, func(ctx context.Context, target pinnedServerTarget) ([]upstream.Resource, *rpcFailure) {
-		var collected []upstream.Resource
+	items, failure := fanOutProxyList(r.Context(), targets, func(ctx context.Context, target pinnedServerTarget) ([]Item, *rpcFailure) {
+		var collected []Item
 		refused := s.withUpstreamProxy(ctx, authority, target, proxyListTimeout, func(callCtx context.Context, peer upstream.Upstream, credential []byte) error {
 			cursors := map[string]bool{}
 			cursor := ""
 			for range maxProxyListPages {
-				page, err := peer.ListResources(callCtx, cursor)
+				page, err := cfg.fetchPage(callCtx, peer, cursor)
 				if err != nil {
 					return err
 				}
 				if upstream.ReflectsCredential(page, credential) {
 					return upstream.ErrTransport
 				}
-				for _, res := range page.Resources {
+				pageItems, nextCursor := cfg.extractPage(page)
+				for _, item := range pageItems {
 					if len(collected) >= maxProxyItemsPerServer {
 						return upstream.ErrTransport
 					}
 					if namespace {
-						res.URI = federatedResourceURI(target.tool.ServerID, res.URI)
+						item = cfg.namespaceItem(target.tool.ServerID, item)
 					}
-					collected = append(collected, res)
+					collected = append(collected, item)
 				}
-				if page.NextCursor == "" {
+				if nextCursor == "" {
 					return nil
 				}
-				if len(page.NextCursor) > 1024 || cursors[page.NextCursor] {
+				if len(nextCursor) > maxProxyCursorBytes || cursors[nextCursor] {
 					return upstream.ErrTransport
 				}
-				cursors[page.NextCursor] = true
-				cursor = page.NextCursor
+				cursors[nextCursor] = true
+				cursor = nextCursor
 			}
 			return upstream.ErrTransport
 		})
@@ -280,60 +300,71 @@ func (s *Server) sessionListResources(w http.ResponseWriter, r *http.Request, au
 		writeRPCFailure(w, message.ID, *failure)
 		return
 	}
-	writeBoundedRPCResult(w, message.ID, upstream.ResourceList{Resources: resources})
+	writeBoundedRPCResult(w, message.ID, cfg.wrapResult(items))
+}
+
+func resolveFederatedTarget(
+	targets []pinnedServerTarget,
+	namespace bool,
+	requested string,
+	parse func(string) (string, string, bool),
+) (pinnedServerTarget, string, bool) {
+	if len(targets) == 0 {
+		return pinnedServerTarget{}, "", false
+	}
+	if !namespace {
+		return targets[0], requested, true
+	}
+	prefix, original, ok := parse(requested)
+	if !ok {
+		return pinnedServerTarget{}, "", false
+	}
+	for _, target := range targets {
+		if serverPrefix(target.tool.ServerID) == prefix {
+			return target, original, true
+		}
+	}
+	return pinnedServerTarget{}, "", false
+}
+
+func (s *Server) sessionListResources(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
+	proxySessionList(s, w, r, authority, current, message, proxySessionListConfig[upstream.Resource, upstream.ResourceList, upstream.ResourceList]{
+		method:        "resources/list",
+		wantResources: true,
+		fetchPage: func(ctx context.Context, peer upstream.Upstream, cursor string) (upstream.ResourceList, error) {
+			return peer.ListResources(ctx, cursor)
+		},
+		extractPage: func(page upstream.ResourceList) ([]upstream.Resource, string) {
+			return page.Resources, page.NextCursor
+		},
+		namespaceItem: func(serverID string, item upstream.Resource) upstream.Resource {
+			item.URI = federatedResourceURI(serverID, item.URI)
+			return item
+		},
+		wrapResult: func(items []upstream.Resource) upstream.ResourceList {
+			return upstream.ResourceList{Resources: items}
+		},
+	})
 }
 
 func (s *Server) sessionListResourceTemplates(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
-	if invalid := parseListCursorParams(message.Params, "resources/templates/list"); invalid != nil {
-		writeRPCFailure(w, message.ID, *invalid)
-		return
-	}
-	toolsets, ok := s.authorizeProxySession(w, r, authority, current, message.ID)
-	if !ok {
-		return
-	}
-	targets := pinnedServersForCapability(toolsets, current, true, false)
-	namespace := current.IsFederated() || len(targets) > 1
-	templates, failure := fanOutProxyList(r.Context(), targets, func(ctx context.Context, target pinnedServerTarget) ([]upstream.ResourceTemplate, *rpcFailure) {
-		var collected []upstream.ResourceTemplate
-		refused := s.withUpstreamProxy(ctx, authority, target, proxyListTimeout, func(callCtx context.Context, peer upstream.Upstream, credential []byte) error {
-			cursors := map[string]bool{}
-			cursor := ""
-			for range maxProxyListPages {
-				page, err := peer.ListResourceTemplates(callCtx, cursor)
-				if err != nil {
-					return err
-				}
-				if upstream.ReflectsCredential(page, credential) {
-					return upstream.ErrTransport
-				}
-				for _, tmpl := range page.ResourceTemplates {
-					if len(collected) >= maxProxyItemsPerServer {
-						return upstream.ErrTransport
-					}
-					if namespace {
-						tmpl.URITemplate = federatedResourceURI(target.tool.ServerID, tmpl.URITemplate)
-					}
-					collected = append(collected, tmpl)
-				}
-				if page.NextCursor == "" {
-					return nil
-				}
-				if len(page.NextCursor) > 1024 || cursors[page.NextCursor] {
-					return upstream.ErrTransport
-				}
-				cursors[page.NextCursor] = true
-				cursor = page.NextCursor
-			}
-			return upstream.ErrTransport
-		})
-		return collected, refused
+	proxySessionList(s, w, r, authority, current, message, proxySessionListConfig[upstream.ResourceTemplate, upstream.ResourceTemplateList, upstream.ResourceTemplateList]{
+		method:        "resources/templates/list",
+		wantResources: true,
+		fetchPage: func(ctx context.Context, peer upstream.Upstream, cursor string) (upstream.ResourceTemplateList, error) {
+			return peer.ListResourceTemplates(ctx, cursor)
+		},
+		extractPage: func(page upstream.ResourceTemplateList) ([]upstream.ResourceTemplate, string) {
+			return page.ResourceTemplates, page.NextCursor
+		},
+		namespaceItem: func(serverID string, item upstream.ResourceTemplate) upstream.ResourceTemplate {
+			item.URITemplate = federatedResourceURI(serverID, item.URITemplate)
+			return item
+		},
+		wrapResult: func(items []upstream.ResourceTemplate) upstream.ResourceTemplateList {
+			return upstream.ResourceTemplateList{ResourceTemplates: items}
+		},
 	})
-	if failure != nil {
-		writeRPCFailure(w, message.ID, *failure)
-		return
-	}
-	writeBoundedRPCResult(w, message.ID, upstream.ResourceTemplateList{ResourceTemplates: templates})
 }
 
 func (s *Server) sessionReadResource(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
@@ -350,7 +381,7 @@ func (s *Server) sessionReadResource(w http.ResponseWriter, r *http.Request, aut
 	}
 	targets := pinnedServersForCapability(toolsets, current, true, false)
 	namespace := current.IsFederated() || len(targets) > 1
-	target, upstreamURI, found := resolveResourceTarget(targets, namespace, params.URI)
+	target, upstreamURI, found := resolveFederatedTarget(targets, namespace, params.URI, parseFederatedResourceURI)
 	if !found {
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: "The resource does not belong to a pinned server with resources support.", data: rpcErrorData{Code: "resource_not_found"}})
 		return
@@ -379,76 +410,24 @@ func (s *Server) sessionReadResource(w http.ResponseWriter, r *http.Request, aut
 	writeBoundedRPCResult(w, message.ID, result)
 }
 
-func resolveResourceTarget(targets []pinnedServerTarget, namespace bool, requestedURI string) (pinnedServerTarget, string, bool) {
-	if len(targets) == 0 {
-		return pinnedServerTarget{}, "", false
-	}
-	if !namespace {
-		return targets[0], requestedURI, true
-	}
-	prefix, originalURI, ok := parseFederatedResourceURI(requestedURI)
-	if !ok {
-		return pinnedServerTarget{}, "", false
-	}
-	for _, target := range targets {
-		if serverPrefix(target.tool.ServerID) == prefix {
-			return target, originalURI, true
-		}
-	}
-	return pinnedServerTarget{}, "", false
-}
-
 func (s *Server) sessionListPrompts(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
-	if invalid := parseListCursorParams(message.Params, "prompts/list"); invalid != nil {
-		writeRPCFailure(w, message.ID, *invalid)
-		return
-	}
-	toolsets, ok := s.authorizeProxySession(w, r, authority, current, message.ID)
-	if !ok {
-		return
-	}
-	targets := pinnedServersForCapability(toolsets, current, false, true)
-	namespace := current.IsFederated() || len(targets) > 1
-	prompts, failure := fanOutProxyList(r.Context(), targets, func(ctx context.Context, target pinnedServerTarget) ([]upstream.Prompt, *rpcFailure) {
-		var collected []upstream.Prompt
-		refused := s.withUpstreamProxy(ctx, authority, target, proxyListTimeout, func(callCtx context.Context, peer upstream.Upstream, credential []byte) error {
-			cursors := map[string]bool{}
-			cursor := ""
-			for range maxProxyListPages {
-				page, err := peer.ListPrompts(callCtx, cursor)
-				if err != nil {
-					return err
-				}
-				if upstream.ReflectsCredential(page, credential) {
-					return upstream.ErrTransport
-				}
-				for _, prompt := range page.Prompts {
-					if len(collected) >= maxProxyItemsPerServer {
-						return upstream.ErrTransport
-					}
-					if namespace {
-						prompt.Name = federatedIdentifier(target.tool.ServerID, prompt.Name)
-					}
-					collected = append(collected, prompt)
-				}
-				if page.NextCursor == "" {
-					return nil
-				}
-				if len(page.NextCursor) > 1024 || cursors[page.NextCursor] {
-					return upstream.ErrTransport
-				}
-				cursors[page.NextCursor] = true
-				cursor = page.NextCursor
-			}
-			return upstream.ErrTransport
-		})
-		return collected, refused
+	proxySessionList(s, w, r, authority, current, message, proxySessionListConfig[upstream.Prompt, upstream.PromptList, upstream.PromptList]{
+		method:      "prompts/list",
+		wantPrompts: true,
+		fetchPage: func(ctx context.Context, peer upstream.Upstream, cursor string) (upstream.PromptList, error) {
+			return peer.ListPrompts(ctx, cursor)
+		},
+		extractPage: func(page upstream.PromptList) ([]upstream.Prompt, string) {
+			return page.Prompts, page.NextCursor
+		},
+		namespaceItem: func(serverID string, item upstream.Prompt) upstream.Prompt {
+			item.Name = federatedIdentifier(serverID, item.Name)
+			return item
+		},
+		wrapResult: func(items []upstream.Prompt) upstream.PromptList {
+			return upstream.PromptList{Prompts: items}
+		},
 	})
-	if failure != nil {
-		writeRPCFailure(w, message.ID, *failure)
-		return
-	}
-	writeBoundedRPCResult(w, message.ID, upstream.PromptList{Prompts: prompts})
 }
 
 func (s *Server) sessionGetPrompt(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
@@ -466,7 +445,7 @@ func (s *Server) sessionGetPrompt(w http.ResponseWriter, r *http.Request, author
 	}
 	targets := pinnedServersForCapability(toolsets, current, false, true)
 	namespace := current.IsFederated() || len(targets) > 1
-	target, upstreamName, found := resolvePromptTarget(targets, namespace, params.Name)
+	target, upstreamName, found := resolveFederatedTarget(targets, namespace, params.Name, parseFederatedIdentifier)
 	if !found {
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: "The prompt does not belong to a pinned server with prompts support.", data: rpcErrorData{Code: "prompt_not_found"}})
 		return
@@ -498,23 +477,4 @@ func (s *Server) sessionGetPrompt(w http.ResponseWriter, r *http.Request, author
 		return
 	}
 	writeBoundedRPCResult(w, message.ID, result)
-}
-
-func resolvePromptTarget(targets []pinnedServerTarget, namespace bool, requestedName string) (pinnedServerTarget, string, bool) {
-	if len(targets) == 0 {
-		return pinnedServerTarget{}, "", false
-	}
-	if !namespace {
-		return targets[0], requestedName, true
-	}
-	prefix, originalName, ok := parseFederatedIdentifier(requestedName)
-	if !ok {
-		return pinnedServerTarget{}, "", false
-	}
-	for _, target := range targets {
-		if serverPrefix(target.tool.ServerID) == prefix {
-			return target, originalName, true
-		}
-	}
-	return pinnedServerTarget{}, "", false
 }
