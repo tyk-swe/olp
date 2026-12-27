@@ -447,10 +447,8 @@ func TestGrantRefresherConcurrentPoolAndSlowGrantIsolation(t *testing.T) {
 	slowStarted := make(chan struct{})
 	releaseSlow := make(chan struct{})
 	var (
-		advisoryLocksDuringHTTP atomic.Int64
-		detachedDuringHTTP      atomic.Int64
-		inFlight                atomic.Int32
-		maxInFlight             atomic.Int32
+		inFlight    atomic.Int32
+		maxInFlight atomic.Int32
 	)
 
 	plugin := fakeRefreshPlugin{
@@ -463,18 +461,6 @@ func TestGrantRefresherConcurrentPoolAndSlowGrantIsolation(t *testing.T) {
 				}
 			}
 			defer inFlight.Add(-1)
-
-			if detachedGrantRefreshSessions(t) != 0 {
-				detachedDuringHTTP.Add(1)
-			}
-			var sessionAdvisory int64
-			if err := pool.QueryRow(callCtx, `SELECT count(*) FROM pg_locks l
-				JOIN pg_stat_activity a ON a.pid = l.pid
-				WHERE l.locktype='advisory'
-					AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database())
-					AND a.state='idle'`).Scan(&sessionAdvisory); err == nil && sessionAdvisory > 0 {
-				advisoryLocksDuringHTTP.Add(sessionAdvisory)
-			}
 
 			if req.RefreshToken == "refresh-token-0" {
 				close(slowStarted)
@@ -531,16 +517,27 @@ func TestGrantRefresherConcurrentPoolAndSlowGrantIsolation(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
+	// While grant 0 is still blocked in RefreshGrant and all healthy writes have committed,
+	// no detached grant_refresh session or advisory lock may be held.
+	detachedWhileBlocked := detachedGrantRefreshSessions(t)
+	var advisoryLocksWhileBlocked int64
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks
+		WHERE locktype='advisory'
+			AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`).Scan(&advisoryLocksWhileBlocked); err != nil {
+		close(releaseSlow)
+		t.Fatal(err)
+	}
+
 	close(releaseSlow)
 	res := <-done
 	if res.outcome != worker.OutcomeSuccess || !res.progress {
 		t.Fatalf("Pass() = (%v, %t), want (OutcomeSuccess, true)", res.outcome, res.progress)
 	}
-	if detachedDuringHTTP.Load() != 0 || detachedGrantRefreshSessions(t) != 0 {
-		t.Fatalf("detached grant_refresh sessions observed during HTTP = %d, after = %v, want 0", detachedDuringHTTP.Load(), detachedGrantRefreshSessions(t))
+	if detachedWhileBlocked != 0 || detachedGrantRefreshSessions(t) != 0 {
+		t.Fatalf("detached grant_refresh sessions observed while blocked = %v, after = %v, want 0", detachedWhileBlocked, detachedGrantRefreshSessions(t))
 	}
-	if advisoryLocksDuringHTTP.Load() != 0 {
-		t.Fatalf("advisory locks observed during HTTP = %d, want 0", advisoryLocksDuringHTTP.Load())
+	if advisoryLocksWhileBlocked != 0 {
+		t.Fatalf("advisory locks observed while slow grant blocked in RefreshGrant = %d, want 0", advisoryLocksWhileBlocked)
 	}
 	if maxInFlight.Load() < 2 {
 		t.Fatalf("max concurrent RefreshGrant calls = %d, want >= 2", maxInFlight.Load())
