@@ -234,3 +234,70 @@ describe('PlaygroundComposer image attachments', () => {
     expect(target.querySelector('[data-testid="prompt-attachment-0"]')).not.toBeNull();
   });
 });
+
+describe('PlaygroundComposer wildcard suffix picker', () => {
+  it('renders inline suffix picker, applies target suggestions, and focuses suffix input with accessible error on empty submit', async () => {
+    const base = makePlayground([]);
+    const state = $state({
+      ...base,
+      model: 'team/chat/*',
+      validationField: null as 'wildcardSuffix' | null,
+      selectedRoute: undefined as { slug: string } | undefined,
+      wildcardRoute: { slug: 'team/chat/*' },
+      wildcardPrefix: 'team/chat/',
+      wildcardSuffix: '',
+      wildcardSuffixSuggestions: ['gpt-4o', 'gpt-4o-mini'],
+      clearBoundWildcard: vi.fn(),
+      setWildcardSuffix(suffix: string) {
+        state.wildcardSuffix = suffix;
+        state.model = suffix ? `team/chat/${suffix}` : 'team/chat/*';
+        state.selectedRoute = suffix ? { slug: 'team/chat/*' } : undefined;
+        state.validationError = '';
+        state.validationField = null;
+      },
+      submit: vi.fn(async (event: SubmitEvent) => {
+        event.preventDefault();
+        if (!state.wildcardSuffix.trim()) {
+          state.validationError = 'Enter or choose a model suffix for team/chat/*.';
+          state.validationField = 'wildcardSuffix';
+        }
+      })
+    });
+
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: state as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const picker = target.querySelector('[data-testid="wildcard-suffix-picker"]');
+    expect(picker).not.toBeNull();
+    expect(picker?.textContent).toContain('team/chat/*');
+
+    const suffixInput = target.querySelector<HTMLInputElement>('#playground-wildcard-suffix')!;
+    expect(suffixInput).not.toBeNull();
+
+    // Submit with empty suffix -> blocks, sets aria-invalid + aria-describedby error, and focuses suffix input
+    const form = target.querySelector<HTMLFormElement>('form')!;
+    form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    flushSync();
+
+    expect(state.validationField).toBe('wildcardSuffix');
+    expect(suffixInput.getAttribute('aria-invalid')).toBe('true');
+    const describedBy = suffixInput.getAttribute('aria-describedby') ?? '';
+    const errorEl = target.querySelector('[role="alert"]');
+    expect(errorEl?.textContent).toContain('team/chat/*');
+    expect(describedBy).toContain(errorEl?.id ?? '');
+    expect(document.activeElement).toBe(suffixInput);
+
+    // Click suggestion pill -> expands concrete model slug and clears error
+    findButton(target, 'gpt-4o')!.click();
+    flushSync();
+
+    expect(state.model).toBe('team/chat/gpt-4o');
+    expect(suffixInput.value).toBe('gpt-4o');
+    expect(picker?.textContent).toContain('Sending team/chat/gpt-4o');
+    expect(suffixInput.getAttribute('aria-invalid')).toBeNull();
+  });
+});

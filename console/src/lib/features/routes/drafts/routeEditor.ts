@@ -20,7 +20,10 @@ export type RouteEditorValues = {
 
 export function validateRouteEditor(values: RouteEditorValues): string | null {
   if (!validRouteSlug(values.slug)) {
-    return 'Use 1–256 letters, digits, slashes, dots, underscores, colons, @, or hyphens, starting with a letter or digit.';
+    if (values.slug.includes('*')) {
+      return 'Use * only as a single trailing /* wildcard prefix (for example, team/chat/*), with 1–256 valid path characters and no empty or . / .. segments.';
+    }
+    return 'Use 1–256 letters, digits, slashes, dots, underscores, colons, @, or hyphens, starting with a letter or digit. End with /* for a wildcard prefix route.';
   }
   if (!values.operations.length) return 'Select at least one supported operation.';
   if (!values.targets.length) return 'Add at least one eligible provider model target.';

@@ -4,7 +4,14 @@ import { onDestroy, untrack } from 'svelte';
 import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
-import { isWildcardRouteSlug, resolveRequestRoute } from '#lib/routeIdentity.js';
+import {
+  isWildcardRouteSlug,
+  resolveRequestRoute,
+  resolveWildcardRoute,
+  validateWildcardSuffix,
+  wildcardRoutePrefix,
+  wildcardTargetSuffixSuggestions
+} from '#lib/routeIdentity.js';
 import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
 import type { TranslationFormat } from './audioTranslation';
 import { nativeChatRequest } from './browserContinuation';
@@ -30,6 +37,7 @@ import {
 
 export type PlaygroundValidationField =
   | 'model'
+  | 'wildcardSuffix'
   | 'operation'
   | 'nativeDialect'
   | 'publicApiKey'
@@ -105,9 +113,34 @@ export class PlaygroundState {
   audioFormat = $state<TranslationFormat>('json');
   validationError = $state('');
   validationField = $state<PlaygroundValidationField | null>(null);
+  private boundWildcardSlug = $state<string | null>(null);
 
   routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   selectedRoute = $derived(resolveRequestRoute(this.routes.data ?? [], this.model));
+  wildcardRoute = $derived.by(() => {
+    const routes = this.routes.data ?? [];
+    const literal = resolveWildcardRoute(routes, this.model);
+    if (literal) return literal;
+    if (this.selectedRoute) {
+      return isWildcardRouteSlug(this.selectedRoute.slug) ? this.selectedRoute : undefined;
+    }
+    if (this.boundWildcardSlug) {
+      const bound = routes.find((route) => route.slug === this.boundWildcardSlug && isWildcardRouteSlug(route.slug));
+      if (bound && this.model.trimStart().startsWith(wildcardRoutePrefix(bound.slug))) {
+        return bound;
+      }
+    }
+    return undefined;
+  });
+  wildcardPrefix = $derived(this.wildcardRoute ? wildcardRoutePrefix(this.wildcardRoute.slug) : '');
+  wildcardSuffix = $derived.by(() => {
+    if (!this.wildcardRoute) return '';
+    const trimmed = this.model.trim();
+    if (trimmed === this.wildcardRoute.slug) return '';
+    const leadingTrimmed = this.model.trimStart();
+    return leadingTrimmed.startsWith(this.wildcardPrefix) ? leadingTrimmed.slice(this.wildcardPrefix.length) : '';
+  });
+  wildcardSuffixSuggestions = $derived(this.wildcardRoute ? wildcardTargetSuffixSuggestions(this.wildcardRoute) : []);
   strictSelected = $derived(this.selectedRoute?.latest_revision?.fidelity?.mode === 'strict');
   bedrockSelected = $derived(routeHasBedrockTarget(this.selectedRoute));
   hasExternalImageAttachments = $derived(hasExternalImageUrls(this.messages, this.inputAttachments));
@@ -129,6 +162,7 @@ export class PlaygroundState {
     this.attachmentError = '';
     this.validationError = '';
     this.validationField = null;
+    this.boundWildcardSlug = null;
     this.inspection.reset();
   });
 
@@ -346,6 +380,20 @@ export class PlaygroundState {
     if (mode === 'compare') this.seedCompareRoutes();
   };
 
+  clearBoundWildcard = () => {
+    this.boundWildcardSlug = null;
+  };
+
+  setWildcardSuffix = (suffix: string) => {
+    if (!this.wildcardRoute) return;
+    this.boundWildcardSlug = this.wildcardRoute.slug;
+    this.model = suffix === '' ? this.wildcardRoute.slug : `${this.wildcardPrefix}${suffix}`;
+    if (this.validationField === 'wildcardSuffix' || this.validationField === 'model') {
+      this.validationError = '';
+      this.validationField = null;
+    }
+  };
+
   private seedCompareRoutes() {
     if (this.routes.isPending) return;
     const slugs = orderCompareRouteSlugs(
@@ -501,6 +549,16 @@ export class PlaygroundState {
     const route = this.model.trim();
     if (!route) {
       this.failValidation('Enter an active route slug.', 'model');
+      return;
+    }
+    if (this.wildcardRoute) {
+      const suffixCheck = validateWildcardSuffix(this.routes.data ?? [], this.wildcardRoute.slug, this.wildcardSuffix);
+      if (!suffixCheck.ok) {
+        this.failValidation(suffixCheck.error, 'wildcardSuffix');
+        return;
+      }
+    } else if (isWildcardRouteSlug(route)) {
+      this.failValidation(`Replace the trailing * in ${route} with a concrete model suffix before running.`, 'model');
       return;
     }
     const plan = this.plan;

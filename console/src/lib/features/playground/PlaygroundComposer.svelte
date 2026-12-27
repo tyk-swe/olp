@@ -85,6 +85,7 @@
 
   const running = $derived(playground.running);
   let composerEl = $state<HTMLFormElement>();
+  let wildcardSuffixInputEl = $state<HTMLInputElement>();
   let threadListEl = $state<HTMLDivElement>();
   let promptFileInputEl = $state<HTMLInputElement>();
   let turnFileInputEl = $state<HTMLInputElement>();
@@ -233,9 +234,16 @@
     if (running || Boolean(playground.plan.submissionError)) return;
     (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
   }
+
+  async function handleSubmit(event: SubmitEvent) {
+    await playground.submit(event);
+    if (playground.validationField === 'wildcardSuffix') {
+      wildcardSuffixInputEl?.focus();
+    }
+  }
 </script>
 
-<form class="card composer stack" onsubmit={playground.submit} bind:this={composerEl}>
+<form class="card composer stack" onsubmit={handleSubmit} bind:this={composerEl}>
   <SegmentedRadioGroup
     label="Composer"
     name="playground-composer"
@@ -283,6 +291,7 @@
       <input
         id="playground-model"
         bind:value={playground.model}
+        oninput={() => playground.clearBoundWildcard?.()}
         list="playground-routes"
         autocomplete="off"
         placeholder="support-chat"
@@ -322,6 +331,61 @@
       {#if clientSurface === 'native'}<option value="native">Native</option>{/if}
     </SelectField>
   </div>
+  {#if playground.wildcardRoute}
+    <div class="wildcard-suffix-panel" data-testid="wildcard-suffix-picker">
+      <div class="wildcard-suffix-head">
+        <label for="playground-wildcard-suffix">Model suffix</label>
+        <span class="wildcard-matched-route">Matches <code>{playground.wildcardRoute.slug}</code></span>
+      </div>
+      <div class="wildcard-suffix-input-row">
+        <span class="wildcard-prefix" aria-hidden="true">{playground.wildcardPrefix}</span>
+        <input
+          id="playground-wildcard-suffix"
+          bind:this={wildcardSuffixInputEl}
+          value={playground.wildcardSuffix}
+          oninput={(event) => playground.setWildcardSuffix(event.currentTarget.value)}
+          list={playground.wildcardSuffixSuggestions.length ? `${id}-wildcard-suffixes` : undefined}
+          autocomplete="off"
+          placeholder={playground.wildcardSuffixSuggestions[0] ?? 'gpt-4o'}
+          aria-invalid={errorIdFor('wildcardSuffix') ? 'true' : undefined}
+          aria-describedby={errorIdFor('wildcardSuffix')
+            ? `${id}-wildcard-hint ${validationErrorId}`
+            : `${id}-wildcard-hint`}
+        />
+        {#if playground.wildcardSuffixSuggestions.length > 0}
+          <datalist id={`${id}-wildcard-suffixes`}>
+            {#each playground.wildcardSuffixSuggestions as suggestion (suggestion)}
+              <option value={suggestion}></option>
+            {/each}
+          </datalist>
+        {/if}
+      </div>
+      {#if playground.wildcardSuffixSuggestions.length > 0}
+        <div class="wildcard-suggestions" role="group" aria-label="Target model suggestions">
+          {#each playground.wildcardSuffixSuggestions as suggestion (suggestion)}
+            <Button
+              small
+              variant={playground.wildcardSuffix === suggestion ? 'primary' : 'secondary'}
+              aria-pressed={playground.wildcardSuffix === suggestion}
+              onclick={() => playground.setWildcardSuffix(suggestion)}
+            >
+              {suggestion}
+            </Button>
+          {/each}
+        </div>
+      {/if}
+      <small id={`${id}-wildcard-hint`} class="wildcard-hint">
+        {#if playground.selectedRoute}
+          Sending <code>{playground.model.trim()}</code>
+        {:else}
+          Pick a target model or type a suffix to expand <code>{playground.wildcardRoute.slug}</code>.
+        {/if}
+      </small>
+      {#if playground.validationError && playground.validationField === 'wildcardSuffix'}
+        <FieldError id={validationErrorId} message={playground.validationError} />
+      {/if}
+    </div>
+  {/if}
   {#if needsPublicKey}
     <div class="public-gateway-panel stack">
       {#if playground.plan.kind === 'native'}
@@ -717,7 +781,9 @@
         </small>{/if}
     </div>
   {/if}
-  <FieldError id={validationErrorId} message={playground.validationError} />
+  {#if playground.validationField !== 'wildcardSuffix'}
+    <FieldError id={validationErrorId} message={playground.validationError} />
+  {/if}
   <RoutingPreferencesForm bind:value={playground.routing} id="playground-routing" disabled={running} />
   <PlaygroundDryRun {playground} />
 
@@ -748,6 +814,81 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space);
     align-items: start;
+  }
+  .wildcard-suffix-panel {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+  }
+  .wildcard-suffix-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem;
+  }
+  .wildcard-suffix-head label {
+    font-size: var(--text-control-sm);
+    font-weight: 600;
+  }
+  .wildcard-matched-route {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+  .wildcard-matched-route code,
+  .wildcard-hint code {
+    color: var(--foreground);
+    font-family: var(--font-mono);
+  }
+  .wildcard-suffix-input-row {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .wildcard-suffix-input-row:focus-within {
+    border-color: var(--border-selected);
+    outline: 2px solid color-mix(in srgb, var(--border-selected) 25%, transparent);
+    outline-offset: -1px;
+  }
+  .wildcard-prefix {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.625rem;
+    border-right: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--foreground-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-control-sm);
+    white-space: nowrap;
+    max-width: 55%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wildcard-suffix-input-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .wildcard-suffix-input-row input:focus {
+    outline: none;
+  }
+  .wildcard-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .wildcard-hint {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
   }
   .params-grid {
     display: grid;

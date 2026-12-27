@@ -545,3 +545,35 @@ it('moves focus to an adjacent remove button and then to the remaining model sel
   expect(target.querySelector('.remove-target')).toBeNull();
   expect(document.activeElement).toBe(target.querySelector('ol.targets select'));
 });
+
+it('shows wildcard /* guidance on Model slug and inline notices in Route and Targets cards', async () => {
+  serve(routes({ 'GET /api/v1/provider-models': { items: [] }, 'GET /api/v1/project-memberships': { items: [] } }), [
+    'read',
+    'configure'
+  ]);
+
+  const { target } = mountWithState(RouteDraftEditor, {}, { attach: true });
+  await eventually(() => expect(target.querySelector('form')).not.toBeNull());
+
+  const slugInput = target.querySelector<HTMLInputElement>('input[autocomplete="off"]')!;
+  expect(target.textContent).toContain('End with /* for a wildcard prefix route');
+  expect(target.querySelector('[data-testid="route-wildcard-notice"]')).toBeNull();
+  expect(target.querySelector('[data-testid="targets-wildcard-notice"]')).toBeNull();
+
+  slugInput.value = 'team/chat/*';
+  slugInput.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+
+  const routeNotice = target.querySelector('[data-testid="route-wildcard-notice"]');
+  const targetsNotice = target.querySelector('[data-testid="targets-wildcard-notice"]');
+  expect(routeNotice?.textContent).toContain('team/chat/');
+  expect(routeNotice?.textContent).toContain('team/chat/gpt-4o');
+  expect(targetsNotice?.textContent).toContain('team/chat/');
+
+  slugInput.value = 'team/chat/exact';
+  slugInput.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+
+  expect(target.querySelector('[data-testid="route-wildcard-notice"]')).toBeNull();
+  expect(target.querySelector('[data-testid="targets-wildcard-notice"]')).toBeNull();
+});
