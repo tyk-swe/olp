@@ -30,7 +30,13 @@ export async function listPublicationPage(
 
 const root = ['agent-publications'] as const;
 
-export const publicationKeys = { root, list: (kind: PublicationKind) => [...root, kind] as const };
+export const publicationKeys = {
+  root,
+  list: (kind: PublicationKind) => [...root, kind] as const,
+  revisions: (kind: PublicationKind, id: string) => [...root, kind, id, 'revisions'] as const,
+  revision: (kind: PublicationKind, id: string, revisionId: string) =>
+    [...root, kind, id, 'revisions', revisionId] as const
+};
 
 export const publicationQueries = {
   list: (kind: PublicationKind) =>

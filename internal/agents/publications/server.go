@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -35,6 +36,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 		} else {
 			s.access.Route(mux, "POST "+root+"/{publication_id}/publish", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, kind, "publish") })
 		}
+		s.access.Route(mux, "GET "+root+"/{publication_id}/revisions", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.listRevisions(r, p, kind) })
 		s.access.Route(mux, "GET "+root+"/{publication_id}/revisions/{revision_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.revision(r, p, kind) })
 	}
 	s.access.Route(mux, "PUT /api/v1/prompts/{publication_id}/labels/{label}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, "prompt", "label") })
@@ -63,11 +65,15 @@ func (s *Server) list(r *http.Request, p authz.Principal, kind string) (httpkit.
 }
 
 func (s *Server) visible(r *http.Request, p authz.Principal, kind string) (*agent.Publication, error) {
+	return visibleWith(r, s.access.Pool, p, kind)
+}
+
+func visibleWith(r *http.Request, q database.Queryer, p authz.Principal, kind string) (*agent.Publication, error) {
 	id, err := httpkit.IDParam(r, "publication_id")
 	if err != nil {
 		return nil, err
 	}
-	d, err := Load(r.Context(), s.access.Pool, id, kind, false)
+	d, err := Load(r.Context(), q, id, kind, false)
 	if err != nil {
 		return nil, mapConflict(err)
 	}
@@ -83,6 +89,26 @@ func (s *Server) get(r *http.Request, p authz.Principal, kind string) (httpkit.R
 	}
 	return httpkit.Detail(d, d.ETag), nil
 }
+func (s *Server) listRevisions(r *http.Request, p authz.Principal, kind string) (httpkit.Reply, error) {
+	return listRevisionsWith(r, s.access.Pool, p, kind)
+}
+
+func listRevisionsWith(r *http.Request, q database.Queryer, p authz.Principal, kind string) (httpkit.Reply, error) {
+	page, err := httpkit.Page(r)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	d, err := visibleWith(r, q, p, kind)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	items, err := ListRevisions(r.Context(), q, d.ID, page.Before, page.Limit+1)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReplyBy(items, page, func(item RevisionSummary) string { return item.ID }), nil
+}
+
 func (s *Server) revision(r *http.Request, p authz.Principal, kind string) (httpkit.Reply, error) {
 	d, err := s.visible(r, p, kind)
 	if err != nil {

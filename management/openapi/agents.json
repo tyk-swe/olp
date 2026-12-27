@@ -417,6 +417,63 @@
         }
       }
     },
+    "/api/v1/toolsets/{publication_id}/revisions": {
+      "get": {
+        "operationId": "list_toolset_revisions",
+        "tags": [
+          "agents"
+        ],
+        "summary": "list toolset revisions",
+        "description": "Project-owned metadata-only draft/publication management. Does not execute tools or agents. Lists immutable revisions newest first.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/PublicationIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revision list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPublicationRevisionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
     "/api/v1/toolsets/{publication_id}/revisions/{revision_id}": {
       "get": {
         "operationId": "get_toolset_revision",
@@ -902,6 +959,63 @@
         }
       }
     },
+    "/api/v1/agents/{publication_id}/revisions": {
+      "get": {
+        "operationId": "list_agent_revisions",
+        "tags": [
+          "agents"
+        ],
+        "summary": "list agent revisions",
+        "description": "Project-owned metadata-only draft/publication management. Does not execute tools or agents. Lists immutable revisions newest first.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/PublicationIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revision list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPublicationRevisionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
     "/api/v1/agents/{publication_id}/revisions/{revision_id}": {
       "get": {
         "operationId": "get_agent_revision",
@@ -1383,6 +1497,63 @@
           },
           "428": {
             "description": "Observed ETag required"
+          }
+        }
+      }
+    },
+    "/api/v1/prompts/{publication_id}/revisions": {
+      "get": {
+        "operationId": "list_prompt_revisions",
+        "tags": [
+          "agents"
+        ],
+        "summary": "list prompt revisions",
+        "description": "Project-owned metadata-only draft/publication management. Does not execute tools or agents. Lists immutable revisions newest first.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/PublicationIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revision list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPublicationRevisionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid request"
           }
         }
       }
@@ -2482,6 +2653,76 @@
           "definition",
           "current",
           "labels"
+        ]
+      },
+      "AgentPublicationRevisionSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publication_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "production",
+                "staging"
+              ]
+            },
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "id",
+          "publication_id",
+          "digest",
+          "created_by",
+          "created_at",
+          "current",
+          "labels"
+        ]
+      },
+      "AgentPublicationRevisionList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentPublicationRevisionSummary"
+            },
+            "maxItems": 200
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
         ]
       },
       "AgentPublicationList": {

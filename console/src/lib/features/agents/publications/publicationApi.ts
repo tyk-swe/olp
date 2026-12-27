@@ -2,11 +2,14 @@ import { publicationCollections, type PublicationKind } from '#lib/domain/public
 import { apiClient } from '#lib/session/client.js';
 import type { components } from '#lib/management/schema.js';
 import { ensureOk, unwrap, createHeaders, mutationHeaders } from '#lib/management/http.js';
+import { collectAll } from '#lib/management/pagination.js';
 
 export type Publication = components['schemas']['AgentPublication'];
 export type Draft = components['schemas']['AgentPublicationWrite'];
 export type ToolPin = components['schemas']['AgentToolPin'];
 export type Revision = components['schemas']['AgentPublicationRevision'];
+export type RevisionSummary = components['schemas']['AgentPublicationRevisionSummary'];
+export type PromptDefinition = components['schemas']['PromptDefinition'];
 export type PublicationLabel = NonNullable<Revision['labels']>[number];
 export type PublicationIdentity = Pick<Publication, 'id' | 'etag'>;
 export type PublicationCommand =
@@ -25,6 +28,11 @@ const publications = {
   agents: '/api/v1/agents/{publication_id}/publish',
   prompts: '/api/v1/prompts/{publication_id}/publish'
 } as const;
+const revisionCollections = {
+  toolsets: '/api/v1/toolsets/{publication_id}/revisions',
+  agents: '/api/v1/agents/{publication_id}/revisions',
+  prompts: '/api/v1/prompts/{publication_id}/revisions'
+} as const;
 const revisions = {
   toolsets: '/api/v1/toolsets/{publication_id}/revisions/{revision_id}',
   agents: '/api/v1/agents/{publication_id}/revisions/{revision_id}',
@@ -33,8 +41,14 @@ const revisions = {
 
 export const getPublication = async (kind: PublicationKind, id: string) =>
   unwrap(await apiClient.GET(details[kind], { params: { path: { publication_id: id } } }));
-export const getRevision = async (kind: PublicationKind, id: string, revision: string) =>
-  unwrap(await apiClient.GET(revisions[kind], { params: { path: { publication_id: id, revision_id: revision } } }));
+export const listRevisions = (kind: PublicationKind, id: string, signal?: AbortSignal) =>
+  collectAll((query) =>
+    apiClient.GET(revisionCollections[kind], { params: { path: { publication_id: id }, query }, signal })
+  );
+export const getRevision = async (kind: PublicationKind, id: string, revision: string, signal?: AbortSignal) =>
+  unwrap(
+    await apiClient.GET(revisions[kind], { params: { path: { publication_id: id, revision_id: revision } }, signal })
+  );
 
 async function savePublication(
   kind: PublicationKind,

@@ -177,17 +177,19 @@
     }
   }
 
-  async function inspect() {
+  async function inspect(revisionID?: string) {
     if (!current || busy) return;
     const version = epoch;
     const id = current.id;
-    const revision = draft.revisionID;
+    const revision = revisionID ?? draft.revisionID;
+    if (!revision) return;
+    draft = { ...draft, revisionID: revision };
     await readAction.run(
       () => getRevision(kind, id, revision),
       (value) => {
         if (version === epoch && revision === draft.revisionID) inspected = value;
       },
-      { key: 'inspect' }
+      { key: `inspect:${revision}` }
     );
   }
 
@@ -205,8 +207,9 @@
     );
   }
 
-  async function write(action: PublicationAction) {
+  async function write(action: PublicationAction, revisionID?: string) {
     if (busy) return;
+    const targetRevision = revisionID ?? draft.revisionID;
     const compiled = publicationCommand({
       kind,
       current,
@@ -215,7 +218,7 @@
       credential: draft.credential,
       entraClientSecret: draft.entraClientSecret,
       removeCredential: draft.removeCredential,
-      revision: draft.revisionID
+      revision: targetRevision
     });
     if (!compiled.ok) {
       pubMutation.check(formProblem(compiled.message));
@@ -223,6 +226,7 @@
     }
     const version = epoch;
     clearErrors();
+    const key = revisionID ? `${action}:${revisionID}` : action;
     await pubMutation.submit(
       compiled.command,
       executePublication,
@@ -239,7 +243,7 @@
             entraClientSecret: '',
             removeCredential: false,
             form: next.form,
-            revisionID: next.revisionID
+            revisionID: action === 'staging' || action === 'production' ? targetRevision : next.revisionID
           };
         } else {
           draft = { ...draft, credential: '', entraClientSecret: '', removeCredential: false };
@@ -250,7 +254,7 @@
         await client.invalidateQueries({ queryKey: publicationKeys.root }, { throwOnError: true });
         if (live() && version === epoch) pendingReceipt = null;
       },
-      { key: action, acceptPrefix: 'Write saved, but refreshing failed.' }
+      { key, acceptPrefix: 'Write saved, but refreshing failed.' }
     );
   }
 </script>
