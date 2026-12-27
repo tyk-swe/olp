@@ -293,3 +293,132 @@ func TestProberPreservesHeadersOnHTTPAndWebSocketRejections(t *testing.T) {
 		}
 	})
 }
+
+func anthropicProbeTargetWithBeta(t *testing.T, endpoint, beta string) Target {
+	t.Helper()
+	cfg := connection.Configuration{
+		Identity: config.Identity[*string]{
+			Kind:            connectors.KindAnthropic,
+			AuthMode:        connectors.AuthAPIKey,
+			ProfileID:       "anthropic-messages",
+			ProfileRevision: connectors.ProfileRevision,
+			Endpoint:        new(endpoint),
+		},
+		Options: connection.Options{
+			SemanticHeaders: map[string]string{"Anthropic-Beta": beta},
+		},
+	}
+	stored, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := connection.Load(stored, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Target{ProviderID: "anthropic-fixture", Connection: prepared, Credential: []byte("sk-ant-test")}
+}
+
+func TestAnthropicProbeMergesSemanticBetaHeader(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		semanticBeta   string
+		wantMergedBeta string
+		wantBatchBeta  string
+	}{
+		{
+			name:           "custom provider beta merges with probe files beta",
+			semanticBeta:   "prompt-caching-2024-07-31",
+			wantMergedBeta: "prompt-caching-2024-07-31,files-api-2025-04-14",
+			wantBatchBeta:  "prompt-caching-2024-07-31",
+		},
+		{
+			name:           "duplicate files beta token is deduplicated in order",
+			semanticBeta:   "prompt-caching-2024-07-31, files-api-2025-04-14, token-efficient-tools-2025-02-19",
+			wantMergedBeta: "prompt-caching-2024-07-31,files-api-2025-04-14,token-efficient-tools-2025-02-19",
+			wantBatchBeta:  "prompt-caching-2024-07-31, files-api-2025-04-14, token-efficient-tools-2025-02-19",
+		},
+		{
+			name:           "whitespace-padded list drops empty tokens and trims entries",
+			semanticBeta:   "  prompt-caching-2024-07-31 , , token-efficient-tools-2025-02-19  ",
+			wantMergedBeta: "prompt-caching-2024-07-31,token-efficient-tools-2025-02-19,files-api-2025-04-14",
+			wantBatchBeta:  "prompt-caching-2024-07-31 , , token-efficient-tools-2025-02-19",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var filesBeta, batchesBeta, skillsBeta string
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/files":
+					filesBeta = strings.Join(r.Header.Values("Anthropic-Beta"), ",")
+					_, _ = w.Write([]byte(`{"data":[]}`))
+				case "/messages/batches":
+					batchesBeta = strings.Join(r.Header.Values("Anthropic-Beta"), ",")
+					_, _ = w.Write([]byte(`{"data":[]}`))
+				case "/skills":
+					skillsBeta = strings.Join(r.Header.Values("Anthropic-Beta"), ",")
+					_, _ = w.Write([]byte(`{"data":[{"id":"skill_1"}]}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			p := prober(loopback)
+			target := anthropicProbeTargetWithBeta(t, upstream.URL, tc.semanticBeta)
+
+			batchTuple := connection.Capability{Operation: "batch", Surface: "anthropic", Mode: "unary"}
+			if err := p.ValidateCapability(t.Context(), target, "claude-sonnet-4-5", batchTuple); err != nil {
+				t.Fatalf("ValidateCapability(batch) error = %v", err)
+			}
+			if filesBeta != tc.wantMergedBeta {
+				t.Fatalf("/files Anthropic-Beta = %q, want %q", filesBeta, tc.wantMergedBeta)
+			}
+			if batchesBeta != tc.wantBatchBeta {
+				t.Fatalf("/messages/batches Anthropic-Beta = %q, want %q", batchesBeta, tc.wantBatchBeta)
+			}
+
+			skillTuple := connection.Capability{Operation: "skill", Surface: "anthropic", Mode: "unary"}
+			if err := p.ValidateCapability(t.Context(), target, "claude-sonnet-4-5", skillTuple); err != nil {
+				t.Fatalf("ValidateCapability(skill) error = %v", err)
+			}
+			if skillsBeta != tc.wantMergedBeta {
+				t.Fatalf("/skills Anthropic-Beta = %q, want %q", skillsBeta, tc.wantMergedBeta)
+			}
+		})
+	}
+}
+
+func TestMergeAnthropicBetaEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty and whitespace-only provider beta values produce clean header without mutating required", func(t *testing.T) {
+		t.Parallel()
+		for _, providerBeta := range []string{"", "   ", " , , "} {
+			required := anthropicFilesBeta()
+			dst := http.Header{"Anthropic-Beta": {providerBeta}}
+			mergeAnthropicBeta(dst, required)
+			if got := dst.Get("Anthropic-Beta"); got != "files-api-2025-04-14" {
+				t.Fatalf("providerBeta=%q: got %q, want %q", providerBeta, got, "files-api-2025-04-14")
+			}
+			if !slices.Equal(required.Values("Anthropic-Beta"), []string{"files-api-2025-04-14"}) {
+				t.Fatalf("required header mutated: %v", required)
+			}
+		}
+	})
+
+	t.Run("no-op when required header has no Anthropic-Beta", func(t *testing.T) {
+		t.Parallel()
+		dst := http.Header{"Anthropic-Beta": {"custom-beta"}}
+		required := http.Header{"Accept": {"application/vnd.amazon.eventstream"}}
+		mergeAnthropicBeta(dst, required)
+		if got := dst.Get("Anthropic-Beta"); got != "custom-beta" {
+			t.Fatalf("got %q, want %q", got, "custom-beta")
+		}
+	})
+}
