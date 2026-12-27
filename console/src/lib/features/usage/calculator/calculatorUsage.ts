@@ -109,6 +109,13 @@ export function quoteRequest(form: CalculatorForm): Validation<PricingQuoteReque
   const counts = tokenCounts(form.tokens);
   if (!sharesFit(counts)) return formProblem('Token shares must fit inside the input and output totals.');
   const mediaUnits = form.mediaUnits.trim();
+  const startedAtRaw = form.startedAt.trim();
+  let startedAt: string | undefined;
+  if (startedAtRaw) {
+    const parsed = new Date(startedAtRaw);
+    if (Number.isNaN(parsed.valueOf())) return formProblem('Started at must be a valid date and time.');
+    startedAt = parsed.toISOString();
+  }
   return {
     ok: true,
     value: {
@@ -121,7 +128,7 @@ export function quoteRequest(form: CalculatorForm): Validation<PricingQuoteReque
         ...(mediaUnits ? { media_units: mediaUnits } : {}),
         ...(form.batch ? { batch: true } : {})
       },
-      started_at: form.startedAt ? new Date(form.startedAt).toISOString() : undefined,
+      started_at: startedAt,
       successful: form.successful,
       project_id: form.projectId || null
     }
