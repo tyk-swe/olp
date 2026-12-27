@@ -15,7 +15,7 @@ const ESLINT_CONFIG_URL = new URL('../../../eslint.config.mjs', import.meta.url)
 const CONSOLE_README_PATH = fileURLToPath(new URL('../../../README.md', import.meta.url));
 const CONSOLE_DOCS_PATH = fileURLToPath(new URL('../../../../docs/use/console.md', import.meta.url));
 
-type FlatConfigEntry = { readonly rules?: Readonly<Record<string, unknown>> };
+type FlatConfigEntry = { readonly files?: readonly string[]; readonly rules?: Readonly<Record<string, unknown>> };
 
 function isRuleEnabled(setting: unknown): boolean {
   const severity = Array.isArray(setting) ? setting[0] : setting;
@@ -185,14 +185,22 @@ describe('copy glossary', () => {
     }
   });
 
-  it('keeps console/README.md synced with enabled primitives/* and console-ux/* ESLint rules', async () => {
+  it('keeps console/README.md synced with enabled primitives/* and console-ux/* ESLint rules and scopes', async () => {
     const mod = (await import(ESLINT_CONFIG_URL)) as { default: readonly FlatConfigEntry[] };
     const ruleStates = new Map<string, boolean>();
+    const scopedRules: Array<{ files: readonly string[]; rules: string[] }> = [];
+
     for (const entry of mod.default) {
+      const entryRules: string[] = [];
       for (const [ruleId, setting] of Object.entries(entry.rules ?? {})) {
         if (ruleId.startsWith('primitives/') || ruleId.startsWith('console-ux/')) {
-          ruleStates.set(ruleId, isRuleEnabled(setting));
+          const enabled = isRuleEnabled(setting);
+          ruleStates.set(ruleId, enabled);
+          if (enabled) entryRules.push(ruleId);
         }
+      }
+      if (entryRules.length > 0 && entry.files?.length) {
+        scopedRules.push({ files: entry.files, rules: entryRules });
       }
     }
 
@@ -203,9 +211,70 @@ describe('copy glossary', () => {
     for (const ruleId of enabledRules) {
       expect(readme, `console/README.md should document ESLint rule "${ruleId}"`).toContain(ruleId);
     }
+
+    const boundariesStart = readme.indexOf('## Boundaries');
+    const sharedLayersStart = readme.indexOf('### Shared layers', boundariesStart);
+    expect(boundariesStart).toBeGreaterThan(-1);
+    expect(sharedLayersStart).toBeGreaterThan(boundariesStart);
+
+    const boundariesSection = readme.slice(boundariesStart, sharedLayersStart);
+    const scopeBullets = boundariesSection.split(/\n(?=- )/).filter((block) => block.startsWith('- '));
+    const broadSvelteBullet = scopeBullets.find((bullet) => bullet.includes('`src/**/*.svelte`'));
+    const primitiveGuardedBullet = scopeBullets.find((bullet) => bullet.includes('`src/lib/features/**/*.svelte`'));
+
+    expect(broadSvelteBullet, 'console/README.md Boundaries should have a broad Svelte files bullet').toBeDefined();
+    expect(
+      primitiveGuardedBullet,
+      'console/README.md Boundaries should have a feature/domain Svelte files bullet'
+    ).toBeDefined();
+
+    const broadEntry = scopedRules.find((entry) => entry.files.includes('src/**/*.svelte'));
+    const primitiveGuardedEntry = scopedRules.find((entry) => entry.files.includes('src/lib/features/**/*.svelte'));
+    expect(broadEntry).toBeDefined();
+    expect(primitiveGuardedEntry).toBeDefined();
+
+    for (const glob of broadEntry!.files) {
+      expect(broadSvelteBullet, `console/README.md should document broad Svelte glob "${glob}"`).toContain(glob);
+    }
+    for (const glob of primitiveGuardedEntry!.files) {
+      expect(
+        primitiveGuardedBullet,
+        `console/README.md should document primitiveGuardedSvelteFiles glob "${glob}"`
+      ).toContain(glob);
+    }
+    expect(primitiveGuardedEntry!.files).toContain('src/lib/domain/**/*.svelte');
+
+    for (const ruleId of broadEntry!.rules) {
+      expect(broadSvelteBullet, `broad Svelte bullet should document "${ruleId}"`).toContain(ruleId);
+      expect(primitiveGuardedBullet, `feature/domain bullet should not misplace "${ruleId}"`).not.toContain(ruleId);
+    }
+    for (const ruleId of primitiveGuardedEntry!.rules) {
+      expect(primitiveGuardedBullet, `feature/domain bullet should document "${ruleId}"`).toContain(ruleId);
+      expect(broadSvelteBullet, `broad Svelte bullet should not misplace "${ruleId}"`).not.toContain(ruleId);
+    }
   });
 
-  it('keeps console/README.md synced with every shared console/src/lib/ directory', () => {
+  it('keeps console/README.md synced with every console/src/lib/features/ directory', () => {
+    const featureDirs = readdirSync(FEATURES_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+
+    expect(featureDirs.length).toBeGreaterThan(0);
+
+    const readme = readFileSync(CONSOLE_README_PATH, 'utf8');
+    const ownershipStart = readme.indexOf('## Feature ownership');
+    const boundariesStart = readme.indexOf('## Boundaries', ownershipStart);
+    expect(ownershipStart).toBeGreaterThan(-1);
+    expect(boundariesStart).toBeGreaterThan(ownershipStart);
+
+    const ownershipSection = readme.slice(ownershipStart, boundariesStart);
+    for (const dir of featureDirs) {
+      expect(ownershipSection, `console/README.md Feature ownership should document "${dir}"`).toContain(`\`${dir}\``);
+    }
+  });
+
+  it('keeps console/README.md synced with every shared console/src/lib/ directory and key UI primitives', () => {
     const sharedDirs = readdirSync(LIB_DIR, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && entry.name !== 'features')
       .map((entry) => entry.name)
@@ -216,6 +285,25 @@ describe('copy glossary', () => {
     const readme = readFileSync(CONSOLE_README_PATH, 'utf8');
     for (const dir of sharedDirs) {
       expect(readme, `console/README.md should document shared layer "${dir}/"`).toContain(`${dir}/`);
+    }
+
+    for (const reference of [
+      '/batch-jobs',
+      '/batch-jobs/[jobId]',
+      '/traces/[traceId]',
+      'handoffFocusOnUnmount',
+      'FormRequiredLegend',
+      'hasControl',
+      'unitLabel',
+      'externalErrorId',
+      'srContext',
+      'FilterStatus',
+      'InfoPopover',
+      'TruncatedValue',
+      'CodeBlock',
+      'WaterfallTimeline'
+    ]) {
+      expect(readme, `console/README.md should document "${reference}"`).toContain(reference);
     }
   });
 
