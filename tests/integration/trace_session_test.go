@@ -3,14 +3,18 @@
 package integration_test
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -19,7 +23,7 @@ func TestTraceAndSessionRollups(t *testing.T) {
 	pool, _ := harness.Database(t)
 	ctx := t.Context()
 
-	// Verify migration 0011 index exists on olp.trace_spans.
+	// Verify migration 0012 index exists on olp.trace_spans.
 	var indexCount int
 	if err := pool.QueryRow(ctx,
 		`SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'olp' AND tablename = 'trace_spans' AND indexname = 'trace_spans_trace_id_started_nanos_idx'`,
@@ -28,6 +32,17 @@ func TestTraceAndSessionRollups(t *testing.T) {
 	}
 	if indexCount != 1 {
 		t.Fatalf("expected trace_spans_trace_id_started_nanos_idx to exist, got count=%d", indexCount)
+	}
+
+	// Verify migration 0020 partial btree session index exists on olp.requests.
+	var sessionIndexCount int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'olp' AND tablename = 'requests' AND indexname = 'requests_session_started_at_id_idx'`,
+	).Scan(&sessionIndexCount); err != nil {
+		t.Fatalf("check requests session index: %v", err)
+	}
+	if sessionIndexCount != 1 {
+		t.Fatalf("expected requests_session_started_at_id_idx to exist, got count=%d", sessionIndexCount)
 	}
 
 	fixA := newUsageFixture(t, pool)
@@ -190,5 +205,176 @@ func TestTraceAndSessionRollups(t *testing.T) {
 	}
 	if summary.InputTokens != 600 || summary.OutputTokens != 200 {
 		t.Fatalf("session tokens = (%d in, %d out), want (600, 200)", summary.InputTokens, summary.OutputTokens)
+	}
+}
+
+type capturedQuery struct {
+	sql  string
+	args []any
+}
+
+type capturingQueryer struct {
+	pool    *pgxpool.Pool
+	queries []capturedQuery
+}
+
+func (c *capturingQueryer) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	c.queries = append(c.queries, capturedQuery{sql: sql, args: append([]any(nil), args...)})
+	return c.pool.Query(ctx, sql, args...)
+}
+
+func (c *capturingQueryer) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	c.queries = append(c.queries, capturedQuery{sql: sql, args: append([]any(nil), args...)})
+	return c.pool.QueryRow(ctx, sql, args...)
+}
+
+func explainAnalyzeBuffers(t *testing.T, ctx context.Context, pool *pgxpool.Pool, q capturedQuery) string {
+	t.Helper()
+	rows, err := pool.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+q.sql, q.args...)
+	if err != nil {
+		t.Fatalf("EXPLAIN failed for %s: %v", q.sql, err)
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatalf("scan explain line: %v", err)
+		}
+		lines = append(lines, line)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("explain rows err: %v", err)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestSessionIndexPlansAcrossPartitions(t *testing.T) {
+	pool, _ := harness.Database(t)
+	ctx := t.Context()
+	fix := newUsageFixture(t, pool)
+
+	partitions := []struct {
+		name  string
+		start string
+		end   string
+	}{
+		{"requests_2025_01", "2025-01-01T00:00:00Z", "2025-02-01T00:00:00Z"},
+		{"requests_2025_02", "2025-02-01T00:00:00Z", "2025-03-01T00:00:00Z"},
+		{"requests_2025_03", "2025-03-01T00:00:00Z", "2025-04-01T00:00:00Z"},
+	}
+	for _, p := range partitions {
+		stmt := fmt.Sprintf(
+			"CREATE TABLE olp.%s PARTITION OF olp.requests FOR VALUES FROM ('%s') TO ('%s')",
+			p.name, p.start, p.end,
+		)
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("create partition %s: %v", p.name, err)
+		}
+		var inheritedCount int
+		if err := pool.QueryRow(ctx, `
+			SELECT COUNT(*)
+			FROM pg_inherits inh
+			JOIN pg_class parent ON parent.oid = inh.inhparent
+			JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
+			JOIN pg_index idx ON idx.indexrelid = inh.inhrelid
+			JOIN pg_class tbl ON tbl.oid = idx.indrelid
+			JOIN pg_namespace tbl_ns ON tbl_ns.oid = tbl.relnamespace
+			WHERE parent_ns.nspname = 'olp'
+			  AND parent.relname = 'requests_session_started_at_id_idx'
+			  AND tbl_ns.nspname = 'olp'
+			  AND tbl.relname = $1`,
+			p.name,
+		).Scan(&inheritedCount); err != nil {
+			t.Fatalf("check inherited index on %s: %v", p.name, err)
+		}
+		if inheritedCount != 1 {
+			t.Fatalf("partition %s inherited session index count = %d, want 1", p.name, inheritedCount)
+		}
+	}
+
+	targetSession := "sess-indexed-plan"
+	for _, p := range partitions {
+		// Insert 2,000 non-matching rows and 2 target session rows into each partition.
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO olp.requests (
+				id, runtime_generation_id, api_key_id, route_slug, operation, surface,
+				started_at, completed_at, status_code, total_latency_ms, attempt_count,
+				end_user_digest, origin, attribution
+			)
+			SELECT
+				gen_random_uuid(),
+				$1::uuid,
+				$2::uuid,
+				'agent-route',
+				'generation',
+				'openai-chat',
+				$3::timestamptz + (g * interval '10 seconds'),
+				$3::timestamptz + (g * interval '10 seconds') + interval '250 milliseconds',
+				200,
+				250,
+				1,
+				'',
+				'caller',
+				CASE
+					WHEN g <= 2 THEN jsonb_build_object('session', $4::text)
+					WHEN g % 20 = 0 THEN jsonb_build_object('session', 'other-sess-' || g::text)
+					ELSE '{}'::jsonb
+				END
+			FROM generate_series(1, 2002) AS g`,
+			fix.generationID, fix.keyID, p.start, targetSession,
+		); err != nil {
+			t.Fatalf("seed partition %s: %v", p.name, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "ANALYZE olp.requests"); err != nil {
+		t.Fatalf("analyze olp.requests: %v", err)
+	}
+
+	filters := reports.RequestFilters{
+		Projects:  reports.AllProjects(),
+		SessionID: &targetSession,
+	}
+
+	cap := &capturingQueryer{pool: pool}
+	items, nextCursor, err := reports.ListRequests(ctx, cap, filters, nil, 50)
+	if err != nil {
+		t.Fatalf("ListRequests: %v", err)
+	}
+	if len(items) != 6 || nextCursor != nil {
+		t.Fatalf("ListRequests len=%d nextCursor=%v, want 6 nil", len(items), nextCursor)
+	}
+
+	exportRows, err := reports.ReadRequestExport(ctx, cap, filters)
+	if err != nil {
+		t.Fatalf("ReadRequestExport: %v", err)
+	}
+	if len(exportRows) != 6 {
+		t.Fatalf("ReadRequestExport len=%d, want 6", len(exportRows))
+	}
+
+	summary, err := reports.ReadSessionSummary(ctx, cap, targetSession, reports.RequestFilters{
+		Projects: reports.AllProjects(),
+	})
+	if err != nil {
+		t.Fatalf("ReadSessionSummary: %v", err)
+	}
+	if summary.RequestCount != 6 {
+		t.Fatalf("ReadSessionSummary request_count=%d, want 6", summary.RequestCount)
+	}
+
+	if len(cap.queries) != 3 {
+		t.Fatalf("captured %d queries, want 3", len(cap.queries))
+	}
+	names := []string{"ListRequests", "ReadRequestExport", "ReadSessionSummary"}
+	for i, name := range names {
+		plan := explainAnalyzeBuffers(t, ctx, pool, cap.queries[i])
+		t.Logf("%s plan:\n%s", name, plan)
+		if !strings.Contains(plan, "Index Scan") && !strings.Contains(plan, "Bitmap Index Scan") {
+			t.Fatalf("%s did not use an index scan:\n%s", name, plan)
+		}
+		if strings.Contains(plan, "Seq Scan on requests_2025_") {
+			t.Fatalf("%s fell back to Seq Scan on olp.requests partition:\n%s", name, plan)
+		}
 	}
 }
