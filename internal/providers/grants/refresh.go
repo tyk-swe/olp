@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -29,16 +31,17 @@ import (
 )
 
 const (
-	refreshEvery      = 5 * time.Second
-	maxRefreshLead    = 10 * time.Minute
-	refreshBackoff    = 30 * time.Second
-	maxRefreshBackoff = 10 * time.Minute
-	refreshTimeout    = time.Minute
-	refreshesPerPass  = 100
-	maxRefreshFailure = 1024
-	storeAttempts     = 5
-	storeTimeout      = 10 * time.Second
-	storeBackoff      = 250 * time.Millisecond
+	refreshEvery       = 5 * time.Second
+	maxRefreshLead     = 10 * time.Minute
+	refreshBackoff     = 30 * time.Second
+	maxRefreshBackoff  = 10 * time.Minute
+	refreshTimeout     = time.Minute
+	refreshesPerPass   = 100
+	refreshConcurrency = 8
+	maxRefreshFailure  = 1024
+	storeAttempts      = 5
+	storeTimeout       = 10 * time.Second
+	storeBackoff       = 250 * time.Millisecond
 	// Must exceed refresh + all store retries so an abandoned rotating-token attempt stays fenced until recovery.
 	refreshAttemptLifetime = refreshTimeout + storeAttempts*storeTimeout + 10*time.Second
 )
@@ -51,13 +54,33 @@ var errRefreshInterrupted = errors.New("the previous refresh's outcome was lost;
 
 var errRefreshNotClaimed = errors.New("the grant no longer accepts a refresh attempt")
 
+type RefreshPlugin interface {
+	RefreshGrant(ctx context.Context, digest string, refresh abi.GrantRefresh, client *http.Client, secrets []string) (abi.Grant, error)
+}
+
 type Refresher struct {
-	Pool         *pgxpool.Pool
-	Keys         *secrets.KeyRing
-	Installation string
-	Plugins      *plugins.Host
-	Egress       *egress.Policy
-	Log          *slog.Logger
+	Pool           *pgxpool.Pool
+	Keys           *secrets.KeyRing
+	Installation   string
+	Plugins        RefreshPlugin
+	Egress         *egress.Policy
+	Log            *slog.Logger
+	Concurrency    int
+	RefreshTimeout time.Duration
+}
+
+func (r *Refresher) concurrency() int {
+	if r.Concurrency > 0 {
+		return r.Concurrency
+	}
+	return refreshConcurrency
+}
+
+func (r *Refresher) timeout() time.Duration {
+	if r.RefreshTimeout > 0 {
+		return r.RefreshTimeout
+	}
+	return refreshTimeout
 }
 
 func (r *Refresher) Run(ctx context.Context) {
@@ -83,29 +106,42 @@ func (r *Refresher) Pass(ctx context.Context) (worker.Outcome, bool) {
 	if len(due) == 0 {
 		return worker.OutcomeSuccess, false
 	}
-	// A grant's lock is a session lock, so no transaction stays open while
-	// its plugin reaches the upstream. Closing the connection releases any
-	// lock it still holds.
-	resource, err := r.Pool.Acquire(ctx)
-	if err != nil {
-		r.Log.Warn("grant refresh connection unavailable", "error", err)
-		return worker.OutcomeFailure, false
-	}
-	session := database.Detach(resource, database.GrantRefresh)
-	defer session.Close(context.WithoutCancel(ctx))
-	conn := session.Conn
-	progress := false
+
+	jobs := make(chan string, len(due))
 	for _, credentialID := range due {
-		refreshed, err := r.refresh(ctx, conn, credentialID)
-		progress = progress || refreshed
-		if err != nil {
-			if ctx.Err() == nil {
-				r.Log.Warn("grant refresh could not be recorded", "credential_id", credentialID, "error", err)
-			}
-			return worker.OutcomeFailure, progress
-		}
+		jobs <- credentialID
 	}
-	return worker.OutcomeSuccess, progress
+	close(jobs)
+
+	var (
+		progress atomic.Bool
+		failed   atomic.Bool
+		wg       sync.WaitGroup
+	)
+	for range min(r.concurrency(), len(due)) {
+		wg.Go(func() {
+			for credentialID := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				refreshed, err := r.refresh(ctx, credentialID)
+				if refreshed {
+					progress.Store(true)
+				}
+				if err != nil {
+					failed.Store(true)
+					if ctx.Err() == nil {
+						r.Log.Warn("grant refresh could not be recorded", "credential_id", credentialID, "error", err)
+					}
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if failed.Load() {
+		return worker.OutcomeFailure, progress.Load()
+	}
+	return worker.OutcomeSuccess, progress.Load()
 }
 
 func (r *Refresher) due(ctx context.Context) ([]string, error) {
@@ -117,12 +153,6 @@ func (r *Refresher) due(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
-}
-
-func (r *Refresher) refresh(ctx context.Context, conn *pgx.Conn, credentialID string) (bool, error) {
-	return WithRefreshLock(ctx, conn, credentialID, false, func() (bool, error) {
-		return r.refreshLocked(ctx, conn, credentialID)
-	})
 }
 
 const using = `coalesce(
@@ -169,95 +199,134 @@ type refreshConfiguration struct {
 	} `json:"options"`
 }
 
-func (r *Refresher) refreshLocked(ctx context.Context, conn *pgx.Conn, credentialID string) (bool, error) {
-	g := dueGrant{credentialID: credentialID}
-	var configuration *refreshConfiguration
-	err := conn.QueryRow(ctx, `SELECT c.provider_id::text,c.plugin_digest,coalesce(c.profile_id,''),c.principal,c.grant_facts,g.refresh_token_id::text,g.refresh_failures,g.refresh_attempt_id::text,`+using+`
-		FROM olp.provider_grants g JOIN olp.provider_credentials c ON c.id=g.credential_id
-		WHERE g.credential_id=$1 AND `+dueCondition, credentialID).
-		Scan(&g.providerID, &g.digest, &g.profileID, &g.principal, &g.facts, &g.refreshTokenID, &g.failures, &g.refreshAttemptID, &configuration)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
+type preparedRefresh struct {
+	token  string
+	client *http.Client
+}
+
+func (r *Refresher) refresh(ctx context.Context, credentialID string) (bool, error) {
+	// Phase 1: load state, retire/lapse if needed, read secrets, and atomically claim refresh_attempt_id.
+	g, configuration, found, err := r.loadDue(ctx, credentialID)
+	if !found || err != nil {
 		return false, err
 	}
 	if configuration == nil {
-		retired, err := endGrant(ctx, conn, &g, retire)
+		retired, err := r.endGrant(ctx, &g, retire)
 		if retired {
 			r.Log.Info("grant retired: no configuration uses it", "provider_id", g.providerID, "credential_id", g.credentialID)
 		}
 		return retired, err
 	}
 	if g.refreshAttemptID != nil {
-		return true, r.fail(ctx, conn, &g, errRefreshInterrupted)
+		return true, r.fail(ctx, &g, errRefreshInterrupted)
 	}
 	g.configuration = *configuration
-	step, cancel := context.WithTimeout(ctx, refreshTimeout)
-	defer cancel()
-	grant, err := r.run(step, conn, &g)
+	prepared, err := r.prepare(ctx, &g)
 	if err != nil {
 		if errors.Is(err, errRefreshNotClaimed) {
 			return false, nil
 		}
-		// Keep known-unsent evidence even when shutdown cancelled dispatch,
-		// so the token stays retryable. Ambiguous outcomes remain fenced.
-		record, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
-		defer cancel()
-		return true, r.fail(record, conn, &g, err)
+		return true, r.recordFailure(ctx, &g, err)
+	}
+
+	// Phase 2: execute upstream refresh with no database connection held.
+	grant, err := r.execute(ctx, &g, prepared)
+
+	// Phase 3: persist refreshed tokens or record failure using short pooled transactions fenced by refresh_attempt_id.
+	if err != nil {
+		return true, r.recordFailure(ctx, &g, err)
 	}
 	return true, r.store(ctx, &g, grant)
 }
 
-func (r *Refresher) run(ctx context.Context, conn *pgx.Conn, g *dueGrant) (abi.Grant, error) {
-	token, err := r.Keys.Read(ctx, conn, r.Installation, g.refreshTokenID, secrets.ProviderGrantRefresh)
-	if err != nil {
-		return abi.Grant{}, fmt.Errorf("the refresh token is unreadable: %w", err)
+func (r *Refresher) loadDue(ctx context.Context, credentialID string) (dueGrant, *refreshConfiguration, bool, error) {
+	g := dueGrant{credentialID: credentialID}
+	var configuration *refreshConfiguration
+	err := r.Pool.QueryRow(ctx, `SELECT c.provider_id::text,c.plugin_digest,coalesce(c.profile_id,''),c.principal,c.grant_facts,g.refresh_token_id::text,g.refresh_failures,g.refresh_attempt_id::text,`+using+`
+		FROM olp.provider_grants g JOIN olp.provider_credentials c ON c.id=g.credential_id
+		WHERE g.credential_id=$1 AND `+dueCondition, credentialID).
+		Scan(&g.providerID, &g.digest, &g.profileID, &g.principal, &g.facts, &g.refreshTokenID, &g.failures, &g.refreshAttemptID, &configuration)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dueGrant{}, nil, false, nil
 	}
-	client, err := r.client(ctx, conn, g)
 	if err != nil {
-		return abi.Grant{}, err
+		return dueGrant{}, nil, false, err
 	}
-	defer client.CloseIdleConnections()
-	// The advisory lock only serializes live database sessions. This claim
+	return g, configuration, true, nil
+}
+
+func (r *Refresher) prepare(ctx context.Context, g *dueGrant) (preparedRefresh, error) {
+	token, err := r.Keys.Read(ctx, r.Pool, r.Installation, g.refreshTokenID, secrets.ProviderGrantRefresh)
+	if err != nil {
+		return preparedRefresh{}, fmt.Errorf("the refresh token is unreadable: %w", err)
+	}
+	client, err := r.client(ctx, g)
+	if err != nil {
+		return preparedRefresh{}, err
+	}
+	// Atomically claim the grant with a durable refresh_attempt_id lease that
 	// survives session loss and worker exit, and fences every completion.
-	g.refreshAttemptID = new(ids.New())
-	tag, err := conn.Exec(ctx, `UPDATE olp.provider_grants SET refresh_attempt_id=$3,
+	attemptID := ids.New()
+	tag, err := r.Pool.Exec(ctx, `UPDATE olp.provider_grants SET refresh_attempt_id=$3,
 		refresh_at=now()+$4*interval '1 second',updated_at=now()
 		WHERE credential_id=$1 AND refresh_token_id=$2 AND refresh_attempt_id IS NULL`,
-		g.credentialID, g.refreshTokenID, g.refreshAttemptID, int(refreshAttemptLifetime/time.Second))
+		g.credentialID, g.refreshTokenID, attemptID, int(refreshAttemptLifetime/time.Second))
 	if err != nil {
-		return abi.Grant{}, err
+		client.CloseIdleConnections()
+		return preparedRefresh{}, err
 	}
 	if tag.RowsAffected() == 0 {
-		return abi.Grant{}, errRefreshNotClaimed
+		client.CloseIdleConnections()
+		return preparedRefresh{}, errRefreshNotClaimed
 	}
-	grant, err := r.Plugins.RefreshGrant(ctx, g.digest, abi.GrantRefresh{Profile: g.profileID, Options: g.configuration.Options.PluginOptions, RefreshToken: string(token), Facts: g.facts}, client, []string{string(token)})
+	g.refreshAttemptID = &attemptID
+	return preparedRefresh{token: string(token), client: client}, nil
+}
+
+func (r *Refresher) execute(ctx context.Context, g *dueGrant, prepared preparedRefresh) (abi.Grant, error) {
+	defer prepared.client.CloseIdleConnections()
+	step, cancel := context.WithTimeout(ctx, r.timeout())
+	defer cancel()
+	grant, err := r.Plugins.RefreshGrant(step, g.digest, abi.GrantRefresh{
+		Profile:      g.profileID,
+		Options:      g.configuration.Options.PluginOptions,
+		RefreshToken: prepared.token,
+		Facts:        g.facts,
+	}, prepared.client, []string{prepared.token})
 	if err != nil {
 		return grant, err
 	}
 	return grant, checkRefreshed(g, grant)
 }
 
-func (r *Refresher) client(ctx context.Context, conn *pgx.Conn, g *dueGrant) (*http.Client, error) {
+func (r *Refresher) recordFailure(ctx context.Context, g *dueGrant, failure error) error {
+	// Keep known-unsent evidence even when shutdown cancelled dispatch,
+	// so the token stays retryable. Ambiguous outcomes remain fenced.
+	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
+	return r.fail(record, g, failure)
+}
+
+func (r *Refresher) client(ctx context.Context, g *dueGrant) (*http.Client, error) {
 	network := g.configuration.Options.Network
 	var secret []byte
 	if network != nil && network.CredentialID != "" {
 		var err error
-		if secret, err = release.ReadNetworkSecret(ctx, conn, r.Keys, r.Installation, g.providerID, network.CredentialID); err != nil {
+		if secret, err = release.ReadNetworkSecret(ctx, r.Pool, r.Keys, r.Installation, g.providerID, network.CredentialID); err != nil {
 			return nil, fmt.Errorf("the provider's network credential is unavailable: %w", err)
 		}
 	}
+	timeout := r.timeout()
 	if profile := FingerprintProfile(g.profileID); profile != egress.ProfileDefault {
 		return r.Egress.FingerprintClient(
 			"grant:"+g.credentialID,
 			egress.FingerprintConfig{Profile: profile},
 			egress.WithConnectionOptions(network),
 			egress.WithNetworkSecret(secret),
-			egress.WithResponseHeaderTimeout(refreshTimeout),
+			egress.WithResponseHeaderTimeout(timeout),
 		)
 	}
-	return r.Egress.ConnectionClient(network, secret, refreshTimeout)
+	return r.Egress.ConnectionClient(network, secret, timeout)
 }
 
 func FingerprintProfile(profileID string) egress.FingerprintProfile {
@@ -347,25 +416,25 @@ func retryableRefreshError(failure error) bool {
 	return ok && reported.Code == abi.CodeSlowDown
 }
 
-func (r *Refresher) fail(ctx context.Context, conn *pgx.Conn, g *dueGrant, failure error) error {
+func (r *Refresher) fail(ctx context.Context, g *dueGrant, failure error) error {
 	reason := clip(failure.Error(), maxRefreshFailure)
 	if !permanent(failure) {
 		if g.refreshAttemptID != nil && !retryableRefreshError(failure) {
 			r.Log.Warn("grant refresh outcome unknown; its token stays fenced until the attempt deadline", "provider_id", g.providerID, "credential_id", g.credentialID, "reason", reason)
-			_, err := conn.Exec(ctx, `UPDATE olp.provider_grants SET refresh_failures=refresh_failures+1,refresh_failure=$3,updated_at=now()
+			_, err := r.Pool.Exec(ctx, `UPDATE olp.provider_grants SET refresh_failures=refresh_failures+1,refresh_failure=$3,updated_at=now()
 				WHERE credential_id=$1 AND refresh_token_id=$2 AND refresh_attempt_id=$4`,
 				g.credentialID, g.refreshTokenID, reason, g.refreshAttemptID)
 			return err
 		}
 		retry := time.Now().Add(backoff(g.failures + 1))
 		r.Log.Warn("grant refresh failed", "provider_id", g.providerID, "credential_id", g.credentialID, "retry_at", retry, "reason", reason)
-		_, err := conn.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=$3,refresh_attempt_id=NULL,
+		_, err := r.Pool.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=$3,refresh_attempt_id=NULL,
 			refresh_failures=refresh_failures+1,refresh_failure=$4,updated_at=now()
 			WHERE credential_id=$1 AND refresh_token_id=$2 AND refresh_attempt_id IS NOT DISTINCT FROM $5::uuid`,
 			g.credentialID, g.refreshTokenID, retry, reason, g.refreshAttemptID)
 		return err
 	}
-	lapsed, err := endGrant(ctx, conn, g, func(ctx context.Context, tx pgx.Tx, g *dueGrant) (bool, error) { return lapse(ctx, tx, g, reason) })
+	lapsed, err := r.endGrant(ctx, g, func(ctx context.Context, tx pgx.Tx, g *dueGrant) (bool, error) { return lapse(ctx, tx, g, reason) })
 	if lapsed {
 		r.Log.Warn("grant lapsed", "provider_id", g.providerID, "credential_id", g.credentialID, "reason", reason)
 	}
@@ -391,9 +460,9 @@ func lockGrant(ctx context.Context, tx pgx.Tx, g *dueGrant, extra ...database.Sc
 	return nil
 }
 
-func endGrant(ctx context.Context, conn *pgx.Conn, g *dueGrant, end func(context.Context, pgx.Tx, *dueGrant) (bool, error)) (bool, error) {
+func (r *Refresher) endGrant(ctx context.Context, g *dueGrant, end func(context.Context, pgx.Tx, *dueGrant) (bool, error)) (bool, error) {
 	var done bool
-	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) (err error) {
+	err := pgx.BeginFunc(ctx, r.Pool, func(tx pgx.Tx) (err error) {
 		if err := lockGrant(ctx, tx, g, database.Authority(database.Exclusive)); err != nil {
 			return err
 		}

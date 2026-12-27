@@ -31,7 +31,7 @@ Worker mode exposes only the private observability listener. Production deployme
 | `request_metadata_consumer` | 20s | Regional. Dedicated blocking Valkey connection that replays, reclaims, commits once to PostgreSQL, and then acknowledges and deletes entries. |
 | `request_metadata_gateway_epoch_detection` | 20s | Two confirming passes before recording an unclean-exit completeness gap. Also runs without Valkey. |
 | `media_reconciliation` | 20s | Durable claims reconciling accepted media jobs with historical pins and live revocation. Also runs without Valkey. |
-| `grant_refresh` | 20s | Five-second scan with per-grant advisory locks that records answered refreshes during shutdown. Also runs without Valkey. |
+| `grant_refresh` | 20s | Five-second scan with lease-fenced concurrent refresh pool that records answered refreshes during shutdown. Also runs without Valkey. |
 | `export_delivery` | 30s | Five-second rotating pass (20-second budget) over PostgreSQL leases for `/api/v1/observability/sinks`. Independent of Valkey. |
 | `code_allowance_read` | 60s | 15-second scan with per-account advisory locks reading up to 50 due coding-subscription allowance accounts per pass (5-minute freshness window). Independent of Valkey. |
 | `batch_settlement` | 180s | Five-second durable claim scan for batch submission reconciliation, polling, and result settlement. Also runs without Valkey. |

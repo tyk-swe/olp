@@ -14,23 +14,29 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/grants/personal"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/plugins"
 	pluginsadmin "github.com/tyk-swe/olp/internal/plugins/admin"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/codeimport"
 	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/plugin/abi"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -291,5 +297,452 @@ func TestProviderDraftCannotPinAnUninstallingPlugin(t *testing.T) {
 	rejected := expectStatus(t, "create provider", <-created, http.StatusUnprocessableEntity)
 	if !strings.Contains(string(rejected.body), "/plugin_not_installed") {
 		t.Fatalf("unexpected provider error: %s", rejected.body)
+	}
+}
+
+type fakeRefreshPlugin struct {
+	refresh func(context.Context, string, abi.GrantRefresh, *http.Client, []string) (abi.Grant, error)
+}
+
+func (f fakeRefreshPlugin) RefreshGrant(ctx context.Context, digest string, refresh abi.GrantRefresh, client *http.Client, secretValues []string) (abi.Grant, error) {
+	return f.refresh(ctx, digest, refresh, client, secretValues)
+}
+
+type grantRefreshFixture struct {
+	pool         *pgxpool.Pool
+	keys         *secrets.KeyRing
+	installation string
+	digest       string
+	profileID    string
+	credentials  []string
+	providers    []string
+}
+
+func seedDueProviderGrants(tb testing.TB, pool *pgxpool.Pool, count int) grantRefreshFixture {
+	tb.Helper()
+	ctx := tb.Context()
+
+	ownerID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1::uuid,$1::text||'@example.com','Owner','owner',$1::uuid)`, ownerID); err != nil {
+		tb.Fatal(err)
+	}
+	var installation string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM olp.installation WHERE singleton`).Scan(&installation); err != nil {
+		tb.Fatal(err)
+	}
+	keys, err := secrets.ParseRingWithUnwrapper(ctx, []byte(`{"active_version":1,"keys":[{"version":1,"key":"`+strings.Repeat("01", 32)+`"}]}`), nil)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	auth := secrets.NewAuthKey(make([]byte, 32), installation)
+	if err := access.PrepareInstallation(ctx, pool, installation, auth, keys); err != nil {
+		tb.Fatal(err)
+	}
+
+	digest := strings.Repeat("a", 64)
+	profileID := "fixture-oauth"
+	pluginEtag := uuid.NewString()
+	manifest := `{"name":"fixture-oauth","version":"1.0.0","origins":["https://oauth.example.com"],"profiles":[{"id":"fixture-oauth","label":"OAuth","dialect":"openai-chat","hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}]}`
+	if _, err := pool.Exec(ctx, `INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by,approved_by,approved_at)
+		VALUES($1,2,$2,'\x00',1,$3,$4,$4,now())`, digest, manifest, pluginEtag, ownerID); err != nil {
+		tb.Fatal(err)
+	}
+
+	config := fmt.Sprintf(`{"kind":"plugin","auth_mode":"grant","profile_id":%q,"profile_revision":%q,"options":{}}`, profileID, digest)
+	credentials := make([]string, count)
+	providerIDs := make([]string, count)
+	for i := range count {
+		providerID := uuid.NewString()
+		credID := uuid.NewString()
+		slotID := uuid.NewString()
+		etag := uuid.NewString()
+		principal := fmt.Sprintf("principal-%d@example.com", i)
+		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+				VALUES($1,$2,'plugin','draft',$3,$4,$4,$5)`,
+				providerID, fmt.Sprintf("grant-provider-%d", i), config, etag, ownerID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts,profile_id)
+				VALUES($1,$2,1,$3,$4,'{}',$5)`,
+				credID, providerID, principal, digest, profileID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO olp.provider_slots(id,provider_id,is_default,position,name,enabled,priority,weight,credential_id,restrictions,limits)
+				VALUES($1,$2,true,0,'default',true,0,1,$3,'{}','{}')`,
+				slotID, providerID, credID); err != nil {
+				return err
+			}
+			if err := grants.Store(ctx, tx, secrets.SecretStore{Keys: keys, Installation: installation}, credID, digest, profileID, abi.Grant{
+				AccessToken:  fmt.Sprintf("access-initial-%d", i),
+				RefreshToken: fmt.Sprintf("refresh-token-%d", i),
+				Principal:    principal,
+				ExpiresIn:    3600,
+			}); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=now()-interval '1 minute'+($2*interval '1 millisecond') WHERE credential_id=$1`, credID, i)
+			return err
+		}); err != nil {
+			tb.Fatal(err)
+		}
+		credentials[i] = credID
+		providerIDs[i] = providerID
+	}
+
+	return grantRefreshFixture{
+		pool:         pool,
+		keys:         keys,
+		installation: installation,
+		digest:       digest,
+		profileID:    profileID,
+		credentials:  credentials,
+		providers:    providerIDs,
+	}
+}
+
+func (f grantRefreshFixture) newRefresher(plugin grants.RefreshPlugin) *grants.Refresher {
+	return &grants.Refresher{
+		Pool:         f.pool,
+		Keys:         f.keys,
+		Installation: f.installation,
+		Plugins:      plugin,
+		Egress:       &egress.Policy{},
+		Log:          slog.New(slog.DiscardHandler),
+	}
+}
+
+func detachedGrantRefreshSessions(tb testing.TB) float64 {
+	tb.Helper()
+	ch := make(chan prometheus.Metric, 32)
+	database.SessionMetrics().Collect(ch)
+	close(ch)
+	for metric := range ch {
+		var m dto.Metric
+		if err := metric.Write(&m); err != nil {
+			tb.Fatal(err)
+		}
+		var kind, purpose string
+		for _, label := range m.GetLabel() {
+			switch label.GetName() {
+			case "kind":
+				kind = label.GetValue()
+			case "purpose":
+				purpose = label.GetValue()
+			}
+		}
+		if kind == "detached" && purpose == "grant_refresh" {
+			return m.GetGauge().GetValue()
+		}
+	}
+	return 0
+}
+
+func TestGrantRefresherConcurrentPoolAndSlowGrantIsolation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	fixture := seedDueProviderGrants(t, pool, 10)
+
+	slowStarted := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	var (
+		advisoryLocksDuringHTTP atomic.Int64
+		detachedDuringHTTP      atomic.Int64
+		inFlight                atomic.Int32
+		maxInFlight             atomic.Int32
+	)
+
+	plugin := fakeRefreshPlugin{
+		refresh: func(callCtx context.Context, _ string, req abi.GrantRefresh, _ *http.Client, _ []string) (abi.Grant, error) {
+			cur := inFlight.Add(1)
+			for {
+				prev := maxInFlight.Load()
+				if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			defer inFlight.Add(-1)
+
+			if detachedGrantRefreshSessions(t) != 0 {
+				detachedDuringHTTP.Add(1)
+			}
+			var sessionAdvisory int64
+			if err := pool.QueryRow(callCtx, `SELECT count(*) FROM pg_locks l
+				JOIN pg_stat_activity a ON a.pid = l.pid
+				WHERE l.locktype='advisory'
+					AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database())
+					AND a.state='idle'`).Scan(&sessionAdvisory); err == nil && sessionAdvisory > 0 {
+				advisoryLocksDuringHTTP.Add(sessionAdvisory)
+			}
+
+			if req.RefreshToken == "refresh-token-0" {
+				close(slowStarted)
+				select {
+				case <-releaseSlow:
+				case <-callCtx.Done():
+					return abi.Grant{}, callCtx.Err()
+				}
+				return abi.Grant{}, &abi.Error{Code: "upstream_timeout", Message: "timed out"}
+			}
+			return abi.Grant{
+				AccessToken:  "access-refreshed-" + req.RefreshToken,
+				RefreshToken: "rotated-" + req.RefreshToken,
+				ExpiresIn:    3600,
+			}, nil
+		},
+	}
+
+	refresher := fixture.newRefresher(plugin)
+	done := make(chan struct {
+		outcome  worker.Outcome
+		progress bool
+	}, 1)
+	go func() {
+		outcome, progress := refresher.Pass(ctx)
+		done <- struct {
+			outcome  worker.Outcome
+			progress bool
+		}{outcome: outcome, progress: progress}
+	}()
+
+	select {
+	case <-slowStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for slow grant to enter RefreshGrant")
+	}
+
+	// All 9 healthy grants must finish and persist while grant 0 is still blocked.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var refreshedHealthy int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM olp.provider_grants
+			WHERE credential_id = ANY($1::uuid[]) AND generation=2 AND refresh_attempt_id IS NULL`,
+			fixture.credentials[1:]).Scan(&refreshedHealthy); err != nil {
+			t.Fatal(err)
+		}
+		if refreshedHealthy == 9 {
+			break
+		}
+		if time.Now().After(deadline) {
+			close(releaseSlow)
+			t.Fatalf("healthy grants refreshed while slow grant blocked = %d, want 9", refreshedHealthy)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	close(releaseSlow)
+	res := <-done
+	if res.outcome != worker.OutcomeSuccess || !res.progress {
+		t.Fatalf("Pass() = (%v, %t), want (OutcomeSuccess, true)", res.outcome, res.progress)
+	}
+	if detachedDuringHTTP.Load() != 0 || detachedGrantRefreshSessions(t) != 0 {
+		t.Fatalf("detached grant_refresh sessions observed during HTTP = %d, after = %v, want 0", detachedDuringHTTP.Load(), detachedGrantRefreshSessions(t))
+	}
+	if advisoryLocksDuringHTTP.Load() != 0 {
+		t.Fatalf("advisory locks observed during HTTP = %d, want 0", advisoryLocksDuringHTTP.Load())
+	}
+	if maxInFlight.Load() < 2 {
+		t.Fatalf("max concurrent RefreshGrant calls = %d, want >= 2", maxInFlight.Load())
+	}
+
+	// Verify the slow grant's ambiguous error stayed fenced with refresh_attempt_id intact.
+	var gen, failures int
+	var attemptID *string
+	if err := pool.QueryRow(ctx, `SELECT generation, refresh_failures, refresh_attempt_id::text FROM olp.provider_grants WHERE credential_id=$1`,
+		fixture.credentials[0]).Scan(&gen, &failures, &attemptID); err != nil {
+		t.Fatal(err)
+	}
+	if gen != 1 || failures != 1 || attemptID == nil {
+		t.Fatalf("slow grant state gen=%d failures=%d attemptID=%v, want gen=1 failures=1 non-nil attemptID", gen, failures, attemptID)
+	}
+}
+
+func TestGrantRefresherFirstErrorDoesNotAbortBatch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	fixture := seedDueProviderGrants(t, pool, 10)
+
+	// Make grant 0 fail in loadDue (invalid JSON shape for options) so r.refresh returns a non-nil error.
+	badConfig := fmt.Sprintf(`{"kind":"plugin","auth_mode":"grant","profile_id":%q,"profile_revision":%q,"options":"not-an-object"}`, fixture.profileID, fixture.digest)
+	if _, err := pool.Exec(ctx, `UPDATE olp.providers SET configuration=$2 WHERE id=$1`, fixture.providers[0], badConfig); err != nil {
+		t.Fatal(err)
+	}
+
+	plugin := fakeRefreshPlugin{
+		refresh: func(_ context.Context, _ string, req abi.GrantRefresh, _ *http.Client, _ []string) (abi.Grant, error) {
+			return abi.Grant{
+				AccessToken:  "access-refreshed-" + req.RefreshToken,
+				RefreshToken: "rotated-" + req.RefreshToken,
+				ExpiresIn:    3600,
+			}, nil
+		},
+	}
+
+	refresher := fixture.newRefresher(plugin)
+	outcome, progress := refresher.Pass(ctx)
+	if outcome != worker.OutcomeFailure || !progress {
+		t.Fatalf("Pass() = (%v, %t), want (OutcomeFailure, true)", outcome, progress)
+	}
+
+	var refreshedHealthy int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM olp.provider_grants
+		WHERE credential_id = ANY($1::uuid[]) AND generation=2 AND refresh_attempt_id IS NULL`,
+		fixture.credentials[1:]).Scan(&refreshedHealthy); err != nil {
+		t.Fatal(err)
+	}
+	if refreshedHealthy != 9 {
+		t.Fatalf("healthy grants refreshed despite first-grant error = %d, want 9", refreshedHealthy)
+	}
+}
+
+func TestGrantRefresherLeaseFencingAcrossConcurrentWorkers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	fixture := seedDueProviderGrants(t, pool, 1)
+
+	var calls atomic.Int32
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	plugin := fakeRefreshPlugin{
+		refresh: func(_ context.Context, _ string, req abi.GrantRefresh, _ *http.Client, _ []string) (abi.Grant, error) {
+			calls.Add(1)
+			entered <- struct{}{}
+			<-release
+			return abi.Grant{
+				AccessToken:  "access-once",
+				RefreshToken: "rotated-once",
+				ExpiresIn:    3600,
+			}, nil
+		},
+	}
+
+	refresherA := fixture.newRefresher(plugin)
+	refresherB := fixture.newRefresher(plugin)
+
+	start := make(chan struct{})
+	var (
+		wg        sync.WaitGroup
+		outcomeA  worker.Outcome
+		outcomeB  worker.Outcome
+		progressA bool
+		progressB bool
+	)
+	wg.Go(func() {
+		<-start
+		outcomeA, progressA = refresherA.Pass(ctx)
+	})
+	wg.Go(func() {
+		<-start
+		outcomeB, progressB = refresherB.Pass(ctx)
+	})
+	close(start)
+
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for winner to enter RefreshGrant")
+	}
+	// Give the competing worker time to attempt claiming the same grant while RefreshGrant is in flight.
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	if calls.Load() != 1 {
+		t.Fatalf("RefreshGrant calls across two concurrent workers = %d, want 1", calls.Load())
+	}
+	if outcomeA != worker.OutcomeSuccess || outcomeB != worker.OutcomeSuccess {
+		t.Fatalf("outcomes = (%v, %v), want both OutcomeSuccess", outcomeA, outcomeB)
+	}
+	if progressA == progressB {
+		t.Fatalf("progress = (%t, %t), want exactly one worker to make progress", progressA, progressB)
+	}
+
+	var gen int
+	var attemptID *string
+	if err := pool.QueryRow(ctx, `SELECT generation, refresh_attempt_id::text FROM olp.provider_grants WHERE credential_id=$1`,
+		fixture.credentials[0]).Scan(&gen, &attemptID); err != nil {
+		t.Fatal(err)
+	}
+	if gen != 2 || attemptID != nil {
+		t.Fatalf("post-refresh state gen=%d attemptID=%v, want gen=2 attemptID=nil", gen, attemptID)
+	}
+
+	// Verify retryable errors (plugins.ErrNotSent) clear refresh_attempt_id so the token stays retryable.
+	if _, err := pool.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=now()-interval '1 minute' WHERE credential_id=$1`, fixture.credentials[0]); err != nil {
+		t.Fatal(err)
+	}
+	retryablePlugin := fakeRefreshPlugin{
+		refresh: func(_ context.Context, _ string, _ abi.GrantRefresh, _ *http.Client, _ []string) (abi.Grant, error) {
+			return abi.Grant{}, fmt.Errorf("dial failed: %w", plugins.ErrNotSent)
+		},
+	}
+	outcome, progress := fixture.newRefresher(retryablePlugin).Pass(ctx)
+	if outcome != worker.OutcomeSuccess || !progress {
+		t.Fatalf("retryable error Pass() = (%v, %t), want (OutcomeSuccess, true)", outcome, progress)
+	}
+	var failures int
+	if err := pool.QueryRow(ctx, `SELECT refresh_failures, refresh_attempt_id::text FROM olp.provider_grants WHERE credential_id=$1`,
+		fixture.credentials[0]).Scan(&failures, &attemptID); err != nil {
+		t.Fatal(err)
+	}
+	if failures != 1 || attemptID != nil {
+		t.Fatalf("retryable error state failures=%d attemptID=%v, want failures=1 attemptID=nil", failures, attemptID)
+	}
+}
+
+func BenchmarkGrantRefresherPass(b *testing.B) {
+	const (
+		grantCount   = 16
+		oauthLatency = 20 * time.Millisecond
+	)
+	for _, tc := range []struct {
+		name        string
+		concurrency int
+	}{
+		{name: "serial", concurrency: 1},
+		{name: "concurrent_8", concurrency: 8},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			ctx := b.Context()
+			pool, _ := harness.Database(b)
+			fixture := seedDueProviderGrants(b, pool, grantCount)
+
+			var calls atomic.Int32
+			plugin := fakeRefreshPlugin{
+				refresh: func(_ context.Context, _ string, req abi.GrantRefresh, _ *http.Client, _ []string) (abi.Grant, error) {
+					calls.Add(1)
+					time.Sleep(oauthLatency)
+					return abi.Grant{
+						AccessToken:  "access-" + req.RefreshToken,
+						RefreshToken: req.RefreshToken,
+						ExpiresIn:    3600,
+					}, nil
+				},
+			}
+			refresher := fixture.newRefresher(plugin)
+			refresher.Concurrency = tc.concurrency
+
+			b.ResetTimer()
+			for b.Loop() {
+				b.StopTimer()
+				calls.Store(0)
+				if _, err := pool.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=now()-interval '1 minute', refresh_attempt_id=NULL WHERE credential_id = ANY($1::uuid[])`,
+					fixture.credentials); err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+
+				outcome, progress := refresher.Pass(ctx)
+				if outcome != worker.OutcomeSuccess || !progress {
+					b.Fatalf("Pass() = (%v, %t), want (OutcomeSuccess, true)", outcome, progress)
+				}
+				if got := calls.Load(); got != grantCount {
+					b.Fatalf("RefreshGrant calls = %d, want %d (no duplicates)", got, grantCount)
+				}
+			}
+		})
 	}
 }
