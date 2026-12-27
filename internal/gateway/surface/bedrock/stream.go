@@ -154,7 +154,13 @@ func (st *bedrockStreamState) observeUsage(observation protocols.BedrockObservat
 func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resp *kernel.PinnedResponse) {
 	sw := x.StreamWriter(w)
 	sw.ContentType = resp.Header.Get("Content-Type")
-	resp.Exchange.Delivery(usage.ClientUnobserved)
+	opening := sw.Headers.Opening
+	sw.Headers.Opening = func(h http.Header) {
+		if opening != nil {
+			opening(h)
+		}
+		resp.Exchange.Delivery(usage.ClientUnobserved)
+	}
 	encoder := eventstream.NewEncoder()
 	limit := int(s.kernel.Entry.Config.MaxEventBytes)
 	if limit <= 0 {
@@ -221,8 +227,9 @@ func (s surface) relayStreamFrame(ctx context.Context, sw *fault.StreamWriter, e
 		st.failure = fault.ServerError(http.StatusBadGateway, "upstream_error", "The native stream event could not be encoded.")
 		return false
 	}
+	before := sw.Written
 	if err := sw.Emit(encoded.Bytes()); err != nil {
-		if sw.Committed {
+		if sw.Written > before {
 			resp.Exchange.Delivery(usage.ClientPartial)
 		}
 		st.failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The native stream could not be delivered.")

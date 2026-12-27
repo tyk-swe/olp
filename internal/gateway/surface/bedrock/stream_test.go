@@ -28,6 +28,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
@@ -141,7 +142,7 @@ func TestInvokeStream(t *testing.T) {
 			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
 			tr.answer(t.Context(), pin, []byte("{}"))
 			fact := x.Accounting.LastAttemptFact()
-			if w.Code != 200 || !w.Flushed || fact == nil || fact.Class != tc.class || fact.UsageComplete != tc.complete {
+			if w.Code != 200 || !w.Flushed || fact == nil || !fact.Committed || fact.Class != tc.class || fact.UsageComplete != tc.complete {
 				t.Fatalf("status %d attempt %+v body %q", w.Code, fact, w.Body)
 			}
 			if tc.complete && (fact.Usage == nil || fact.Usage.InputTokens != 4 || fact.Usage.OutputTokens != 3 || fact.Usage.TotalTokens != 7) {
@@ -254,6 +255,9 @@ func TestInvokeStreamPreCommitFailures(t *testing.T) {
 			if env.Committed || env.Status != http.StatusBadGateway {
 				t.Fatalf("settlement Committed=%v Status=%d, want false/502", env.Committed, env.Status)
 			}
+			if len(env.Attempts) != 1 || env.Attempts[0].Committed {
+				t.Fatalf("attempt facts = %+v, want 1 uncommitted attempt", env.Attempts)
+			}
 		})
 	}
 }
@@ -313,6 +317,9 @@ func TestInvokeStreamMidStreamFailures(t *testing.T) {
 			}
 			if len(sink.envelopes) != 1 || !sink.envelopes[0].Committed || sink.envelopes[0].Status != http.StatusOK {
 				t.Fatalf("unexpected settlement envelopes: %+v", sink.envelopes)
+			}
+			if len(sink.envelopes[0].Attempts) != 1 || !sink.envelopes[0].Attempts[0].Committed {
+				t.Fatalf("attempt facts = %+v, want 1 committed attempt", sink.envelopes[0].Attempts)
 			}
 		})
 	}
@@ -382,9 +389,10 @@ func TestInvokeStreamContentTypeAndCancellation(t *testing.T) {
 		name      string
 		failWrite bool
 		failFlush bool
+		wantState usage.ClientState
 	}{
-		{name: "client write failure settles cancelled without exception frame", failWrite: true},
-		{name: "client flush failure settles cancelled without exception frame", failFlush: true},
+		{name: "client write failure settles cancelled without exception frame", failWrite: true, wantState: usage.ClientUnobserved},
+		{name: "client flush failure settles cancelled without exception frame", failFlush: true, wantState: usage.ClientPartial},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -394,12 +402,25 @@ func TestInvokeStreamContentTypeAndCancellation(t *testing.T) {
 			})
 			w := &failingStreamWriter{ResponseRecorder: httptest.NewRecorder(), failWrite: tc.failWrite, failFlush: tc.failFlush}
 			x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
-			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
-			tr.answer(t.Context(), pin, []byte("{}"))
+			s := surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}
+			endpoint, err := pin.Provider.Connector().ResourceURL(pin.Model, "/model/"+pin.Model+"/invoke-with-response-stream", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, failure := k.Retained.PinnedDo(t.Context(), x, pin, http.MethodPost, endpoint, []byte("{}"), "application/json")
+			if failure != nil {
+				t.Fatalf("PinnedDo failed: %+v", failure)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			resp.Exchange.Fact().Interaction = &usage.InteractionEvidence{ClientState: usage.ClientUnobserved}
+			s.relayStream(t.Context(), w, x, resp)
 
 			fact := x.Accounting.LastAttemptFact()
-			if fact == nil || fact.Class != kernel.ClassCancelled {
-				t.Fatalf("attempt fact = %+v, want ClassCancelled", fact)
+			if fact == nil || !fact.Committed || fact.Class != kernel.ClassCancelled {
+				t.Fatalf("attempt fact = %+v, want committed ClassCancelled", fact)
+			}
+			if fact.Interaction == nil || fact.Interaction.ClientState != tc.wantState {
+				t.Fatalf("client state = %+v, want %q", fact.Interaction, tc.wantState)
 			}
 			if w.writes != 1 {
 				t.Fatalf("writes = %d, want 1 (no exception frame write after cancellation)", w.writes)
