@@ -124,12 +124,7 @@ func (g GatewayExecutor) executeChat(ctx context.Context, projectID, userID stri
 	member := kernel.Member{
 		UserID:   userID,
 		Document: body,
-		Admit: func(route *routing.Route) *fault.Error {
-			if route.ProjectID != nil && *route.ProjectID != projectID {
-				return fault.ModelNotFound(route.Slug)
-			}
-			return nil
-		},
+		Admit:    evaluationRoute(projectID),
 	}
 	gen := g.Generate(req, member)
 	parsed, err := protocols.Parse(wire.Chat, body, "")
@@ -154,6 +149,15 @@ func (g GatewayExecutor) executeChat(ctx context.Context, projectID, userID stri
 		LatencyMS:        int(trail.Elapsed.Milliseconds()),
 		EstimatedCostUSD: cost,
 	}, nil
+}
+
+func evaluationRoute(projectID string) func(*routing.Route) *fault.Error {
+	return func(route *routing.Route) *fault.Error {
+		if route.ProjectID == nil || *route.ProjectID != projectID {
+			return fault.ModelNotFound(route.Slug)
+		}
+		return nil
+	}
 }
 
 func estimateTrailCost(trail kernel.MemberTrail, c *wire.Completion) float64 {
@@ -288,32 +292,31 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 		costExceeded   bool
 	)
 
-	itemSem := make(chan struct{}, maxItemConcurrency)
+	// A request's price is known only when it finishes. A capped run must
+	// account for it before admitting another prompt or rubric request.
+	concurrency := maxItemConcurrency
+	if run.MaxCostUSD != nil {
+		concurrency = 1
+	}
+	itemSem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 
-	judge := func(jCtx context.Context, routeSlug, systemPrompt, userPrompt string) (string, error) {
-		out, err := r.executor.ExecuteText(jCtx, run.ProjectID, userID, routeSlug, systemPrompt, userPrompt)
-		if err != nil {
-			return "", err
+	for _, item := range items {
+		itemSem <- struct{}{}
+		if ctx.Err() != nil {
+			<-itemSem
+			break
 		}
 		mu.Lock()
-		run.EstimatedCostUSD += out.EstimatedCostUSD
-		mu.Unlock()
-		return out.Text, nil
-	}
-
-	for _, item := range items {
-		mu.Lock()
-		exceeded := costExceeded || (run.MaxCostUSD != nil && run.EstimatedCostUSD >= *run.MaxCostUSD)
+		spent := run.EstimatedCostUSD
+		exceeded := run.MaxCostUSD != nil && spent >= *run.MaxCostUSD
 		if exceeded {
 			costExceeded = true
 		}
 		mu.Unlock()
 
-		if ctx.Err() != nil {
-			break
-		}
 		if exceeded {
+			<-itemSem
 			skipped := EvalRunResult{
 				ID:             ids.New(),
 				RunID:          run.ID,
@@ -332,7 +335,6 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 		}
 
 		wg.Add(1)
-		itemSem <- struct{}{}
 		go func(it DatasetItem) {
 			defer wg.Done()
 			defer func() { <-itemSem }()
@@ -368,10 +370,23 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 				lat := out.LatencyMS
 				res.LatencyMS = &lat
 				cost := out.EstimatedCostUSD
-				res.EstimatedCostUSD = &cost
+				stopped := false
+				judge := func(jCtx context.Context, routeSlug, systemPrompt, userPrompt string) (string, error) {
+					if run.MaxCostUSD != nil && spent+cost >= *run.MaxCostUSD {
+						stopped = true
+						return "", errors.New("per-run cost bound reached")
+					}
+					verdict, err := r.executor.ExecuteText(jCtx, run.ProjectID, userID, routeSlug, systemPrompt, userPrompt)
+					cost += verdict.EstimatedCostUSD
+					return verdict.Text, err
+				}
 				graderResults, passed := EvaluateGraders(itemCtx, run.Graders, run.RouteSlug, it.Input, out.Text, it.ExpectedOutput, judge)
+				res.EstimatedCostUSD = &cost
 				res.GraderResults = graderResults
-				if passed {
+				if stopped {
+					res.Status = "skipped"
+					res.ErrorMessage = "Per-run cost bound reached before rubric grading completed."
+				} else if passed {
 					res.Status = "passed"
 				} else {
 					res.Status = "failed"
@@ -401,7 +416,7 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 			if res.EstimatedCostUSD != nil {
 				run.EstimatedCostUSD += *res.EstimatedCostUSD
 			}
-			if run.MaxCostUSD != nil && run.EstimatedCostUSD >= *run.MaxCostUSD {
+			if res.Status == "skipped" {
 				costExceeded = true
 			}
 			snapshot := run

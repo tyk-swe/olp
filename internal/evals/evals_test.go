@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/prompts"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 func TestEvaluateGraders(t *testing.T) {
@@ -152,7 +153,7 @@ func TestRunnerBoundsAndScoring(t *testing.T) {
 		Status:     "queued",
 		CreatedAt:  time.Now().UTC(),
 	}
-	// Make 12 items so after first batch exceeds costCap, later items are skipped.
+	// The first request reaches the cap. All later items must be skipped.
 	manyItems := make([]DatasetItem, 12)
 	for i := range manyItems {
 		manyItems[i] = DatasetItem{ID: ids.New(), ExpectedOutput: "ok"}
@@ -167,7 +168,38 @@ func TestRunnerBoundsAndScoring(t *testing.T) {
 			skipped++
 		}
 	}
-	if skipped == 0 {
-		t.Fatalf("expected some items to be skipped after max_cost_usd bound, got 0 skipped out of %d", len(store2.results))
+	if skipped != run2.MaxItems-1 || final2.EstimatedCostUSD != 0.01 {
+		t.Fatalf("expected only one billed prompt, got %d skipped and %v cost", skipped, final2.EstimatedCostUSD)
+	}
+}
+
+func TestRunnerChecksCostBeforeEachRubric(t *testing.T) {
+	t.Parallel()
+	for _, budget := range []float64{0.001, 0.002} {
+		store := &memoryStore{}
+		runner := NewRunner(fakeExecutor{costPerCall: 0.001}, store, nil)
+		grade := GraderConfig{Name: "rubric", Type: GraderLLMRubric, Rubric: "Be polite."}
+		run := EvalRun{
+			ID: ids.New(), RouteSlug: "test-route", MaxItems: 1, MaxCostUSD: &budget,
+			Graders: []GraderConfig{grade, grade},
+		}
+		final := runner.ExecuteRun(t.Context(), run, ids.New(), agent.Revision{}, []DatasetItem{{ID: ids.New()}})
+		if final.EstimatedCostUSD != budget || len(store.results) != 1 || store.results[0].Status != "skipped" || *store.results[0].EstimatedCostUSD != budget {
+			t.Fatalf("budget %v did not stop before another judge call: run=%+v, results=%+v", budget, final, store.results)
+		}
+	}
+}
+
+func TestEvaluationRouteRequiresDatasetProject(t *testing.T) {
+	t.Parallel()
+	project, other := ids.New(), ids.New()
+	admit := evaluationRoute(project)
+	if err := admit(&routing.Route{Slug: "owned", ProjectID: &project}); err != nil {
+		t.Fatalf("expected a route in the dataset project: %v", err)
+	}
+	for _, id := range []*string{nil, &other} {
+		if err := admit(&routing.Route{Slug: "unavailable", ProjectID: id}); err == nil {
+			t.Fatal("evaluation route outside the dataset project was admitted")
+		}
 	}
 }
