@@ -14,6 +14,7 @@
     label,
     error,
     externalErrorId,
+    describedBy,
     hint,
     unit,
     unitLabel,
@@ -21,6 +22,7 @@
     hasControl = true,
     full = false,
     compact = false,
+    inline = false,
     control,
     children
   }: {
@@ -28,6 +30,7 @@
     label: string;
     error?: string;
     externalErrorId?: string;
+    describedBy?: string;
     hint?: string;
     unit?: string;
     unitLabel?: string;
@@ -35,6 +38,7 @@
     hasControl?: boolean;
     full?: boolean;
     compact?: boolean;
+    inline?: boolean;
     control?: Snippet<[ControlAttributes]>;
     children?: Snippet;
   } = $props();
@@ -49,19 +53,19 @@
     required: required || undefined,
     'aria-invalid': error || externalErrorId ? 'true' : undefined,
     'aria-describedby':
-      [error && errorId, externalErrorId, hint && hintId, unit && hasControl && unitId].filter(Boolean).join(' ') ||
-      undefined
+      [
+        !inline && error && errorId,
+        externalErrorId,
+        describedBy,
+        !inline && hint && hintId,
+        unit && hasControl && unitId
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined
   });
 </script>
 
-<div class="form-field" class:full class:compact>
-  {#if hasControl}
-    <label for={id}>
-      {label}{#if required}<span class="required-marker" aria-hidden="true"></span>{/if}
-    </label>
-  {:else}
-    <span class="field-label">{label}</span>
-  {/if}
+{#snippet controlContent()}
   {#if unit && hasControl}
     <div class="form-field-control has-unit">
       {@render control?.(controlAttributes)}
@@ -76,6 +80,21 @@
     {@render control?.(controlAttributes)}
     {@render children?.()}
   {/if}
-  {#if hint}<small id={hintId}>{hint}</small>{/if}
-  <FieldError id={errorId} message={error} />
-</div>
+{/snippet}
+
+{#if inline}
+  {@render controlContent()}
+{:else}
+  <div class="form-field" class:full class:compact>
+    {#if hasControl}
+      <label for={id}>
+        {label}{#if required}<span class="required-marker" aria-hidden="true"></span>{/if}
+      </label>
+    {:else}
+      <span class="field-label">{label}</span>
+    {/if}
+    {@render controlContent()}
+    {#if hint}<small id={hintId}>{hint}</small>{/if}
+    <FieldError id={errorId} message={error} />
+  </div>
+{/if}

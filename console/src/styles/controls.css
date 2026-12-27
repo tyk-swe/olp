@@ -345,20 +345,65 @@ label.form-field :is(input, select, textarea, small, .field-error) {
 }
 
 .form-field-control.has-unit {
-  position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-field);
+  background-color: var(--field);
+}
+
+@media (hover: hover) {
+  .form-field-control.has-unit:hover:where(:not(:has(> input:disabled))) {
+    border-color: var(--foreground-subtle);
+  }
+}
+
+.form-field-control.has-unit:has(> input:focus-visible) {
+  border-color: var(--focus);
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.form-field-control.has-unit:has(> input[aria-invalid='true']) {
+  border-color: var(--danger);
+}
+
+.form-field-control.has-unit:has(> input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .form-field-control.has-unit > input {
-  padding-right: 1.75rem;
+  flex: 1 1 0%;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.375rem 0.375rem 0.375rem 0.625rem;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+
+.form-field-control.has-unit > input:focus-visible {
+  outline: none;
+}
+
+.form-field-control.has-unit > input:disabled {
+  opacity: 1;
 }
 
 .form-field-unit {
-  position: absolute;
-  right: 0.6rem;
+  flex: none;
+  padding: 0 0.625rem 0 0.25rem;
   color: var(--foreground-muted);
-  font-size: 0.85rem;
+  font-size: var(--text-control-sm);
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
   pointer-events: none;
 }
 
@@ -478,7 +523,8 @@ dialog .form-actions.is-sticky {
     min-height: var(--control-height-touch);
   }
 
-  :where(input:not([type='checkbox'], [type='radio'], [type='range']), select) {
+  :where(input:not([type='checkbox'], [type='radio'], [type='range']), select),
+  .form-field-control.has-unit {
     min-height: var(--control-height-touch);
   }
 }

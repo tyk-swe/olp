@@ -73,13 +73,43 @@
     set(key, field.trim() && Number.isInteger(parsed) && parsed > 0 ? parsed : undefined);
   }
   const customised = Object.keys(read()).some((key) => key !== 'strategy' && key !== 'allow_fallbacks');
+  const selectorHint = 'Comma-separated vendor:<slug> or provider:<uuid> tokens.';
   const listFields = $derived([
-    { key: 'only', label: 'Only these vendors or connections', hint: 'vendor:deepseek, provider:UUID' },
-    { key: 'ignore', label: 'Exclude vendors or connections', hint: 'vendor:deepseek, provider:UUID' },
-    ...(constraintsOnly ? [] : [{ key: 'order', label: 'Preferred order', hint: 'vendor:deepseek, provider:UUID' }]),
-    { key: 'regions', label: 'Allowed regions', hint: 'us-east, eu-west' },
-    { key: 'quantizations', label: 'Allowed quantizations', hint: 'fp8, int4' }
+    {
+      key: 'only',
+      label: 'Only these vendors or connections',
+      placeholder: 'vendor:deepseek, provider:UUID',
+      hint: selectorHint
+    },
+    {
+      key: 'ignore',
+      label: 'Exclude vendors or connections',
+      placeholder: 'vendor:deepseek, provider:UUID',
+      hint: selectorHint
+    },
+    ...(constraintsOnly
+      ? []
+      : [
+          { key: 'order', label: 'Preferred order', placeholder: 'vendor:deepseek, provider:UUID', hint: selectorHint }
+        ]),
+    { key: 'regions', label: 'Allowed regions', placeholder: 'us-east, eu-west', hint: undefined },
+    { key: 'quantizations', label: 'Allowed quantizations', placeholder: 'fp8, int4', hint: undefined }
   ]);
+  const priceFields = [
+    {
+      key: 'input_per_million',
+      label: 'Max input price per million',
+      unit: 'USD / 1M',
+      unitLabel: 'US dollars per million tokens'
+    },
+    {
+      key: 'output_per_million',
+      label: 'Max output price per million',
+      unit: 'USD / 1M',
+      unitLabel: 'US dollars per million tokens'
+    },
+    { key: 'unit_price', label: 'Max unit price', unit: 'USD / unit', unitLabel: 'US dollars per unit' }
+  ] as const;
 </script>
 
 {#snippet more()}
@@ -88,7 +118,8 @@
       <InputField
         label={field.label}
         value={joined(field.key)}
-        placeholder={field.hint}
+        placeholder={field.placeholder}
+        hint={field.hint}
         oninput={(e) => list(field.key, e.currentTarget.value)}
       />
     {/each}
@@ -105,12 +136,14 @@
   <div class="group" role="group" aria-labelledby="{id}-price-heading">
     <p class="group-heading" id="{id}-price-heading">Price ceiling</p>
     <div class="fields">
-      {#each [{ key: 'input_per_million', label: 'Max input price per million' }, { key: 'output_per_million', label: 'Max output price per million' }, { key: 'unit_price', label: 'Max unit price' }] as field (field.key)}
+      {#each priceFields as field (field.key)}
         <InputField
           label={field.label}
           value={price(field.key)}
           inputmode="decimal"
           placeholder="No ceiling"
+          unit={field.unit}
+          unitLabel={field.unitLabel}
           oninput={(e) => setPrice(field.key, e.currentTarget.value)}
         />
       {/each}
@@ -119,6 +152,8 @@
         value={typeof current.max_cost === 'string' ? current.max_cost : ''}
         inputmode="decimal"
         placeholder="No ceiling"
+        unit="USD"
+        unitLabel="US dollars per request"
         oninput={(e) => set('max_cost', e.currentTarget.value.trim() || undefined)}
       />
     </div>
@@ -134,6 +169,8 @@
           min="1"
           step="1"
           placeholder="No preference"
+          unit="ms"
+          unitLabel="milliseconds"
           oninput={(e) => setCount('preferred_max_latency_ms', e.currentTarget.value)}
         />
         <InputField
@@ -143,6 +180,8 @@
           min="1"
           step="1"
           placeholder="No preference"
+          unit="tokens/s"
+          unitLabel="tokens per second"
           oninput={(e) => setCount('preferred_min_throughput', e.currentTarget.value)}
         />
       </div>

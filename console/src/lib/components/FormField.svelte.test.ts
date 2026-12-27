@@ -190,3 +190,34 @@ it('renders aria-hidden required markers across all shared field wrappers and pr
   const kvOptionalMount = mountWithState(KeyValueField, { label: 'Optional headers', required: false, value: '' });
   expect(kvOptionalMount.target.querySelector('legend.kv-heading .required-marker')).toBeNull();
 });
+
+it('renders inline InputField with unit suffix without duplicating label and composes external aria-describedby', () => {
+  const { target } = mountWithState(InputField, {
+    id: 'retention-days',
+    label: 'Keep usage details for',
+    inline: true,
+    unit: 'days',
+    unitLabel: 'days',
+    externalErrorId: 'retention-days-error',
+    'aria-describedby': 'retention-days-help',
+    value: '30'
+  });
+
+  expect(target.querySelector('label')).toBeNull();
+  expect(target.querySelector('.form-field')).toBeNull();
+
+  const input = target.querySelector<HTMLInputElement>('#retention-days');
+  const unit = target.querySelector<HTMLElement>('.form-field-control.has-unit .form-field-unit');
+  const unitDescription = target.querySelector<HTMLElement>('#retention-days-unit');
+
+  expect(input).not.toBeNull();
+  expect(input?.getAttribute('aria-label')).toBe('Keep usage details for');
+  expect(input?.getAttribute('aria-invalid')).toBe('true');
+  expect(unit?.textContent).toBe('days');
+  expect(unitDescription?.textContent).toBe('days');
+  expect(input?.getAttribute('aria-describedby')?.split(' ')).toEqual([
+    'retention-days-error',
+    'retention-days-help',
+    'retention-days-unit'
+  ]);
+});
