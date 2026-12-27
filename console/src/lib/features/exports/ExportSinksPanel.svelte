@@ -233,7 +233,7 @@
           <SinkTestAction
             sinkName={sink.name}
             disabled={rowsBusy}
-            runTest={() => testExportSink(sink.export_sink_id)}
+            runTest={(signal) => testExportSink(sink.export_sink_id, signal)}
           />
           <Button
             busy={false}

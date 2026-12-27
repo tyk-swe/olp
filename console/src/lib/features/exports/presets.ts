@@ -75,7 +75,8 @@ export const EXPORT_SINK_PRESETS: ExportSinkPreset[] = [
   {
     id: 'custom',
     label: 'Custom',
-    description: 'Configure transport, format, endpoint URL, and raw credential JSON manually.',
+    description:
+      'Configure transport, format, endpoint URL, and structured credential fields (with optional JSON editing) manually.',
     fields: []
   },
   {

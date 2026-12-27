@@ -27,7 +27,7 @@ export const retireSink = async (value: Sink, requestId: string) =>
     })
   );
 
-export const testSink = async (sinkId: string): Promise<SinkTestResult> =>
-  unwrap(await apiClient.POST('/api/v1/sinks/{sink_id}/test', { params: { path: { sink_id: sinkId } } }));
+export const testSink = async (sinkId: string, signal?: AbortSignal): Promise<SinkTestResult> =>
+  unwrap(await apiClient.POST('/api/v1/sinks/{sink_id}/test', { params: { path: { sink_id: sinkId } }, signal }));
 
 export const sinkKeys = { all: ['signed-fact-sinks'] as const };

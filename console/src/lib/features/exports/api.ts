@@ -43,10 +43,11 @@ export const deleteExportSink = async (sink: ExportSink): Promise<void> => {
   );
 };
 
-export const testExportSink = async (sinkId: string): Promise<ExportSinkTestResult> =>
+export const testExportSink = async (sinkId: string, signal?: AbortSignal): Promise<ExportSinkTestResult> =>
   unwrap(
     await apiClient.POST('/api/v1/observability/sinks/{export_sink_id}/test', {
-      params: { path: { export_sink_id: sinkId } }
+      params: { path: { export_sink_id: sinkId } },
+      signal
     })
   );
 
