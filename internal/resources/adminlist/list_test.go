@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -140,106 +139,6 @@ func TestParseQuery(t *testing.T) {
 			if prob.Status != tc.wantStatus || prob.Code != tc.wantCode || prob.Field != tc.wantField {
 				t.Errorf("%s: problem = %+v, want status=%d code=%q field=%q", tc.name, prob, tc.wantStatus, tc.wantCode, tc.wantField)
 			}
-		}
-	})
-}
-
-func TestAppendClauses(t *testing.T) {
-	t.Parallel()
-	cols := Columns{
-		ProjectID:  "e.project_id",
-		APIKeyID:   "e.api_key_id",
-		ProviderID: "e.provider_id",
-		Route:      "e.route",
-		State:      "e.state",
-		CreatedAt:  "e.created_at",
-		ID:         "e.id",
-	}
-
-	t.Run("all filters, extra predicate, and cursor", func(t *testing.T) {
-		t.Parallel()
-		apiKeyID := uuid.New()
-		providerID := uuid.New()
-		cursorID := uuid.New()
-		cursorAt := time.Date(2026, 4, 5, 10, 0, 0, 0, time.UTC)
-		route := "gpt-batch"
-		state := "running"
-		projects := []string{uuid.NewString(), uuid.NewString()}
-
-		var b strings.Builder
-		b.WriteString("SELECT * FROM entries e WHERE TRUE")
-		args := AppendClauses(&b, Query{
-			Filters: Filters{
-				AllProjects: false,
-				Projects:    projects,
-				APIKeyID:    &apiKeyID,
-				ProviderID:  &providerID,
-				Route:       &route,
-				State:       &state,
-			},
-			Cursor: &httpkit.TimeUUIDCursor{At: cursorAt, ID: cursorID},
-			Limit:  20,
-		}, cols, Predicate{Column: "e.kind", Value: "batch"})
-
-		wantSQL := "SELECT * FROM entries e WHERE TRUE" +
-			" AND e.project_id = ANY($1::uuid[])" +
-			" AND e.api_key_id = $2" +
-			" AND e.provider_id = $3" +
-			" AND e.route = $4" +
-			" AND e.state = $5" +
-			" AND e.kind = $6" +
-			" AND (e.created_at, e.id) < ($7, $8)" +
-			" ORDER BY e.created_at DESC, e.id DESC LIMIT $9"
-		if b.String() != wantSQL {
-			t.Fatalf("SQL mismatch:\ngot:  %s\nwant: %s", b.String(), wantSQL)
-		}
-		wantArgs := []any{projects, apiKeyID, providerID, route, state, "batch", cursorAt, cursorID, 21}
-		if !reflect.DeepEqual(args, wantArgs) {
-			t.Fatalf("args = %#v, want %#v", args, wantArgs)
-		}
-	})
-
-	t.Run("all projects omits project filter", func(t *testing.T) {
-		t.Parallel()
-		var b strings.Builder
-		b.WriteString("SELECT * FROM entries e WHERE TRUE")
-		args := AppendClauses(&b, Query{
-			Filters: Filters{AllProjects: true},
-			Limit:   50,
-		}, cols)
-
-		wantSQL := "SELECT * FROM entries e WHERE TRUE ORDER BY e.created_at DESC, e.id DESC LIMIT $1"
-		if b.String() != wantSQL {
-			t.Fatalf("SQL mismatch:\ngot:  %s\nwant: %s", b.String(), wantSQL)
-		}
-		if !reflect.DeepEqual(args, []any{51}) {
-			t.Fatalf("args = %#v, want [51]", args)
-		}
-	})
-
-	t.Run("scoped principal with empty projects still filters project_id", func(t *testing.T) {
-		t.Parallel()
-		var b strings.Builder
-		b.WriteString("SELECT * FROM entries e WHERE TRUE")
-		args := AppendClauses(&b, Query{
-			Filters: Filters{AllProjects: false, Projects: []string{}},
-			Limit:   10,
-		}, Columns{
-			ProjectID:  "k.project_id",
-			APIKeyID:   "bs.api_key_id",
-			ProviderID: "bs.provider_id",
-			Route:      "bs.route_slug",
-			State:      "COALESCE(r.state, bs.state)",
-			CreatedAt:  "bs.created_at",
-			ID:         "bs.resource_id",
-		})
-
-		wantSQL := "SELECT * FROM entries e WHERE TRUE AND k.project_id = ANY($1::uuid[]) ORDER BY bs.created_at DESC, bs.resource_id DESC LIMIT $2"
-		if b.String() != wantSQL {
-			t.Fatalf("SQL mismatch:\ngot:  %s\nwant: %s", b.String(), wantSQL)
-		}
-		if !reflect.DeepEqual(args, []any{[]string{}, 11}) {
-			t.Fatalf("args = %#v, want [[]string{}, 11]", args)
 		}
 	})
 }

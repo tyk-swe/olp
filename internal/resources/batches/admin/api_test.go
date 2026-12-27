@@ -46,14 +46,6 @@ func TestParseListQuery(t *testing.T) {
 		t.Fatalf("expected limit 25, got %d", q.Limit)
 	}
 
-	sqlQuery, args := listPageQuery(q)
-	if !strings.Contains(sqlQuery, "AND COALESCE(r.state, bs.state) = $4") {
-		t.Fatalf("expected COALESCE(r.state, bs.state) filter in SQL, got: %s", sqlQuery)
-	}
-	if len(args) != 5 {
-		t.Fatalf("expected 5 args, got %d: %#v", len(args), args)
-	}
-
 	badReq := httptest.NewRequest(http.MethodGet, "/api/v1/batch-jobs?provider_id=not-a-uuid", nil)
 	if _, err := adminlist.ParseQuery(badReq, p); err == nil {
 		t.Fatal("expected error for invalid provider_id")

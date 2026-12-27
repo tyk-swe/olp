@@ -28,6 +28,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
+	resourceadmin "github.com/tyk-swe/olp/internal/resources/admin"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	batchesadmin "github.com/tyk-swe/olp/internal/resources/batches/admin"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -919,6 +920,7 @@ func TestBatchManagementRefreshAndRetry(t *testing.T) {
 	file := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", batchFileForm(batchLine(slug)), 200)
 	g.post(t, "owner", "/v1/batches", "application/json", `{"input_file_id":"`+file.ID+`","endpoint":"/v1/chat/completions","completion_window":"24h"}`, 200)
 	client := managementHTTPAs(t, pool, g.fixture.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		resourceadmin.New(server).Register(mux)
 		policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
 		(&batchesadmin.API{
 			Access: server, Resolver: resources.NewResolver(pool), Credentials: g.runtime, Egress: policy,
@@ -931,6 +933,26 @@ func TestBatchManagementRefreshAndRetry(t *testing.T) {
 	if json.Unmarshal(listed.body, &list) != nil || listed.status != 200 || len(list.Items) != 1 {
 		t.Fatalf("list jobs = %d %s", listed.status, listed.body)
 	}
+	viewer := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag)
+		VALUES($1::uuid,$1::text||'@example.com','Viewer','viewer','assigned',$1::uuid)`, viewer)
+	checkLists := func(want int) {
+		t.Helper()
+		scoped := client.as(t, viewer)
+		item := list.Items[0]
+		filters := fmt.Sprintf("?route=%s&state=%s&api_key_id=%s&provider_id=%s", slug, item.State, item.ApiKeyId, item.ProviderId)
+		for _, query := range []string{jobs + filters, "/api/v1/provider-resources" + filters + "&kind=" + item.Kind} {
+			page := expectStatus(t, query, scoped.call(t, "GET", query, "", ""), http.StatusOK)
+			var result struct{ Items []json.RawMessage }
+			if err := json.Unmarshal(page.body, &result); err != nil || len(result.Items) != want {
+				t.Fatalf("%s returned %s, want %d visible jobs", query, page.body, want)
+			}
+		}
+	}
+	checkLists(0)
+	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'viewer',$3)`, g.fixture.projectID, viewer, g.fixture.ownerID)
+	checkLists(1)
+
 	path := jobs + "/" + list.Items[0].Id.String()
 	act := func(action, key string, want int) contract.BatchJobItem {
 		t.Helper()

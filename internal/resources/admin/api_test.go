@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -373,20 +372,6 @@ func TestListQueryValidation(t *testing.T) {
 		got.Filters.State == nil || *got.Filters.State != "running" ||
 		got.Cursor == nil || !got.Cursor.At.Equal(cursorTime) || got.Cursor.ID != cursorID {
 		t.Fatalf("parseListQuery parsed unexpected values: %+v", got)
-	}
-
-	sqlQuery, args := listPageQuery(got)
-	if !strings.Contains(sqlQuery, "AND e.project_id = ANY($1::uuid[])") {
-		t.Fatalf("expected direct e.project_id filter in SQL, got: %s", sqlQuery)
-	}
-	if strings.Contains(sqlQuery, "SELECT id FROM olp.api_keys") {
-		t.Fatalf("unexpected api_keys subquery in SQL: %s", sqlQuery)
-	}
-	if !strings.Contains(sqlQuery, "AND e.kind = $6") {
-		t.Fatalf("expected e.kind filter in SQL, got: %s", sqlQuery)
-	}
-	if len(args) != 9 {
-		t.Fatalf("len(args) = %d, want 9: %#v", len(args), args)
 	}
 }
 
