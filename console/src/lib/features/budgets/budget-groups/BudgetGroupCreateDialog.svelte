@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { createQuery } from '@tanstack/svelte-query';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { limitTemplateOptions } from '#lib/domain/options.js';
@@ -15,21 +14,10 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { holds } from '#lib/session/authorization.js';
-  import { notificationQueries } from '#lib/features/notifications/api.js';
-  import { canChangeNotification } from '#lib/features/notifications/presentation.js';
   import { costBasisLabels, enforcementModeLabels, limitFields } from '../limitForm.js';
   import InlineThresholdAlerts from '../InlineThresholdAlerts.svelte';
-  import {
-    availableDestinations,
-    inlineAlertRows,
-    inlineAlertsChanged,
-    matchingThresholdRules,
-    validateInlineAlerts,
-    type InlineAlertRow,
-    type InlineAlertsPlan,
-    type InlineAlertRowError
-  } from '../inlineAlerts.js';
+  import type { InlineAlertsPlan } from '../inlineAlerts.js';
+  import { useInlineAlerts } from '../inlineAlerts.svelte.js';
   import type { CreateBudgetGroupInput, UpdateBudgetGroupInput } from './api.js';
   import {
     budgetGroupDraft,
@@ -61,11 +49,6 @@
 
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/budget-groups'));
-  const canReadNotifications = $derived(
-    access.allows('GET /api/v1/notifications/rules') && access.allows('GET /api/v1/notifications/destinations')
-  );
-  const canManageNotifications = $derived(access.allows('POST /api/v1/notifications/rules'));
-  const installationWide = $derived(holds(access.user, 'settings'));
 
   const isEdit = $derived(Boolean(editing));
   let initial = $state(budgetGroupDraft());
@@ -73,32 +56,14 @@
   let initialized = $state(false);
   let lastEditingEtag = $state('');
 
-  let alertRows = $state<InlineAlertRow[]>([]);
-  let alertRowErrors = $state<Record<string, InlineAlertRowError>>({});
-  let alertError = $state('');
-  let alertsSignature = $state('');
-
   const scopeProjectId = $derived(editing ? (editing.project_id ?? null) : draft.project_id || null);
-  const canEditAlerts = $derived(
-    canManage &&
-      canChangeNotification(scopeProjectId, { project: canManageNotifications, installation: installationWide })
-  );
-
-  const rulesQuery = createQuery(() => ({
-    ...notificationQueries.rules(),
-    enabled: canReadNotifications && Boolean(editing?.id),
-    notifyOnChangeProps: 'all'
-  }));
-  const destinationsQuery = createQuery(() => ({
-    ...notificationQueries.destinations(),
-    enabled: canReadNotifications,
-    notifyOnChangeProps: 'all'
-  }));
-
-  const matchedRules = $derived(
-    editing?.id ? matchingThresholdRules(rulesQuery.data ?? [], 'budget_group', editing.id) : []
-  );
-  const scopedDestinations = $derived(availableDestinations(destinationsQuery.data ?? [], scopeProjectId));
+  const alerts = useInlineAlerts({
+    subjectKind: () => 'budget_group',
+    subjectId: () => editing?.id ?? '',
+    projectId: () => scopeProjectId,
+    canManage: () => canManage,
+    isCreate: () => !editing
+  });
 
   $effect(() => {
     if (!initialized) {
@@ -115,32 +80,7 @@
     }
   });
 
-  $effect(() => {
-    if (!editing?.id || !rulesQuery.isSuccess) return;
-    const signature = `${editing.id}:${matchedRules.map((rule) => `${rule.id}:${rule.etag}`).join('|')}`;
-    if (signature === alertsSignature) return;
-    if ((!alertsSignature && alertRows.length === 0) || !inlineAlertsChanged(matchedRules, alertRows)) {
-      alertRows = inlineAlertRows(matchedRules);
-      alertRowErrors = {};
-      alertError = '';
-      alertsSignature = signature;
-    }
-  });
-
-  $effect(() => {
-    if (editing || !destinationsQuery.data || !alertRows.length) return;
-    const validIds = scopedDestinations.map((destination) => destination.id);
-    if (alertRows.some((row) => row.destination_id && !validIds.includes(row.destination_id))) {
-      alertRows = alertRows.map((row) =>
-        row.destination_id && !validIds.includes(row.destination_id)
-          ? { ...row, destination_id: validIds[0] ?? '' }
-          : row
-      );
-    }
-  });
-
-  const alertsDirty = $derived(canEditAlerts && canReadNotifications && inlineAlertsChanged(matchedRules, alertRows));
-  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)) || alertsDirty);
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)) || alerts.dirty);
 
   const rateFields = limitFields.filter((field) => field.kind === 'numeric');
   const costFields = [
@@ -153,45 +93,27 @@
     event.preventDefault();
     const form = event.currentTarget;
     if (action.busy || !draft.name.trim()) return;
-    alertRowErrors = {};
-    alertError = '';
+    alerts.clearErrors();
 
     const snapshot = $state.snapshot(draft);
     const currentEditing = editing;
     const checked = currentEditing ? validateBudgetGroupChange(snapshot) : validateNewBudgetGroup(snapshot);
     const groupValid = action.check(checked);
 
-    const shouldSyncAlerts = canEditAlerts && canReadNotifications && inlineAlertsChanged(matchedRules, alertRows);
-    if (shouldSyncAlerts) {
-      const alertCheck = validateInlineAlerts(alertRows);
-      if (!alertCheck.ok) {
-        alertRowErrors = alertCheck.rowErrors;
-        alertError = alertCheck.summary;
-        return focusFormError(form);
-      }
-    }
+    if (!alerts.validate()) return focusFormError(form);
 
     if (!groupValid || !checked.ok) return focusFormError(form);
 
-    const alerts: InlineAlertsPlan | null = shouldSyncAlerts
-      ? {
-          initialRules: matchedRules,
-          rows: $state.snapshot(alertRows),
-          reconcile: (result) => {
-            alertRows = result.reconciledRows;
-            alertRowErrors = result.rowErrors;
-          }
-        }
-      : null;
+    const alertsPlan = alerts.buildPlan();
 
     const saved = currentEditing
       ? await onSubmit({
           kind: 'update',
           group: currentEditing,
           input: checked.value as UpdateBudgetGroupInput,
-          alerts
+          alerts: alertsPlan
         })
-      : await onSubmit({ kind: 'create', input: checked.value as CreateBudgetGroupInput, alerts });
+      : await onSubmit({ kind: 'create', input: checked.value as CreateBudgetGroupInput, alerts: alertsPlan });
 
     if (saved) return onClose();
     await focusFormError(form);
@@ -215,7 +137,7 @@
   {#snippet children(close)}
     <form class="drawer-form" onsubmit={submit} novalidate>
       <fieldset class="drawer-sections" disabled={action.busy}>
-        <FormErrorSummary message={action.error || alertError} />
+        <FormErrorSummary message={action.error || alerts.error} />
 
         <section class="drawer-section" aria-labelledby="group-identity-heading">
           <h3 id="group-identity-heading" class="drawer-section-title">Identity and limits</h3>
@@ -298,22 +220,18 @@
           </p>
         </section>
 
-        {#if canReadNotifications}
+        {#if alerts.canRead}
           <InlineThresholdAlerts
-            bind:rows={alertRows}
-            destinations={scopedDestinations}
-            editable={canEditAlerts}
+            bind:rows={alerts.rows}
+            destinations={alerts.scopedDestinations}
+            editable={alerts.canEdit}
             busy={action.busy}
-            loading={isEdit ? rulesQuery.isPending || destinationsQuery.isPending : destinationsQuery.isPending}
-            unavailable={isEdit ? rulesQuery.isError || destinationsQuery.isError : destinationsQuery.isError}
-            error={rulesQuery.isError ? rulesQuery.error : destinationsQuery.error}
-            retrying={rulesQuery.isFetching || destinationsQuery.isFetching}
-            onRetry={() =>
-              Promise.all([
-                rulesQuery.isError && rulesQuery.refetch(),
-                destinationsQuery.isError && destinationsQuery.refetch()
-              ])}
-            rowErrors={alertRowErrors}
+            loading={alerts.loading}
+            unavailable={alerts.unavailable}
+            error={alerts.loadError}
+            retrying={alerts.retrying}
+            onRetry={alerts.retry}
+            rowErrors={alerts.rowErrors}
           />
         {/if}
 

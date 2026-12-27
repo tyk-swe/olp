@@ -11,10 +11,7 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { useRole } from '#lib/session/useRole.svelte.js';
-  import { holds } from '#lib/session/authorization.js';
   import { createRule, deleteRule, notificationQueries, updateRule } from '#lib/features/notifications/api.js';
-  import { canChangeNotification } from '#lib/features/notifications/presentation.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { getBudget, putBudget, type AggregateBudget, type BudgetPolicy } from './api';
   import {
@@ -28,18 +25,12 @@
   import { costBasisLabels, enforcementModeLabels } from './limitForm';
   import InlineThresholdAlerts from './InlineThresholdAlerts.svelte';
   import {
-    availableDestinations,
     formatAlertSyncFailure,
-    inlineAlertRows,
-    inlineAlertsChanged,
-    matchingThresholdRules,
     syncInlineAlerts,
-    validateInlineAlerts,
     type BudgetSubjectKind,
-    type InlineAlertRow,
-    type InlineAlertRowError,
     type SyncInlineAlertsResult
   } from './inlineAlerts';
+  import { useInlineAlerts } from './inlineAlerts.svelte.js';
 
   let {
     projectId,
@@ -47,7 +38,6 @@
     editable = true
   }: { organizationId?: string; projectId?: string; editable?: boolean } = $props();
   const client = useQueryClient();
-  const access = useRole();
   const title = $derived(organizationId ? 'Organization budget' : projectId ? 'Project budget' : 'Installation budget');
   const subjectKind = $derived<BudgetSubjectKind>(
     organizationId ? 'organization' : projectId ? 'project' : 'installation'
@@ -60,46 +50,20 @@
   }));
   const subjectId = $derived(organizationId ?? projectId ?? query.data?.subject_id ?? '');
 
-  const canReadNotifications = $derived(
-    access.allows('GET /api/v1/notifications/rules') && access.allows('GET /api/v1/notifications/destinations')
-  );
-  const canManageNotifications = $derived(access.allows('POST /api/v1/notifications/rules'));
-  const installationWide = $derived(holds(access.user, 'settings'));
-  const canEditAlerts = $derived(
-    editable &&
-      canChangeNotification(scopeProjectId, { project: canManageNotifications, installation: installationWide })
-  );
-
-  const rulesQuery = createQuery(() => ({
-    ...notificationQueries.rules(),
-    enabled: canReadNotifications && !!subjectId,
-    notifyOnChangeProps: 'all'
-  }));
-  const destinationsQuery = createQuery(() => ({
-    ...notificationQueries.destinations(),
-    enabled: canReadNotifications && !!subjectId,
-    notifyOnChangeProps: 'all'
-  }));
-
-  const matchedRules = $derived(matchingThresholdRules(rulesQuery.data ?? [], subjectKind, subjectId));
-  const scopedDestinations = $derived(availableDestinations(destinationsQuery.data ?? [], scopeProjectId));
-  const alertsUnavailable = $derived(rulesQuery.isError || destinationsQuery.isError);
-  const alertsLoadError = $derived(rulesQuery.isError ? rulesQuery.error : destinationsQuery.error);
-  const alertsRetrying = $derived(rulesQuery.isFetching || destinationsQuery.isFetching);
+  const alerts = useInlineAlerts({
+    subjectKind: () => subjectKind,
+    subjectId: () => subjectId,
+    projectId: () => scopeProjectId,
+    canManage: () => editable,
+    requireSubjectId: () => true
+  });
 
   let draft = $state(aggregateBudgetDraft());
   let etag = $state('');
   let saved = $state.raw<BudgetPolicy | null>(null);
-  let alertRows = $state<InlineAlertRow[]>([]);
-  let alertRowErrors = $state<Record<string, InlineAlertRowError>>({});
-  let alertError = $state('');
-  let alertsSignature = $state<string | null>(null);
   const action = useAction<AggregateBudgetField>();
   const dirty = $derived(
-    Boolean(etag) &&
-      editable &&
-      (hasChanges(saved, aggregateBudgetPolicy(draft)) ||
-        (canEditAlerts && canReadNotifications && !!subjectId && inlineAlertsChanged(matchedRules, alertRows)))
+    Boolean(etag) && editable && (hasChanges(saved, aggregateBudgetPolicy(draft)) || alerts.dirty)
   );
   guardUnsavedChanges(() => dirty, { includeSearch: true });
   function load(value: AggregateBudget) {
@@ -113,68 +77,27 @@
     if (!etag || !hasChanges(saved, aggregateBudgetPolicy(draft))) load(latest);
     else if (!hasChanges(saved, aggregateBudgetPolicy(aggregateBudgetDraft(latest.policy)))) etag = latest.etag;
   });
-  $effect(() => {
-    if (!rulesQuery.isSuccess) return;
-    const signature = matchedRules.map((rule) => `${rule.id}:${rule.etag}`).join('|');
-    if (signature === alertsSignature) return;
-    if (alertsSignature === null || !inlineAlertsChanged(matchedRules, alertRows)) {
-      alertRows = inlineAlertRows(matchedRules);
-      alertRowErrors = {};
-      alertError = '';
-      alertsSignature = signature;
-    }
-  });
-
-  async function retryAlerts() {
-    const refetches: Promise<unknown>[] = [];
-    if (rulesQuery.isError) refetches.push(rulesQuery.refetch());
-    if (destinationsQuery.isError) refetches.push(destinationsQuery.refetch());
-    if (refetches.length === 0) {
-      refetches.push(rulesQuery.refetch(), destinationsQuery.refetch());
-    }
-    await Promise.all(refetches);
-  }
 
   async function reload() {
     const result = await query.refetch();
     if (!result.isSuccess) return;
     load(result.data);
     action.reset();
-    alertRowErrors = {};
-    alertError = '';
-    if (canReadNotifications && subjectId) {
-      const [rulesResult] = await Promise.all([rulesQuery.refetch(), destinationsQuery.refetch()]);
-      if (rulesResult.isSuccess) {
-        const nextRules = matchingThresholdRules(rulesResult.data, subjectKind, subjectId);
-        alertRows = inlineAlertRows(nextRules);
-        alertsSignature = nextRules.map((rule) => `${rule.id}:${rule.etag}`).join('|');
-      }
-    }
+    await alerts.reload();
   }
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     if (action.busy || !editable) return;
-    alertRowErrors = {};
-    alertError = '';
+    alerts.clearErrors();
     const checked = validateAggregateBudget(draft);
     if (!action.check(checked)) return focusFormError(form);
 
-    const shouldSyncAlerts =
-      canEditAlerts && canReadNotifications && !!subjectId && inlineAlertsChanged(matchedRules, alertRows);
-    if (shouldSyncAlerts) {
-      const alertCheck = validateInlineAlerts(alertRows);
-      if (!alertCheck.ok) {
-        alertRowErrors = alertCheck.rowErrors;
-        alertError = alertCheck.summary;
-        return focusFormError(form);
-      }
-    }
+    if (!alerts.validate()) return focusFormError(form);
 
+    const plan = alerts.buildPlan();
     const budgetChanged = hasChanges(saved, aggregateBudgetPolicy(draft));
-    const shouldSaveBudget = budgetChanged || !shouldSyncAlerts;
-    const snapshotRows = $state.snapshot(alertRows);
-    const snapshotRules = matchedRules;
+    const shouldSaveBudget = budgetChanged || !plan;
     let alertSyncFailed = false;
 
     const accepted = await action.run(
@@ -188,10 +111,10 @@
           if (projectId || organizationId) await client.invalidateQueries({ queryKey: projectKeys.root });
         }
         let alertResult: SyncInlineAlertsResult | null = null;
-        if (shouldSyncAlerts) {
+        if (plan) {
           alertResult = await syncInlineAlerts({
-            initialRules: snapshotRules,
-            rows: snapshotRows,
+            initialRules: plan.initialRules,
+            rows: plan.rows,
             subjectKind,
             subjectId,
             projectId: scopeProjectId,
@@ -205,17 +128,15 @@
       },
       async ({ budgetSaved, alertResult }) => {
         if (!alertResult || alertResult.ok) {
-          if (shouldSyncAlerts) {
-            alertsSignature = null;
+          if (plan) {
+            alerts.markSaved();
             await client.invalidateQueries({ queryKey: notificationQueries.root });
           }
           notify(`${title} saved.`);
           return;
         }
         alertSyncFailed = true;
-        alertRows = alertResult.reconciledRows;
-        alertRowErrors = alertResult.rowErrors;
-        alertError = formatAlertSyncFailure(alertResult, { budgetSaved, subjectLabel: title });
+        alerts.reconcile(alertResult, formatAlertSyncFailure(alertResult, { budgetSaved, subjectLabel: title }));
         await client.invalidateQueries({ queryKey: notificationQueries.root });
       },
       { serverFields: aggregateBudgetServerFields }
@@ -295,22 +216,22 @@
         Blank removes cap without resetting spend. Unpriced this month: {query.data?.usage.unpriced_attempts ?? 0}.
       </p>
 
-      {#if canReadNotifications && subjectId}
+      {#if alerts.canRead && subjectId}
         <InlineThresholdAlerts
-          bind:rows={alertRows}
-          destinations={scopedDestinations}
-          editable={canEditAlerts}
+          bind:rows={alerts.rows}
+          destinations={alerts.scopedDestinations}
+          editable={alerts.canEdit}
           busy={action.busy}
-          loading={rulesQuery.isPending || destinationsQuery.isPending}
-          unavailable={alertsUnavailable}
-          error={alertsLoadError}
-          retrying={alertsRetrying}
-          onRetry={retryAlerts}
-          rowErrors={alertRowErrors}
+          loading={alerts.loading}
+          unavailable={alerts.unavailable}
+          error={alerts.loadError}
+          retrying={alerts.retrying}
+          onRetry={alerts.retry}
+          rowErrors={alerts.rowErrors}
         />
       {/if}
 
-      <FormErrorSummary message={action.error || alertError} />
+      <FormErrorSummary message={action.error || alerts.error} />
 
       <FormActions submit={editable ? `Save ${title.toLowerCase()}` : undefined} busy={action.busy}>
         <Button disabled={action.busy} busy={query.isFetching} onclick={reload}>Reload budget</Button>
