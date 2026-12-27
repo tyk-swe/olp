@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { mountWithState } from '#test/mount.js';
 import type { ProviderModelInventory } from '#lib/domain/providers/api.js';
@@ -162,7 +164,7 @@ it('gates row selection to eligible models when only canPublish is true', () => 
   expect(disabledRowCheckbox?.disabled).toBe(true);
 });
 
-it('applies table and column layout classes for desktop horizontal scrolling', () => {
+it('applies desktop-fit table and column layout classes without a 72rem table floor', () => {
   const { target } = mountWithState(ModelInventoryTable, {
     inventory,
     canManage: true,
@@ -196,6 +198,15 @@ it('applies table and column layout classes for desktop horizontal scrolling', (
   expect(target.querySelectorAll('tbody td.capabilities-col')).toHaveLength(2);
   expect(target.querySelectorAll('tbody td.eligibility-col')).toHaveLength(2);
   expect(target.querySelectorAll('tbody td.route-col')).toHaveLength(2);
+
+  const source = readFileSync(
+    join(process.cwd(), 'src/lib/features/providers/provider-models/ModelInventoryTable.svelte'),
+    'utf8'
+  );
+  expect(source).not.toMatch(/min-width:\s*72rem/);
+  expect(source).toMatch(/min-width:\s*56rem/);
+  expect(source).toMatch(/:global\(\.data-table\.model-inventory-table thead th\)[\s\S]*white-space:\s*normal/);
+  expect(source).toMatch(/\.capabilities :global\(\.badge\)[\s\S]*white-space:\s*normal/);
 });
 
 it('keeps column layout classes aligned when row selection is disabled', () => {
