@@ -6,14 +6,14 @@ Published route names form OLP's public model API. A vendor identifies an upstre
 
 In **Providers**, choose **Add provider**. Setup has two steps.
 
-1. **Connect**. Select a vendor, review the connection settings and enter your credentials. Choose **Connect & discover models**. If the provider requires a model ID, enter the exact upstream ID and choose **Save & continue**.
+1. **Connect**. Select a vendor, review the connection settings and enter your credentials. For non-grant providers in `/providers/new`, choose **Test connection** to run a stateless pre-save probe (`POST /api/v1/providers/probe`) and verify credentials and upstream reachability before creating a draft. Choose **Connect & discover models**. If the provider requires a model ID, enter the exact upstream ID and choose **Save & continue**.
 2. **Select models & activate**. Select the models to enable or enter upstream model IDs manually. Choose **Activate provider**, or publish routes immediately:
    - **Single model**: select one model, review the suggested slug and choose **Activate & publish**. This uses the provider's project, the model's declared operations, two attempts, a 60-second target timeout and a 120-second overall deadline. A conflict leaves the provider active and the existing route untouched.
    - **Multiple models**: selecting two or more models opens bulk route publishing. Choose a **Slug format** (`Model ID` or `Provider prefix`), edit per-model slugs as needed, choose **If slug exists** (`Skip existing slugs` or `Fail entire batch`), and choose **Activate & publish N routes** to publish them atomically in one runtime generation.
 
 In **Models** (`/models`), choose **Edit capabilities** to change which operations, client surfaces and modes the model supports. The editor lists options for the provider kind. The server checks the selected profile on save and retains certification for unchanged capabilities. Changes to an active provider with no other pending edits apply immediately. Otherwise, review and activate the draft.
 
-To bulk publish existing models from **Models** (`/models`), select one or more enabled, available models that have at least one declared capability. Selecting eligible rows opens the bulk action bar with **Clear selection** and **Publish routes**. Choose **Publish routes** to open the bulk publish drawer, pick a **Slug format** (`Model ID` or `Provider prefix`), edit per-model slugs, choose **If slug exists** (`Skip existing slugs` or `Fail entire batch`), and submit them atomically through `POST /api/v1/routes/batch`.
+On **Models** (`/models`), managers with provider configuration access can select any model row to open the bulk action bar with **Clear selection**, **Enable selected**, **Disable selected**, and **Publish routes**. **Enable selected** and **Disable selected** update models in chunks of up to 64 models per provider through `PATCH /api/v1/providers/{provider_id}/models`. Non-managers with publish access can select only publish-eligible rows (enabled, available models with at least one declared capability) to open the bulk action bar with **Clear selection** and **Publish routes**. Choose **Publish routes** to open the bulk publish drawer, pick a **Slug format** (`Model ID` or `Provider prefix`), edit per-model slugs, choose **If slug exists** (`Skip existing slugs` or `Fail entire batch`), and submit them atomically through `POST /api/v1/routes/batch`.
 
 For custom routing, choose **Create route** beside an enabled, available model. Set the public model slug and select the same project if the provider belongs to one. Add any other targets and review the operations they share. Use **Strict** for native calls or **Transformed** for translation, redaction or non-strict profiles. Choose **Save & publish** to publish the route in one step.
 
@@ -27,7 +27,12 @@ to your project before replacing it.
 For automation, page through `GET /api/v1/provider-models` with `enabled=true`,
 `search`, `limit` and `cursor`. To resolve saved targets independently of the
 search, send `model_ids` with up to 64 comma-separated model UUIDs and
-`limit=64`. Project visibility applies to both queries.
+`limit=64`. Project visibility applies to both queries. Each item includes
+`reference_price` (`ModelReferencePrice` with `currency`, `operation`,
+`input_per_million`, `output_per_million`, and `cached_input_per_million`, or
+`null`). It is populated from the embedded catalog, prefers `generation` token
+rates, falls back to the first token-priced operation, and returns `null` when
+the model is unlisted or has no token rates.
 
 ### Reviewed vendor contracts
 
@@ -37,11 +42,13 @@ search, send `model_ids` with up to 64 comma-separated model UUIDs and
 
 Delete an unused draft or disabled provider with `DELETE /api/v1/providers/{provider_id}` (`If-Match` + `Idempotency-Key`). Active routes, unpublished drafts and retained dependencies can block deletion with `409 provider_in_use`. Historical route draft snapshots alone do not block deletion.
 
+Before saving a provider draft, you can validate a configuration statelessly with `POST /api/v1/providers/probe` (`probe_provider_draft`). The request (`ProbeProviderDraftRequest`, 1 MiB body cap) accepts `configuration`, an optional `credential` or `credential_reference`, an optional `model` for connectors without discovery, and an optional `project_id`, and returns `DraftProbeResponse` (`succeeded`, `checked_at`, `probe_type`, `detail`, and nullable `discovered_models`). Resolving an external `credential_reference` requires installation-wide `settings` authority in addition to `configure` authority. Pre-save probing rejects grant providers with `422 grant_enrollment_required` (save the provider and complete grant enrollment first) and rejects stored network credential IDs (`configuration.options.network.credential_id`).
+
 A provider starts as a draft with its configuration and a credential (unless auth mode is `none`, `adc`, `default_chain`, `azure_default`, or plugin `grant` via [grant enrollment](plugins.md#grant-enrollment)):
 
 1. **Probe** (`POST /api/v1/providers/{provider_id}/probe`): tests reachability and lists models or probes a configured deployment (1 MiB body cap, sanitized status only).
 2. **Discover** (`POST /api/v1/providers/{provider_id}/discovery`): imports up to 2,000 upstream or declared model identifiers (disabled by default with no capabilities).
-3. **Review** the model with `PATCH /api/v1/providers/{provider_id}/models/{model_id}` and the provider’s current ETag in `If-Match`. Send `{"enabled":true}` to keep existing capabilities or declare the connector defaults if the model has none. A seed model gets the same defaults. An explicit `capabilities` array replaces the set with up to 64 operation, surface and mode combinations. Declared generation capabilities on `openai`, `anthropic` and `gemini` include tool calls. Verify that your upstream supports them before using gateway tool execution.
+3. **Review** the model with `PATCH /api/v1/providers/{provider_id}/models/{model_id}` and the provider’s current ETag in `If-Match`. Send `{"enabled":true}` to keep existing capabilities or declare the connector defaults if the model has none. A seed model gets the same defaults. An explicit `capabilities` array replaces the set with up to 64 operation, surface and mode combinations. To enable or disable multiple models atomically in one transaction, send `PATCH /api/v1/providers/{provider_id}/models` (`set_provider_models`) with `If-Match`, 1 to 64 model UUIDs in `model_ids`, and a required `enabled` boolean; enabling models without capabilities assigns the connector defaults. Declared generation capabilities on `openai`, `anthropic` and `gemini` include tool calls. Verify that your upstream supports them before using gateway tool execution.
 4. **Activate** the provider with `POST /api/v1/providers/{provider_id}/activate`, the latest provider ETag in `If-Match` and a new `Idempotency-Key`. Activation checks the configuration and publishes an immutable revision with at least one enabled model. Each enabled model needs at least one capability.
 
 Draft edits never affect serving traffic. Changes to the configuration can invalidate credential slot validation. Revisions can be listed, compared, and restored as new drafts (restoring copies models and evidence, never historical credentials). Disabling (`POST /api/v1/providers/{provider_id}/disable`) publishes a generation where the provider is unselectable while active streams finish.
