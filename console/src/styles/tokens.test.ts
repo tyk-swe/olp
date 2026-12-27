@@ -369,3 +369,41 @@ describe('sticky header and bulk bar scroll-padding tokens and rules', () => {
     );
   });
 });
+
+describe('responsive OIDC role mapping rows and sticky bar clearance', () => {
+  const oidcConfigurationPanelSvelte = readFileSync(
+    new URL('../lib/features/identity/oidc/OidcConfigurationPanel.svelte', import.meta.url),
+    'utf8'
+  );
+  const roleMappingListFieldSvelte = readFileSync(
+    new URL('../lib/features/identity/RoleMappingListField.svelte', import.meta.url),
+    'utf8'
+  );
+
+  it('balances .oidc-grid into equal columns, spans .full children, and stacks at 75rem', () => {
+    expect(oidcConfigurationPanelSvelte).toMatch(
+      /\.oidc-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);/s
+    );
+    expect(oidcConfigurationPanelSvelte).toMatch(
+      /\.oidc-grid\s*>\s*:global\(\.full\),\s*\.oidc-grid\s*>\s*:global\(\.form-actions\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;/s
+    );
+    expect(oidcConfigurationPanelSvelte).toMatch(
+      /@media\s*\(max-width:\s*75rem\)\s*\{[\s\S]*\.oidc-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s
+    );
+    expect(oidcConfigurationPanelSvelte).not.toMatch(/@media\s*\(max-width:\s*64rem\)/);
+  });
+
+  it('adds elevation shadow, border, and clearance to the OIDC sticky form-actions bar', () => {
+    expect(oidcConfigurationPanelSvelte).toMatch(
+      /\.oidc-grid\s*>\s*:global\(\.form-actions\.is-sticky\)\s*\{[^}]*margin-top:\s*var\(--space-section\);[^}]*border-top:\s*1px solid var\(--border\);[^}]*box-shadow:\s*var\(--shadow-sticky-bar\);/s
+    );
+  });
+
+  it('uses an inline-size container query below 30rem in RoleMappingListField', () => {
+    expect(roleMappingListFieldSvelte).toMatch(/\.role-mapping-section\s*\{[^}]*container-type:\s*inline-size;/s);
+    expect(roleMappingListFieldSvelte).toMatch(
+      /@container\s*\(max-width:\s*30rem\)\s*\{[\s\S]*\.mapping-row\s*\{[^}]*grid-template-columns:\s*minmax\(7\.25rem,\s*auto\)\s+minmax\(0,\s*1fr\);[\s\S]*\.claim-input\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;/s
+    );
+    expect(roleMappingListFieldSvelte).not.toMatch(/@media\s*\(max-width:\s*36rem\)/);
+  });
+});
