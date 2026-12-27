@@ -382,8 +382,8 @@ func (v *View) InteractionTemplate(slug, target string) (*interaction.Template, 
 
 // targetTemplate uses the published contract for fixed models. Wildcard
 // targets have no contract until a request binds a concrete model. Compile
-// only that target and operation, leaving the shared snapshot unchanged.
-func targetTemplate[T any](route *Route, target, operation, key string, published map[string]map[string]*T, compile func(Route) (map[string]*T, error)) (*T, bool) {
+// only that target and operation, caching the result per snapshot.
+func targetTemplate[T any](route *Route, target, operation, key string, published map[string]map[string]*T, cache *wildcardTemplateCache[T], compile func(Route) (map[string]*T, error)) (*T, bool) {
 	if template, ok := published[route.Slug][key]; ok {
 		return ptr.Clone(template), true
 	}
@@ -394,6 +394,15 @@ func targetTemplate[T any](route *Route, target, operation, key string, publishe
 		if candidate.ID != target || !ids.ValidWildcardModelSuffix(candidate.ProviderModel) {
 			continue
 		}
+		cacheKey := wildcardTemplateKey{
+			slug:          route.Slug,
+			target:        target,
+			operation:     operation,
+			providerModel: candidate.ProviderModel,
+		}
+		if template, ok := cache.get(cacheKey); ok {
+			return ptr.Clone(template), true
+		}
 		bound := *route
 		bound.Targets = []Target{candidate}
 		bound.Operations = []string{operation}
@@ -402,29 +411,33 @@ func targetTemplate[T any](route *Route, target, operation, key string, publishe
 			return nil, false
 		}
 		template, ok := templates[key]
-		return template, ok
+		if !ok || template == nil {
+			return nil, false
+		}
+		cache.put(cacheKey, template)
+		return ptr.Clone(template), true
 	}
 	return nil, false
 }
 
 func (v *View) RealtimeTemplate(route *Route, target string) (*RealtimeTemplate, bool) {
-	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.realtime, v.snapshot.compileRealtime)
+	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.realtime, v.snapshot.contracts.wildcardRealtime, v.snapshot.compileRealtime)
 }
 
 func (v *View) WebRTCTemplate(route *Route, target string) (*RealtimeTemplate, bool) {
-	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.webrtc, v.snapshot.compileWebRTC)
+	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.webrtc, v.snapshot.contracts.wildcardWebRTC, v.snapshot.compileWebRTC)
 }
 
 func (v *View) DuplexTemplate(route *Route, target string) (*duplex.Template, bool) {
-	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.duplex, v.snapshot.compileDuplex)
+	return targetTemplate(route, target, "realtime", target, v.snapshot.contracts.duplex, v.snapshot.contracts.wildcardDuplex, v.snapshot.compileDuplex)
 }
 
 func (v *View) MediaTemplate(route *Route, target, operation string) (*media.Template, bool) {
-	return targetTemplate(route, target, operation, operation+"/"+target, v.snapshot.contracts.media, v.snapshot.compileMedia)
+	return targetTemplate(route, target, operation, operation+"/"+target, v.snapshot.contracts.media, v.snapshot.contracts.wildcardMedia, v.snapshot.compileMedia)
 }
 
 func (v *View) DurableTemplate(route *Route, target string) (*DurableTemplate, bool) {
-	return targetTemplate(route, target, "batch", target, v.snapshot.contracts.durable, v.snapshot.compileDurable)
+	return targetTemplate(route, target, "batch", target, v.snapshot.contracts.durable, v.snapshot.contracts.wildcardDurable, v.snapshot.compileDurable)
 }
 
 // PinnedDurableTemplate binds a batch to the revision that owns its input
@@ -443,13 +456,14 @@ func (v *View) PinnedDurableTemplate(route *Route, target Target, provider Provi
 }
 
 func (v *View) OperationTemplate(route *Route, target, operation string) (*unary.Template, bool) {
-	return targetTemplate(route, target, operation, operation+"/"+target, v.snapshot.contracts.operations, v.snapshot.compileOperations)
+	return targetTemplate(route, target, operation, operation+"/"+target, v.snapshot.contracts.operations, v.snapshot.contracts.wildcardOperations, v.snapshot.compileOperations)
 }
 
 func (v *View) WithRoute(route Route) *View {
 	snapshot := *v.snapshot
 	snapshot.Routes = map[string]Route{route.Slug: cloneRoute(route)}
 	snapshot.policies = nil
+	snapshot.contracts.initWildcardCaches()
 	snapshot.artifacts.routeSlugs = nil
 	snapshot.artifacts.wildcardRoutes = nil
 	snapshot.artifacts.routeCapabilities = nil
