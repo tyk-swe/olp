@@ -23301,7 +23301,7 @@
             }
           },
           {
-            "description": "Full-text search query (PostgreSQL websearch syntax) across locally retained non-expired captured payloads. Capped at 200 characters.",
+            "description": "Full-text search query (PostgreSQL websearch syntax) across locally retained non-expired captured payloads. Requires read_payloads. Capped at 200 characters.",
             "in": "query",
             "name": "search",
             "required": false,

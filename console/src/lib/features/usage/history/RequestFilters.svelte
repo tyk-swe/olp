@@ -12,6 +12,7 @@
   import { stateTitle } from '#lib/format.js';
   import { timeInputType, UUID } from '#lib/listing/filters.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import { TRACE_ID, type RequestListState } from '#lib/features/usage/history/requestListState.js';
   import AttributionFilterBuilder from '../AttributionFilterBuilder.svelte';
 
@@ -74,6 +75,7 @@
     onStatusClassChange: () => void;
   } = $props();
 
+  const role = useRole();
   const idLookupValue = $derived(listState.requestId || listState.traceId);
   const validTraceId = $derived(TRACE_ID.test(listState.traceId.trim()) ? listState.traceId.trim().toLowerCase() : '');
   const statusPresetValue = $derived(listState.statusCode.trim() ? '__exact__' : listState.statusClass);
@@ -209,13 +211,15 @@
       type={timeInputType(listState.startedBefore)}
       bind:value={listState.startedBefore}
     />
-    <InputField
-      label="Payload search"
-      name="search"
-      placeholder="Search captured prompts & responses"
-      maxlength={200}
-      bind:value={listState.search}
-    />
+    {#if role.allows('GET /api/v1/requests/{request_id}/payload')}
+      <InputField
+        label="Payload search"
+        name="search"
+        placeholder="Search captured prompts & responses"
+        maxlength={200}
+        bind:value={listState.search}
+      />
+    {/if}
   </div>
 
   <Advanced label="More filters" open={hasMoreFilters}>

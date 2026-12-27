@@ -267,6 +267,11 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		ProjectID:        common.projectID,
 		Projects:         visibleProjects(p),
 	}
+	if filters.Search != nil {
+		if err = p.Authorize(authz.ReadPayloads); err != nil {
+			return filters, err
+		}
+	}
 	if filters.StatusCode, err = param.Status(query); err != nil {
 		return filters, err
 	}

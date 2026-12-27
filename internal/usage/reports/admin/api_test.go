@@ -287,7 +287,21 @@ func TestRequestAndUsageFiltersParseMultiTagAttributionAndSession(t *testing.T) 
 func TestRequestFiltersParseSearchAndHasPayload(t *testing.T) {
 	api := &API{}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/requests?search=guardrail+blocked&has_payload=true", nil)
-	rf, err := api.requestFilters(req, authz.Principal{AllProjects: true})
+	for _, denied := range []authz.Principal{
+		{AllProjects: true, Role: authz.RoleViewer},
+		(authz.Principal{Kind: "machine", AllProjects: true}).Delegated([]authz.Operation{authz.Usage}, authz.RoleOwner),
+	} {
+		_, err := api.requestFilters(req, denied)
+		if p := usageProblem(t, err); p.Status != http.StatusForbidden {
+			t.Fatalf("search without read_payloads gave %d, want 403", p.Status)
+		}
+		metadata := httptest.NewRequest(http.MethodGet, "/api/v1/requests?has_payload=true", nil)
+		if _, err := api.requestFilters(metadata, denied); err != nil {
+			t.Fatalf("metadata-only filter: %v", err)
+		}
+	}
+	reader := authz.Principal{AllProjects: true, Role: authz.RoleDeveloper}
+	rf, err := api.requestFilters(req, reader)
 	if err != nil {
 		t.Fatalf("requestFilters search + has_payload: %v", err)
 	}
@@ -299,13 +313,13 @@ func TestRequestFiltersParseSearchAndHasPayload(t *testing.T) {
 	}
 
 	badBoolReq := httptest.NewRequest(http.MethodGet, "/api/v1/requests?has_payload=maybe", nil)
-	_, err = api.requestFilters(badBoolReq, authz.Principal{AllProjects: true})
+	_, err = api.requestFilters(badBoolReq, reader)
 	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
 		t.Fatalf("bad has_payload gave %d %s, want 400 invalid_filter", p.Status, p.Code)
 	}
 
 	conflictReq := httptest.NewRequest(http.MethodGet, "/api/v1/requests?search=refund&has_payload=false", nil)
-	_, err = api.requestFilters(conflictReq, authz.Principal{AllProjects: true})
+	_, err = api.requestFilters(conflictReq, reader)
 	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
 		t.Fatalf("search + has_payload=false gave %d %s, want 400 invalid_filter", p.Status, p.Code)
 	}
