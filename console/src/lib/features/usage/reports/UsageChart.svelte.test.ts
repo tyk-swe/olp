@@ -92,7 +92,8 @@ describe('UsageChart', () => {
         mean_latency_ms: 210,
         p50_latency_ms: 160,
         p95_latency_ms: 480,
-        p95_ttft_ms: 95
+        p95_ttft_ms: 95,
+        mean_output_tps: 62.5
       },
       items: [
         {
@@ -103,7 +104,8 @@ describe('UsageChart', () => {
           mean_latency_ms: 180,
           p50_latency_ms: 140,
           p95_latency_ms: 420,
-          p95_ttft_ms: 80
+          p95_ttft_ms: 80,
+          mean_output_tps: 70.2
         },
         {
           bucket: '2026-06-01T11:00:00Z',
@@ -113,7 +115,8 @@ describe('UsageChart', () => {
           mean_latency_ms: null,
           p50_latency_ms: null,
           p95_latency_ms: null,
-          p95_ttft_ms: null
+          p95_ttft_ms: null,
+          mean_output_tps: null
         }
       ],
       coverage: { range_complete: true, retention_days: 30, retained_since: '2026-05-02T00:00:00Z' }
@@ -168,7 +171,8 @@ describe('UsageChart', () => {
         mean_latency_ms: 200,
         p50_latency_ms: 150,
         p95_latency_ms: 500,
-        p95_ttft_ms: 90
+        p95_ttft_ms: 90,
+        mean_output_tps: 55.0
       },
       items: [],
       coverage: { range_complete: false, retention_days: 30, retained_since: '2026-05-02T00:00:00Z' }

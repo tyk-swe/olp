@@ -28671,6 +28671,109 @@
         ]
       }
     },
+    "/api/v1/usage/telemetry/breakdown": {
+      "get": {
+        "description": "Compute error-rate, latency, TTFT, and output TPS telemetry grouped by a usage breakdown dimension from retained request history.",
+        "operationId": "usage_telemetry_breakdown",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/OperationQuery"
+          },
+          {
+            "description": "Break down telemetry by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, attribution (requires attribution_key), project, or session.",
+            "in": "query",
+            "name": "dimension",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "route",
+                "provider",
+                "model",
+                "model_family",
+                "estimate_provenance",
+                "api_key",
+                "end_user",
+                "operation",
+                "attribution",
+                "project",
+                "session"
+              ],
+              "default": "route"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/SessionIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageTelemetryBreakdownResponse"
+                }
+              }
+            },
+            "description": "Grouped usage latency, error, and throughput telemetry"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
     "/api/v1/usage/time-series": {
       "get": {
         "operationId": "usage_time_series",
@@ -66960,6 +67063,24 @@
         ],
         "type": "string"
       },
+      "TelemetryBreakdownItemResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryMetrics"
+          },
+          {
+            "properties": {
+              "dimension": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dimension"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "TelemetryCoverageResponse": {
         "properties": {
           "range_complete": {
@@ -67014,6 +67135,12 @@
               "number",
               "null"
             ]
+          },
+          "mean_output_tps": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -67023,7 +67150,8 @@
           "mean_latency_ms",
           "p50_latency_ms",
           "p95_latency_ms",
-          "p95_ttft_ms"
+          "p95_ttft_ms",
+          "mean_output_tps"
         ],
         "type": "object"
       },
@@ -69317,6 +69445,24 @@
           "allocated_commitment",
           "charge",
           "uncharged_attempt_count"
+        ],
+        "type": "object"
+      },
+      "UsageTelemetryBreakdownResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryBreakdownItemResponse"
+            },
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/TelemetryCoverageResponse"
+          }
+        },
+        "required": [
+          "items",
+          "coverage"
         ],
         "type": "object"
       },

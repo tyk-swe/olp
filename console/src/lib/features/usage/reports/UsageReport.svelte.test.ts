@@ -292,7 +292,8 @@ describe('UsageReport', () => {
           mean_latency_ms: 215,
           p50_latency_ms: 170,
           p95_latency_ms: 640,
-          p95_ttft_ms: 112
+          p95_ttft_ms: 112,
+          mean_output_tps: 68.4
         },
         items: [],
         coverage: { range_complete: true, retention_days: 30, retained_since: '2026-11-24T08:00:00Z' }
@@ -314,6 +315,128 @@ describe('UsageReport', () => {
     expect(telemetrySection!.textContent).toContain('640 ms');
     expect(telemetrySection!.textContent).toContain('112 ms');
     expect(telemetrySection!.textContent).toContain('2.5%');
+  });
+
+  it('joins grouped telemetry rows by dimension, shows latency/error/TPS columns, expanded details, and dashes for missing rows', () => {
+    serveEmptyUnpriced();
+    const telemetryBreakdown = {
+      data: {
+        items: [
+          {
+            dimension: 'chat-primary',
+            request_count: 24100,
+            error_count: 241,
+            error_rate: 0.01,
+            mean_latency_ms: 312,
+            p50_latency_ms: 245,
+            p95_latency_ms: 820,
+            p95_ttft_ms: 140,
+            mean_output_tps: 64.5
+          }
+        ],
+        coverage: { range_complete: true, retention_days: 30, retained_since: '2026-11-24T08:00:00Z' }
+      },
+      isPending: false,
+      isError: false
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetryBreakdown'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: {
+        summary: makeSummary(),
+        points: [],
+        breakdown: [makeBreakdownItem({ dimension: 'chat-primary' }), makeBreakdownItem({ dimension: 'legacy-route' })]
+      },
+      applied: appliedState,
+      telemetryBreakdown
+    });
+
+    const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
+    expect(breakdownSection).not.toBeNull();
+    expect(breakdownSection!.textContent).not.toContain('Telemetry: last');
+
+    const headers = [...breakdownSection!.querySelectorAll('thead th')].map((th) => th.textContent?.trim());
+    expect(headers).toEqual([
+      'Route',
+      'Requests',
+      'Input / output tokens',
+      'Estimated cost',
+      'Charge',
+      'p95 latency',
+      'Error rate',
+      'Output TPS',
+      'Completeness',
+      'Actions'
+    ]);
+
+    const rows = [...breakdownSection!.querySelectorAll('tbody tr')];
+    expect(rows).toHaveLength(2);
+
+    const firstCells = [...rows[0]!.querySelectorAll('td')].map((td) => td.textContent?.trim());
+    expect(firstCells[5]).toBe('820 ms');
+    expect(firstCells[6]).toBe('1%');
+    expect(firstCells[7]).toBe('64.5 tok/s');
+
+    const secondCells = [...rows[1]!.querySelectorAll('td')].map((td) => td.textContent?.trim());
+    expect(secondCells[5]).toBe('—');
+    expect(secondCells[6]).toBe('—');
+    expect(secondCells[7]).toBe('—');
+
+    const toggle = rows[0]!.querySelector(
+      'button[aria-label="Show details for chat-primary"]'
+    ) as HTMLButtonElement | null;
+    expect(toggle).not.toBeNull();
+    toggle!.click();
+    flushSync();
+
+    const detailRow = breakdownSection!.querySelector('tr.detail-row');
+    expect(detailRow).not.toBeNull();
+    expect(detailRow!.querySelector('td')?.getAttribute('colspan')).toBe('10');
+
+    const detailLabels = [...detailRow!.querySelectorAll('dt')].map((dt) => dt.textContent?.trim());
+    expect(detailLabels.slice(0, 3)).toEqual(['Mean latency', 'p50 latency', 'p95 TTFT']);
+    expect(detailRow!.textContent).toContain('312 ms');
+    expect(detailRow!.textContent).toContain('245 ms');
+    expect(detailRow!.textContent).toContain('140 ms');
+  });
+
+  it('displays a partial retention badge on the breakdown section when telemetry coverage is incomplete', () => {
+    serveEmptyUnpriced();
+    const telemetryBreakdown = {
+      data: {
+        items: [
+          {
+            dimension: 'chat-primary',
+            request_count: 500,
+            error_count: 0,
+            error_rate: 0,
+            mean_latency_ms: 150,
+            p50_latency_ms: 120,
+            p95_latency_ms: 340,
+            p95_ttft_ms: 80,
+            mean_output_tps: null
+          }
+        ],
+        coverage: { range_complete: false, retention_days: 30, retained_since: '2026-11-24T08:00:00Z' }
+      },
+      isPending: false,
+      isError: false
+    } as unknown as Parameters<typeof UsageReport>[1]['telemetryBreakdown'];
+
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem({ dimension: 'chat-primary' })] },
+      applied: appliedState,
+      telemetryBreakdown
+    });
+
+    const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
+    expect(breakdownSection).not.toBeNull();
+    const warningBadge = breakdownSection!.querySelector('.section-heading .badge.warning');
+    expect(warningBadge?.textContent?.trim()).toBe('Telemetry: last 30 days');
+
+    const cells = [...breakdownSection!.querySelectorAll('tbody tr td')].map((td) => td.textContent?.trim());
+    expect(cells[5]).toBe('340 ms');
+    expect(cells[6]).toBe('0%');
+    expect(cells[7]).toBe('—');
   });
 });
 

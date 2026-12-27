@@ -93,10 +93,10 @@ func TestReadTelemetrySQLAndAggregates(t *testing.T) {
 	bucket2 := time.Date(2026, 6, 15, 11, 0, 0, 0, time.UTC)
 
 	stub := &telemetryStubQueryer{
-		summaryRow: []any{int64(10), int64(2), 180.5, 120.0, 420.0, 85.0},
+		summaryRow: []any{int64(10), int64(2), 180.5, 120.0, 420.0, 85.0, 64.25},
 		seriesRows: [][]any{
-			{bucket1, int64(4), int64(1), 150.0, 100.0, 300.0, 60.0},
-			{bucket2, int64(6), int64(1), nil, nil, nil, nil},
+			{bucket1, int64(4), int64(1), 150.0, 100.0, 300.0, 60.0, 72.5},
+			{bucket2, int64(6), int64(1), nil, nil, nil, nil, nil},
 		},
 	}
 
@@ -141,6 +141,9 @@ func TestReadTelemetrySQLAndAggregates(t *testing.T) {
 	if report.Summary.P95TTFTMS == nil || *report.Summary.P95TTFTMS != 85.0 {
 		t.Errorf("Summary.P95TTFTMS = %v, want 85", report.Summary.P95TTFTMS)
 	}
+	if report.Summary.MeanOutputTPS == nil || *report.Summary.MeanOutputTPS != 64.25 {
+		t.Errorf("Summary.MeanOutputTPS = %v, want 64.25", report.Summary.MeanOutputTPS)
+	}
 
 	if len(report.Items) != 2 {
 		t.Fatalf("Items len = %d, want 2", len(report.Items))
@@ -148,8 +151,11 @@ func TestReadTelemetrySQLAndAggregates(t *testing.T) {
 	if report.Items[0].ErrorRate != 0.25 {
 		t.Errorf("Items[0].ErrorRate = %v, want 0.25", report.Items[0].ErrorRate)
 	}
-	if report.Items[1].P95LatencyMS != nil || report.Items[1].P95TTFTMS != nil {
-		t.Errorf("Items[1] latency fields should be nil, got %+v", report.Items[1])
+	if report.Items[0].MeanOutputTPS == nil || *report.Items[0].MeanOutputTPS != 72.5 {
+		t.Errorf("Items[0].MeanOutputTPS = %v, want 72.5", report.Items[0].MeanOutputTPS)
+	}
+	if report.Items[1].P95LatencyMS != nil || report.Items[1].P95TTFTMS != nil || report.Items[1].MeanOutputTPS != nil {
+		t.Errorf("Items[1] latency/TPS fields should be nil, got %+v", report.Items[1])
 	}
 
 	if len(stub.queries) != 3 {
@@ -158,8 +164,11 @@ func TestReadTelemetrySQLAndAggregates(t *testing.T) {
 	summarySQL := stub.queries[1]
 	for _, wantFragment := range []string{
 		"FROM olp.requests r",
+		"LEFT JOIN olp.attempt_usage_facts auf ON auf.attempt_id = a.id",
 		"percentile_cont(0.50)",
 		"percentile_cont(0.95)",
+		"AVG(output_tps)::double precision",
+		"auf.output_tokens::double precision * 1000.0",
 		"first_output_ms",
 		"r.api_key_id IN (SELECT id FROM olp.api_keys WHERE project_id = ANY(",
 		"r.route_slug =",
@@ -185,7 +194,7 @@ func TestReadTelemetryRetentionCoverageAndDayGranularity(t *testing.T) {
 	customDays := "14"
 	stub := &telemetryStubQueryer{
 		retentionDays: &customDays,
-		summaryRow:    []any{int64(0), int64(0), nil, nil, nil, nil},
+		summaryRow:    []any{int64(0), int64(0), nil, nil, nil, nil, nil},
 		seriesRows:    nil,
 	}
 
@@ -207,6 +216,9 @@ func TestReadTelemetryRetentionCoverageAndDayGranularity(t *testing.T) {
 	if report.Summary.ErrorRate != 0 {
 		t.Errorf("Summary.ErrorRate = %v, want 0 for empty range", report.Summary.ErrorRate)
 	}
+	if report.Summary.MeanOutputTPS != nil {
+		t.Errorf("Summary.MeanOutputTPS = %v, want nil for empty range", report.Summary.MeanOutputTPS)
+	}
 	if len(report.Items) != 0 || report.Items == nil {
 		t.Errorf("Items = %#v, want non-nil empty slice", report.Items)
 	}
@@ -215,5 +227,183 @@ func TestReadTelemetryRetentionCoverageAndDayGranularity(t *testing.T) {
 	}
 	if strings.Contains(stub.queries[1], "olp.api_keys") {
 		t.Errorf("AllProjects query should not filter by api_keys:\n%s", stub.queries[1])
+	}
+}
+
+func TestReadTelemetryBreakdownDimensionsAndLimits(t *testing.T) {
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	attrKey := "team"
+	providerID := "11111111-1111-7111-8111-111111111111"
+	model := "gpt-4o"
+
+	cases := []struct {
+		name           string
+		dimension      Dimension
+		wantAttempt    bool
+		wantDimExpr    string
+		wantFilterFrag string
+	}{
+		{
+			name:           "provider groups at attempt level",
+			dimension:      DimensionProvider,
+			wantAttempt:    true,
+			wantDimExpr:    "a.provider_id::text AS dimension",
+			wantFilterFrag: "a.provider_id =",
+		},
+		{
+			name:           "model groups at attempt level",
+			dimension:      DimensionModel,
+			wantAttempt:    true,
+			wantDimExpr:    "a.upstream_model AS dimension",
+			wantFilterFrag: "a.upstream_model =",
+		},
+		{
+			name:        "model_family groups at attempt level",
+			dimension:   DimensionModelFamily,
+			wantAttempt: true,
+			wantDimExpr: "COALESCE(NULLIF(auf.model_family, ''), 'unknown') AS dimension",
+		},
+		{
+			name:        "estimate_provenance groups at attempt level",
+			dimension:   DimensionEstimateProvenance,
+			wantAttempt: true,
+			wantDimExpr: "COALESCE(NULLIF(auf.estimate_provenance, ''), 'none') AS dimension",
+		},
+		{
+			name:           "route groups at request level",
+			dimension:      DimensionRoute,
+			wantAttempt:    false,
+			wantDimExpr:    "r.route_slug AS dimension",
+			wantFilterFrag: "filter_attempt.provider_id =",
+		},
+		{
+			name:        "api_key groups at request level",
+			dimension:   DimensionAPIKey,
+			wantAttempt: false,
+			wantDimExpr: "COALESCE(r.api_key_id::text, 'system') AS dimension",
+		},
+		{
+			name:        "operation groups at request level",
+			dimension:   DimensionOperation,
+			wantAttempt: false,
+			wantDimExpr: "r.operation AS dimension",
+		},
+		{
+			name:        "project groups at request level",
+			dimension:   DimensionProject,
+			wantAttempt: false,
+			wantDimExpr: "FROM olp.routes rt WHERE rt.slug=r.route_slug),'unassigned') AS dimension",
+		},
+		{
+			name:        "session groups at request level",
+			dimension:   DimensionSession,
+			wantAttempt: false,
+			wantDimExpr: "COALESCE(NULLIF(r.attribution->>'session',''),'unidentified') AS dimension",
+		},
+		{
+			name:        "end_user groups at request level",
+			dimension:   DimensionEndUser,
+			wantAttempt: false,
+			wantDimExpr: "COALESCE(NULLIF(r.end_user_digest, ''), 'unidentified') AS dimension",
+		},
+		{
+			name:        "attribution groups at request level",
+			dimension:   DimensionAttribution,
+			wantAttempt: false,
+			wantDimExpr: "COALESCE(r.attribution->>$1, '') AS dimension",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &telemetryStubQueryer{
+				seriesRows: [][]any{
+					{"dim-a", int64(20), int64(1), 180.0, 140.0, 410.0, 75.0, 58.4},
+					{"dim-b", int64(5), int64(0), nil, nil, nil, nil, nil},
+				},
+			}
+			filters := Filters{
+				Start:          now.Add(-24 * time.Hour),
+				End:            now,
+				ProviderID:     &providerID,
+				Model:          &model,
+				AttributionKey: &attrKey,
+				Projects:       AllProjects(),
+			}
+
+			report, err := ReadTelemetryBreakdown(t.Context(), stub, filters, tc.dimension, 500, now)
+			if err != nil {
+				t.Fatalf("ReadTelemetryBreakdown(%s): %v", tc.dimension, err)
+			}
+			if !report.Coverage.RangeComplete {
+				t.Errorf("Coverage.RangeComplete = false, want true")
+			}
+			if len(report.Items) != 2 {
+				t.Fatalf("Items len = %d, want 2", len(report.Items))
+			}
+			if report.Items[0].Dimension != "dim-a" || report.Items[0].ErrorRate != 0.05 {
+				t.Errorf("Items[0] = %+v, want dim-a with 0.05 error rate", report.Items[0])
+			}
+			if report.Items[0].MeanOutputTPS == nil || *report.Items[0].MeanOutputTPS != 58.4 {
+				t.Errorf("Items[0].MeanOutputTPS = %v, want 58.4", report.Items[0].MeanOutputTPS)
+			}
+			if report.Items[1].MeanLatencyMS != nil || report.Items[1].MeanOutputTPS != nil {
+				t.Errorf("Items[1] nullable fields should be nil, got %+v", report.Items[1])
+			}
+
+			if len(stub.queries) != 2 {
+				t.Fatalf("recorded %d queries, want 2 (retention, breakdown)", len(stub.queries))
+			}
+			sql := stub.queries[1]
+			if !strings.Contains(sql, tc.wantDimExpr) {
+				t.Errorf("SQL missing dimension expression %q:\n%s", tc.wantDimExpr, sql)
+			}
+			if tc.wantAttempt {
+				if !strings.Contains(sql, "FROM olp.attempts a") {
+					t.Errorf("attempt dimension should query FROM olp.attempts a:\n%s", sql)
+				}
+			} else {
+				if !strings.Contains(sql, "FROM olp.requests r") {
+					t.Errorf("request dimension should query FROM olp.requests r:\n%s", sql)
+				}
+			}
+			if tc.wantFilterFrag != "" && !strings.Contains(sql, tc.wantFilterFrag) {
+				t.Errorf("SQL missing filter fragment %q:\n%s", tc.wantFilterFrag, sql)
+			}
+			for _, wantFragment := range []string{
+				"GROUP BY dimension ORDER BY 2 DESC, dimension LIMIT",
+				"AVG(output_tps)::double precision",
+				"a.latency_ms - COALESCE((a.routing->>'first_output_ms')::numeric, a.first_byte_ms::numeric)",
+			} {
+				if !strings.Contains(sql, wantFragment) {
+					t.Errorf("SQL missing %q:\n%s", wantFragment, sql)
+				}
+			}
+			args := stub.args[1]
+			if gotLimit, ok := args[len(args)-1].(int64); !ok || gotLimit != maxTelemetryBreakdownLimit {
+				t.Errorf("clamped limit arg = %v, want %d", args[len(args)-1], maxTelemetryBreakdownLimit)
+			}
+		})
+	}
+
+	// Verify limit < 1 is clamped to 1 and partial coverage is reported.
+	stub := &telemetryStubQueryer{seriesRows: nil}
+	report, err := ReadTelemetryBreakdown(t.Context(), stub, Filters{
+		Start:    now.Add(-90 * 24 * time.Hour),
+		End:      now,
+		Projects: AllProjects(),
+	}, DimensionModel, 0, now)
+	if err != nil {
+		t.Fatalf("ReadTelemetryBreakdown low limit: %v", err)
+	}
+	if report.Coverage.RangeComplete {
+		t.Errorf("Coverage.RangeComplete = true, want false for 90-day range")
+	}
+	if report.Items == nil || len(report.Items) != 0 {
+		t.Errorf("Items = %#v, want non-nil empty slice", report.Items)
+	}
+	args := stub.args[1]
+	if gotLimit, ok := args[len(args)-1].(int64); !ok || gotLimit != 1 {
+		t.Errorf("low limit arg = %v, want 1", args[len(args)-1])
 	}
 }

@@ -261,6 +261,7 @@
     "GET /api/v1/usage/shadow-experiments": "YYYYYYYYYYY---",
     "GET /api/v1/usage/summary": "YYYYYYYYYYY---",
     "GET /api/v1/usage/telemetry": "YYYYYYYYYYY---",
+    "GET /api/v1/usage/telemetry/breakdown": "YYYYYYYYYYY---",
     "GET /api/v1/usage/time-series": "YYYYYYYYYYY---",
     "GET /api/v1/usage/unpriced-breakdown": "YYYYYYYYYYY---",
     "GET /api/v1/users": "Y-Y-----Y-Y---",

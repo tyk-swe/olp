@@ -95,6 +95,12 @@ export function formatLatency(ms: number | null | undefined): string {
   return `${integerFormat.format(Math.round(ms))} ms`;
 }
 
+export function formatOutputTps(tps: number | null | undefined): string {
+  if (tps === null || tps === undefined || !Number.isFinite(tps) || tps <= 0) return '—';
+  const digits = tps >= 100 ? 0 : 1;
+  return `${fixedFormats[digits].format(tps)} tok/s`;
+}
+
 export function formatInteger(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
   const number = typeof value === 'number' ? value : Number(value);
