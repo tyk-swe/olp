@@ -21,9 +21,15 @@ scheduled `auto_publish` refreshes (`sync_interval_seconds`) from
 [pricing sources](operations.md#accounting-delivery-and-shutdown), or applied as
 part of a configuration document. System-seeded sources record `created_by` as
 `null`, and scheduled sources expose read-only `last_sync_at`,
-`last_sync_status`, `last_sync_error`, and `next_sync_at` fields. A revision
-never changes after creation, so a stored cost stays explicable in the terms it
-was charged under.
+`last_sync_status`, `last_sync_error`, and `next_sync_at` fields. Listing
+snapshots via `GET /api/v1/pricing/sources/{pricing_source_id}/snapshots`
+returns `PricingSourceSnapshotSummary` metadata by default and omits `document`
+to skip JSONB reads. Because there is no separate single-snapshot `GET`
+endpoint, callers needing full `document` payloads must pass
+`include_document=true` on the list endpoint; non-boolean `include_document`
+values fail with HTTP 400 (`invalid_query`) rather than falling back to `false`.
+A revision never changes after creation, so a stored cost stays explicable in
+the terms it was charged under.
 
 ## Price components
 
