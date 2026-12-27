@@ -422,3 +422,43 @@ describe('unit-adorned form field control styles', () => {
     expect(controlsCss).toMatch(/\.form-field-control\.has-unit > input\s*\{[^}]*align-self:\s*stretch;/);
   });
 });
+
+describe('prompt panel semantic tokens and primitives', () => {
+  const tokens = parseRootTokens(tokensCss);
+  const splitPanelSvelte = readFileSync(
+    new URL('../lib/features/agents/publications/PromptLabelSplitPanel.svelte', import.meta.url),
+    'utf8'
+  );
+  const evalPanelSvelte = readFileSync(
+    new URL('../lib/features/agents/publications/PromptEvalPanel.svelte', import.meta.url),
+    'utf8'
+  );
+
+  for (const theme of ['light', 'dark'] as const) {
+    const color = (name: string) => {
+      const expr = tokens.get(name);
+      if (!expr) throw new Error(`Missing token ${name}`);
+      return resolveColorValue(expr, tokens, theme);
+    };
+
+    it(`meets WCAG 2.2 contrast for secondary split segment tokens in ${theme} mode`, () => {
+      const bg = color('--split-secondary');
+      const fg = color('--split-secondary-foreground');
+      expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(bg, color('--surface'))).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(bg, color('--surface-subtle'))).toBeGreaterThanOrEqual(3);
+    });
+  }
+
+  it('uses shared primitives and design tokens with no hardcoded hex colors or literal border radii in prompt panels', () => {
+    expect(splitPanelSvelte).toContain('<SegmentedRadioGroup');
+    expect(splitPanelSvelte).toContain('<InputField');
+    expect(splitPanelSvelte).not.toMatch(/\.tab-btn\b/);
+
+    for (const source of [splitPanelSvelte, evalPanelSvelte]) {
+      const styleBlock = source.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+      expect(styleBlock).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      expect(styleBlock).not.toMatch(/border-radius:\s*\d/);
+    }
+  });
+});

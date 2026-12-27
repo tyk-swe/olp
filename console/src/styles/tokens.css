@@ -35,6 +35,8 @@
   --warning-soft: light-dark(#fdf1da, #2a2110);
   --danger: light-dark(#b3261e, #ff8077);
   --danger-soft: light-dark(#fdecea, #2d1614);
+  --split-secondary: light-dark(#0f766e, #2dd4bf);
+  --split-secondary-foreground: light-dark(#ffffff, #0a0a0a);
 
   --code-bg: var(--surface-subtle);
   --code-foreground: var(--foreground);

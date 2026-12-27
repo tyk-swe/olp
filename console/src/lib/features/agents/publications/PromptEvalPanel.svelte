@@ -30,6 +30,7 @@
     type EvalRunDetail
   } from './evalApi.js';
   import type { Publication, RevisionSummary } from './publicationApi.js';
+  import { formatRevisionLabel } from './revisionFormat.js';
 
   let {
     publication,
@@ -76,12 +77,7 @@
   const datasetOptions = $derived(
     datasets.map((ds) => ({ value: ds.id, label: `${ds.name} (${ds.item_count} items)` }))
   );
-  const revisionOptions = $derived(
-    revisions.map((rev, i) => ({
-      value: rev.id,
-      label: i === 0 ? `Latest (${rev.id.slice(0, 8)})` : `Rev -${i} (${rev.id.slice(0, 8)})`
-    }))
-  );
+  const revisionOptions = $derived(revisions.map((rev) => ({ value: rev.id, label: formatRevisionLabel(rev) })));
   const routeOptions = $derived(
     (routes.data ?? [])
       .filter((route) => route.project_id === publication.project_id)
@@ -653,31 +649,31 @@
 <style>
   .eval-panel {
     border-top: 1px solid var(--border);
-    padding-top: 1rem;
+    padding-top: var(--space);
   }
   .eval-head,
   .section-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: var(--space-tight);
     flex-wrap: wrap;
   }
   .eval-section {
-    padding: 0.75rem;
+    padding: var(--space);
     border: 1px solid var(--border);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-card);
   }
   .subcard {
-    padding: 0.75rem;
+    padding: var(--space);
     border: 1px solid var(--border);
-    border-radius: 0.375rem;
+    border-radius: var(--radius-field);
     background: var(--surface-subtle);
   }
   .row-inline {
     display: flex;
     align-items: flex-end;
-    gap: 0.5rem;
+    gap: var(--space-tight);
     flex-wrap: wrap;
   }
   .grow {
@@ -686,43 +682,43 @@
   .grid-2 {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-    gap: 0.75rem;
+    gap: var(--space-tight);
   }
   .grader-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-tight);
     flex-wrap: wrap;
   }
   .items-list,
   .results-list {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
+    gap: var(--space-tight);
+    margin-top: var(--space-tight);
   }
   .item-row {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 0.75rem;
-    padding: 0.5rem;
+    gap: var(--space-tight);
+    padding: var(--space-tight);
     border: 1px solid var(--border);
-    border-radius: 0.375rem;
-    font-size: 0.875rem;
+    border-radius: var(--radius-field);
+    font-size: var(--text-body-sm);
   }
   .result-card {
-    padding: 0.65rem;
+    padding: var(--space-tight);
     border: 1px solid var(--border);
-    border-radius: 0.375rem;
+    border-radius: var(--radius-field);
   }
   .graders-badges {
     display: flex;
-    gap: 0.4rem;
+    gap: var(--space-tight);
     flex-wrap: wrap;
   }
   .row-actions {
     display: inline-flex;
-    gap: 0.25rem;
+    gap: calc(var(--space-tight) / 2);
   }
 </style>
