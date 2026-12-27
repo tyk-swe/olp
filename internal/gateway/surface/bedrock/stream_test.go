@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
@@ -27,6 +28,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
@@ -48,6 +50,20 @@ func (testRuntime) RoutingInputs() *signals.Inputs { return nil }
 
 func localProvider(t *testing.T, handler http.HandlerFunc) (kernel.Assembly, *kernel.Pin) {
 	t.Helper()
+	k, pin, _ := localProviderWithSink(t, handler)
+	return k, pin
+}
+
+type recordingSink struct {
+	envelopes []events.Envelope
+}
+
+func (s *recordingSink) Terminal(env events.Envelope) {
+	s.envelopes = append(s.envelopes, env)
+}
+
+func localProviderWithSink(t *testing.T, handler http.HandlerFunc) (kernel.Assembly, *kernel.Pin, *recordingSink) {
+	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	credential := uuid.NewString()
@@ -68,12 +84,13 @@ func localProvider(t *testing.T, handler http.HandlerFunc) (kernel.Assembly, *ke
 		t.Fatal(err)
 	}
 	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+	sink := &recordingSink{}
 	k := kernel.New(kernel.Options{
 		Runtime: testRuntime{installed: installed}, Log: slog.New(slog.DiscardHandler),
-		Getenv: func(string) string { return "" }, Egress: policy,
+		Getenv: func(string) string { return "" }, Egress: policy, Sink: sink,
 	}, kernel.Config{MaxResponseBytes: 4096})
 	target := routing.Target{ID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: "fixture", Weight: 1, Timeout: 5000, RoutingID: uuid.NewString()}
-	return k, &kernel.Pin{Binding: pinned.Binding{Provider: provider, Slot: slot, Model: target.ProviderModel, Target: target}}
+	return k, &kernel.Pin{Binding: pinned.Binding{Provider: provider, Slot: slot, Model: target.ProviderModel, Target: target}}, sink
 }
 
 type deadlineRecorder struct{ *httptest.ResponseRecorder }
@@ -125,7 +142,7 @@ func TestInvokeStream(t *testing.T) {
 			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
 			tr.answer(t.Context(), pin, []byte("{}"))
 			fact := x.Accounting.LastAttemptFact()
-			if w.Code != 200 || !w.Flushed || fact == nil || fact.Class != tc.class || fact.UsageComplete != tc.complete {
+			if w.Code != 200 || !w.Flushed || fact == nil || !fact.Committed || fact.Class != tc.class || fact.UsageComplete != tc.complete {
 				t.Fatalf("status %d attempt %+v body %q", w.Code, fact, w.Body)
 			}
 			if tc.complete && (fact.Usage == nil || fact.Usage.InputTokens != 4 || fact.Usage.OutputTokens != 3 || fact.Usage.TotalTokens != 7) {
@@ -155,8 +172,261 @@ func TestInvokeStream(t *testing.T) {
 					t.Fatalf("frame %s %v %v", msg.Payload, err, decodeErr)
 				}
 			}
+			if tc.class == kernel.ClassProtocol {
+				exc, err := awsframe.ReadEvent(w.Body, 4096)
+				if err != nil {
+					t.Fatalf("expected trailing EventStream exception frame: %v", err)
+				}
+				if exc.Headers.Get(":message-type") != eventstream.StringValue("exception") ||
+					exc.Headers.Get(":content-type") != eventstream.StringValue("application/json") ||
+					exc.Headers.Get(":exception-type") != eventstream.StringValue("internalServerException") {
+					t.Fatalf("unexpected exception headers: %+v", exc.Headers)
+				}
+			}
 			if w.Body.Len() != 0 {
 				t.Fatalf("extra bytes %q", w.Body)
+			}
+		})
+	}
+}
+
+func encodeEventStreamMessage(t *testing.T, msg eventstream.Message) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := eventstream.NewEncoder().Encode(&buf, msg); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestInvokeStreamPreCommitFailures(t *testing.T) {
+	t.Parallel()
+	delta := chunk(t, `{"type":"message_delta","usage":{"output_tokens":3}}`)
+	invalidEvent := chunk(t, `{not-json`)
+	invalidUsage := chunk(t, `{"type":"message_start","message":{"usage":{"input_tokens":-1}}}`)
+	redactionFailMsg := eventstream.Message{Payload: []byte(`{"message":"failed"}`)}
+	redactionFailMsg.Headers.Set(":message-type", eventstream.StringValue("exception"))
+	redactionFailMsg.Headers.Set("trace-provider-secret", eventstream.StringValue("val"))
+	redactionFail := encodeEventStreamMessage(t, redactionFailMsg)
+
+	cases := []struct {
+		name string
+		body []byte
+	}{
+		{name: "immediate EOF", body: nil},
+		{name: "truncated before first frame", body: delta[:8]},
+		{name: "invalid event before first frame", body: invalidEvent},
+		{name: "invalid usage before first frame", body: invalidUsage},
+		{name: "redaction failure before first frame", body: redactionFail},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k, pin, sink := localProviderWithSink(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+				_, _ = w.Write(tc.body)
+			})
+			w := deadlineRecorder{httptest.NewRecorder()}
+			x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+			tr.answer(t.Context(), pin, []byte("{}"))
+
+			if w.Code != http.StatusBadGateway {
+				t.Fatalf("status = %d, want 502 (body=%q)", w.Code, w.Body.String())
+			}
+			if got := w.Header().Get("X-Amzn-Errortype"); got != "InternalServerException" {
+				t.Fatalf("X-Amzn-Errortype = %q, want InternalServerException", got)
+			}
+			if got := w.Header().Get("Content-Type"); got != "application/json" {
+				t.Fatalf("Content-Type = %q, want application/json", got)
+			}
+			var errBody map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &errBody); err != nil {
+				t.Fatalf("invalid JSON error body %q: %v", w.Body.String(), err)
+			}
+			if errBody["code"] != "upstream_error" {
+				t.Fatalf("error code = %v, want upstream_error", errBody["code"])
+			}
+			if len(sink.envelopes) != 1 {
+				t.Fatalf("envelopes = %d, want 1", len(sink.envelopes))
+			}
+			env := sink.envelopes[0]
+			if env.Committed || env.Status != http.StatusBadGateway {
+				t.Fatalf("settlement Committed=%v Status=%d, want false/502", env.Committed, env.Status)
+			}
+			if len(env.Attempts) != 1 || env.Attempts[0].Committed {
+				t.Fatalf("attempt facts = %+v, want 1 uncommitted attempt", env.Attempts)
+			}
+		})
+	}
+}
+
+func TestInvokeStreamMidStreamFailures(t *testing.T) {
+	t.Parallel()
+	start := chunk(t, `{"type":"message_start","message":{"usage":{"input_tokens":4}}}`)
+	invalidEvent := chunk(t, `{not-json`)
+	invalidUsage := chunk(t, `{"type":"message_delta","usage":{"output_tokens":-1}}`)
+	redactionFailMsg := eventstream.Message{Payload: []byte(`{"message":"failed"}`)}
+	redactionFailMsg.Headers.Set(":message-type", eventstream.StringValue("exception"))
+	redactionFailMsg.Headers.Set("trace-provider-secret", eventstream.StringValue("val"))
+	redactionFail := encodeEventStreamMessage(t, redactionFailMsg)
+
+	cases := []struct {
+		name   string
+		frames [][]byte
+	}{
+		{name: "invalid event after commit", frames: [][]byte{start, invalidEvent}},
+		{name: "invalid usage after commit", frames: [][]byte{start, invalidUsage}},
+		{name: "redaction failure after commit", frames: [][]byte{start, redactionFail}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k, pin, sink := localProviderWithSink(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+				_, _ = w.Write(bytes.Join(tc.frames, nil))
+			})
+			w := deadlineRecorder{httptest.NewRecorder()}
+			x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+			tr.answer(t.Context(), pin, []byte("{}"))
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", w.Code)
+			}
+			first, err := awsframe.ReadEvent(w.Body, 4096)
+			if err != nil {
+				t.Fatalf("read first frame: %v", err)
+			}
+			if first.Headers.Get(":event-type") != eventstream.StringValue("chunk") {
+				t.Fatalf("unexpected first frame headers: %+v", first.Headers)
+			}
+			exc, err := awsframe.ReadEvent(w.Body, 4096)
+			if err != nil {
+				t.Fatalf("read trailing exception frame: %v", err)
+			}
+			if exc.Headers.Get(":message-type") != eventstream.StringValue("exception") ||
+				exc.Headers.Get(":content-type") != eventstream.StringValue("application/json") ||
+				exc.Headers.Get(":exception-type") != eventstream.StringValue("internalServerException") {
+				t.Fatalf("unexpected exception headers: %+v", exc.Headers)
+			}
+			if w.Body.Len() != 0 {
+				t.Fatalf("unexpected trailing bytes: %d", w.Body.Len())
+			}
+			if len(sink.envelopes) != 1 || !sink.envelopes[0].Committed || sink.envelopes[0].Status != http.StatusOK {
+				t.Fatalf("unexpected settlement envelopes: %+v", sink.envelopes)
+			}
+			if len(sink.envelopes[0].Attempts) != 1 || !sink.envelopes[0].Attempts[0].Committed {
+				t.Fatalf("attempt facts = %+v, want 1 committed attempt", sink.envelopes[0].Attempts)
+			}
+		})
+	}
+}
+
+type failingStreamWriter struct {
+	*httptest.ResponseRecorder
+	failWrite bool
+	failFlush bool
+	writes    int
+}
+
+func (w *failingStreamWriter) SetReadDeadline(time.Time) error  { return nil }
+func (w *failingStreamWriter) SetWriteDeadline(time.Time) error { return nil }
+func (w *failingStreamWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.failWrite {
+		return 0, io.ErrClosedPipe
+	}
+	return w.ResponseRecorder.Write(p)
+}
+func (w *failingStreamWriter) FlushError() error {
+	if w.failFlush {
+		return io.ErrClosedPipe
+	}
+	w.ResponseRecorder.Flush()
+	return nil
+}
+
+func TestInvokeStreamContentTypeAndCancellation(t *testing.T) {
+	t.Parallel()
+	start := chunk(t, `{"type":"message_start","message":{"usage":{"input_tokens":4}}}`)
+	stop := chunk(t, `{"type":"message_stop"}`)
+
+	t.Run("preserves upstream Content-Type when present", func(t *testing.T) {
+		t.Parallel()
+		k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.amazon.eventstream; charset=binary")
+			_, _ = w.Write(bytes.Join([][]byte{start, stop}, nil))
+		})
+		w := deadlineRecorder{httptest.NewRecorder()}
+		x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+		tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+		tr.answer(t.Context(), pin, []byte("{}"))
+		if got := w.Header().Get("Content-Type"); got != "application/vnd.amazon.eventstream; charset=binary" {
+			t.Fatalf("Content-Type = %q, want upstream value", got)
+		}
+	})
+
+	t.Run("defaults Content-Type when upstream omits it", func(t *testing.T) {
+		t.Parallel()
+		k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header()["Content-Type"] = nil
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(bytes.Join([][]byte{start, stop}, nil))
+		})
+		w := deadlineRecorder{httptest.NewRecorder()}
+		x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+		tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+		tr.answer(t.Context(), pin, []byte("{}"))
+		if got := w.Header().Get("Content-Type"); got != "application/vnd.amazon.eventstream" {
+			t.Fatalf("Content-Type = %q, want application/vnd.amazon.eventstream", got)
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		failWrite bool
+		failFlush bool
+		wantState usage.ClientState
+	}{
+		{name: "client write failure settles cancelled without exception frame", failWrite: true, wantState: usage.ClientUnobserved},
+		{name: "client flush failure settles cancelled without exception frame", failFlush: true, wantState: usage.ClientPartial},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k, pin, sink := localProviderWithSink(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+				_, _ = w.Write(bytes.Join([][]byte{start, stop}, nil))
+			})
+			w := &failingStreamWriter{ResponseRecorder: httptest.NewRecorder(), failWrite: tc.failWrite, failFlush: tc.failFlush}
+			x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+			s := surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}
+			endpoint, err := pin.Provider.Connector().ResourceURL(pin.Model, "/model/"+pin.Model+"/invoke-with-response-stream", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, failure := k.Retained.PinnedDo(t.Context(), x, pin, http.MethodPost, endpoint, []byte("{}"), "application/json")
+			if failure != nil {
+				t.Fatalf("PinnedDo failed: %+v", failure)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			resp.Exchange.Fact().Interaction = &usage.InteractionEvidence{ClientState: usage.ClientUnobserved}
+			s.relayStream(t.Context(), w, x, resp)
+
+			fact := x.Accounting.LastAttemptFact()
+			if fact == nil || !fact.Committed || fact.Class != kernel.ClassCancelled {
+				t.Fatalf("attempt fact = %+v, want committed ClassCancelled", fact)
+			}
+			if fact.Interaction == nil || fact.Interaction.ClientState != tc.wantState {
+				t.Fatalf("client state = %+v, want %q", fact.Interaction, tc.wantState)
+			}
+			if w.writes != 1 {
+				t.Fatalf("writes = %d, want 1 (no exception frame write after cancellation)", w.writes)
+			}
+			if len(sink.envelopes) != 1 || sink.envelopes[0].Outcome != "cancelled" || sink.envelopes[0].Status != 0 {
+				t.Fatalf("unexpected settlement envelopes: %+v", sink.envelopes)
 			}
 		})
 	}
