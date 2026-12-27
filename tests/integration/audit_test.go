@@ -169,7 +169,7 @@ func TestAuditDiffsFiltersAndExports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer csvResp.Body.Close()
+	defer func() { _ = csvResp.Body.Close() }()
 	if csvResp.StatusCode != http.StatusOK {
 		t.Fatalf("CSV export status = %d, want 200", csvResp.StatusCode)
 	}
@@ -185,7 +185,7 @@ func TestAuditDiffsFiltersAndExports(t *testing.T) {
 		if err != nil {
 			t.Fatalf("gzip reader: %v", err)
 		}
-		defer gz.Close()
+		defer func() { _ = gz.Close() }()
 		csvReader = gz
 	}
 	csvBytes, err := io.ReadAll(csvReader)
