@@ -256,4 +256,98 @@ describe('RequestResultsList accessible names', () => {
     expect(onExportJsonl).toHaveBeenCalledTimes(1);
     expect(labelContentNameMismatches(target)).toEqual([]);
   });
+
+  it('renders Trace links, clickable session links, and inline relative latency bars only when session filter is active', async () => {
+    const traceId = 'abcdef0123456789abcdef0123456789';
+    const withTraceAndSession = [
+      { ...sampleRequests[0], trace_id: traceId, session_id: 'sess_9f2a4c81' },
+      { ...sampleRequests[1], trace_id: null, session_id: 'sess_9f2a4c81' }
+    ];
+    const onClearSession = vi.fn();
+    serve(
+      routes({
+        'GET /api/v1/requests': () => json({ items: withTraceAndSession, next_cursor: null }),
+        'GET /api/v1/sessions/sess_9f2a4c81/summary': () =>
+          json({
+            session_id: 'sess_9f2a4c81',
+            request_count: 2,
+            error_count: 1,
+            total_latency_ms: 1390,
+            avg_latency_ms: 695,
+            max_latency_ms: 910,
+            input_tokens: 420,
+            output_tokens: 45,
+            cached_input_tokens: 10,
+            cache_write_input_tokens: 0,
+            estimated_cost: '0.0017',
+            currency: 'USD',
+            unpriced_count: 0
+          })
+      }),
+      ['read', 'usage']
+    );
+
+    const listState = requestUrl.state(new URLSearchParams('session_id=sess_9f2a4c81'));
+    const { target, value: component } = mountState(
+      ({ target }) => {
+        const requests = createQuery(() => requestQueries.page(listState.applied));
+        return mount(RequestResultsList, {
+          target,
+          props: {
+            requests,
+            listState,
+            queryProblem: null,
+            exporting: false,
+            exportError: '',
+            pollInterval: false,
+            onPollChange: () => {},
+            onClearSession,
+            onExport: () => {}
+          },
+          context: getAllContexts()
+        });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      expect(target.querySelectorAll('.desktop-results tbody tr')).toHaveLength(2);
+      expect(target.textContent).toContain('2 requests');
+    });
+
+    // No duplicate session list
+    expect(target.querySelector('ol.session-list')).toBeNull();
+
+    // Direct Trace link present only for row with trace_id (desktop + mobile)
+    const desktopTraceLinks = target.querySelectorAll<HTMLAnchorElement>(
+      `.desktop-results a[href="/traces/${traceId}"]`
+    );
+    expect(desktopTraceLinks).toHaveLength(1);
+    expect(visibleLabel(desktopTraceLinks[0])).toBe('Trace');
+    expect(accessibleName(desktopTraceLinks[0])).toBe('Trace request req-1');
+
+    const mobileTraceLinks = target.querySelectorAll<HTMLAnchorElement>(`.mobile-results a[href="/traces/${traceId}"]`);
+    expect(mobileTraceLinks).toHaveLength(1);
+    expect(visibleLabel(mobileTraceLinks[0])).toBe('Trace');
+    expect(accessibleName(mobileTraceLinks[0])).toBe('Trace request req-1');
+
+    // Clickable session links in desktop table and mobile cards
+    const desktopSessionLinks = target.querySelectorAll<HTMLAnchorElement>(
+      '.desktop-results a.session-link[href="/requests?session_id=sess_9f2a4c81"]'
+    );
+    expect(desktopSessionLinks).toHaveLength(2);
+
+    // Inline relative latency bars appear on active session filter (error row uses error fill)
+    const desktopBars = target.querySelectorAll<HTMLElement>('.desktop-results .latency-fill');
+    expect(desktopBars).toHaveLength(2);
+    expect(desktopBars[0].classList.contains('latency-fill-error')).toBe(false);
+    expect(desktopBars[1].classList.contains('latency-fill-error')).toBe(true);
+
+    // Clear session button invokes callback
+    clickButton(target, 'Clear session');
+    expect(onClearSession).toHaveBeenCalledTimes(1);
+
+    expect(labelContentNameMismatches(target)).toEqual([]);
+  });
 });

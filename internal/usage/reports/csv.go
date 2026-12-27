@@ -75,7 +75,7 @@ func RequestCSV(items []RequestExportRow) ([]byte, error) {
 			csvOptional(item.ImageInputTokens), csvOptional(item.CachedImageInputTokens), csvOptional(item.ImageOutputTokens),
 			csvOptional(item.TrainingTokens), csvOptional(item.StorageByteSeconds), csvOptional(item.CacheTokenSeconds), containerSessionsCSV(item.ContainerSessions),
 			csvOptional(item.EstimatedCost), csvOptional(item.Charge), csvOptional(item.Currency),
-			csvOptional(item.Unpriced), csvOptional(item.UsageComplete), item.EndUserDigest, item.SessionID, strconv.FormatBool(item.PayloadCaptured),
+			csvOptional(item.Unpriced), csvOptional(item.UsageComplete), item.EndUserDigest, csvOptional(item.SessionID), strconv.FormatBool(item.PayloadCaptured),
 		}
 		for i, value := range row {
 			row[i] = csvCell(value)

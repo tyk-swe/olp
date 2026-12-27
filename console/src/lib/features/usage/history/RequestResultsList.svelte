@@ -32,6 +32,7 @@
     exportError,
     pollInterval,
     onPollChange,
+    onClearSession,
     onExport,
     onExportJsonl
   }: {
@@ -43,6 +44,7 @@
     exportError: string;
     pollInterval: RequestPollInterval;
     onPollChange: (interval: RequestPollInterval) => void;
+    onClearSession?: () => void;
     onExport: () => void;
     onExportJsonl?: (format?: JsonlExportFormat) => void;
   } = $props();
@@ -51,7 +53,24 @@
   const resultsShown = $derived(!requests.isPending && !requests.isError && !empty);
   const pollValue = $derived(pollInterval === false ? 'off' : String(pollInterval));
   const pollPaused = $derived(pollInterval !== false && Boolean(listState.cursor));
+  const sessionActive = $derived(Boolean(!queryProblem && listState.applied.session_id));
   let timeline = $state<ReturnType<typeof SessionTimeline>>();
+  let sessionMaxLatencyMs = $state<number | null>(null);
+
+  const maxLatencyMs = $derived.by(() => {
+    const summaryMax = sessionActive ? (sessionMaxLatencyMs ?? 0) : 0;
+    const pageMax = (requests.data?.items ?? []).reduce((acc, item) => Math.max(acc, item.total_latency_ms ?? 0), 0);
+    return Math.max(summaryMax, pageMax, 1);
+  });
+
+  function latencyBarWidth(latencyMs: number | null | undefined): number {
+    if (latencyMs == null || latencyMs <= 0) return 2;
+    return Math.min(100, Math.max(2, (latencyMs / maxLatencyMs) * 100));
+  }
+
+  function isRequestError(item: RequestListItem): boolean {
+    return Boolean(item.error_class) || (item.status_code != null && item.status_code >= 400);
+  }
 
   function refresh() {
     void requests.refetch();
@@ -92,10 +111,12 @@
 {#if !queryProblem && listState.applied.session_id && requests.data && !requests.isPending && !requests.isError && !requests.isPlaceholderData}
   <SessionTimeline
     bind:this={timeline}
+    bind:maxLatencyMs={sessionMaxLatencyMs}
     items={requests.data.items}
     sessionId={listState.applied.session_id}
     applied={listState.applied}
     pollInterval={pollPaused ? false : pollInterval}
+    onClear={onClearSession}
   />
 {/if}
 
@@ -167,6 +188,15 @@
           <strong>{request.route}</strong><small>
             {stateTitle(request.operation)} · {request.surface}
           </small>
+          {#if request.session_id}
+            <a
+              class="session-link mono"
+              href={resolve(`requests?session_id=${encodeURIComponent(request.session_id)}`)}
+              aria-label={`${request.session_id} — filter by session`}
+            >
+              {request.session_id}
+            </a>
+          {/if}
         </td>
         <td>
           <div class="status-badges">
@@ -198,6 +228,15 @@
           {request.first_byte_ms == null ? '—' : `${request.first_byte_ms} ms`} / {request.total_latency_ms == null
             ? '—'
             : `${request.total_latency_ms} ms`}
+          {#if sessionActive}
+            <div class="latency-track" aria-hidden="true">
+              <div
+                class="latency-fill"
+                class:latency-fill-error={isRequestError(request)}
+                style={`width: ${latencyBarWidth(request.total_latency_ms)}%`}
+              ></div>
+            </div>
+          {/if}
         </td>
         <td class="num">
           {formatInteger(request.input_tokens)} in<br />{formatInteger(request.output_tokens)} out<small>
@@ -223,13 +262,24 @@
           {/if}
         </td>
         <td>
-          <a
-            class="table-link"
-            href={resolve(`requests/${request.id}${page.url.search}`)}
-            aria-label={`View request ${request.id}`}
-          >
-            View
-          </a>
+          <div class="row-actions">
+            {#if request.trace_id}
+              <a
+                class="table-link"
+                href={resolve(`traces/${encodeURIComponent(request.trace_id)}`)}
+                aria-label={`Trace request ${request.id}`}
+              >
+                Trace
+              </a>
+            {/if}
+            <a
+              class="table-link"
+              href={resolve(`requests/${request.id}${page.url.search}`)}
+              aria-label={`View request ${request.id}`}
+            >
+              View
+            </a>
+          </div>
         </td>
       {/snippet}
     </QueryTable>
@@ -243,6 +293,15 @@
               <strong>{request.route}</strong><small>
                 {stateTitle(request.operation)} · {request.surface}
               </small>
+              {#if request.session_id}
+                <a
+                  class="session-link mono"
+                  href={resolve(`requests?session_id=${encodeURIComponent(request.session_id)}`)}
+                  aria-label={`${request.session_id} — filter by session`}
+                >
+                  {request.session_id}
+                </a>
+              {/if}
             </div>
             <div class="mobile-badges">
               <StatusBadge
@@ -286,6 +345,15 @@
                 null
                   ? '—'
                   : `${request.total_latency_ms} ms`}
+                {#if sessionActive}
+                  <div class="latency-track mobile-latency-track" aria-hidden="true">
+                    <div
+                      class="latency-fill"
+                      class:latency-fill-error={isRequestError(request)}
+                      style={`width: ${latencyBarWidth(request.total_latency_ms)}%`}
+                    ></div>
+                  </div>
+                {/if}
               </dd>
             </div>
             <div>
@@ -317,13 +385,24 @@
               </dd>
             </div>
           </dl>
-          <a
-            class="button button-secondary"
-            href={resolve(`requests/${request.id}${page.url.search}`)}
-            aria-label={`View timeline for request ${request.id}`}
-          >
-            View timeline
-          </a>
+          <div class="mobile-card-actions">
+            {#if request.trace_id}
+              <a
+                class="button button-secondary"
+                href={resolve(`traces/${encodeURIComponent(request.trace_id)}`)}
+                aria-label={`Trace request ${request.id}`}
+              >
+                Trace
+              </a>
+            {/if}
+            <a
+              class="button button-secondary"
+              href={resolve(`requests/${request.id}${page.url.search}`)}
+              aria-label={`View timeline for request ${request.id}`}
+            >
+              View timeline
+            </a>
+          </div>
         </li>
       {/each}
     </ul>
@@ -370,6 +449,46 @@
     margin-top: 0.15rem;
     color: var(--foreground-muted);
   }
+  .session-link {
+    display: inline-block;
+    margin-top: 0.2rem;
+    font-size: var(--text-caption);
+    color: var(--foreground-muted);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .session-link:hover {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+  .latency-track {
+    margin-top: 0.35rem;
+    margin-left: auto;
+    width: 6rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background: var(--surface-subtle);
+    overflow: hidden;
+  }
+  .mobile-latency-track {
+    margin-left: 0;
+  }
+  .latency-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: var(--chart);
+  }
+  .latency-fill-error {
+    background: var(--danger);
+  }
+  .row-actions {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.75rem;
+    white-space: nowrap;
+  }
   .warning-text {
     color: var(--warning);
   }
@@ -379,9 +498,14 @@
   .mobile-results li {
     padding: var(--pad-card);
   }
-  .mobile-results li > .button {
-    width: 100%;
+  .mobile-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     margin-top: var(--space);
+  }
+  .mobile-card-actions .button {
+    flex: 1 1 8rem;
   }
   .mobile-result-heading {
     display: flex;

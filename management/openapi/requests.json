@@ -1678,6 +1678,13 @@
               "null"
             ]
           },
+          "session_id": {
+            "description": "The session attribution value when present on the request.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "api_key_id": {
             "description": "Null for installation traffic: shadow and probe requests.",
             "format": "uuid",

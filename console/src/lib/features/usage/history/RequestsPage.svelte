@@ -46,6 +46,13 @@
     if (!lookupId) return filters.applySearch(search);
     void goto(resolve(`requests/${lookupId}${search ? `?${search}` : ''}`), { reset: false });
   }
+
+  function clearSession() {
+    const next = { ...filters.applied };
+    delete next.session_id;
+    listState.sessionId = '';
+    filters.applySearch(requestSearch(next));
+  }
 </script>
 
 <PageTitle title={requestId ? `Request ${requestId}` : 'Requests'} />
@@ -92,6 +99,7 @@
     {applyFilters}
     resetFilters={filters.reset}
     onStatusClassChange={filters.apply}
+    onClearSession={clearSession}
     {pollInterval}
     onPollChange={(interval) => (pollInterval = interval)}
     problem={filters.problem}

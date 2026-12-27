@@ -331,10 +331,13 @@ func TestListRequestsProjectionOmitsHeavyJSONB(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing WHERE true clause in SQL: %s", rec.queries[0])
 	}
-	for _, forbidden := range []string{"guardrail_decisions", "attribution", "container_sessions", "jsonb_array_elements"} {
+	for _, forbidden := range []string{"guardrail_decisions", "r.attribution,", "container_sessions", "jsonb_array_elements"} {
 		if strings.Contains(selectFrom, forbidden) {
 			t.Errorf("ListRequests SELECT/FROM unexpectedly contains %q:\n%s", forbidden, selectFrom)
 		}
+	}
+	if !strings.Contains(selectFrom, "NULLIF(r.attribution->>'session', '')") {
+		t.Errorf("ListRequests SELECT/FROM missing scalar session_id projection:\n%s", selectFrom)
 	}
 	if !strings.Contains(whereClause, "r.attribution ?") || !strings.Contains(whereClause, "r.attribution->>") {
 		t.Errorf("ListRequests WHERE clause lost attribution filtering:\n%s", whereClause)
@@ -357,7 +360,7 @@ func TestReadRequestExportProjectionOmitsGuardrailDecisions(t *testing.T) {
 	if strings.Contains(sql, "guardrail_decisions") {
 		t.Errorf("ReadRequestExport unexpectedly selects guardrail_decisions:\n%s", sql)
 	}
-	if !strings.Contains(sql, "COALESCE(r.attribution->>'session', '')") {
+	if !strings.Contains(sql, "NULLIF(r.attribution->>'session', '')") {
 		t.Errorf("ReadRequestExport missing session projection:\n%s", sql)
 	}
 	if !strings.Contains(sql, "u.container_sessions") {
@@ -389,8 +392,10 @@ func TestRequestListItemJSONOmitsDetailOnlyFields(t *testing.T) {
 	tokens := int64(42)
 	storage := "100"
 	cache := "200"
+	sessionID := "sess_9f2a4c81"
 	item := RequestListItem{
 		ID:                  "123e4567-e89b-12d3-a456-426614174000",
+		SessionID:           &sessionID,
 		RuntimeGenerationID: "223e4567-e89b-12d3-a456-426614174000",
 		Route:               "chat-prod",
 		Operation:           "chat.completions",
@@ -416,10 +421,13 @@ func TestRequestListItemJSONOmitsDetailOnlyFields(t *testing.T) {
 			t.Errorf("RequestListItem JSON unexpectedly contains %q", omitted)
 		}
 	}
-	for _, present := range []string{"id", "route", "training_tokens", "storage_byte_seconds", "cache_token_seconds"} {
+	for _, present := range []string{"id", "session_id", "route", "training_tokens", "storage_byte_seconds", "cache_token_seconds"} {
 		if _, exists := decoded[present]; !exists {
 			t.Errorf("RequestListItem JSON missing %q", present)
 		}
+	}
+	if decoded["session_id"] != sessionID {
+		t.Errorf("RequestListItem session_id = %v, want %q", decoded["session_id"], sessionID)
 	}
 }
 
@@ -436,10 +444,12 @@ func TestRequestCSVFormatAndColumns(t *testing.T) {
 	currency := "USD"
 	unpriced := false
 	complete := true
+	sessionID := "sess-42"
 	rows := []RequestExportRow{
 		{
 			RequestListItem: RequestListItem{
 				ID:                  "11111111-1111-7111-8111-111111111111",
+				SessionID:           &sessionID,
 				RuntimeGenerationID: "22222222-2222-7222-8222-222222222222",
 				APIKeyID:            &apiKey,
 				Origin:              "caller",
@@ -461,7 +471,6 @@ func TestRequestCSVFormatAndColumns(t *testing.T) {
 				EndUserDigest:       "abcd",
 				PayloadCaptured:     true,
 			},
-			SessionID:         "sess-42",
 			ContainerSessions: map[string]int64{"small": 2},
 		},
 		{

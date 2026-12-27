@@ -1,5 +1,5 @@
 import { flushSync } from 'svelte';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -7,7 +7,10 @@ import { clickButton, findControl, mountWithState, setFieldValue } from '#test/m
 import RequestsPage from './RequestsPage.svelte';
 import { requestUrl } from './requestListState.js';
 
+const mockPage = vi.hoisted(() => ({ url: new URL('http://console.test/requests') }));
+
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/state', () => ({ page: mockPage }));
 
 const capabilities = { local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true };
 
@@ -26,6 +29,68 @@ it('validates the filters before opening a request and keeps the other filters i
   setFieldValue(findControl(target, 'Status code'), '429');
   clickButton(target, 'Apply');
   expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe(`/requests/${id}?status_code=429`);
+});
+
+it('clears only session_id from the URL when clicking Clear session in the summary strip', async () => {
+  serve(
+    routes({
+      'GET /api/v1/auth/capabilities': () => json(capabilities),
+      'GET /api/v1/requests': () =>
+        json({
+          items: [
+            {
+              id: 'req-1',
+              session_id: 'sess-42',
+              route: 'support-chat',
+              operation: 'generation',
+              surface: 'openai-chat',
+              status_code: 200,
+              attempt_count: 1,
+              first_byte_ms: 120,
+              total_latency_ms: 480,
+              input_tokens: 100,
+              output_tokens: 50,
+              cached_input_tokens: 0,
+              cache_write_input_tokens: 0,
+              started_at: '2026-01-01T12:00:00Z'
+            }
+          ],
+          next_cursor: null
+        }),
+      'GET /api/v1/sessions/sess-42/summary': () =>
+        json({
+          session_id: 'sess-42',
+          request_count: 1,
+          error_count: 0,
+          total_latency_ms: 480,
+          avg_latency_ms: 480,
+          max_latency_ms: 480,
+          input_tokens: 100,
+          output_tokens: 50,
+          cached_input_tokens: 0,
+          cache_write_input_tokens: 0,
+          estimated_cost: '0.0010',
+          currency: 'USD',
+          unpriced_count: 0
+        })
+    }),
+    ['read', 'usage']
+  );
+
+  mockPage.url = new URL('http://console.test/requests?session_id=sess-42&status_class=errors');
+  onTestFinished(() => {
+    mockPage.url = new URL('http://console.test/requests');
+  });
+
+  const listState = $state(requestUrl.state(mockPage.url.searchParams));
+  const { target } = mountWithState(RequestsPage, { listState }, { attach: true });
+
+  await eventually(() => {
+    expect(target.textContent).toContain('sess-42');
+  });
+
+  clickButton(target, 'Clear session');
+  expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe('/requests?status_class=errors');
 });
 
 it('sets document.title to Requests on the list view and Request <requestId> on detail views', async () => {
