@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -68,10 +69,12 @@ func parseBatchModelIDs(raw []string) ([]string, error) {
 	}
 	seen := make(map[string]struct{}, len(raw))
 	unique := make([]string, 0, len(raw))
-	for _, id := range raw {
-		if !ids.Valid(id) {
+	for _, value := range raw {
+		parsed, err := uuid.Parse(value)
+		if err != nil || parsed == uuid.Nil {
 			return nil, problem.Invalid("model_ids", "Use valid model UUIDs.")
 		}
+		id := parsed.String()
 		if _, ok := seen[id]; ok {
 			continue
 		}

@@ -56,13 +56,16 @@ func TestParseBatchModelIDs(t *testing.T) {
 		t.Fatal("expected error for invalid UUID")
 	}
 
-	first, second := ids.New(), ids.New()
-	got, err := parseBatchModelIDs([]string{second, first, second})
+	first, second := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", ids.New()
+	got, err := parseBatchModelIDs([]string{second, strings.ToUpper(first), first, second})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(got) != 2 {
 		t.Fatalf("expected 2 deduplicated IDs, got %d", len(got))
+	}
+	if !slices.Contains(got, first) {
+		t.Fatalf("expected canonical model ID %s, got %v", first, got)
 	}
 	if got[0] > got[1] {
 		t.Fatalf("expected sorted IDs, got %v", got)
