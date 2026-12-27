@@ -1,6 +1,8 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/api.js';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -112,9 +114,7 @@
     <Button type="submit" variant="primary" busy={comparison.isFetching} disabled={projects.isPending}>Compare</Button>
   </form>
   {#if projects.isError}
-    <p class="inline-problem" role="alert">
-      {errorMessage(projects.error, 'Projects could not be loaded.')}
-    </p>
+    <QueryError query={projects} message={errorMessage(projects.error, 'Projects could not be loaded.')} />
   {:else if projects.data?.length === 0}
     <p class="section-help">No projects are available to compare.</p>
   {/if}
@@ -127,9 +127,7 @@
       {/each}
     </dl>
   {/if}
-  {#if validation}
-    <p class="inline-problem" role="alert">{validation}</p>
-  {/if}
+  <FormErrorSummary message={validation} />
 
   {#if applied}
     <div class="results">

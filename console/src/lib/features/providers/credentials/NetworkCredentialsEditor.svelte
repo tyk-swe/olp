@@ -6,6 +6,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { parseJsonObject } from '#lib/editing/json.js';
   import { createQuery } from '@tanstack/svelte-query';
@@ -153,9 +154,7 @@
     options={credentialOptions}
     hint="Write-only."
   />
-  {#if credentials.isError}<p class="inline-problem" role="alert">
-      Network credentials could not be loaded. <Button onclick={() => credentials.refetch()}>Retry</Button>
-    </p>{/if}
+  <InlineQueryError query={credentials} message="Network credentials could not be loaded." />
   <Advanced label="Add or revoke network credentials">
     {#if invalidJson}
       <p class="json-notice">Fix the JSON in Edit as JSON to resume editing fields here.</p>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { stateLabel } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -37,9 +38,9 @@
       </p>
     {/if}
     {#if detail.data.budget_boundary}
-      <p class="inline-problem" role="status">
+      <Callout tone="danger" live="polite">
         Cost budget exhausted: {stateLabel(detail.data.budget_boundary)}.
-      </p>
+      </Callout>
     {/if}
     <RequestFacts data={detail.data} />
     <RequestCapturedPayload data={detail.data} />

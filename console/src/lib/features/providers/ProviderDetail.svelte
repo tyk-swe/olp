@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -14,7 +15,6 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import ProviderCommitmentEditor from './billing/ProviderCommitmentEditor.svelte';
   import ProviderCredentialPool from '#lib/features/providers/credentials/ProviderCredentialPool.svelte';
-  import { focusErrorSummary } from '#lib/editing/focusError.js';
   import { providerKeys } from '#lib/domain/providers/api.js';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
@@ -88,10 +88,9 @@
         </Button>{/snippet}
     </Callout>
   {/if}
-  {#if editorView.error}<div class="inline-problem" role="alert" tabindex="-1" use:focusErrorSummary>
-      {editorView.error}
-      <ProviderValidationIssues issues={editorView.validationIssues} />
-    </div>{/if}
+  <FormErrorSummary message={editorView.error} focus>
+    <ProviderValidationIssues issues={editorView.validationIssues} />
+  </FormErrorSummary>
   {#if editorView.notice}<Callout tone="success">
       {editorView.notice}
     </Callout>{/if}

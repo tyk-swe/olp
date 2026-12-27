@@ -163,13 +163,15 @@ error-level rules in `eslint.config.mjs`:
   The `console-ux/no-noninteractive-title` rule disallows HTML `title` attributes on non-interactive HTML elements in feature and domain components so details use `InfoPopover` or `TruncatedValue` and stay accessible to keyboard, screen reader, and touch users.
   The `console-ux/require-unmount-focus-handoff` rule requires destructive row-removal buttons inside `{#each}` loops to wire `#lib/a11y/focusHandoff` so keyboard focus does not drop to `document.body` when the button unmounts.
   The `console-ux/require-form-field-required` rule requires `<FormField>` to set `required` whenever a nested control sets `required` so the visual required marker renders and forwards `required` via `controlAttributes`.
-- Across feature Svelte files (`src/lib/features/**/*.svelte`), `primitives`
-  enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`
-  (`StatusBadge`), `primitives/no-raw-text-button` (`Button`),
-  `primitives/no-raw-textarea` (`TextareaField`), `primitives/no-raw-select`
-  (`SelectField`), `primitives/no-raw-switch` (`Switch`),
-  `primitives/no-raw-field-error` (`FieldError` or `FormField`), and
-  `primitives/no-raw-input` (`InputField`).
+- Across feature and domain Svelte files (`src/lib/features/**/*.svelte` and
+  `src/lib/domain/**/*.svelte`), `primitives` enforces `primitives/no-raw-table`
+  (`QueryTable`), `primitives/no-raw-badge` (`StatusBadge`),
+  `primitives/no-raw-text-button` (`Button`), `primitives/no-raw-textarea`
+  (`TextareaField`), `primitives/no-raw-select` (`SelectField`),
+  `primitives/no-raw-switch` (`Switch`), `primitives/no-raw-field-error`
+  (`FieldError` or `FormField`), `primitives/no-raw-input` (`InputField`), and
+  `primitives/no-raw-inline-problem`
+  (`FormErrorSummary`, `QueryError`, or `InlineQueryError`).
 
 - The shared layers (`src/lib/*.ts`, `a11y/`, `management/`, `session/`,
   `editing/`, `listing/`, `components/`, `copy/`, `domain/`, `navigation/` and

@@ -3,11 +3,12 @@
   import { validRouteSlug } from '#lib/routeIdentity.js';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import ProviderModelList from '#lib/features/providers/models/ProviderModelList.svelte';
-  import { focusErrorSummary, focusFormError } from '#lib/editing/focusError.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { resolve } from '$app/paths';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import { untrack } from 'svelte';
@@ -172,16 +173,9 @@
   </ol>
 
   <div class="wizard-body stack">
-    {#if operation.error}<div
-        class="inline-problem"
-        role="alert"
-        tabindex="-1"
-        data-error-summary
-        use:focusErrorSummary
-      >
-        {operation.error}
-        <ProviderValidationIssues issues={operation.issues} />
-      </div>{/if}
+    <FormErrorSummary message={operation.error} focus>
+      <ProviderValidationIssues issues={operation.issues} />
+    </FormErrorSummary>
     {#if operation.notice}<Callout tone="success">
         {operation.notice}
       </Callout>{/if}

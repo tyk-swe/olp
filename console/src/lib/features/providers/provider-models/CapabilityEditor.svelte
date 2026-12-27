@@ -4,6 +4,7 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import type { Provider, ProviderModelInventory } from '#lib/domain/providers/api.js';
@@ -91,7 +92,7 @@
   {onClose}
 >
   <div class="stack">
-    {#if action.error}<p role="alert" class="inline-problem">{action.error}</p>{/if}
+    <FormErrorSummary message={action.error} />
     {#if snapshot}
       <p>
         Choose the operations, client surfaces and modes this model supports. The provider profile is checked on save.

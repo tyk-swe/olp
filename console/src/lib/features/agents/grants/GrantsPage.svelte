@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -222,9 +223,7 @@
 <PageTitle title="Personal tool grants" />
 <PageHeader title="My connections" />
 <DelegationConsent />
-{#if pageError}<p class="inline-problem" role="alert">
-    {pageError}
-  </p>{/if}
+<FormErrorSummary message={pageError} />
 {#if grantView.handoffToken}
   <section class="card stack-card">
     <h2>Claim enrollment</h2>

@@ -69,6 +69,15 @@ describe('CRUD primitive ESLint guardrails', () => {
     expect(await ruleIds('<p class:field-error={true}>Required</p>', filePath)).toContain(
       'primitives/no-raw-field-error'
     );
+    expect(await ruleIds('<p class="inline-problem" role="alert">Failed</p>', filePath)).toContain(
+      'primitives/no-raw-inline-problem'
+    );
+    expect(await ruleIds('<div class="inline-problem full" role="alert">Failed</div>', filePath)).toContain(
+      'primitives/no-raw-inline-problem'
+    );
+    expect(await ruleIds('<p class:inline-problem={true} role="alert">Failed</p>', filePath)).toContain(
+      'primitives/no-raw-inline-problem'
+    );
     expect(await ruleIds('<span title="Full identifier">Short</span>', filePath)).toContain(
       'console-ux/no-noninteractive-title'
     );
@@ -128,6 +137,9 @@ describe('CRUD primitive ESLint guardrails', () => {
     expect(await ruleIds('<span class="field-error">Required</span>', filePath)).toContain(
       'primitives/no-raw-field-error'
     );
+    expect(await ruleIds('<p class="inline-problem" role="alert">Failed</p>', filePath)).toContain(
+      'primitives/no-raw-inline-problem'
+    );
     expect(await ruleIds('<p title={description}>{description}</p>', filePath)).toContain(
       'console-ux/no-noninteractive-title'
     );
@@ -153,6 +165,7 @@ describe('CRUD primitive ESLint guardrails', () => {
       <small class="field-error">Required</small>
       <FormField label="Name">{#snippet control(attrs)}<input {...attrs} type="text" />{/snippet}</FormField>
       <input type="search" aria-label="Search" />
+      <p class="inline-problem" role="alert">Failed</p>
     `;
     const ids = await ruleIds(source, filePath);
     expect(ids.filter((id) => id.startsWith('primitives/'))).toEqual([]);

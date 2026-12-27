@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { stateLabel } from '#lib/format.js';
@@ -62,9 +63,7 @@
   {#if preview.busy}
     <p class="inline-status" role="status">Contacting the MCP server.</p>
   {/if}
-  {#if preview.error}
-    <p class="inline-problem" role="alert">{preview.error}</p>
-  {/if}
+  <FormErrorSummary message={preview.error} />
   {#if review}
     <p class="inline-status">
       Certified revision {review.revision} uses protocol
@@ -133,7 +132,5 @@
       </div>
     {/if}
   {/if}
-  {#if approval.error}
-    <p class="inline-problem" role="alert">{approval.error}</p>
-  {/if}
+  <FormErrorSummary message={approval.error} />
 </section>

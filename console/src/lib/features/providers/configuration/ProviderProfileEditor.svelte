@@ -6,6 +6,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import type { ProviderEditValues } from '#lib/features/providers/providerEditor.js';
   import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
   import { getConfigurationSchemas } from './providerProfiles.js';
@@ -111,7 +112,7 @@
         >
           {profile.label} · revision {profile.revision}
         </option>{/each}
-    </SelectField>{:else if error && !plugin}<p class="inline-problem" role="alert">{error}</p>{/if}
+    </SelectField>{:else if error && !plugin}<FormErrorSummary message={error} />{/if}
   {#if profiles.isError || schemas.isError}
     <Callout tone="danger">
       Configuration metadata is unavailable. Existing JSON is retained.

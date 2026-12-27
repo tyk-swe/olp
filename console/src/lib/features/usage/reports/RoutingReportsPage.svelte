@@ -3,6 +3,7 @@
   import EntityName from '#lib/components/EntityName.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { providerLookup } from '#lib/domain/entityLookup.svelte.js';
   import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
@@ -89,7 +90,7 @@
     <Button type="submit" variant="primary">Apply filters</Button>
   </div>
 </form>
-{#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+<FormErrorSummary message={error} />
 {#if canReadSavings}
   <section class="section" aria-labelledby="selector-savings">
     <h2 id="selector-savings">{SECTIONS.routingSavings}</h2>

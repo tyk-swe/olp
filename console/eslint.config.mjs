@@ -259,6 +259,22 @@ const consolePrimitivesPlugin = {
           }
         };
       }
+    },
+    'no-raw-inline-problem': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        return {
+          SvelteElement(node) {
+            if (node.kind === 'html' && hasClassName(node, 'inline-problem')) {
+              context.report({
+                node,
+                message:
+                  'Use FormErrorSummary (#lib/components/FormErrorSummary.svelte), QueryError (#lib/components/QueryError.svelte), or InlineQueryError (#lib/components/InlineQueryError.svelte) instead of raw .inline-problem elements.'
+              });
+            }
+          }
+        };
+      }
     }
   }
 };
@@ -324,6 +340,7 @@ export default [
       'primitives/no-raw-switch': 'error',
       'primitives/no-raw-field-error': 'error',
       'primitives/no-raw-input': 'error',
+      'primitives/no-raw-inline-problem': 'error',
       'console-ux/require-form-dialog': 'error',
       'console-ux/no-noninteractive-title': 'error'
     }

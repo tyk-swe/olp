@@ -1,5 +1,6 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -74,7 +75,7 @@
       disabled={!editor.canManage || Boolean(editor.busy)}
     />
     {#if editor.fidelity.mode !== 'transformed'}
-      <p class="inline-problem" role="alert">Choose transformed fidelity for gateway tool execution.</p>
+      <FormErrorSummary message="Choose transformed fidelity for gateway tool execution." />
     {/if}
     {#if editor.toolsets.isError}
       <QueryError query={editor.toolsets} message={`Could not load toolsets. ${errorMessage(editor.toolsets.error)}`} />

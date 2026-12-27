@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { nativeEntries, nativeObject } from '#lib/nativeJson.js';
@@ -78,9 +79,9 @@
       {disabled}
       {onChange}
     />
-  {:else}<p class="inline-problem" role="alert">
-      This binding must be a JSON object. Correct the advanced JSON or remove it.
-    </p>{/if}
+  {:else}
+    <FormErrorSummary message="This binding must be a JSON object. Correct the advanced JSON or remove it." />
+  {/if}
   <Button
     class="self-start"
     {disabled}
@@ -96,7 +97,7 @@
   <InputField label="New upstream model binding" bind:value={name} {disabled} />
   <Button onclick={add} disabled={disabled || (value !== undefined && !nativeObject(value))}>Add model binding</Button>
 </div>
-{#if issue}<p class="inline-problem" role="alert">{issue}</p>{/if}
+<FormErrorSummary message={issue} />
 
 <style>
   .add-binding {

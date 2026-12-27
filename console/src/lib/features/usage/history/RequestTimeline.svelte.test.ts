@@ -299,3 +299,23 @@ it('shows permission notice without fetching payload when caller lacks read_payl
   });
   expect(payloadFetches).toBe(0);
 });
+
+it('renders an exhausted cost budget as a polite status callout without raw .inline-problem', async () => {
+  serve(() => json({ id: 'req-budget', budget_boundary: 'project_monthly', attempts: [] }), ['read', 'usage']);
+  const { target, value: component } = mountState(({ target }) => {
+    const detail = createQuery(() => ({
+      queryKey: ['request', 'budget-boundary'],
+      queryFn: () => getRequest('req-budget')
+    }));
+    return mount(RequestTimeline, { target, props: { detail }, context: getAllContexts() });
+  });
+  onTestFinished(() => unmount(component));
+
+  await eventually(() => {
+    const status = target.querySelector<HTMLElement>('[role="status"]');
+    expect(status).not.toBeNull();
+    expect(status!.getAttribute('aria-live')).toBe('polite');
+    expect(status!.classList.contains('inline-problem')).toBe(false);
+    expect(status!.textContent).toContain('Cost budget exhausted:');
+  });
+});

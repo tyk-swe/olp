@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Button from '#lib/components/Button.svelte';
+  import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -85,8 +85,9 @@
         </option>{/each}
     </optgroup>{/each}
 </SelectField>
-{#if profiles.isError}<div class="inline-problem full" role="alert">
-    The plugin profiles could not be loaded. <Button onclick={() => profiles.refetch()}>Retry</Button>
+{#if profiles.isError}
+  <div class="full">
+    <InlineQueryError query={profiles} message="The plugin profiles could not be loaded." />
   </div>
 {:else if profiles.isSuccess && !groups.length}
   <p class="plugin-note full">

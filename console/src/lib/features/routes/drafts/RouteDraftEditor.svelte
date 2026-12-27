@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
@@ -13,7 +14,7 @@
   import RouteFidelityEditor from './RouteFidelityEditor.svelte';
   import RouteToolExecutionEditor from './RouteToolExecutionEditor.svelte';
   import RoutePassthroughEditor from './RoutePassthroughEditor.svelte';
-  import { focusErrorSummary, focusFormError } from '#lib/editing/focusError.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import RouteTargets from './RouteTargets.svelte';
   import RouteResilienceEditor from './RouteResilienceEditor.svelte';
   import RouteCacheEditor from '#lib/features/routes/cache/RouteCacheEditor.svelte';
@@ -66,15 +67,7 @@
   {@const tabs = routeTabs(editor.draft.data.id, editor.draft.data.route_id)}
   <Tabs label="Route" {tabs} active={tabs[0].href} />
 {/if}
-{#if editor.errorMessage}<div
-    class="inline-problem"
-    role="alert"
-    tabindex="-1"
-    data-error-summary
-    use:focusErrorSummary
-  >
-    {editor.errorMessage}
-  </div>{/if}
+<FormErrorSummary message={editor.errorMessage} focus />
 <p class="sr-only" role="status">
   {editor.busy ? 'Operation in progress. Please wait.' : ''}
 </p>

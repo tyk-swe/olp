@@ -252,9 +252,9 @@
   <h2>Provider routing policy</h2>
   <QueryError query={policy} message="Policy could not be loaded." />
   <FormErrorSummary message={saveMutation.error} />
-  {#if invalidSections}<p class="inline-problem" role="alert">
-      Enter valid JSON objects in both preference sections before saving.
-    </p>{/if}
+  {#if invalidSections}
+    <FormErrorSummary message="Enter valid JSON objects in both preference sections before saving." />
+  {/if}
   {#if conflict || saveMutation.error || invalidSections}<Callout tone="warning">
       Your input is preserved. Reload to use the latest saved policy.
       {#snippet actions()}

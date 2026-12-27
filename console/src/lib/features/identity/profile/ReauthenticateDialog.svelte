@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import { onDestroy } from 'svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
 
   let {
@@ -72,7 +73,7 @@
         data-autofocus
         disabled={busy}
       />
-      {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+      <FormErrorSummary message={error} />
       <div class="form-actions">
         {#if onOidc}
           <Button
