@@ -350,4 +350,92 @@ describe('RequestResultsList accessible names', () => {
 
     expect(labelContentNameMismatches(target)).toEqual([]);
   });
+
+  it('renders attempts, incomplete usage warning, feedback tooltip, and cache write label consistently on mobile cards', async () => {
+    const parityRequests = [
+      {
+        ...sampleRequests[0],
+        attempt_count: 1,
+        cache_write_input_tokens: 24,
+        usage_complete: false,
+        feedback_count: 2,
+        feedback_score: 0.75
+      },
+      {
+        ...sampleRequests[1],
+        attempt_count: 3,
+        cache_write_input_tokens: 0,
+        usage_complete: true,
+        feedback_count: 1,
+        feedback_score: -1
+      }
+    ];
+    serve(() => json({ items: parityRequests, next_cursor: null }), ['read', 'usage']);
+    const listState = requestUrl.state(new URLSearchParams());
+
+    const { target, value: component } = mountState(
+      ({ target }) => {
+        const requests = createQuery(() => ({
+          queryKey: ['requests', 'mobile-parity'],
+          queryFn: ({ signal }) => listRequests({ limit: 50 }, signal)
+        }));
+        return mount(RequestResultsList, {
+          target,
+          props: {
+            requests,
+            listState,
+            queryProblem: null,
+            exporting: false,
+            exportError: '',
+            pollInterval: false,
+            onPollChange: () => {},
+            onExport: () => {}
+          },
+          context: getAllContexts()
+        });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      expect(target.querySelectorAll('.mobile-results li')).toHaveLength(2);
+    });
+
+    const cards = [...target.querySelectorAll<HTMLLIElement>('.mobile-results li')];
+    const cardDefinitionMap = (card: HTMLLIElement) => {
+      const entries = new Map<string, HTMLElement>();
+      for (const group of card.querySelectorAll('dl > div')) {
+        const term = group.querySelector('dt')?.textContent?.trim();
+        const detail = group.querySelector<HTMLElement>('dd');
+        if (term && detail) entries.set(term, detail);
+      }
+      return entries;
+    };
+
+    const firstCard = cardDefinitionMap(cards[0]);
+    expect(firstCard.get('Attempts')?.textContent?.trim()).toBe('1');
+    expect(firstCard.get('Cost')?.querySelector('.warning-text')?.textContent?.trim()).toBe('Incomplete usage');
+    expect(firstCard.get('Tokens')?.textContent).toContain('24 cache write');
+
+    const firstFeedbackBadge = firstCard.get('Feedback')?.querySelector<HTMLElement>('.badge');
+    expect(firstFeedbackBadge?.textContent?.trim()).toBe('+0.75');
+    expect(firstFeedbackBadge?.getAttribute('title')).toBe('Weighted average score across 2 feedback entries');
+    expect(firstCard.get('Feedback')?.textContent).toContain('2 scores');
+
+    const secondCard = cardDefinitionMap(cards[1]);
+    expect(secondCard.get('Attempts')?.textContent?.trim()).toBe('3');
+    expect(secondCard.get('Cost')?.querySelector('.warning-text')).toBeNull();
+
+    const secondFeedbackBadge = secondCard.get('Feedback')?.querySelector<HTMLElement>('.badge');
+    expect(secondFeedbackBadge?.textContent?.trim()).toBe('-1');
+    expect(secondFeedbackBadge?.getAttribute('title')).toBe('Weighted average score across 1 feedback entry');
+    expect(secondCard.get('Feedback')?.textContent).toContain('1 score');
+
+    // Desktop table uses the same cache write token label
+    const desktopRow = target.querySelector('.desktop-results tbody tr');
+    expect(desktopRow?.textContent).toContain('24 cache write');
+
+    expect(labelContentNameMismatches(target)).toEqual([]);
+  });
 });
