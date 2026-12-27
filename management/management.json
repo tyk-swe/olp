@@ -7473,6 +7473,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -7492,7 +7495,7 @@
         "tags": [
           "configuration"
         ],
-        "description": " Workload issuer definitions require installation-wide access in addition to configure; this also applies to unchanged apply and replay. Identity endpoints are fetched only when newly enabled or changed, through identity egress."
+        "description": "Configuration v2 supports one revision per prompt label. Export returns 422 non_portable_reference when a label splits traffic across revisions. Workload issuer definitions require installation-wide access in addition to configure. This also applies to unchanged apply and replay. Identity endpoints are fetched only when newly enabled or changed, through identity egress."
       }
     },
     "/api/v1/configuration/import/litellm": {
