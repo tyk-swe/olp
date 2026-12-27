@@ -13,15 +13,18 @@ import (
 )
 
 type routeDocsContract struct {
-	batchEndpoint    string
-	batchOperationID string
-	batchCLICommand  string
-	batchAPICommand  string
-	conflictPolicies []string
-	listEndpoint     string
-	listOperationID  string
-	listCLICommand   string
-	listQueryFilters []string
+	batchEndpoint             string
+	batchOperationID          string
+	batchCLICommand           string
+	batchAPICommand           string
+	conflictPolicies          []string
+	listEndpoint              string
+	listOperationID           string
+	listCLICommand            string
+	listQueryFilters          []string
+	slugMaxLength             int
+	slugPattern               string
+	uncatalogedModelsPolicies []string
 }
 
 func TestRouteContractDocsInSync(t *testing.T) {
@@ -52,6 +55,8 @@ func TestCheckRouteContractDocs(t *testing.T) {
 	contract := loadRouteDocsContract(t)
 
 	validRouting := strings.Join([]string{
+		"A slug is 1 to 256 bytes, optionally ending with `/*` for wildcard prefix routes.",
+		"Wildcard routes support `uncataloged_models` values `catalog_only` and `allow_uncataloged`, and `expose_upstream_models` catalog expansion.",
 		"Use `POST /api/v1/routes/batch` (`create_routes_batch`) with `conflict_policy` values `fail` and `skip_existing`.",
 		"Use `GET /api/v1/routes` (`list_routes`) with query filters `q`, `status`, and `project_id`.",
 	}, "\n")
@@ -68,7 +73,7 @@ func TestCheckRouteContractDocs(t *testing.T) {
 		}
 	})
 
-	t.Run("detects missing route batch and filter tokens", func(t *testing.T) {
+	t.Run("detects missing route batch, filter, slug, and wildcard tokens", func(t *testing.T) {
 		t.Parallel()
 		cases := []struct {
 			name       string
@@ -99,6 +104,42 @@ func TestCheckRouteContractDocs(t *testing.T) {
 				routing:    strings.ReplaceAll(validRouting, "`project_id`", ""),
 				automation: validAutomation,
 				wantSubstr: "`project_id`",
+			},
+			{
+				name:       "stale 1 to 100 bytes slug rule in routing.md",
+				routing:    validRouting + "\nA slug is 1 to 100 bytes.",
+				automation: validAutomation,
+				wantSubstr: "1 to 100 bytes",
+			},
+			{
+				name:       "missing 256-byte slug limit in routing.md",
+				routing:    strings.ReplaceAll(validRouting, "1 to 256 bytes", ""),
+				automation: validAutomation,
+				wantSubstr: "1 to 256 bytes",
+			},
+			{
+				name:       "missing trailing wildcard suffix in routing.md",
+				routing:    strings.ReplaceAll(validRouting, "`/*`", ""),
+				automation: validAutomation,
+				wantSubstr: "`/*`",
+			},
+			{
+				name:       "missing uncataloged_models field in routing.md",
+				routing:    strings.ReplaceAll(validRouting, "`uncataloged_models`", ""),
+				automation: validAutomation,
+				wantSubstr: "`uncataloged_models`",
+			},
+			{
+				name:       "missing uncataloged_models enum value in routing.md",
+				routing:    strings.ReplaceAll(validRouting, "`allow_uncataloged`", ""),
+				automation: validAutomation,
+				wantSubstr: "`allow_uncataloged`",
+			},
+			{
+				name:       "missing expose_upstream_models in routing.md",
+				routing:    strings.ReplaceAll(validRouting, "`expose_upstream_models`", ""),
+				automation: validAutomation,
+				wantSubstr: "`expose_upstream_models`",
 			},
 			{
 				name:       "missing CLI batch subcommand in automation.md",
@@ -139,10 +180,13 @@ func TestCheckRouteContractDocs(t *testing.T) {
 func loadRouteDocsContract(t *testing.T) routeDocsContract {
 	t.Helper()
 
-	var batchOp, listOp management.Operation
-	var hasBatch, hasList bool
+	var createOp, batchOp, listOp management.Operation
+	var hasCreate, hasBatch, hasList bool
 	for _, op := range management.Operations() {
 		switch op.Name {
+		case "create_route":
+			createOp = op
+			hasCreate = true
 		case "create_routes_batch":
 			batchOp = op
 			hasBatch = true
@@ -151,6 +195,9 @@ func loadRouteDocsContract(t *testing.T) routeDocsContract {
 			hasList = true
 		}
 	}
+	if !hasCreate {
+		t.Fatal("management.Operations() missing create_route")
+	}
 	if !hasBatch {
 		t.Fatal("management.Operations() missing create_routes_batch")
 	}
@@ -158,9 +205,22 @@ func loadRouteDocsContract(t *testing.T) routeDocsContract {
 		t.Fatal("management.Operations() missing list_routes")
 	}
 
-	conflictPolicies := extractConflictPolicyEnum(t, batchOp.InputSchema)
+	conflictPolicies := extractBodyPropertyEnum(t, batchOp.Name, batchOp.InputSchema, "conflict_policy")
 	if len(conflictPolicies) == 0 {
 		t.Fatal("create_routes_batch InputSchema missing conflict_policy enum values")
+	}
+
+	slugMaxLength, slugPattern := extractSlugConstraints(t, createOp.Name, createOp.InputSchema)
+	if slugMaxLength <= 0 {
+		t.Fatal("create_route InputSchema missing slug maxLength")
+	}
+	if slugPattern == "" {
+		t.Fatal("create_route InputSchema missing slug pattern")
+	}
+
+	uncatalogedModelsPolicies := extractBodyPropertyEnum(t, createOp.Name, createOp.InputSchema, "uncataloged_models")
+	if len(uncatalogedModelsPolicies) == 0 {
+		t.Fatal("create_route InputSchema missing uncataloged_models enum values")
 	}
 
 	var listQueryFilters []string
@@ -176,24 +236,27 @@ func loadRouteDocsContract(t *testing.T) routeDocsContract {
 	}
 
 	return routeDocsContract{
-		batchEndpoint:    fmt.Sprintf("%s %s", strings.ToUpper(batchOp.Method), batchOp.Path),
-		batchOperationID: batchOp.Name,
-		batchCLICommand:  fmt.Sprintf("olp %s %s", batchOp.Group, commandName(batchOp)),
-		batchAPICommand:  fmt.Sprintf("olp api %s", batchOp.Name),
-		conflictPolicies: conflictPolicies,
-		listEndpoint:     fmt.Sprintf("%s %s", strings.ToUpper(listOp.Method), listOp.Path),
-		listOperationID:  listOp.Name,
-		listCLICommand:   fmt.Sprintf("olp %s %s", listOp.Group, commandName(listOp)),
-		listQueryFilters: listQueryFilters,
+		batchEndpoint:             fmt.Sprintf("%s %s", strings.ToUpper(batchOp.Method), batchOp.Path),
+		batchOperationID:          batchOp.Name,
+		batchCLICommand:           fmt.Sprintf("olp %s %s", batchOp.Group, commandName(batchOp)),
+		batchAPICommand:           fmt.Sprintf("olp api %s", batchOp.Name),
+		conflictPolicies:          conflictPolicies,
+		listEndpoint:              fmt.Sprintf("%s %s", strings.ToUpper(listOp.Method), listOp.Path),
+		listOperationID:           listOp.Name,
+		listCLICommand:            fmt.Sprintf("olp %s %s", listOp.Group, commandName(listOp)),
+		listQueryFilters:          listQueryFilters,
+		slugMaxLength:             slugMaxLength,
+		slugPattern:               slugPattern,
+		uncatalogedModelsPolicies: uncatalogedModelsPolicies,
 	}
 }
 
-func extractConflictPolicyEnum(t *testing.T, rawSchema json.RawMessage) []string {
+func resolveBodyPropertySchema(t *testing.T, opName string, rawSchema json.RawMessage, propName string) map[string]any {
 	t.Helper()
 
 	var root map[string]any
 	if err := json.Unmarshal(rawSchema, &root); err != nil {
-		t.Fatalf("unmarshal create_routes_batch InputSchema: %v", err)
+		t.Fatalf("unmarshal %s InputSchema: %v", opName, err)
 	}
 
 	defs, _ := root["$defs"].(map[string]any)
@@ -219,14 +282,21 @@ func extractConflictPolicyEnum(t *testing.T, rawSchema json.RawMessage) []string
 	props, _ := root["properties"].(map[string]any)
 	body := resolve(props["body"])
 	if body == nil {
-		t.Fatal("create_routes_batch InputSchema missing properties.body")
+		t.Fatalf("%s InputSchema missing properties.body", opName)
 	}
 	bodyProps, _ := body["properties"].(map[string]any)
-	policy := resolve(bodyProps["conflict_policy"])
-	if policy == nil {
-		t.Fatal("create_routes_batch body schema missing conflict_policy")
+	prop := resolve(bodyProps[propName])
+	if prop == nil {
+		t.Fatalf("%s body schema missing %s", opName, propName)
 	}
-	rawEnum, _ := policy["enum"].([]any)
+	return prop
+}
+
+func extractBodyPropertyEnum(t *testing.T, opName string, rawSchema json.RawMessage, propName string) []string {
+	t.Helper()
+
+	prop := resolveBodyPropertySchema(t, opName, rawSchema, propName)
+	rawEnum, _ := prop["enum"].([]any)
 	values := make([]string, 0, len(rawEnum))
 	for _, entry := range rawEnum {
 		if s, ok := entry.(string); ok {
@@ -237,6 +307,15 @@ func extractConflictPolicyEnum(t *testing.T, rawSchema json.RawMessage) []string
 	return values
 }
 
+func extractSlugConstraints(t *testing.T, opName string, rawSchema json.RawMessage) (int, string) {
+	t.Helper()
+
+	slug := resolveBodyPropertySchema(t, opName, rawSchema, "slug")
+	maxLenFloat, _ := slug["maxLength"].(float64)
+	pattern, _ := slug["pattern"].(string)
+	return int(maxLenFloat), pattern
+}
+
 func checkRouteContractDocs(routingDoc, automationDoc string, c routeDocsContract) []string {
 	var problems []string
 
@@ -245,6 +324,22 @@ func checkRouteContractDocs(routingDoc, automationDoc string, c routeDocsContrac
 			problems = append(problems, fmt.Sprintf("%s missing %s (%s)", docPath, label, token))
 		}
 	}
+	forbidInDoc := func(doc, docPath, token, label string) {
+		if strings.Contains(doc, token) {
+			problems = append(problems, fmt.Sprintf("%s contains stale %s (%s)", docPath, label, token))
+		}
+	}
+
+	forbidInDoc(routingDoc, "docs/use/routing.md", "1 to 100 bytes", "route slug length rule")
+	requireInDoc(routingDoc, "docs/use/routing.md", fmt.Sprintf("1 to %d bytes", c.slugMaxLength), "route slug length rule")
+	if strings.Contains(c.slugPattern, "/*") || strings.Contains(c.slugPattern, "/[*]") {
+		requireInDoc(routingDoc, "docs/use/routing.md", "`/*`", "wildcard prefix route suffix")
+	}
+	requireInDoc(routingDoc, "docs/use/routing.md", "`uncataloged_models`", "wildcard uncataloged_models field")
+	for _, policy := range c.uncatalogedModelsPolicies {
+		requireInDoc(routingDoc, "docs/use/routing.md", "`"+policy+"`", "uncataloged_models enum value")
+	}
+	requireInDoc(routingDoc, "docs/use/routing.md", "`expose_upstream_models`", "wildcard catalog expansion flag")
 
 	requireInDoc(routingDoc, "docs/use/routing.md", c.batchEndpoint, "batch route endpoint")
 	requireInDoc(routingDoc, "docs/use/routing.md", "`"+c.batchOperationID+"`", "batch route operationId")

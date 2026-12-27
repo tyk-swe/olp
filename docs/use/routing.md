@@ -105,7 +105,26 @@ In the provider's **Settings** tab, expand **Billing, commitments & credential p
 
 ## Routes
 
-The console and automation can create a published route with `POST /api/v1/routes` (`Idempotency-Key`) and replace an existing route with `PUT /api/v1/routes/{route_id}` (`Idempotency-Key` and observed `If-Match`), leaving independent route drafts untouched. A published slug is immutable. A slug is 1 to 100 bytes of lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
+The console and automation can create a published route with `POST /api/v1/routes` (`Idempotency-Key`) and replace an existing route with `PUT /api/v1/routes/{route_id}` (`Idempotency-Key` and observed `If-Match`), leaving independent route drafts untouched. A published slug is immutable. A slug is 1 to 256 bytes matching `^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$` (mixed-case ASCII letters, digits, `.`, `_`, `:`, `@`, `/`, and `-`, starting with a letter or digit), optionally ending with `/*` for a wildcard prefix route (still at most 256 bytes total, such as `anthropic/*` or `team/chat/*`). Empty suffixes, trailing slashes, empty path segments, and `.` or `..` segments are rejected.
+
+### Wildcard prefix routes
+
+A route whose slug ends with `/*` (for example `anthropic/*` or `team/chat/*`) matches concrete model requests that share its literal prefix:
+
+- **Lookup order**: Gateway resolution checks exact route slugs first and then falls back to the longest matching wildcard prefix route. Literal `/*` request slugs (such as `anthropic/*` or `gemini/*`) are rejected, as are empty suffixes, trailing slashes, and `.` or `..` segments.
+- **Target patterns**: On a wildcard prefix route, each target may name a provider via `provider_id` with an optional `provider_model` template: `*` (also the default when `provider_model` is omitted or empty) forwards the captured model suffix unchanged, and `<prefix>*` (up to 256 bytes, single trailing `*`, no `..`) prepends `<prefix>` to the captured suffix (for example `anthropic/*` or `us.anthropic.*`). Fixed targets (`provider_model_id`, or `provider_id` with a concrete `provider_model`) remain supported; wildcard target patterns are rejected on non-wildcard routes. Retained resources pinned to a wildcard target verify the recorded concrete model through round-trip pattern binding.
+- **`uncataloged_models` policy**: Wildcard prefix routes accept an optional `uncataloged_models` behavior setting (`catalog_only` by default, or `allow_uncataloged`). Exact routes reject `uncataloged_models`. Under `catalog_only`, the resolved upstream model must be cataloged and enabled on the provider with matching capabilities. Under `allow_uncataloged`, the gateway permits dispatching resolved upstream models that are absent from the provider's model catalog while continuing to enforce route operations, fidelity, limits, budgets, and provider policies.
+- **Dynamic catalog expansion**: Setting `expose_upstream_models` to `true` on a wildcard prefix route expands enabled provider models matching the route's declared operations and non-shadow wildcard targets into concrete `<prefix><suffix>` entries on `/v1/models`, `/anthropic/v1/models`, and `/gemini/{version}/models`. An expanded ID is advertised only when the wildcard route wins lookup over any exact or more specific wildcard route.
+- **Response-ID affinity**: Because a wildcard route can serve multiple public and upstream model pairs through the same target and route revision, OLP tracks both `upstream_model` and `public_model` on stored responses. If a provider reuses an upstream response ID for a different model, the gateway returns a non-retryable HTTP `502` `resource_affinity` error.
+
+### Multi-segment model paths
+
+Multi-segment route slugs (such as `team/chat/claude-sonnet`) are supported across all five gateway surfaces using [`internal/gateway/modelpath/modelpath.go`](../../internal/gateway/modelpath/modelpath.go):
+
+- **Path slug validation (`ParseSlug`)**: Multi-segment model captures validate against the 1 to 256 byte route slug grammar and reject empty values, trailing slashes, empty segments, and `.` or `..` traversal segments.
+- **OpenAI, Anthropic, and Native**: `GET /v1/models/{model...}`, `GET /anthropic/v1/models/{model...}`, `POST /native/{dialect}/models/{model...}`, and `GET /native/{dialect}/sessions/{route...}` capture multi-segment slugs directly.
+- **Gemini (`ParseGeminiAction`)**: `GET /gemini/{version}/models/{model...}` captures multi-segment slugs, and `POST /gemini/{version}/models/{action...}` (as well as Gemini A2A task capability callbacks on `/gemini/v1beta/models/{action...}` for `generateContent` and `streamGenerateContent`) splits the model slug from the trailing action on the **last colon** (`:`), so slugs containing slashes or colons resolve cleanly.
+- **Bedrock (`ParseBedrockOperation`)**: `POST /bedrock/model/{path...}` splits the model slug from the trailing operation on the **last slash** (`/`) for the four supported operations: `converse`, `converse-stream`, `invoke`, and `invoke-with-response-stream`.
 
 To create and publish multiple routes atomically, send `POST /api/v1/routes/batch` (`create_routes_batch`). Calls require the `configure` scope, a browser `X-CSRF-Token` for session requests, and a required `Idempotency-Key` header. The JSON body accepts `routes` (1 to 100 route definitions with unique slugs) and an optional `conflict_policy`:
 

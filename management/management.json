@@ -47910,6 +47910,10 @@
             ]
           },
           "slug": {
+            "description": "1 to 256 bytes of mixed-case ASCII letters, digits, ., _, :, @, /, or -, starting with a letter or digit, optionally ending with /* for a wildcard prefix route (such as anthropic/* or team/chat/*). Empty suffixes, trailing slashes, and . or .. segments are rejected.",
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
             "type": "string"
           },
           "targets": {
@@ -48047,6 +48051,9 @@
                 "type": "null"
               }
             ]
+          },
+          "uncataloged_models": {
+            "$ref": "#/components/schemas/UncatalogedModelsPolicy"
           }
         },
         "required": [
@@ -63323,6 +63330,10 @@
             "type": "integer"
           },
           "slug": {
+            "description": "1 to 256 bytes of mixed-case ASCII letters, digits, ., _, :, @, /, or -, starting with a letter or digit, optionally ending with /* for a wildcard prefix route (such as anthropic/* or team/chat/*). Empty suffixes, trailing slashes, and . or .. segments are rejected.",
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
             "type": "string"
           },
           "targets": {
@@ -63460,6 +63471,9 @@
                 "type": "null"
               }
             ]
+          },
+          "uncataloged_models": {
+            "$ref": "#/components/schemas/UncatalogedModelsPolicy"
           }
         },
         "required": [
@@ -63472,12 +63486,24 @@
         "type": "object"
       },
       "ReplaceRouteTargetRequest": {
+        "description": "Specify either provider_model_id, or provider_id with provider_model. On wildcard prefix routes, provider_id may omit provider_model (defaulting to *) or specify a wildcard target pattern (* or <prefix>*).",
         "properties": {
           "priority": {
             "format": "int32",
             "type": "integer"
           },
+          "provider_id": {
+            "description": "Provider UUID. Use with provider_model (or omit provider_model on wildcard prefix routes to default to *). Cannot be combined with provider_model_id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider_model": {
+            "description": "Concrete upstream model identifier, or a wildcard target pattern (* or <prefix>* up to 256 bytes) on wildcard prefix routes. Omitting or leaving empty with provider_id on a wildcard prefix route defaults to *.",
+            "maxLength": 256,
+            "type": "string"
+          },
           "provider_model_id": {
+            "description": "Cataloged provider model UUID. Cannot be combined with provider_id or provider_model.",
             "format": "uuid",
             "type": "string"
           },
@@ -63511,7 +63537,6 @@
           }
         },
         "required": [
-          "provider_model_id",
           "priority",
           "weight",
           "timeout_ms"
@@ -65260,6 +65285,9 @@
                 "type": "null"
               }
             ]
+          },
+          "uncataloged_models": {
+            "$ref": "#/components/schemas/UncatalogedModelsPolicy"
           }
         },
         "required": [
@@ -65391,6 +65419,10 @@
             "type": "integer"
           },
           "slug": {
+            "description": "Published route slug (1 to 256 bytes, optionally ending with /* for a wildcard prefix route).",
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
             "type": "string"
           },
           "state": {
@@ -65482,6 +65514,10 @@
             ]
           },
           "slug": {
+            "description": "Route slug (1 to 256 bytes, optionally ending with /* for a wildcard prefix route).",
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
             "type": "string"
           },
           "state": {
@@ -65622,6 +65658,9 @@
                 "type": "null"
               }
             ]
+          },
+          "uncataloged_models": {
+            "$ref": "#/components/schemas/UncatalogedModelsPolicy"
           }
         },
         "required": [
@@ -65687,6 +65726,10 @@
             ]
           },
           "slug": {
+            "description": "Route slug (1 to 256 bytes, optionally ending with /* for a wildcard prefix route).",
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
             "type": "string"
           },
           "state": {
@@ -66051,6 +66094,10 @@
             "$ref": "#/components/schemas/RoutingPolicy"
           },
           "slug": {
+            "description": "Route slug (1 to 256 bytes, optionally ending with /* for a wildcard prefix route).",
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
             "type": "string"
           },
           "source_draft_id": {
@@ -66188,6 +66235,9 @@
                 "type": "null"
               }
             ]
+          },
+          "uncataloged_models": {
+            "$ref": "#/components/schemas/UncatalogedModelsPolicy"
           }
         },
         "required": [
@@ -66247,6 +66297,7 @@
         "type": "object"
       },
       "RouteTargetRequest": {
+        "description": "Specify either provider_model_id, or provider_id with provider_model. On wildcard prefix routes, provider_id may omit provider_model (defaulting to *) or specify a wildcard target pattern (* or <prefix>*).",
         "properties": {
           "priority": {
             "format": "int32",
@@ -66254,10 +66305,18 @@
             "type": "integer"
           },
           "provider_id": {
+            "description": "Provider UUID. Use with provider_model (or omit provider_model on wildcard prefix routes to default to *). Cannot be combined with provider_model_id.",
             "format": "uuid",
             "type": "string"
           },
           "provider_model": {
+            "description": "Concrete upstream model identifier, or a wildcard target pattern (* or <prefix>* up to 256 bytes) on wildcard prefix routes. Omitting or leaving empty with provider_id on a wildcard prefix route defaults to *.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "provider_model_id": {
+            "description": "Cataloged provider model UUID. Cannot be combined with provider_id or provider_model.",
+            "format": "uuid",
             "type": "string"
           },
           "timeout_ms": {
@@ -66292,8 +66351,6 @@
           }
         },
         "required": [
-          "provider_id",
-          "provider_model",
           "priority",
           "weight",
           "timeout_ms"
@@ -66334,9 +66391,12 @@
             "type": "string"
           },
           "provider_model": {
+            "description": "Concrete upstream model identifier, or a wildcard target pattern (* or <prefix>*) on wildcard prefix routes.",
+            "maxLength": 256,
             "type": "string"
           },
           "provider_model_id": {
+            "description": "Cataloged provider model UUID, or empty string for wildcard target patterns.",
             "format": "uuid",
             "type": "string"
           },
@@ -70016,6 +70076,14 @@
         ],
         "type": "string"
       },
+      "UncatalogedModelsPolicy": {
+        "description": "Controls whether a wildcard prefix route may dispatch resolved upstream models that are not in the provider's model catalog. Applies only to wildcard prefix routes (default catalog_only).",
+        "enum": [
+          "catalog_only",
+          "allow_uncataloged"
+        ],
+        "type": "string"
+      },
       "UnpricedBreakdownItem": {
         "type": "object",
         "required": [
@@ -71047,8 +71115,11 @@
             "type": "integer"
           },
           "slug": {
-            "type": "string",
-            "description": "The published slug is immutable."
+            "description": "The published slug is immutable (1 to 256 bytes, optionally ending with /* for a wildcard prefix route).",
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "type": "string"
           },
           "targets": {
             "items": {
@@ -71185,6 +71256,9 @@
                 "type": "null"
               }
             ]
+          },
+          "uncataloged_models": {
+            "$ref": "#/components/schemas/UncatalogedModelsPolicy"
           }
         },
         "required": [
