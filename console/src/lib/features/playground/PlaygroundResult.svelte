@@ -9,6 +9,7 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { formatCost, formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { abortError, errorMessage } from '#lib/management/http.js';
@@ -25,7 +26,10 @@
 
   let { playground }: { playground: PlaygroundState } = $props();
   let showRawFrames = $state(false);
+  const access = useRole();
   let saveDatasetOpen = $state(false);
+  let saveEpoch = 0;
+  let inputDraft = $state('');
   let datasets = $state<EvalDataset[]>([]);
   let selectedDatasetId = $state('');
   let newDatasetName = $state('');
@@ -104,43 +108,72 @@
     return '';
   });
 
-  const savableOutput = $derived(playground.hasStream ? playground.streamAssistantText : (response?.output_text ?? ''));
+  const savableOutput = $derived(
+    playground.hasStream ? (playground.streamDone ? playground.streamAssistantText : '') : (response?.output_text ?? '')
+  );
+
+  function resetDatasetSave() {
+    saveEpoch++;
+    saveDatasetOpen = false;
+    savingDataset = false;
+    datasets = [];
+    selectedDatasetId = '';
+    newDatasetName = '';
+    expectedOutputDraft = '';
+    inputDraft = '';
+    saveDatasetError = '';
+  }
+
+  $effect(() => {
+    void playground.completedRequest;
+    resetDatasetSave();
+  });
 
   async function openSaveToDataset() {
-    saveDatasetOpen = !saveDatasetOpen;
-    if (!saveDatasetOpen) return;
+    const request = playground.completedRequest;
+    if (saveDatasetOpen || !request) return resetDatasetSave();
+    const epoch = ++saveEpoch;
+    saveDatasetOpen = true;
     expectedOutputDraft = savableOutput;
-    saveDatasetError = '';
+    inputDraft =
+      request.input ??
+      request.messages?.findLast((message) => message.role === 'user')?.content ??
+      (typeof request.request?.input === 'string' ? request.request.input : '');
     try {
-      const projectId =
-        playground.promptLibrary.loadedPublication?.project_id ?? playground.selectedRoute?.project_id ?? undefined;
-      const list = await listEvalDatasets(projectId);
+      const list = await listEvalDatasets(playground.evaluationContext?.projectId);
+      if (epoch !== saveEpoch || request !== playground.completedRequest) return;
       datasets = list.items;
-      if (!selectedDatasetId && datasets.length > 0) {
-        selectedDatasetId = datasets[0].id;
-      }
+      if (!newDatasetName && datasets.length > 0) selectedDatasetId = datasets[0].id;
     } catch (cause) {
-      saveDatasetError = errorMessage(cause, 'Failed to load evaluation datasets.');
+      if (epoch === saveEpoch) saveDatasetError = errorMessage(cause, 'Failed to load evaluation datasets.');
     }
   }
 
   async function saveToDataset() {
-    if (savingDataset) return;
+    const request = playground.completedRequest;
+    if (savingDataset || !request) return;
+    const epoch = saveEpoch;
+    const context = playground.evaluationContext;
+    const item = {
+      input: inputDraft,
+      variables: context?.variables ?? {},
+      expected_output: expectedOutputDraft,
+      metadata: { source: 'playground', route: request.model }
+    };
     savingDataset = true;
     saveDatasetError = '';
     try {
       let targetDatasetId = selectedDatasetId;
       if (!targetDatasetId && newDatasetName.trim()) {
-        const projectId =
-          playground.promptLibrary.loadedPublication?.project_id ?? playground.selectedRoute?.project_id ?? '';
-        if (!projectId) {
-          saveDatasetError = 'Select a project-scoped route or prompt before creating a new dataset.';
+        if (!context?.projectId) {
+          saveDatasetError = 'Run a project-scoped route or prompt before creating a new dataset.';
           return;
         }
         const created = await createEvalDataset(
-          { project_id: projectId, name: newDatasetName.trim() },
+          { project_id: context.projectId, name: newDatasetName.trim() },
           crypto.randomUUID()
         );
+        if (epoch !== saveEpoch || request !== playground.completedRequest) return;
         datasets = [created, ...datasets];
         targetDatasetId = created.id;
         selectedDatasetId = created.id;
@@ -150,23 +183,14 @@
         saveDatasetError = 'Choose an existing dataset or enter a new dataset name.';
         return;
       }
-      const vars = { ...playground.promptLibrary.variableValues };
-      await createEvalDatasetItem(
-        targetDatasetId,
-        {
-          input: playground.input,
-          variables: vars,
-          expected_output: expectedOutputDraft,
-          metadata: { source: 'playground', route: playground.model }
-        },
-        crypto.randomUUID()
-      );
+      await createEvalDatasetItem(targetDatasetId, item, crypto.randomUUID());
+      if (epoch !== saveEpoch) return;
       notify('Saved Playground case to evaluation dataset.');
-      saveDatasetOpen = false;
+      resetDatasetSave();
     } catch (cause) {
-      saveDatasetError = errorMessage(cause, 'Failed to save case to dataset.');
+      if (epoch === saveEpoch) saveDatasetError = errorMessage(cause, 'Failed to save case to dataset.');
     } finally {
-      savingDataset = false;
+      if (epoch === saveEpoch) savingDataset = false;
     }
   }
 </script>
@@ -203,8 +227,13 @@
           <span>Raw frames</span>
         </label>
       {/if}
-      {#if savableOutput}
-        <Button variant="quiet" onclick={() => void openSaveToDataset()} data-testid="save-to-dataset-btn">
+      {#if savableOutput && playground.completedRequest && access.allows('POST /api/v1/evals/datasets/{dataset_id}/items')}
+        <Button
+          variant="quiet"
+          disabled={savingDataset}
+          onclick={() => void openSaveToDataset()}
+          data-testid="save-to-dataset-btn"
+        >
           {saveDatasetOpen ? 'Close dataset save' : 'Save to dataset'}
         </Button>
       {/if}
@@ -229,12 +258,13 @@
       {#if !selectedDatasetId}
         <InputField label="New dataset name" bind:value={newDatasetName} />
       {/if}
+      <TextareaField label="Test case input" rows={3} bind:value={inputDraft} />
       <TextareaField label="Expected output" rows={3} bind:value={expectedOutputDraft} />
       <div class="page-actions">
         <Button variant="primary" busy={savingDataset} disabled={savingDataset} onclick={() => void saveToDataset()}>
           Save test case
         </Button>
-        <Button variant="quiet" disabled={savingDataset} onclick={() => (saveDatasetOpen = false)}>Cancel</Button>
+        <Button variant="quiet" disabled={savingDataset} onclick={resetDatasetSave}>Cancel</Button>
       </div>
     </div>
   {/if}
