@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -19,74 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
-const (
-	testRateLimit            = 5
-	testRateWindow           = time.Minute
-	maxTestResponseDrainSize = 65536
-)
-
-type testResult struct {
-	Status     string  `json:"status"`
-	DurationMs int64   `json:"duration_ms"`
-	ErrorCode  *string `json:"error_code,omitempty"`
-}
-
-type testLimiter struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	now     func() time.Time
-	entries map[string][]time.Time
-}
-
-func newTestLimiter(limit int, window time.Duration) *testLimiter {
-	return &testLimiter{
-		limit:   limit,
-		window:  window,
-		now:     time.Now,
-		entries: make(map[string][]time.Time),
-	}
-}
-
-func (l *testLimiter) allow(sinkID string) bool {
-	if l == nil || l.limit <= 0 {
-		return true
-	}
-	now := l.now()
-	cutoff := now.Add(-l.window)
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	if len(l.entries) > MaxSinks {
-		for id, stamps := range l.entries {
-			kept := pruneStamps(stamps, cutoff)
-			if len(kept) == 0 {
-				delete(l.entries, id)
-			} else {
-				l.entries[id] = kept
-			}
-		}
-	}
-
-	stamps := pruneStamps(l.entries[sinkID], cutoff)
-	if len(stamps) >= l.limit {
-		l.entries[sinkID] = stamps
-		return false
-	}
-	l.entries[sinkID] = append(stamps, now)
-	return true
-}
-
-func pruneStamps(stamps []time.Time, cutoff time.Time) []time.Time {
-	kept := stamps[:0]
-	for _, ts := range stamps {
-		if ts.After(cutoff) {
-			kept = append(kept, ts)
-		}
-	}
-	return kept
-}
+const maxTestResponseDrainSize = 65536
 
 func (a *API) test(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "sink_id")
@@ -104,19 +36,19 @@ func (a *API) test(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if current.RetiredAt != nil {
 		return httpkit.Reply{}, problem.Fail(http.StatusConflict, "sink_retired", "Retired sinks cannot be tested.")
 	}
-	if !a.limiter.allow(current.ID) {
-		return httpkit.Reply{}, problem.Fail(http.StatusTooManyRequests, "sink_test_rate_limit", "Wait a minute before sending another test to this sink.")
+	if !a.limiter.Allow(current.ID) {
+		return httpkit.Reply{}, destination.TestRateLimitError()
 	}
 	var secret []byte
 	if credentialID != nil {
 		if a.secrets.Keys == nil {
 			code := "credential"
-			return httpkit.OK(testResult{Status: "failed", DurationMs: 0, ErrorCode: &code}), nil
+			return httpkit.OK(destination.TestResult{Status: "failed", DurationMs: 0, ErrorCode: &code}), nil
 		}
 		secret, err = a.secrets.Keys.Read(ctx, a.server.Pool, a.secrets.Installation, *credentialID, secrets.SinkCredential)
 		if err != nil {
 			code := "credential"
-			return httpkit.OK(testResult{Status: "failed", DurationMs: 0, ErrorCode: &code}), nil
+			return httpkit.OK(destination.TestResult{Status: "failed", DurationMs: 0, ErrorCode: &code}), nil
 		}
 		defer clear(secret)
 	}
@@ -124,7 +56,7 @@ func (a *API) test(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	return httpkit.OK(result), nil
 }
 
-func deliverTest(ctx context.Context, policy *egress.Policy, sink Definition, secret []byte, now time.Time) testResult {
+func deliverTest(ctx context.Context, policy *egress.Policy, sink Definition, secret []byte, now time.Time) destination.TestResult {
 	start := time.Now()
 	if policy == nil {
 		return failedTest(time.Since(start), "endpoint")
@@ -182,14 +114,14 @@ func deliverTest(ctx context.Context, policy *egress.Policy, sink Definition, se
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		return failedTest(time.Since(start), "status")
 	}
-	return testResult{
+	return destination.TestResult{
 		Status:     "delivered",
 		DurationMs: time.Since(start).Milliseconds(),
 	}
 }
 
-func failedTest(duration time.Duration, code string) testResult {
-	return testResult{
+func failedTest(duration time.Duration, code string) destination.TestResult {
+	return destination.TestResult{
 		Status:     "failed",
 		DurationMs: duration.Milliseconds(),
 		ErrorCode:  &code,

@@ -29,7 +29,7 @@ type API struct {
 	egress  *egress.Policy
 	secrets secrets.SecretStore
 	sender  *destination.Sender
-	limiter *testLimiter
+	limiter *destination.TestLimiter
 }
 
 func NewAPI(server *access.Server, policy *egress.Policy, store secrets.SecretStore) *API {
@@ -46,7 +46,7 @@ func NewAPIWithSender(server *access.Server, policy *egress.Policy, store secret
 		egress:  policy,
 		secrets: store,
 		sender:  sender,
-		limiter: newTestLimiter(testRateLimit, testRateWindow),
+		limiter: destination.NewTestLimiter(destination.TestRateLimit, destination.TestRateWindow, maxSinks),
 	}
 }
 

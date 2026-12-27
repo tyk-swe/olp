@@ -224,27 +224,3 @@ func TestDeliverTestErrorCodes(t *testing.T) {
 		}
 	})
 }
-
-func TestSinkTestLimiter(t *testing.T) {
-	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
-	limiter := newTestLimiter(2, time.Minute)
-	limiter.now = func() time.Time { return now }
-
-	if !limiter.allow("sink-a") {
-		t.Fatal("expected first request to be allowed")
-	}
-	if !limiter.allow("sink-a") {
-		t.Fatal("expected second request to be allowed")
-	}
-	if limiter.allow("sink-a") {
-		t.Fatal("expected third request within window to be rate limited")
-	}
-	if !limiter.allow("sink-b") {
-		t.Fatal("expected different sink to have independent budget")
-	}
-
-	now = now.Add(61 * time.Second)
-	if !limiter.allow("sink-a") {
-		t.Fatal("expected request after window expiry to be allowed")
-	}
-}

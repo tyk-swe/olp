@@ -114,26 +114,3 @@ func TestDeliverSignedSinkTest(t *testing.T) {
 		}
 	})
 }
-
-func TestSignedSinkTestLimiter(t *testing.T) {
-	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
-	limiter := newTestLimiter(2, time.Minute)
-	limiter.now = func() time.Time { return now }
-
-	if !limiter.allow("s1") {
-		t.Fatal("expected first request to be allowed")
-	}
-	if !limiter.allow("s1") {
-		t.Fatal("expected second request to be allowed")
-	}
-	if limiter.allow("s1") {
-		t.Fatal("expected third request to be rate limited")
-	}
-	if !limiter.allow("s2") {
-		t.Fatal("expected independent sink budget")
-	}
-	now = now.Add(61 * time.Second)
-	if !limiter.allow("s1") {
-		t.Fatal("expected request after window to be allowed")
-	}
-}
