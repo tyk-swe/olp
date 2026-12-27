@@ -60,7 +60,7 @@ func (e *PinnedExchange) Attach() {
 	fact.Ordinal = len(x.Accounting.facts) + 1
 	e.index = len(x.Accounting.facts)
 	x.Accounting.facts = append(x.Accounting.facts, fact)
-	x.Accounting.attemptCount, x.Accounting.attemptVendor = fact.Ordinal, fact.VendorID
+	x.Accounting.attemptCount, x.Accounting.attemptVendor, x.Accounting.attemptModel = fact.Ordinal, fact.VendorID, fact.UpstreamModel
 	x.Bindings.pinned = append(x.Bindings.pinned, e)
 	e.detached = nil
 }

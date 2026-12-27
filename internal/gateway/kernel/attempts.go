@@ -241,7 +241,13 @@ func afterQuota(scope string) routeFlow {
 func (r routeRun[Result]) rejected(attempt routing.Attempt, slot routing.Slot, rejection *AttemptFailure) routeStep[Result] {
 	x := r.call
 	x.Plan.Budget.spent++
-	x.Accounting.facts = append(x.Accounting.facts, r.server.settle.rejectedFact(x, attempt, slot, x.Plan.Budget.spent, rejection))
+	fact := r.server.settle.rejectedFact(x, attempt, slot, x.Plan.Budget.spent, rejection)
+	x.Accounting.facts = append(x.Accounting.facts, fact)
+	x.Accounting.attemptCount = x.Plan.Budget.spent
+	x.Accounting.attemptVendor = fact.VendorID
+	x.Accounting.attemptModel = fact.UpstreamModel
+	x.Accounting.attemptStartedAt = time.Time{}
+	x.Accounting.attemptRetry = 0
 	return routeStep[Result]{then: afterQuota(rejection.quota), seen: refusedBy(rejection)}
 }
 
@@ -260,6 +266,7 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 	fact := s.settle.newFact(x, attempt, slot, x.Plan.Budget.spent)
 	// Streams can persist accounting before dispatch returns.
 	fact.Retry, fact.Budgets = retry, hold.budgets
+	x.Accounting.attemptRetry = retry
 	if x.Accounting.guard.Engine != nil {
 		x.Accounting.guard.StartAttempt(fact.GuardrailDecisions)
 	}

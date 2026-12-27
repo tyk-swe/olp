@@ -38,6 +38,7 @@ type Identity struct {
 	durableID                   string
 	clientIP                    string
 	startedAt                   time.Time
+	now                         func() time.Time
 	release                     *release.Release
 	// trace is the request's observability span; a no-op when tracing is off.
 	trace *telemetry.RequestTrace
@@ -61,6 +62,13 @@ func (r *Identity) accountingID() string {
 	return cmp.Or(r.durableID, r.id)
 }
 
+func (r *Identity) currentTime() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
+}
+
 type incoming struct {
 	base             Identity
 	body             *ingress.MeasuredBody
@@ -68,7 +76,7 @@ type incoming struct {
 }
 
 func (s *Admission) mintedRequest(clientIP string, release *release.Release) incoming {
-	return incoming{base: Identity{id: ids.New(), clientIP: clientIP, startedAt: s.Now(), release: release}}
+	return incoming{base: Identity{id: ids.New(), clientIP: clientIP, startedAt: s.Now(), now: s.Now, release: release}}
 }
 
 // begin assigns the request identity, pins the release, and sets the
@@ -93,7 +101,7 @@ func (s *Admission) begin(w http.ResponseWriter, r *http.Request) incoming {
 	return incoming{
 		base: Identity{
 			id: id, durableID: durableID, clientIP: consumer.ClientIP(r, s.Config.TrustedProxies),
-			startedAt: s.Now(), release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted,
+			startedAt: s.Now(), now: s.Now, release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted,
 			permit: concurrency.PermitFromContext(r.Context()), delegationAssertion: strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")),
 			cacheDirectives: strings.Join(r.Header.Values("X-OLP-Cache"), ","), guardrailMetadata: r.Header.Get("X-OLP-Guardrails") == "true",
 		},
