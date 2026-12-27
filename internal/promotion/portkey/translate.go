@@ -9,16 +9,13 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
-
-	"github.com/oapi-codegen/nullable"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/promotion/importdoc"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -60,16 +57,14 @@ func Translate(rawJSON string) (Result, error) {
 	}
 
 	t := &translator{
-		providerByKey: make(map[providerKey]*providerBuilder),
-		usedProviders: make(map[string]int),
-		usedSlugs:     make(map[string]struct{}),
+		builder: importdoc.NewBuilder(),
 	}
 
 	if _, err := t.translateNode("", root, nodeDefaults{}, 0); err != nil {
 		return Result{}, err
 	}
 
-	if len(t.routes) == 0 {
+	if t.builder.RouteCount() == 0 {
 		return Result{}, problem.Invalid("targets", "Declare at least one valid Portkey target.")
 	}
 
@@ -77,48 +72,8 @@ func Translate(rawJSON string) (Result, error) {
 }
 
 type translator struct {
-	providers     []*providerBuilder
-	providerByKey map[providerKey]*providerBuilder
-	usedProviders map[string]int
-
-	routes    []*routeBuilder
-	usedSlugs map[string]struct{}
-
+	builder  *importdoc.Builder
 	warnings []contract.PortkeyImportWarning
-}
-
-type providerKey struct {
-	kind         connectors.Kind
-	authMode     connectors.AuthMode
-	endpoint     string
-	cloudRegion  string
-	cloudProject string
-	deployment   string
-	apiVersion   string
-	credIdentity string
-}
-
-type providerBuilder struct {
-	name                 string
-	kind                 connectors.Kind
-	authMode             connectors.AuthMode
-	endpoint             string
-	cloudRegion          string
-	cloudProject         string
-	deployment           string
-	apiVersion           string
-	inlineSecretStripped bool
-	models               map[string]contract.ConfigurationModelEntry
-}
-
-type routeBuilder struct {
-	slug             string
-	operations       []string
-	overallTimeoutMS int32
-	maxAttempts      int32
-	retry            *contract.RouteRetry
-	targets          []contract.ConfigurationRouteTarget
-	fallbacks        []contract.RouteFallback
 }
 
 type retrySpec struct {
@@ -183,7 +138,7 @@ func (t *translator) warnUnsupportedKey(path string) {
 	t.warn(path, "unsupported_key", path+" is not imported by OpenLLMProxy.")
 }
 
-func (t *translator) translateNode(path string, obj map[string]json.RawMessage, inherited nodeDefaults, depth int) (*routeBuilder, error) {
+func (t *translator) translateNode(path string, obj map[string]json.RawMessage, inherited nodeDefaults, depth int) (*importdoc.Route, error) {
 	node, err := t.parseNode(path, obj)
 	if err != nil {
 		return nil, err
@@ -246,7 +201,7 @@ func (t *translator) translateNode(path string, obj map[string]json.RawMessage, 
 	}
 }
 
-func (t *translator) translateSingleTarget(childPath string, raw json.RawMessage, parentName string, inherited nodeDefaults, depth int) (*routeBuilder, error) {
+func (t *translator) translateSingleTarget(childPath string, raw json.RawMessage, parentName string, inherited nodeDefaults, depth int) (*importdoc.Route, error) {
 	childObj, err := decodeJSONObject(raw, childPath)
 	if err != nil {
 		return nil, err
@@ -272,7 +227,7 @@ func (t *translator) translateSingleTarget(childPath string, raw json.RawMessage
 	return t.buildSingleLeafRoute(childNode, effDefaults)
 }
 
-func (t *translator) translateLoadbalance(node parsedNode, effDefaults nodeDefaults) (*routeBuilder, error) {
+func (t *translator) translateLoadbalance(node parsedNode, effDefaults nodeDefaults) (*importdoc.Route, error) {
 	type weightedLeaf struct {
 		node     parsedNode
 		defaults nodeDefaults
@@ -340,22 +295,22 @@ func (t *translator) translateLoadbalance(node parsedNode, effDefaults nodeDefau
 	slug := t.allocateSlug(joinPath(node.path, "name"), slugSource)
 	maxAttempts := int32(max(1+numRetries, len(routeTargets)+numRetries))
 
-	rb := &routeBuilder{
-		slug:             slug,
-		operations:       []string{"generation"},
-		overallTimeoutMS: overallTimeoutMS,
-		maxAttempts:      maxAttempts,
-		retry:            retry,
-		targets:          routeTargets,
+	rb := &importdoc.Route{
+		Slug:             slug,
+		Operations:       []string{"generation"},
+		OverallTimeoutMS: overallTimeoutMS,
+		MaxAttempts:      maxAttempts,
+		Retry:            retry,
+		Targets:          routeTargets,
 	}
-	t.routes = append(t.routes, rb)
+	t.builder.AddRoute(rb)
 	return rb, nil
 }
 
-func (t *translator) translateFallback(node parsedNode, effDefaults nodeDefaults, depth int) (*routeBuilder, error) {
+func (t *translator) translateFallback(node parsedNode, effDefaults nodeDefaults, depth int) (*importdoc.Route, error) {
 	conditions := fallbackConditions(node.strategy.onStatusCodes)
 
-	var primary *routeBuilder
+	var primary *importdoc.Route
 	for i, raw := range node.targets {
 		childPath := joinPath(node.path, fmt.Sprintf("targets[%d]", i))
 		childObj, err := decodeJSONObject(raw, childPath)
@@ -369,8 +324,8 @@ func (t *translator) translateFallback(node parsedNode, effDefaults nodeDefaults
 			}
 		}
 
-		if primary != nil && len(primary.fallbacks) >= maxFallbacks {
-			t.warn(childPath, "fallback_limit_exceeded", fmt.Sprintf("Route %q exceeded OpenLLMProxy limit of %d fallbacks; %s was skipped.", primary.slug, maxFallbacks, childPath))
+		if primary != nil && len(primary.Fallbacks) >= maxFallbacks {
+			t.warn(childPath, "fallback_limit_exceeded", fmt.Sprintf("Route %q exceeded OpenLLMProxy limit of %d fallbacks; %s was skipped.", primary.Slug, maxFallbacks, childPath))
 			continue
 		}
 
@@ -385,12 +340,12 @@ func (t *translator) translateFallback(node parsedNode, effDefaults nodeDefaults
 			primary = childRoute
 			continue
 		}
-		if childRoute.slug == primary.slug {
-			t.warn(childPath, "self_fallback_skipped", fmt.Sprintf("Self-fallback on %q was skipped.", primary.slug))
+		if childRoute.Slug == primary.Slug {
+			t.warn(childPath, "self_fallback_skipped", fmt.Sprintf("Self-fallback on %q was skipped.", primary.Slug))
 			continue
 		}
-		primary.fallbacks = append(primary.fallbacks, contract.RouteFallback{
-			Route: childRoute.slug,
+		primary.Fallbacks = append(primary.Fallbacks, contract.RouteFallback{
+			Route: childRoute.Slug,
 			On:    slices.Clone(conditions),
 		})
 	}
@@ -400,7 +355,7 @@ func (t *translator) translateFallback(node parsedNode, effDefaults nodeDefaults
 	return primary, nil
 }
 
-func (t *translator) buildSingleLeafRoute(node parsedNode, defaults nodeDefaults) (*routeBuilder, error) {
+func (t *translator) buildSingleLeafRoute(node parsedNode, defaults nodeDefaults) (*importdoc.Route, error) {
 	target, upstreamModel, err := t.resolveAndBuildTarget(node, defaults, 0, 1)
 	if err != nil {
 		return nil, err
@@ -422,15 +377,15 @@ func (t *translator) buildSingleLeafRoute(node parsedNode, defaults nodeDefaults
 	}
 	slug := t.allocateSlug(slugPath, slugSource)
 
-	rb := &routeBuilder{
-		slug:             slug,
-		operations:       []string{"generation"},
-		overallTimeoutMS: overallTimeoutMS,
-		maxAttempts:      int32(1 + numRetries),
-		retry:            retry,
-		targets:          []contract.ConfigurationRouteTarget{target},
+	rb := &importdoc.Route{
+		Slug:             slug,
+		Operations:       []string{"generation"},
+		OverallTimeoutMS: overallTimeoutMS,
+		MaxAttempts:      int32(1 + numRetries),
+		Retry:            retry,
+		Targets:          []contract.ConfigurationRouteTarget{target},
 	}
-	t.routes = append(t.routes, rb)
+	t.builder.AddRoute(rb)
 	return rb, nil
 }
 
@@ -440,24 +395,29 @@ func (t *translator) resolveAndBuildTarget(node parsedNode, defaults nodeDefault
 		return contract.ConfigurationRouteTarget{}, "", err
 	}
 
-	provider := t.ensureProvider(resolved, node.secret)
-	if node.secret.inline && connectors.SecretRequired(provider.authMode) {
+	provider := t.builder.EnsureProvider(importdoc.ProviderSpec{
+		BaseName:             resolved.baseName,
+		Kind:                 resolved.kind,
+		AuthMode:             resolved.authMode,
+		Endpoint:             resolved.endpoint,
+		CloudRegion:          resolved.cloudRegion,
+		CloudProject:         resolved.cloudProject,
+		Deployment:           resolved.deployment,
+		APIVersion:           resolved.apiVersion,
+		InlineSecretStripped: node.secret.inline,
+	})
+	if node.secret.inline && connectors.SecretRequired(provider.AuthMode) {
 		for _, field := range node.secret.strippedFields {
 			fieldPath := joinPath(node.path, field)
 			t.warn(
 				fieldPath,
 				"inline_secret_stripped",
-				fmt.Sprintf("Inline secret in %s was stripped; bind credential %s/primary during plan or apply.", fieldPath, provider.name),
+				fmt.Sprintf("Inline secret in %s was stripped; bind credential %s/primary during plan or apply.", fieldPath, provider.Name),
 			)
 		}
 	}
 
-	provider.models[resolved.upstreamModel] = contract.ConfigurationModelEntry{
-		Capabilities:  []contract.ConfigurationCapabilityEntry{},
-		DisplayName:   resolved.upstreamModel,
-		Enabled:       true,
-		UpstreamModel: resolved.upstreamModel,
-	}
+	provider.AddModel(resolved.upstreamModel)
 
 	targetTimeoutMS := int32(defaultTargetTimeoutMS)
 	if defaults.hasTimeout {
@@ -466,7 +426,7 @@ func (t *translator) resolveAndBuildTarget(node parsedNode, defaults nodeDefault
 
 	return contract.ConfigurationRouteTarget{
 		Priority:      priority,
-		Provider:      provider.name,
+		Provider:      provider.Name,
 		ProviderModel: resolved.upstreamModel,
 		TimeoutMs:     targetTimeoutMS,
 		Weight:        weight,
@@ -808,7 +768,7 @@ func (t *translator) resolveProvider(node parsedNode) (resolvedProvider, error) 
 			t.warn(joinPath(node.path, "api_version"), "default_applied", fmt.Sprintf("Defaulted %s to %s.", joinPath(node.path, "api_version"), defaultAzureAPIVersion))
 		}
 		return resolvedProvider{
-			baseName:      "azure-" + sanitizeName(deployment),
+			baseName:      "azure-" + importdoc.SanitizeName(deployment),
 			kind:          connectors.KindAzureOpenAI,
 			authMode:      connectors.AuthAPIKey,
 			endpoint:      endpoint,
@@ -868,7 +828,7 @@ func (t *translator) resolveProvider(node parsedNode) (resolvedProvider, error) 
 			authMode = connectors.AuthAPIKey
 		}
 		return resolvedProvider{
-			baseName:      sanitizeName(node.provider),
+			baseName:      importdoc.SanitizeName(node.provider),
 			kind:          connectors.KindOpenAICompatible,
 			authMode:      authMode,
 			endpoint:      node.customHost,
@@ -877,179 +837,24 @@ func (t *translator) resolveProvider(node parsedNode) (resolvedProvider, error) 
 	}
 }
 
-func (t *translator) ensureProvider(resolved resolvedProvider, secret secretSpec) *providerBuilder {
-	credID := ""
-	if secret.inline {
-		credID = "__inline__"
-	}
-	key := providerKey{
-		kind:         resolved.kind,
-		authMode:     resolved.authMode,
-		endpoint:     resolved.endpoint,
-		cloudRegion:  resolved.cloudRegion,
-		cloudProject: resolved.cloudProject,
-		deployment:   resolved.deployment,
-		apiVersion:   resolved.apiVersion,
-		credIdentity: credID,
-	}
-	if existing, ok := t.providerByKey[key]; ok {
-		if secret.inline {
-			existing.inlineSecretStripped = true
-		}
-		return existing
-	}
-
-	base := resolved.baseName
-	if len(base) > 90 {
-		base = base[:90]
-	}
-	count := t.usedProviders[base]
-	t.usedProviders[base] = count + 1
-	name := base
-	if count > 0 {
-		name = fmt.Sprintf("%s-%d", base, count+1)
-	}
-
-	pb := &providerBuilder{
-		name:                 name,
-		kind:                 resolved.kind,
-		authMode:             resolved.authMode,
-		endpoint:             resolved.endpoint,
-		cloudRegion:          resolved.cloudRegion,
-		cloudProject:         resolved.cloudProject,
-		deployment:           resolved.deployment,
-		apiVersion:           resolved.apiVersion,
-		inlineSecretStripped: secret.inline,
-		models:               make(map[string]contract.ConfigurationModelEntry),
-	}
-	t.providers = append(t.providers, pb)
-	t.providerByKey[key] = pb
-	return pb
-}
-
 func (t *translator) allocateSlug(warnPath, raw string) string {
-	slug := sanitizeRouteSlug(raw)
-	if slug != raw && raw != defaultRouteSlug {
+	slug, normalized := t.builder.AllocateRouteSlug(raw)
+	if normalized && raw != defaultRouteSlug {
 		t.warn(warnPath, "slug_normalized", fmt.Sprintf("Normalized route slug %q to %q.", raw, slug))
 	}
-	baseSlug := slug
-	for n := 2; ; n++ {
-		if _, exists := t.usedSlugs[slug]; !exists {
-			break
-		}
-		suffix := "-" + strconv.Itoa(n)
-		if len(baseSlug)+len(suffix) > 128 {
-			slug = baseSlug[:128-len(suffix)] + suffix
-		} else {
-			slug = baseSlug + suffix
-		}
-	}
-	t.usedSlugs[slug] = struct{}{}
 	return slug
 }
 
 func (t *translator) build() Result {
-	sortedProviders := slices.Clone(t.providers)
-	slices.SortFunc(sortedProviders, func(a, b *providerBuilder) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)), cmp.Compare(a.name, b.name))
-	})
-
-	providers := make([]contract.ConfigurationProviderEntry, 0, len(sortedProviders))
-	credentials := make([]contract.PortkeyCredentialSlot, 0, len(sortedProviders))
-
-	for _, pb := range sortedProviders {
-		profileID, profileRev := connectors.ProfileDefaults(pb.kind, "", "")
-		cfg := contract.ProviderConfiguration{
-			Kind:            contract.ProviderKind(pb.kind),
-			AuthMode:        contract.ProviderAuthMode(pb.authMode),
-			ProfileId:       profileID,
-			ProfileRevision: profileRev,
-		}
-		if pb.endpoint != "" {
-			cfg.Endpoint = nullable.NewNullableWithValue(pb.endpoint)
-		}
-		if pb.cloudRegion != "" {
-			cfg.CloudRegion = nullable.NewNullableWithValue(pb.cloudRegion)
-		}
-		if pb.cloudProject != "" {
-			cfg.CloudProject = nullable.NewNullableWithValue(pb.cloudProject)
-		}
-		if pb.deployment != "" {
-			cfg.Deployment = nullable.NewNullableWithValue(pb.deployment)
-		}
-		if pb.apiVersion != "" {
-			cfg.ApiVersion = nullable.NewNullableWithValue(pb.apiVersion)
-		}
-
-		models := make([]contract.ConfigurationModelEntry, 0, len(pb.models))
-		for _, m := range pb.models {
-			models = append(models, m)
-		}
-		slices.SortFunc(models, func(a, b contract.ConfigurationModelEntry) int {
-			return cmp.Compare(a.UpstreamModel, b.UpstreamModel)
+	doc, slots := t.builder.Build()
+	credentials := make([]contract.PortkeyCredentialSlot, 0, len(slots))
+	for _, slot := range slots {
+		credentials = append(credentials, contract.PortkeyCredentialSlot{
+			CredentialRef:        slot.CredentialRef,
+			InlineSecretStripped: slot.InlineSecretStripped,
+			Provider:             slot.Provider,
+			SourceEnv:            slot.SourceEnv,
 		})
-
-		slot := contract.ConfigurationSlotEntry{
-			Name:      "primary",
-			IsDefault: true,
-			Enabled:   true,
-			Position:  0,
-			Priority:  0,
-			Weight:    1,
-			Limits: contract.ConfigurationSlotLimits{
-				MaxConcurrency:    nullable.NewNullNullable[int64](),
-				RequestsPerMinute: nullable.NewNullNullable[int64](),
-				TokensPerMinute:   nullable.NewNullNullable[int64](),
-			},
-			Restrictions: contract.ConfigurationSlotRestrictions{
-				AllowedApiKeys: []string{},
-				AllowedModels:  []string{},
-				AllowedRoutes:  []string{},
-			},
-		}
-		if connectors.SecretRequired(pb.authMode) {
-			ref := pb.name + "/primary"
-			slot.CredentialRef = nullable.NewNullableWithValue(ref)
-			credentials = append(credentials, contract.PortkeyCredentialSlot{
-				CredentialRef:        ref,
-				Provider:             pb.name,
-				InlineSecretStripped: pb.inlineSecretStripped,
-			})
-		} else {
-			slot.CredentialRef = nullable.NewNullNullable[string]()
-		}
-
-		providers = append(providers, contract.ConfigurationProviderEntry{
-			Name:          pb.name,
-			Project:       nullable.NewNullNullable[string](),
-			Configuration: cfg,
-			Models:        models,
-			Slots:         []contract.ConfigurationSlotEntry{slot},
-		})
-	}
-
-	sortedRoutes := slices.Clone(t.routes)
-	slices.SortFunc(sortedRoutes, func(a, b *routeBuilder) int {
-		return cmp.Compare(a.slug, b.slug)
-	})
-
-	routes := make([]contract.ConfigurationRouteEntry, 0, len(sortedRoutes))
-	for _, rb := range sortedRoutes {
-		entry := contract.ConfigurationRouteEntry{
-			Slug:             rb.slug,
-			Project:          nullable.NewNullNullable[string](),
-			Operations:       rb.operations,
-			OverallTimeoutMs: rb.overallTimeoutMS,
-			MaxAttempts:      rb.maxAttempts,
-			Retry:            rb.retry,
-			RoutingPolicy:    nullable.NewNullNullable[contract.RoutingPolicy](),
-			Targets:          rb.targets,
-		}
-		if len(rb.fallbacks) > 0 {
-			fb := rb.fallbacks
-			entry.Fallbacks = &fb
-		}
-		routes = append(routes, entry)
 	}
 
 	warnings := t.warnings
@@ -1058,13 +863,7 @@ func (t *translator) build() Result {
 	}
 
 	return Result{
-		Document: contract.ConfigurationDocument{
-			ApiVersion: contract.ConfigurationDocumentApiVersionOpenllmproxyDevconfigv2,
-			Projects:   []contract.ConfigurationProjectEntry{},
-			Providers:  providers,
-			Routes:     routes,
-			Pricing:    nullable.NewNullNullable[contract.ConfigurationPricingEntry](),
-		},
+		Document:            doc,
 		RequiredCredentials: credentials,
 		Warnings:            warnings,
 	}
@@ -1228,53 +1027,4 @@ func decodeIntSlice(raw json.RawMessage, field string) ([]int, error) {
 		out = append(out, n)
 	}
 	return out, nil
-}
-
-func sanitizeName(raw string) string {
-	var b strings.Builder
-	prevDash := false
-	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-			prevDash = false
-		} else if !prevDash && b.Len() > 0 {
-			b.WriteByte('-')
-			prevDash = true
-		}
-	}
-	out := strings.TrimRight(b.String(), "-")
-	if out == "" {
-		return "provider"
-	}
-	return out
-}
-
-func sanitizeRouteSlug(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if ids.ValidRouteSlug(trimmed) {
-		return trimmed
-	}
-	var b strings.Builder
-	for _, r := range trimmed {
-		switch {
-		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'):
-			b.WriteRune(r)
-		case r == '.' || r == '_' || r == ':' || r == '@' || r == '-':
-			if b.Len() > 0 {
-				b.WriteRune(r)
-			}
-		default:
-			if b.Len() > 0 {
-				b.WriteByte('-')
-			}
-		}
-	}
-	out := strings.TrimRight(b.String(), "-")
-	if len(out) > 128 {
-		out = out[:128]
-	}
-	if !ids.ValidRouteSlug(out) {
-		return "route"
-	}
-	return out
 }

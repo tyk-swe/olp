@@ -129,25 +129,9 @@ func (s *API) importLiteLLM(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	names := promotion.NamesOf(result.Document)
-	parsedProviders, err := provider.ParseAll(result.Document.Providers, names, s.providers)
-	if err != nil {
+	if err := s.normalizeImportDocument(&result.Document); err != nil {
 		return httpkit.Reply{}, err
 	}
-	parsedRoutes, err := route.Parse(result.Document)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	renderedProviders, err := provider.Render(parsedProviders)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	renderedRoutes, err := route.Render(parsedRoutes.Configuration)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	result.Document.Providers = renderedProviders
-	result.Document.Routes = renderedRoutes
 	return httpkit.OK(contract.LiteLLMImportResponse{
 		Document:            result.Document,
 		RequiredCredentials: result.RequiredCredentials,
@@ -164,30 +148,37 @@ func (s *API) importPortkey(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	names := promotion.NamesOf(result.Document)
-	parsedProviders, err := provider.ParseAll(result.Document.Providers, names, s.providers)
-	if err != nil {
+	if err := s.normalizeImportDocument(&result.Document); err != nil {
 		return httpkit.Reply{}, err
 	}
-	parsedRoutes, err := route.Parse(result.Document)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	renderedProviders, err := provider.Render(parsedProviders)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	renderedRoutes, err := route.Render(parsedRoutes.Configuration)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	result.Document.Providers = renderedProviders
-	result.Document.Routes = renderedRoutes
 	return httpkit.OK(contract.PortkeyImportResponse{
 		Document:            result.Document,
 		RequiredCredentials: result.RequiredCredentials,
 		Warnings:            result.Warnings,
 	}), nil
+}
+
+func (s *API) normalizeImportDocument(doc *contract.ConfigurationDocument) error {
+	names := promotion.NamesOf(*doc)
+	parsedProviders, err := provider.ParseAll(doc.Providers, names, s.providers)
+	if err != nil {
+		return err
+	}
+	parsedRoutes, err := route.Parse(*doc)
+	if err != nil {
+		return err
+	}
+	renderedProviders, err := provider.Render(parsedProviders)
+	if err != nil {
+		return err
+	}
+	renderedRoutes, err := route.Render(parsedRoutes.Configuration)
+	if err != nil {
+		return err
+	}
+	doc.Providers = renderedProviders
+	doc.Routes = renderedRoutes
+	return nil
 }
 
 func (s *API) plan(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
