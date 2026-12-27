@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
@@ -45,19 +46,39 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.access.Route(mux, "POST /api/v1/evals/runs/{run_id}/cancel", s.cancelRun)
 }
 
+func projectFilterParam(r *http.Request, p authz.Principal) (string, error) {
+	projectFilter := r.URL.Query().Get("project_id")
+	if projectFilter == "" {
+		return "", nil
+	}
+	if !ids.Valid(projectFilter) {
+		return "", problem.Invalid("project_id", "Use a valid project UUID.")
+	}
+	if err := p.Project(&projectFilter, authz.View); err != nil {
+		return "", err
+	}
+	return projectFilter, nil
+}
+
+func decodeDatasetItemWrite(r *http.Request) (DatasetItemWrite, error) {
+	var in DatasetItemWrite
+	if err := httpwire.DecodeUnique(r, &in, 256<<10); err != nil {
+		return DatasetItemWrite{}, err
+	}
+	if err := in.Validate(); err != nil {
+		return DatasetItemWrite{}, problem.Invalid("item", err.Error())
+	}
+	return in, nil
+}
+
 func (s *Server) listDatasets(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	projectFilter := r.URL.Query().Get("project_id")
-	if projectFilter != "" {
-		if !ids.Valid(projectFilter) {
-			return httpkit.Reply{}, problem.Invalid("project_id", "Use a valid project UUID.")
-		}
-		if err := p.Project(&projectFilter, authz.View); err != nil {
-			return httpkit.Reply{}, err
-		}
+	projectFilter, err := projectFilterParam(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
 	}
 	items, err := ListDatasets(r.Context(), s.access.Pool, p.AllProjects, p.ProjectIDs(), projectFilter, page.Before, page.Limit+1)
 	if err != nil {
@@ -77,19 +98,13 @@ func (s *Server) createDataset(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err := p.Project(&in.ProjectID, authz.Change); err != nil {
 		return httpkit.Reply{}, err
 	}
-	tx, err := s.access.Pool.Begin(r.Context())
+	created, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (Dataset, error) {
+		if err := s.access.RequireProject(r.Context(), tx, p, &in.ProjectID); err != nil {
+			return Dataset{}, err
+		}
+		return CreateDataset(r.Context(), tx, p.UserID(), in)
+	})
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	if err := s.access.RequireProject(r.Context(), tx, p, &in.ProjectID); err != nil {
-		return httpkit.Reply{}, err
-	}
-	created, err := CreateDataset(r.Context(), tx, p.UserID(), in)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{
@@ -142,16 +157,10 @@ func (s *Server) updateDataset(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err := in.Validate(); err != nil {
 		return httpkit.Reply{}, problem.Invalid("dataset", err.Error())
 	}
-	tx, err := s.access.Pool.Begin(r.Context())
+	updated, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (Dataset, error) {
+		return UpdateDataset(r.Context(), tx, current, in)
+	})
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	updated, err := UpdateDataset(r.Context(), tx, current, in)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Detail(updated, updated.ETag), nil
@@ -162,15 +171,9 @@ func (s *Server) deleteDataset(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	tx, err := s.access.Pool.Begin(r.Context())
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	if err := DeleteDataset(r.Context(), tx, current.ID); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
+	if err := database.WithTx(r.Context(), s.access.Pool, func(tx pgx.Tx) error {
+		return DeleteDataset(r.Context(), tx, current.ID)
+	}); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{Status: http.StatusNoContent}, nil
@@ -193,23 +196,14 @@ func (s *Server) createItem(r *http.Request, p authz.Principal) (httpkit.Reply, 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	var in DatasetItemWrite
-	if err := httpwire.DecodeUnique(r, &in, 256<<10); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := in.Validate(); err != nil {
-		return httpkit.Reply{}, problem.Invalid("item", err.Error())
-	}
-	tx, err := s.access.Pool.Begin(r.Context())
+	in, err := decodeDatasetItemWrite(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	item, err := CreateDatasetItem(r.Context(), tx, d.ID, in)
+	item, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (DatasetItem, error) {
+		return CreateDatasetItem(r.Context(), tx, d.ID, in)
+	})
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{Status: http.StatusCreated, Body: item}, nil
@@ -224,23 +218,14 @@ func (s *Server) updateItem(r *http.Request, p authz.Principal) (httpkit.Reply, 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	var in DatasetItemWrite
-	if err := httpwire.DecodeUnique(r, &in, 256<<10); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := in.Validate(); err != nil {
-		return httpkit.Reply{}, problem.Invalid("item", err.Error())
-	}
-	tx, err := s.access.Pool.Begin(r.Context())
+	in, err := decodeDatasetItemWrite(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	item, err := UpdateDatasetItem(r.Context(), tx, d.ID, itemID, in)
+	item, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (DatasetItem, error) {
+		return UpdateDatasetItem(r.Context(), tx, d.ID, itemID, in)
+	})
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(item), nil
@@ -255,15 +240,9 @@ func (s *Server) deleteItem(r *http.Request, p authz.Principal) (httpkit.Reply, 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	tx, err := s.access.Pool.Begin(r.Context())
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	if err := DeleteDatasetItem(r.Context(), tx, d.ID, itemID); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
+	if err := database.WithTx(r.Context(), s.access.Pool, func(tx pgx.Tx) error {
+		return DeleteDatasetItem(r.Context(), tx, d.ID, itemID)
+	}); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{Status: http.StatusNoContent}, nil
@@ -274,16 +253,11 @@ func (s *Server) listRuns(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	q := r.URL.Query()
-	projectFilter := q.Get("project_id")
-	if projectFilter != "" {
-		if !ids.Valid(projectFilter) {
-			return httpkit.Reply{}, problem.Invalid("project_id", "Use a valid project UUID.")
-		}
-		if err := p.Project(&projectFilter, authz.View); err != nil {
-			return httpkit.Reply{}, err
-		}
+	projectFilter, err := projectFilterParam(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
 	}
+	q := r.URL.Query()
 	promptFilter := q.Get("prompt_id")
 	if promptFilter != "" && !ids.Valid(promptFilter) {
 		return httpkit.Reply{}, problem.Invalid("prompt_id", "Use a valid prompt UUID.")
@@ -357,15 +331,9 @@ func (s *Server) createRun(r *http.Request, p authz.Principal) (httpkit.Reply, e
 		CreatedAt:  time.Now().UTC(),
 	}
 
-	tx, err := s.access.Pool.Begin(r.Context())
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	if err := InsertEvalRun(r.Context(), tx, run, p.UserID()); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
+	if err := database.WithTx(r.Context(), s.access.Pool, func(tx pgx.Tx) error {
+		return InsertEvalRun(r.Context(), tx, run, p.UserID())
+	}); err != nil {
 		return httpkit.Reply{}, err
 	}
 
@@ -377,16 +345,28 @@ func (s *Server) createRun(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	}, nil
 }
 
-func (s *Server) getRun(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) visibleRun(r *http.Request, p authz.Principal, write bool) (EvalRun, error) {
 	id, err := httpkit.IDParam(r, "run_id")
 	if err != nil {
-		return httpkit.Reply{}, err
+		return EvalRun{}, err
 	}
 	run, err := LoadEvalRun(r.Context(), s.access.Pool, id)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return EvalRun{}, err
 	}
-	if err := p.Project(&run.ProjectID, authz.View); err != nil {
+	perm := authz.View
+	if write {
+		perm = authz.Change
+	}
+	if err := p.Project(&run.ProjectID, perm); err != nil {
+		return EvalRun{}, err
+	}
+	return run, nil
+}
+
+func (s *Server) getRun(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	run, err := s.visibleRun(r, p, false)
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	results, err := ListEvalRunResults(r.Context(), s.access.Pool, run.ID)
@@ -397,15 +377,8 @@ func (s *Server) getRun(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 }
 
 func (s *Server) cancelRun(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "run_id")
+	run, err := s.visibleRun(r, p, true)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	run, err := LoadEvalRun(r.Context(), s.access.Pool, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(&run.ProjectID, authz.Change); err != nil {
 		return httpkit.Reply{}, err
 	}
 	s.runner.Cancel(run.ID)
