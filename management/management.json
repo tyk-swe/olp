@@ -23299,6 +23299,25 @@
               "minimum": -10,
               "type": "number"
             }
+          },
+          {
+            "description": "Full-text search query (PostgreSQL websearch syntax) across locally retained non-expired captured payloads. Capped at 200 characters.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter requests by whether a non-expired locally retained redacted payload is available.",
+            "in": "query",
+            "name": "has_payload",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -23830,6 +23849,57 @@
           {
             "managementToken": [
               "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/payload": {
+      "get": {
+        "operationId": "get_request_payload",
+        "summary": "Get locally retained redacted request payload",
+        "description": "Return the non-expired locally retained redacted input, output, and tool calls for a request within the caller's authorized projects. Every successful read records an audit log event.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestPayloadResponse"
+                }
+              }
+            },
+            "description": "Redacted locally retained request payload"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read_payloads"
+            ]
+          },
+          {
+            "managementToken": [
+              "read_payloads"
             ]
           }
         ],
@@ -52848,6 +52918,7 @@
           "local_login",
           "manage_plugins",
           "manage_organization",
+          "read_payloads",
           "self_keys"
         ],
         "type": "string"
@@ -52972,7 +53043,8 @@
           "access_read",
           "access",
           "manage_projects",
-          "manage_organization"
+          "manage_organization",
+          "read_payloads"
         ],
         "type": "string"
       },
@@ -61359,6 +61431,18 @@
                   "$ref": "#/components/schemas/RequestFeedbackEntry"
                 },
                 "type": "array"
+              },
+              "local_payload_available": {
+                "description": "True when a non-expired locally retained redacted payload exists for this request.",
+                "type": "boolean"
+              },
+              "local_payload_expires_at": {
+                "description": "Expiry timestamp of the locally retained redacted payload record, if present (including recently expired rows not yet purged).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -61982,6 +62066,73 @@
           "retained_settlement"
         ],
         "type": "string"
+      },
+      "RequestPayloadResponse": {
+        "description": "Locally retained redacted payload for a single request.",
+        "properties": {
+          "byte_size": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "captured_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "input": {
+            "additionalProperties": true,
+            "description": "Redacted request input payload object, or null if input was not captured.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "output": {
+            "description": "Redacted response output text, or null if output was not captured.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "policy_id": {
+            "description": "Capture policy ID that stored this payload, or null if the policy was deleted.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tool_calls": {
+            "description": "Redacted tool call entries, or null if tool calls were not captured.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "request_id",
+          "policy_id",
+          "input",
+          "output",
+          "tool_calls",
+          "byte_size",
+          "captured_at",
+          "expires_at"
+        ],
+        "type": "object"
       },
       "RequestSummary": {
         "allOf": [

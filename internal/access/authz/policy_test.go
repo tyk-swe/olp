@@ -32,6 +32,7 @@ func TestRoleAndDelegationMatrix(t *testing.T) {
 		{LocalLogin, "local_login", 1, true, false},
 		{ManagePlugins, "manage_plugins", 1, true, false},
 		{ManageOrganization, "manage_organization", 3, false, true},
+		{ReadPayloads, "read_payloads", 3, false, true},
 	}
 	if len(Operations()) != len(matrix) {
 		t.Fatal("update permission matrix", Operations())

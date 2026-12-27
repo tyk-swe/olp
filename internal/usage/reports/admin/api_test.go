@@ -283,3 +283,30 @@ func TestRequestAndUsageFiltersParseMultiTagAttributionAndSession(t *testing.T) 
 		t.Fatalf("empty attribution value gave %d %s, want 400 invalid_filter", p.Status, p.Code)
 	}
 }
+
+func TestRequestFiltersParseSearchAndHasPayload(t *testing.T) {
+	api := &API{}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/requests?search=guardrail+blocked&has_payload=true", nil)
+	rf, err := api.requestFilters(req, authz.Principal{AllProjects: true})
+	if err != nil {
+		t.Fatalf("requestFilters search + has_payload: %v", err)
+	}
+	if rf.Search == nil || *rf.Search != "guardrail blocked" {
+		t.Fatalf("Search = %v, want guardrail blocked", rf.Search)
+	}
+	if rf.HasPayload == nil || !*rf.HasPayload {
+		t.Fatalf("HasPayload = %v, want true", rf.HasPayload)
+	}
+
+	badBoolReq := httptest.NewRequest(http.MethodGet, "/api/v1/requests?has_payload=maybe", nil)
+	_, err = api.requestFilters(badBoolReq, authz.Principal{AllProjects: true})
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("bad has_payload gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	conflictReq := httptest.NewRequest(http.MethodGet, "/api/v1/requests?search=refund&has_payload=false", nil)
+	_, err = api.requestFilters(conflictReq, authz.Principal{AllProjects: true})
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("search + has_payload=false gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+}

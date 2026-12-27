@@ -5,6 +5,7 @@
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestDetail } from '#lib/features/usage/history/api.js';
   import RequestFacts from './RequestFacts.svelte';
+  import RequestCapturedPayload from './RequestCapturedPayload.svelte';
   import AttemptTimeline from './AttemptTimeline.svelte';
   let { detail }: { detail: CreateQueryResult<RequestDetail> } = $props();
 
@@ -41,6 +42,7 @@
       </p>
     {/if}
     <RequestFacts data={detail.data} />
+    <RequestCapturedPayload data={detail.data} />
     <AttemptTimeline data={detail.data} />
   {/if}
 </QueryView>

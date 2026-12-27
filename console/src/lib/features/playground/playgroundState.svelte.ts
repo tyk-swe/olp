@@ -2,6 +2,8 @@ import { page } from '$app/state';
 import { createQuery } from '@tanstack/svelte-query';
 import { onDestroy, untrack } from 'svelte';
 import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
+import { getRequestPayload } from '#lib/features/usage/history/api.js';
+import { errorMessage } from '#lib/management/http.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
 import {
@@ -22,6 +24,7 @@ import { PlaygroundInspection } from './playgroundInspection.svelte';
 import { PromptLibraryState } from './promptLibraryState.svelte';
 import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
 import { resolvePlaygroundInitialParams, type PlaygroundInitialParams } from './playgroundParams';
+import { extractReplayFields } from './replayPayload';
 import { StreamCapabilityCheck } from './streamCapability.svelte';
 import {
   buildPlaygroundRequest,
@@ -121,7 +124,12 @@ export class PlaygroundState {
   audioFormat = $state<TranslationFormat>('json');
   validationError = $state('');
   validationField = $state<PlaygroundValidationField | null>(null);
+  replayRequestId = $state<string | null>(null);
+  replayLoading = $state(false);
+  replayLoaded = $state(false);
+  replayError = $state('');
   private boundWildcardSlug = $state<string | null>(null);
+  private replayController: AbortController | null = null;
 
   routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   selectedRoute = $derived(resolveRequestRoute(this.routes.data ?? [], this.model));
@@ -176,6 +184,11 @@ export class PlaygroundState {
     this.toolChoice = 'auto';
     this.validationError = '';
     this.validationField = null;
+    this.replayController?.abort();
+    this.replayController = null;
+    this.replayLoading = false;
+    this.replayLoaded = false;
+    this.replayError = '';
     this.boundWildcardSlug = null;
     this.inspection.reset();
   });
@@ -833,7 +846,8 @@ export class PlaygroundState {
       surface: explicit?.surface || searchParams?.get('surface') || '',
       operation: explicit?.operation || searchParams?.get('operation') || '',
       prompt: explicit?.prompt || searchParams?.get('prompt') || '',
-      revision: explicit?.revision || searchParams?.get('revision') || ''
+      revision: explicit?.revision || searchParams?.get('revision') || '',
+      replayRequestId: explicit?.replayRequestId || searchParams?.get('replay_request_id') || ''
     });
 
     if (hydrated.route) {
@@ -847,6 +861,9 @@ export class PlaygroundState {
     this.surface = hydrated.surface;
     if (hydrated.prompt) {
       void this.promptLibrary.loadPrompt(hydrated.prompt, hydrated.revision || undefined);
+    }
+    if (hydrated.replayRequestId) {
+      void this.loadReplayRequest(hydrated.replayRequestId);
     }
 
     $effect(() => {
@@ -882,9 +899,51 @@ export class PlaygroundState {
 
     onDestroy(() => {
       this.publicApiKey = '';
+      this.replayController?.abort();
+      this.replayController = null;
       this.streamCapability.cancel();
       this.execution.cancel();
       this.compare.cancelAll();
     });
+  }
+
+  async loadReplayRequest(requestId: string): Promise<void> {
+    const trimmed = requestId.trim();
+    if (!trimmed) return;
+    this.replayController?.abort();
+    const controller = new AbortController();
+    this.replayController = controller;
+    const isCurrent = this.capturePrincipal();
+    this.replayRequestId = trimmed;
+    this.replayLoading = true;
+    this.replayLoaded = false;
+    this.replayError = '';
+    try {
+      const payload = await getRequestPayload(trimmed, controller.signal);
+      if (controller.signal.aborted || !isCurrent()) return;
+      const fields = extractReplayFields(payload);
+      this.systemPrompt = fields.systemPrompt;
+      this.messages = fields.messages;
+      this.input = fields.input;
+      this.inputAttachments = [];
+      this.attachmentError = '';
+      if (fields.rawJson) {
+        this.rawJson = fields.rawJson;
+      }
+      if (fields.temperature !== undefined) this.temperature = fields.temperature;
+      if (fields.topP !== undefined) this.topP = fields.topP;
+      if (fields.maxOutputTokens !== undefined) this.maxOutputTokens = fields.maxOutputTokens;
+      this.replayLoaded = true;
+    } catch (err) {
+      if (controller.signal.aborted || !isCurrent()) return;
+      this.replayError = errorMessage(
+        err,
+        'Captured payload is unavailable or expired; loaded route and operation metadata instead.'
+      );
+    } finally {
+      if (!controller.signal.aborted && isCurrent()) {
+        this.replayLoading = false;
+      }
+    }
   }
 }

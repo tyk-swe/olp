@@ -25,6 +25,7 @@ const (
 	LocalLogin
 	ManagePlugins
 	ManageOrganization
+	ReadPayloads
 	operationCount
 )
 
@@ -68,6 +69,7 @@ type rule struct {
 
 var policy = [operationCount]rule{
 	ManageOrganization: {name: "manage_organization", roles: owner | operator | developer, delegable: true},
+	ReadPayloads:       {name: "read_payloads", roles: owner | operator | developer, delegable: true},
 	Read:               {name: "read", roles: everyone, delegable: true},
 	Usage:              {name: "usage", roles: everyone, delegable: true},
 	Keys:               {name: "keys", roles: owner | operator | developer, delegable: true},

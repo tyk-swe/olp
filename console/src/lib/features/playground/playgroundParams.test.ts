@@ -123,4 +123,32 @@ describe('buildPlaygroundReplayHref', () => {
       '/playground?surface=native&operation=embeddings'
     );
   });
+
+  it('includes replay_request_id when provided and resolves it back without prompt text', () => {
+    const reqId = '123e4567-e89b-12d3-a456-426614174000';
+    expect(
+      buildPlaygroundReplayHref('/playground', {
+        route: 'support-chat',
+        surface: 'anthropic',
+        operation: 'generation',
+        replayRequestId: reqId
+      })
+    ).toBe(`/playground?route=support-chat&surface=anthropic&operation=generation&replay_request_id=${reqId}`);
+
+    expect(
+      resolvePlaygroundInitialParams({
+        route: 'support-chat',
+        surface: 'anthropic',
+        operation: 'generation',
+        replayRequestId: ` ${reqId} `
+      })
+    ).toEqual({
+      route: 'support-chat',
+      composer: 'basic',
+      operation: 'generation',
+      surface: 'anthropic',
+      templateKey: null,
+      replayRequestId: reqId
+    });
+  });
 });

@@ -355,7 +355,8 @@
           "access_read",
           "access",
           "manage_projects",
-          "manage_organization"
+          "manage_organization",
+          "read_payloads"
         ],
         "type": "string"
       },

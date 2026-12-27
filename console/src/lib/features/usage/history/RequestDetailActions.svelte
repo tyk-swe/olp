@@ -61,13 +61,15 @@
   }));
 
   const canOpenPlayground = $derived(role.allows('POST /api/v1/playground'));
+  const canReadPayload = $derived(role.allows('GET /api/v1/requests/{request_id}/payload'));
   const canSubmitFeedback = $derived(role.allows('POST /api/v1/requests/{request_id}/feedback'));
   const resolvedRouteSlug = $derived(routeLookup.data?.slug?.trim() || data.route?.trim() || '');
   const playgroundHref = $derived(
     buildPlaygroundReplayHref(resolve('playground'), {
       route: resolvedRouteSlug,
       surface: data.surface,
-      operation: data.operation
+      operation: data.operation,
+      replayRequestId: data.local_payload_available && canReadPayload ? data.id : undefined
     })
   );
 

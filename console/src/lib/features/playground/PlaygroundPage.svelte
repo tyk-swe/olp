@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
@@ -29,13 +30,15 @@
     initialSurface = '',
     initialOperation = '',
     initialPrompt = '',
-    initialRevision = ''
+    initialRevision = '',
+    initialReplayRequestId = ''
   }: {
     initialRoute?: string;
     initialSurface?: string;
     initialOperation?: string;
     initialPrompt?: string;
     initialRevision?: string;
+    initialReplayRequestId?: string;
   } = $props();
   const playground = untrack(
     () =>
@@ -44,7 +47,8 @@
         surface: initialSurface,
         operation: initialOperation,
         prompt: initialPrompt,
-        revision: initialRevision
+        revision: initialRevision,
+        replayRequestId: initialReplayRequestId
       })
   );
   const viewModes = [
@@ -108,6 +112,26 @@
 {:else if playground.viewMode === 'compare'}
   <PlaygroundCompareView {playground} />
 {:else}
+  {#if playground.replayLoading}
+    <div class="replay-banner">
+      <Callout tone="info">
+        Loading redacted payload from request <code class="mono">{playground.replayRequestId}</code>…
+      </Callout>
+    </div>
+  {:else if playground.replayError}
+    <div class="replay-banner">
+      <Callout tone="warning">{playground.replayError}</Callout>
+    </div>
+  {:else if playground.replayLoaded && playground.replayRequestId}
+    <div class="replay-banner">
+      <Callout tone="info">
+        Loaded redacted payload from request
+        <a class="mono" href={resolve(`requests/${encodeURIComponent(playground.replayRequestId)}`)}>
+          {playground.replayRequestId}
+        </a>.
+      </Callout>
+    </div>
+  {/if}
   <div class="playground-grid">
     <PlaygroundComposer {playground} />
 
@@ -161,6 +185,9 @@
     padding: 0.125rem 0.25rem;
     font-weight: 600;
     color: var(--foreground);
+  }
+  .replay-banner {
+    margin-bottom: var(--space);
   }
   .playground-grid {
     display: grid;

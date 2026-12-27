@@ -1976,6 +1976,7 @@
           "local_login",
           "manage_plugins",
           "manage_organization",
+          "read_payloads",
           "self_keys"
         ],
         "type": "string"

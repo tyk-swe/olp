@@ -213,7 +213,39 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	if _, err := reports.InsertFeedback(ctx, pool, target, input, &f.ownerID); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, pool, `INSERT INTO olp.request_captured_payloads (request_id,output,byte_size,expires_at) VALUES ($1,'redacted',8,now()+interval '1 minute')`, firstID)
+	mustExec(t, pool, `INSERT INTO olp.request_captured_payloads (request_id,input,output,tool_calls,byte_size,expires_at) VALUES ($1,$2::jsonb,'redacted refund approved',$3::jsonb,64,now()+interval '1 minute')`,
+		firstID, `{"messages":[{"role":"user","content":"please issue a refund"}]}`, `[{"name":"lookup_invoice","arguments":{"id":"inv-42"}}]`)
+
+	detail, err := reports.GetRequest(ctx, pool, firstID)
+	if err != nil || !detail.LocalPayloadAvailable || detail.LocalPayloadExpiresAt == nil {
+		t.Fatalf("GetRequest with active local payload = (%+v, %v), want LocalPayloadAvailable=true", detail, err)
+	}
+	payload, err := reports.ReadRequestPayload(ctx, pool, firstID)
+	if err != nil || payload.RequestID != firstID || payload.Output == nil || *payload.Output != "redacted refund approved" {
+		t.Fatalf("ReadRequestPayload = (%+v, %v)", payload, err)
+	}
+	searched, _, err := reports.ListRequests(ctx, pool, reports.RequestFilters{
+		Projects: reports.OnlyProjects(f.projectID),
+		Search:   new("refund"),
+	}, nil, 10)
+	if err != nil || len(searched) != 1 || searched[0].ID != firstID {
+		t.Fatalf("ListRequests search=refund = (%+v, %v), want [%s]", searched, err, firstID)
+	}
+	toolSearched, _, err := reports.ListRequests(ctx, pool, reports.RequestFilters{
+		Projects: reports.OnlyProjects(f.projectID),
+		Search:   new("lookup_invoice"),
+	}, nil, 10)
+	if err != nil || len(toolSearched) != 1 || toolSearched[0].ID != firstID {
+		t.Fatalf("ListRequests search=lookup_invoice = (%+v, %v), want [%s]", toolSearched, err, firstID)
+	}
+	withPayload, _, err := reports.ListRequests(ctx, pool, reports.RequestFilters{
+		Projects:   reports.OnlyProjects(f.projectID),
+		HasPayload: new(true),
+	}, nil, 10)
+	if err != nil || len(withPayload) != 1 || withPayload[0].ID != firstID {
+		t.Fatalf("ListRequests has_payload=true = (%+v, %v), want [%s]", withPayload, err, firstID)
+	}
+
 	filters.FeedbackMin = new(2.0)
 	data, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord)
 	if err != nil {
@@ -226,10 +258,24 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 			Entries []reports.FeedbackEntry `json:"entries"`
 		} `json:"feedback"`
 	}
-	if err := json.Unmarshal(data, &row); err != nil || row.RequestID != firstID || row.Output != "redacted" || len(row.Feedback.Entries) != 1 || row.Feedback.Entries[0].Value != 2.5 {
+	if err := json.Unmarshal(data, &row); err != nil || row.RequestID != firstID || row.Output != "redacted refund approved" || len(row.Feedback.Entries) != 1 || row.Feedback.Entries[0].Value != 2.5 {
 		t.Fatalf("filtered export = %q, %v", data, err)
 	}
-	mustExec(t, pool, `UPDATE olp.request_captured_payloads SET expires_at = now() WHERE request_id=$1`, firstID)
+	mustExec(t, pool, `UPDATE olp.request_captured_payloads SET expires_at = now() - interval '1 second' WHERE request_id=$1`, firstID)
+	expiredDetail, err := reports.GetRequest(ctx, pool, firstID)
+	if err != nil || expiredDetail.LocalPayloadAvailable || expiredDetail.LocalPayloadExpiresAt == nil {
+		t.Fatalf("GetRequest with expired payload = (%+v, %v), want LocalPayloadAvailable=false with expiry timestamp", expiredDetail, err)
+	}
+	if _, err := reports.ReadRequestPayload(ctx, pool, firstID); err == nil {
+		t.Fatalf("ReadRequestPayload returned an expired payload")
+	}
+	expiredSearch, _, err := reports.ListRequests(ctx, pool, reports.RequestFilters{
+		Projects: reports.OnlyProjects(f.projectID),
+		Search:   new("refund"),
+	}, nil, 10)
+	if err != nil || len(expiredSearch) != 0 {
+		t.Fatalf("ListRequests search returned expired payload: %+v, %v", expiredSearch, err)
+	}
 	data, err = reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord)
 	if err != nil || !strings.Contains(string(data), `"payload_available":false`) || strings.Contains(string(data), "redacted") {
 		t.Fatalf("expired capture in export: %s, %v", data, err)

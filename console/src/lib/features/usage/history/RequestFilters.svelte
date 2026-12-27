@@ -38,6 +38,11 @@
     { value: 'false', label: 'Without feedback' }
   ] as const;
 
+  const PAYLOAD_OPTIONS = [
+    { value: 'true', label: 'With local payload' },
+    { value: 'false', label: 'Without local payload' }
+  ] as const;
+
   const COMMON_ERROR_CLASSES = [
     'upstream_error',
     'upstream_unavailable',
@@ -84,6 +89,7 @@
       listState.hasFeedback ||
       listState.feedbackMin ||
       listState.feedbackMax ||
+      listState.hasPayload ||
       listState.attributions.some((row) => row.key.trim() || row.value.trim())
     )
   );
@@ -203,6 +209,13 @@
       type={timeInputType(listState.startedBefore)}
       bind:value={listState.startedBefore}
     />
+    <InputField
+      label="Payload search"
+      name="search"
+      placeholder="Search captured prompts & responses"
+      maxlength={200}
+      bind:value={listState.search}
+    />
   </div>
 
   <Advanced label="More filters" open={hasMoreFilters}>
@@ -281,6 +294,13 @@
         inputmode="decimal"
         placeholder="-10 to 10"
         bind:value={listState.feedbackMax}
+      />
+      <SelectField
+        label="Local payload"
+        name="has_payload"
+        placeholder="Any payload state"
+        options={PAYLOAD_OPTIONS}
+        bind:value={listState.hasPayload}
       />
     </div>
   </Advanced>

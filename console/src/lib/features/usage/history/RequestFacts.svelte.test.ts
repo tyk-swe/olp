@@ -139,3 +139,82 @@ describe('RequestFacts trace links', () => {
     expect(idMeta?.querySelector('a')).toBeNull();
   });
 });
+
+describe('RequestFacts capture retention status', () => {
+  const baseDetail = {
+    id: 'req-cap-1',
+    runtime_generation_id: 'gen-1',
+    api_key_id: null,
+    origin: 'caller',
+    parent_request_id: null,
+    route: 'support-chat',
+    operation: 'generation',
+    surface: 'openai-chat',
+    started_at: '2026-01-01T12:00:00Z',
+    completed_at: '2026-01-01T12:00:01Z',
+    status_code: 200,
+    error_class: null,
+    total_latency_ms: 350,
+    first_byte_ms: 80,
+    attempt_count: 1,
+    input_tokens: 100,
+    output_tokens: 40,
+    cached_input_tokens: 0,
+    cache_write_input_tokens: 0,
+    cache_write_5m_input_tokens: 0,
+    cache_write_1h_input_tokens: 0,
+    audio_input_tokens: 0,
+    cached_audio_input_tokens: 0,
+    audio_output_tokens: 0,
+    image_input_tokens: 0,
+    cached_image_input_tokens: 0,
+    image_output_tokens: 0,
+    training_tokens: 0,
+    storage_byte_seconds: null,
+    cache_token_seconds: null,
+    cache_result: null,
+    estimated_cost: '0.0010',
+    charge: null,
+    currency: 'USD',
+    unpriced: false,
+    usage_complete: true,
+    end_user_digest: '',
+    container_sessions: {},
+    attribution: {},
+    guardrail_decisions: [],
+    attempts: [],
+    feedback: []
+  };
+
+  it.each([
+    [
+      'locally retained',
+      { payload_captured: true, local_payload_available: true, local_payload_expires_at: '2026-01-02T12:00:00Z' },
+      'Locally retained'
+    ],
+    [
+      'expired local retention',
+      { payload_captured: true, local_payload_available: false, local_payload_expires_at: '2026-01-01T13:00:00Z' },
+      'Local retention expired'
+    ],
+    [
+      'queued for external sink only',
+      { payload_captured: true, local_payload_available: false, local_payload_expires_at: null },
+      'Capture queued'
+    ],
+    [
+      'not captured',
+      { payload_captured: false, local_payload_available: false, local_payload_expires_at: null },
+      'Not captured'
+    ]
+  ])('renders %s status accurately', (_name, patch, expectedText) => {
+    serve(() => json({ items: [] }), ['read', 'usage']);
+    const data = { ...baseDetail, ...patch } as unknown as RequestDetail;
+    const { target, value: component } = mountState(({ target }) =>
+      mount(RequestFacts, { target, props: { data }, context: getAllContexts() })
+    );
+    onTestFinished(() => unmount(component));
+
+    expect(target.textContent).toContain(expectedText);
+  });
+});

@@ -55,6 +55,7 @@
     manage_organization: 'Manage organizations',
     manage_projects: 'Manage installation projects',
     playground: 'Use the playground',
+    read_payloads: 'Read captured request payloads',
     usage: 'Read usage and request history'
   };
   const scopes = Object.keys(scopeLabels) as ManagementTokenScope[];

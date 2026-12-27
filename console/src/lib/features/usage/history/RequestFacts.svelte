@@ -190,10 +190,30 @@
     <div>
       <dt>Capture</dt>
       <dd>
-        {#if data.payload_captured}<StatusBadge
-            label="Capture queued"
-            title="Queued for capture, so delivery is not guaranteed"
-          /><small> Queued; check audit log for delivery. </small>{:else}Not captured{/if}
+        {#if data.local_payload_available}
+          <StatusBadge
+            tone="success"
+            label="Locally retained"
+            title="A redacted payload copy is retained locally in PostgreSQL"
+          />
+          <small>
+            Redacted copy available{data.local_payload_expires_at
+              ? ` until ${formatDate(data.local_payload_expires_at)}`
+              : ''}.
+          </small>
+        {:else if data.local_payload_expires_at}
+          <StatusBadge
+            tone="warning"
+            label="Local retention expired"
+            title="The locally retained redacted payload has expired and is no longer readable"
+          />
+          <small>Expired {formatDate(data.local_payload_expires_at)}.</small>
+        {:else if data.payload_captured}
+          <StatusBadge label="Capture queued" title="Queued for capture, so delivery is not guaranteed" />
+          <small>Queued for external sink; check audit log for delivery.</small>
+        {:else}
+          Not captured
+        {/if}
       </dd>
     </div>
     <div>

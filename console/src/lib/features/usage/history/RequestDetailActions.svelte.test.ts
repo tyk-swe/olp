@@ -122,4 +122,32 @@ describe('RequestDetailActions feedback controls', () => {
     });
     expect(received[2]).toEqual({ value: 4.5, weight: 0.5, source: 'console' });
   });
+
+  it('includes replay_request_id in Open in Playground link when local payload is available and permitted', async () => {
+    serve(routes({ 'GET /api/v1/routes': () => json({ items: [] }) }), [
+      'read',
+      'usage',
+      'playground',
+      'read_payloads'
+    ]);
+
+    const retainedDetail: RequestDetail = {
+      ...sampleDetail,
+      payload_captured: true,
+      local_payload_available: true,
+      local_payload_expires_at: '2026-01-02T12:00:00Z'
+    };
+
+    const { target, value: component } = mountState(
+      ({ target }) =>
+        mount(RequestDetailActions, { target, props: { data: retainedDetail }, context: getAllContexts() }),
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    const link = target.querySelector<HTMLAnchorElement>('a[href*="/playground"]');
+    expect(link?.getAttribute('href')).toBe(
+      `/playground?route=support-chat&surface=openai&operation=generation&replay_request_id=${sampleDetail.id}`
+    );
+  });
 });
