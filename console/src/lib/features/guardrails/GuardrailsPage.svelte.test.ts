@@ -4,6 +4,7 @@ import { json, managerMembership, problem, routes, serve } from '#lib/session/te
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import GuardrailsPage from './GuardrailsPage.svelte';
+import type { TestDrawerMode } from './GuardrailTestDrawer.svelte';
 
 const policyAttachment = (overrides: Record<string, string | number | null> = {}) => ({
   id: 'attachment',
@@ -743,4 +744,74 @@ it('opens the Test guardrails drawer pre-filled for a route when clicking Previe
     const routeSelect = dialog?.querySelector<HTMLSelectElement>('select');
     expect(routeSelect?.value).toBe(routeId);
   });
+});
+
+it('re-opens the Test guardrails drawer on repeat initialTestMode navigation after closing and clearing', async () => {
+  const onCloseTestDrawer = vi.fn();
+  serve(
+    routes({
+      'GET /api/v1/guardrails': () => ({ items: [original] }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [original] }),
+      'GET /api/v1/routes': () => ({ items: [] }),
+      'GET /api/v1/api-keys': () => ({ items: [] }),
+      'GET /api/v1/operation-dialects': () => ({ items: [] })
+    }),
+    ['read', 'playground']
+  );
+
+  const props = $state<{ tab: 'policies'; initialTestMode: TestDrawerMode | null; onCloseTestDrawer: () => void }>({
+    tab: 'policies',
+    initialTestMode: 'preview',
+    onCloseTestDrawer
+  });
+
+  const { target } = mountWithState(GuardrailsPage, props, { attach: true });
+
+  const closeDrawer = () => {
+    const closeButton = target.querySelector<HTMLButtonElement>('dialog[open] button[aria-label="Close"]');
+    expect(closeButton).not.toBeNull();
+    closeButton!.click();
+    flushSync();
+  };
+
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).not.toBeNull();
+  });
+
+  closeDrawer();
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).toBeNull();
+  });
+  expect(onCloseTestDrawer).toHaveBeenCalledOnce();
+
+  // Simulate navigating back to /guardrails/policies (clearing ?test=preview)
+  props.initialTestMode = null;
+  flushSync();
+  expect(target.querySelector('dialog[open]')).toBeNull();
+
+  // Simulate navigating again to /guardrails/preview -> /guardrails/policies?test=preview
+  props.initialTestMode = 'preview';
+  flushSync();
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).not.toBeNull();
+  });
+
+  // Closing again notifies parent, and manually opening/closing without initialTestMode does not
+  closeDrawer();
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).toBeNull();
+  });
+  expect(onCloseTestDrawer).toHaveBeenCalledTimes(2);
+
+  props.initialTestMode = null;
+  flushSync();
+  clickButton(target, 'Test guardrails');
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).not.toBeNull();
+  });
+  closeDrawer();
+  await eventually(() => {
+    expect(target.querySelector('dialog[open]')).toBeNull();
+  });
+  expect(onCloseTestDrawer).toHaveBeenCalledTimes(2);
 });

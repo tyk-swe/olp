@@ -24,8 +24,14 @@
   let {
     tab,
     initialTestMode = null,
-    initialCredentialsOpen = false
-  }: { tab: Tab; initialTestMode?: TestDrawerMode | null; initialCredentialsOpen?: boolean } = $props();
+    initialCredentialsOpen = false,
+    onCloseTestDrawer
+  }: {
+    tab: Tab;
+    initialTestMode?: TestDrawerMode | null;
+    initialCredentialsOpen?: boolean;
+    onCloseTestDrawer?: () => void;
+  } = $props();
 
   const access = useRole();
   const client = useQueryClient();
@@ -116,7 +122,11 @@
   });
 
   $effect(() => {
-    if (initialTestMode && consumedInitialTestMode !== initialTestMode && canTest) {
+    if (!initialTestMode) {
+      consumedInitialTestMode = null;
+      return;
+    }
+    if (consumedInitialTestMode !== initialTestMode && canTest) {
       consumedInitialTestMode = initialTestMode;
       openTestDrawer(initialTestMode);
     }
@@ -179,6 +189,7 @@
     testRouteId = '';
     testKeyId = '';
     testPolicyRevisionId = '';
+    if (initialTestMode) onCloseTestDrawer?.();
   }
 </script>
 

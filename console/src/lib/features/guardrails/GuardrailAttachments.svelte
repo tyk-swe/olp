@@ -11,7 +11,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import type { EntitySource } from '#lib/components/entityOptions.js';
+  import type { EntitySource, EntitySourceResult } from '#lib/components/entityOptions.js';
   import {
     apiKeyOptions,
     organizationOptions,
@@ -25,6 +25,7 @@
   import type { components } from '#lib/management/schema.js';
   import AttachmentControls from './AttachmentControls.svelte';
   import { attachPolicy as attachPolicyAPI, type Policy } from './api';
+  import { createGuardrailNameResolver } from './nameResolver';
   import { scopeLabels } from './scopeLabels';
 
   type Attachment = components['schemas']['GuardrailAttachment'];
@@ -70,37 +71,24 @@
   };
 
   const activeScopePicker = $derived(draft.scope === 'installation' ? null : scopeSources[draft.scope]);
+  const policyResolver = $derived(createGuardrailNameResolver([], policies));
 
   function resolveScopeTarget(
     scope: Attachment['scope'],
     scopeId: string
-  ): { name: string | null; href: string | null } {
-    if (scope === 'installation') return { name: 'Installation', href: null };
-    if (scope === 'organization') {
-      const found = orgsQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve('organizations') : null };
-    }
-    if (scope === 'project') {
-      const found = projectsQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve(`projects/${scopeId}`) : null };
-    }
-    if (scope === 'route') {
-      const found = routesQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve(`routes/${scopeId}`) : null };
-    }
-    if (scope === 'toolset') {
-      const found = toolsetsQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve('agents/toolsets') : null };
-    }
-    if (scope === 'api-key') {
-      const found = keysQuery.data?.find((item) => item.value === scopeId);
-      return { name: found?.label ?? null, href: found ? resolve(`keys/${scopeId}`) : null };
-    }
-    return { name: null, href: null };
-  }
-
-  function resolvePolicyRevision(revisionId: string) {
-    return policies.find((policy) => policy.revision_id === revisionId);
+  ): { name: string | null; href: string | null; loading: boolean } {
+    if (scope === 'installation') return { name: null, href: null, loading: false };
+    const targets: Record<Exclude<Attachment['scope'], 'installation'>, { query: EntitySourceResult; href: string }> = {
+      organization: { query: orgsQuery, href: resolve('organizations') },
+      project: { query: projectsQuery, href: resolve(`projects/${scopeId}`) },
+      route: { query: routesQuery, href: resolve(`routes/${scopeId}`) },
+      toolset: { query: toolsetsQuery, href: resolve('agents/toolsets') },
+      'api-key': { query: keysQuery, href: resolve(`keys/${scopeId}`) }
+    };
+    const { query, href } = targets[scope];
+    const found = query.data?.find((item) => item.value === scopeId);
+    if (found) return { name: found.label, href, loading: false };
+    return { name: null, href: null, loading: query.isEnabled && query.isPending };
   }
 
   async function attach(event: SubmitEvent) {
@@ -132,28 +120,29 @@
     </EmptyState>{:else}<ul>
       {#each items as value (value.id)}
         {@const target = resolveScopeTarget(value.scope, value.scope_id)}
-        {@const policy = resolvePolicyRevision(value.policy_revision_id)}
+        {@const policy = policyResolver.resolvePolicy(value.policy_id ?? '', value.policy_revision_id)}
         <li class="card stack-card">
           <div class="attachment-header">
             <div class="attachment-title">
               <h3>
-                {scopeLabels[value.scope]} ·
                 {#if target.name && target.href}
-                  <a class="table-link" href={target.href}>{target.name}</a>
+                  {scopeLabels[value.scope]} · <a class="table-link" href={target.href}>{target.name}</a>
                 {:else if target.name}
-                  {target.name}
+                  {scopeLabels[value.scope]} · {target.name}
+                {:else if target.loading}
+                  {scopeLabels[value.scope]} · Loading…
                 {:else}
-                  Restricted {scopeLabels[value.scope].toLowerCase()}
+                  {scopeLabels[value.scope]}
                 {/if}
               </h3>
               <p class="muted">
                 Position {value.order} ·
-                {#if policy}
+                {#if policy.resolved}
                   <a class="table-link" href={resolve('guardrails/policies')}>
-                    {policy.name} · Revision {policy.revision}
+                    {policy.name} · {policy.revision != null ? `Revision ${policy.revision}` : 'Pinned revision'}
                   </a>
                 {:else}
-                  Restricted policy
+                  Policy revision
                 {/if}
               </p>
             </div>
