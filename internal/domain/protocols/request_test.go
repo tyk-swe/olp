@@ -13,11 +13,12 @@ const geminiRequestContents = `"contents":[{"role":"user","parts":[{"text":"hell
 func TestParseNativeRequestEnvelope(t *testing.T) {
 	const pathRoute = "path-model"
 	for _, tc := range []struct {
-		name   string
-		family wire.Format
-		body   string
-		route  string
-		stream bool
+		name     string
+		family   wire.Format
+		body     string
+		wantBody string
+		route    string
+		stream   bool
 	}{
 		{
 			"Anthropic messages stream with a system message between turns",
@@ -28,6 +29,7 @@ func TestParseNativeRequestEnvelope(t *testing.T) {
 				{"role":"system","content":"change the topic"},
 				{"role":"user","content":"continue"}
 			]}`,
+			`{"model":"body-model","stream":true,"max_tokens":16,"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"},{"role":"system","content":"change the topic"},{"role":"user","content":"continue"}]}`,
 			"body-model",
 			true,
 		},
@@ -35,13 +37,14 @@ func TestParseNativeRequestEnvelope(t *testing.T) {
 			"Anthropic count uses the body model without a generation limit",
 			wire.AnthropicCount,
 			`{"model":"body-model","messages":[{"role":"user","content":"hello"}]}`,
+			"",
 			"body-model",
 			false,
 		},
-		{"Gemini count with contents", wire.GeminiCount, `{` + geminiRequestContents + `}`, pathRoute, false},
-		{"Gemini count with a wrapped request", wire.GeminiCount, `{"generateContentRequest":{` + geminiRequestContents + `}}`, pathRoute, false},
-		{"Gemini unary generation", wire.Gemini, `{` + geminiRequestContents + `}`, pathRoute, false},
-		{"Gemini streaming generation", wire.GeminiStream, `{` + geminiRequestContents + `}`, pathRoute, true},
+		{"Gemini count with contents", wire.GeminiCount, `{` + geminiRequestContents + `}`, "", pathRoute, false},
+		{"Gemini count with a wrapped request", wire.GeminiCount, `{"generateContentRequest":{` + geminiRequestContents + `}}`, "", pathRoute, false},
+		{"Gemini unary generation", wire.Gemini, `{` + geminiRequestContents + `}`, "", pathRoute, false},
+		{"Gemini streaming generation", wire.GeminiStream, `{` + geminiRequestContents + `}`, "", pathRoute, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request, err := Parse(tc.family, []byte(tc.body), pathRoute)
@@ -51,8 +54,12 @@ func TestParseNativeRequestEnvelope(t *testing.T) {
 			if request.Family != tc.family || request.Route != tc.route || request.Stream != tc.stream {
 				t.Fatalf("family=%s route=%q stream=%t, want %s %q %t", request.Family, request.Route, request.Stream, tc.family, tc.route, tc.stream)
 			}
-			if body := request.OIF().Document().Raw(); body != tc.body {
-				t.Fatalf("retained request body = %q, want %q", body, tc.body)
+			wantBody := tc.wantBody
+			if wantBody == "" {
+				wantBody = tc.body
+			}
+			if body := request.OIF().Document().Raw(); body != wantBody {
+				t.Fatalf("retained request body = %q, want %q", body, wantBody)
 			}
 		})
 	}

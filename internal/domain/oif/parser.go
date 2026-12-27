@@ -15,6 +15,7 @@ type parser struct {
 	at                 int
 	validateUTF8       bool
 	allowDuplicateKeys bool
+	hasDuplicateKeys   bool
 	maxDepth           int
 	maxNodes           int
 	nodesBuf           []node
@@ -105,7 +106,122 @@ func (r *Parser) parse(data string, limits Limits, validateUTF8 bool) (Document,
 	r.nodes, r.members, r.elements = p.nodesBuf, p.membersBuf, p.elementsBuf
 	r.scratchMem, r.scratchElem = p.scratchMem[:0], p.scratchElem[:0]
 	r.doc.nodes, r.doc.members, r.doc.elements = r.nodes, r.members, r.elements
+	if p.hasDuplicateKeys {
+		normDoc, err := normalizeDocument(&r.doc)
+		if err != nil {
+			r.nodes, r.members, r.elements = r.nodes[:0], r.members[:0], r.elements[:0]
+			return Document{}, err
+		}
+		r.doc = *normDoc
+		r.nodes, r.members, r.elements = r.doc.nodes, r.doc.members, r.doc.elements
+	}
 	return Document{&r.doc}, nil
+}
+
+type normalizer struct {
+	src      *document
+	limits   Limits
+	raw      strings.Builder
+	nodes    []node
+	members  []member
+	elements []int32
+}
+
+func normalizeDocument(src *document) (*document, error) {
+	limits := src.limits.effective()
+	n := normalizer{
+		src:      src,
+		limits:   limits,
+		nodes:    make([]node, 0, min(limits.MaxNodes, len(src.nodes))),
+		members:  make([]member, 0, len(src.members)),
+		elements: make([]int32, 0, len(src.elements)),
+	}
+	n.raw.Grow(min(limits.MaxBytes, len(src.raw)))
+	if _, err := n.copyNode(0, 0); err != nil {
+		return nil, err
+	}
+	if n.raw.Len() > limits.MaxBytes || n.raw.Len() > math.MaxInt32 {
+		return nil, &SourceError{Code: "byte_limit"}
+	}
+	raw := n.raw.String()
+	for i := range n.members {
+		m := &n.members[i]
+		if int(m.keyEnd-m.keyStart)-2 == len(m.name) && raw[m.keyStart+1:m.keyEnd-1] == m.name {
+			m.name = raw[m.keyStart+1 : m.keyEnd-1]
+		}
+	}
+	return &document{
+		raw:      raw,
+		nodes:    n.nodes,
+		members:  n.members,
+		elements: n.elements,
+		limits:   limits,
+	}, nil
+}
+
+func (n *normalizer) copyNode(srcIdx, depth int) (int, error) {
+	if depth > n.limits.MaxDepth {
+		return 0, &SourceError{Code: "depth_limit"}
+	}
+	if len(n.nodes) >= n.limits.MaxNodes {
+		return 0, &SourceError{Code: "node_limit"}
+	}
+	dstIdx := len(n.nodes)
+	n.nodes = append(n.nodes, node{})
+	orig := n.src.nodes[srcIdx]
+	start := n.raw.Len()
+	switch orig.kind {
+	case Object:
+		n.raw.WriteByte('{')
+		memStart := reserveChildren(&n.members, int(orig.childLen))
+		for i, m := range n.src.members[orig.childStart : orig.childStart+orig.childLen] {
+			if i > 0 {
+				n.raw.WriteByte(',')
+			}
+			keyStart := n.raw.Len()
+			n.raw.WriteString(n.src.raw[m.keyStart:m.keyEnd])
+			keyEnd := n.raw.Len()
+			n.raw.WriteByte(':')
+			if n.raw.Len() > n.limits.MaxBytes {
+				return 0, &SourceError{Code: "byte_limit"}
+			}
+			child, err := n.copyNode(int(m.index), depth+1)
+			if err != nil {
+				return 0, err
+			}
+			n.members[memStart+i] = member{name: m.name, keyStart: int32(keyStart), keyEnd: int32(keyEnd), index: int32(child)}
+		}
+		n.raw.WriteByte('}')
+		if n.raw.Len() > n.limits.MaxBytes {
+			return 0, &SourceError{Code: "byte_limit"}
+		}
+		n.nodes[dstIdx] = node{start: int32(start), end: int32(n.raw.Len()), childStart: int32(memStart), childLen: orig.childLen, kind: Object}
+	case Array:
+		n.raw.WriteByte('[')
+		elemStart := reserveChildren(&n.elements, int(orig.childLen))
+		for i, childIdx := range n.src.elements[orig.childStart : orig.childStart+orig.childLen] {
+			if i > 0 {
+				n.raw.WriteByte(',')
+			}
+			child, err := n.copyNode(int(childIdx), depth+1)
+			if err != nil {
+				return 0, err
+			}
+			n.elements[elemStart+i] = int32(child)
+		}
+		n.raw.WriteByte(']')
+		if n.raw.Len() > n.limits.MaxBytes {
+			return 0, &SourceError{Code: "byte_limit"}
+		}
+		n.nodes[dstIdx] = node{start: int32(start), end: int32(n.raw.Len()), childStart: int32(elemStart), childLen: orig.childLen, kind: Array}
+	default:
+		n.raw.WriteString(n.src.raw[orig.start:orig.end])
+		if n.raw.Len() > n.limits.MaxBytes {
+			return 0, &SourceError{Code: "byte_limit"}
+		}
+		n.nodes[dstIdx] = node{start: int32(start), end: int32(n.raw.Len()), kind: orig.kind, escaped: orig.escaped}
+	}
+	return dstIdx, nil
 }
 
 func detachInline[T any](buf []T, inline *T) []T {
@@ -235,8 +351,11 @@ func (p *parser) objectMembers(depth int) (int32, int32, error) {
 		} else if existing, ok := seen[name]; ok {
 			dupIndex = existing
 		}
-		if dupIndex >= 0 && !p.allowDuplicateKeys {
-			return 0, 0, p.fail("duplicate_key")
+		if dupIndex >= 0 {
+			if !p.allowDuplicateKeys {
+				return 0, 0, p.fail("duplicate_key")
+			}
+			p.hasDuplicateKeys = true
 		}
 		if p.at < len(raw) && raw[p.at] <= ' ' {
 			p.space()

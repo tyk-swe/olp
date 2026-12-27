@@ -209,7 +209,7 @@ func (p *patcher) patch(v Value, path string, depth int) (int, error) {
 	}
 	if pc, ok := p.byPath[path]; ok {
 		base := p.raw.Len()
-		p.raw.WriteString(pc.change.Value)
+		p.raw.WriteString(pc.doc.data.raw)
 		if p.raw.Len() > p.limits.MaxBytes {
 			return 0, &SourceError{Code: "byte_limit"}
 		}
