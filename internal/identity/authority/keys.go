@@ -15,6 +15,7 @@ type KeyPolicy struct {
 	LimitTemplate           *string                `json:"limit_template"`
 	RouteLimits             RouteLimits            `json:"route_limits"`
 	ModelLimits             ModelLimits            `json:"model_limits,omitempty"`
+	BudgetFallbacks         BudgetFallbacks        `json:"budget_fallbacks,omitempty"`
 	RegionalLimits          RegionalLimits         `json:"regional_limits"`
 	RotationIntervalDays    *int                   `json:"rotation_interval_days"`
 	AllowedRouteGroups      []string               `json:"allowed_route_groups"`

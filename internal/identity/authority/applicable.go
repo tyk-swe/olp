@@ -104,7 +104,11 @@ func (a *Authority) LimitsForModel(route, model string) ApplicableLimits {
 	l := a.LimitsFor(route)
 	if model != "" {
 		l.model = model
-		l.policies[Model] = a.excluded.apply(a.Policy.ModelLimits[model])
+		policy := a.excluded.apply(a.Policy.ModelLimits[model])
+		if policy.EnforcementMode == "" {
+			policy.EnforcementMode = a.Policy.EnforcementMode
+		}
+		l.policies[Model] = policy
 	}
 	return l
 }

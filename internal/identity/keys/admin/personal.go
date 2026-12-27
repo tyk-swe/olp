@@ -71,7 +71,7 @@ func (a *API) personalAPIKeys(r *http.Request, principal authz.Principal) (httpk
 	items, err := database.QueryRows[apiKeyListItem](r.Context(), a.server.Pool, `SELECT `+keyOverlapsSQL("")+`,COALESCE(k.policy->'allow_provider_state','false'::jsonb),COALESCE(NULLIF(k.policy->'allowed_agents','null'::jsonb),'[]'::jsonb),
 	COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),
 	k.policy->'allowed_routes',COALESCE(NULLIF(k.policy->'allowed_toolsets','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),
-	`+a.keyBudgetSQL()+`,k.policy->'budget_duration',k.budget_group_id::text,COALESCE(k.policy->>'cost_basis','cost'),
+	`+a.keyBudgetSQL()+`,k.policy->'budget_duration',COALESCE(NULLIF(k.policy->'budget_fallbacks','null'::jsonb),'{}'::jsonb),k.budget_group_id::text,COALESCE(k.policy->>'cost_basis','cost'),
 	to_json(k.created_at)#>>'{}',k.created_by::text,u.email,
 	k.effective_limits,k.policy->'end_user_policy',k.policy->'end_user_source',
 	COALESCE(k.policy->>'enforcement_mode','hard'),k.etag::text,to_json(k.expires_at)#>>'{}',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),

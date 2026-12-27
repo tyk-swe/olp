@@ -105,6 +105,37 @@ func (policies ModelLimits) CostBudgeted() bool {
 	return false
 }
 
+const (
+	MaxBudgetFallbackModels = 100
+	MaxBudgetFallbackRoutes = 4
+)
+
+type BudgetFallbacks map[string][]string
+
+func (fallbacks BudgetFallbacks) Normalized() (BudgetFallbacks, error) {
+	if len(fallbacks) > MaxBudgetFallbackModels {
+		return nil, invalid("budget_fallbacks", "Use at most 100 models.")
+	}
+	return collectNormalized(fallbacks, func(model string, routes []string) ([]string, error) {
+		if !ValidModelIdentifier(model) {
+			return nil, invalid("budget_fallbacks", "Each entry must name a valid upstream model identifier.")
+		}
+		if len(routes) == 0 || len(routes) > MaxBudgetFallbackRoutes {
+			return nil, invalid("budget_fallbacks", "Provide 1 to 4 fallback routes per model.")
+		}
+		seen := make(map[string]bool, len(routes))
+		out := make([]string, 0, len(routes))
+		for _, route := range routes {
+			if !ids.ValidRouteSlug(route) || ids.IsWildcardRouteSlug(route) || seen[route] {
+				return nil, invalid("budget_fallbacks", "Use unique valid concrete route slugs.")
+			}
+			seen[route] = true
+			out = append(out, route)
+		}
+		return out, nil
+	})
+}
+
 func collectNormalized[K cmp.Ordered, V, W any](values map[K]V, convert func(K, V) (W, error)) (map[K]W, error) {
 	if values == nil {
 		return nil, nil

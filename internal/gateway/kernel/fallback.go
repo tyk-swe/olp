@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -17,7 +18,7 @@ func (x *Run) bindPrimaryRoute(planLeg func(context.Context, *Run) *fault.Error,
 	x.Plan.planLeg = planLeg
 	x.Plan.authorize = authorize
 	x.Plan.Budget.fixed = fixed
-	x.Plan.Budget.walk = routing.NewRouteWalk(x.Plan.Leg.Route)
+	x.Plan.Budget.walk = routing.NewRouteWalkAt(x.Plan.Leg.Route, concreteSlug(x.Plan.Leg.Route, x.Plan.Leg.modelSuffix))
 	x.Plan.Budget.seed = x.Plan.Leg.affinity
 	x.Plan.Leg.affinity = x.routeSeed(x.Plan.Leg.Route)
 }
@@ -36,7 +37,7 @@ func (s *Planner) planNamed(ctx context.Context, x *Run) *fault.Error {
 	ctx, cancel := x.RouteContext(ctx)
 	defer cancel()
 	e := x.planCurrentRoute(ctx)
-	if e != nil && len(x.Plan.Leg.planConditions) > 0 && s.fallBack(ctx, x, x.Plan.Leg.planConditions) {
+	if e != nil && len(x.Plan.Leg.planConditions) > 0 && s.fallBack(ctx, x, fallbackTrigger{conditions: x.Plan.Leg.planConditions}) {
 		return nil
 	}
 	return e
@@ -124,25 +125,25 @@ func (s *Planner) adopt(ctx context.Context, x *Run, slug string, via usage.LegV
 	if x.Plan.Budget.walk.Visited(slug) {
 		return routing.FallbackRepeated, nil
 	}
-	route, ok := x.Snapshot().FindRoute(slug)
+	route, suffix, ok := x.Snapshot().ResolveBoundRoute(slug)
 	if !ok {
 		return routing.FallbackUnavailable, nil
 	}
 	if x.Plan.authorize(&route) != nil {
 		return routing.FallbackForbidden, nil
 	}
-	x.useRoute(&route, via)
+	x.useRoute(&route, suffix, via)
 	if e := x.planCurrentRoute(ctx); e != nil {
 		return e.Code, e
 	}
 	return routing.FallbackPlanned, nil
 }
 
-func (s *Planner) fallBack(ctx context.Context, x *Run, conditions []string) bool {
+func (s *Planner) fallBack(ctx context.Context, x *Run, trigger fallbackTrigger) bool {
 	if x.Plan.primary == nil || x.Plan.Budget.fixed {
 		return false
 	}
-	x.Plan.Budget.walk = x.Plan.Budget.walk.Failed(conditions)
+	x.Plan.Budget.walk = x.Plan.Budget.walk.FailedWith(trigger.conditions, keyBudgetFallbacks(x, trigger))
 	for x.Plan.Budget.spent < x.Plan.Budget.allowance && ctx.Err() == nil {
 		next, step, ok := x.Plan.Budget.walk.Next()
 		x.Plan.Budget.walk = next
@@ -161,11 +162,41 @@ func (s *Planner) fallBack(ctx context.Context, x *Run, conditions []string) boo
 	return false
 }
 
+func keyBudgetFallbacks(x *Run, trigger fallbackTrigger) []routing.Fallback {
+	if !slices.Contains(trigger.conditions, routing.FallbackBudget) || len(trigger.budgetModels) == 0 || len(x.Caller.authority.Policy.BudgetFallbacks) == 0 {
+		return nil
+	}
+	var out []routing.Fallback
+	seen := make(map[string]bool)
+	for _, model := range trigger.budgetModels {
+		for _, slug := range x.Caller.authority.Policy.BudgetFallbacks[model] {
+			if seen[slug] {
+				continue
+			}
+			seen[slug] = true
+			out = append(out, routing.Fallback{Route: slug, On: []string{routing.FallbackBudget}})
+		}
+	}
+	return out
+}
+
+func concreteSlug(route *routing.Route, suffix string) string {
+	if route == nil {
+		return ""
+	}
+	if suffix != "" {
+		if prefix, ok := ids.WildcardRoutePrefix(route.Slug); ok {
+			return prefix + suffix
+		}
+	}
+	return route.Slug
+}
+
 // useRoute moves the request to route. Provider preparation depends on the
 // route's fidelity, and the session seed on its affinity, so both start over.
-func (x *Run) useRoute(route *routing.Route, via usage.LegVia) {
-	x.Plan.Budget.walk = x.Plan.Budget.walk.Move(route, via == usage.ViaSelector)
-	x.Plan.Leg = RouteLeg{Route: route, affinity: x.routeSeed(route),
+func (x *Run) useRoute(route *routing.Route, suffix string, via usage.LegVia) {
+	x.Plan.Budget.walk = x.Plan.Budget.walk.MoveTo(route, concreteSlug(route, suffix), via == usage.ViaSelector)
+	x.Plan.Leg = RouteLeg{Route: route, modelSuffix: suffix, affinity: x.routeSeed(route),
 		leg: &usage.RouteLeg{Route: route.Slug, RevisionID: route.RevisionID, Via: via},
 	}
 }
@@ -192,8 +223,8 @@ func (x *RoutePlan) legPreferences() *routing.Preferences {
 
 // mayLeaveRoute reports whether the request can move on to another route
 // after its own attempts fail, so admission reserves its whole budget.
-func (x *RoutePlan) mayLeaveRoute() bool {
-	return x.primary != nil && !x.Budget.fixed && x.Budget.walk.MayLeave()
+func (x *Run) mayLeaveRoute() bool {
+	return x.Plan.primary != nil && !x.Plan.Budget.fixed && (x.Plan.Budget.walk.MayLeave() || len(x.Caller.authority.Policy.BudgetFallbacks) > 0)
 }
 
 // keyAuthorizer allows the routes an API key may use for inference.

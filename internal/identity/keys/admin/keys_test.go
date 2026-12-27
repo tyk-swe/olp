@@ -1,11 +1,15 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
@@ -125,5 +129,121 @@ func TestKeyValidationAcceptsAndRejectsWildcardRoutes(t *testing.T) {
 		if _, err := validateAndNormalizeKey(in, false); err == nil {
 			t.Errorf("invalid wildcard route %q was accepted in allowed_routes", bad)
 		}
+	}
+}
+
+func TestKeyValidationAndPatchBudgetFallbacks(t *testing.T) {
+	t.Parallel()
+
+	valid := keyInput{Name: "budget-fallback-key", KeyPolicy: authority.KeyPolicy{
+		Scopes:          []string{"inference"},
+		AllowedRoutes:   []string{},
+		BudgetFallbacks: authority.BudgetFallbacks{"gpt-4o": {"gpt-4o-mini", "openai/gpt-4o-nano"}},
+	}}
+	got, err := validateAndNormalizeKey(valid, false)
+	if err != nil {
+		t.Fatalf("valid budget_fallbacks rejected: %v", err)
+	}
+	if len(got.BudgetFallbacks["gpt-4o"]) != 2 || got.BudgetFallbacks["gpt-4o"][0] != "gpt-4o-mini" {
+		t.Fatalf("normalized BudgetFallbacks = %+v", got.BudgetFallbacks)
+	}
+
+	req := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"budget_fallbacks":{"gpt-4o":["gpt-4o-mini"]}}`))
+	req.Header.Set("Content-Type", "application/json")
+	patch, err := decodeKeyPatch(req)
+	if err != nil {
+		t.Fatalf("decodeKeyPatch rejected budget_fallbacks: %v", err)
+	}
+	key := storedKey{document: []byte(`{"name":"key","scopes":["inference"],"allowed_routes":[]}`)}
+	patched, _, err := key.patched(patch)
+	if err != nil {
+		t.Fatalf("patched rejected budget_fallbacks: %v", err)
+	}
+	if len(patched.BudgetFallbacks["gpt-4o"]) != 1 || patched.BudgetFallbacks["gpt-4o"][0] != "gpt-4o-mini" {
+		t.Fatalf("patched BudgetFallbacks = %+v", patched.BudgetFallbacks)
+	}
+
+	// Clearing with null is accepted.
+	clearReq := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"budget_fallbacks":null}`))
+	clearReq.Header.Set("Content-Type", "application/json")
+	clearPatch, err := decodeKeyPatch(clearReq)
+	if err != nil {
+		t.Fatalf("decodeKeyPatch rejected null budget_fallbacks: %v", err)
+	}
+	cleared, _, err := key.patched(clearPatch)
+	if err != nil || len(cleared.BudgetFallbacks) != 0 {
+		t.Fatalf("clearing budget_fallbacks = (%+v, %v)", cleared.BudgetFallbacks, err)
+	}
+}
+
+type fakeRouteQueryer struct {
+	mismatched bool
+	routes     []string
+}
+
+type fakeBoolRow struct{ val bool }
+
+func (r fakeBoolRow) Scan(dest ...any) error {
+	*(dest[0].(*bool)) = r.val
+	return nil
+}
+
+type fakeSlugRows struct {
+	pgx.Rows
+	slugs []string
+	idx   int
+}
+
+func (r *fakeSlugRows) Close()     {}
+func (r *fakeSlugRows) Err() error { return nil }
+func (r *fakeSlugRows) Next() bool {
+	if r.idx >= len(r.slugs) {
+		return false
+	}
+	r.idx++
+	return true
+}
+func (r *fakeSlugRows) Scan(dest ...any) error {
+	*(dest[0].(*string)) = r.slugs[r.idx-1]
+	return nil
+}
+
+func (f fakeRouteQueryer) QueryRow(_ context.Context, _ string, _ ...any) pgx.Row {
+	return fakeBoolRow{val: f.mismatched}
+}
+
+func (f fakeRouteQueryer) Query(_ context.Context, _ string, _ ...any) (pgx.Rows, error) {
+	return &fakeSlugRows{slugs: f.routes}, nil
+}
+
+func TestCheckBudgetFallbackRoutes(t *testing.T) {
+	t.Parallel()
+	proj := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"
+
+	// Valid exact and wildcard-bound concrete route slugs pass.
+	q := fakeRouteQueryer{routes: []string{"gpt-4o-mini", "openai/*"}}
+	if err := checkBudgetFallbackRoutes(t.Context(), q, authority.BudgetFallbacks{
+		"gpt-4o": {"gpt-4o-mini", "openai/gpt-4o-nano"},
+	}, &proj); err != nil {
+		t.Fatalf("valid fallback routes rejected: %v", err)
+	}
+
+	// Unknown route fails with validation error on budget_fallbacks.
+	if err := checkBudgetFallbackRoutes(t.Context(), q, authority.BudgetFallbacks{
+		"gpt-4o": {"does-not-exist"},
+	}, &proj); err == nil {
+		t.Fatal("unknown fallback route was accepted")
+	} else if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Field != "budget_fallbacks" {
+		t.Fatalf("unexpected error for unknown route: %v", err)
+	}
+
+	// Cross-project route fails with validation error on budget_fallbacks.
+	mismatchQ := fakeRouteQueryer{mismatched: true}
+	if err := checkBudgetFallbackRoutes(t.Context(), mismatchQ, authority.BudgetFallbacks{
+		"gpt-4o": {"other-project-route"},
+	}, &proj); err == nil {
+		t.Fatal("cross-project fallback route was accepted")
+	} else if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Field != "budget_fallbacks" {
+		t.Fatalf("unexpected error for cross-project route: %v", err)
 	}
 }
