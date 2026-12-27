@@ -14,7 +14,8 @@ type fakeUpstream struct {
 	err      error
 }
 
-func (f fakeUpstream) Protocol() string { return f.protocol }
+func (f fakeUpstream) Protocol() string           { return f.protocol }
+func (f fakeUpstream) Capabilities() Capabilities { return Capabilities{Tools: true} }
 func (f fakeUpstream) ListTools(_ context.Context, cursor string) (ToolList, error) {
 	if f.err != nil {
 		return ToolList{}, f.err
@@ -27,6 +28,21 @@ func (f fakeUpstream) ListTools(_ context.Context, cursor string) (ToolList, err
 }
 func (f fakeUpstream) CallTool(context.Context, string, json.RawMessage) (ToolResult, error) {
 	return ToolResult{}, errors.New("certification must not invoke tools")
+}
+func (f fakeUpstream) ListResources(context.Context, string) (ResourceList, error) {
+	return ResourceList{}, ErrTransport
+}
+func (f fakeUpstream) ListResourceTemplates(context.Context, string) (ResourceTemplateList, error) {
+	return ResourceTemplateList{}, ErrTransport
+}
+func (f fakeUpstream) ReadResource(context.Context, string) (ReadResourceResult, error) {
+	return ReadResourceResult{}, ErrTransport
+}
+func (f fakeUpstream) ListPrompts(context.Context, string) (PromptList, error) {
+	return PromptList{}, ErrTransport
+}
+func (f fakeUpstream) GetPrompt(context.Context, string, map[string]string) (GetPromptResult, error) {
+	return GetPromptResult{}, ErrTransport
 }
 func (f fakeUpstream) ListChanged() bool     { return false }
 func (f fakeUpstream) Close(context.Context) {}

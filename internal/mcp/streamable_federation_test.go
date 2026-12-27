@@ -1,0 +1,588 @@
+package mcp
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
+	"github.com/tyk-swe/olp/internal/limits"
+	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/mcp/accounting"
+	"github.com/tyk-swe/olp/internal/mcp/messages"
+	"github.com/tyk-swe/olp/internal/mcp/sessions"
+	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/routing"
+)
+
+type federatedTestPeer struct {
+	protocol          string
+	caps              upstream.Capabilities
+	tools             []upstream.ListedTool
+	resources         []upstream.Resource
+	resourceTemplates []upstream.ResourceTemplate
+	readResourceFn    func(uri string) (upstream.ReadResourceResult, error)
+	prompts           []upstream.Prompt
+	getPromptFn       func(name string, args map[string]string) (upstream.GetPromptResult, error)
+	callToolFn        func(name string, args json.RawMessage) (upstream.ToolResult, error)
+}
+
+func (p *federatedTestPeer) Protocol() string                    { return p.protocol }
+func (p *federatedTestPeer) Capabilities() upstream.Capabilities { return p.caps }
+func (p *federatedTestPeer) ListTools(context.Context, string) (upstream.ToolList, error) {
+	return upstream.ToolList{Tools: p.tools}, nil
+}
+func (p *federatedTestPeer) CallTool(_ context.Context, name string, args json.RawMessage) (upstream.ToolResult, error) {
+	if p.callToolFn != nil {
+		return p.callToolFn(name, args)
+	}
+	return upstream.ToolResult{Content: []upstream.ToolContent{{Type: "text", Text: "called:" + name}}}, nil
+}
+func (p *federatedTestPeer) ListResources(context.Context, string) (upstream.ResourceList, error) {
+	return upstream.ResourceList{Resources: p.resources}, nil
+}
+func (p *federatedTestPeer) ListResourceTemplates(context.Context, string) (upstream.ResourceTemplateList, error) {
+	return upstream.ResourceTemplateList{ResourceTemplates: p.resourceTemplates}, nil
+}
+func (p *federatedTestPeer) ReadResource(_ context.Context, uri string) (upstream.ReadResourceResult, error) {
+	if p.readResourceFn != nil {
+		return p.readResourceFn(uri)
+	}
+	text := "content:" + uri
+	return upstream.ReadResourceResult{Contents: []upstream.ResourceContents{{URI: uri, MimeType: "text/plain", Text: &text}}}, nil
+}
+func (p *federatedTestPeer) ListPrompts(context.Context, string) (upstream.PromptList, error) {
+	return upstream.PromptList{Prompts: p.prompts}, nil
+}
+func (p *federatedTestPeer) GetPrompt(_ context.Context, name string, args map[string]string) (upstream.GetPromptResult, error) {
+	if p.getPromptFn != nil {
+		return p.getPromptFn(name, args)
+	}
+	return upstream.GetPromptResult{
+		Description: "prompt:" + name,
+		Messages:    []upstream.PromptMessage{{Role: "user", Content: upstream.ToolContent{Type: "text", Text: "hello " + args["topic"]}}},
+	}, nil
+}
+func (p *federatedTestPeer) ListChanged() bool     { return false }
+func (p *federatedTestPeer) Close(context.Context) {}
+
+type inMemorySessionCommander struct {
+	mu     sync.Mutex
+	hashes map[string]map[string]string
+}
+
+func newInMemorySessionCommander() *inMemorySessionCommander {
+	return &inMemorySessionCommander{hashes: map[string]map[string]string{}}
+}
+
+func (c *inMemorySessionCommander) Do(_ context.Context, args ...string) (any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(args) < 4 {
+		return nil, nil
+	}
+	key := args[3]
+	numKeys := args[2]
+	switch {
+	case numKeys == "2" && len(args) >= 15:
+		// session_create.lua
+		h := map[string]string{
+			"installation_id":     args[8],
+			"project_id":          args[9],
+			"principal_digest":    args[10],
+			"protocol":            args[11],
+			"toolset_id":          args[12],
+			"toolset_revision_id": args[13],
+			"release_id":          args[14],
+			"initialized":         "0",
+		}
+		for i := 15; i+1 < len(args); i += 2 {
+			k, v := args[i], args[i+1]
+			if k == "toolsets" || strings.HasPrefix(k, "cap:") || strings.HasPrefix(k, "cert:") {
+				h[k] = v
+			} else {
+				h["cert:"+k] = v
+			}
+		}
+		c.hashes[key] = h
+		return int64(1), nil
+	case numKeys == "2" && len(args) == 7:
+		// session_touch.lua
+		h, ok := c.hashes[key]
+		if !ok {
+			return []any{}, nil
+		}
+		flat := make([]any, 0, len(h)*2)
+		for k, v := range h {
+			flat = append(flat, k, v)
+		}
+		return flat, nil
+	case numKeys == "2" && len(args) == 6:
+		// session_delete.lua
+		if _, ok := c.hashes[key]; !ok {
+			return int64(0), nil
+		}
+		delete(c.hashes, key)
+		return int64(1), nil
+	case numKeys == "1" && len(args) == 4:
+		// session_initialize.lua
+		h, ok := c.hashes[key]
+		if !ok {
+			return int64(0), nil
+		}
+		h["initialized"] = "1"
+		return int64(1), nil
+	case numKeys == "1" && len(args) == 6:
+		// session_certify.lua
+		h, ok := c.hashes[key]
+		if !ok {
+			return int64(0), nil
+		}
+		h["cert:"+args[4]] = args[5]
+		return int64(1), nil
+	default:
+		return int64(0), nil
+	}
+}
+
+type testNoopLimiter struct {
+	err error
+}
+
+func (l testNoopLimiter) Reserve(context.Context, admission.Request) (*admission.Lease, error) {
+	if l.err != nil {
+		return nil, l.err
+	}
+	return nil, nil
+}
+func (l testNoopLimiter) ReserveAll(context.Context, []admission.Request) ([]*admission.Lease, int, error) {
+	if l.err != nil {
+		return nil, 0, l.err
+	}
+	return nil, 0, nil
+}
+
+type testSimpleLedger struct {
+	mu      sync.Mutex
+	settled int
+}
+
+func (l *testSimpleLedger) Reserve(_ context.Context, _ accounting.ReserveInput) (accounting.ReserveResult, error) {
+	return accounting.ReserveResult{Reservation: &accounting.Reservation{AttemptID: "att-1", DispatchID: "disp-1"}}, nil
+}
+func (l *testSimpleLedger) MarkDispatched(context.Context, *accounting.Reservation, accounting.AttemptEvidence) error {
+	return nil
+}
+func (l *testSimpleLedger) ReleaseUndispatched(context.Context, *accounting.Reservation) error {
+	return nil
+}
+func (l *testSimpleLedger) RefuseUndispatched(context.Context, *accounting.Reservation, accounting.AttemptEvidence) error {
+	return nil
+}
+func (l *testSimpleLedger) MarkUnknown(context.Context, *accounting.Reservation, accounting.AttemptEvidence) error {
+	return nil
+}
+func (l *testSimpleLedger) Settle(context.Context, *accounting.Reservation, accounting.AttemptEvidence) error {
+	l.mu.Lock()
+	l.settled++
+	l.mu.Unlock()
+	return nil
+}
+
+type federatedTestToolAuthority struct {
+	*stubStreamableRuntime
+}
+
+func (a federatedTestToolAuthority) AdmitTaskCapabilityAttempt(context.Context, authority.Authority, string, string, string, *string, string) error {
+	return nil
+}
+
+func (a federatedTestToolAuthority) VerifyEntraUser(context.Context, string, authority.Authority, string, string) (workload.UserAssertion, error) {
+	return workload.UserAssertion{}, nil
+}
+
+func catalogDigestFor(tools []routing.MCPTool) string {
+	encoded, _ := json.Marshal(tools)
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestFederatedMCPSessionToolsResourcesAndPrompts(t *testing.T) {
+	t.Parallel()
+	const (
+		server1ID  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50801"
+		server1Rev = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50802"
+		server2ID  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50803"
+		server2Rev = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50804"
+		toolset1ID = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50805"
+		toolset1Rv = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50806"
+		toolset2ID = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50807"
+		toolset2Rv = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50808"
+	)
+
+	schema := json.RawMessage(`{"additionalProperties":false,"properties":{"query":{"type":"string"}},"required":["query"],"type":"object"}`)
+	server1Tools := []routing.MCPTool{{Name: "search", Description: "Search docs", InputSchema: schema}}
+	server2Tools := []routing.MCPTool{{Name: "search", Description: "Search code", InputSchema: schema}}
+	digest1 := catalogDigestFor(server1Tools)
+	digest2 := catalogDigestFor(server2Tools)
+
+	credID := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50809"
+	secretToken := "upstream-bearer-secret-xyz"
+
+	alias1 := ids.ToolAlias(server1ID, "search")
+	alias2 := ids.ToolAlias(server2ID, "search")
+
+	draft1 := agent.Draft{
+		ProjectID: testMCPProjectID,
+		Name:      "docs-toolset",
+		Toolset:   &agent.Toolset{Tools: []agent.Tool{{ServerID: server1ID, RevisionID: server1Rev, CatalogDigest: digest1, Name: "search", Alias: alias1}}},
+	}
+	draft2 := agent.Draft{
+		ProjectID: testMCPProjectID,
+		Name:      "code-toolset",
+		Toolset:   &agent.Toolset{Tools: []agent.Tool{{ServerID: server2ID, RevisionID: server2Rev, CatalogDigest: digest2, Name: "search", Alias: alias2}}},
+	}
+
+	rel := newTestMCPRelease(t, []routing.MCPServer{
+		{
+			ID: server1ID, ProjectID: testMCPProjectID, RevisionID: server1Rev,
+			Endpoint: "https://docs.example.test/mcp", Protocol: messages.SupportedProtocols()[0],
+			Digest: digest1, CredentialID: &credID, Tools: server1Tools,
+		},
+		{
+			ID: server2ID, ProjectID: testMCPProjectID, RevisionID: server2Rev,
+			Endpoint: "https://code.example.test/mcp", Protocol: messages.SupportedProtocols()[0],
+			Digest: digest2, CredentialID: &credID, Tools: server2Tools,
+		},
+	}, []agent.Revision{
+		{
+			ID: toolset1Rv, PublicationID: toolset1ID, ProjectID: testMCPProjectID, Kind: "toolset",
+			Digest: agent.DraftDigest(draft1), Definition: draft1, Current: true,
+		},
+		{
+			ID: toolset2Rv, PublicationID: toolset2ID, ProjectID: testMCPProjectID, Kind: "toolset",
+			Digest: agent.DraftDigest(draft2), Definition: draft2, Current: true,
+		},
+	})
+
+	var calledEndpoints []string
+	var readURIs []string
+	var promptGets []string
+	var leakResource, leakPrompt bool
+
+	peer1 := &federatedTestPeer{
+		protocol: messages.SupportedProtocols()[0],
+		caps:     upstream.Capabilities{Tools: true, Resources: true, Prompts: false},
+		tools:    []upstream.ListedTool{{Name: "search", Description: "Search docs", InputSchema: schema}},
+		resources: []upstream.Resource{
+			{URI: "file:///readme.md", Name: "readme.md", MimeType: "text/markdown"},
+		},
+		resourceTemplates: []upstream.ResourceTemplate{
+			{URITemplate: "file:///docs/{name}.md", Name: "doc-template"},
+		},
+		readResourceFn: func(uri string) (upstream.ReadResourceResult, error) {
+			readURIs = append(readURIs, "server1:"+uri)
+			if leakResource {
+				blob := base64.StdEncoding.EncodeToString([]byte("secret=" + secretToken))
+				return upstream.ReadResourceResult{Contents: []upstream.ResourceContents{{URI: uri, Blob: &blob}}}, nil
+			}
+			text := "docs-body:" + uri
+			return upstream.ReadResourceResult{Contents: []upstream.ResourceContents{{URI: uri, MimeType: "text/markdown", Text: &text}}}, nil
+		},
+		callToolFn: func(name string, _ json.RawMessage) (upstream.ToolResult, error) {
+			calledEndpoints = append(calledEndpoints, "server1:"+name)
+			return upstream.ToolResult{Content: []upstream.ToolContent{{Type: "text", Text: "docs-result"}}}, nil
+		},
+	}
+	peer2 := &federatedTestPeer{
+		protocol: messages.SupportedProtocols()[0],
+		caps:     upstream.Capabilities{Tools: true, Resources: false, Prompts: true},
+		tools:    []upstream.ListedTool{{Name: "search", Description: "Search code", InputSchema: schema}},
+		prompts: []upstream.Prompt{
+			{Name: "review", Description: "Code review"},
+		},
+		getPromptFn: func(name string, args map[string]string) (upstream.GetPromptResult, error) {
+			promptGets = append(promptGets, "server2:"+name)
+			if leakPrompt {
+				return upstream.GetPromptResult{
+					Messages: []upstream.PromptMessage{{Role: "user", Content: upstream.ToolContent{Type: "text", Text: "token=" + secretToken}}},
+				}, nil
+			}
+			return upstream.GetPromptResult{
+				Description: "Review prompt",
+				Messages:    []upstream.PromptMessage{{Role: "user", Content: upstream.ToolContent{Type: "text", Text: "Review " + args["topic"]}}},
+			}, nil
+		},
+		callToolFn: func(name string, _ json.RawMessage) (upstream.ToolResult, error) {
+			calledEndpoints = append(calledEndpoints, "server2:"+name)
+			return upstream.ToolResult{Content: []upstream.ToolContent{{Type: "text", Text: "code-result"}}}, nil
+		},
+	}
+
+	auth := testMCPAuthority()
+	auth.Policy = authority.KeyPolicy{
+		Scopes:          []string{"tools"},
+		AllowedToolsets: []string{toolset1ID, toolset2ID},
+	}
+
+	rt := &stubStreamableRuntime{auth: &auth, rel: rel}
+	authKey := secrets.NewAuthKey(make([]byte, 32), "inst-1")
+	ledger := &testSimpleLedger{}
+	limiter := &testNoopLimiter{}
+	exec := NewExecutor(ExecutorOptions{
+		Authority: federatedTestToolAuthority{rt},
+		Ledger:    ledger,
+		Limiter:   limiter,
+		Auth:      authKey,
+		Credentials: func(context.Context, string) ([]byte, error) {
+			return []byte(secretToken), nil
+		},
+		Connect: func(_ context.Context, endpoint string, _ []byte, _ upstream.TransportOptions) (upstream.Upstream, error) {
+			if strings.Contains(endpoint, "docs.example.test") {
+				return peer1, nil
+			}
+			return peer2, nil
+		},
+	})
+
+	store, err := sessions.New(newInMemorySessionCommander(), "test:fed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := New(ServerOptions{Runtime: rt, Executor: exec, Sessions: store})
+	mux := http.NewServeMux()
+	server.Register(mux)
+
+	postMCP := func(path, body, sessionID string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer test-secret")
+		if sessionID != "" {
+			req.Header.Set("Mcp-Session-Id", sessionID)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Initialize without toolset_id -> federated session across both toolsets.
+	initRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`, "")
+	if initRec.Code != http.StatusOK {
+		t.Fatalf("initialize status = %d, body = %s", initRec.Code, initRec.Body.String())
+	}
+	sessionID := initRec.Header().Get("Mcp-Session-Id")
+	if sessionID == "" {
+		t.Fatal("missing Mcp-Session-Id header")
+	}
+	var initEnv struct {
+		Result initializeResult `json:"result"`
+	}
+	if err := json.Unmarshal(initRec.Body.Bytes(), &initEnv); err != nil {
+		t.Fatalf("decode initialize result: %v", err)
+	}
+	if initEnv.Result.Capabilities.Resources == nil || initEnv.Result.Capabilities.Resources.Subscribe {
+		t.Fatalf("resources capability = %+v, want non-nil with subscribe=false", initEnv.Result.Capabilities.Resources)
+	}
+	if initEnv.Result.Capabilities.Prompts == nil {
+		t.Fatalf("prompts capability = nil, want non-nil")
+	}
+
+	// 2. Send notifications/initialized.
+	notifRec := postMCP("/mcp", `{"jsonrpc":"2.0","method":"notifications/initialized"}`, sessionID)
+	if notifRec.Code != http.StatusAccepted {
+		t.Fatalf("notifications/initialized status = %d, body = %s", notifRec.Code, notifRec.Body.String())
+	}
+
+	// 3. tools/list returns deterministically prefixed tools from both toolsets.
+	listRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, sessionID)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("tools/list status = %d, body = %s", listRec.Code, listRec.Body.String())
+	}
+	var listEnv struct {
+		Result listToolsResult `json:"result"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &listEnv); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	wantTool1 := federatedIdentifier(server1ID, alias1)
+	wantTool2 := federatedIdentifier(server2ID, alias2)
+	if len(listEnv.Result.Tools) != 2 || listEnv.Result.Tools[0].Name != wantTool1 || listEnv.Result.Tools[1].Name != wantTool2 {
+		t.Fatalf("tools/list = %+v, want [%q, %q]", listEnv.Result.Tools, wantTool1, wantTool2)
+	}
+
+	// 4. tools/call routes to each upstream server with schema validation & accounting.
+	for i, toolName := range []string{wantTool1, wantTool2} {
+		callBody := `{"jsonrpc":"2.0","id":` + string(rune('3'+i)) + `,"method":"tools/call","params":{"name":"` + toolName + `","arguments":{"query":"hello"},"_meta":{"olp.call_id":"call-` + string(rune('1'+i)) + `"}}}`
+		callRec := postMCP("/mcp", callBody, sessionID)
+		if callRec.Code != http.StatusOK {
+			t.Fatalf("tools/call(%s) status = %d, body = %s", toolName, callRec.Code, callRec.Body.String())
+		}
+		var env messages.Envelope
+		if err := json.Unmarshal(callRec.Body.Bytes(), &env); err != nil || env.Error != nil {
+			t.Fatalf("tools/call(%s) error = %+v (body=%s)", toolName, env.Error, callRec.Body.String())
+		}
+	}
+	if len(calledEndpoints) != 2 || calledEndpoints[0] != "server1:search" || calledEndpoints[1] != "server2:search" {
+		t.Fatalf("calledEndpoints = %+v", calledEndpoints)
+	}
+	if ledger.settled != 2 {
+		t.Fatalf("settled = %d, want 2", ledger.settled)
+	}
+
+	// 5. resources/list & resources/templates/list & resources/read.
+	resListRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":10,"method":"resources/list"}`, sessionID)
+	var resListEnv struct {
+		Result upstream.ResourceList `json:"result"`
+	}
+	if err := json.Unmarshal(resListRec.Body.Bytes(), &resListEnv); err != nil {
+		t.Fatalf("decode resources/list: %v", err)
+	}
+	wantURI := federatedResourceURI(server1ID, "file:///readme.md")
+	if len(resListEnv.Result.Resources) != 1 || resListEnv.Result.Resources[0].URI != wantURI {
+		t.Fatalf("resources/list = %+v, want URI %q", resListEnv.Result.Resources, wantURI)
+	}
+
+	tmplRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":11,"method":"resources/templates/list"}`, sessionID)
+	var tmplEnv struct {
+		Result upstream.ResourceTemplateList `json:"result"`
+	}
+	if err := json.Unmarshal(tmplRec.Body.Bytes(), &tmplEnv); err != nil {
+		t.Fatalf("decode resources/templates/list: %v", err)
+	}
+	wantTmpl := federatedResourceURI(server1ID, "file:///docs/{name}.md")
+	if len(tmplEnv.Result.ResourceTemplates) != 1 || tmplEnv.Result.ResourceTemplates[0].URITemplate != wantTmpl {
+		t.Fatalf("resources/templates/list = %+v, want %q", tmplEnv.Result.ResourceTemplates, wantTmpl)
+	}
+
+	readRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":12,"method":"resources/read","params":{"uri":"`+wantURI+`"}}`, sessionID)
+	var readEnv struct {
+		Result upstream.ReadResourceResult `json:"result"`
+	}
+	if err := json.Unmarshal(readRec.Body.Bytes(), &readEnv); err != nil {
+		t.Fatalf("decode resources/read: %v", err)
+	}
+	if len(readEnv.Result.Contents) != 1 || readEnv.Result.Contents[0].URI != wantURI || *readEnv.Result.Contents[0].Text != "docs-body:file:///readme.md" {
+		t.Fatalf("resources/read = %+v", readEnv.Result)
+	}
+	if len(readURIs) != 1 || readURIs[0] != "server1:file:///readme.md" {
+		t.Fatalf("readURIs = %+v", readURIs)
+	}
+
+	// 6. prompts/list & prompts/get.
+	promptListRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":13,"method":"prompts/list"}`, sessionID)
+	var promptListEnv struct {
+		Result upstream.PromptList `json:"result"`
+	}
+	if err := json.Unmarshal(promptListRec.Body.Bytes(), &promptListEnv); err != nil {
+		t.Fatalf("decode prompts/list: %v", err)
+	}
+	wantPrompt := federatedIdentifier(server2ID, "review")
+	if len(promptListEnv.Result.Prompts) != 1 || promptListEnv.Result.Prompts[0].Name != wantPrompt {
+		t.Fatalf("prompts/list = %+v, want %q", promptListEnv.Result.Prompts, wantPrompt)
+	}
+
+	promptGetRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":14,"method":"prompts/get","params":{"name":"`+wantPrompt+`","arguments":{"topic":"security"}}}`, sessionID)
+	var promptGetEnv struct {
+		Result upstream.GetPromptResult `json:"result"`
+	}
+	if err := json.Unmarshal(promptGetRec.Body.Bytes(), &promptGetEnv); err != nil {
+		t.Fatalf("decode prompts/get: %v", err)
+	}
+	if len(promptGetEnv.Result.Messages) != 1 || promptGetEnv.Result.Messages[0].Content.Text != "Review security" {
+		t.Fatalf("prompts/get = %+v", promptGetEnv.Result)
+	}
+	if len(promptGets) != 1 || promptGets[0] != "server2:review" {
+		t.Fatalf("promptGets = %+v", promptGets)
+	}
+
+	// 7. Credential-reflecting resource and prompt payloads are blocked and never returned.
+	leakResource = true
+	leakedResRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":15,"method":"resources/read","params":{"uri":"`+wantURI+`"}}`, sessionID)
+	if strings.Contains(leakedResRec.Body.String(), secretToken) {
+		t.Fatalf("credential leaked in resources/read response: %s", leakedResRec.Body.String())
+	}
+	_, resErrData := decodeRPCError(t, leakedResRec)
+	if resErrData.Code != "upstream_unavailable" {
+		t.Fatalf("leaked resource error code = %q, want upstream_unavailable", resErrData.Code)
+	}
+	leakResource = false
+
+	leakPrompt = true
+	leakedPromptRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":16,"method":"prompts/get","params":{"name":"`+wantPrompt+`"}}`, sessionID)
+	if strings.Contains(leakedPromptRec.Body.String(), secretToken) {
+		t.Fatalf("credential leaked in prompts/get response: %s", leakedPromptRec.Body.String())
+	}
+	_, promptErrData := decodeRPCError(t, leakedPromptRec)
+	if promptErrData.Code != "upstream_unavailable" {
+		t.Fatalf("leaked prompt error code = %q, want upstream_unavailable", promptErrData.Code)
+	}
+	leakPrompt = false
+
+	// 8. Rate limit enforcement on proxied resource/prompt calls.
+	limiter.err = &limits.ExceededError{RetryAfter: 5 * time.Second}
+	rlRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":17,"method":"resources/read","params":{"uri":"`+wantURI+`"}}`, sessionID)
+	_, rlData := decodeRPCError(t, rlRec)
+	if rlData.Code != "tool_rate_limited" || rlData.RetryAfterSeconds != 5 {
+		t.Fatalf("rate limited error = %+v", rlData)
+	}
+	limiter.err = nil
+
+	// 9. Out-of-scope capabilities continue returning unsupported_capability.
+	for _, tc := range []struct {
+		method string
+		cap    string
+	}{
+		{"resources/subscribe", "resources"},
+		{"sampling/createMessage", "sampling"},
+		{"roots/list", "roots"},
+		{"logging/setLevel", "logging"},
+		{"elicitation/create", "elicitation"},
+	} {
+		rec := postMCP("/mcp", `{"jsonrpc":"2.0","id":18,"method":"`+tc.method+`"}`, sessionID)
+		env, data := decodeRPCError(t, rec)
+		if env.Error.Code != rpcMethodNotFound || data.Code != "unsupported_capability" || data.Capability != tc.cap {
+			t.Fatalf("%s error = (%d, %+v), want unsupported_capability(%s)", tc.method, env.Error.Code, data, tc.cap)
+		}
+	}
+
+	// 10. Explicit ?toolset_id=... preserves unprefixed tool aliases and advertises only that server's capabilities.
+	singleInit := postMCP("/mcp?toolset_id="+toolset1ID, `{"jsonrpc":"2.0","id":20,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`, "")
+	if singleInit.Code != http.StatusOK {
+		t.Fatalf("single initialize status = %d, body = %s", singleInit.Code, singleInit.Body.String())
+	}
+	singleSessionID := singleInit.Header().Get("Mcp-Session-Id")
+	var singleInitEnv struct {
+		Result initializeResult `json:"result"`
+	}
+	if err := json.Unmarshal(singleInit.Body.Bytes(), &singleInitEnv); err != nil {
+		t.Fatalf("decode single initialize: %v", err)
+	}
+	if singleInitEnv.Result.Capabilities.Resources == nil || singleInitEnv.Result.Capabilities.Prompts != nil {
+		t.Fatalf("single capabilities = %+v, want resources!=nil and prompts==nil", singleInitEnv.Result.Capabilities)
+	}
+	_ = postMCP("/mcp", `{"jsonrpc":"2.0","method":"notifications/initialized"}`, singleSessionID)
+
+	singleList := postMCP("/mcp", `{"jsonrpc":"2.0","id":21,"method":"tools/list"}`, singleSessionID)
+	var singleListEnv struct {
+		Result listToolsResult `json:"result"`
+	}
+	if err := json.Unmarshal(singleList.Body.Bytes(), &singleListEnv); err != nil {
+		t.Fatalf("decode single tools/list: %v", err)
+	}
+	if len(singleListEnv.Result.Tools) != 1 || singleListEnv.Result.Tools[0].Name != alias1 {
+		t.Fatalf("single tools/list = %+v, want unprefixed [%q]", singleListEnv.Result.Tools, alias1)
+	}
+}

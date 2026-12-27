@@ -101,15 +101,66 @@ const (
 	Invalid   Certification = "invalid"
 )
 
+type PinnedToolset struct {
+	ID         string `json:"id"`
+	RevisionID string `json:"revision_id"`
+}
+
+type ServerCapabilities struct {
+	Resources bool `json:"resources,omitempty"`
+	Prompts   bool `json:"prompts,omitempty"`
+}
+
 type Record struct {
 	ID                string
 	Binding           Binding
 	Protocol          string
 	ToolsetID         string
 	ToolsetRevisionID string
+	Toolsets          []PinnedToolset
 	ReleaseID         string
 	Certifications    map[string]Certification
+	Capabilities      map[string]ServerCapabilities
 	Initialized       bool
+}
+
+func (r Record) PinnedToolsets() []PinnedToolset {
+	if len(r.Toolsets) > 0 {
+		return r.Toolsets
+	}
+	if r.ToolsetID != "" {
+		return []PinnedToolset{{ID: r.ToolsetID, RevisionID: r.ToolsetRevisionID}}
+	}
+	return nil
+}
+
+func (r Record) IsFederated() bool {
+	return len(r.PinnedToolsets()) > 1
+}
+
+func (r Record) SupportsResources() bool {
+	for _, cap := range r.Capabilities {
+		if cap.Resources {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Record) SupportsPrompts() bool {
+	for _, cap := range r.Capabilities {
+		if cap.Prompts {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Record) ServerCapabilities(serverID string) ServerCapabilities {
+	if r.Capabilities == nil {
+		return ServerCapabilities{}
+	}
+	return r.Capabilities[serverID]
 }
 
 func (r Record) Certification(serverID string) Certification {

@@ -342,27 +342,32 @@ func (s *Server) authenticateSessionMessage(r *http.Request, message messages.Me
 	return s.authenticateSession(r)
 }
 
-func (s *Server) sessionToolset(authority keyauthority.Authority, snapshot *routing.View, requested string) (resolvedToolset, *apiError) {
+func (s *Server) sessionToolsets(authority keyauthority.Authority, snapshot *routing.View, requested string) ([]resolvedToolset, *apiError) {
 	if requested != "" {
-		return s.resolveToolset(authority, snapshot, requested)
+		resolved, failure := s.resolveToolset(authority, snapshot, requested)
+		if failure != nil {
+			return nil, failure
+		}
+		return []resolvedToolset{resolved}, nil
 	}
 	resolved := []resolvedToolset{}
+	seen := map[string]struct{}{}
 	for _, toolsetID := range authority.Policy.AllowedToolsets {
+		if _, dup := seen[toolsetID]; dup {
+			continue
+		}
+		seen[toolsetID] = struct{}{}
 		candidate, failure := s.resolveToolset(authority, snapshot, toolsetID)
 		if failure == nil {
 			resolved = append(resolved, candidate)
 		} else if failure.status == http.StatusServiceUnavailable {
-			return resolvedToolset{}, failure
+			return nil, failure
 		}
 	}
-	switch len(resolved) {
-	case 1:
-		return resolved[0], nil
-	case 0:
-		return resolvedToolset{}, errToolsetNotFound
-	default:
-		return resolvedToolset{}, fail(http.StatusBadRequest, "toolset_id_required", "invalid_request_error", "This key may use more than one toolset, so select one with the toolset_id query parameter.")
+	if len(resolved) == 0 {
+		return nil, errToolsetNotFound
 	}
+	return resolved, nil
 }
 
 type initializeRequest struct {
@@ -373,8 +378,19 @@ type toolsCapability struct {
 	ListChanged bool `json:"listChanged"`
 }
 
+type resourcesCapability struct {
+	Subscribe   bool `json:"subscribe"`
+	ListChanged bool `json:"listChanged"`
+}
+
+type promptsCapability struct {
+	ListChanged bool `json:"listChanged"`
+}
+
 type initializeCapabilities struct {
-	Tools toolsCapability `json:"tools"`
+	Tools     toolsCapability      `json:"tools"`
+	Resources *resourcesCapability `json:"resources,omitempty"`
+	Prompts   *promptsCapability   `json:"prompts,omitempty"`
 }
 
 type serverInfo struct {
@@ -404,9 +420,18 @@ func (s *Server) initializeSession(w http.ResponseWriter, r *http.Request, autho
 }
 
 func writeInitializeResult(w http.ResponseWriter, id json.RawMessage, record sessions.Record) {
+	caps := initializeCapabilities{
+		Tools: toolsCapability{ListChanged: false},
+	}
+	if record.SupportsResources() {
+		caps.Resources = &resourcesCapability{Subscribe: false, ListChanged: false}
+	}
+	if record.SupportsPrompts() {
+		caps.Prompts = &promptsCapability{ListChanged: false}
+	}
 	writeRPCResult(w, http.StatusOK, id, initializeResult{
 		ProtocolVersion: record.Protocol,
-		Capabilities:    initializeCapabilities{Tools: toolsCapability{ListChanged: false}},
+		Capabilities:    caps,
 		ServerInfo:      serverInfo{Name: "openllmproxy-tools", Version: "1"},
 	})
 }
@@ -417,7 +442,7 @@ func (s *Server) createSessionRecord(r *http.Request, authority keyauthority.Aut
 		refused := failureRPC(failure.status, rpcServerError, failure)
 		return sessions.Record{}, &refused
 	}
-	resolved, failure := s.sessionToolset(authority, snapshot, r.URL.Query().Get("toolset_id"))
+	resolvedToolsets, failure := s.sessionToolsets(authority, snapshot, r.URL.Query().Get("toolset_id"))
 	if failure != nil {
 		if failure == errToolDefinitionChanged {
 			refused := failureRPC(http.StatusOK, rpcServerError, failure)
@@ -430,7 +455,7 @@ func (s *Server) createSessionRecord(r *http.Request, authority keyauthority.Aut
 		refused := failureRPC(http.StatusServiceUnavailable, rpcServerError, errSessionCreateUnavailable)
 		return sessions.Record{}, &refused
 	}
-	certifications := s.certifyToolsetServers(r.Context(), authority, resolved)
+	certifications, capabilities := s.certifyToolsetServers(r.Context(), authority, resolvedToolsets)
 	for _, state := range certifications {
 		if state == sessions.Invalid {
 			refused := failureRPC(errCatalogUnavailable.status, rpcServerError, errCatalogUnavailable)
@@ -442,10 +467,15 @@ func (s *Server) createSessionRecord(r *http.Request, authority keyauthority.Aut
 		refused := failureRPC(http.StatusServiceUnavailable, rpcServerError, errSessionCreateUnavailable)
 		return sessions.Record{}, &refused
 	}
+	pinned := make([]sessions.PinnedToolset, 0, len(resolvedToolsets))
+	for _, ts := range resolvedToolsets {
+		pinned = append(pinned, sessions.PinnedToolset{ID: ts.id, RevisionID: ts.revisionID})
+	}
 	candidate := sessions.Record{
 		ID: sessionID, Binding: sessions.BindingOf(authority), Protocol: protocol,
-		ToolsetID: resolved.id, ToolsetRevisionID: resolved.revisionID,
-		ReleaseID: releaseIDFor(release, snapshot), Certifications: certifications,
+		ToolsetID: resolvedToolsets[0].id, ToolsetRevisionID: resolvedToolsets[0].revisionID,
+		Toolsets: pinned, ReleaseID: releaseIDFor(release, snapshot),
+		Certifications: certifications, Capabilities: capabilities,
 	}
 	created, err := s.sessions.Create(r.Context(), candidate)
 	if err != nil {
@@ -489,12 +519,12 @@ func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, aut
 	}
 	switch message.Method {
 	case "ping":
-		resolved, _, _, failure := s.pinnedToolsetSummary(current)
+		resolved, _, _, failure := s.pinnedToolsetSummaries(current)
 		if failure != nil {
 			s.writeSessionFailure(w, r, current, message.ID, failure)
 			return
 		}
-		if failure = s.reauthorizeSession(authority, current, resolved); failure != nil {
+		if failure = s.reauthorizeSessionToolsets(authority, resolved); failure != nil {
 			s.writeSessionFailure(w, r, current, message.ID, failure)
 			return
 		}
@@ -503,6 +533,16 @@ func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, aut
 		s.sessionListTools(w, r, authority, current, message)
 	case "tools/call":
 		s.sessionCallTool(w, r, authority, current, message)
+	case "resources/list":
+		s.sessionListResources(w, r, authority, current, message)
+	case "resources/templates/list":
+		s.sessionListResourceTemplates(w, r, authority, current, message)
+	case "resources/read":
+		s.sessionReadResource(w, r, authority, current, message)
+	case "prompts/list":
+		s.sessionListPrompts(w, r, authority, current, message)
+	case "prompts/get":
+		s.sessionGetPrompt(w, r, authority, current, message)
 	default:
 		if capability, ok := unsupportedCapability(message.Method); ok {
 			writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcMethodNotFound, message: "The " + capability + " capability is not supported at this endpoint.", data: rpcErrorData{Code: "unsupported_capability", Capability: capability}})
@@ -512,8 +552,8 @@ func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, aut
 	}
 }
 
-func (s *Server) reauthorizeSession(authority keyauthority.Authority, current sessions.Record, resolved resolvedToolsetSummary) *apiError {
-	if err := s.runtime.AuthorizeAgentResource(authority, "tools", current.ToolsetID, current.ToolsetRevisionID, *authority.ProjectID); err != nil {
+func (s *Server) reauthorizeSessionToolset(authority keyauthority.Authority, resolved resolvedToolsetSummary) *apiError {
+	if err := s.runtime.AuthorizeAgentResource(authority, "tools", resolved.id, resolved.revisionID, *authority.ProjectID); err != nil {
 		if errors.Is(err, release.ErrStaleAuthority) {
 			return fail(http.StatusServiceUnavailable, "authority_unavailable", "api_error", "Key authority is unavailable; retry shortly.")
 		}
@@ -528,6 +568,15 @@ func (s *Server) reauthorizeSession(authority keyauthority.Authority, current se
 	return nil
 }
 
+func (s *Server) reauthorizeSessionToolsets(authority keyauthority.Authority, resolved []resolvedToolsetSummary) *apiError {
+	for _, ts := range resolved {
+		if failure := s.reauthorizeSessionToolset(authority, ts); failure != nil {
+			return failure
+		}
+	}
+	return nil
+}
+
 func (s *Server) writeSessionFailure(w http.ResponseWriter, r *http.Request, current sessions.Record, id json.RawMessage, failure *apiError) {
 	if failure == errToolsetNotFound {
 		s.endSession(r.Context(), current)
@@ -535,32 +584,48 @@ func (s *Server) writeSessionFailure(w http.ResponseWriter, r *http.Request, cur
 	writeRPCFailure(w, id, failureRPC(http.StatusOK, rpcServerError, failure))
 }
 
-func (s *Server) pinnedToolsetSummary(current sessions.Record) (resolvedToolsetSummary, *release.Release, *routing.View, *apiError) {
-	release, snapshot, failure := s.snapshot()
+func (s *Server) pinnedToolsetSummaries(current sessions.Record) ([]resolvedToolsetSummary, *release.Release, *routing.View, *apiError) {
+	rel, snapshot, failure := s.snapshot()
 	if failure != nil {
-		return resolvedToolsetSummary{}, nil, nil, failure
+		return nil, nil, nil, failure
 	}
-	if !snapshot.HasAgentPublicationRevision(current.Binding.ProjectID(), "toolset", current.ToolsetID, current.ToolsetRevisionID) {
-		return resolvedToolsetSummary{}, nil, nil, errToolsetNotFound
+	pinned := current.PinnedToolsets()
+	if len(pinned) == 0 {
+		return nil, nil, nil, errToolsetNotFound
 	}
-	summary, ok := snapshot.MCPToolsetSummary(current.ToolsetRevisionID)
-	if !ok {
-		return resolvedToolsetSummary{}, nil, nil, errToolsetNotFound
+	summaries := make([]resolvedToolsetSummary, 0, len(pinned))
+	for _, ts := range pinned {
+		if !snapshot.HasAgentPublicationRevision(current.Binding.ProjectID(), "toolset", ts.ID, ts.RevisionID) {
+			return nil, nil, nil, errToolsetNotFound
+		}
+		summary, ok := snapshot.MCPToolsetSummary(ts.RevisionID)
+		if !ok {
+			return nil, nil, nil, errToolsetNotFound
+		}
+		summaries = append(summaries, resolvedToolsetSummary{id: ts.ID, revisionID: ts.RevisionID, summary: summary})
 	}
-	return resolvedToolsetSummary{id: current.ToolsetID, revisionID: current.ToolsetRevisionID, summary: summary}, release, snapshot, nil
+	return summaries, rel, snapshot, nil
 }
 
-func (s *Server) pinnedToolset(current sessions.Record) (resolvedToolset, *release.Release, *routing.View, *apiError) {
-	release, snapshot, failure := s.snapshot()
+func (s *Server) pinnedToolsets(current sessions.Record) ([]resolvedToolset, *release.Release, *routing.View, *apiError) {
+	rel, snapshot, failure := s.snapshot()
 	if failure != nil {
-		return resolvedToolset{}, nil, nil, failure
+		return nil, nil, nil, failure
 	}
-	if !snapshot.HasAgentPublicationRevision(current.Binding.ProjectID(), "toolset", current.ToolsetID, current.ToolsetRevisionID) {
-		return resolvedToolset{}, nil, nil, errToolsetNotFound
+	pinned := current.PinnedToolsets()
+	if len(pinned) == 0 {
+		return nil, nil, nil, errToolsetNotFound
 	}
-	resolution, ok := snapshot.MCPToolset(current.ToolsetRevisionID)
-	if !ok {
-		return resolvedToolset{}, nil, nil, errToolsetNotFound
+	toolsets := make([]resolvedToolset, 0, len(pinned))
+	for _, ts := range pinned {
+		if !snapshot.HasAgentPublicationRevision(current.Binding.ProjectID(), "toolset", ts.ID, ts.RevisionID) {
+			return nil, nil, nil, errToolsetNotFound
+		}
+		resolution, ok := snapshot.MCPToolset(ts.RevisionID)
+		if !ok {
+			return nil, nil, nil, errToolsetNotFound
+		}
+		toolsets = append(toolsets, toolsetFromResolution(ts.ID, ts.RevisionID, resolution))
 	}
-	return toolsetFromResolution(current.ToolsetID, current.ToolsetRevisionID, resolution), release, snapshot, nil
+	return toolsets, rel, snapshot, nil
 }

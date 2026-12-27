@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -103,16 +104,64 @@ func noSessionScript(err error) bool {
 	return strings.Contains(command.Cause.Error(), "NOSCRIPT")
 }
 
+func encodeServerCapabilities(cap ServerCapabilities) string {
+	var b strings.Builder
+	if cap.Resources {
+		b.WriteByte('r')
+	}
+	if cap.Prompts {
+		b.WriteByte('p')
+	}
+	return b.String()
+}
+
+func decodeServerCapabilities(raw string) (ServerCapabilities, bool) {
+	if raw == "" {
+		return ServerCapabilities{}, false
+	}
+	var cap ServerCapabilities
+	for i := range len(raw) {
+		switch raw[i] {
+		case 'r':
+			cap.Resources = true
+		case 'p':
+			cap.Prompts = true
+		default:
+			return ServerCapabilities{}, false
+		}
+	}
+	return cap, true
+}
+
 func (s *Store) Create(ctx context.Context, record Record) (bool, error) {
+	toolsets := record.PinnedToolsets()
+	toolsetID := record.ToolsetID
+	toolsetRevisionID := record.ToolsetRevisionID
+	if len(toolsets) > 0 && toolsetID == "" {
+		toolsetID = toolsets[0].ID
+		toolsetRevisionID = toolsets[0].RevisionID
+	}
 	args := []string{
 		record.Binding.member(record.ID),
 		strconv.FormatInt(IdleTimeout.Milliseconds(), 10),
 		strconv.Itoa(MaxPerKey),
 		record.Binding.installationID, record.Binding.projectID, record.Binding.scope(),
-		record.Protocol, record.ToolsetID, record.ToolsetRevisionID, record.ReleaseID,
+		record.Protocol, toolsetID, toolsetRevisionID, record.ReleaseID,
 	}
 	for _, serverID := range slices.Sorted(maps.Keys(record.Certifications)) {
 		args = append(args, serverID, string(record.Certifications[serverID]))
+	}
+	if len(toolsets) > 1 {
+		encoded, err := json.Marshal(toolsets)
+		if err != nil {
+			return false, err
+		}
+		args = append(args, "toolsets", string(encoded))
+	}
+	for _, serverID := range slices.Sorted(maps.Keys(record.Capabilities)) {
+		if encoded := encodeServerCapabilities(record.Capabilities[serverID]); encoded != "" {
+			args = append(args, "cap:"+serverID, encoded)
+		}
 	}
 	value, err := s.eval(ctx, sessionCreateScript,
 		[]string{s.sessionKey(record.Binding, record.ID), s.indexKey(record.Binding)}, args...)
@@ -230,16 +279,34 @@ func sessionRecordFromFields(id string, binding Binding, fields map[string]strin
 		return Record{}, errMalformedSessionState
 	}
 	certifications := map[string]Certification{}
+	capabilities := map[string]ServerCapabilities{}
 	for name, value := range fields {
-		serverID, found := strings.CutPrefix(name, "cert:")
-		if !found {
+		if serverID, found := strings.CutPrefix(name, "cert:"); found {
+			state := Certification(value)
+			if serverID == "" || (state != Certified && state != Drifted && state != Invalid) {
+				return Record{}, errMalformedSessionState
+			}
+			certifications[serverID] = state
 			continue
 		}
-		state := Certification(value)
-		if serverID == "" || (state != Certified && state != Drifted && state != Invalid) {
+		if serverID, found := strings.CutPrefix(name, "cap:"); found {
+			capVal, valid := decodeServerCapabilities(value)
+			if serverID == "" || !valid {
+				return Record{}, errMalformedSessionState
+			}
+			capabilities[serverID] = capVal
+		}
+	}
+	var toolsets []PinnedToolset
+	if rawToolsets := fields["toolsets"]; rawToolsets != "" {
+		if err := json.Unmarshal([]byte(rawToolsets), &toolsets); err != nil || len(toolsets) == 0 {
 			return Record{}, errMalformedSessionState
 		}
-		certifications[serverID] = state
+		for _, ts := range toolsets {
+			if ts.ID == "" || ts.RevisionID == "" {
+				return Record{}, errMalformedSessionState
+			}
+		}
 	}
 	stored := Binding{
 		installationID: fields["installation_id"],
@@ -252,7 +319,8 @@ func sessionRecordFromFields(id string, binding Binding, fields map[string]strin
 	return Record{
 		ID: id, Binding: stored, Protocol: fields["protocol"],
 		ToolsetID: fields["toolset_id"], ToolsetRevisionID: fields["toolset_revision_id"],
-		ReleaseID: fields["release_id"], Certifications: certifications,
+		Toolsets: toolsets, ReleaseID: fields["release_id"],
+		Certifications: certifications, Capabilities: capabilities,
 		Initialized: initialized == "1",
 	}, nil
 }

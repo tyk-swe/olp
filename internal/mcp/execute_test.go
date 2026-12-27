@@ -623,8 +623,26 @@ type executionPeer struct {
 }
 
 func (p *executionPeer) Protocol() string { return messages.SupportedProtocols()[0] }
+func (p *executionPeer) Capabilities() upstream.Capabilities {
+	return upstream.Capabilities{Tools: true}
+}
 func (p *executionPeer) ListTools(context.Context, string) (upstream.ToolList, error) {
 	return upstream.ToolList{Tools: []upstream.ListedTool{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}}}, nil
+}
+func (p *executionPeer) ListResources(context.Context, string) (upstream.ResourceList, error) {
+	return upstream.ResourceList{}, upstream.ErrTransport
+}
+func (p *executionPeer) ListResourceTemplates(context.Context, string) (upstream.ResourceTemplateList, error) {
+	return upstream.ResourceTemplateList{}, upstream.ErrTransport
+}
+func (p *executionPeer) ReadResource(context.Context, string) (upstream.ReadResourceResult, error) {
+	return upstream.ReadResourceResult{}, upstream.ErrTransport
+}
+func (p *executionPeer) ListPrompts(context.Context, string) (upstream.PromptList, error) {
+	return upstream.PromptList{}, upstream.ErrTransport
+}
+func (p *executionPeer) GetPrompt(context.Context, string, map[string]string) (upstream.GetPromptResult, error) {
+	return upstream.GetPromptResult{}, upstream.ErrTransport
 }
 func (p *executionPeer) ListChanged() bool     { return true }
 func (p *executionPeer) Close(context.Context) {}

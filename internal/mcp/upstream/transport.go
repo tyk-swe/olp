@@ -109,6 +109,82 @@ type ToolContent struct {
 	Meta        json.RawMessage   `json:"_meta,omitempty"`
 }
 
+type Capabilities struct {
+	Tools     bool
+	Resources bool
+	Prompts   bool
+}
+
+type Resource struct {
+	URI         string          `json:"uri"`
+	Name        string          `json:"name"`
+	Title       string          `json:"title,omitempty"`
+	Description string          `json:"description,omitempty"`
+	MimeType    string          `json:"mimeType,omitempty"`
+	Size        *int64          `json:"size,omitempty"`
+	Icons       []ResourceIcon  `json:"icons,omitempty"`
+	Annotations json.RawMessage `json:"annotations,omitempty"`
+	Meta        json.RawMessage `json:"_meta,omitempty"`
+}
+
+type ResourceList struct {
+	Resources  []Resource `json:"resources"`
+	NextCursor string     `json:"nextCursor,omitempty"`
+}
+
+type ResourceTemplate struct {
+	URITemplate string          `json:"uriTemplate"`
+	Name        string          `json:"name"`
+	Title       string          `json:"title,omitempty"`
+	Description string          `json:"description,omitempty"`
+	MimeType    string          `json:"mimeType,omitempty"`
+	Icons       []ResourceIcon  `json:"icons,omitempty"`
+	Annotations json.RawMessage `json:"annotations,omitempty"`
+	Meta        json.RawMessage `json:"_meta,omitempty"`
+}
+
+type ResourceTemplateList struct {
+	ResourceTemplates []ResourceTemplate `json:"resourceTemplates"`
+	NextCursor        string             `json:"nextCursor,omitempty"`
+}
+
+type ReadResourceResult struct {
+	Contents []ResourceContents `json:"contents"`
+	Meta     json.RawMessage    `json:"_meta,omitempty"`
+}
+
+type PromptArgument struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+}
+
+type Prompt struct {
+	Name        string           `json:"name"`
+	Title       string           `json:"title,omitempty"`
+	Description string           `json:"description,omitempty"`
+	Arguments   []PromptArgument `json:"arguments,omitempty"`
+	Icons       []ResourceIcon   `json:"icons,omitempty"`
+	Meta        json.RawMessage  `json:"_meta,omitempty"`
+}
+
+type PromptList struct {
+	Prompts    []Prompt `json:"prompts"`
+	NextCursor string   `json:"nextCursor,omitempty"`
+}
+
+type PromptMessage struct {
+	Role    string      `json:"role"`
+	Content ToolContent `json:"content"`
+}
+
+type GetPromptResult struct {
+	Description string          `json:"description,omitempty"`
+	Messages    []PromptMessage `json:"messages"`
+	Meta        json.RawMessage `json:"_meta,omitempty"`
+}
+
 type ToolResult struct {
 	Content           []ToolContent   `json:"content"`
 	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
@@ -116,13 +192,13 @@ type ToolResult struct {
 	Meta              json.RawMessage `json:"_meta,omitempty"`
 }
 
-// ReflectsCredential reports whether any decoded content or structured payload echoes the stored credential.
-func (r ToolResult) ReflectsCredential(credential []byte) bool {
+// ReflectsCredential reports whether any decoded JSON payload echoes the stored credential.
+func ReflectsCredential(payload any, credential []byte) bool {
 	if len(credential) == 0 {
 		return false
 	}
 	token := string(credential)
-	encoded, err := json.Marshal(r)
+	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return true
 	}
@@ -131,6 +207,55 @@ func (r ToolResult) ReflectsCredential(credential []byte) bool {
 	}
 	var decoded any
 	return json.Unmarshal(encoded, &decoded) != nil || reflectsCredential(decoded, token)
+}
+
+// ReflectsCredential reports whether any decoded content or structured payload echoes the stored credential.
+func (r ToolResult) ReflectsCredential(credential []byte) bool {
+	return ReflectsCredential(r, credential)
+}
+
+// ReflectsCredential reports whether any resource content, including decoded base64 blobs, echoes the stored credential.
+func (r ReadResourceResult) ReflectsCredential(credential []byte) bool {
+	if ReflectsCredential(r, credential) {
+		return true
+	}
+	if len(credential) == 0 {
+		return false
+	}
+	for _, item := range r.Contents {
+		if item.Blob != nil {
+			decoded, err := base64.StdEncoding.DecodeString(*item.Blob)
+			if err != nil || bytes.Contains(decoded, credential) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ReflectsCredential reports whether any prompt message content echoes the stored credential.
+func (r GetPromptResult) ReflectsCredential(credential []byte) bool {
+	if ReflectsCredential(r, credential) {
+		return true
+	}
+	if len(credential) == 0 {
+		return false
+	}
+	for _, msg := range r.Messages {
+		if msg.Content.Data != "" {
+			decoded, err := base64.StdEncoding.DecodeString(msg.Content.Data)
+			if err != nil || bytes.Contains(decoded, credential) {
+				return true
+			}
+		}
+		if msg.Content.Resource != nil && msg.Content.Resource.Blob != nil {
+			decoded, err := base64.StdEncoding.DecodeString(*msg.Content.Resource.Blob)
+			if err != nil || bytes.Contains(decoded, credential) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type toolListParams struct {
@@ -153,10 +278,25 @@ type initializeParams struct {
 	ClientInfo      clientInfo `json:"clientInfo"`
 }
 
+type resourceReadParams struct {
+	URI string `json:"uri"`
+}
+
+type promptGetParams struct {
+	Name      string            `json:"name"`
+	Arguments map[string]string `json:"arguments,omitempty"`
+}
+
 type Upstream interface {
 	Protocol() string
+	Capabilities() Capabilities
 	ListTools(ctx context.Context, cursor string) (ToolList, error)
 	CallTool(ctx context.Context, name string, arguments json.RawMessage) (ToolResult, error)
+	ListResources(ctx context.Context, cursor string) (ResourceList, error)
+	ListResourceTemplates(ctx context.Context, cursor string) (ResourceTemplateList, error)
+	ReadResource(ctx context.Context, uri string) (ReadResourceResult, error)
+	ListPrompts(ctx context.Context, cursor string) (PromptList, error)
+	GetPrompt(ctx context.Context, name string, arguments map[string]string) (GetPromptResult, error)
 	ListChanged() bool
 	Close(ctx context.Context)
 }
@@ -170,9 +310,10 @@ type connection interface {
 }
 
 type transport struct {
-	wire     connection
-	protocol string
-	nextID   atomic.Int64
+	wire         connection
+	protocol     string
+	capabilities Capabilities
+	nextID       atomic.Int64
 }
 
 func (c *transport) ListChanged() bool         { return c.wire.changed() }
@@ -199,12 +340,19 @@ func dialTransport(ctx context.Context, policy *egress.Policy, endpoint string, 
 	return finishTransport(ctx, c, opts)
 }
 
+func capabilityDeclared(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) && trimmed[0] == '{'
+}
+
 func finishTransport(ctx context.Context, c *transport, opts TransportOptions) (*transport, error) {
 	c.nextID.Store(1)
 	var init struct {
 		Protocol     string `json:"protocolVersion"`
 		Capabilities struct {
-			Tools json.RawMessage `json:"tools"`
+			Tools     json.RawMessage `json:"tools"`
+			Resources json.RawMessage `json:"resources"`
+			Prompts   json.RawMessage `json:"prompts"`
 		} `json:"capabilities"`
 	}
 	requested := messages.SupportedProtocols()[0]
@@ -213,6 +361,11 @@ func finishTransport(ctx context.Context, c *transport, opts TransportOptions) (
 		return nil, ErrTransport
 	}
 	c.protocol = init.Protocol
+	c.capabilities = Capabilities{
+		Tools:     true,
+		Resources: capabilityDeclared(init.Capabilities.Resources),
+		Prompts:   capabilityDeclared(init.Capabilities.Prompts),
+	}
 	if err := exchange[json.RawMessage, json.RawMessage](ctx, c, 0, "notifications/initialized", nil, nil); err != nil {
 		c.Close(ctx)
 		return nil, ErrTransport
@@ -220,7 +373,8 @@ func finishTransport(ctx context.Context, c *transport, opts TransportOptions) (
 	return c, nil
 }
 
-func (c *transport) Protocol() string { return c.protocol }
+func (c *transport) Protocol() string           { return c.protocol }
+func (c *transport) Capabilities() Capabilities { return c.capabilities }
 
 func (c *transport) ListTools(ctx context.Context, cursor string) (ToolList, error) {
 	out := ToolList{}
@@ -236,6 +390,46 @@ func (c *transport) CallTool(ctx context.Context, name string, arguments json.Ra
 		return ToolResult{}, err
 	}
 	return decodeToolResult(raw)
+}
+
+func (c *transport) ListResources(ctx context.Context, cursor string) (ResourceList, error) {
+	var raw json.RawMessage
+	if err := exchange(ctx, c, int(c.nextID.Add(1)), "resources/list", toolListParams{Cursor: cursor}, &raw); err != nil {
+		return ResourceList{}, err
+	}
+	return decodeResourceList(raw)
+}
+
+func (c *transport) ListResourceTemplates(ctx context.Context, cursor string) (ResourceTemplateList, error) {
+	var raw json.RawMessage
+	if err := exchange(ctx, c, int(c.nextID.Add(1)), "resources/templates/list", toolListParams{Cursor: cursor}, &raw); err != nil {
+		return ResourceTemplateList{}, err
+	}
+	return decodeResourceTemplateList(raw)
+}
+
+func (c *transport) ReadResource(ctx context.Context, uri string) (ReadResourceResult, error) {
+	var raw json.RawMessage
+	if err := exchange(ctx, c, int(c.nextID.Add(1)), "resources/read", resourceReadParams{URI: uri}, &raw); err != nil {
+		return ReadResourceResult{}, err
+	}
+	return decodeReadResourceResult(raw)
+}
+
+func (c *transport) ListPrompts(ctx context.Context, cursor string) (PromptList, error) {
+	var raw json.RawMessage
+	if err := exchange(ctx, c, int(c.nextID.Add(1)), "prompts/list", toolListParams{Cursor: cursor}, &raw); err != nil {
+		return PromptList{}, err
+	}
+	return decodePromptList(raw)
+}
+
+func (c *transport) GetPrompt(ctx context.Context, name string, arguments map[string]string) (GetPromptResult, error) {
+	var raw json.RawMessage
+	if err := exchange(ctx, c, int(c.nextID.Add(1)), "prompts/get", promptGetParams{Name: name, Arguments: arguments}, &raw); err != nil {
+		return GetPromptResult{}, err
+	}
+	return decodeGetPromptResult(raw)
 }
 
 func exchange[P, R any](ctx context.Context, c *transport, id int, method string, params P, out *R) error {
@@ -480,6 +674,229 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 		}
 	}
 	return ToolResult{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError, Meta: resultMeta}, nil
+}
+
+func decodeResourceList(raw json.RawMessage) (ResourceList, error) {
+	var result struct {
+		Resources []struct {
+			URI         *string             `json:"uri"`
+			Name        *string             `json:"name"`
+			Title       *string             `json:"title,omitempty"`
+			Description *string             `json:"description,omitempty"`
+			MimeType    *string             `json:"mimeType,omitempty"`
+			Size        *int64              `json:"size,omitempty"`
+			Icons       *[]*rawResourceIcon `json:"icons,omitempty"`
+			Annotations json.RawMessage     `json:"annotations,omitempty"`
+			Meta        json.RawMessage     `json:"_meta,omitempty"`
+		} `json:"resources"`
+		NextCursor string          `json:"nextCursor,omitempty"`
+		Meta       json.RawMessage `json:"_meta,omitempty"`
+	}
+	if json.Unmarshal(raw, &result) != nil || result.Resources == nil {
+		return ResourceList{}, ErrTransport
+	}
+	resources := make([]Resource, 0, len(result.Resources))
+	for _, item := range result.Resources {
+		if item.URI == nil || *item.URI == "" || item.Name == nil || *item.Name == "" {
+			return ResourceList{}, ErrTransport
+		}
+		if item.Size != nil && *item.Size < 0 {
+			return ResourceList{}, ErrTransport
+		}
+		icons, ok := decodeResourceIcons(item.Icons)
+		if !ok {
+			return ResourceList{}, ErrTransport
+		}
+		annotations, ok := optionalJSONObject(item.Annotations)
+		if !ok {
+			return ResourceList{}, ErrTransport
+		}
+		meta, ok := optionalJSONObject(item.Meta)
+		if !ok {
+			return ResourceList{}, ErrTransport
+		}
+		resources = append(resources, Resource{
+			URI:         *item.URI,
+			Name:        *item.Name,
+			Title:       ptr.Value(item.Title),
+			Description: ptr.Value(item.Description),
+			MimeType:    ptr.Value(item.MimeType),
+			Size:        ptr.Clone(item.Size),
+			Icons:       icons,
+			Annotations: annotations,
+			Meta:        meta,
+		})
+	}
+	return ResourceList{Resources: resources, NextCursor: result.NextCursor}, nil
+}
+
+func decodeResourceTemplateList(raw json.RawMessage) (ResourceTemplateList, error) {
+	var result struct {
+		ResourceTemplates []struct {
+			URITemplate *string             `json:"uriTemplate"`
+			Name        *string             `json:"name"`
+			Title       *string             `json:"title,omitempty"`
+			Description *string             `json:"description,omitempty"`
+			MimeType    *string             `json:"mimeType,omitempty"`
+			Icons       *[]*rawResourceIcon `json:"icons,omitempty"`
+			Annotations json.RawMessage     `json:"annotations,omitempty"`
+			Meta        json.RawMessage     `json:"_meta,omitempty"`
+		} `json:"resourceTemplates"`
+		NextCursor string          `json:"nextCursor,omitempty"`
+		Meta       json.RawMessage `json:"_meta,omitempty"`
+	}
+	if json.Unmarshal(raw, &result) != nil || result.ResourceTemplates == nil {
+		return ResourceTemplateList{}, ErrTransport
+	}
+	templates := make([]ResourceTemplate, 0, len(result.ResourceTemplates))
+	for _, item := range result.ResourceTemplates {
+		if item.URITemplate == nil || *item.URITemplate == "" || item.Name == nil || *item.Name == "" {
+			return ResourceTemplateList{}, ErrTransport
+		}
+		icons, ok := decodeResourceIcons(item.Icons)
+		if !ok {
+			return ResourceTemplateList{}, ErrTransport
+		}
+		annotations, ok := optionalJSONObject(item.Annotations)
+		if !ok {
+			return ResourceTemplateList{}, ErrTransport
+		}
+		meta, ok := optionalJSONObject(item.Meta)
+		if !ok {
+			return ResourceTemplateList{}, ErrTransport
+		}
+		templates = append(templates, ResourceTemplate{
+			URITemplate: *item.URITemplate,
+			Name:        *item.Name,
+			Title:       ptr.Value(item.Title),
+			Description: ptr.Value(item.Description),
+			MimeType:    ptr.Value(item.MimeType),
+			Icons:       icons,
+			Annotations: annotations,
+			Meta:        meta,
+		})
+	}
+	return ResourceTemplateList{ResourceTemplates: templates, NextCursor: result.NextCursor}, nil
+}
+
+func decodeReadResourceResult(raw json.RawMessage) (ReadResourceResult, error) {
+	var result struct {
+		Contents []*rawResourceContents `json:"contents"`
+		Meta     json.RawMessage        `json:"_meta,omitempty"`
+	}
+	if oif.DecodeStrict(raw, &result) != nil || result.Contents == nil {
+		return ReadResourceResult{}, ErrTransport
+	}
+	meta, ok := optionalJSONObject(result.Meta)
+	if !ok {
+		return ReadResourceResult{}, ErrTransport
+	}
+	contents := make([]ResourceContents, 0, len(result.Contents))
+	for _, item := range result.Contents {
+		decoded, valid := decodeResourceContents(item)
+		if !valid {
+			return ReadResourceResult{}, ErrTransport
+		}
+		contents = append(contents, *decoded)
+	}
+	return ReadResourceResult{Contents: contents, Meta: meta}, nil
+}
+
+func decodePromptList(raw json.RawMessage) (PromptList, error) {
+	var result struct {
+		Prompts []struct {
+			Name        *string `json:"name"`
+			Title       *string `json:"title,omitempty"`
+			Description *string `json:"description,omitempty"`
+			Arguments   []struct {
+				Name        *string `json:"name"`
+				Title       *string `json:"title,omitempty"`
+				Description *string `json:"description,omitempty"`
+				Required    bool    `json:"required,omitempty"`
+			} `json:"arguments,omitempty"`
+			Icons *[]*rawResourceIcon `json:"icons,omitempty"`
+			Meta  json.RawMessage     `json:"_meta,omitempty"`
+		} `json:"prompts"`
+		NextCursor string          `json:"nextCursor,omitempty"`
+		Meta       json.RawMessage `json:"_meta,omitempty"`
+	}
+	if json.Unmarshal(raw, &result) != nil || result.Prompts == nil {
+		return PromptList{}, ErrTransport
+	}
+	prompts := make([]Prompt, 0, len(result.Prompts))
+	for _, item := range result.Prompts {
+		if item.Name == nil || *item.Name == "" {
+			return PromptList{}, ErrTransport
+		}
+		icons, ok := decodeResourceIcons(item.Icons)
+		if !ok {
+			return PromptList{}, ErrTransport
+		}
+		meta, ok := optionalJSONObject(item.Meta)
+		if !ok {
+			return PromptList{}, ErrTransport
+		}
+		var args []PromptArgument
+		if len(item.Arguments) > 0 {
+			args = make([]PromptArgument, 0, len(item.Arguments))
+			for _, arg := range item.Arguments {
+				if arg.Name == nil || *arg.Name == "" {
+					return PromptList{}, ErrTransport
+				}
+				args = append(args, PromptArgument{
+					Name:        *arg.Name,
+					Title:       ptr.Value(arg.Title),
+					Description: ptr.Value(arg.Description),
+					Required:    arg.Required,
+				})
+			}
+		}
+		prompts = append(prompts, Prompt{
+			Name:        *item.Name,
+			Title:       ptr.Value(item.Title),
+			Description: ptr.Value(item.Description),
+			Arguments:   args,
+			Icons:       icons,
+			Meta:        meta,
+		})
+	}
+	return PromptList{Prompts: prompts, NextCursor: result.NextCursor}, nil
+}
+
+func decodeGetPromptResult(raw json.RawMessage) (GetPromptResult, error) {
+	var result struct {
+		Description *string `json:"description,omitempty"`
+		Messages    []struct {
+			Role    *string         `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		Meta json.RawMessage `json:"_meta,omitempty"`
+	}
+	if oif.DecodeStrict(raw, &result) != nil || result.Messages == nil {
+		return GetPromptResult{}, ErrTransport
+	}
+	meta, ok := optionalJSONObject(result.Meta)
+	if !ok {
+		return GetPromptResult{}, ErrTransport
+	}
+	msgs := make([]PromptMessage, 0, len(result.Messages))
+	for _, item := range result.Messages {
+		if item.Role == nil || (*item.Role != "user" && *item.Role != "assistant") || len(bytes.TrimSpace(item.Content)) == 0 {
+			return GetPromptResult{}, ErrTransport
+		}
+		wrapped, err := json.Marshal(struct {
+			Content []json.RawMessage `json:"content"`
+		}{Content: []json.RawMessage{item.Content}})
+		if err != nil {
+			return GetPromptResult{}, ErrTransport
+		}
+		decoded, err := decodeToolResult(wrapped)
+		if err != nil || len(decoded.Content) != 1 {
+			return GetPromptResult{}, ErrTransport
+		}
+		msgs = append(msgs, PromptMessage{Role: *item.Role, Content: decoded.Content[0]})
+	}
+	return GetPromptResult{Description: ptr.Value(result.Description), Messages: msgs, Meta: meta}, nil
 }
 
 func (c ToolContent) MarshalJSON() ([]byte, error) {

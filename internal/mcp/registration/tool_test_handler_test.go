@@ -26,6 +26,9 @@ type fakeToolPeer struct {
 }
 
 func (f *fakeToolPeer) Protocol() string { return f.protocol }
+func (f *fakeToolPeer) Capabilities() upstream.Capabilities {
+	return upstream.Capabilities{Tools: true}
+}
 func (f *fakeToolPeer) ListTools(context.Context, string) (upstream.ToolList, error) {
 	return upstream.ToolList{}, nil
 }
@@ -34,6 +37,21 @@ func (f *fakeToolPeer) CallTool(_ context.Context, name string, args json.RawMes
 	f.gotName = name
 	f.gotArgs = append(json.RawMessage(nil), args...)
 	return f.result, f.err
+}
+func (f *fakeToolPeer) ListResources(context.Context, string) (upstream.ResourceList, error) {
+	return upstream.ResourceList{}, upstream.ErrTransport
+}
+func (f *fakeToolPeer) ListResourceTemplates(context.Context, string) (upstream.ResourceTemplateList, error) {
+	return upstream.ResourceTemplateList{}, upstream.ErrTransport
+}
+func (f *fakeToolPeer) ReadResource(context.Context, string) (upstream.ReadResourceResult, error) {
+	return upstream.ReadResourceResult{}, upstream.ErrTransport
+}
+func (f *fakeToolPeer) ListPrompts(context.Context, string) (upstream.PromptList, error) {
+	return upstream.PromptList{}, upstream.ErrTransport
+}
+func (f *fakeToolPeer) GetPrompt(context.Context, string, map[string]string) (upstream.GetPromptResult, error) {
+	return upstream.GetPromptResult{}, upstream.ErrTransport
 }
 func (f *fakeToolPeer) ListChanged() bool     { return false }
 func (f *fakeToolPeer) Close(context.Context) {}
