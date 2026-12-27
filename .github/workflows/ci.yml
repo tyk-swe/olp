@@ -119,7 +119,7 @@ jobs:
         with:
           node-modules: false
       - run: make check-go
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      - if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.setup.outputs.build-cache-hit != 'true'
         uses: $/.github/actions/save-go-cache
         with:
           key: ${{ steps.setup.outputs.build-cache-key }}
@@ -176,7 +176,7 @@ jobs:
         with:
           node-modules: false
       - run: make test-unit-go
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      - if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.setup.outputs.build-cache-hit != 'true'
         uses: $/.github/actions/save-go-cache
         with:
           key: ${{ steps.setup.outputs.build-cache-key }}
@@ -195,7 +195,7 @@ jobs:
         with:
           node-modules: false
       - run: make test-fuzz
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      - if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.setup.outputs.build-cache-hit != 'true'
         uses: $/.github/actions/save-go-cache
         with:
           key: ${{ steps.setup.outputs.build-cache-key }}
@@ -237,7 +237,7 @@ jobs:
         with:
           node-modules: false
       - run: make test-integration
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      - if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.setup.outputs.build-cache-hit != 'true'
         uses: $/.github/actions/save-go-cache
         with:
           key: ${{ steps.setup.outputs.build-cache-key }}
@@ -256,7 +256,7 @@ jobs:
         with:
           node-modules: false
       - run: make test-e2e-api
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      - if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.setup.outputs.build-cache-hit != 'true'
         uses: $/.github/actions/save-go-cache
         with:
           key: ${{ steps.setup.outputs.build-cache-key }}

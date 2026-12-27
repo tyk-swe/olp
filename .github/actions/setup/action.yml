@@ -17,6 +17,9 @@ outputs:
   build-cache-path:
     description: Newline-separated paths for the job's Go build cache.
     value: ${{ steps.cache.outputs.build-path }}
+  build-cache-hit:
+    description: Whether the Go build cache restored an exact key match.
+    value: ${{ steps.build-cache.outputs.cache-hit }}
 runs:
   using: composite
   steps:
@@ -34,10 +37,9 @@ runs:
         DEPS: ${{ hashFiles('go.mod', 'go.sum') }}
         LINT_SCRIPT: ${{ (inputs.go-cache-from || github.job) == 'check-go' && hashFiles('scripts/check-lint.sh') || '' }}
         LINT: ${{ (inputs.go-cache-from || github.job) == 'check-go' && hashFiles('scripts/check-lint.sh', '.golangci.yml') || '' }}
-        RUN_ID: ${{ github.run_id }}
-        RUN_ATTEMPT: ${{ github.run_attempt }}
         SAVE: ${{ !inputs.go-cache-from && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
       run: |
+        BUCKET=$(date -u +%Y%m%d)
         {
           echo "save=$SAVE"
           echo "mod-key=gomod-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$DEPS"
@@ -46,7 +48,7 @@ runs:
           if [[ $OWNER == check-go ]]; then
             echo "lint-bin-key=golangci-lint-bin-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$LINT_SCRIPT"
           fi
-          echo "build-key=gocache-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS${LINT:+-$LINT}-$RUN_ID-$RUN_ATTEMPT"
+          echo "build-key=gocache-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS${LINT:+-$LINT}-$BUCKET"
           echo 'build-restore-keys<<EOF'
           if [[ -n $LINT ]]; then
             echo "gocache-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS-$LINT-"
@@ -83,7 +85,8 @@ runs:
       with:
         key: ${{ steps.cache.outputs.lint-bin-key }}
         path: .local/bin/golangci-lint-*
-    - if: inputs.go-cache == 'true' && github.job != 'contracts'
+    - id: build-cache
+      if: inputs.go-cache == 'true' && github.job != 'contracts'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ steps.cache.outputs.build-key }}
