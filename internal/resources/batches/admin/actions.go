@@ -26,6 +26,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/adminlist"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
 )
@@ -591,7 +592,7 @@ func parsePreviewLine(lineNumber int64, line []byte, redacted bool) contract.Bat
 
 	return contract.BatchJobPreviewLine{
 		LineNumber:   lineNumber,
-		CustomId:     httpkit.Nullable(nonemptyQueryValue(customID)),
+		CustomId:     httpkit.Nullable(adminlist.NonemptyString(customID)),
 		StatusCode:   httpkit.Nullable(statusCode),
 		ErrorCode:    httpkit.Nullable(errCode),
 		ErrorMessage: httpkit.Nullable(errMsg),

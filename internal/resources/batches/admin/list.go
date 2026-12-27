@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -19,54 +18,8 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/adminlist"
 )
-
-type listFilters struct {
-	allProjects bool
-	projects    []string
-	apiKeyID    *uuid.UUID
-	providerID  *uuid.UUID
-	route       *string
-	state       *string
-}
-
-type listQuery struct {
-	filters listFilters
-	cursor  *httpkit.TimeUUIDCursor
-	limit   int
-}
-
-func parseListQuery(r *http.Request, p authz.Principal) (listQuery, error) {
-	query := r.URL.Query()
-	apiKey, err := httpkit.OptionalUUID(query.Get("api_key_id"), "api_key_id", "Use an API key identifier.")
-	if err != nil {
-		return listQuery{}, err
-	}
-	provider, err := httpkit.OptionalUUID(query.Get("provider_id"), "provider_id", "Use a provider identifier.")
-	if err != nil {
-		return listQuery{}, err
-	}
-	page, err := httpkit.TimeUUIDPage(r)
-	if err != nil {
-		return listQuery{}, err
-	}
-	filters := listFilters{
-		allProjects: p.AllProjects,
-		projects:    p.ProjectIDs(),
-		apiKeyID:    apiKey,
-		providerID:  provider,
-		route:       nonemptyQueryValue(query.Get("route")),
-		state:       nonemptyQueryValue(query.Get("state")),
-	}
-	return listQuery{filters: filters, cursor: page.Cursor, limit: page.Limit}, nil
-}
-
-func nonemptyQueryValue(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
-}
 
 type batchJobRecord struct {
 	id                 uuid.UUID
@@ -117,7 +70,7 @@ type batchJobRecord struct {
 }
 
 func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	q, err := parseListQuery(r, p)
+	q, err := adminlist.ParseQuery(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -222,60 +175,27 @@ func (a *API) loadJob(ctx context.Context, id uuid.UUID) (batchJobRecord, error)
 	return rec, nil
 }
 
-func (a *API) listPage(ctx context.Context, q listQuery) ([]batchJobRecord, *string, error) {
+func listPageQuery(q adminlist.Query) (string, []any) {
 	var b strings.Builder
 	b.WriteString(batchJobSelectSQL)
 	b.WriteString(" WHERE TRUE")
-	var args []any
-	push := func(clause string, value any) {
-		args = append(args, value)
-		fmt.Fprintf(&b, clause, len(args))
-	}
-	f := q.filters
-	if !f.allProjects {
-		push(" AND k.project_id = ANY($%d::uuid[])", f.projects)
-	}
-	if f.apiKeyID != nil {
-		push(" AND bs.api_key_id = $%d", *f.apiKeyID)
-	}
-	if f.providerID != nil {
-		push(" AND bs.provider_id = $%d", *f.providerID)
-	}
-	if f.route != nil {
-		push(" AND bs.route_slug = $%d", *f.route)
-	}
-	if f.state != nil {
-		push(" AND COALESCE(r.state, bs.state) = $%d", *f.state)
-	}
-	if q.cursor != nil {
-		args = append(args, q.cursor.At, q.cursor.ID)
-		fmt.Fprintf(&b, " AND (bs.created_at, bs.resource_id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, q.limit+1)
-	fmt.Fprintf(&b, " ORDER BY bs.created_at DESC, bs.resource_id DESC LIMIT $%d", len(args))
+	args := adminlist.AppendClauses(&b, q, adminlist.Columns{
+		ProjectID:  "k.project_id",
+		APIKeyID:   "bs.api_key_id",
+		ProviderID: "bs.provider_id",
+		Route:      "bs.route_slug",
+		State:      "COALESCE(r.state, bs.state)",
+		CreatedAt:  "bs.created_at",
+		ID:         "bs.resource_id",
+	})
+	return b.String(), args
+}
 
-	rows, err := a.Access.Pool.Query(ctx, b.String(), args...)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	records := make([]batchJobRecord, 0, q.limit)
-	for rows.Next() {
-		rec, err := scanBatchJobRecord(rows)
-		if err != nil {
-			return nil, nil, err
-		}
-		records = append(records, rec)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
-	}
-	if len(records) <= q.limit {
-		return records, nil, nil
-	}
-	last := records[q.limit-1]
-	next := httpkit.FormatTimeUUIDCursor(last.createdAt, last.id.String())
-	return records[:q.limit], &next, nil
+func (a *API) listPage(ctx context.Context, q adminlist.Query) ([]batchJobRecord, *string, error) {
+	sqlQuery, args := listPageQuery(q)
+	return adminlist.QueryPage(ctx, a.Access.Pool, sqlQuery, args, q.Limit, scanBatchJobRecord, func(rec batchJobRecord) (time.Time, uuid.UUID) {
+		return rec.createdAt, rec.id
+	})
 }
 
 func scanBatchJobRecord(row pgx.Row) (batchJobRecord, error) {
