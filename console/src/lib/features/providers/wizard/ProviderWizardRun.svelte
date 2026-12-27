@@ -212,6 +212,7 @@
               errors={operation.fieldErrors}
               issues={operation.issues}
               grantEnrolled={connection.grantEnrolled}
+              onEdit={() => operation.clearFeedback()}
               onTest={async (event) => {
                 const root = (event.currentTarget as HTMLElement).closest('main');
                 await connection.testConnection();

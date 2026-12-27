@@ -1,6 +1,8 @@
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+import { errorMessage } from '#lib/management/http.js';
+import { stringifyNativeJSON } from '#lib/nativeJson.js';
 import {
   type Provider,
   type ProviderKindCapability,
@@ -11,10 +13,11 @@ import {
 } from '#lib/domain/providers/api.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
 import { GrantEnrollmentState } from '#lib/features/providers/credentials/grantEnrollment.svelte.js';
+import { requiresCredential } from '#lib/features/providers/configuration/providerKindSpec.js';
 import { refreshProviderReceipt } from '../providerChanges';
 import type { ProviderDraft } from '../providerEditor';
 import { probeSummary } from '../providerReadiness';
-import { testProviderConnection } from '../providers';
+import { probeProvider, testProviderConnection } from '../providers';
 import {
   isLiveGrant,
   resolveConnectionProgress,
@@ -152,9 +155,38 @@ export function useWizardConnection(dependencies: Dependencies) {
       const { draft, spec } = form;
       const busy = operation.busy || grant.enrollment.busy;
       if (!canManage() || busy || !draft || !spec || form.grantRequired) return;
-      const checked = validateSubmission(queryClient, draft, spec, false);
+      const checked = validateSubmission(
+        queryClient,
+        draft,
+        spec,
+        Boolean(saved.provider || progress?.phase === 'saved')
+      );
       if (!operation.check(checked)) return;
       const { configuration, credential, credential_reference, model, project_id } = checked.value;
+      const needsStoredCredential =
+        requiresCredential(spec, draft.authMode) && !credential?.trim() && !credential_reference;
+      if (needsStoredCredential) {
+        const provider = saved.provider;
+        if (!provider || stringifyNativeJSON(configuration) !== stringifyNativeJSON(provider.configuration)) {
+          operation.report('Enter the credential or save changes before testing the updated connection.');
+          return;
+        }
+        await operation.run('test', () => probeProvider(provider), {
+          accept: async ({ result }, isCurrent) => {
+            if (!isCurrent()) return;
+            try {
+              await saved.refetch();
+            } catch (error) {
+              if (isCurrent()) operation.reportRefreshFailure(errorMessage(error));
+              return;
+            }
+            if (!isCurrent()) return;
+            if (!result.succeeded) return operation.report(result.detail);
+            operation.announce(`Connection succeeded: ${probeSummary(result)}`);
+          }
+        });
+        return;
+      }
       await operation.run(
         'test',
         () => testProviderConnection({ configuration, credential, credential_reference, model, project_id }),

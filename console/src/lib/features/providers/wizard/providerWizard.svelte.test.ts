@@ -579,4 +579,143 @@ describe('provider wizard', () => {
     const wizard = await openWizard();
     expect(findButton(wizard.target, 'Test connection')).toBeUndefined();
   });
+
+  it('clears test success and error banners when editing inputs or switching connectors', async () => {
+    const secondKind = providerKind({ kind: 'anthropic', label: 'Anthropic', presets: [] });
+    let succeed = true;
+    const draftProbe = vi.fn(() =>
+      json({
+        checked_at: '2026-01-01T00:00:00Z',
+        detail: succeed ? 'Reached the upstream; 2 models listed.' : 'The upstream rejected the credential (HTTP 401).',
+        discovered_models: succeed ? 2 : null,
+        probe_type: 'models',
+        succeeded: succeed
+      })
+    );
+    serveWizard({
+      endpoints: {
+        'GET /api/v1/provider-kinds': { items: [spec, secondKind] },
+        'GET /api/v1/provider-profiles': {
+          items: [
+            providerProfile({ kind: spec.kind, authentication: [spec.default_auth_mode] }),
+            providerProfile({
+              id: 'anthropic-profile',
+              kind: secondKind.kind,
+              authentication: [secondKind.default_auth_mode]
+            })
+          ]
+        },
+        'POST /api/v1/providers/probe': draftProbe
+      }
+    });
+    const wizard = await openWizard();
+    await wizard.fill('secret');
+
+    await wizard.press('Test connection');
+    await wizard.shows('Connection succeeded: Reached the upstream; 2 models listed.');
+
+    wizard.type('Endpoint', 'https://edited.example.test/v1');
+    flushSync();
+    expect(wizard.target.textContent).not.toContain('Connection succeeded:');
+
+    succeed = false;
+    await wizard.press('Test connection');
+    await eventually(() => expect(wizard.summary()).toContain('The upstream rejected the credential (HTTP 401).'));
+
+    const providerSelect = findControl(wizard.target, 'Provider', HTMLSelectElement);
+    const otherOption = Array.from(providerSelect.options).find((option) => option.value !== providerSelect.value);
+    expect(otherOption).toBeDefined();
+    providerSelect.value = otherOption!.value;
+    providerSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(wizard.summary()).toBeUndefined();
+  });
+
+  it('tests a saved provider after clicking Back using the stored credential and refreshes its ETag', async () => {
+    let currentEtag = savedProvider.etag;
+    const seenIfMatch: (string | null)[] = [];
+    const saved = () => providerFixture({ ...savedProvider, etag: currentEtag });
+    const draftProbe = vi.fn();
+    const savedProbe = vi.fn((request: Request) => {
+      seenIfMatch.push(request.headers.get('If-Match'));
+      currentEtag = `etag-${seenIfMatch.length + 1}`;
+      const body: ProviderProbe = {
+        checked_at: '2026-01-01T00:00:00Z',
+        detail: 'Reached the upstream; 2 models listed.',
+        discovered_models: 2,
+        probe_type: 'models',
+        provider_id: savedProvider.id,
+        succeeded: true
+      };
+      return Response.json(body, { headers: { ETag: currentEtag } });
+    });
+    serveWizard({
+      saved,
+      endpoints: {
+        'POST /api/v1/providers/probe': draftProbe,
+        [`POST /api/v1/providers/${savedProvider.id}/probe`]: savedProbe
+      }
+    });
+    const wizard = await openWizard();
+    await wizard.save();
+    await wizard.press('Back');
+    expect(wizard.field('API key').value).toBe('');
+
+    await wizard.press('Test connection');
+    await wizard.shows('Connection succeeded: Reached the upstream; 2 models listed.');
+    expect(savedProbe).toHaveBeenCalledOnce();
+    expect(draftProbe).not.toHaveBeenCalled();
+
+    await wizard.press('Test connection');
+    await eventually(() => expect(savedProbe).toHaveBeenCalledTimes(2));
+    expect(seenIfMatch).toEqual([`"${savedProvider.etag}"`, '"etag-2"']);
+  });
+
+  it('uses the draft probe endpoint after clicking Back when a new credential is entered', async () => {
+    const draftProbe = vi.fn(async (request: Request) => {
+      expect(await request.json()).toMatchObject({
+        credential: 'rotated-secret',
+        configuration: { kind: 'openai_compatible', endpoint: 'https://example.test/v1', auth_mode: 'api_key' }
+      });
+      return json({
+        checked_at: '2026-01-01T00:00:00Z',
+        detail: 'Reached the upstream with new key.',
+        discovered_models: 1,
+        probe_type: 'models',
+        succeeded: true
+      });
+    });
+    const { probe } = serveWizard({ endpoints: { 'POST /api/v1/providers/probe': draftProbe } });
+    const wizard = await openWizard();
+    await wizard.save();
+    await wizard.press('Back');
+
+    wizard.type('API key', 'rotated-secret');
+    await wizard.press('Test connection');
+
+    await wizard.shows('Connection succeeded: Reached the upstream with new key.');
+    expect(draftProbe).toHaveBeenCalledOnce();
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it('warns instead of probing stale saved settings when configuration changed after clicking Back with a blank credential', async () => {
+    const draftProbe = vi.fn();
+    const { probe } = serveWizard({ endpoints: { 'POST /api/v1/providers/probe': draftProbe } });
+    const wizard = await openWizard();
+    await wizard.save();
+    await wizard.press('Back');
+
+    wizard.type('Endpoint', 'https://changed.example.test/v1');
+    await wizard.press('Test connection');
+
+    await eventually(() =>
+      expect(wizard.summary()).toContain('Enter the credential or save changes before testing the updated connection.')
+    );
+    expect(probe).not.toHaveBeenCalled();
+    expect(draftProbe).not.toHaveBeenCalled();
+
+    wizard.type('Endpoint', 'https://changed-again.example.test/v1');
+    flushSync();
+    expect(wizard.summary()).toBeUndefined();
+  });
 });
