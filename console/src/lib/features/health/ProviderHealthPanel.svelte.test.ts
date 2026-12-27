@@ -244,7 +244,8 @@ it('confirms before disabling a provider and surfaces 409 conflict with a provid
 
   await eventually(() => {
     const status = card.querySelector('[role="status"]');
-    expect(status?.textContent).toContain('Provider disabled in runtime generation 12.');
+    expect(status?.textContent).toContain('Provider disabled. Traffic stops routing to this provider shortly.');
+    expect(status?.textContent).not.toContain('runtime generation');
   });
   expect(disableCalls).toBe(2);
 });
@@ -310,7 +311,9 @@ it('reactivates a disabled provider and bulk-tests only degraded or unhealthy pr
   flushSync();
   await eventually(() => {
     expect(activateCalls).toBe(1);
-    expect(disabledCard.querySelector('[role="status"]')?.textContent).toContain('Activated in runtime generation 15.');
+    const statusText = disabledCard.querySelector('[role="status"]')?.textContent ?? '';
+    expect(statusText).toContain('Provider reactivated. Traffic will resume routing to it shortly.');
+    expect(statusText).not.toContain('runtime generation');
   });
 });
 
@@ -359,7 +362,7 @@ it('preserves disable and reactivate confirmations when health refresh fails and
 
   await eventually(() => {
     const status = liveCard.querySelector('[role="status"]');
-    expect(status?.textContent).toContain('Provider disabled in runtime generation 12.');
+    expect(status?.textContent).toContain('Provider disabled. Traffic stops routing to this provider shortly.');
     expect(status?.textContent).toContain('Displayed health data may be stale:');
     expect(status?.textContent).toContain('Health database temporarily unavailable.');
     expect(status?.textContent).not.toContain('Could not disable this provider.');
@@ -375,7 +378,7 @@ it('preserves disable and reactivate confirmations when health refresh fails and
   await eventually(() => {
     expect(healthCalls).toBeGreaterThan(callsBeforeRetry);
     const status = liveCard.querySelector('[role="status"]');
-    expect(status?.textContent).toContain('Provider disabled in runtime generation 12.');
+    expect(status?.textContent).toContain('Provider disabled. Traffic stops routing to this provider shortly.');
     expect(status?.textContent).not.toContain('Displayed health data may be stale:');
     expect(findButton(liveCard, 'Retry refresh')).toBeUndefined();
   });
@@ -387,7 +390,7 @@ it('preserves disable and reactivate confirmations when health refresh fails and
 
   await eventually(() => {
     const status = offCard.querySelector('[role="status"]');
-    expect(status?.textContent).toContain('Activated in runtime generation 15.');
+    expect(status?.textContent).toContain('Provider reactivated. Traffic will resume routing to it shortly.');
     expect(status?.textContent).toContain('Displayed health data may be stale:');
     expect(status?.textContent).not.toContain('Could not reactivate this provider.');
     expect(findButton(offCard, 'Retry refresh')).toBeDefined();
@@ -400,7 +403,7 @@ it('preserves disable and reactivate confirmations when health refresh fails and
 
   await eventually(() => {
     const status = offCard.querySelector('[role="status"]');
-    expect(status?.textContent).toContain('Activated in runtime generation 15.');
+    expect(status?.textContent).toContain('Provider reactivated. Traffic will resume routing to it shortly.');
     expect(status?.textContent).not.toContain('Displayed health data may be stale:');
     expect(findButton(offCard, 'Retry refresh')).toBeUndefined();
   });

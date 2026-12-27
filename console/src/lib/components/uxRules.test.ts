@@ -21,7 +21,8 @@ const linter = new ESLint({
         'console-ux/no-dangling-aria-controls': 'error',
         'console-ux/no-noninteractive-title': 'error',
         'console-ux/require-unmount-focus-handoff': 'error',
-        'console-ux/require-form-field-required': 'error'
+        'console-ux/require-form-field-required': 'error',
+        'console-ux/no-internal-jargon': 'error'
       }
     }
   ]
@@ -518,6 +519,36 @@ describe('console-ux ESLint rules', () => {
             <input {...attributes} required={false} />
           {/snippet}
         </FormField>
+      `)
+    ).toEqual([]);
+  });
+
+  it('flags banned internal jargon in Svelte template copy while allowing plain operator copy', async () => {
+    expect(await lintSvelte(`<p>Activated in runtime generation 12.</p>`)).toContain('console-ux/no-internal-jargon');
+    expect(await lintSvelte(`<p>You lack <code>read_payloads</code> permission.</p>`)).toContain(
+      'console-ux/no-internal-jargon'
+    );
+    expect(
+      await lintSvelte(`<small>Keeps native vector bytes with <code>raw-vector-storage/1</code>.</small>`)
+    ).toContain('console-ux/no-internal-jargon');
+    expect(await lintSvelte(`<Button>Inspect immutable revision</Button>`)).toContain('console-ux/no-internal-jargon');
+    expect(
+      await lintSvelte(`<QueryTable {query} emptyTitle="None" emptyText="Publish the first immutable revision." />`)
+    ).toContain('console-ux/no-internal-jargon');
+    expect(
+      await lintSvelte(`<script>const msg = \`Provider disabled in runtime generation \${n}.\`;</script><p>{msg}</p>`)
+    ).toContain('console-ux/no-internal-jargon');
+
+    // Allowed plain-language copy and object property keys
+    expect(
+      await lintSvelte(`
+        <script>
+          const scopeLabels = { read_payloads: 'Read captured request payloads' };
+          const msg = 'Provider reactivated. Traffic will resume routing to it shortly.';
+        </script>
+        <p>{msg}</p>
+        <p>{scopeLabels.read_payloads}</p>
+        <Button>Inspect revision</Button>
       `)
     ).toEqual([]);
   });

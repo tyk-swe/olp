@@ -493,8 +493,7 @@
         {:else if playground.plan.kind === 'strict'}
           Billed when run on the public gateway.
         {:else if playground.plan.kind === 'native' && playground.plan.operation === 'embeddings'}
-          Billed when run on the public native gateway. Keeps native vector bytes with
-          <code>raw-vector-storage/1</code>.
+          Billed when run on the public native gateway. Preserves raw native embedding vectors without re-encoding.
         {:else if playground.plan.kind === 'native'}
           Billed when run on the public native gateway.
         {:else}

@@ -19,7 +19,7 @@
     if (
       !(await confirmAction({
         title: `Disable ${current.name}?`,
-        body: `Revision ${current.active_revision} stops serving as soon as the next runtime generation is published.`,
+        body: `Revision ${current.active_revision} will stop serving traffic shortly after you disable this provider.`,
         confirmLabel: 'Disable',
         danger: true
       }))

@@ -8,10 +8,12 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { parseJsonObject } from '#lib/editing/json.js';
+  import { formatDate } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import {
     cancelEvalRun,
@@ -76,12 +78,28 @@
   const datasetOptions = $derived(
     datasets.map((ds) => ({ value: ds.id, label: `${ds.name} (${ds.item_count} items)` }))
   );
+  const datasetNames = $derived(new Map(datasets.map((ds) => [ds.id, ds.name])));
+  const revisionMeta = $derived(new Map(revisions.map((rev, index) => [rev.id, { rev, index }])));
   const revisionOptions = $derived(
     revisions.map((rev, i) => ({
       value: rev.id,
       label: i === 0 ? `Latest (${rev.id.slice(0, 8)})` : `Rev -${i} (${rev.id.slice(0, 8)})`
     }))
   );
+
+  function datasetLabel(datasetId: string | undefined): string {
+    if (datasetId && datasetNames.has(datasetId)) return datasetNames.get(datasetId)!;
+    if (datasetId) return `Dataset ${datasetId.slice(0, 8)}`;
+    return 'Evaluation run';
+  }
+
+  function revisionLabel(revisionId: string): string {
+    const match = revisionMeta.get(revisionId);
+    if (!match) return 'Revision';
+    const tags = [match.rev.current ? 'current' : '', ...match.rev.labels].filter(Boolean);
+    if (tags.length > 0) return tags.join(', ');
+    return match.index === 0 ? 'Latest' : `Rev -${match.index}`;
+  }
   const routeOptions = $derived(
     (routes.data ?? [])
       .filter((route) => route.project_id === publication.project_id)
@@ -546,8 +564,24 @@
       emptyText="Start an evaluation run above to compare prompt revisions."
     >
       {#snippet row(run)}
-        <td class="mono">{run.id.slice(0, 8)}</td>
-        <td class="mono">{run.revision_id.slice(0, 8)}</td>
+        <td>
+          <div class="eval-cell-stack">
+            <strong>{datasetLabel(run.dataset_id)}</strong>
+            <small class="eval-meta">
+              {#if run.created_at}{formatDate(run.created_at)} ·
+              {/if}
+              <TruncatedValue value={run.id} display={run.id.slice(0, 8)} label="Run ID" mono />
+            </small>
+          </div>
+        </td>
+        <td>
+          <div class="eval-cell-stack">
+            <span>{revisionLabel(run.revision_id)}</span>
+            <small class="eval-meta">
+              <TruncatedValue value={run.revision_id} display={run.revision_id.slice(0, 8)} label="Revision ID" mono />
+            </small>
+          </div>
+        </td>
         <td class="mono">{run.route_slug}</td>
         <td><StatusBadge tone={statusTone(run.status)} label={run.status} /></td>
         <td>{passRate(run)}</td>
@@ -587,12 +621,38 @@
         <strong>Side-by-side comparison</strong>
         <div class="grid-2">
           <div>
-            <div><strong>Run A ({inspectedRun.revision_id.slice(0, 8)})</strong></div>
+            <div class="eval-run-heading">
+              <strong>Run A · {datasetLabel(inspectedRun.dataset_id)}</strong>
+              <small class="eval-meta">
+                {revisionLabel(inspectedRun.revision_id)}
+                (<TruncatedValue
+                  value={inspectedRun.revision_id}
+                  display={inspectedRun.revision_id.slice(0, 8)}
+                  label="Run A revision ID"
+                  mono
+                />)
+                {#if inspectedRun.created_at}· {formatDate(inspectedRun.created_at)}{/if}
+                · <TruncatedValue value={inspectedRun.id} display={inspectedRun.id.slice(0, 8)} label="Run A ID" mono />
+              </small>
+            </div>
             <div>Pass rate: {passRate(inspectedRun)}</div>
             <div>Cost: ${inspectedRun.estimated_cost_usd.toFixed(4)}</div>
           </div>
           <div>
-            <div><strong>Run B ({compareRun.revision_id.slice(0, 8)})</strong></div>
+            <div class="eval-run-heading">
+              <strong>Run B · {datasetLabel(compareRun.dataset_id)}</strong>
+              <small class="eval-meta">
+                {revisionLabel(compareRun.revision_id)}
+                (<TruncatedValue
+                  value={compareRun.revision_id}
+                  display={compareRun.revision_id.slice(0, 8)}
+                  label="Run B revision ID"
+                  mono
+                />)
+                {#if compareRun.created_at}· {formatDate(compareRun.created_at)}{/if}
+                · <TruncatedValue value={compareRun.id} display={compareRun.id.slice(0, 8)} label="Run B ID" mono />
+              </small>
+            </div>
             <div>Pass rate: {passRate(compareRun)}</div>
             <div>Cost: ${compareRun.estimated_cost_usd.toFixed(4)}</div>
           </div>
@@ -603,7 +663,21 @@
     {#if inspectedRun}
       <div class="subcard stack" data-testid="eval-run-detail">
         <div class="section-bar">
-          <strong>Run {inspectedRun.id.slice(0, 8)} — Revision {inspectedRun.revision_id.slice(0, 8)}</strong>
+          <div class="eval-run-heading">
+            <strong>{datasetLabel(inspectedRun.dataset_id)} — {revisionLabel(inspectedRun.revision_id)}</strong>
+            <small class="eval-meta">
+              {#if inspectedRun.created_at}{formatDate(inspectedRun.created_at)} ·
+              {/if}
+              Run <TruncatedValue value={inspectedRun.id} display={inspectedRun.id.slice(0, 8)} label="Run ID" mono />
+              · Revision
+              <TruncatedValue
+                value={inspectedRun.revision_id}
+                display={inspectedRun.revision_id.slice(0, 8)}
+                label="Revision ID"
+                mono
+              />
+            </small>
+          </div>
           <Button variant="quiet" onclick={() => void inspectRun(inspectedRun!.id, false)}>Refresh run</Button>
         </div>
         {#if inspectedRun.error_message}
@@ -724,5 +798,14 @@
   .row-actions {
     display: inline-flex;
     gap: 0.25rem;
+  }
+  .eval-cell-stack,
+  .eval-run-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+  .eval-meta {
+    color: var(--foreground-muted);
   }
 </style>

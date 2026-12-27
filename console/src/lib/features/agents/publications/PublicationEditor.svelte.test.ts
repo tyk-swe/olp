@@ -1,6 +1,7 @@
 import { createRawSnippet } from 'svelte';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { confirmAction } from '#lib/components/confirm.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import { publicationDraft } from './form.js';
@@ -354,4 +355,110 @@ it('opens PromptRevisionDiff to compare draft against production and two immutab
     expect(target.textContent).toContain('Be helpful.');
     expect(target.textContent).toContain('0.3');
   });
+});
+
+it('resolves revision creator names when permitted and falls back to compact copyable IDs without GET /api/v1/users', async () => {
+  const fullRevId = '550e8400-e29b-41d4-a716-446655440000';
+  const fullCreatorId = '990e8400-e29b-41d4-a716-446655449999';
+  vi.mocked(listRevisions).mockResolvedValue([
+    {
+      id: fullRevId,
+      publication_id: 'pub-1',
+      digest: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+      created_by: fullCreatorId,
+      created_at: '2026-12-27T08:00:00Z',
+      current: true,
+      labels: ['production']
+    }
+  ]);
+
+  let userFetches = 0;
+  serve(
+    routes({
+      'GET /api/v1/users': () => {
+        userFetches += 1;
+        return { items: [{ id: fullCreatorId, display_name: 'Ada Lovelace', email: 'ada@example.com', active: true }] };
+      }
+    }),
+    ['read', 'access_read']
+  );
+
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const draft = $state(publicationDraft(publication));
+  const { target: permittedTarget } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: publication,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  await eventually(() => {
+    expect(permittedTarget.textContent).toContain('Ada Lovelace');
+    expect(permittedTarget.textContent).toContain('550e8400…');
+    expect(permittedTarget.textContent).toContain('cccccccccccc');
+  });
+  expect(userFetches).toBe(1);
+  expect(findButton(permittedTarget, 'Inspect revision')).toBeTruthy();
+  expect(permittedTarget.textContent).not.toContain('immutable revision');
+
+  // Non-admin caller without access_read should not trigger GET /api/v1/users and should show compact creator ID
+  userFetches = 0;
+  serve(
+    routes({
+      'GET /api/v1/users': () => {
+        userFetches += 1;
+        return { items: [] };
+      }
+    }),
+    ['read']
+  );
+
+  const { target: restrictedTarget } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: publication,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  await eventually(() => {
+    expect(restrictedTarget.textContent).toContain('550e8400…');
+    expect(restrictedTarget.textContent).toContain('990e8400…');
+  });
+  expect(userFetches).toBe(0);
 });

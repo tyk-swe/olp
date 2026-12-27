@@ -34,6 +34,13 @@ const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
 const REMOVE_ACTION_RE = /\b(?:remove|delete)\b/i;
 const LIST_MUTATION_RE = /\.(?:filter|splice)\s*\(/;
 const FOCUS_HANDOFF_IMPORT_RE = /(?:^|\/)focusHandoff(?:\.[cm]?[jt]s)?$/;
+const IGNORED_JARGON_ATTRS = new Set(['class', 'id', 'href', 'src', 'name', 'value', 'type', 'for']);
+const BANNED_INTERNAL_JARGON = [
+  { term: 'runtime generation', pattern: /\bruntime generations?\b/i },
+  { term: 'read_payloads', pattern: /\bread_payloads\b/i },
+  { term: 'raw-vector-storage/', pattern: /raw-vector-storage\//i },
+  { term: 'immutable revision', pattern: /\bimmutable revisions?\b/i }
+];
 
 /** @param {AstNode} attr */
 function getAttrName(attr) {
@@ -1276,6 +1283,82 @@ export const consoleUxPlugin = {
               if (onclickMutatesList(onclickAttr, sourceCode, scriptFunctions)) {
                 context.report({ node, messageId: 'missingFocusHandoff' });
               }
+            }
+          }
+        };
+      }
+    },
+
+    'no-internal-jargon': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow banned internal backend jargon (runtime generation, read_payloads, raw-vector-storage/, immutable revision) in Svelte template copy.'
+        },
+        schema: [],
+        messages: {
+          bannedInternalJargon:
+            'Avoid internal backend jargon "{{term}}" in user-facing copy. Use plain operator language instead.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        /**
+         * @param {AstNode} node
+         * @param {string} text
+         */
+        function checkText(node, text) {
+          for (const { term, pattern } of BANNED_INTERNAL_JARGON) {
+            if (pattern.test(text)) {
+              context.report({ node, messageId: 'bannedInternalJargon', data: { term } });
+              return;
+            }
+          }
+        }
+
+        return {
+          /** @param {AstNode} node */
+          SvelteText(node) {
+            if (typeof node.value === 'string' && node.value.trim()) {
+              checkText(node, node.value);
+            }
+          },
+          /** @param {AstNode} node */
+          SvelteLiteral(node) {
+            const attr = node.parent;
+            if (attr?.type === 'SvelteAttribute') {
+              const attrName = getAttrName(attr);
+              if (attrName && (IGNORED_JARGON_ATTRS.has(attrName) || attrName.startsWith('data-'))) {
+                return;
+              }
+            }
+            if (typeof node.value === 'string' && node.value.trim()) {
+              checkText(node, node.value);
+            }
+          },
+          /** @param {AstNode} node */
+          Literal(node) {
+            if (typeof node.value !== 'string' || !node.value.trim()) return;
+            const parent = node.parent;
+            if (
+              parent?.type === 'ImportDeclaration' ||
+              parent?.type === 'ExportNamedDeclaration' ||
+              parent?.type === 'ExportAllDeclaration' ||
+              parent?.type === 'TSLiteralType'
+            ) {
+              return;
+            }
+            if (parent?.type === 'Property' && parent.key === node && !parent.computed) {
+              return;
+            }
+            checkText(node, node.value);
+          },
+          /** @param {AstNode} node */
+          TemplateElement(node) {
+            const text = node.value?.cooked ?? node.value?.raw ?? '';
+            if (typeof text === 'string' && text.trim()) {
+              checkText(node, text);
             }
           }
         };

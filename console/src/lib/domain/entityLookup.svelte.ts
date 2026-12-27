@@ -2,6 +2,7 @@ import { createQuery, type CreateQueryOptions } from '@tanstack/svelte-query';
 import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
 import { projectQueries } from '#lib/domain/projects/api.js';
 import { providerQueries } from '#lib/domain/providers/api.js';
+import { userQueries, type User } from '#lib/domain/users/api.js';
 import type { ManagementRoute } from '#lib/management/requirements.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
 
@@ -82,3 +83,35 @@ export const apiKeyLookup = (enabled?: () => boolean) =>
 
 export const providerLookup = (enabled?: () => boolean) =>
   entityLookup(providerQueries.all, 'GET /api/v1/providers', enabled);
+
+export function userLookup(enabled?: () => boolean): EntityLookup {
+  const access = useRole();
+  const result = createQuery(() => ({
+    ...userQueries.all(),
+    enabled: access.allows('GET /api/v1/users') && (enabled?.() ?? true),
+    notifyOnChangeProps: 'all',
+    select: (items: User[] | undefined) => {
+      const index: Record<string, string> = {};
+      for (const user of items ?? []) {
+        const label = user.display_name?.trim() || user.email?.trim();
+        if (label) index[user.id] = label;
+      }
+      return index;
+    }
+  }));
+  return {
+    name(id: string | null | undefined) {
+      if (!id || !result.data || !Object.hasOwn(result.data, id)) return undefined;
+      return result.data[id];
+    },
+    get isPending() {
+      return result.isPending;
+    },
+    get isEnabled() {
+      return result.isEnabled;
+    },
+    get isError() {
+      return result.isError;
+    }
+  };
+}

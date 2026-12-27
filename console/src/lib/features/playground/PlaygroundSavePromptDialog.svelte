@@ -245,7 +245,7 @@
 
     {#if promptLibrary.canPublish}
       <CheckField
-        label="Publish new immutable revision after saving"
+        label="Publish new revision after saving"
         bind:checked={publishAfterSave}
         disabled={saving || reloading}
       />

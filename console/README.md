@@ -162,6 +162,7 @@ error-level rules in `eslint.config.mjs`:
   `console-ux/no-dangling-aria-controls` requires `aria-controls` to be conditionally guarded when its target renders inside a Svelte `{#if}` block.
   The `console-ux/require-unmount-focus-handoff` rule requires destructive row-removal buttons inside `{#each}` loops to wire `#lib/a11y/focusHandoff` so keyboard focus does not drop to `document.body` when the button unmounts.
   The `console-ux/require-form-field-required` rule requires `<FormField>` to set `required` whenever a nested control sets `required` so the visual required marker renders and forwards `required` via `controlAttributes`.
+  The `console-ux/no-internal-jargon` rule flags internal backend jargon (`runtime generation`, `read_payloads`, `raw-vector-storage/`, `immutable revision`) in Svelte template copy so operator notices stay in plain language.
 - Across feature and domain Svelte files (`src/lib/features/**/*.svelte` and
   `src/lib/domain/**/*.svelte`), `primitives` enforces `primitives/no-raw-table`
   (`QueryTable`), `primitives/no-raw-badge` (`StatusBadge`),

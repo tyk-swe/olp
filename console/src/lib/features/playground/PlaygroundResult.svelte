@@ -285,9 +285,7 @@
       </div>
       {#if pendingApprovalTools.length > 0}
         <Callout tone="warning" title="Approval required for mutating tools" live="polite">
-          <p>
-            One or more tool calls are not classified as <code>read_only</code> and were paused before live execution.
-          </p>
+          <p>One or more tool calls can modify data or external state and were paused before live execution.</p>
           {#snippet actions()}
             <Button
               small

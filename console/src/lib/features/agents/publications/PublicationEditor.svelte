@@ -5,6 +5,7 @@
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
+  import EntityName from '#lib/components/EntityName.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { staticOptions } from '#lib/components/entityOptions.js';
   import FormField from '#lib/components/FormField.svelte';
@@ -13,7 +14,9 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { userLookup } from '#lib/domain/entityLookup.svelte.js';
   import { publicationKeys, type PublicationKind } from '#lib/domain/publications/api.js';
   import { readResult } from '#lib/editing/result.js';
   import { listServers } from '#lib/features/agents/servers/serverApi.js';
@@ -92,6 +95,11 @@
     enabled: Boolean(current),
     notifyOnChangeProps: 'all'
   }));
+  const users = userLookup(() => Boolean(current));
+
+  function compactId(value: string): string {
+    return value.length > 12 ? `${value.slice(0, 8)}…` : value;
+  }
 
   const revisionList = $derived(revisionsQuery.data ?? []);
   const projectSource = staticOptions(() => projects.map((project) => ({ value: project.id, label: project.name })));
@@ -217,7 +225,17 @@
     <div class="stack">
       <h3>Publish</h3>
       <p class="section-help">
-        Current revision: <code>{current.revision_id ?? 'Not published'}</code>
+        Current revision:
+        {#if current.revision_id}
+          <TruncatedValue
+            value={current.revision_id}
+            display={compactId(current.revision_id)}
+            label="Current revision ID"
+            mono
+          />
+        {:else}
+          <code>Not published</code>
+        {/if}
       </p>
       <div class="page-actions">
         <Button
@@ -257,16 +275,27 @@
         loading="Loading revision history…"
         keepOnRefreshError
         emptyTitle="No published revisions yet"
-        emptyText="Publish this draft to record the first immutable revision."
+        emptyText="Publish this draft to record the first revision."
         columns={['Revision', 'Created', 'Digest', 'Labels', { label: 'Actions', hidden: true }]}
       >
         {#snippet row(item)}
-          <td><code>{item.id}</code></td>
+          <td class="revision-id-cell">
+            <TruncatedValue value={item.id} display={compactId(item.id)} label="Revision ID" mono />
+          </td>
           <td>
             {formatDate(item.created_at)}<br />
-            <small class="revision-creator">By <code>{item.created_by}</code></small>
+            <small class="revision-creator">
+              By
+              {#if users.name(item.created_by)}
+                <EntityName id={item.created_by} lookup={users} inline />
+              {:else}
+                <TruncatedValue value={item.created_by} display={compactId(item.created_by)} label="Creator ID" mono />
+              {/if}
+            </small>
           </td>
-          <td><code>{item.digest.slice(0, 12)}</code></td>
+          <td class="revision-id-cell">
+            <TruncatedValue value={item.digest} display={item.digest.slice(0, 12)} label="Revision digest" mono />
+          </td>
           <td>
             <div class="badge-group">
               {#if item.current}
@@ -361,7 +390,7 @@
           busy={busyKey === 'inspect' || busyKey === `inspect:${draft.revisionID}`}
           onclick={() => onInspect(draft.revisionID)}
         >
-          Inspect immutable revision
+          Inspect revision
         </Button>
         {#if kind === 'prompts'}
           <Button
@@ -382,7 +411,13 @@
       </div>
       {#if inspected}
         <p class="section-help">
-          Digest: <code>{inspected.digest}</code>, labels: {inspected.labels.join(', ') || 'none'}
+          Digest:
+          <TruncatedValue
+            value={inspected.digest}
+            display={inspected.digest.slice(0, 12)}
+            label="Inspected revision digest"
+            mono
+          />, labels: {inspected.labels.join(', ') || 'none'}
         </p>
         <CodeBlock label="Inspected revision definition">{JSON.stringify(inspected.definition, null, 2)}</CodeBlock>
       {/if}
@@ -440,6 +475,9 @@
   }
   .revision-creator {
     color: var(--foreground-muted);
+  }
+  .revision-id-cell {
+    white-space: nowrap;
   }
   .badge-group,
   .row-actions {

@@ -119,9 +119,10 @@ describe('provider editing', () => {
 });
 
 describe('provider activation readiness', () => {
-  it('reports disable generations and probe details', () => {
+  it('reports disable notices and probe details', () => {
     expect(disableNotice(null)).toContain('No revision is serving traffic');
-    expect(disableNotice(7)).toContain('generation 7');
+    expect(disableNotice(7)).toContain('Traffic stops routing to this provider shortly');
+    expect(disableNotice(7)).not.toContain('runtime generation');
     expect(probeSummary({ detail: 'Connected', probe_type: 'discovery', discovered_models: 1 })).toContain(
       '1 model seen'
     );

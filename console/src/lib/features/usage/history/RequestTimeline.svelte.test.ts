@@ -295,7 +295,8 @@ it('shows permission notice without fetching payload when caller lacks read_payl
   onTestFinished(() => unmount(component));
 
   await eventually(() => {
-    expect(target.textContent).toContain('read_payloads');
+    expect(target.textContent).toContain('read captured request payloads');
+    expect(target.textContent).not.toContain('read_payloads');
   });
   expect(payloadFetches).toBe(0);
 });
