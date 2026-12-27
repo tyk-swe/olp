@@ -2,296 +2,177 @@ package observability
 
 import (
 	"encoding/json"
-	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tyk-swe/olp/management"
 )
 
 type openAPIDocument struct {
-	Paths      map[string]map[string]openAPIOperation `json:"paths"`
-	Components openAPIComponents                      `json:"components"`
-}
-
-type openAPIComponents struct {
-	Parameters map[string]openAPIParameter `json:"parameters"`
-	Schemas    map[string]openAPISchema    `json:"schemas"`
-}
-
-type openAPIOperation struct {
-	Parameters []openAPIParameter `json:"parameters"`
+	Paths map[string]struct {
+		Get *struct {
+			Parameters []openAPIParameter `json:"parameters"`
+		} `json:"get"`
+	} `json:"paths"`
+	Components struct {
+		Parameters map[string]openAPIParameter `json:"parameters"`
+		Schemas    map[string]openAPISchema    `json:"schemas"`
+	} `json:"components"`
 }
 
 type openAPIParameter struct {
-	Ref    string        `json:"$ref"`
-	In     string        `json:"in"`
-	Name   string        `json:"name"`
-	Schema openAPISchema `json:"schema"`
+	Ref    string `json:"$ref"`
+	In     string `json:"in"`
+	Name   string `json:"name"`
+	Schema struct {
+		Enum []any `json:"enum"`
+	} `json:"schema"`
 }
 
 type openAPISchema struct {
-	Ref        string                   `json:"$ref"`
-	Properties map[string]openAPISchema `json:"properties"`
-	Required   []string                 `json:"required"`
-	Enum       []any                    `json:"enum"`
-	AllOf      []openAPISchema          `json:"allOf"`
+	Properties map[string]json.RawMessage `json:"properties"`
+	Required   []string                   `json:"required"`
+	AllOf      []openAPISchema            `json:"allOf"`
+}
+
+func (doc *openAPIDocument) queryParameters(t *testing.T, path string) map[string]openAPIParameter {
+	t.Helper()
+	op := doc.Paths[path].Get
+	if op == nil {
+		t.Fatalf("missing GET %s in the management API", path)
+	}
+	params := make(map[string]openAPIParameter)
+	for _, param := range op.Parameters {
+		if param.Ref != "" {
+			name := strings.TrimPrefix(param.Ref, "#/components/parameters/")
+			resolved, ok := doc.Components.Parameters[name]
+			if !ok {
+				t.Fatalf("unresolved parameter %q on GET %s", param.Ref, path)
+			}
+			param = resolved
+		}
+		if param.In == "query" {
+			params[param.Name] = param
+		}
+	}
+	return params
 }
 
 func TestObservabilityAndCacheAPIDocsSync(t *testing.T) {
 	t.Parallel()
-
+	var doc openAPIDocument
+	if err := json.Unmarshal(management.Document, &doc); err != nil {
+		t.Fatal(err)
+	}
 	root := findRepoRoot(t)
-	sharedDoc := loadOpenAPIDocument(t, filepath.Join(root, "management", "openapi", "shared.json"))
-	requestsDoc := loadOpenAPIDocument(t, filepath.Join(root, "management", "openapi", "requests.json"))
-	cacheDoc := loadOpenAPIDocument(t, filepath.Join(root, "management", "openapi", "cache.json"))
+	schemas := doc.Components.Schemas
 
-	t.Run("docs/operate/observability.md covers requests, trace waterfall, and session summary OpenAPI contracts", func(t *testing.T) {
-		t.Parallel()
-
-		obsDoc := readDocFile(t, filepath.Join(root, "docs", "operate", "observability.md"))
-
-		coveredPaths := []string{
-			"/api/v1/requests",
-			"/api/v1/requests/{request_id}",
-			"/api/v1/traces/{trace_id}",
-			"/api/v1/sessions/{session_id}/summary",
-		}
-		for _, path := range coveredPaths {
-			if _, ok := requestsDoc.Paths[path]["get"]; !ok {
-				t.Fatalf("expected GET %s in management/openapi/requests.json", path)
-			}
-		}
-		assertDocContainsAll(t, "docs/operate/observability.md", obsDoc, "OpenAPI paths", coveredPaths)
-
-		coveredSchemas := []string{
-			"RequestListItem",
-			"RequestSummary",
-			"TraceResponse",
-			"SessionSummaryResponse",
-		}
-		for _, schemaName := range coveredSchemas {
-			if _, ok := requestsDoc.Components.Schemas[schemaName]; !ok {
-				t.Fatalf("expected schema %s in management/openapi/requests.json", schemaName)
-			}
-		}
-		assertDocContainsAll(t, "docs/operate/observability.md", obsDoc, "OpenAPI schemas", coveredSchemas)
-
-		traceSchema := requestsDoc.Components.Schemas["TraceResponse"]
-		if len(traceSchema.Required) == 0 {
-			t.Fatal("expected required fields on TraceResponse schema")
-		}
-		assertDocContainsAll(t, "docs/operate/observability.md", obsDoc, "TraceResponse required fields", traceSchema.Required)
-
-		sessionSchema := requestsDoc.Components.Schemas["SessionSummaryResponse"]
-		if len(sessionSchema.Required) == 0 {
-			t.Fatal("expected required fields on SessionSummaryResponse schema")
-		}
-		assertDocContainsAll(t, "docs/operate/observability.md", obsDoc, "SessionSummaryResponse required fields", sessionSchema.Required)
-
-		listSchema := requestsDoc.Components.Schemas["RequestListItem"]
-		if _, ok := listSchema.Properties["trace_id"]; !ok {
-			t.Fatal("expected trace_id property on RequestListItem schema")
-		}
-		detailOnlyFields := extractRequestSummaryExtraFields(requestsDoc.Components.Schemas["RequestSummary"], listSchema)
-		if len(detailOnlyFields) == 0 {
-			t.Fatal("expected RequestSummary to define detail-only fields omitted from RequestListItem")
-		}
-		assertDocContainsAll(t, "docs/operate/observability.md", obsDoc, "RequestListItem/RequestSummary split fields", append([]string{"trace_id"}, detailOnlyFields...))
-
-		cacheResultEndpoints := []string{
+	t.Run("request history, trace waterfall and session summary", func(t *testing.T) {
+		guide := readAPIGuide(t, root, "docs/operate/observability.md")
+		for _, path := range []string{
 			"/api/v1/requests",
 			"/api/v1/requests/export.csv",
+			"/api/v1/requests/export.jsonl",
 			"/api/v1/sessions/{session_id}/summary",
+		} {
+			params := doc.queryParameters(t, path)
+			guide.require(t, path, "cache_result")
+			values := params["cache_result"].Schema.Enum
+			if len(values) == 0 {
+				t.Fatalf("missing cache_result values on GET %s", path)
+			}
+			for _, value := range values {
+				name, ok := value.(string)
+				if !ok {
+					t.Fatalf("invalid cache_result value %v on GET %s", value, path)
+				}
+				guide.require(t, name)
+			}
+			if path == "/api/v1/sessions/{session_id}/summary" {
+				guide.require(t, slices.Sorted(maps.Keys(params))...)
+			}
 		}
-		var cacheResultValues []string
-		for _, path := range cacheResultEndpoints {
-			op, ok := requestsDoc.Paths[path]["get"]
-			if !ok {
-				t.Fatalf("expected GET %s in management/openapi/requests.json", path)
+		for _, path := range []string{"/api/v1/requests/{request_id}", "/api/v1/traces/{trace_id}"} {
+			if doc.Paths[path].Get == nil {
+				t.Fatalf("missing GET %s in the management API", path)
 			}
-			param, found := findQueryParameter(op, "cache_result", sharedDoc)
-			if !found {
-				t.Fatalf("expected query parameter cache_result on GET %s", path)
-			}
-			enumValues := stringEnumValues(param.Schema.Enum)
-			if len(enumValues) == 0 {
-				t.Fatalf("expected enum values for cache_result on GET %s", path)
-			}
-			if len(cacheResultValues) == 0 {
-				cacheResultValues = enumValues
+			guide.require(t, path)
+		}
+		for _, name := range []string{"TraceResponse", "SessionSummaryResponse"} {
+			guide.requireSchema(t, name, schemas[name])
+		}
+
+		list := schemas["RequestListItem"]
+		if _, ok := list.Properties["trace_id"]; !ok {
+			t.Fatal("missing trace_id on RequestListItem")
+		}
+		guide.require(t, "RequestListItem", "RequestSummary", "trace_id")
+		summary := schemas["RequestSummary"]
+		var detailFields []string
+		for _, part := range append([]openAPISchema{summary}, summary.AllOf...) {
+			for field := range part.Properties {
+				if _, inList := list.Properties[field]; !inList {
+					detailFields = append(detailFields, field)
+				}
 			}
 		}
-		assertDocContainsAll(t, "docs/operate/observability.md", obsDoc, "cache_result query filter", append([]string{"cache_result"}, cacheResultValues...))
+		if len(detailFields) == 0 {
+			t.Fatal("missing detail-only fields on RequestSummary")
+		}
+		guide.require(t, detailFields...)
 	})
 
-	t.Run("docs/use/caching.md covers GET /api/v1/cache/statistics filters and CacheStatistics fields", func(t *testing.T) {
-		t.Parallel()
-
-		cacheGuide := readDocFile(t, filepath.Join(root, "docs", "use", "caching.md"))
-
-		const statsPath = "/api/v1/cache/statistics"
-		op, ok := cacheDoc.Paths[statsPath]["get"]
-		if !ok {
-			t.Fatalf("expected GET %s in management/openapi/cache.json", statsPath)
+	t.Run("cache statistics", func(t *testing.T) {
+		guide := readAPIGuide(t, root, "docs/use/caching.md")
+		const path = "/api/v1/cache/statistics"
+		params := doc.queryParameters(t, path)
+		if len(params) == 0 {
+			t.Fatalf("missing query parameters on GET %s", path)
 		}
-		assertDocContainsAll(t, "docs/use/caching.md", cacheGuide, "OpenAPI path", []string{statsPath})
-
-		queryParams := collectQueryParameterNames(t, op, sharedDoc)
-		if len(queryParams) == 0 {
-			t.Fatalf("expected query parameters on GET %s", statsPath)
-		}
-		assertDocContainsAll(t, "docs/use/caching.md", cacheGuide, "GET /api/v1/cache/statistics query parameters", queryParams)
-
-		statsSchema, ok := cacheDoc.Components.Schemas["CacheStatistics"]
-		if !ok {
-			t.Fatal("expected CacheStatistics schema in management/openapi/cache.json")
-		}
-		if len(statsSchema.Required) == 0 {
-			t.Fatal("expected required fields on CacheStatistics schema")
-		}
-		assertDocContainsAll(t, "docs/use/caching.md", cacheGuide, "CacheStatistics required fields", append([]string{"CacheStatistics"}, statsSchema.Required...))
-	})
-}
-
-func TestAPIDocSyncHelpers(t *testing.T) {
-	t.Parallel()
-
-	sampleDoc := "Use `GET /api/v1/traces/{trace_id}` with `TraceResponse` and `requests_truncated`."
-
-	t.Run("passes when all required tokens are present", func(t *testing.T) {
-		missing := findMissingDocTokens(sampleDoc, []string{"/api/v1/traces/{trace_id}", "TraceResponse", "requests_truncated"})
-		if len(missing) != 0 {
-			t.Fatalf("got missing=%v, want none", missing)
-		}
-	})
-
-	t.Run("detects removed endpoints, schemas, or fields", func(t *testing.T) {
-		missing := findMissingDocTokens(sampleDoc, []string{
-			"/api/v1/traces/{trace_id}",
-			"/api/v1/sessions/{session_id}/summary",
-			"SessionSummaryResponse",
-			"hit_rate",
-		})
-		want := []string{"/api/v1/sessions/{session_id}/summary", "SessionSummaryResponse", "hit_rate"}
-		if !slices.Equal(missing, want) {
-			t.Fatalf("got missing=%v, want %v", missing, want)
-		}
+		guide.require(t, path)
+		guide.require(t, slices.Sorted(maps.Keys(params))...)
+		guide.requireSchema(t, "CacheStatistics", schemas["CacheStatistics"])
 	})
 }
 
-func loadOpenAPIDocument(t *testing.T, path string) openAPIDocument {
+type apiGuide struct {
+	path  string
+	terms map[string]bool
+}
+
+func readAPIGuide(t *testing.T, root, path string) apiGuide {
 	t.Helper()
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(filepath.Join(root, path))
 	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
+		t.Fatal(err)
 	}
-	var doc openAPIDocument
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("parse %s: %v", path, err)
+	// Match whole identifiers so, for example, "semantic-hit" cannot satisfy "hit".
+	terms := make(map[string]bool)
+	for _, term := range regexp.MustCompile(`[[:alnum:]_/{}.-]+`).FindAllString(string(raw), -1) {
+		terms[strings.TrimSuffix(term, ".")] = true
 	}
-	return doc
+	return apiGuide{path, terms}
 }
 
-func readDocFile(t *testing.T, path string) string {
+func (guide apiGuide) require(t *testing.T, terms ...string) {
 	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
+	for _, term := range terms {
+		if !guide.terms[term] {
+			t.Errorf("%s should document %q", guide.path, term)
+		}
 	}
-	return string(raw)
 }
 
-func resolveParameter(param openAPIParameter, shared openAPIDocument) (openAPIParameter, error) {
-	if param.Ref == "" {
-		return param, nil
-	}
-	const prefix = "./shared.json#/components/parameters/"
-	name, ok := strings.CutPrefix(param.Ref, prefix)
-	if !ok {
-		return openAPIParameter{}, fmt.Errorf("unsupported parameter $ref %q", param.Ref)
-	}
-	resolved, exists := shared.Components.Parameters[name]
-	if !exists {
-		return openAPIParameter{}, fmt.Errorf("shared parameter %q not found", name)
-	}
-	return resolved, nil
-}
-
-func collectQueryParameterNames(t *testing.T, op openAPIOperation, shared openAPIDocument) []string {
+func (guide apiGuide) requireSchema(t *testing.T, name string, schema openAPISchema) {
 	t.Helper()
-	var names []string
-	for _, raw := range op.Parameters {
-		param, err := resolveParameter(raw, shared)
-		if err != nil {
-			t.Fatalf("resolve parameter: %v", err)
-		}
-		if param.In == "query" && param.Name != "" {
-			names = append(names, param.Name)
-		}
+	if len(schema.Required) == 0 {
+		t.Fatalf("missing required fields on %s", name)
 	}
-	return names
-}
-
-func findQueryParameter(op openAPIOperation, name string, shared openAPIDocument) (openAPIParameter, bool) {
-	for _, raw := range op.Parameters {
-		param, err := resolveParameter(raw, shared)
-		if err != nil {
-			continue
-		}
-		if param.In == "query" && param.Name == name {
-			return param, true
-		}
-	}
-	return openAPIParameter{}, false
-}
-
-func stringEnumValues(values []any) []string {
-	out := make([]string, 0, len(values))
-	for _, v := range values {
-		if s, ok := v.(string); ok {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func extractRequestSummaryExtraFields(summarySchema, listSchema openAPISchema) []string {
-	seen := make(map[string]struct{})
-	for _, part := range summarySchema.AllOf {
-		for prop := range part.Properties {
-			if _, inList := listSchema.Properties[prop]; !inList {
-				seen[prop] = struct{}{}
-			}
-		}
-	}
-	for prop := range summarySchema.Properties {
-		if _, inList := listSchema.Properties[prop]; !inList {
-			seen[prop] = struct{}{}
-		}
-	}
-	fields := make([]string, 0, len(seen))
-	for field := range seen {
-		fields = append(fields, field)
-	}
-	slices.Sort(fields)
-	return fields
-}
-
-func findMissingDocTokens(markdown string, tokens []string) []string {
-	var missing []string
-	for _, token := range tokens {
-		if !strings.Contains(markdown, token) {
-			missing = append(missing, token)
-		}
-	}
-	return missing
-}
-
-func assertDocContainsAll(t *testing.T, docPath, markdown, category string, tokens []string) {
-	t.Helper()
-	if missing := findMissingDocTokens(markdown, tokens); len(missing) > 0 {
-		t.Errorf("%s is missing documented %s: %v", docPath, category, missing)
-	}
+	guide.require(t, name)
+	guide.require(t, schema.Required...)
 }

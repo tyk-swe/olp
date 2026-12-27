@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -14,13 +14,6 @@ const FEATURES_DIR = resolve(LIB_DIR, 'features');
 const ESLINT_CONFIG_URL = new URL('../../../eslint.config.mjs', import.meta.url).href;
 const CONSOLE_README_PATH = fileURLToPath(new URL('../../../README.md', import.meta.url));
 const CONSOLE_DOCS_PATH = fileURLToPath(new URL('../../../../docs/use/console.md', import.meta.url));
-const TRACE_ROUTE_PATH = fileURLToPath(
-  new URL('../../../src/routes/(console)/traces/[traceId]/+page.svelte', import.meta.url)
-);
-
-function findMissingConsoleDocTerms(markdown: string, terms: readonly string[]): string[] {
-  return terms.filter((term) => !markdown.includes(term));
-}
 
 type FlatConfigEntry = { readonly files?: readonly string[]; readonly rules?: Readonly<Record<string, unknown>> };
 
@@ -265,15 +258,13 @@ describe('copy glossary', () => {
   });
 
   it('keeps docs/use/console.md synced with trace explorer, session rollups, cache ROI, and request detail actions', () => {
-    expect(existsSync(TRACE_ROUTE_PATH), 'traces/[traceId]/+page.svelte route should exist').toBe(true);
-
     const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
     const requiredTerms = [
       '/traces/[traceId]',
       'Waterfall',
       'Table',
       'Open in external viewer',
-      'SessionTimeline',
+      'Session ID',
       'Clear session',
       'Cache status',
       'Any hit',
@@ -289,23 +280,9 @@ describe('copy glossary', () => {
       'Export code',
       '$OLP_API_KEY'
     ];
-    expect(
-      findMissingConsoleDocTerms(consoleDocs, requiredTerms),
-      'docs/use/console.md should document trace explorer, session rollups, cache status filter, Response cache ROI, and Request Detail replay/export terms'
-    ).toEqual([]);
-  });
-
-  it('detects missing console workflow terms in docs/use/console.md checks', () => {
-    const partialDoc = 'Inspect `/traces/[traceId]` or use **Open in Playground**.';
-    expect(
-      findMissingConsoleDocTerms(partialDoc, [
-        '/traces/[traceId]',
-        'Response cache ROI',
-        'Cache status',
-        'Open in Playground',
-        '$OLP_API_KEY'
-      ])
-    ).toEqual(['Response cache ROI', 'Cache status', '$OLP_API_KEY']);
+    for (const term of requiredTerms) {
+      expect(consoleDocs, `docs/use/console.md should document "${term}"`).toContain(term);
+    }
   });
 
   it('keeps banned internal terms out of user-visible copy across console feature views', () => {

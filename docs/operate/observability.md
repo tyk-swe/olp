@@ -257,7 +257,7 @@ Callers that need `attribution`, `guardrail_decisions`, or `container_sessions` 
 
 ### Session summary rollup (`GET /api/v1/sessions/{session_id}/summary`)
 
-`GET /api/v1/sessions/{session_id}/summary` requires the `usage` scope and aggregates all matching requests for one `session_id` within the caller's authorized projects. It accepts the same request filters as `GET /api/v1/requests` (`route`, `provider_id`, `model`, `api_key_id`, `operation`, `status_code`, `status_class`, `error_class`, `started_after`, `started_before`, `project_id`, `attribution_key`, `attribution_value`, `attribution`, `attribution_match`, `cache_result`, `has_feedback`, `feedback_min`, and `feedback_max`).
+`GET /api/v1/sessions/{session_id}/summary` requires the `usage` scope and aggregates all matching requests for one `session_id` within the caller's authorized projects. Its documented filters are a subset of those for `GET /api/v1/requests` (`route`, `provider_id`, `model`, `api_key_id`, `operation`, `status_code`, `status_class`, `error_class`, `started_after`, `started_before`, `project_id`, `attribution_key`, `attribution_value`, `attribution`, `attribution_match`, `cache_result`, `has_feedback`, `feedback_min`, and `feedback_max`).
 
 `SessionSummaryResponse` returns `session_id`, `request_count`, `error_count`, `total_latency_ms`, `avg_latency_ms`, `max_latency_ms`, `wall_duration_ms`, `first_started_at`, `last_completed_at`, `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_input_tokens`, `estimated_cost`, `charge`, `currency`, and `unpriced_count`.
 
