@@ -195,4 +195,32 @@ cache-read and cache-write token dimensions.
 
 Point `OLP_CACHE_VALKEY_URL` (or `OLP_CACHE_VALKEY_URL_FILE`, plus optional `OLP_CACHE_VALKEY_TLS_CA_FILE` with `rediss://`) at a separate evicting Valkey instance from `OLP_VALKEY_URL` (see [configuration](../operate/configuration.md#runtime-variables) and [deployment](../operate/deployment.md#prerequisites-and-secrets)). OLP rejects identical endpoints and bypasses caching on cache outages without affecting coordination or limits. The optional Compose `cache` profile runs Valkey Bundle with Search (256 MiB, `allkeys-lru`, persistence disabled; set `OLP_CACHE_VALKEY_URL=redis://cache:6379`).
 
-Purge a route or project namespace in constant time from the route editor or via `POST /api/v1/cache/purge` (`route_id` or `project_id`, `configure` + project authority). Inspect 30-day hit activity and avoided-cost estimates via `GET /api/v1/cache/statistics`, and monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total`, and `olp_cache_errors_total` (see [operations](../operate/operations.md#response-cache)).
+Purge a route or project namespace in constant time from the route editor or via `POST /api/v1/cache/purge` (`route_id` or `project_id`, `configure` + project authority). Monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total`, and `olp_cache_errors_total` (see [operations](../operate/operations.md#response-cache)).
+
+### Inspect cache statistics (`GET /api/v1/cache/statistics`)
+
+`GET /api/v1/cache/statistics` requires the `read` scope and returns response cache activity and avoided-cost estimates scoped to the caller's authorized projects. When both `start` and `end` are omitted, `start` defaults to 30 days ago (UTC). When both are supplied, `end` must be later than `start`.
+
+| Query parameter | Description |
+| --- | --- |
+| `start` | Optional inclusive RFC 3339 start timestamp (defaults to 30 days ago when both `start` and `end` are omitted) |
+| `end` | Optional exclusive RFC 3339 end timestamp |
+| `project_id` | Optional project UUID filter (must be within caller's visible projects) |
+| `route` | Optional route slug filter |
+| `api_key_id` | Optional API key UUID filter |
+| `model` | Optional upstream model filter |
+| `operation` | Optional operation kind filter |
+
+`CacheStatistics` returns the following required fields:
+
+| Field | Description |
+| --- | --- |
+| `configured` | Boolean indicating whether a dedicated response cache store is configured |
+| `requests` | Total requests with a recorded response cache outcome in the filtered window |
+| `exact_hits` | Count of exact response cache hits (`hit`) |
+| `semantic_hits` | Count of semantic response cache hits (`semantic-hit`) |
+| `hits` | Combined exact and semantic cache hits |
+| `misses` | Count of response cache misses (`miss`) |
+| `bypasses` | Count of response cache bypasses (`bypass`) |
+| `hit_rate` | Ratio of `hits` to `requests` (`0` to `1`; `0` when `requests` is `0`) |
+| `avoided_costs` | Array of `{currency, amount}` exact decimal strings estimating upstream provider cost avoided by cache hits |

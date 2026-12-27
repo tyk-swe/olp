@@ -215,6 +215,52 @@ Accepted spans insert idempotently into `olp.trace_spans` deduplicated by `(proj
 | `olp_trace_ingest_spans_total` | Counter | Spans by `outcome` (`accepted`, `deduplicated`, or `rejected`) |
 | `olp_trace_ingest_duration_seconds` | Histogram | Time spent handling inbound trace requests, in seconds |
 
+## Request history, trace waterfall, and session APIs
+
+The management API exposes project-scoped read endpoints under the `usage` scope for inspecting request history, unified trace waterfalls, and session rollups.
+
+### Request list versus request detail projection
+
+`GET /api/v1/requests` returns paginated `RequestListItem` rows (`RequestListResponse`), whereas `GET /api/v1/requests/{request_id}` returns `RequestDetailResponse` with a full `RequestSummary` header plus attempt timelines.
+
+| Schema | Endpoint | Contract |
+| --- | --- | --- |
+| `RequestListItem` | `GET /api/v1/requests` (and `TraceResponse.requests`) | Lean list projection that includes `trace_id`, `session_id`, `cache_result`, token, cost, and feedback counters, and omits `attribution`, `guardrail_decisions`, and `container_sessions` |
+| `RequestSummary` | `GET /api/v1/requests/{request_id}` | Full request header extending `RequestListItem` with `attribution`, `guardrail_decisions`, and `container_sessions` |
+
+Callers that need `attribution`, `guardrail_decisions`, or `container_sessions` must fetch `GET /api/v1/requests/{request_id}` rather than expecting those fields on list rows.
+
+### Filtering by response cache result
+
+`GET /api/v1/requests`, `GET /api/v1/requests/export.csv`, `GET /api/v1/requests/export.jsonl`, and `GET /api/v1/sessions/{session_id}/summary` accept the optional `cache_result` query parameter:
+
+| `cache_result` value | Matches |
+| --- | --- |
+| `hit` | Exact response cache hits |
+| `semantic-hit` | Semantic response cache hits |
+| `miss` | Response cache misses |
+| `bypass` | Requests that bypassed response caching |
+| `any_hit` | Either exact (`hit`) or semantic (`semantic-hit`) cache hits |
+
+### Unified trace waterfall (`GET /api/v1/traces/{trace_id}`)
+
+`GET /api/v1/traces/{trace_id}` requires the `usage` scope and accepts a 32-character hex `trace_id` path parameter plus an optional `project_id` query parameter to narrow results to one authorized project. It returns `TraceResponse` combining correlated gateway requests and ingested OTLP spans for the trace:
+
+| Field | Description |
+| --- | --- |
+| `trace_id`, `trace_url` | Lowercase 32-hex trace ID and optional external viewer URL built from **Trace URL template** |
+| `requests` | Correlated gateway `RequestListItem` rows, bounded by `request_limit` (default `200`) |
+| `spans` | Ingested OTLP `TraceSpanItem` rows, bounded by `span_limit` (default `500`) |
+| `totals` | Server-computed `TraceTotals` (`request_count`, `span_count`, `error_count`, `total_duration_ms`, `input_tokens`, `output_tokens`, `cached_input_tokens`, `estimated_cost`, `charge`, `currency`, `unpriced`) calculated across the full authorized trace |
+| `requests_truncated`, `spans_truncated` | Boolean flags set to `true` when matching requests exceed `request_limit` (200) or spans exceed `span_limit` (500) |
+| `request_limit`, `span_limit` | Effective bounds applied to `requests` and `spans` |
+
+### Session summary rollup (`GET /api/v1/sessions/{session_id}/summary`)
+
+`GET /api/v1/sessions/{session_id}/summary` requires the `usage` scope and aggregates all matching requests for one `session_id` within the caller's authorized projects. It accepts the same request filters as `GET /api/v1/requests` (`route`, `provider_id`, `model`, `api_key_id`, `operation`, `status_code`, `status_class`, `error_class`, `started_after`, `started_before`, `project_id`, `attribution_key`, `attribution_value`, `attribution`, `attribution_match`, `cache_result`, `has_feedback`, `feedback_min`, and `feedback_max`).
+
+`SessionSummaryResponse` returns `session_id`, `request_count`, `error_count`, `total_latency_ms`, `avg_latency_ms`, `max_latency_ms`, `wall_duration_ms`, `first_started_at`, `last_completed_at`, `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_input_tokens`, `estimated_cost`, `charge`, `currency`, and `unpriced_count`.
+
 ## Business metrics
 
 For budget incidents, correlate these metrics with
