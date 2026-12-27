@@ -223,7 +223,7 @@ func ExtractFailedCustomIDs(r io.Reader, maxBytes int64) (map[string]struct{}, e
 	failed := make(map[string]struct{})
 	var total int64
 	for {
-		raw, ok, err := readLine(reader)
+		raw, ok, err := batches.ReadBoundedLine(reader)
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +255,7 @@ func FilterInputLinesByCustomID(in io.Reader, out io.Writer, failedIDs map[strin
 	reader := bufio.NewReaderSize(in, 64<<10)
 	var total, matched int64
 	for {
-		raw, ok, err := readLine(reader)
+		raw, ok, err := batches.ReadBoundedLine(reader)
 		if err != nil {
 			return matched, err
 		}

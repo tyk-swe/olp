@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 )
 
 func TestParseListQuery(t *testing.T) {
@@ -209,6 +210,13 @@ func TestBuildBoundedPreview(t *testing.T) {
 	_, err = buildBoundedPreview(context.Background(), strings.NewReader(blockedInput), "output", 5, engine, "gpt-batch")
 	if !errors.Is(err, guardrails.ErrBlocked) {
 		t.Fatalf("expected ErrBlocked, got %v", err)
+	}
+
+	// Unterminated final line exceeding batches.MaxLineBytes must fail with ErrLineTooLarge.
+	oversized := strings.Repeat("x", batches.MaxLineBytes+1)
+	_, err = buildBoundedPreview(context.Background(), strings.NewReader(oversized), "output", 5, nil, "gpt-batch")
+	if !errors.Is(err, batches.ErrLineTooLarge) {
+		t.Fatalf("expected ErrLineTooLarge for unterminated oversized line, got %v", err)
 	}
 }
 

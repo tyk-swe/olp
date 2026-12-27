@@ -141,7 +141,7 @@ func scanJSONL(ctx context.Context, in io.Reader, out io.Writer, engine *guardra
 		if err := ctx.Err(); err != nil {
 			return summary, err
 		}
-		raw, ok, err := readBoundedLine(reader)
+		raw, ok, err := batches.ReadBoundedLine(reader)
 		if err != nil {
 			return summary, err
 		}
@@ -425,33 +425,6 @@ func recordTriggers(summary *GuardrailSummary, lineNumber int64, customID string
 			Outcome:     string(d.Outcome),
 			Categories:  slices.Clone(d.Categories),
 		})
-	}
-}
-
-func readBoundedLine(reader *bufio.Reader) ([]byte, bool, error) {
-	var line []byte
-	for {
-		part, err := reader.ReadSlice('\n')
-		if len(line)+len(part) > batches.MaxLineBytes+1 {
-			return nil, false, batches.ErrLineTooLarge
-		}
-		line = append(line, part...)
-		switch err {
-		case nil:
-			return line, true, nil
-		case bufio.ErrBufferFull:
-			continue
-		case io.EOF:
-			if len(line) == 0 {
-				return nil, false, nil
-			}
-			if len(bytes.TrimSuffix(line, []byte{'\r'})) > batches.MaxLineBytes {
-				return nil, false, batches.ErrLineTooLarge
-			}
-			return line, true, nil
-		default:
-			return nil, false, err
-		}
 	}
 }
 
