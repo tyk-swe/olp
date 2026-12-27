@@ -239,23 +239,12 @@ type apiKeyListItem struct {
 	WorkloadMapping         *string         `json:"workload_mapping"`
 }
 
-const (
-	maxKeySearchLength   = 200
-	installationSentinel = "installation"
-)
-
 type keyListFilter struct {
 	createdBy        any
 	searchPattern    any
 	status           string
 	projectFilter    any
 	installationOnly bool
-}
-
-var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-
-func escapeLikePattern(raw string) string {
-	return "%" + likeEscaper.Replace(raw) + "%"
 }
 
 func parseKeyListFilter(r *http.Request) (keyListFilter, error) {
@@ -268,11 +257,12 @@ func parseKeyListFilter(r *http.Request) (keyListFilter, error) {
 		}
 		filter.createdBy = issuer
 	}
-	if raw := strings.TrimSpace(query.Get("q")); raw != "" {
-		if len(raw) > maxKeySearchLength {
-			return keyListFilter{}, problem.Invalid("q", "Use a search query of at most 200 characters.")
-		}
-		filter.searchPattern = escapeLikePattern(raw)
+	searchPattern, err := httpkit.OptionalSearchPattern(query.Get("q"), "q")
+	if err != nil {
+		return keyListFilter{}, err
+	}
+	if searchPattern != nil {
+		filter.searchPattern = *searchPattern
 	}
 	if raw := strings.TrimSpace(query.Get("status")); raw != "" {
 		switch raw {
@@ -282,16 +272,13 @@ func parseKeyListFilter(r *http.Request) (keyListFilter, error) {
 			return keyListFilter{}, problem.Invalid("status", "Use active, paused, expired, or revoked.")
 		}
 	}
-	if raw := strings.TrimSpace(query.Get("project_id")); raw != "" {
-		if strings.EqualFold(raw, installationSentinel) {
-			filter.installationOnly = true
-		} else {
-			projectID, err := ids.Parse(raw)
-			if err != nil {
-				return keyListFilter{}, problem.Invalid("project_id", "Use a project UUID or installation.")
-			}
-			filter.projectFilter = projectID
-		}
+	projectScope, err := httpkit.OptionalProjectScope(query.Get("project_id"), "project_id")
+	if err != nil {
+		return keyListFilter{}, err
+	}
+	filter.installationOnly = projectScope.InstallationOnly
+	if projectScope.ProjectID != nil {
+		filter.projectFilter = *projectScope.ProjectID
 	}
 	return filter, nil
 }
