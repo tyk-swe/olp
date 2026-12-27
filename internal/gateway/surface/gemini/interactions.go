@@ -63,6 +63,7 @@ func (s interactionsSurface) begin(w http.ResponseWriter, r *http.Request, store
 
 func (t turn) refuse(e *fault.Error) {
 	t.x.Accounting.Failure, t.end.status = e, e.Status
+	t.x.ErrorHeaders(t.w.Header())
 	if !t.x.Caller.ResourceCall() && t.x.Accounting.Dispatched() && t.x.Plan.Strict() && e.Status >= 500 {
 		final := *e
 		final.NoRetry = true

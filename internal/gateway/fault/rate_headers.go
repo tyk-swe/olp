@@ -75,11 +75,12 @@ type HeaderList struct {
 }
 
 // maxResponseHeaders is the most a response adds: the six rate-limit headers of a
-// key limited on both dimensions, and the four of metadata.
-const maxResponseHeaders = 10
+// key limited on both dimensions, the five failover telemetry headers, and the
+// four response_metadata headers.
+const maxResponseHeaders = 15
 
 // HeaderBuffer is the room a response's header values are written in.
-type HeaderBuffer [320]byte
+type HeaderBuffer [512]byte
 
 // add names the value that ends the text.
 func (l *HeaderList) add(name string, text []byte) {

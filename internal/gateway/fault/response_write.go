@@ -54,6 +54,7 @@ func (sw *StreamWriter) MarkTerminalDelivered() {
 type StreamHeaders struct {
 	Opening func(http.Header)
 	Closing func(http.Header, bool)
+	Error   func(http.Header)
 }
 
 // ResponseWriteTimeout bounds unary delivery and each streamed frame.
@@ -259,6 +260,9 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 	}
 	if !sw.Committed {
 		if failure.Status > 0 {
+			if sw.Headers != nil && sw.Headers.Error != nil {
+				sw.Headers.Error(sw.W.Header())
+			}
 			WriteSurfaceError(sw.W, failure, sw.Family.Surface())
 		}
 		return failure.Status

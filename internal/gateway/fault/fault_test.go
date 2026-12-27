@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/smithy-go/eventstream"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
 
@@ -1107,6 +1109,160 @@ func TestStreamWriterGeminiInteractionsErrorFraming(t *testing.T) {
 		}
 		if strings.Contains(rec.Body.String(), "event: error\n") {
 			t.Fatalf("cancelled stream must not emit error frame: %q", rec.Body.String())
+		}
+	})
+}
+
+func TestHeaderListCapacityAndBudget(t *testing.T) {
+	t.Parallel()
+	var (
+		buf  HeaderBuffer
+		list HeaderList
+	)
+	resetAt := time.Date(2026, 12, 27, 1, 2, 3, 0, time.UTC)
+	state := limits.RateState{
+		RequestLimit:     1000,
+		RequestRemaining: 999,
+		TokenLimit:       500000,
+		TokenRemaining:   499000,
+		ResetAt:          resetAt,
+	}
+	text := list.Rate(buf[:0], "anthropic", state, 30*time.Second)
+	text = list.Integer(text, "X-Olp-Attempts", 4)
+	text = list.Integer(text, "X-Olp-Retries", 2)
+	text = list.Integer(text, "X-Olp-Fallbacks", 1)
+	text = list.Str(text, "X-Olp-Fallback-Reason", "exhausted,context_window,content_filter,rate_limit,budget")
+	text = list.Integer(text, "X-Olp-Overhead-Duration-Ms", 42)
+	text = list.Str(text, "X-Olp-Route-Revision", "01955555-5555-7555-8555-555555555555")
+	text = list.Str(text, "X-Olp-Provider", "anthropic")
+	text = list.Str(text, "X-Olp-Upstream-Model", "us.anthropic.claude-sonnet-4-20250514-v1:0")
+	text = list.Str(text, "X-Olp-Cost", "0.00125")
+
+	if len(text) > len(buf) {
+		t.Fatalf("serialized headers used %d bytes, exceeding HeaderBuffer capacity %d", len(text), len(buf))
+	}
+	if list.count != maxResponseHeaders {
+		t.Fatalf("list.count = %d, want %d", list.count, maxResponseHeaders)
+	}
+
+	h := make(http.Header)
+	list.Apply(h, text)
+	want := map[string]string{
+		"Anthropic-Ratelimit-Requests-Limit":     "1000",
+		"Anthropic-Ratelimit-Requests-Remaining": "999",
+		"Anthropic-Ratelimit-Requests-Reset":     "2026-12-27T01:02:03Z",
+		"Anthropic-Ratelimit-Tokens-Limit":       "500000",
+		"Anthropic-Ratelimit-Tokens-Remaining":   "499000",
+		"Anthropic-Ratelimit-Tokens-Reset":       "2026-12-27T01:02:03Z",
+		"X-Olp-Attempts":                         "4",
+		"X-Olp-Retries":                          "2",
+		"X-Olp-Fallbacks":                        "1",
+		"X-Olp-Fallback-Reason":                  "exhausted,context_window,content_filter,rate_limit,budget",
+		"X-Olp-Overhead-Duration-Ms":             "42",
+		"X-Olp-Route-Revision":                   "01955555-5555-7555-8555-555555555555",
+		"X-Olp-Provider":                         "anthropic",
+		"X-Olp-Upstream-Model":                   "us.anthropic.claude-sonnet-4-20250514-v1:0",
+		"X-Olp-Cost":                             "0.00125",
+	}
+	for k, v := range want {
+		if got := h.Get(k); got != v {
+			t.Errorf("header %s = %q, want %q", k, got, v)
+		}
+	}
+}
+
+func TestExposedHeadersIncludesFailoverTelemetry(t *testing.T) {
+	t.Parallel()
+	required := []string{
+		"X-Request-Id",
+		"X-OLP-Attempts",
+		"X-OLP-Retries",
+		"X-OLP-Fallbacks",
+		"X-OLP-Fallback-Reason",
+		"X-OLP-Overhead-Duration-Ms",
+		"X-OLP-Route-Revision",
+		"X-OLP-Provider",
+		"X-OLP-Upstream-Model",
+		"X-OLP-Cost",
+	}
+	for _, path := range []string{"/v1/chat/completions", "/v1/messages"} {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		got := ExposedHeaders(req)
+		for _, header := range required {
+			if !strings.Contains(got, header) {
+				t.Errorf("ExposedHeaders(%s) missing %q in %q", path, header, got)
+			}
+		}
+	}
+}
+
+func TestStreamWriterErrorHeaderCallback(t *testing.T) {
+	t.Parallel()
+	failure := ServerError(http.StatusBadGateway, "upstream_unavailable", "All attempts failed.")
+
+	t.Run("uncommitted error invokes Error callback before WriteSurfaceError", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		called := false
+		sw := &StreamWriter{
+			W:      rec,
+			Family: wire.Chat,
+			Headers: &StreamHeaders{
+				Error: func(h http.Header) {
+					called = true
+					h.Set("X-Olp-Attempts", "3")
+				},
+			},
+		}
+		if status := sw.Finish(failure, false); status != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", status)
+		}
+		if !called {
+			t.Fatal("expected Error callback to be invoked")
+		}
+		if got := rec.Header().Get("X-Olp-Attempts"); got != "3" {
+			t.Fatalf("X-Olp-Attempts = %q, want 3", got)
+		}
+	})
+
+	t.Run("committed error does not invoke Error callback", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		called := false
+		sw := &StreamWriter{
+			W:      rec,
+			Family: wire.Chat,
+			Headers: &StreamHeaders{
+				Error: func(http.Header) { called = true },
+			},
+		}
+		if err := sw.Emit([]byte("data: {\"id\":\"chatcmpl-1\"}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		if called {
+			t.Fatal("Error callback must not run on committed stream")
+		}
+	})
+
+	t.Run("cancelled uncommitted error does not invoke Error callback", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		called := false
+		sw := &StreamWriter{
+			W:      rec,
+			Family: wire.Chat,
+			Headers: &StreamHeaders{
+				Error: func(http.Header) { called = true },
+			},
+		}
+		if status := sw.Finish(failure, true); status != 0 {
+			t.Fatalf("status = %d, want 0", status)
+		}
+		if called {
+			t.Fatal("Error callback must not run on cancelled stream")
 		}
 	})
 }

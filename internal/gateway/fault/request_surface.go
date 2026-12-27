@@ -8,7 +8,8 @@ import (
 
 const exposedHeaders = "X-OLP-Reasoning-State, X-OLP-Cache, Age, X-OLP-Guardrails, X-Request-Id, Retry-After, X-Should-Retry, X-OLP-Delivery-Replay, X-OLP-Resource-ID, " +
 	"X-OLP-Mutation-Status, X-Goog-Upload-URL, X-Goog-Upload-Status, X-Goog-Upload-Size-Received, " +
-	"X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider, X-OLP-Cost, " +
+	"X-OLP-Attempts, X-OLP-Retries, X-OLP-Fallbacks, X-OLP-Fallback-Reason, X-OLP-Overhead-Duration-Ms, " +
+	"X-OLP-Route-Revision, X-OLP-Provider, X-OLP-Upstream-Model, X-OLP-Cost, " +
 	"x-ratelimit-limit-requests, x-ratelimit-remaining-requests, x-ratelimit-reset-requests, " +
 	"x-ratelimit-limit-tokens, x-ratelimit-remaining-tokens, x-ratelimit-reset-tokens, " +
 	"anthropic-ratelimit-requests-limit, anthropic-ratelimit-requests-remaining, anthropic-ratelimit-requests-reset, " +

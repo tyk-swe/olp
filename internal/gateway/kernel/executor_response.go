@@ -34,6 +34,9 @@ type Accounting struct {
 	responseMetadata bool
 	attemptCount     int
 	attemptVendor    string
+	attemptModel     string
+	attemptRetry     int
+	attemptStartedAt time.Time
 	sensitive        egress.Sensitive
 
 	recordOnce    sync.Once

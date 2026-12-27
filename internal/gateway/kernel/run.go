@@ -174,7 +174,7 @@ func (x *Accounting) NoteDispatchFailure(failure *AttemptFailure) {
 
 func (x *Accounting) NoteAttempt(fact events.AttemptFact) {
 	x.facts = append(x.facts, fact)
-	x.attemptCount, x.attemptVendor = len(x.facts), fact.VendorID
+	x.attemptCount, x.attemptVendor, x.attemptModel = len(x.facts), fact.VendorID, fact.UpstreamModel
 }
 
 func (x *Accounting) RecordAttempt(fact *events.AttemptFact, dispatched bool) {
@@ -185,15 +185,18 @@ func (x *Accounting) RecordAttempt(fact *events.AttemptFact, dispatched bool) {
 }
 
 func (x *Accounting) SummarizeAttemptVendors() {
-	x.attemptCount, x.attemptVendor = len(x.facts), ""
+	x.attemptCount, x.attemptVendor, x.attemptModel = len(x.facts), "", ""
 	if len(x.facts) == 0 {
 		return
 	}
 	x.attemptVendor = x.facts[0].VendorID
+	x.attemptModel = x.facts[0].UpstreamModel
 	for _, fact := range x.facts[1:] {
 		if fact.VendorID != x.attemptVendor {
 			x.attemptVendor = ""
-			return
+		}
+		if fact.UpstreamModel != x.attemptModel {
+			x.attemptModel = ""
 		}
 	}
 }

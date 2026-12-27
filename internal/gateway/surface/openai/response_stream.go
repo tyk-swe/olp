@@ -96,6 +96,9 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 					x.ResponseHeaders(h, true)
 					resp.Exchange.Delivery(usage.ClientUnobserved)
 				},
+				Error: func(h http.Header) {
+					x.ErrorHeaders(h)
+				},
 			},
 		},
 	}

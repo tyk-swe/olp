@@ -101,7 +101,11 @@ func (s *Settlement) newFactForRoute(x *Run, a routing.Attempt, slot routing.Slo
 	fact := s.buildFactForRoute(x, a, slot, route, ordinal, startedAt, inputs, pinned...)
 	x.Pricing.commitmentsAt = startedAt
 	if ordinal > 0 {
-		x.Accounting.attemptCount, x.Accounting.attemptVendor = ordinal, a.VendorID
+		x.Accounting.attemptCount = ordinal
+		x.Accounting.attemptVendor = a.VendorID
+		x.Accounting.attemptModel = a.UpstreamModel
+		x.Accounting.attemptStartedAt = startedAt
+		x.Accounting.attemptRetry = 0
 	}
 	return fact
 }

@@ -104,6 +104,9 @@ func (t turn) newRelay(pin *kernel.Pin, exchange *kernel.PinnedExchange, b bindi
 					}
 					exchange.Delivery(usage.ClientUnobserved)
 				},
+				Error: func(h http.Header) {
+					t.x.ErrorHeaders(h)
+				},
 			},
 		},
 	}
