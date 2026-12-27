@@ -483,7 +483,7 @@ func unsupportedCapability(method string) (string, bool) {
 type pingResult struct{}
 
 func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
-	if !current.Initialized {
+	if !current.Initialized && message.Method != "ping" {
 		writeRPCFailure(w, message.ID, failureRPC(http.StatusOK, rpcNotInitialized, errSessionNotInitialized))
 		return
 	}
