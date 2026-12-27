@@ -12,16 +12,28 @@ inputs:
     default: 512MiB
   min-age:
     description: Minimum entry age protected from trimming.
-    default: 5m
+    default: 0s
+  lint-max-size:
+    description: Maximum golangci-lint cache size to retain before saving.
+    default: 128MiB
 runs:
   using: composite
   steps:
     - name: Trim Go build cache
       shell: bash
       env:
+        CACHE_PATHS: ${{ inputs.path }}
         MAX_SIZE: ${{ inputs.max-size }}
         MIN_AGE: ${{ inputs.min-age }}
-      run: ./scripts/trim-go-cache.sh --ci "$(go env GOCACHE)" "$MAX_SIZE" "$MIN_AGE"
+        LINT_MAX_SIZE: ${{ inputs.lint-max-size }}
+      run: |
+        ./scripts/trim-go-cache.sh --ci "$(go env GOCACHE)" "$MAX_SIZE" "$MIN_AGE"
+        while IFS= read -r cache_path; do
+          cache_path=${cache_path/#\~/$HOME}
+          if [[ $cache_path == "$HOME/.cache/golangci-lint" && -d $cache_path ]]; then
+            ./scripts/trim-go-cache.sh --trim-dir "$cache_path" "$LINT_MAX_SIZE"
+          fi
+        done <<< "$CACHE_PATHS"
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ inputs.key }}
