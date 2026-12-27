@@ -11,27 +11,15 @@
   import Button from '#lib/components/Button.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
-  import { useRole } from '#lib/session/useRole.svelte.js';
-  import { holds } from '#lib/session/authorization.js';
   const services = useServiceCapabilities();
   import { focusFormError, focusErrorSummary } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { limitTemplateOptions, routeGroupOptions, routeSlugOptions } from '#lib/domain/options.js';
-  import { notificationQueries } from '#lib/features/notifications/api.js';
-  import { canChangeNotification } from '#lib/features/notifications/presentation.js';
   import InlineThresholdAlerts from '#lib/features/budgets/InlineThresholdAlerts.svelte';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
   import { namedLimitRowErrors, type NamedLimitRowError } from '#lib/features/budgets/namedLimits.js';
-  import {
-    availableDestinations,
-    inlineAlertRows,
-    inlineAlertsChanged,
-    matchingThresholdRules,
-    validateInlineAlerts,
-    type InlineAlertRow,
-    type InlineAlertsPlan,
-    type InlineAlertRowError
-  } from '#lib/features/budgets/inlineAlerts.js';
+  import type { InlineAlertsPlan } from '#lib/features/budgets/inlineAlerts.js';
+  import { useInlineAlerts } from '#lib/features/budgets/inlineAlerts.svelte.js';
 
   import { createQuery } from '@tanstack/svelte-query';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
@@ -82,25 +70,14 @@
     errors: FieldErrors<PolicyField>;
   } = $props();
 
-  const access = useRole();
   const canManage = $derived(permissionToManage && !editing?.workload_issuer_id);
-  const canReadNotifications = $derived(
-    access.allows('GET /api/v1/notifications/rules') && access.allows('GET /api/v1/notifications/destinations')
-  );
-  const canManageNotifications = $derived(access.allows('POST /api/v1/notifications/rules'));
-  const installationWide = $derived(holds(access.user, 'settings'));
 
   let form = $state(createApiKeyFormState());
   let dirty = $state(false);
   let editRevision = 0;
   let initialized = $state(false);
-  let alertRows = $state<InlineAlertRow[]>([]);
-  let alertRowErrors = $state<Record<string, InlineAlertRowError>>({});
   let routeLimitRowErrors = $state<Record<string, NamedLimitRowError>>({});
   let modelLimitRowErrors = $state<Record<string, NamedLimitRowError>>({});
-  let alertError = $state('');
-  let alertsSignature = $state('');
-  let savedAlertRowsKey = $state('');
   const groups = createQuery(budgetGroupQueries.all);
 
   const routeScopeItems = [
@@ -110,36 +87,13 @@
 
   const formProject = $derived(editing ? (editing.project_id ?? null) : form.projectId || null);
   const matchingGroups = $derived((groups.data ?? []).filter((group) => group.project_id === formProject));
-  const canEditAlerts = $derived(
-    canManage && canChangeNotification(formProject, { project: canManageNotifications, installation: installationWide })
-  );
-
-  const rulesQuery = createQuery(() => ({
-    ...notificationQueries.rules(),
-    enabled: canReadNotifications && Boolean(editing?.id),
-    notifyOnChangeProps: 'all'
-  }));
-  const destinationsQuery = createQuery(() => ({
-    ...notificationQueries.destinations(),
-    enabled: canReadNotifications,
-    notifyOnChangeProps: 'all'
-  }));
-
-  const matchedRules = $derived(
-    editing?.id ? matchingThresholdRules(rulesQuery.data ?? [], 'api_key', editing.id) : []
-  );
-  const scopedDestinations = $derived(availableDestinations(destinationsQuery.data ?? [], formProject));
-  const currentAlertRowsKey = $derived(
-    alertRows
-      .map((row) => `${row.ruleId ?? ''}:${row.window_kind}:${row.threshold_percent.trim()}:${row.destination_id}`)
-      .join('|')
-  );
-  const alertsDirty = $derived(
-    canEditAlerts &&
-      canReadNotifications &&
-      currentAlertRowsKey !== savedAlertRowsKey &&
-      inlineAlertsChanged(matchedRules, alertRows)
-  );
+  const alerts = useInlineAlerts({
+    subjectKind: () => 'api_key',
+    subjectId: () => editing?.id ?? '',
+    projectId: () => formProject,
+    canManage: () => canManage,
+    isCreate: () => !editing
+  });
 
   $effect(() => {
     if (!formProject) form.allowedRouteGroups = '';
@@ -154,31 +108,7 @@
     form = createApiKeyFormState(editing);
   });
 
-  $effect(() => {
-    if (!editing?.id || !rulesQuery.isSuccess) return;
-    const signature = `${editing.id}:${matchedRules.map((rule) => `${rule.id}:${rule.etag}`).join('|')}`;
-    if (signature === alertsSignature) return;
-    if (!alertsSignature.startsWith(`${editing.id}:`) || !inlineAlertsChanged(matchedRules, alertRows)) {
-      alertRows = inlineAlertRows(matchedRules);
-      alertRowErrors = {};
-      alertError = '';
-      alertsSignature = signature;
-    }
-  });
-
-  $effect(() => {
-    if (editing || !destinationsQuery.data || !alertRows.length) return;
-    const validIds = scopedDestinations.map((destination) => destination.id);
-    if (alertRows.some((row) => row.destination_id && !validIds.includes(row.destination_id))) {
-      alertRows = alertRows.map((row) =>
-        row.destination_id && !validIds.includes(row.destination_id)
-          ? { ...row, destination_id: validIds[0] ?? '' }
-          : row
-      );
-    }
-  });
-
-  guardUnsavedChanges(() => dirty || alertsDirty);
+  guardUnsavedChanges(() => dirty || alerts.dirty);
 
   function touch(event?: Event) {
     if (event?.target instanceof Element && event.target.closest('.spend-reset')) return;
@@ -198,8 +128,7 @@
 
     if (!canManage || busy || publicationBlocked) return;
 
-    alertRowErrors = {};
-    alertError = '';
+    alerts.clearErrors();
     routeLimitRowErrors = namedLimitRowErrors(form.routeLimits, 'route');
     modelLimitRowErrors = namedLimitRowErrors(form.modelLimits, 'model');
 
@@ -208,36 +137,20 @@
       editing ? { kind: 'update', key: editing } : { kind: 'create' },
       holdsIncompleteDateTime(formElement)
     );
-    const shouldSyncAlerts = canEditAlerts && canReadNotifications && inlineAlertsChanged(matchedRules, alertRows);
-    if (shouldSyncAlerts) {
-      const alertCheck = validateInlineAlerts(alertRows);
-      if (!alertCheck.ok) {
-        alertRowErrors = alertCheck.rowErrors;
-        alertError = alertCheck.summary;
-        if (!result.ok) await onSubmit(result, null);
-        await tick();
-        const advancedError = formElement.querySelector('details [aria-invalid="true"], details [data-error-summary]');
-        advancedError?.closest('details')?.toggleAttribute('open', true);
-        await focusFormError(root);
-        return;
-      }
+    if (!alerts.validate()) {
+      if (!result.ok) await onSubmit(result, null);
+      await tick();
+      const advancedError = formElement.querySelector('details [aria-invalid="true"], details [data-error-summary]');
+      advancedError?.closest('details')?.toggleAttribute('open', true);
+      await focusFormError(root);
+      return;
     }
-    const alertsPlan: InlineAlertsPlan | null = shouldSyncAlerts
-      ? {
-          initialRules: matchedRules,
-          rows: $state.snapshot(alertRows),
-          reconcile: (result) => {
-            alertRows = result.reconciledRows;
-            alertRowErrors = result.rowErrors;
-          }
-        }
-      : null;
+    const alertsPlan = alerts.buildPlan();
     const submittedRevision = editRevision;
     const saved = await onSubmit(result, alertsPlan);
     if (saved && editRevision === submittedRevision) {
       dirty = false;
-      alertsSignature = '';
-      savedAlertRowsKey = currentAlertRowsKey;
+      alerts.markSaved();
       onSaved();
     } else if (!saved) {
       await tick();
@@ -252,14 +165,14 @@
   title={editing ? (canManage ? 'Edit key' : 'Key details') : 'New API key'}
   description={!services.limitsEnforced ? 'Limits are saved but not enforced on this installation.' : undefined}
 />
-{#if submitError || alertError}<div
+{#if submitError || alerts.error}<div
     class="inline-problem"
     role="alert"
     tabindex="-1"
     data-error-summary
     use:focusErrorSummary
   >
-    {submitError || alertError}
+    {submitError || alerts.error}
   </div>{/if}
 
 <p class="sr-only" role="status">{busy ? 'Saving key policy…' : ''}</p>
@@ -428,22 +341,18 @@
           {onResetSpend}
         />
       {/if}
-      {#if canReadNotifications}
+      {#if alerts.canRead}
         <InlineThresholdAlerts
-          bind:rows={alertRows}
-          destinations={scopedDestinations}
-          editable={canEditAlerts}
+          bind:rows={alerts.rows}
+          destinations={alerts.scopedDestinations}
+          editable={alerts.canEdit}
           busy={Boolean(busy)}
-          loading={editing ? rulesQuery.isPending || destinationsQuery.isPending : destinationsQuery.isPending}
-          unavailable={editing ? rulesQuery.isError || destinationsQuery.isError : destinationsQuery.isError}
-          error={rulesQuery.isError ? rulesQuery.error : destinationsQuery.error}
-          retrying={rulesQuery.isFetching || destinationsQuery.isFetching}
-          onRetry={() =>
-            Promise.all([
-              rulesQuery.isError && rulesQuery.refetch(),
-              destinationsQuery.isError && destinationsQuery.refetch()
-            ])}
-          rowErrors={alertRowErrors}
+          loading={alerts.loading}
+          unavailable={alerts.unavailable}
+          error={alerts.loadError}
+          retrying={alerts.retrying}
+          onRetry={alerts.retry}
+          rowErrors={alerts.rowErrors}
         />
       {/if}
     </section>
