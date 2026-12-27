@@ -6,6 +6,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { ApiProblem, errorMessage } from '#lib/management/http.js';
+  import { confirmProductionPromotion } from './promotionGuard.js';
   import {
     setPromptLabelSplit,
     type PromptLabelTarget,
@@ -150,6 +151,13 @@
   }
 
   async function promoteTo100(revisionId: string) {
+    if (!canManage || saving || disabled) return;
+    const confirmed = await confirmProductionPromotion({
+      label: activeLabel,
+      publicationName: publication.name,
+      revisionId
+    });
+    if (!confirmed) return;
     await saveSplit(
       `promote:${revisionId}`,
       [{ revision_id: revisionId, weight: 100 }],

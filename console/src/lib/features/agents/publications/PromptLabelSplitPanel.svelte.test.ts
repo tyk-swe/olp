@@ -1,13 +1,20 @@
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { confirmAction } from '#lib/components/confirm.js';
 import { ApiProblem } from '#lib/management/http.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState } from '#test/mount.js';
 import PromptLabelSplitPanel from './PromptLabelSplitPanel.svelte';
 import { setPromptLabelSplit, type Publication, type RevisionSummary } from './publicationApi.js';
 
+vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 vi.mock('./publicationApi.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./publicationApi.js')>();
   return { ...actual, setPromptLabelSplit: vi.fn() };
+});
+
+beforeEach(() => {
+  vi.mocked(confirmAction).mockReset();
+  vi.mocked(setPromptLabelSplit).mockReset();
 });
 
 const pub: Publication = {
@@ -144,5 +151,55 @@ it('requires explicit acknowledgement when candidate revisions have incompatible
       true,
       expect.any(String)
     )
+  );
+});
+
+it('requires danger confirmation before promoting 100% on production and skips confirmation on staging', async () => {
+  const onUpdated = vi.fn();
+  vi.mocked(setPromptLabelSplit).mockResolvedValue(pub);
+
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: pub, revisions, canManage: true, onUpdated },
+    { attach: true }
+  );
+
+  // Cancel production promotion -> aborts without API call
+  vi.mocked(confirmAction).mockResolvedValueOnce(false);
+  clickButton(target, 'Promote 100%');
+  await eventually(() => expect(confirmAction).toHaveBeenCalledTimes(1));
+  expect(confirmAction).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      title: 'Promote aaaa1111 to 100% production?',
+      confirmLabel: 'Promote 100%',
+      danger: true
+    })
+  );
+  expect(setPromptLabelSplit).not.toHaveBeenCalled();
+
+  // Confirm production promotion -> calls setPromptLabelSplit with weight 100
+  vi.mocked(confirmAction).mockResolvedValueOnce(true);
+  clickButton(target, 'Promote 100%');
+  await eventually(() => expect(setPromptLabelSplit).toHaveBeenCalledTimes(1));
+  expect(setPromptLabelSplit).toHaveBeenLastCalledWith(
+    { id: pub.id, etag: pub.etag },
+    'production',
+    [{ revision_id: revisions[0].id, weight: 100 }],
+    false,
+    expect.any(String)
+  );
+  expect(onUpdated).toHaveBeenCalledTimes(1);
+
+  // Switch to Staging -> promotes without confirmation modal
+  clickButton(target, 'Staging');
+  clickButton(target, 'Promote 100%');
+  await eventually(() => expect(setPromptLabelSplit).toHaveBeenCalledTimes(2));
+  expect(confirmAction).toHaveBeenCalledTimes(2);
+  expect(setPromptLabelSplit).toHaveBeenLastCalledWith(
+    { id: pub.id, etag: pub.etag },
+    'staging',
+    [{ revision_id: revisions[0].id, weight: 100 }],
+    false,
+    expect.any(String)
   );
 });

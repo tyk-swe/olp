@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import type { Snippet } from 'svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -9,6 +10,7 @@
   import { staticOptions } from '#lib/components/entityOptions.js';
   import FormField from '#lib/components/FormField.svelte';
   import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
+  import { slidingIndicator } from '#lib/components/indicator.js';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
@@ -28,6 +30,7 @@
   import PublicationTools from './PublicationTools.svelte';
   import PublicationTrustFields from './PublicationTrustFields.svelte';
   import { publicationForm, publicationInput, type PublicationAction, type PublicationEditorDraft } from './form.js';
+  import { confirmProductionPromotion } from './promotionGuard.js';
   import {
     getRevision,
     listRevisions,
@@ -82,9 +85,47 @@
 
   const formID = $props.id();
 
+  type PromptTab = 'draft' | 'revisions' | 'metrics' | 'evaluations';
+  const promptTabs: readonly { id: PromptTab; label: string }[] = [
+    { id: 'draft', label: 'Draft' },
+    { id: 'revisions', label: 'Revisions and rollout' },
+    { id: 'metrics', label: 'Metrics' },
+    { id: 'evaluations', label: 'Evaluations' }
+  ];
+
+  let activeTab = $state<PromptTab>('draft');
+  const tabElements = $state<Partial<Record<PromptTab, HTMLButtonElement | null>>>({});
   let loadingRevisionID = $state('');
   let loadError = $state('');
   let showDiff = $state(false);
+
+  const showPromptTabs = $derived(kind === 'prompts' && current !== null);
+  const currentProjectName = $derived(
+    current ? (projects.find((project) => project.id === current.project_id)?.name ?? current.project_id) : ''
+  );
+
+  $effect(() => {
+    void kind;
+    void current?.id;
+    activeTab = 'draft';
+    showDiff = false;
+  });
+
+  function selectTab(next: PromptTab, focus = false) {
+    activeTab = next;
+    if (focus) tabElements[next]?.focus();
+  }
+
+  function onTabKeydown(event: KeyboardEvent, index: number) {
+    let nextIndex: number;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % promptTabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + promptTabs.length) % promptTabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = promptTabs.length - 1;
+    else return;
+    event.preventDefault();
+    selectTab(promptTabs[nextIndex].id, true);
+  }
 
   const revisionsQuery = createQuery(() => ({
     queryKey: publicationKeys.revisions(kind, current?.id ?? ''),
@@ -118,15 +159,12 @@
 
   async function assignLabel(label: 'staging' | 'production', revisionID: string) {
     if (!current || busy || !canManage || !revisionID) return;
-    if (label === 'production') {
-      const confirmed = await confirmAction({
-        title: `Set production to ${revisionID.slice(0, 8)}?`,
-        body: `This moves the live production label for ${current.name} to revision ${revisionID}.`,
-        confirmLabel: 'Set production',
-        danger: true
-      });
-      if (!confirmed) return;
-    }
+    const confirmed = await confirmProductionPromotion({
+      label,
+      publicationName: current.name,
+      revisionId: revisionID
+    });
+    if (!confirmed) return;
     onWrite(label, revisionID);
   }
 
@@ -158,8 +196,7 @@
   }
 </script>
 
-<section class="card stack-card" aria-label="Publication editor">
-  <h2>{current ? 'Review publication' : 'New draft'}</h2>
+{#snippet draftForm()}
   <form
     novalidate
     class="stack"
@@ -213,6 +250,9 @@
       {/if}
     </fieldset>
   </form>
+{/snippet}
+
+{#snippet publishSection()}
   {#if current}
     <div class="stack">
       <h3>Publish</h3>
@@ -235,6 +275,11 @@
       </div>
       {#if unsaved}<p class="inline-status">Save edits before publishing or updating labels.</p>{/if}
     </div>
+  {/if}
+{/snippet}
+
+{#snippet revisionHistorySection(includePicker: boolean)}
+  {#if current}
     <div class="stack">
       <div class="revisions-header">
         <h3>Revision history</h3>
@@ -344,42 +389,29 @@
         <PromptRevisionDiff publicationId={current.id} revisions={revisionList} {draftPrompt} />
       {/if}
 
-      <FormField label="Selected revision">
-        {#snippet control(attributes)}
-          <EntityPicker
-            {...attributes}
-            source={revisionSource}
-            emptyLabel="Choose a revision"
-            disabled={busy}
-            bind:value={draft.revisionID}
-          />
-        {/snippet}
-      </FormField>
-      <div class="page-actions">
-        <Button
-          disabled={busy || !draft.revisionID}
-          busy={busyKey === 'inspect' || busyKey === `inspect:${draft.revisionID}`}
-          onclick={() => onInspect(draft.revisionID)}
-        >
-          Inspect immutable revision
-        </Button>
-        {#if kind === 'prompts'}
+      {#if includePicker}
+        <FormField label="Selected revision">
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              source={revisionSource}
+              emptyLabel="Choose a revision"
+              disabled={busy}
+              bind:value={draft.revisionID}
+            />
+          {/snippet}
+        </FormField>
+        <div class="page-actions">
           <Button
-            disabled={busy || !canManage || !draft.revisionID || unsaved}
-            busy={busyKey === 'staging' || busyKey === `staging:${draft.revisionID}`}
-            onclick={() => assignLabel('staging', draft.revisionID)}
+            disabled={busy || !draft.revisionID}
+            busy={busyKey === 'inspect' || busyKey === `inspect:${draft.revisionID}`}
+            onclick={() => onInspect(draft.revisionID)}
           >
-            Set staging
+            Inspect immutable revision
           </Button>
-          <Button
-            disabled={busy || !canManage || !draft.revisionID || unsaved}
-            busy={busyKey === 'production' || busyKey === `production:${draft.revisionID}`}
-            onclick={() => assignLabel('production', draft.revisionID)}
-          >
-            Set production
-          </Button>
-        {/if}
-      </div>
+        </div>
+      {/if}
+
       {#if inspected}
         <p class="section-help">
           Digest: <code>{inspected.digest}</code>, labels: {inspected.labels.join(', ') || 'none'}
@@ -387,31 +419,10 @@
         <CodeBlock label="Inspected revision definition">{JSON.stringify(inspected.definition, null, 2)}</CodeBlock>
       {/if}
     </div>
-    {#if kind === 'prompts'}
-      <PromptLabelSplitPanel
-        publication={current}
-        revisions={revisionList}
-        {canManage}
-        disabled={busy || unsaved}
-        onUpdated={(updated) => onPublicationUpdated?.(updated)}
-      />
-      <PromptRevisionMetrics
-        publication={current}
-        canManage={canManage && !busy && !unsaved}
-        onUpdated={(updated) => onPublicationUpdated?.(updated)}
-      />
-      <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
-    {/if}
-    <div class="stack">
-      <h3>Retire</h3>
-      <div class="page-actions">
-        <Button variant="danger" disabled={busy || !canManage} busy={busyKey === 'retire'} onclick={retirePublication}>
-          Retire publication
-        </Button>
-      </div>
-    </div>
   {/if}
-  {@render status()}
+{/snippet}
+
+{#snippet draftFooter()}
   <div class="form-actions is-sticky">
     <Button variant="primary" type="submit" form={formID} disabled={busy || !canManage} busy={busyKey === 'save'}>
       Save draft
@@ -425,9 +436,206 @@
     {/if}
     <Button variant="quiet" disabled={busy} onclick={onAbandon}>Close</Button>
   </div>
+{/snippet}
+
+<section class="card stack-card" aria-label="Publication editor">
+  {#if showPromptTabs && current}
+    <div class="editor-header">
+      <div class="editor-title">
+        <h2>{current.name}</h2>
+        <StatusBadge label={currentProjectName} />
+      </div>
+      {#if activeTab !== 'draft'}
+        <Button variant="quiet" disabled={busy} onclick={onAbandon}>Close</Button>
+      {/if}
+    </div>
+
+    <div class="editor-tabs" role="tablist" aria-label="Prompt editor sections" use:slidingIndicator={activeTab}>
+      {#each promptTabs as tab, index (tab.id)}
+        <button
+          bind:this={tabElements[tab.id]}
+          type="button"
+          role="tab"
+          id={`${formID}-tab-${tab.id}`}
+          class="editor-tab"
+          class:active={activeTab === tab.id}
+          aria-selected={activeTab === tab.id}
+          aria-controls={activeTab === tab.id ? `${formID}-panel` : undefined}
+          tabindex={activeTab === tab.id ? 0 : -1}
+          onclick={() => selectTab(tab.id)}
+          onkeydown={(event) => onTabKeydown(event, index)}
+        >
+          <span>{tab.label}</span>
+          {#if tab.id === 'draft' && unsaved}
+            <span class="unsaved-dot" aria-hidden="true"></span>
+            <span class="sr-only">(unsaved changes)</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+
+    <div id={`${formID}-panel`} class="stack tab-panel" role="tabpanel" aria-labelledby={`${formID}-tab-${activeTab}`}>
+      {#if activeTab === 'draft'}
+        {@render draftForm()}
+        {@render publishSection()}
+        <Advanced label="Retire" defer={false}>
+          <p class="section-help">Retiring revokes this publication and prevents further use.</p>
+          <div class="page-actions">
+            <Button
+              variant="danger"
+              disabled={busy || !canManage}
+              busy={busyKey === 'retire'}
+              onclick={retirePublication}
+            >
+              Retire publication
+            </Button>
+          </div>
+        </Advanced>
+        {@render status()}
+        {@render draftFooter()}
+      {:else if activeTab === 'revisions'}
+        {@render status()}
+        {#if unsaved}
+          <p class="inline-status">Save draft edits before updating labels or traffic splits.</p>
+        {/if}
+        {@render revisionHistorySection(false)}
+        <PromptLabelSplitPanel
+          publication={current}
+          revisions={revisionList}
+          {canManage}
+          disabled={busy || unsaved}
+          onUpdated={(updated) => onPublicationUpdated?.(updated)}
+        />
+      {:else if activeTab === 'metrics'}
+        {@render status()}
+        {#if unsaved}
+          <p class="inline-status">Save draft edits before promoting revisions.</p>
+        {/if}
+        <PromptRevisionMetrics
+          publication={current}
+          canManage={canManage && !busy && !unsaved}
+          onUpdated={(updated) => onPublicationUpdated?.(updated)}
+        />
+      {:else}
+        {@render status()}
+        <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
+      {/if}
+    </div>
+  {:else}
+    <h2>{current ? 'Review publication' : 'New draft'}</h2>
+    {@render draftForm()}
+    {#if current}
+      {@render publishSection()}
+      {@render revisionHistorySection(true)}
+      <div class="stack">
+        <h3>Retire</h3>
+        <div class="page-actions">
+          <Button
+            variant="danger"
+            disabled={busy || !canManage}
+            busy={busyKey === 'retire'}
+            onclick={retirePublication}
+          >
+            Retire publication
+          </Button>
+        </div>
+      </div>
+    {/if}
+    {@render status()}
+    {@render draftFooter()}
+  {/if}
 </section>
 
 <style>
+  .editor-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-tight);
+  }
+  .editor-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-tight);
+  }
+  .editor-title h2 {
+    margin: 0;
+  }
+  .editor-tabs {
+    position: relative;
+    display: flex;
+    gap: 1.25rem;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .editor-tabs:global([data-indicator])::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    height: 2px;
+    background: var(--foreground);
+    transform-origin: left;
+    transform: translateX(var(--indicator-x, 0px)) scaleX(var(--indicator-w, 0));
+  }
+  .editor-tabs:global([data-indicator='sliding'])::after {
+    transition: transform var(--duration-dialog) var(--ease-out);
+  }
+  .editor-tab {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0 0.125rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--foreground-muted);
+    font: inherit;
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    outline-offset: -2px;
+  }
+  .editor-tab.active {
+    color: var(--foreground);
+    border-bottom-color: var(--foreground);
+  }
+  .editor-tabs:global([data-indicator]) .editor-tab.active {
+    border-bottom-color: transparent;
+  }
+  @media (hover: hover) {
+    .editor-tab:hover {
+      color: var(--foreground);
+    }
+  }
+  @media (pointer: coarse) {
+    .editor-tab {
+      min-height: var(--control-height-touch);
+    }
+  }
+  @media (forced-colors: active) {
+    .editor-tabs::after {
+      display: none;
+    }
+    .editor-tab.active,
+    .editor-tabs:global([data-indicator]) .editor-tab.active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+  .unsaved-dot {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: var(--radius-pill);
+    background: var(--warning);
+    flex-shrink: 0;
+  }
   .revisions-header {
     display: flex;
     flex-wrap: wrap;

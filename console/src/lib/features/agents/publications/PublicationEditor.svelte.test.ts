@@ -1,16 +1,35 @@
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, flushSync } from 'svelte';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { confirmAction } from '#lib/components/confirm.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
+import { listEvalDatasets, listEvalRuns } from './evalApi.js';
 import { publicationDraft } from './form.js';
-import { getRevision, listRevisions, type Publication, type Revision, type RevisionSummary } from './publicationApi.js';
+import {
+  getPromptMetrics,
+  getRevision,
+  listRevisions,
+  setPromptLabelSplit,
+  type Publication,
+  type Revision,
+  type RevisionSummary
+} from './publicationApi.js';
 import PublicationEditor from './PublicationEditor.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 vi.mock('./publicationApi.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./publicationApi.js')>();
-  return { ...actual, listRevisions: vi.fn(), getRevision: vi.fn() };
+  return {
+    ...actual,
+    listRevisions: vi.fn(),
+    getRevision: vi.fn(),
+    getPromptMetrics: vi.fn(),
+    setPromptLabelSplit: vi.fn()
+  };
+});
+vi.mock('./evalApi.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./evalApi.js')>();
+  return { ...actual, listEvalDatasets: vi.fn(), listEvalRuns: vi.fn() };
 });
 
 const publication: Publication = {
@@ -120,8 +139,20 @@ beforeEach(() => {
   vi.mocked(confirmAction).mockReset();
   vi.mocked(listRevisions).mockReset();
   vi.mocked(getRevision).mockReset();
+  vi.mocked(getPromptMetrics).mockReset();
+  vi.mocked(setPromptLabelSplit).mockReset();
+  vi.mocked(listEvalDatasets).mockReset();
+  vi.mocked(listEvalRuns).mockReset();
   vi.mocked(listRevisions).mockResolvedValue(revisionSummaries);
   vi.mocked(getRevision).mockImplementation(async (_kind, _pubId, revId) => revisionDetails[revId]);
+  vi.mocked(getPromptMetrics).mockResolvedValue({
+    publication_id: 'pub-1',
+    start: '2026-12-20T00:00:00Z',
+    end: '2026-12-27T00:00:00Z',
+    items: []
+  });
+  vi.mocked(listEvalDatasets).mockResolvedValue({ items: [], next_cursor: null });
+  vi.mocked(listEvalRuns).mockResolvedValue({ items: [], next_cursor: null });
 });
 
 it('confirms publication retirement via ConfirmDialog without a checkbox gate', async () => {
@@ -236,6 +267,8 @@ it('renders revision history with badges and confirms moving production label to
     { attach: true }
   );
 
+  clickButton(target, 'Revisions and rollout');
+
   await eventually(() => {
     expect(target.textContent).toContain('rev-20000000');
     expect(target.textContent).toContain('rev-10000000');
@@ -256,6 +289,13 @@ it('renders revision history with badges and confirms moving production label to
   vi.mocked(confirmAction).mockResolvedValueOnce(false);
   setProdButton?.click();
   await eventually(() => expect(confirmAction).toHaveBeenCalledTimes(1));
+  expect(confirmAction).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      title: 'Promote rev-2000 to 100% production?',
+      confirmLabel: 'Promote 100%',
+      danger: true
+    })
+  );
   expect(onWrite).not.toHaveBeenCalled();
 
   vi.mocked(confirmAction).mockResolvedValueOnce(true);
@@ -291,6 +331,8 @@ it('loads a historical revision into the editable draft form', async () => {
     },
     { attach: true }
   );
+
+  clickButton(target, 'Revisions and rollout');
 
   await eventually(() => expect(target.querySelectorAll('tbody tr').length).toBe(2));
 
@@ -335,6 +377,8 @@ it('opens PromptRevisionDiff to compare draft against production and two immutab
     { attach: true }
   );
 
+  clickButton(target, 'Revisions and rollout');
+
   await eventually(() => expect(findButton(target, 'Compare revisions')).toBeTruthy());
   clickButton(target, 'Compare revisions');
 
@@ -354,4 +398,284 @@ it('opens PromptRevisionDiff to compare draft against production and two immutab
     expect(target.textContent).toContain('Be helpful.');
     expect(target.textContent).toContain('0.3');
   });
+});
+
+it('renders four workflow tabs for existing prompts, scopes sticky footer to Draft, and removes duplicate revision picker', async () => {
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const draft = $state(publicationDraft(publication));
+
+  const { target } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: publication,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  const tabs = Array.from(
+    target.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Prompt editor sections"] [role="tab"]')
+  );
+  expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
+    'Draft',
+    'Revisions and rollout',
+    'Metrics',
+    'Evaluations'
+  ]);
+  expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+
+  // Draft tab has sticky footer and collapsed Retire details; operational panels are not mounted
+  expect(target.querySelector('.form-actions.is-sticky')).toBeTruthy();
+  expect(findButton(target, 'Save draft')).toBeTruthy();
+  expect(target.querySelector('details.advanced')?.hasAttribute('open')).toBe(false);
+  expect(target.querySelector('[data-testid="prompt-label-split-panel"]')).toBeNull();
+  expect(target.querySelector('[data-testid="prompt-revision-metrics"]')).toBeNull();
+  expect(getPromptMetrics).not.toHaveBeenCalled();
+  expect(listEvalDatasets).not.toHaveBeenCalled();
+
+  // Keyboard navigation moves to Revisions and rollout
+  tabs[0].focus();
+  tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  flushSync();
+  expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(tabs[1]);
+
+  // Sticky footer and duplicate Selected revision picker are absent on Revisions and rollout
+  expect(target.querySelector('.form-actions.is-sticky')).toBeNull();
+  expect(findButton(target, 'Save draft')).toBeUndefined();
+  expect(findButton(target, 'Inspect immutable revision')).toBeUndefined();
+  expect(target.textContent).not.toContain('Selected revision');
+  expect(target.querySelector('[data-testid="prompt-label-split-panel"]')).toBeTruthy();
+
+  // Metrics tab mounts PromptRevisionMetrics lazily without sticky footer
+  clickButton(target, 'Metrics');
+  await eventually(() => expect(getPromptMetrics).toHaveBeenCalledTimes(1));
+  expect(target.querySelector('.form-actions.is-sticky')).toBeNull();
+  expect(target.querySelector('[data-testid="prompt-revision-metrics"]')).toBeTruthy();
+
+  // Evaluations tab mounts PromptEvalPanel lazily without sticky footer
+  clickButton(target, 'Evaluations');
+  await eventually(() => expect(listEvalDatasets).toHaveBeenCalledTimes(1));
+  expect(target.querySelector('.form-actions.is-sticky')).toBeNull();
+  expect(target.querySelector('[data-testid="prompt-eval-panel"]')).toBeTruthy();
+});
+
+it('shows unsaved indicator on Draft tab and disables publish and label promotion when unsaved', async () => {
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const draft = $state(publicationDraft(publication));
+
+  const { target } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: publication,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: true,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  const draftTab = target.querySelector<HTMLButtonElement>(
+    '[role="tablist"][aria-label="Prompt editor sections"] [role="tab"]'
+  );
+  expect(draftTab?.querySelector('.unsaved-dot')).toBeTruthy();
+  expect(draftTab?.textContent).toContain('(unsaved changes)');
+  expect(findButton(target, 'Publish saved draft')?.disabled).toBe(true);
+
+  clickButton(target, 'Revisions and rollout');
+  await eventually(() => expect(target.querySelectorAll('tbody tr').length).toBe(2));
+
+  const firstRow = target.querySelectorAll('tbody tr')[0];
+  expect(findButton(firstRow, 'Set staging')?.disabled).toBe(true);
+  expect(findButton(firstRow, 'Set production')?.disabled).toBe(true);
+  expect(draftTab?.querySelector('.unsaved-dot')).toBeTruthy();
+});
+
+it('confirms production promotion in Metrics tab and aborts when cancelled', async () => {
+  const onPublicationUpdated = vi.fn();
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const draft = $state(publicationDraft(publication));
+
+  vi.mocked(getPromptMetrics).mockResolvedValueOnce({
+    publication_id: 'pub-1',
+    start: '2026-12-20T00:00:00Z',
+    end: '2026-12-27T00:00:00Z',
+    items: [
+      {
+        revision_id: 'rev-20000000',
+        label: 'production',
+        requests: 42,
+        errors: 0,
+        error_rate: 0,
+        mean_latency_ms: 120,
+        p95_latency_ms: 210,
+        input_tokens: 1000,
+        output_tokens: 500,
+        estimated_cost: '0.04'
+      }
+    ]
+  });
+  vi.mocked(setPromptLabelSplit).mockResolvedValueOnce({
+    ...publication,
+    etag: '"pub-2"',
+    labels: { production: [{ revision_id: 'rev-20000000', weight: 100 }] }
+  });
+
+  const { target } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: {
+        ...publication,
+        labels: {
+          production: [
+            { revision_id: 'rev-20000000', weight: 50 },
+            { revision_id: 'rev-10000000', weight: 50 }
+          ]
+        }
+      },
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn(),
+      onPublicationUpdated
+    },
+    { attach: true }
+  );
+
+  clickButton(target, 'Metrics');
+  await eventually(() => expect(findButton(target, 'Promote 100%')).toBeTruthy());
+
+  vi.mocked(confirmAction).mockResolvedValueOnce(false);
+  clickButton(target, 'Promote 100%');
+  await eventually(() => expect(confirmAction).toHaveBeenCalledTimes(1));
+  expect(confirmAction).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      title: 'Promote rev-2000 to 100% production?',
+      confirmLabel: 'Promote 100%',
+      danger: true
+    })
+  );
+  expect(setPromptLabelSplit).not.toHaveBeenCalled();
+
+  vi.mocked(confirmAction).mockResolvedValueOnce(true);
+  clickButton(target, 'Promote 100%');
+  await eventually(() => expect(setPromptLabelSplit).toHaveBeenCalledTimes(1));
+  expect(onPublicationUpdated).toHaveBeenCalledTimes(1);
+});
+
+it('keeps new unsaved prompts and non-prompt publications out of the tabbed prompt workspace', () => {
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const newDraft = $state(publicationDraft(null));
+
+  const newPromptView = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: null,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft: newDraft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  expect(newPromptView.target.querySelector('[role="tablist"][aria-label="Prompt editor sections"]')).toBeNull();
+  expect(newPromptView.target.querySelector('.form-actions.is-sticky')).toBeTruthy();
+
+  const toolsetPub: Publication = {
+    id: 'ts-1',
+    project_id: 'proj-1',
+    kind: 'toolset',
+    name: 'Core Tools',
+    retired: false,
+    revision_id: 'rev-10000000',
+    etag: '"ts-1"',
+    draft: { project_id: 'proj-1', name: 'Core Tools', toolset: { tools: [] } }
+  };
+  const toolsetDraft = $state(publicationDraft(toolsetPub));
+
+  const toolsetView = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'toolsets',
+      current: toolsetPub,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft: toolsetDraft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  expect(toolsetView.target.querySelector('[role="tablist"][aria-label="Prompt editor sections"]')).toBeNull();
+  expect(findButton(toolsetView.target, 'Inspect immutable revision')).toBeTruthy();
+  expect(toolsetView.target.querySelector('.form-actions.is-sticky')).toBeTruthy();
 });

@@ -8,6 +8,7 @@
   import { formatCost, formatInteger } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { confirmProductionPromotion } from './promotionGuard.js';
   import {
     getPromptMetrics,
     setPromptLabelSplit,
@@ -75,6 +76,8 @@
 
   async function promote(revisionId: string, label: PublicationLabel) {
     if (!canManage || promoting) return;
+    const confirmed = await confirmProductionPromotion({ label, publicationName: publication.name, revisionId });
+    if (!confirmed) return;
     promoting = revisionId;
     try {
       const updated = await setPromptLabelSplit(
@@ -176,10 +179,6 @@
 </div>
 
 <style>
-  .metrics-panel {
-    border-top: 1px solid var(--border);
-    padding-top: 1rem;
-  }
   .metrics-head {
     display: flex;
     align-items: center;

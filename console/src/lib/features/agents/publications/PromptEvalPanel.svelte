@@ -651,10 +651,6 @@
 </div>
 
 <style>
-  .eval-panel {
-    border-top: 1px solid var(--border);
-    padding-top: 1rem;
-  }
   .eval-head,
   .section-bar {
     display: flex;
