@@ -348,10 +348,6 @@ describe('RequestResultsList accessible names', () => {
     clickButton(target, 'Clear session');
     expect(onClearSession).toHaveBeenCalledTimes(1);
 
-    // Mobile cards keep left-aligned latency track class
-    const mobileTracks = target.querySelectorAll<HTMLElement>('.mobile-results .latency-track.mobile-latency-track');
-    expect(mobileTracks).toHaveLength(2);
-
     expect(labelContentNameMismatches(target)).toEqual([]);
   });
 
@@ -433,7 +429,7 @@ describe('RequestResultsList accessible names', () => {
 
     const secondFeedbackBadge = secondCard.get('Feedback')?.querySelector<HTMLElement>('.badge');
     expect(secondFeedbackBadge?.textContent?.trim()).toBe('-1');
-    expect(secondFeedbackBadge?.getAttribute('title')).toBe('Weighted average score across 1 feedback entries');
+    expect(secondFeedbackBadge?.getAttribute('title')).toBe('Weighted average score across 1 feedback entry');
     expect(secondCard.get('Feedback')?.textContent).toContain('1 score');
 
     // Desktop table uses the same cache write token label

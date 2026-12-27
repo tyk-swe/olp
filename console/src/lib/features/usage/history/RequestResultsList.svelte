@@ -192,7 +192,7 @@
     <StatusBadge
       tone={feedbackTone(request.feedback_score)}
       label={formatFeedbackScore(request.feedback_score)}
-      title={`Weighted average score across ${request.feedback_count} feedback entries`}
+      title={`Weighted average score across ${request.feedback_count} feedback ${request.feedback_count === 1 ? 'entry' : 'entries'}`}
     />
     <small>{request.feedback_count} {request.feedback_count === 1 ? 'score' : 'scores'}</small>
   {:else}
