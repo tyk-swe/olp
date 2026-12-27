@@ -135,14 +135,6 @@ export function buildMetricChart(
   };
 }
 
-export function buildUsageChart(points: readonly UsagePoint[], bounds: ChartBounds): ChartGeometry {
-  return buildMetricChart(
-    points.map((point) => ({ bucket: point.bucket, value: point.request_count })),
-    bounds,
-    'count'
-  );
-}
-
 export function nearestCoordinateIndex(coordinates: readonly ChartCoordinate[], targetX: number): number {
   let best = 0;
   let bestDistance = Math.abs(coordinates[0].x - targetX);

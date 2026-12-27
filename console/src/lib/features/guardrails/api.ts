@@ -5,7 +5,6 @@ import { collectAll } from '#lib/management/pagination.js';
 import type { Definition } from '#lib/domain/guardrails/api.js';
 
 export type Policy = components['schemas']['GuardrailPolicy'];
-export type Result = components['schemas']['GuardrailApplyResult'];
 export type CompareInput = components['schemas']['GuardrailCompareInput'];
 export type CompareTarget = components['schemas']['GuardrailCompareTarget'];
 export type CompareResult = components['schemas']['GuardrailCompareResult'];
@@ -80,9 +79,6 @@ export async function attachPolicy(body: components['schemas']['GuardrailAttachm
   ensureOk(
     await apiClient.POST('/api/v1/guardrail-attachments', { params: { header: createHeaders(requestId) }, body })
   );
-}
-export async function evaluatePolicy(body: components['schemas']['GuardrailApplyInput']) {
-  return unwrap(await apiClient.POST('/api/v1/guardrails/evaluate', { body }));
 }
 export async function compareGuardrails(body: CompareInput) {
   return unwrap(await apiClient.POST('/api/v1/guardrails/compare', { body }));
