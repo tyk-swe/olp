@@ -148,9 +148,7 @@ func ListDatasetItems(ctx context.Context, q database.Queryer, datasetID string,
 	return items, rows.Err()
 }
 
-func CreateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in DatasetItemWrite) (DatasetItem, error) {
-	id := ids.New()
-	now := time.Now().UTC()
+func encodeDatasetItemMaps(in DatasetItemWrite) (map[string]json.RawMessage, map[string]any, []byte, []byte, error) {
 	vars := in.Variables
 	if vars == nil {
 		vars = map[string]json.RawMessage{}
@@ -161,11 +159,21 @@ func CreateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in Data
 	}
 	varsJSON, err := json.Marshal(vars)
 	if err != nil {
-		return DatasetItem{}, problem.Invalid("variables", "Variables must be a valid JSON object.")
+		return nil, nil, nil, nil, problem.Invalid("variables", "Variables must be a valid JSON object.")
 	}
 	metaJSON, err := json.Marshal(meta)
 	if err != nil {
-		return DatasetItem{}, problem.Invalid("metadata", "Metadata must be a valid JSON object.")
+		return nil, nil, nil, nil, problem.Invalid("metadata", "Metadata must be a valid JSON object.")
+	}
+	return vars, meta, varsJSON, metaJSON, nil
+}
+
+func CreateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in DatasetItemWrite) (DatasetItem, error) {
+	id := ids.New()
+	now := time.Now().UTC()
+	vars, meta, varsJSON, metaJSON, err := encodeDatasetItemMaps(in)
+	if err != nil {
+		return DatasetItem{}, err
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO olp.eval_dataset_items(id, dataset_id, input, variables, expected_output, metadata, created_at, updated_at)
@@ -189,21 +197,9 @@ func CreateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in Data
 
 func UpdateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID, itemID string, in DatasetItemWrite) (DatasetItem, error) {
 	now := time.Now().UTC()
-	vars := in.Variables
-	if vars == nil {
-		vars = map[string]json.RawMessage{}
-	}
-	meta := in.Metadata
-	if meta == nil {
-		meta = map[string]any{}
-	}
-	varsJSON, err := json.Marshal(vars)
+	vars, meta, varsJSON, metaJSON, err := encodeDatasetItemMaps(in)
 	if err != nil {
-		return DatasetItem{}, problem.Invalid("variables", "Variables must be a valid JSON object.")
-	}
-	metaJSON, err := json.Marshal(meta)
-	if err != nil {
-		return DatasetItem{}, problem.Invalid("metadata", "Metadata must be a valid JSON object.")
+		return DatasetItem{}, err
 	}
 	var createdAt time.Time
 	err = tx.QueryRow(ctx, `

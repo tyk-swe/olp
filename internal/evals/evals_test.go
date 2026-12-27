@@ -3,12 +3,18 @@ package evals
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/prompts"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -202,4 +208,150 @@ func TestEvaluationRouteRequiresDatasetProject(t *testing.T) {
 			t.Fatal("evaluation route outside the dataset project was admitted")
 		}
 	}
+}
+
+func TestProjectFilterParam(t *testing.T) {
+	t.Parallel()
+	allowedProject := ids.New()
+	otherProject := ids.New()
+	member := authz.Principal{Projects: map[string]string{allowedProject: "viewer"}}
+	admin := authz.Principal{AllProjects: true}
+
+	t.Run("empty query parameter", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/datasets", nil)
+		got, err := projectFilterParam(req, member)
+		if err != nil || got != "" {
+			t.Fatalf("got (%q, %v), want (\"\", nil)", got, err)
+		}
+	})
+
+	t.Run("invalid UUID", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/datasets?project_id=not-a-uuid", nil)
+		_, err := projectFilterParam(req, admin)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "project_id" {
+			t.Fatalf("got err %v, want 422 problem on field project_id", err)
+		}
+	})
+
+	t.Run("authorized project", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/datasets?project_id="+allowedProject, nil)
+		got, err := projectFilterParam(req, member)
+		if err != nil || got != allowedProject {
+			t.Fatalf("got (%q, %v), want (%q, nil)", got, err, allowedProject)
+		}
+	})
+
+	t.Run("unauthorized project", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/datasets?project_id="+otherProject, nil)
+		_, err := projectFilterParam(req, member)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusNotFound {
+			t.Fatalf("got err %v, want 404 problem", err)
+		}
+	})
+}
+
+func TestDecodeDatasetItemWrite(t *testing.T) {
+	t.Parallel()
+
+	t.Run("valid payload", func(t *testing.T) {
+		t.Parallel()
+		body := `{"input":"hello","variables":{"topic":"go"},"expected_output":"world","metadata":{"source":"test"}}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/evals/datasets/id/items", strings.NewReader(body))
+		got, err := decodeDatasetItemWrite(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got.Input != "hello" || got.ExpectedOutput != "world" {
+			t.Fatalf("unexpected decoded item: %+v", got)
+		}
+	})
+
+	t.Run("invalid json rejected", func(t *testing.T) {
+		t.Parallel()
+		body := `{"input":`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/evals/datasets/id/items", strings.NewReader(body))
+		_, err := decodeDatasetItemWrite(req)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusBadRequest || prob.Code != "invalid_json" {
+			t.Fatalf("got err %v, want 400 invalid_json problem", err)
+		}
+	})
+
+	t.Run("validation failure maps to item problem", func(t *testing.T) {
+		t.Parallel()
+		oversized := strings.Repeat("a", 65537)
+		body := `{"input":"` + oversized + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/evals/datasets/id/items", strings.NewReader(body))
+		_, err := decodeDatasetItemWrite(req)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "item" {
+			t.Fatalf("got err %v, want 422 problem on field item", err)
+		}
+	})
+}
+
+func TestEncodeDatasetItemMaps(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil maps become empty non-nil maps", func(t *testing.T) {
+		t.Parallel()
+		vars, meta, varsJSON, metaJSON, err := encodeDatasetItemMaps(DatasetItemWrite{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if vars == nil || meta == nil {
+			t.Fatalf("expected non-nil maps, got vars=%v meta=%v", vars, meta)
+		}
+		if string(varsJSON) != "{}" || string(metaJSON) != "{}" {
+			t.Fatalf("got JSON (%q, %q), want (\"{}\", \"{}\")", string(varsJSON), string(metaJSON))
+		}
+	})
+
+	t.Run("populated maps are marshaled", func(t *testing.T) {
+		t.Parallel()
+		in := DatasetItemWrite{
+			Variables: map[string]json.RawMessage{"k": json.RawMessage(`"v"`)},
+			Metadata:  map[string]any{"tag": "smoke"},
+		}
+		vars, meta, varsJSON, metaJSON, err := encodeDatasetItemMaps(in)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if string(vars["k"]) != `"v"` || meta["tag"] != "smoke" {
+			t.Fatalf("unexpected maps: vars=%v meta=%v", vars, meta)
+		}
+		if string(varsJSON) != `{"k":"v"}` || string(metaJSON) != `{"tag":"smoke"}` {
+			t.Fatalf("unexpected JSON: vars=%s meta=%s", varsJSON, metaJSON)
+		}
+	})
+
+	t.Run("invalid variables json returns variables problem", func(t *testing.T) {
+		t.Parallel()
+		in := DatasetItemWrite{
+			Variables: map[string]json.RawMessage{"bad": json.RawMessage(`{`)},
+		}
+		_, _, _, _, err := encodeDatasetItemMaps(in)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "variables" {
+			t.Fatalf("got err %v, want 422 problem on field variables", err)
+		}
+	})
+
+	t.Run("unmarshalable metadata returns metadata problem", func(t *testing.T) {
+		t.Parallel()
+		in := DatasetItemWrite{
+			Metadata: map[string]any{"bad": func() {}},
+		}
+		_, _, _, _, err := encodeDatasetItemMaps(in)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "metadata" {
+			t.Fatalf("got err %v, want 422 problem on field metadata", err)
+		}
+	})
 }
