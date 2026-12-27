@@ -1,5 +1,6 @@
 .table-shell {
   position: relative;
+  container-type: inline-size;
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
@@ -86,7 +87,7 @@
 }
 
 @media (hover: hover) {
-  .data-table tbody tr:hover :is(td, th) {
+  .data-table tbody tr:not(.diff-row):hover :is(td, th) {
     background: var(--surface-subtle);
   }
 }
@@ -96,7 +97,7 @@
     scroll-padding-inline-start: 45vw;
   }
 
-  .table-shell .data-table :is(th, td):first-child:not(:only-child) {
+  .table-shell .data-table :is(th, td):first-child:not(:only-child, [colspan]) {
     position: sticky;
     z-index: 1;
     left: 0;
