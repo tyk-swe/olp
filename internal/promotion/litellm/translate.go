@@ -8,14 +8,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/oapi-codegen/nullable"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/promotion/importdoc"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -58,11 +57,9 @@ func Translate(rawYAML string) (Result, error) {
 	}
 
 	t := &translator{
-		providerByKey: make(map[providerKey]*providerBuilder),
-		usedProviders: make(map[string]int),
-		routeByName:   make(map[string]*routeBuilder),
-		slugByName:    make(map[string]string),
-		usedSlugs:     make(map[string]struct{}),
+		builder:     importdoc.NewBuilder(),
+		routeByName: make(map[string]*importdoc.Route),
+		slugByName:  make(map[string]string),
 	}
 
 	root := doc.Content[0]
@@ -109,52 +106,12 @@ func Translate(rawYAML string) (Result, error) {
 }
 
 type translator struct {
-	providers     []*providerBuilder
-	providerByKey map[providerKey]*providerBuilder
-	usedProviders map[string]int
+	builder *importdoc.Builder
 
-	routes      []*routeBuilder
-	routeByName map[string]*routeBuilder
+	routeByName map[string]*importdoc.Route
 	slugByName  map[string]string
-	usedSlugs   map[string]struct{}
 
 	warnings []contract.LiteLLMImportWarning
-}
-
-type providerKey struct {
-	kind         connectors.Kind
-	authMode     connectors.AuthMode
-	endpoint     string
-	cloudRegion  string
-	cloudProject string
-	deployment   string
-	apiVersion   string
-	credIdentity string
-}
-
-type providerBuilder struct {
-	name                 string
-	kind                 connectors.Kind
-	authMode             connectors.AuthMode
-	endpoint             string
-	cloudRegion          string
-	cloudProject         string
-	deployment           string
-	apiVersion           string
-	sourceEnv            string
-	inlineSecretStripped bool
-	models               map[string]contract.ConfigurationModelEntry
-}
-
-type routeBuilder struct {
-	modelName        string
-	slug             string
-	operations       []string
-	overallTimeoutMS int32
-	maxAttempts      int32
-	retry            *contract.RouteRetry
-	targets          []contract.ConfigurationRouteTarget
-	fallbacks        []contract.RouteFallback
 }
 
 type routerConfig struct {
@@ -483,21 +440,27 @@ func (t *translator) parseModelEntry(entryPath string, node *yaml.Node, router r
 		return err
 	}
 
-	provider := t.ensureProvider(resolved, secret)
-	if secret.inline && connectors.SecretRequired(provider.authMode) {
+	provider := t.builder.EnsureProvider(importdoc.ProviderSpec{
+		BaseName:             resolved.baseName,
+		Kind:                 resolved.kind,
+		AuthMode:             resolved.authMode,
+		Endpoint:             resolved.endpoint,
+		CloudRegion:          resolved.cloudRegion,
+		CloudProject:         resolved.cloudProject,
+		Deployment:           resolved.deployment,
+		APIVersion:           resolved.apiVersion,
+		SourceEnv:            secret.envName,
+		InlineSecretStripped: secret.inline,
+	})
+	if secret.inline && connectors.SecretRequired(provider.AuthMode) {
 		t.warn(
 			paramsPath+"."+secret.field,
 			"inline_secret_stripped",
-			fmt.Sprintf("Inline secret in %s.%s was stripped; bind credential %s/primary during plan or apply.", paramsPath, secret.field, provider.name),
+			fmt.Sprintf("Inline secret in %s.%s was stripped; bind credential %s/primary during plan or apply.", paramsPath, secret.field, provider.Name),
 		)
 	}
 
-	provider.models[resolved.upstreamModel] = contract.ConfigurationModelEntry{
-		Capabilities:  []contract.ConfigurationCapabilityEntry{},
-		DisplayName:   resolved.upstreamModel,
-		Enabled:       true,
-		UpstreamModel: resolved.upstreamModel,
-	}
+	provider.AddModel(resolved.upstreamModel)
 
 	targetTimeoutMS := int32(defaultTargetTimeoutMS)
 	if router.hasTimeout {
@@ -508,18 +471,18 @@ func (t *translator) parseModelEntry(entryPath string, node *yaml.Node, router r
 	}
 
 	route := t.ensureRoute(entryPath, modelName, operation, router, targetTimeoutMS)
-	route.targets = append(route.targets, contract.ConfigurationRouteTarget{
+	route.Targets = append(route.Targets, contract.ConfigurationRouteTarget{
 		Priority:      priority,
-		Provider:      provider.name,
+		Provider:      provider.Name,
 		ProviderModel: resolved.upstreamModel,
 		TimeoutMs:     targetTimeoutMS,
 		Weight:        weight,
 	})
-	if route.overallTimeoutMS < targetTimeoutMS {
-		route.overallTimeoutMS = targetTimeoutMS
+	if route.OverallTimeoutMS < targetTimeoutMS {
+		route.OverallTimeoutMS = targetTimeoutMS
 	}
-	if attempts := int32(len(route.targets) + router.numRetries); attempts > route.maxAttempts {
-		route.maxAttempts = attempts
+	if attempts := int32(len(route.Targets) + router.numRetries); attempts > route.MaxAttempts {
+		route.MaxAttempts = attempts
 	}
 	return nil
 }
@@ -593,7 +556,7 @@ func (t *translator) resolveProvider(
 			t.warn(paramsPath+".api_version", "default_applied", fmt.Sprintf("Defaulted %s.api_version to %s.", paramsPath, defaultAzureAPIVersion))
 		}
 		return resolvedProvider{
-			baseName:      "azure-" + sanitizeName(upstreamModel),
+			baseName:      "azure-" + importdoc.SanitizeName(upstreamModel),
 			kind:          connectors.KindAzureOpenAI,
 			authMode:      connectors.AuthAPIKey,
 			endpoint:      strings.TrimRight(apiBase, "/"),
@@ -646,7 +609,7 @@ func (t *translator) resolveProvider(
 				fmt.Sprintf("Unsupported LiteLLM provider prefix %q; specify litellm_params.api_base to import as an OpenAI-compatible provider.", prefix),
 			)
 		}
-		baseName := sanitizeName(cmp.Or(prefix, "openai-compatible"))
+		baseName := importdoc.SanitizeName(cmp.Or(prefix, "openai-compatible"))
 		authMode := connectors.AuthNone
 		if secret.present {
 			authMode = connectors.AuthAPIKey
@@ -661,82 +624,18 @@ func (t *translator) resolveProvider(
 	}
 }
 
-func (t *translator) ensureProvider(resolved resolvedProvider, secret secretSpec) *providerBuilder {
-	credID := secret.envName
-	if credID == "" && secret.inline {
-		credID = "__inline__"
-	}
-	key := providerKey{
-		kind:         resolved.kind,
-		authMode:     resolved.authMode,
-		endpoint:     resolved.endpoint,
-		cloudRegion:  resolved.cloudRegion,
-		cloudProject: resolved.cloudProject,
-		deployment:   resolved.deployment,
-		apiVersion:   resolved.apiVersion,
-		credIdentity: credID,
-	}
-	if existing, ok := t.providerByKey[key]; ok {
-		if secret.inline {
-			existing.inlineSecretStripped = true
-		}
-		return existing
-	}
-
-	base := resolved.baseName
-	if len(base) > 90 {
-		base = base[:90]
-	}
-	count := t.usedProviders[base]
-	t.usedProviders[base] = count + 1
-	name := base
-	if count > 0 {
-		name = fmt.Sprintf("%s-%d", base, count+1)
-	}
-
-	pb := &providerBuilder{
-		name:                 name,
-		kind:                 resolved.kind,
-		authMode:             resolved.authMode,
-		endpoint:             resolved.endpoint,
-		cloudRegion:          resolved.cloudRegion,
-		cloudProject:         resolved.cloudProject,
-		deployment:           resolved.deployment,
-		apiVersion:           resolved.apiVersion,
-		sourceEnv:            secret.envName,
-		inlineSecretStripped: secret.inline,
-		models:               make(map[string]contract.ConfigurationModelEntry),
-	}
-	t.providers = append(t.providers, pb)
-	t.providerByKey[key] = pb
-	return pb
-}
-
-func (t *translator) ensureRoute(entryPath, modelName, operation string, router routerConfig, targetTimeoutMS int32) *routeBuilder {
+func (t *translator) ensureRoute(entryPath, modelName, operation string, router routerConfig, targetTimeoutMS int32) *importdoc.Route {
 	if existing, ok := t.routeByName[modelName]; ok {
-		if !slices.Contains(existing.operations, operation) {
-			existing.operations = append(existing.operations, operation)
+		if !slices.Contains(existing.Operations, operation) {
+			existing.Operations = append(existing.Operations, operation)
 		}
 		return existing
 	}
 
-	slug := sanitizeRouteSlug(modelName)
-	if slug != modelName {
+	slug, normalized := t.builder.AllocateRouteSlug(modelName)
+	if normalized {
 		t.warn(entryPath+".model_name", "slug_normalized", fmt.Sprintf("Normalized route slug %q to %q.", modelName, slug))
 	}
-	baseSlug := slug
-	for n := 2; ; n++ {
-		if _, exists := t.usedSlugs[slug]; !exists {
-			break
-		}
-		suffix := "-" + strconv.Itoa(n)
-		if len(baseSlug)+len(suffix) > 128 {
-			slug = baseSlug[:128-len(suffix)] + suffix
-		} else {
-			slug = baseSlug + suffix
-		}
-	}
-	t.usedSlugs[slug] = struct{}{}
 
 	overallTimeoutMS := int32(defaultOverallTimeoutMS)
 	if router.hasTimeout {
@@ -768,15 +667,14 @@ func (t *translator) ensureRoute(entryPath, modelName, operation string, router 
 		retry = &r
 	}
 
-	rb := &routeBuilder{
-		modelName:        modelName,
-		slug:             slug,
-		operations:       []string{operation},
-		overallTimeoutMS: overallTimeoutMS,
-		maxAttempts:      int32(1 + router.numRetries),
-		retry:            retry,
+	rb := &importdoc.Route{
+		Slug:             slug,
+		Operations:       []string{operation},
+		OverallTimeoutMS: overallTimeoutMS,
+		MaxAttempts:      int32(1 + router.numRetries),
+		Retry:            retry,
 	}
-	t.routes = append(t.routes, rb)
+	t.builder.AddRoute(rb)
 	t.routeByName[modelName] = rb
 	t.slugByName[modelName] = slug
 	return rb
@@ -796,22 +694,22 @@ func (t *translator) applyFallbacks(router routerConfig) {
 					t.warn(rule.path, "unknown_fallback_target", fmt.Sprintf("Fallback target %q for %q is not declared in model_list; skipped.", targetName, rule.source))
 					continue
 				}
-				if targetSlug == src.slug {
+				if targetSlug == src.Slug {
 					t.warn(rule.path, "self_fallback_skipped", fmt.Sprintf("Self-fallback on %q was skipped.", rule.source))
 					continue
 				}
-				idx := slices.IndexFunc(src.fallbacks, func(f contract.RouteFallback) bool { return f.Route == targetSlug })
+				idx := slices.IndexFunc(src.Fallbacks, func(f contract.RouteFallback) bool { return f.Route == targetSlug })
 				if idx >= 0 {
-					if !slices.Contains(src.fallbacks[idx].On, condition) {
-						src.fallbacks[idx].On = append(src.fallbacks[idx].On, condition)
+					if !slices.Contains(src.Fallbacks[idx].On, condition) {
+						src.Fallbacks[idx].On = append(src.Fallbacks[idx].On, condition)
 					}
 					continue
 				}
-				if len(src.fallbacks) >= maxFallbacks {
-					t.warn(rule.path, "fallback_limit_exceeded", fmt.Sprintf("Route %q exceeded OpenLLMProxy limit of %d fallbacks; %q was skipped.", src.slug, maxFallbacks, targetSlug))
+				if len(src.Fallbacks) >= maxFallbacks {
+					t.warn(rule.path, "fallback_limit_exceeded", fmt.Sprintf("Route %q exceeded OpenLLMProxy limit of %d fallbacks; %q was skipped.", src.Slug, maxFallbacks, targetSlug))
 					continue
 				}
-				src.fallbacks = append(src.fallbacks, contract.RouteFallback{
+				src.Fallbacks = append(src.Fallbacks, contract.RouteFallback{
 					Route: targetSlug,
 					On:    []contract.FallbackCondition{condition},
 				})
@@ -825,112 +723,15 @@ func (t *translator) applyFallbacks(router routerConfig) {
 }
 
 func (t *translator) build() Result {
-	sortedProviders := slices.Clone(t.providers)
-	slices.SortFunc(sortedProviders, func(a, b *providerBuilder) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)), cmp.Compare(a.name, b.name))
-	})
-
-	providers := make([]contract.ConfigurationProviderEntry, 0, len(sortedProviders))
-	credentials := make([]contract.LiteLLMCredentialSlot, 0, len(sortedProviders))
-
-	for _, pb := range sortedProviders {
-		profileID, profileRev := connectors.ProfileDefaults(pb.kind, "", "")
-		cfg := contract.ProviderConfiguration{
-			Kind:            contract.ProviderKind(pb.kind),
-			AuthMode:        contract.ProviderAuthMode(pb.authMode),
-			ProfileId:       profileID,
-			ProfileRevision: profileRev,
-		}
-		if pb.endpoint != "" {
-			cfg.Endpoint = nullable.NewNullableWithValue(pb.endpoint)
-		}
-		if pb.cloudRegion != "" {
-			cfg.CloudRegion = nullable.NewNullableWithValue(pb.cloudRegion)
-		}
-		if pb.cloudProject != "" {
-			cfg.CloudProject = nullable.NewNullableWithValue(pb.cloudProject)
-		}
-		if pb.deployment != "" {
-			cfg.Deployment = nullable.NewNullableWithValue(pb.deployment)
-		}
-		if pb.apiVersion != "" {
-			cfg.ApiVersion = nullable.NewNullableWithValue(pb.apiVersion)
-		}
-
-		models := make([]contract.ConfigurationModelEntry, 0, len(pb.models))
-		for _, m := range pb.models {
-			models = append(models, m)
-		}
-		slices.SortFunc(models, func(a, b contract.ConfigurationModelEntry) int {
-			return cmp.Compare(a.UpstreamModel, b.UpstreamModel)
+	doc, slots := t.builder.Build()
+	credentials := make([]contract.LiteLLMCredentialSlot, 0, len(slots))
+	for _, slot := range slots {
+		credentials = append(credentials, contract.LiteLLMCredentialSlot{
+			CredentialRef:        slot.CredentialRef,
+			InlineSecretStripped: slot.InlineSecretStripped,
+			Provider:             slot.Provider,
+			SourceEnv:            slot.SourceEnv,
 		})
-
-		slot := contract.ConfigurationSlotEntry{
-			Name:      "primary",
-			IsDefault: true,
-			Enabled:   true,
-			Position:  0,
-			Priority:  0,
-			Weight:    1,
-			Limits: contract.ConfigurationSlotLimits{
-				MaxConcurrency:    nullable.NewNullNullable[int64](),
-				RequestsPerMinute: nullable.NewNullNullable[int64](),
-				TokensPerMinute:   nullable.NewNullNullable[int64](),
-			},
-			Restrictions: contract.ConfigurationSlotRestrictions{
-				AllowedApiKeys: []string{},
-				AllowedModels:  []string{},
-				AllowedRoutes:  []string{},
-			},
-		}
-		if connectors.SecretRequired(pb.authMode) {
-			ref := pb.name + "/primary"
-			slot.CredentialRef = nullable.NewNullableWithValue(ref)
-			cred := contract.LiteLLMCredentialSlot{
-				CredentialRef:        ref,
-				Provider:             pb.name,
-				InlineSecretStripped: pb.inlineSecretStripped,
-			}
-			if pb.sourceEnv != "" {
-				env := pb.sourceEnv
-				cred.SourceEnv = &env
-			}
-			credentials = append(credentials, cred)
-		} else {
-			slot.CredentialRef = nullable.NewNullNullable[string]()
-		}
-
-		providers = append(providers, contract.ConfigurationProviderEntry{
-			Name:          pb.name,
-			Project:       nullable.NewNullNullable[string](),
-			Configuration: cfg,
-			Models:        models,
-			Slots:         []contract.ConfigurationSlotEntry{slot},
-		})
-	}
-
-	sortedRoutes := slices.Clone(t.routes)
-	slices.SortFunc(sortedRoutes, func(a, b *routeBuilder) int {
-		return cmp.Compare(a.slug, b.slug)
-	})
-
-	routes := make([]contract.ConfigurationRouteEntry, 0, len(sortedRoutes))
-	for _, rb := range sortedRoutes {
-		entry := contract.ConfigurationRouteEntry{
-			Slug:             rb.slug,
-			Project:          nullable.NewNullNullable[string](),
-			Operations:       rb.operations,
-			OverallTimeoutMs: rb.overallTimeoutMS,
-			MaxAttempts:      rb.maxAttempts,
-			Retry:            rb.retry,
-			RoutingPolicy:    nullable.NewNullNullable[contract.RoutingPolicy](),
-			Targets:          rb.targets,
-		}
-		if len(rb.fallbacks) > 0 {
-			fb := rb.fallbacks
-			entry.Fallbacks = &fb
-		}
-		routes = append(routes, entry)
 	}
 
 	warnings := t.warnings
@@ -939,13 +740,7 @@ func (t *translator) build() Result {
 	}
 
 	return Result{
-		Document: contract.ConfigurationDocument{
-			ApiVersion: contract.ConfigurationDocumentApiVersionOpenllmproxyDevconfigv2,
-			Projects:   []contract.ConfigurationProjectEntry{},
-			Providers:  providers,
-			Routes:     routes,
-			Pricing:    nullable.NewNullNullable[contract.ConfigurationPricingEntry](),
-		},
+		Document:            doc,
 		RequiredCredentials: credentials,
 		Warnings:            warnings,
 	}
@@ -1007,53 +802,4 @@ func parseInt(node *yaml.Node) (int, bool) {
 
 func clampTimeoutMS(seconds float64) int32 {
 	return int32(min(max(math.Round(seconds*1000), minTimeoutMS), maxTimeoutMS))
-}
-
-func sanitizeName(raw string) string {
-	var b strings.Builder
-	prevDash := false
-	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-			prevDash = false
-		} else if !prevDash && b.Len() > 0 {
-			b.WriteByte('-')
-			prevDash = true
-		}
-	}
-	out := strings.TrimRight(b.String(), "-")
-	if out == "" {
-		return "provider"
-	}
-	return out
-}
-
-func sanitizeRouteSlug(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if ids.ValidRouteSlug(trimmed) {
-		return trimmed
-	}
-	var b strings.Builder
-	for _, r := range trimmed {
-		switch {
-		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'):
-			b.WriteRune(r)
-		case r == '.' || r == '_' || r == ':' || r == '@' || r == '-':
-			if b.Len() > 0 {
-				b.WriteRune(r)
-			}
-		default:
-			if b.Len() > 0 {
-				b.WriteByte('-')
-			}
-		}
-	}
-	out := strings.TrimRight(b.String(), "-")
-	if len(out) > 128 {
-		out = out[:128]
-	}
-	if !ids.ValidRouteSlug(out) {
-		return "route"
-	}
-	return out
 }
