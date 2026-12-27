@@ -1,6 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import FieldError from '#lib/components/FieldError.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -13,8 +13,6 @@
     compact = false,
     disabled = false
   }: { promptLibrary: PromptLibraryState; compact?: boolean; disabled?: boolean } = $props();
-
-  const id = $props.id();
 
   const promptOptions = $derived([
     { value: '', label: 'Select a saved prompt…' },
@@ -100,7 +98,7 @@
       </div>
     {/if}
 
-    <FieldError id={`${id}-load-error`} message={promptLibrary.loadError} />
+    <FormErrorSummary message={promptLibrary.loadError} flush />
   </div>
 {/if}
 

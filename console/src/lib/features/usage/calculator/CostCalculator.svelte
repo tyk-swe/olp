@@ -3,17 +3,17 @@
   import { createQuery } from '@tanstack/svelte-query';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
-  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { stateTitle } from '#lib/format.js';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { formProblem, wholeNumber } from '#lib/editing/validation.js';
+  import { required, validated, wholeNumber } from '#lib/editing/validation.js';
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
-  import { emptyCalculatorForm, quoteRequest } from './calculatorUsage.js';
+  import { emptyCalculatorForm, quoteRequest, type CalculatorField } from './calculatorUsage.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
   import { simulateRouting } from '#lib/domain/routes/simulation.js';
@@ -22,7 +22,8 @@
   import { quoteUsage, type PricingQuote } from './quote.js';
   import { providerQueries } from '#lib/domain/providers/api.js';
 
-  const id = $props.id();
+  type RouteField = 'route' | 'routeInput' | 'routeOutput';
+
   const modes = [
     { value: 'route', label: 'Route' },
     { value: 'usage', label: 'Usage' }
@@ -34,11 +35,11 @@
   let routeInput = $state('');
   let routeOutput = $state('');
   let routeResult = $state<ExplanationRow[] | null>(null);
-  const routeAction = useAction();
+  const routeAction = useAction<RouteField>();
 
   let form = $state(emptyCalculatorForm());
   let quoteResult = $state<PricingQuote | null>(null);
-  const quoteAction = useAction();
+  const quoteAction = useAction<CalculatorField>();
 
   const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   const providers = createQuery(providerQueries.all);
@@ -71,34 +72,36 @@
   async function simulate() {
     if (routes.isPending || routes.isError) return;
     routeResult = null;
-    if (!route) {
-      routeAction.check(formProblem('Choose a route.'));
-      return;
-    }
     const inputTrimmed = routeInput.trim();
-    if (inputTrimmed) {
-      const error = wholeNumber(inputTrimmed, {}, 'Input tokens must be a non-negative whole number.');
-      if (error) {
-        routeAction.check(formProblem(error));
-        return;
-      }
-    }
     const outputTrimmed = routeOutput.trim();
-    if (outputTrimmed) {
-      const error = wholeNumber(outputTrimmed, {}, 'Output token limit must be a non-negative whole number.');
-      if (error) {
-        routeAction.check(formProblem(error));
-        return;
-      }
-    }
+    const request = validated<
+      { route: string; estimatedInputTokens: number | null; maxOutputTokensOverride: number | null },
+      RouteField
+    >(
+      {
+        route: required(route, 'Choose a route.'),
+        routeInput: inputTrimmed
+          ? wholeNumber(inputTrimmed, {}, 'Input tokens must be a non-negative whole number.')
+          : undefined,
+        routeOutput: outputTrimmed
+          ? wholeNumber(outputTrimmed, {}, 'Output token limit must be a non-negative whole number.')
+          : undefined
+      },
+      () => ({
+        route,
+        estimatedInputTokens: inputTrimmed ? Number(inputTrimmed) : null,
+        maxOutputTokensOverride: outputTrimmed ? Number(outputTrimmed) : null
+      })
+    );
+    if (!routeAction.check(request)) return;
     await routeAction.run(
       () =>
         simulateRouting({
-          route,
+          route: request.value.route,
           surface: 'openai',
           mode: 'streaming',
-          estimatedInputTokens: inputTrimmed ? Number(inputTrimmed) : null,
-          maxOutputTokensOverride: outputTrimmed ? Number(outputTrimmed) : null
+          estimatedInputTokens: request.value.estimatedInputTokens,
+          maxOutputTokensOverride: request.value.maxOutputTokensOverride
         }),
       (value) => {
         routeResult = decisionRows(
@@ -140,6 +143,7 @@
     <QueryError query={routes} />
     <form
       class="route-form stack"
+      novalidate
       onsubmit={(event) => {
         event.preventDefault();
         void simulate();
@@ -148,15 +152,23 @@
       <div class="form-grid">
         <SelectField
           label="Route"
+          error={routeAction.fieldErrors.route}
           options={(routes.data ?? []).map((option) => ({ value: option.slug, label: option.slug }))}
           full
           bind:value={route}
         />
-        <InputField label="Input tokens" inputmode="numeric" placeholder="Counted estimate" bind:value={routeInput} />
+        <InputField
+          label="Input tokens"
+          inputmode="numeric"
+          placeholder="Counted estimate"
+          error={routeAction.fieldErrors.routeInput}
+          bind:value={routeInput}
+        />
         <InputField
           label="Output token limit"
           inputmode="numeric"
           placeholder="Default reply allowance"
+          error={routeAction.fieldErrors.routeOutput}
           bind:value={routeOutput}
         />
       </div>
@@ -167,7 +179,7 @@
         disabled={routes.isPending || routes.isError}
       />
     </form>
-    <FieldError id={`${id}-route-error`} message={routeAction.error} />
+    <FormErrorSummary message={routeAction.error} />
     {#if routeResult}
       <QueryTable
         emptyText="Select a route and enter usage to compare target costs."
@@ -203,11 +215,12 @@
       providers={providers.data ?? []}
       projects={projects.data ?? []}
       projectsQuery={projects}
+      errors={quoteAction.fieldErrors}
       busy={quoteAction.busy}
       disabled={providers.isPending || providers.isError}
       onSubmit={runQuote}
     />
-    <FieldError id={`${id}-quote-error`} message={quoteAction.error} />
+    <FormErrorSummary message={quoteAction.error} />
     {#if quoteResult}
       <dl class="detail-list" aria-label="Quote">
         <dt>Cost</dt>

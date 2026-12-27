@@ -325,7 +325,8 @@ export default [
       'console-ux/no-bare-numeric-status-badge': 'error',
       'console-ux/no-dangling-aria-controls': 'error',
       'console-ux/require-unmount-focus-handoff': 'error',
-      'console-ux/require-form-field-required': 'error'
+      'console-ux/require-form-field-required': 'error',
+      'console-ux/no-unlinked-field-error': 'error'
     }
   },
   {

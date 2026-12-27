@@ -54,7 +54,7 @@
           icon
           variant="quiet"
           data-remove-customer
-          aria-label="Remove mapping"
+          aria-label={`Remove mapping ${row.customer.trim() || i + 1}`}
           disabled={delivery.customers.length <= 1}
           onclick={(event) => removeCustomer(i, event.currentTarget)}
         >

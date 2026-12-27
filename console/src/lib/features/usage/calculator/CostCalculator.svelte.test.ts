@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
+import { assertInvalidFieldLinkage } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import CostCalculator from './CostCalculator.svelte';
@@ -287,4 +288,47 @@ it('clears quoteResult immediately when any Usage form field changes', async () 
 
   findControl(target, 'Batch discount applies').click();
   await eventually(() => expect(target.textContent).not.toContain('0.025 USD'));
+});
+
+it('links route and usage validation errors including cross-field tokenShares to their controls via aria-invalid and aria-describedby', async () => {
+  serve(
+    routes({
+      'GET /api/v1/routes': activeRoutes,
+      'GET /api/v1/providers': providersList,
+      'GET /api/v1/project-memberships': projectsList
+    }),
+    ['read', 'usage']
+  );
+
+  const { target } = mountWithState(CostCalculator, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Simulate')?.disabled).toBe(false));
+
+  const routeInput = findControl(target, 'Input tokens');
+  setFieldValue(routeInput, '-10');
+  submitForm(target);
+  await eventually(() => assertInvalidFieldLinkage(routeInput, 'Input tokens must be a non-negative whole number.'));
+
+  findControl(target, 'Usage').click();
+  await eventually(() => expect(findButton(target, 'Quote')?.disabled).toBe(false));
+
+  // Missing model sets aria-invalid and aria-describedby on Model input
+  submitForm(target);
+  const modelInput = findControl(target, 'Model');
+  await eventually(() => assertInvalidFieldLinkage(modelInput, 'Enter a model name.'));
+
+  // Cross-field token share violation links to token inputs via externalErrorId
+  setFieldValue(modelInput, 'gpt-4o');
+  setFieldValue(findControl(target, 'Input tokens'), '100');
+  setFieldValue(findControl(target, 'Cached input tokens'), '200');
+  submitForm(target);
+  await eventually(() => {
+    assertInvalidFieldLinkage(
+      findControl(target, 'Input tokens'),
+      'Token shares must fit inside the input and output totals.'
+    );
+    assertInvalidFieldLinkage(
+      findControl(target, 'Cached input tokens'),
+      'Token shares must fit inside the input and output totals.'
+    );
+  });
 });

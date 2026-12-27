@@ -3,7 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import FieldError from '#lib/components/FieldError.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
@@ -18,7 +18,6 @@
 
   let { playground, onClose }: { playground: PlaygroundState; onClose: () => void } = $props();
 
-  const id = $props.id();
   const client = useQueryClient();
   const promptLibrary = $derived(playground.promptLibrary);
   const loaded = $derived(promptLibrary.loadedPublication);
@@ -272,7 +271,7 @@
       </Callout>
     {/if}
 
-    <FieldError id={`${id}-save-error`} message={error} />
+    <FormErrorSummary message={error} flush />
 
     <div class="dialog-actions">
       <Button variant="primary" type="submit" busy={saving} disabled={saving || reloading}>

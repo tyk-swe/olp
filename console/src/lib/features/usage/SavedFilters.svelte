@@ -32,6 +32,7 @@
   let projectId = $state('');
   let selectedId = $state('');
   let error = $state('');
+  let fieldErrors = $state<{ name?: string; project?: string }>({});
   let copied = $state(false);
 
   const authenticated = $derived(Boolean(role.user));
@@ -70,6 +71,7 @@
       selectedId = created.id;
       name = '';
       error = '';
+      fieldErrors = {};
       void queryClient.invalidateQueries({ queryKey: savedViewKeys.list(scope) });
     },
     onError: (err) => {
@@ -94,12 +96,16 @@
 
   function save(event: SubmitEvent) {
     event.preventDefault();
+    const nextErrors: { name?: string; project?: string } = {};
     if (!name.trim()) {
-      error = 'Enter a view name.';
-      return;
+      nextErrors.name = 'Enter a view name.';
     }
     if (visibility === 'project' && !projectId.trim()) {
-      error = 'Choose a project for a project-shared view.';
+      nextErrors.project = 'Choose a project for a project-shared view.';
+    }
+    fieldErrors = nextErrors;
+    if (nextErrors.name || nextErrors.project) {
+      error = '';
       return;
     }
     error = '';
@@ -151,16 +157,37 @@
         Delete view
       </Button>
     </div>
-    <form class="filter-bar" onsubmit={save}>
-      <InputField label="View name" maxlength={60} required disabled={!authenticated} bind:value={name} />
-      <SelectField label="Visibility" options={visibilityOptions} disabled={!authenticated} bind:value={visibility} />
+    <form class="filter-bar" novalidate onsubmit={save}>
+      <InputField
+        label="View name"
+        maxlength={60}
+        required
+        disabled={!authenticated}
+        error={fieldErrors.name}
+        oninput={() => {
+          if (fieldErrors.name) fieldErrors = { ...fieldErrors, name: undefined };
+        }}
+        bind:value={name}
+      />
+      <SelectField
+        label="Visibility"
+        options={visibilityOptions}
+        disabled={!authenticated}
+        onchange={() => {
+          if (fieldErrors.project) fieldErrors = { ...fieldErrors, project: undefined };
+        }}
+        bind:value={visibility}
+      />
       {#if visibility === 'project'}
-        <FormField label="Project">
+        <FormField label="Project" required error={fieldErrors.project}>
           {#snippet control(attributes)}
             <EntityPicker
               {...attributes}
               source={projectOptions}
               emptyLabel="Choose a project"
+              onchange={() => {
+                if (fieldErrors.project) fieldErrors = { ...fieldErrors, project: undefined };
+              }}
               bind:value={projectId}
             />
           {/snippet}

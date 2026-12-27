@@ -3,7 +3,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import FieldError from '#lib/components/FieldError.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { providerQueries } from '#lib/domain/providers/api.js';
@@ -17,7 +17,6 @@
   import ResourceEditorForm from '#lib/features/code-mode/ResourceEditorForm.svelte';
   import SubscriptionProviderPicker from './SubscriptionProviderPicker.svelte';
 
-  const id = $props.id();
   let {
     current,
     projectId,
@@ -134,7 +133,7 @@
           {/if}
         </SelectField>
       {:else if fieldErrors.credentialId}
-        <FieldError id={`${id}-credential-error`} message={fieldErrors.credentialId} />
+        <FormErrorSummary message={fieldErrors.credentialId} flush />
       {/if}
 
       {#key providerId}

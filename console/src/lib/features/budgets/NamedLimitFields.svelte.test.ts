@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { routes, serve } from '#lib/session/test/transport.js';
+import { assertUniqueActionNames } from '#test/a11y.js';
 import { mountWithState, setFieldValue } from '#test/mount.js';
 import { policyForm, policyInput } from '../access/end-users/policy.js';
 import { budgetForm, budgetInput } from '../access/projects/attributionBudgetPolicy.js';
@@ -117,4 +118,13 @@ it('notifies onchange when editing LimitFields inputs or template names', () => 
   flushSync();
   expect(onchange).toHaveBeenCalledTimes(2);
   expect(nameInput.getAttribute('aria-invalid')).toBeNull();
+});
+
+it('gives each repeated limit Remove button a unique accessible name preserving its visible label', () => {
+  const form = $state([namedLimitRow('chat-default', windowLimits), namedLimitRow('', windowLimits)]);
+  const { target } = mountWithState(NamedLimitFields, { form, kind: 'route' }, { attach: true });
+
+  const removeButtons = target.querySelectorAll<HTMLButtonElement>('[data-remove-limit]');
+  expect(removeButtons).toHaveLength(2);
+  expect(assertUniqueActionNames(removeButtons)).toEqual(['Remove route limit chat-default', 'Remove route limit 2']);
 });

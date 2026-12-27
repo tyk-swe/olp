@@ -102,6 +102,7 @@
         variant="quiet"
         small
         data-remove-limit
+        srContext={row.name.trim() || `${index + 1}`}
         onclick={(event) => removeRow(row.id, index, event.currentTarget)}
       >
         Remove {editor.item}

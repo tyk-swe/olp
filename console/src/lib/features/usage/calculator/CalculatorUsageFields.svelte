@@ -3,22 +3,32 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
+  import type { FieldErrors } from '#lib/editing/validation.js';
   import { stateTitle } from '#lib/format.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
-  import { additionalTokenFields, primaryTokenFields, type CalculatorForm } from './calculatorUsage.js';
+  import {
+    additionalTokenFields,
+    primaryTokenFields,
+    type CalculatorField,
+    type CalculatorForm
+  } from './calculatorUsage.js';
   import type { listProviders } from '#lib/domain/providers/api.js';
+
+  const id = $props.id();
 
   let {
     form = $bindable(),
     providers,
     projects,
     projectsQuery,
+    errors = {},
     busy,
     disabled = false,
     onSubmit
@@ -27,12 +37,15 @@
     providers: Awaited<ReturnType<typeof listProviders>>;
     projects: readonly { id: string; name: string }[];
     projectsQuery?: { isError: boolean; error: unknown; isFetching?: boolean; refetch: () => Promise<unknown> };
+    errors?: FieldErrors<CalculatorField>;
     busy: boolean;
     disabled?: boolean;
     onSubmit: () => void;
   } = $props();
 
   const operationOptions = OPERATION_KINDS.map((value) => ({ value, label: stateTitle(value) }));
+  const tokenSharesErrorId = `${id}-token-shares-error`;
+  const tokenSharesExternalId = $derived(errors.tokenShares ? tokenSharesErrorId : undefined);
   let formEl = $state<HTMLFormElement>();
 
   function removeToolCall(index: number, origin?: Element | null) {
@@ -49,6 +62,7 @@
 
 <form
   class="usage-form stack"
+  novalidate
   bind:this={formEl}
   onsubmit={(event) => {
     event.preventDefault();
@@ -58,16 +72,23 @@
   <div class="form-grid">
     <SelectField
       label="Provider"
+      error={errors.providerId}
       options={providers.map((provider) => ({ value: provider.id, label: provider.name }))}
       bind:value={form.providerId}
     />
-    <InputField label="Model" bind:value={form.model} />
+    <InputField label="Model" error={errors.model} bind:value={form.model} />
     <SelectField label="Operation" options={operationOptions} bind:value={form.operation} />
     {#each primaryTokenFields as [key, label] (key)}
-      <InputField {label} inputmode="numeric" bind:value={form.tokens[key]} />
+      <InputField
+        {label}
+        inputmode="numeric"
+        error={errors[key]}
+        externalErrorId={tokenSharesExternalId}
+        bind:value={form.tokens[key]}
+      />
     {/each}
     <InputField label="Media units" inputmode="decimal" bind:value={form.mediaUnits} />
-    <DateTimeField label="Started at" bind:value={form.startedAt} />
+    <DateTimeField label="Started at" error={errors.startedAt} bind:value={form.startedAt} />
     <FormField label="Consumer project">
       {#snippet control(attributes)}
         <SelectField
@@ -84,21 +105,34 @@
       {/snippet}
     </FormField>
   </div>
+  <FieldError id={tokenSharesErrorId} message={errors.tokenShares} />
   <Advanced label="More usage" defer={false}>
     <div class="form-grid">
       {#each additionalTokenFields as [key, label] (key)}
-        <InputField {label} inputmode="numeric" bind:value={form.tokens[key]} />
+        <InputField
+          {label}
+          inputmode="numeric"
+          error={errors[key]}
+          externalErrorId={tokenSharesExternalId}
+          bind:value={form.tokens[key]}
+        />
       {/each}
     </div>
     {#each form.toolCalls as row, index (index)}
       <div class="tool-call-row">
         <InputField compact label="Tool name" placeholder="Tool name" bind:value={row.name} />
-        <InputField compact label="Calls" inputmode="numeric" bind:value={row.count} />
+        <InputField
+          compact
+          label="Calls"
+          inputmode="numeric"
+          error={errors[`toolCalls.${index}.count`]}
+          bind:value={row.count}
+        />
         <Button
           variant="quiet"
           small
           data-remove-tool-call
-          aria-label="Remove tool call"
+          srContext={`tool call ${row.name.trim() || index + 1}`}
           onclick={(event) => removeToolCall(index, event.currentTarget)}
         >
           Remove

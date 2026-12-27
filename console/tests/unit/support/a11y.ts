@@ -1,3 +1,5 @@
+import { expect } from 'vitest';
+
 function normalizeText(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
@@ -76,4 +78,62 @@ export function labelContentNameMismatches(root: ParentNode): string[] {
     }
   }
   return violations;
+}
+
+/**
+ * Asserts that every repeated action button/link has a non-empty accessible name,
+ * preserves its visible label inside its accessible name (WCAG 2.2 SC 2.5.3),
+ * and produces distinct accessible names across all controls (WCAG 2.2 SC 2.4.6).
+ */
+export function assertUniqueActionNames(controls: Iterable<Element>): string[] {
+  const list = [...controls];
+  expect(list.length).toBeGreaterThan(0);
+  const names: string[] = [];
+  for (const control of list) {
+    const name = accessibleName(control);
+    expect(name).not.toBe('');
+    const visible = visibleLabel(control);
+    if (visible) {
+      expect(name.toLowerCase()).toContain(visible.toLowerCase());
+    }
+    names.push(name);
+  }
+  expect(new Set(names).size).toBe(names.length);
+  return names;
+}
+
+/**
+ * Asserts WCAG 2.2 SC 3.3.1 / SC 1.3.1 error linkage on an invalid form control:
+ * `aria-invalid="true"`, a non-empty `aria-describedby`, and a resolved error element
+ * in the document matching `expectedMessage` when provided.
+ */
+export function assertInvalidFieldLinkage(control: Element, expectedMessage?: string | RegExp): HTMLElement {
+  expect(control.getAttribute('aria-invalid')).toBe('true');
+  const describedBy = control.getAttribute('aria-describedby')?.trim() ?? '';
+  expect(describedBy).not.toBe('');
+  const ids = describedBy.split(/\s+/).filter(Boolean);
+  const elements = ids
+    .map((id) => control.ownerDocument.getElementById(id))
+    .filter((el): el is HTMLElement => el !== null);
+  expect(elements.length).toBeGreaterThan(0);
+
+  const errorEl =
+    elements.find((el) => el.getAttribute('role') === 'alert') ??
+    (expectedMessage
+      ? elements.find((el) =>
+          typeof expectedMessage === 'string'
+            ? (el.textContent ?? '').includes(expectedMessage)
+            : expectedMessage.test(el.textContent ?? '')
+        )
+      : elements[0]);
+
+  expect(errorEl).toBeDefined();
+  if (expectedMessage) {
+    if (typeof expectedMessage === 'string') {
+      expect(errorEl!.textContent).toContain(expectedMessage);
+    } else {
+      expect(errorEl!.textContent).toMatch(expectedMessage);
+    }
+  }
+  return errorEl!;
 }

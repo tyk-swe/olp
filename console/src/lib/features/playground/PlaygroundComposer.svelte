@@ -5,6 +5,7 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
@@ -814,7 +815,7 @@
         </div>
       {/if}
       {#if playground.attachmentError}
-        <FieldError id={`${id}-attachment-error`} message={playground.attachmentError} />
+        <FormErrorSummary message={playground.attachmentError} flush />
       {/if}
       {#if playground.hasExternalImageAttachments && playground.bedrockSelected}
         <small class="policy-note" role="status" data-testid="bedrock-url-guidance">
@@ -899,7 +900,13 @@
             {#if toolBuilderOpen}
               <div class="tool-builder-form stack" data-testid="add-tool-form">
                 <div class="route-grid">
-                  <InputField label="Tool name" bind:value={newToolName} placeholder="lookup_order" class="mono" />
+                  <InputField
+                    label="Tool name"
+                    bind:value={newToolName}
+                    placeholder="lookup_order"
+                    class="mono"
+                    externalErrorId={newToolError ? `${id}-add-tool-error` : undefined}
+                  />
                   <InputField
                     label="Description (optional)"
                     bind:value={newToolDescription}
@@ -912,6 +919,7 @@
                   rows={5}
                   class="mono"
                   spellcheck="false"
+                  externalErrorId={newToolError ? `${id}-add-tool-error` : undefined}
                 />
                 {#if newToolError}
                   <FieldError id={`${id}-add-tool-error`} message={newToolError} />

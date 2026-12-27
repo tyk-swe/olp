@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { requestKeys } from '#lib/domain/requests/api.js';
@@ -21,6 +22,8 @@
   let scoreFormOpen = $state(false);
   let customScore = $state('1');
   let customWeight = $state('1');
+  let scoreError = $state('');
+  let weightError = $state('');
   let feedbackError = $state('');
   let feedbackNotice = $state('');
 
@@ -28,6 +31,8 @@
     void data.id;
     exportOpen = false;
     scoreFormOpen = false;
+    scoreError = '';
+    weightError = '';
     feedbackError = '';
     feedbackNotice = '';
   });
@@ -75,6 +80,8 @@
 
   function submitQuickFeedback(value: number) {
     if (feedbackMutation.isPending) return;
+    scoreError = '';
+    weightError = '';
     feedbackError = '';
     feedbackNotice = '';
     feedbackMutation.mutate({ value, weight: 1 });
@@ -83,14 +90,16 @@
   function submitWeightedFeedback(event: SubmitEvent) {
     event.preventDefault();
     if (feedbackMutation.isPending) return;
-    const score = Number(customScore.trim());
-    const weight = Number(customWeight.trim());
-    if (!Number.isFinite(score) || score < -10 || score > 10) {
-      feedbackError = 'Score must be a number from -10 to 10.';
-      return;
-    }
-    if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
-      feedbackError = 'Weight must be a number from 0 to 1.';
+    const scoreRaw = customScore.trim();
+    const weightRaw = customWeight.trim();
+    const score = Number(scoreRaw);
+    const weight = Number(weightRaw);
+    scoreError =
+      !scoreRaw || !Number.isFinite(score) || score < -10 || score > 10 ? 'Score must be a number from -10 to 10.' : '';
+    weightError =
+      !weightRaw || !Number.isFinite(weight) || weight < 0 || weight > 1 ? 'Weight must be a number from 0 to 1.' : '';
+    if (scoreError || weightError) {
+      feedbackError = '';
       return;
     }
     feedbackError = '';
@@ -123,6 +132,8 @@
       small
       onclick={() => {
         scoreFormOpen = !scoreFormOpen;
+        scoreError = '';
+        weightError = '';
         feedbackError = '';
       }}
       aria-expanded={scoreFormOpen}
@@ -145,13 +156,20 @@
 </Button>
 
 {#if scoreFormOpen && canSubmitFeedback}
-  <form class="weighted-feedback-form card" onsubmit={submitWeightedFeedback} aria-label="Weighted feedback score">
+  <form
+    class="weighted-feedback-form card"
+    novalidate
+    onsubmit={submitWeightedFeedback}
+    aria-label="Weighted feedback score"
+  >
     <div class="weighted-feedback-fields">
       <InputField
         label="Score (-10 to 10)"
         name="feedback_value"
         class="mono"
         inputmode="decimal"
+        error={scoreError || undefined}
+        oninput={() => (scoreError = '')}
         bind:value={customScore}
       />
       <InputField
@@ -159,12 +177,23 @@
         name="feedback_weight"
         class="mono"
         inputmode="decimal"
+        error={weightError || undefined}
+        oninput={() => (weightError = '')}
         bind:value={customWeight}
       />
     </div>
     <div class="weighted-feedback-actions">
       <Button small type="submit" busy={feedbackMutation.isPending}>Save score</Button>
-      <Button small onclick={() => (scoreFormOpen = false)}>Cancel</Button>
+      <Button
+        small
+        onclick={() => {
+          scoreFormOpen = false;
+          scoreError = '';
+          weightError = '';
+        }}
+      >
+        Cancel
+      </Button>
     </div>
   </form>
 {/if}
@@ -172,9 +201,7 @@
 {#if feedbackNotice}
   <span class="feedback-status muted" role="status">{feedbackNotice}</span>
 {/if}
-{#if feedbackError}
-  <span class="feedback-error" role="alert">{feedbackError}</span>
-{/if}
+<FormErrorSummary message={feedbackError} flush />
 
 {#if exportOpen}
   <RequestCodeExportDialog
@@ -207,10 +234,6 @@
     gap: 0.375rem;
   }
   .feedback-status {
-    font-size: var(--text-caption);
-  }
-  .feedback-error {
-    color: var(--danger);
     font-size: var(--text-caption);
   }
 </style>

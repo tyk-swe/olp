@@ -30,11 +30,6 @@
   const action = useAction<keyof OwnerFormValues>(undefined, 'authentication');
   const errors = $derived(action.fieldErrors);
 
-  function describedBy(field: keyof OwnerFormValues, hint?: string) {
-    const parts = [hint, errors[field] ? `${field}-error` : undefined].filter(Boolean);
-    return parts.length ? parts.join(' ') : undefined;
-  }
-
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
@@ -149,7 +144,7 @@
       spellcheck="false"
       bind:value={values.setupToken}
       aria-invalid={errors.setupToken ? 'true' : undefined}
-      aria-describedby={describedBy('setupToken', 'setup-token-hint')}
+      aria-describedby={errors.setupToken ? 'setup-token-hint setupToken-error' : 'setup-token-hint'}
       disabled={action.busy}
     />
     <small id="setup-token-hint">

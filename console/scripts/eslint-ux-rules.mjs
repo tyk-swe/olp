@@ -528,6 +528,223 @@ function onclickMutatesList(attr, sourceCode, scriptFunctions) {
   return false;
 }
 
+/**
+ * @param {AstNode | null | undefined} pattern
+ * @param {Set<string>} out
+ */
+function collectPatternIdentifiers(pattern, out) {
+  if (!pattern || typeof pattern !== 'object') return;
+  switch (pattern.type) {
+    case 'Identifier':
+      if (pattern.name) out.add(pattern.name);
+      break;
+    case 'ArrayPattern':
+      for (const el of pattern.elements ?? []) collectPatternIdentifiers(el, out);
+      break;
+    case 'ObjectPattern':
+      for (const prop of pattern.properties ?? []) {
+        if (prop.type === 'RestElement') collectPatternIdentifiers(prop.argument, out);
+        else collectPatternIdentifiers(prop.value, out);
+      }
+      break;
+    case 'RestElement':
+      collectPatternIdentifiers(pattern.argument, out);
+      break;
+    case 'AssignmentPattern':
+      collectPatternIdentifiers(pattern.left, out);
+      break;
+  }
+}
+
+/**
+ * @param {AstNode | null | undefined} node
+ * @param {Set<string>} out
+ */
+function collectExpressionIdentifiers(node, out) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectExpressionIdentifiers(item, out);
+    return;
+  }
+  switch (node.type) {
+    case 'Identifier':
+      if (node.name) out.add(node.name);
+      return;
+    case 'MemberExpression':
+      collectExpressionIdentifiers(node.object, out);
+      if (node.computed) collectExpressionIdentifiers(node.property, out);
+      return;
+    case 'Property':
+      if (node.computed) collectExpressionIdentifiers(node.key, out);
+      collectExpressionIdentifiers(node.value, out);
+      return;
+    case 'ArrowFunctionExpression':
+    case 'FunctionExpression': {
+      /** @type {Set<string>} */
+      const localParams = new Set();
+      for (const param of node.params ?? []) collectPatternIdentifiers(param, localParams);
+      /** @type {Set<string>} */
+      const bodyIds = new Set();
+      collectExpressionIdentifiers(node.body, bodyIds);
+      for (const id of bodyIds) {
+        if (!localParams.has(id)) out.add(id);
+      }
+      return;
+    }
+    case 'Literal':
+      return;
+    default:
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'parent' || key === 'loc' || key === 'range' || key === 'start' || key === 'end') continue;
+        if (value && typeof value === 'object') collectExpressionIdentifiers(value, out);
+      }
+  }
+}
+
+/**
+ * @param {AstNode | null | undefined} expr
+ * @param {Set<string>} names
+ */
+function expressionReferencesAny(expr, names) {
+  if (!expr || names.size === 0) return false;
+  /** @type {Set<string>} */
+  const ids = new Set();
+  collectExpressionIdentifiers(expr, ids);
+  for (const id of ids) {
+    if (names.has(id)) return true;
+  }
+  return false;
+}
+
+/**
+ * @param {AstNode} attr
+ * @param {Set<string>} names
+ */
+function attrReferencesAny(attr, names) {
+  if (names.size === 0) return false;
+  if (attr.type === 'SvelteShorthandAttribute') {
+    return Boolean(attr.key?.name && names.has(attr.key.name));
+  }
+  if (attr.type !== 'SvelteAttribute') return false;
+  for (const part of attr.value ?? []) {
+    if (part.type === 'SvelteMustacheTag' && expressionReferencesAny(part.expression, names)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * @param {AstNode} node
+ * @param {Set<string>} loopVars
+ * @param {SourceCodeLike} sourceCode
+ */
+function getLoopInvariantActionLabel(node, loopVars, sourceCode) {
+  const staticLabel = getStaticActionLabel(node);
+  if (staticLabel) return staticLabel;
+  if (loopVars.size === 0) return null;
+
+  const meaningful = (node.children ?? []).filter(
+    /** @param {AstNode} child */
+    (child) => {
+      if (child.type === 'SvelteHTMLComment') return false;
+      if (child.type === 'SvelteText' && child.value.trim() === '') return false;
+      if (child.type === 'SvelteElement' && getElementName(child) === 'NavIcon') return false;
+      return true;
+    }
+  );
+  if (meaningful.length === 0) return null;
+
+  for (const child of meaningful) {
+    if (child.type === 'SvelteText') continue;
+    if (child.type === 'SvelteMustacheTag') {
+      if (expressionReferencesAny(child.expression, loopVars)) return null;
+      continue;
+    }
+    return null;
+  }
+
+  const label = getButtonLabel(node, sourceCode);
+  return label || null;
+}
+
+/**
+ * @param {AstNode | null | undefined} expr
+ * @param {SourceCodeLike} sourceCode
+ * @param {Set<string>} out
+ */
+function collectKeysFromExpression(expr, sourceCode, out) {
+  if (!expr) return;
+  if (expr.type === 'Identifier') {
+    if (expr.name !== 'undefined' && expr.name !== 'null') out.add(`id:${expr.name}`);
+    return;
+  }
+  if (expr.type === 'Literal' && typeof expr.value === 'string') {
+    for (const token of expr.value.trim().split(/\s+/).filter(Boolean)) {
+      out.add(`lit:${token}`);
+    }
+    return;
+  }
+  if (expr.type === 'TemplateLiteral') {
+    const normalized = normalizeStaticOrTemplateExpression(expr, sourceCode);
+    if (normalized) out.add(normalized);
+    for (const sub of expr.expressions ?? []) {
+      collectKeysFromExpression(sub, sourceCode, out);
+    }
+    return;
+  }
+  if (expr.type === 'ConditionalExpression') {
+    collectKeysFromExpression(expr.consequent, sourceCode, out);
+    collectKeysFromExpression(expr.alternate, sourceCode, out);
+    return;
+  }
+  if (expr.type === 'LogicalExpression') {
+    collectKeysFromExpression(expr.left, sourceCode, out);
+    collectKeysFromExpression(expr.right, sourceCode, out);
+    return;
+  }
+  if (expr.type === 'ArrayExpression') {
+    for (const el of expr.elements ?? []) collectKeysFromExpression(el, sourceCode, out);
+    return;
+  }
+  if (expr.type === 'CallExpression') {
+    if (expr.callee?.type === 'Identifier' && expr.callee.name === '$derived' && expr.arguments?.length) {
+      collectKeysFromExpression(expr.arguments[0], sourceCode, out);
+      return;
+    }
+    if (expr.callee?.type === 'MemberExpression') {
+      collectKeysFromExpression(expr.callee.object, sourceCode, out);
+    }
+    for (const arg of expr.arguments ?? []) collectKeysFromExpression(arg, sourceCode, out);
+  }
+}
+
+/**
+ * @param {AstNode} attr
+ * @param {SourceCodeLike} sourceCode
+ * @returns {string[]}
+ */
+function extractLinkedIdKeysFromAttr(attr, sourceCode) {
+  if (attr.type === 'SvelteShorthandAttribute') {
+    return attr.key?.name ? [`id:${attr.key.name}`] : [];
+  }
+  if (attr.type !== 'SvelteAttribute') return [];
+  const parts = attr.value ?? [];
+  if (parts.length === 0) return [];
+
+  /** @type {Set<string>} */
+  const keys = new Set();
+  for (const key of extractIdKeysFromAttr(attr, sourceCode, { splitStaticTokens: true })) {
+    keys.add(key);
+  }
+  for (const part of parts) {
+    if (part.type === 'SvelteMustacheTag' && part.expression) {
+      collectKeysFromExpression(part.expression, sourceCode, keys);
+    }
+  }
+  return [...keys];
+}
+
 /** @param {AstNode[]} attrs */
 function hasNonFalseRequiredAttr(attrs) {
   const requiredAttr = attrs.find(
@@ -1064,14 +1281,16 @@ export const consoleUxPlugin = {
         type: 'problem',
         docs: {
           description:
-            'Require srContext, aria-label, aria-labelledby, or an .sr-only child on static-label Buttons and links inside repeated containers.'
+            'Require loop-specific srContext, aria-label, aria-labelledby, or an .sr-only child on loop-invariant Buttons and links inside repeated containers.'
         },
         schema: [],
         messages: {
           missingRepeatedButtonContext:
-            'Repeated "{{label}}" <Button> must include contextual labeling via srContext (preferred), aria-label, aria-labelledby, or an .sr-only child so screen reader users can tell which item it controls.',
+            'Repeated "{{label}}" <Button> must include item-specific contextual labeling via srContext (preferred), aria-label, aria-labelledby, or an .sr-only child so screen reader users can tell which item it controls.',
           missingRepeatedLinkContext:
-            'Repeated "{{label}}" <a> link must include contextual labeling via an .sr-only child (preferred), aria-label, or aria-labelledby so screen reader users can tell which item it targets.'
+            'Repeated "{{label}}" <a> link must include item-specific contextual labeling via an .sr-only child (preferred), aria-label, or aria-labelledby so screen reader users can tell which item it targets.',
+          staticRepeatedAriaLabel:
+            'Repeated <{{element}}> uses a static or loop-invariant aria-label that does not identify the row. Include a loop variable or use srContext (on <Button>) with the item name or 1-based row number.'
         }
       },
       /** @param {RuleContextLike} context */
@@ -1086,28 +1305,70 @@ export const consoleUxPlugin = {
         /** @type {boolean[]} */
         const snippetIsRowStack = [];
         let queryTableRowDepth = 0;
+        /** @type {Set<string>[]} */
+        const loopVarStack = [];
+        /** @type {Array<Set<string> | undefined>} */
+        const savedElseLoopVars = [];
+
+        function activeLoopVars() {
+          /** @type {Set<string>} */
+          const vars = new Set();
+          for (const frame of loopVarStack) {
+            for (const name of frame) vars.add(name);
+          }
+          return vars;
+        }
 
         return {
-          SvelteEachBlock() {
+          /** @param {AstNode} node */
+          SvelteEachBlock(node) {
             eachDepth += 1;
+            /** @type {Set<string>} */
+            const frame = new Set();
+            collectPatternIdentifiers(node.context, frame);
+            collectPatternIdentifiers(node.index, frame);
+            loopVarStack.push(frame);
           },
           'SvelteEachBlock:exit'() {
             eachDepth -= 1;
+            loopVarStack.pop();
           },
           'SvelteEachBlock > SvelteElseBlock'() {
             eachDepth -= 1;
+            savedElseLoopVars.push(loopVarStack.pop());
           },
           'SvelteEachBlock > SvelteElseBlock:exit'() {
             eachDepth += 1;
+            const restored = savedElseLoopVars.pop();
+            if (restored) loopVarStack.push(restored);
           },
           /** @param {AstNode} node */
           SvelteSnippetBlock(node) {
             const isQueryTableRow = queryTableDepth > 0 && node.id?.name === 'row';
             snippetIsRowStack.push(isQueryTableRow);
-            if (isQueryTableRow) queryTableRowDepth += 1;
+            if (isQueryTableRow) {
+              queryTableRowDepth += 1;
+              /** @type {Set<string>} */
+              const frame = new Set();
+              for (const param of node.parameters ?? []) {
+                collectPatternIdentifiers(param, frame);
+              }
+              loopVarStack.push(frame);
+            }
           },
           'SvelteSnippetBlock:exit'() {
-            if (snippetIsRowStack.pop()) queryTableRowDepth -= 1;
+            if (snippetIsRowStack.pop()) {
+              queryTableRowDepth -= 1;
+              loopVarStack.pop();
+            }
+          },
+          /** @param {AstNode} node */
+          SvelteConstTag(node) {
+            if (loopVarStack.length === 0) return;
+            const decl = node.declaration;
+            if (decl?.type === 'VariableDeclarator' && expressionReferencesAny(decl.init, activeLoopVars())) {
+              collectPatternIdentifiers(decl.id, loopVarStack[loopVarStack.length - 1]);
+            }
           },
           /** @param {AstNode} node */
           SvelteElement(node) {
@@ -1119,20 +1380,33 @@ export const consoleUxPlugin = {
             if (name !== 'Button' && name !== 'a') return;
             if (eachDepth === 0 && queryTableRowDepth === 0) return;
 
-            const staticLabel = getStaticActionLabel(node);
-            if (!staticLabel) return;
-
+            const loopVars = activeLoopVars();
             const attrs = node.startTag?.attributes ?? [];
+
+            const ariaLabelAttr = attrs.find(
+              /** @param {AstNode} attr */
+              (attr) => getAttrName(attr) === 'aria-label'
+            );
+            if (ariaLabelAttr && isNonEmptyAttr(ariaLabelAttr) && loopVars.size > 0) {
+              if (!attrReferencesAny(ariaLabelAttr, loopVars)) {
+                context.report({ node: ariaLabelAttr, messageId: 'staticRepeatedAriaLabel', data: { element: name } });
+                return;
+              }
+            }
+
+            const invariantLabel = getLoopInvariantActionLabel(node, loopVars, sourceCode);
+            if (!invariantLabel) return;
+
             const hasContextAttr = attrs.some(
               /** @param {AstNode} attr */
               (attr) => {
                 const attrName = getAttrName(attr);
-                return (
-                  ((name === 'Button' && attrName === 'srContext') ||
-                    attrName === 'aria-label' ||
-                    attrName === 'aria-labelledby') &&
-                  isNonEmptyAttr(attr)
-                );
+                if (!isNonEmptyAttr(attr)) return false;
+                if (attrName === 'aria-labelledby') return true;
+                if ((name === 'Button' && attrName === 'srContext') || attrName === 'aria-label') {
+                  return loopVars.size === 0 || attrReferencesAny(attr, loopVars);
+                }
+                return false;
               }
             );
             if (hasContextAttr) return;
@@ -1148,13 +1422,171 @@ export const consoleUxPlugin = {
             context.report({
               node,
               messageId: name === 'Button' ? 'missingRepeatedButtonContext' : 'missingRepeatedLinkContext',
-              data: { label: staticLabel }
+              data: { label: invariantLabel }
             });
           },
           /** @param {AstNode} node */
           'SvelteElement:exit'(node) {
             if (getElementName(node) === 'QueryTable') {
               queryTableDepth -= 1;
+            }
+          }
+        };
+      }
+    },
+
+    'no-unlinked-field-error': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow standalone <FieldError> elements outside FormField.svelte when no control in the same file references their id via externalErrorId or aria-describedby.'
+        },
+        schema: [],
+        messages: {
+          unlinkedFieldError:
+            'Standalone <FieldError> is not linked to any control via externalErrorId or aria-describedby in this file. Pass error to the field primitive, link its id via externalErrorId/aria-describedby, or use FormErrorSummary for non-field errors.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const filename = context.filename ?? '';
+        if (filename.endsWith('/FormField.svelte') || filename.endsWith('\\FormField.svelte')) {
+          return {};
+        }
+        const sourceCode = context.sourceCode;
+        /** @type {Map<string, Set<string>>} */
+        const constBindings = new Map();
+        /** @type {Map<string, AstNode>} */
+        const scriptFunctions = new Map();
+        /** @type {Array<{ node: AstNode; rawKeys: string[] }>} */
+        const fieldErrors = [];
+        /** @type {Set<string>} */
+        const rawLinkedKeys = new Set();
+        /** @type {Set<string>} */
+        const calledHelperNames = new Set();
+
+        /**
+         * @param {string} name
+         * @param {AstNode | null | undefined} init
+         */
+        function recordConstBinding(name, init) {
+          if (!init) return;
+          /** @type {Set<string>} */
+          const keys = new Set();
+          collectKeysFromExpression(init, sourceCode, keys);
+          if (keys.size === 0) return;
+          let existing = constBindings.get(name);
+          if (!existing) {
+            existing = new Set();
+            constBindings.set(name, existing);
+          }
+          for (const key of keys) existing.add(key);
+        }
+
+        /**
+         * @param {AstNode | null | undefined} node
+         * @param {Set<string>} out
+         */
+        function collectErrorPropsFromFunctionBody(node, out) {
+          if (!node || typeof node !== 'object') return;
+          if (Array.isArray(node)) {
+            for (const item of node) collectErrorPropsFromFunctionBody(item, out);
+            return;
+          }
+          if (node.type === 'Property') {
+            const keyName =
+              node.key?.type === 'Literal'
+                ? String(node.key.value)
+                : node.key?.type === 'Identifier' && !node.computed
+                  ? node.key.name
+                  : null;
+            if (
+              keyName === 'aria-describedby' ||
+              keyName === 'externalErrorId' ||
+              keyName === 'describedBy' ||
+              (keyName && keyName.endsWith('ErrorId'))
+            ) {
+              collectKeysFromExpression(node.value, sourceCode, out);
+            }
+          }
+          for (const [k, v] of Object.entries(node)) {
+            if (k === 'parent' || k === 'loc' || k === 'range' || k === 'start' || k === 'end') continue;
+            if (v && typeof v === 'object') collectErrorPropsFromFunctionBody(v, out);
+          }
+        }
+
+        return {
+          /** @param {AstNode} node */
+          FunctionDeclaration(node) {
+            if (node.id?.name) scriptFunctions.set(node.id.name, node);
+          },
+          /** @param {AstNode} node */
+          SvelteConstTag(node) {
+            const decl = node.declaration;
+            if (decl?.type === 'VariableDeclarator' && decl.id?.type === 'Identifier') {
+              recordConstBinding(decl.id.name, decl.init);
+            }
+          },
+          /** @param {AstNode} node */
+          VariableDeclarator(node) {
+            if (
+              node.id?.type === 'Identifier' &&
+              (node.init?.type === 'ArrowFunctionExpression' || node.init?.type === 'FunctionExpression')
+            ) {
+              scriptFunctions.set(node.id.name, node.init);
+            }
+            if (node.parent?.type === 'VariableDeclaration' && node.parent.kind === 'const') {
+              if (node.id?.type === 'Identifier') {
+                recordConstBinding(node.id.name, node.init);
+              }
+            }
+          },
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            const name = getElementName(node);
+            const attrs = node.startTag?.attributes ?? [];
+            if (name === 'FieldError') {
+              const idAttr = attrs.find(
+                /** @param {AstNode} attr */
+                (attr) => getAttrName(attr) === 'id'
+              );
+              const rawKeys = idAttr ? extractIdKeysFromAttr(idAttr, sourceCode) : [];
+              fieldErrors.push({ node, rawKeys });
+              return;
+            }
+
+            for (const attr of attrs) {
+              if (attr.type === 'SvelteSpreadAttribute' && attr.argument) {
+                collectCalledIdentifiers(attr.argument, calledHelperNames);
+                continue;
+              }
+              const attrName = getAttrName(attr);
+              if (
+                attrName === 'externalErrorId' ||
+                attrName === 'aria-describedby' ||
+                attrName === 'describedBy' ||
+                (attrName && attrName.endsWith('ErrorId'))
+              ) {
+                for (const key of extractLinkedIdKeysFromAttr(attr, sourceCode)) {
+                  rawLinkedKeys.add(key);
+                }
+              }
+            }
+          },
+          'Program:exit'() {
+            if (fieldErrors.length === 0) return;
+            for (const fnName of calledHelperNames) {
+              const fnNode = scriptFunctions.get(fnName);
+              if (fnNode) collectErrorPropsFromFunctionBody(fnNode.body, rawLinkedKeys);
+            }
+            const expandedLinked = new Set(expandKeysWithConstBindings([...rawLinkedKeys], constBindings));
+            for (const entry of fieldErrors) {
+              const expandedErrorIds = expandKeysWithConstBindings(entry.rawKeys, constBindings);
+              const isLinked = expandedErrorIds.some((key) => expandedLinked.has(key));
+              if (!isLinked) {
+                context.report({ node: entry.node, messageId: 'unlinkedFieldError' });
+              }
             }
           }
         };

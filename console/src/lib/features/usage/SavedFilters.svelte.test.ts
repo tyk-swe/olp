@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
+import { assertInvalidFieldLinkage } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import SavedFilters from './SavedFilters.svelte';
@@ -168,5 +169,59 @@ describe('SavedFilters', () => {
         }
       });
     });
+  });
+
+  it('marks conditional Project as required and links View name and Project validation errors to their controls', async () => {
+    serve(
+      async (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/api/v1/saved-views') return json({ items: [] });
+        if (url.pathname === '/api/v1/project-memberships') {
+          return json({ items: [{ id: projectId, name: 'Payments', role: 'manager' }] });
+        }
+        return json({ items: [] });
+      },
+      ['usage', 'read', 'configure']
+    );
+
+    const { target } = mountWithState(
+      SavedFilters,
+      { scope: 'usage', search: '?dimension=route', apply: vi.fn() },
+      { attach: true }
+    );
+
+    target.querySelector('summary')?.click();
+    flushSync();
+
+    // Switch visibility to Project (shared)
+    const visibilitySelect = findControl(target, 'Visibility', HTMLSelectElement);
+    setFieldValue(visibilitySelect, 'project');
+    flushSync();
+
+    // Conditional Project FormField renders required marker and sets required on EntityPicker combobox
+    const projectLabel = [...target.querySelectorAll('label')].find((label) =>
+      label.textContent?.trim().startsWith('Project')
+    );
+    expect(projectLabel?.querySelector('.required-marker')).not.toBeNull();
+    const projectCombobox = target.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    expect(projectCombobox).not.toBeNull();
+    expect(projectCombobox.required).toBe(true);
+
+    // Submitting with empty View name and empty Project links field errors to both controls
+    const saveBtn = [...target.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Save current filters'
+    )!;
+    saveBtn.click();
+    flushSync();
+
+    const nameInput = findControl(target, 'View name', HTMLInputElement);
+    assertInvalidFieldLinkage(nameInput, 'Enter a view name.');
+    assertInvalidFieldLinkage(projectCombobox, 'Choose a project for a project-shared view.');
+
+    // Typing a view name clears its error while keeping the Project error
+    setFieldValue(nameInput, 'Payments slice');
+    flushSync();
+    expect(nameInput.getAttribute('aria-invalid')).toBeNull();
+    assertInvalidFieldLinkage(projectCombobox, 'Choose a project for a project-shared view.');
   });
 });

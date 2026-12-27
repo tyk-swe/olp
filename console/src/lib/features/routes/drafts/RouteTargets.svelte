@@ -98,7 +98,11 @@
     </EmptyState>
   {/if}
   <FieldError id={`${id}-targets-error`} message={editor.fieldErrors.targets} />
-  <ol class="targets" bind:this={targetsListEl}>
+  <ol
+    class="targets"
+    aria-describedby={editor.fieldErrors.targets ? `${id}-targets-error` : undefined}
+    bind:this={targetsListEl}
+  >
     {#each editor.targets as target, index (index)}
       {@const unavailable = targetUnavailable(target)}
       {@const model = providerModel(target, editor.modelOptions)}

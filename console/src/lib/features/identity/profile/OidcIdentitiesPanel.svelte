@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import FieldError from '#lib/components/FieldError.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { OidcIdentityList } from '#lib/domain/profile/api.js';
   import { formatDate } from '#lib/format.js';
@@ -22,7 +22,6 @@
 
   let { identities, pending, failed, pendingAction, busy, error, onRetry, onCompletePending, onLink, onUnlink }: Props =
     $props();
-  const id = $props.id();
 </script>
 
 <section class="card stack-card oidc-panel" aria-labelledby="linked-identities-title">
@@ -89,7 +88,7 @@
         {busy === 'link' ? 'Redirecting…' : 'Link an OIDC identity'}
       </Button>{/if}
   {/if}
-  <FieldError id={`${id}-oidc-error`} message={error} />
+  <FormErrorSummary message={error} flush />
   <p class="section-help">Cannot remove your only sign-in method.</p>
 </section>
 

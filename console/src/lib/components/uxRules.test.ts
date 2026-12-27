@@ -21,7 +21,8 @@ const linter = new ESLint({
         'console-ux/no-dangling-aria-controls': 'error',
         'console-ux/no-noninteractive-title': 'error',
         'console-ux/require-unmount-focus-handoff': 'error',
-        'console-ux/require-form-field-required': 'error'
+        'console-ux/require-form-field-required': 'error',
+        'console-ux/no-unlinked-field-error': 'error'
       }
     }
   ]
@@ -519,6 +520,113 @@ describe('console-ux ESLint rules', () => {
           {/snippet}
         </FormField>
       `)
+    ).toEqual([]);
+  });
+
+  it('flags loop-invariant repeated Button labels and static or loop-invariant aria-label in {#each}', async () => {
+    // Loop-invariant interpolation (editor.item is not a loop variable)
+    expect(
+      await lintSvelte(`
+        {#each form as row, index (row.id)}
+          <Button onclick={() => remove(index)}>Remove {editor.item}</Button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-repeated-button-context');
+
+    // Static aria-label in {#each}
+    expect(
+      await lintSvelte(`
+        {#each form.toolCalls as row, index (index)}
+          <Button aria-label="Remove tool call" onclick={() => remove(index)}>Remove</Button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-repeated-button-context');
+
+    // Loop-invariant aria-label expression in {#each}
+    expect(
+      await lintSvelte(`
+        {#each form as row, index (row.id)}
+          <Button aria-label={\`Remove \${editor.item}\`} onclick={() => remove(index)}>Remove</Button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-repeated-button-context');
+
+    // Static srContext in {#each}
+    expect(
+      await lintSvelte(`
+        {#each form as row, index (row.id)}
+          <Button srContext="limit" onclick={() => remove(index)}>Remove</Button>
+        {/each}
+      `)
+    ).toContain('console-ux/require-repeated-button-context');
+
+    // Allowed when srContext or aria-label references a loop variable
+    expect(
+      await lintSvelte(`
+        {#each form as row, index (row.id)}
+          <Button srContext={row.name.trim() || \`\${index + 1}\`} onclick={() => remove(index)}>Remove {editor.item}</Button>
+        {/each}
+      `)
+    ).toEqual([]);
+
+    expect(
+      await lintSvelte(`
+        {#each form.toolCalls as row, index (index)}
+          <Button srContext={\`tool call \${row.name.trim() || index + 1}\`} onclick={() => remove(index)}>Remove</Button>
+        {/each}
+      `)
+    ).toEqual([]);
+
+    // Allowed when visible label itself references a loop variable (including destructured tuple)
+    expect(
+      await lintSvelte(`
+        {#each weekDays as [day, label] (day)}
+          <Button onclick={() => toggle(day)}>{label}</Button>
+        {/each}
+      `)
+    ).toEqual([]);
+  });
+
+  it('flags standalone unlinked FieldError outside FormField.svelte while allowing linked FieldError', async () => {
+    expect(
+      await lintSvelte(`
+        <InputField label="Model" bind:value={model} />
+        <FieldError id="quote-error" message={error} />
+      `)
+    ).toContain('console-ux/no-unlinked-field-error');
+
+    expect(
+      await lintSvelte(`
+        <script>const id = $props.id();</script>
+        <InputField label="Route" bind:value={route} />
+        <FieldError id={\`\${id}-route-error\`} message={routeError} />
+      `)
+    ).toContain('console-ux/no-unlinked-field-error');
+
+    // Allowed when linked via externalErrorId
+    expect(
+      await lintSvelte(`
+        <script>
+          const id = $props.id();
+          const tokenSharesErrorId = \`\${id}-token-shares-error\`;
+          const tokenSharesExternalId = $derived(errors.tokenShares ? tokenSharesErrorId : undefined);
+        </script>
+        <InputField label="Input tokens" externalErrorId={tokenSharesExternalId} bind:value={tokens} />
+        <FieldError id={tokenSharesErrorId} message={errors.tokenShares} />
+      `)
+    ).toEqual([]);
+
+    // Allowed when linked via aria-describedby
+    expect(
+      await lintSvelte(`
+        <input aria-describedby={error ? 'custom-error' : undefined} />
+        <FieldError id="custom-error" message={error} />
+      `)
+    ).toEqual([]);
+
+    // Allowed inside FormField.svelte itself
+    expect(
+      await lintSvelte(`<FieldError id={errorId} message={error} />`, 'src/lib/components/FormField.svelte')
     ).toEqual([]);
   });
 });

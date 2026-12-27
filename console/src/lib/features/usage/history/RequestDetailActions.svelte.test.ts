@@ -1,9 +1,9 @@
 import { getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { json, routes, serve } from '#lib/session/test/transport.js';
-import { labelContentNameMismatches } from '#test/a11y.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
+import { assertInvalidFieldLinkage, labelContentNameMismatches } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountState } from '#test/mount.js';
+import { clickButton, findButton, mountState, setFieldValue } from '#test/mount.js';
 import RequestDetailActions from './RequestDetailActions.svelte';
 import type { RequestDetail } from './api.js';
 
@@ -149,5 +149,49 @@ describe('RequestDetailActions feedback controls', () => {
     expect(link?.getAttribute('href')).toBe(
       `/playground?route=support-chat&surface=openai&operation=generation&replay_request_id=${sampleDetail.id}`
     );
+  });
+
+  it('links Score and Weight validation errors to their inputs and keeps non-field server errors in an alert', async () => {
+    serve(
+      routes({
+        'GET /api/v1/routes': () => json({ items: [] }),
+        'POST /api/v1/requests/123e4567-e89b-12d3-a456-426614174000/feedback': () =>
+          problem(500, 'Feedback service unavailable')
+      }),
+      ['read', 'usage']
+    );
+
+    const { target, value: component } = mountState(
+      ({ target }) => mount(RequestDetailActions, { target, props: { data: sampleDetail }, context: getAllContexts() }),
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    clickButton(target, 'Score');
+    const scoreInput = target.querySelector<HTMLInputElement>('input[name="feedback_value"]')!;
+    const weightInput = target.querySelector<HTMLInputElement>('input[name="feedback_weight"]')!;
+
+    setFieldValue(scoreInput, '25');
+    setFieldValue(weightInput, '2');
+    clickButton(target, 'Save score');
+
+    await eventually(() => {
+      assertInvalidFieldLinkage(scoreInput, 'Score must be a number from -10 to 10.');
+      assertInvalidFieldLinkage(weightInput, 'Weight must be a number from 0 to 1.');
+    });
+
+    // Editing clears individual field error
+    setFieldValue(scoreInput, '5');
+    expect(scoreInput.getAttribute('aria-invalid')).toBeNull();
+    setFieldValue(weightInput, '0.5');
+    expect(weightInput.getAttribute('aria-invalid')).toBeNull();
+
+    // Non-field server error renders in live alert summary
+    clickButton(target, 'Save score');
+    await eventually(() => {
+      expect(target.querySelector('[data-error-summary][role="alert"]')?.textContent).toContain(
+        'Feedback service unavailable'
+      );
+    });
   });
 });

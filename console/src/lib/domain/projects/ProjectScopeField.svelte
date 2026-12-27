@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
-  import FieldError from '#lib/components/FieldError.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -45,7 +45,7 @@
         <Skeleton inline label="Loading projects…" />
       {:else}
         <div class="project-scope-error">
-          <FieldError id={`${id}-error`} message="Projects are unavailable." />
+          <FormErrorSummary message="Projects are unavailable." flush />
           <Button variant="quiet" small onclick={() => memberships.refetch()}>Retry</Button>
         </div>
       {/if}

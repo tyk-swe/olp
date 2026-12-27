@@ -1,4 +1,4 @@
-import { formProblem, wholeNumber, type Validation } from '#lib/editing/validation.js';
+import { required, validated, wholeNumber, type FieldErrors, type Validation } from '#lib/editing/validation.js';
 import type { PricingQuoteRequest } from './quote.js';
 
 export const primaryTokenFields = [
@@ -20,6 +20,9 @@ export const additionalTokenFields = [
 ] as const;
 
 type TokenKey = (typeof primaryTokenFields | typeof additionalTokenFields)[number][0];
+
+export type CalculatorField =
+  'providerId' | 'model' | 'startedAt' | TokenKey | `toolCalls.${number}.count` | 'tokenShares';
 
 export type CalculatorForm = {
   providerId: string;
@@ -93,44 +96,60 @@ function toolCallCounts(rows: CalculatorForm['toolCalls']): Pick<PricingQuoteReq
   };
 }
 
-export function quoteRequest(form: CalculatorForm): Validation<PricingQuoteRequest, never> {
+export function quoteRequest(form: CalculatorForm): Validation<PricingQuoteRequest, CalculatorField> {
+  const fieldErrors: Partial<Record<CalculatorField, string>> = {};
   const model = form.model.trim();
-  if (!form.providerId || !model) return formProblem('Choose a provider and name the model.');
+  const providerError = required(form.providerId, 'Choose a provider.');
+  if (providerError) fieldErrors.providerId = providerError;
+  const modelError = required(model, 'Enter a model name.');
+  if (modelError) fieldErrors.model = modelError;
+
+  let hasTokenError = false;
   for (const [key, label] of tokenFields) {
     const value = form.tokens[key]?.trim();
     const error = value && wholeNumber(value, {}, `${label} must be a non-negative whole number.`);
-    if (error) return formProblem(error);
+    if (error) {
+      fieldErrors[key] = error;
+      hasTokenError = true;
+    }
   }
-  for (const { name, count } of form.toolCalls) {
+
+  for (let index = 0; index < form.toolCalls.length; index += 1) {
+    const { name, count } = form.toolCalls[index];
     if (!name.trim() || !count.trim()) continue;
     const error = wholeNumber(count, { min: 1 }, 'Tool calls must be a positive whole number.');
-    if (error) return formProblem(error);
+    if (error) fieldErrors[`toolCalls.${index}.count`] = error;
   }
+
   const counts = tokenCounts(form.tokens);
-  if (!sharesFit(counts)) return formProblem('Token shares must fit inside the input and output totals.');
+  if (!hasTokenError && !sharesFit(counts)) {
+    fieldErrors.tokenShares = 'Token shares must fit inside the input and output totals.';
+  }
+
   const mediaUnits = form.mediaUnits.trim();
   const startedAtRaw = form.startedAt.trim();
   let startedAt: string | undefined;
   if (startedAtRaw) {
     const parsed = new Date(startedAtRaw);
-    if (Number.isNaN(parsed.valueOf())) return formProblem('Started at must be a valid date and time.');
-    startedAt = parsed.toISOString();
-  }
-  return {
-    ok: true,
-    value: {
-      provider_id: form.providerId,
-      model,
-      operation: form.operation,
-      usage: {
-        ...counts,
-        ...toolCallCounts(form.toolCalls),
-        ...(mediaUnits ? { media_units: mediaUnits } : {}),
-        ...(form.batch ? { batch: true } : {})
-      },
-      started_at: startedAt,
-      successful: form.successful,
-      project_id: form.projectId || null
+    if (Number.isNaN(parsed.valueOf())) {
+      fieldErrors.startedAt = 'Started at must be a valid date and time.';
+    } else {
+      startedAt = parsed.toISOString();
     }
-  };
+  }
+
+  return validated<PricingQuoteRequest, CalculatorField>(fieldErrors as FieldErrors<CalculatorField>, () => ({
+    provider_id: form.providerId,
+    model,
+    operation: form.operation,
+    usage: {
+      ...counts,
+      ...toolCallCounts(form.toolCalls),
+      ...(mediaUnits ? { media_units: mediaUnits } : {}),
+      ...(form.batch ? { batch: true } : {})
+    },
+    started_at: startedAt,
+    successful: form.successful,
+    project_id: form.projectId || null
+  }));
 }

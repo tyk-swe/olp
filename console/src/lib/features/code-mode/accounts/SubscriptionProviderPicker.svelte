@@ -5,7 +5,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import FieldError from '#lib/components/FieldError.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
@@ -22,7 +22,6 @@
   } from '#lib/features/code-mode/inventory.js';
   import { mutationError } from '#lib/features/code-mode/presentation.js';
 
-  const id = $props.id();
   let {
     projectId,
     providerId = $bindable(''),
@@ -241,7 +240,7 @@
               }}
             />
           {/each}
-          <FieldError id={`${id}-create-error`} message={createAction.error} />
+          <FormErrorSummary message={createAction.error} flush />
           <div class="create-actions">
             <Button variant="primary" small busy={createAction.busy} onclick={() => void createConnection()}>
               {createAction.busy ? 'Creating…' : 'Create connection'}

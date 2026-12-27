@@ -72,7 +72,7 @@
                 <a
                   class="button button-secondary button-sm"
                   href={`${resolve('settings/configuration')}?format=litellm`}
-                  aria-label="Import LiteLLM config"
+                  aria-label={`Import LiteLLM config (${step.label})`}
                 >
                   Import LiteLLM config
                 </a>
@@ -81,7 +81,7 @@
                 <a
                   class="button button-secondary button-sm"
                   href={`${resolve('settings/configuration')}?format=portkey`}
-                  aria-label="Import Portkey config"
+                  aria-label={`Import Portkey config (${step.label})`}
                 >
                   Import Portkey config
                 </a>
