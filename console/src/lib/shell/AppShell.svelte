@@ -337,7 +337,7 @@
     }
   }
   @media (max-width: 40rem) {
-    .crumbs.collapsed-mobile li.crumb-ancestor {
+    .crumbs.collapsed-mobile:not(:has(.crumb-ancestor:focus-within)) li.crumb-ancestor {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -348,10 +348,10 @@
       white-space: nowrap;
       border: 0;
     }
-    .crumbs.collapsed-mobile li.crumb-parent::before {
+    .crumbs.collapsed-mobile:not(:has(.crumb-ancestor:focus-within)) li.crumb-parent::before {
       content: none;
     }
-    .crumbs.collapsed-mobile .crumb-back {
+    .crumbs.collapsed-mobile:not(:has(.crumb-ancestor:focus-within)) .crumb-back {
       display: inline-flex;
       align-items: center;
     }
