@@ -2,9 +2,11 @@
   import { formatDate, stateTitle } from '#lib/format.js';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { apiKeyLookup } from '#lib/domain/entityLookup.svelte.js';
   import MediaTimeline from './MediaTimeline.svelte';
   import { mediaJobTone } from './mediaJobListState.js';
   import type { MediaJob, MediaContentVariant } from './api.js';
@@ -28,6 +30,9 @@
     onRefresh: () => void;
     onRemove: () => void;
   } = $props();
+
+  const apiKeys = apiKeyLookup(() => Boolean(job.api_key_id));
+  const apiKeyName = $derived(apiKeys.name(job.api_key_id));
 
   const variantLabels: Record<MediaContentVariant, string> = {
     video: 'Video',
@@ -62,7 +67,12 @@
     {@render fact('Progress', job.progress_percent == null ? '—' : `${job.progress_percent}%`)}
     <dt>Provider</dt>
     <dd>
-      {job.provider_name}<small>{job.provider_model}</small>
+      <EntityLink
+        kind="provider"
+        id={job.provider_id}
+        label={job.provider_name || job.provider_id}
+        mono={!job.provider_name}
+      /><small>{job.provider_model}</small>
     </dd>
     {@render fact('Client surface', surfaceLabels[job.surface] ?? job.surface)}
     {@render fact(
@@ -88,10 +98,28 @@
     <dd><code>{job.id}</code></dd>
     <dt>Upstream job</dt>
     <dd><code>{job.upstream_job_id ?? 'not assigned'}</code></dd>
-    <dt>API key ID</dt>
-    <dd><code>{job.api_key_id}</code></dd>
-    <dt>Provider ID</dt>
-    <dd><code>{job.provider_id}</code></dd>
+    <dt>API key</dt>
+    <dd>
+      <EntityLink
+        kind="api_key"
+        id={job.api_key_id}
+        label={apiKeyName ?? job.api_key_id}
+        mono={!apiKeyName}
+        copy
+        copyAriaLabel={`Copy API key ID ${job.api_key_id}`}
+      />
+    </dd>
+    <dt>Provider</dt>
+    <dd>
+      <EntityLink
+        kind="provider"
+        id={job.provider_id}
+        label={job.provider_name || job.provider_id}
+        mono={!job.provider_name}
+        copy
+        copyAriaLabel={`Copy provider ID ${job.provider_id}`}
+      />
+    </dd>
   </dl>
   {#if canOperate}
     <div class="form-actions job-actions">
