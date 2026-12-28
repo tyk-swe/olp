@@ -95,7 +95,16 @@ func (s *Sessions) openCustomDuplex(ctx context.Context, x *Run, p *Pin, open Du
 	return peer, err
 }
 
+type RealtimeDialOptions struct {
+	Subprotocols []string
+	Headers      http.Header
+}
+
 func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint string, subprotocols ...string) (*websocket.Conn, *fault.Error) {
+	return s.RealtimeDialWithOptions(ctx, x, p, endpoint, RealtimeDialOptions{Subprotocols: subprotocols})
+}
+
+func (s *Sessions) RealtimeDialWithOptions(ctx context.Context, x *Run, p *Pin, endpoint string, dialOpts RealtimeDialOptions) (*websocket.Conn, *fault.Error) {
 	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	state := attemptState{parent: ctx, classifier: upstream.Classifier{Declared: p.Provider.Connector().Classification()}}
@@ -111,13 +120,13 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint st
 		x.Accounting.facts = append(x.Accounting.facts, fact)
 		return e
 	}
-	prep, setupClass, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint)
+	prep, setupClass, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint, dialOpts.Headers)
 	if setupErr != nil {
 		return nil, finish(setupClass, setupErr)
 	}
 	opts := &websocket.DialOptions{HTTPClient: prep.client, HTTPHeader: prep.headers}
-	if len(subprotocols) > 0 {
-		opts.Subprotocols = subprotocols
+	if len(dialOpts.Subprotocols) > 0 {
+		opts.Subprotocols = dialOpts.Subprotocols
 	}
 	conn, resp, err := websocket.Dial(ctx, prep.url, opts)
 	if resp != nil {
@@ -283,13 +292,21 @@ type preparedWebSocket struct {
 	headers http.Header
 }
 
-func (s *Sessions) prepareWebSocketDial(ctx context.Context, x *Run, p *Pin, endpoint string) (preparedWebSocket, string, *fault.Error) {
+func (s *Sessions) prepareWebSocketDial(ctx context.Context, x *Run, p *Pin, endpoint string, extraHeaders http.Header) (preparedWebSocket, string, *fault.Error) {
 	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return preparedWebSocket{}, ClassConnect, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
 	if err := s.services.applySlotCredential(ctx, x, probe, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
+	}
+	for name, values := range extraHeaders {
+		if len(probe.Header.Values(name)) > 0 {
+			continue
+		}
+		for _, value := range values {
+			probe.Header.Add(name, value)
+		}
 	}
 	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
@@ -299,7 +316,7 @@ func (s *Sessions) prepareWebSocketDial(ctx context.Context, x *Run, p *Pin, end
 }
 
 func (s *Sessions) DialPinnedWebSocket(ctx context.Context, x *Run, p *Pin, endpoint string, readLimit int64) (*websocket.Conn, *fault.Error) {
-	prep, _, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint)
+	prep, _, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint, nil)
 	if setupErr != nil {
 		return nil, setupErr
 	}

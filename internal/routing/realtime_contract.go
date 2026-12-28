@@ -7,9 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/net/http/httpguts"
+
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/operations"
 )
+
+const maxRealtimeOpenAIBetaBytes = 2048
 
 type realtimeContractConfig struct {
 	Provider connectors.Config
@@ -106,18 +110,33 @@ func (t *RealtimeTemplate) AdmitHandshake(rawQuery string, headers http.Header, 
 		return operations.Error("realtime_control_unavailable", "/query/model", "one_published_route", "Realtime requires exactly one published route model.")
 	}
 	for name, values := range headers {
-		if len(values) != 1 {
-			return operations.Error("realtime_control_unavailable", "/headers/"+name, "single_header", "Realtime does not admit repeated handshake headers.")
-		}
 		switch strings.ToLower(name) {
+		case "authorization", "upgrade", "sec-websocket-key", "sec-websocket-version",
+			"origin", "user-agent", "x-olp-attribution", "x-olp-end-user",
+			"x-olp-provider-credential", "x-olp-agent-identity",
+			"x-forwarded-host", "x-forwarded-proto", "traceparent":
+			if len(values) != 1 {
+				return operations.Error("realtime_control_unavailable", "/headers/"+name, "single_header", "Realtime does not admit repeated handshake headers.")
+			}
 		case "sec-websocket-protocol":
+			if len(values) == 0 {
+				return operations.Error("realtime_control_unavailable", "/headers/"+name, "valid_websocket_subprotocol", "Sec-WebSocket-Protocol must contain non-empty RFC 6455 subprotocol tokens.")
+			}
 			if _, err := ParseRealtimeSubprotocols(values); err != nil {
 				return operations.Error("realtime_control_unavailable", "/headers/"+name, "valid_websocket_subprotocol", err.Error())
 			}
-		case "authorization", "connection", "upgrade", "sec-websocket-key", "sec-websocket-version",
-			"sec-websocket-extensions", "origin", "user-agent", "accept-encoding", "x-olp-attribution", "x-olp-end-user", "x-olp-provider-credential", "x-olp-agent-identity",
-			"forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "via",
-			"traceparent", "tracestate":
+		case "openai-beta":
+			if len(values) == 0 {
+				return operations.Error("realtime_control_unavailable", "/headers/"+name, "valid_openai_beta", "OpenAI-Beta must contain a non-empty RFC 9110 header value.")
+			}
+			if _, err := ParseRealtimeOpenAIBeta(values); err != nil {
+				return operations.Error("realtime_control_unavailable", "/headers/"+name, "valid_openai_beta", err.Error())
+			}
+		case "sec-websocket-extensions", "connection", "accept-encoding", "accept-language",
+			"cache-control", "pragma", "forwarded", "x-forwarded-for", "via", "tracestate":
+			if len(values) == 0 {
+				return operations.Error("realtime_control_unavailable", "/headers/"+name, "non_empty_header", "Realtime handshake header must contain at least one value.")
+			}
 		default:
 			return operations.Error("realtime_control_unavailable", "/headers/"+name, "native_realtime_header", "This realtime handshake header has no qualified native binding.")
 		}
@@ -126,6 +145,34 @@ func (t *RealtimeTemplate) AdmitHandshake(rawQuery string, headers http.Header, 
 		return operations.Error("realtime_control_unavailable", "/headers/Authorization", "one_authorization", "Strict realtime requires one Authorization header.")
 	}
 	return nil
+}
+
+// ParseRealtimeOpenAIBeta validates and joins RFC 9110 §5.3 OpenAI-Beta header
+// values with commas, rejecting empty values, invalid RFC 9110 field
+// characters, or joined values exceeding 2048 bytes.
+func ParseRealtimeOpenAIBeta(values []string) (string, error) {
+	if len(values) == 0 {
+		return "", nil
+	}
+	trimmed := make([]string, 0, len(values))
+	for _, value := range values {
+		if !httpguts.ValidHeaderFieldValue(value) {
+			return "", errors.New("OpenAI-Beta must contain valid RFC 9110 header characters.")
+		}
+		v := strings.Trim(value, " \t")
+		if v == "" {
+			return "", errors.New("OpenAI-Beta must not be empty.")
+		}
+		trimmed = append(trimmed, v)
+	}
+	joined := strings.Join(trimmed, ",")
+	if len(joined) > maxRealtimeOpenAIBetaBytes {
+		return "", errors.New("OpenAI-Beta exceeds the 2048 byte limit.")
+	}
+	if !httpguts.ValidHeaderFieldValue(joined) {
+		return "", errors.New("OpenAI-Beta must contain valid RFC 9110 header characters.")
+	}
+	return joined, nil
 }
 
 // ParseRealtimeSubprotocols parses and validates RFC 6455 Sec-WebSocket-Protocol
