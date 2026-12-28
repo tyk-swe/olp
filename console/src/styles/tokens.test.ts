@@ -291,9 +291,16 @@ describe('playground alignment, compare ellipsis, and elevated sticky card bars'
     );
   });
 
-  it('hides Playground mode legend visually, bottom-aligns params-grid, and truncates compare route inputs with title', () => {
+  it('hides Playground mode legend visually, subgrid-aligns params-grid, docks the composer footer, and truncates compare route inputs with title', () => {
     expect(playgroundPageSvelte).toMatch(/<SegmentedRadioGroup[\s\S]*label="Playground mode"[\s\S]*hideLabel/);
-    expect(playgroundComposerSvelte).toMatch(/\.params-grid\s*\{[^}]*align-items:\s*end;/);
+    expect(playgroundComposerSvelte).toMatch(
+      /\.params-grid > :global\(\.form-field\)\s*\{[^}]*grid-template-rows:\s*subgrid;[^}]*grid-row:\s*span 3;[^}]*align-items:\s*start;/
+    );
+    expect(playgroundComposerSvelte).not.toMatch(/<FormActions[^>]*\bsticky\b/);
+    expect(playgroundComposerSvelte).toMatch(
+      /@media \(max-width: 40rem\),\s*\(hover: none\)\s*\{[\s\S]*\.shortcut-hint\s*\{[^}]*display:\s*none;/
+    );
+    expect(segmentedSvelte).toMatch(/\.segmented-root\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;/);
     expect(playgroundCompareViewSvelte).toMatch(
       /<input[\s\S]*class="lane-route-input mono"[\s\S]*title=\{lane\.model \|\| undefined\}/
     );
