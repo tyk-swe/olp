@@ -345,6 +345,8 @@ func TestMediaEncoderAllowlists(t *testing.T) {
 			{"anthropic docx document", wire.Anthropic, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document"},
 			{"anthropic bmp image", wire.Anthropic, "image/bmp", "image"},
 			{"anthropic svg image", wire.Anthropic, "image/svg+xml", "image"},
+			{"bedrock bmp image", wire.Bedrock, "image/bmp", "image"},
+			{"bedrock svg image", wire.Bedrock, "image/svg+xml", "image"},
 			{"bedrock json document", wire.Bedrock, "application/json", "document"},
 			{"bedrock xml document", wire.Bedrock, "application/xml", "document"},
 			{"bedrock rtf document", wire.Bedrock, "application/rtf", "document"},
@@ -433,6 +435,43 @@ func TestMediaEncoderAllowlists(t *testing.T) {
 				}
 				requireMediaPart(t, raw, tc.want)
 			})
+		}
+	})
+
+	t.Run("accepts documented bedrock image formats", func(t *testing.T) {
+		for _, tc := range []struct {
+			mime, format string
+		}{
+			{"image/png", "png"},
+			{"image/jpeg", "jpeg"},
+			{"image/gif", "gif"},
+			{"image/webp", "webp"},
+			{"image/jpg", "jpeg"},
+			{"IMAGE/JPG", "jpeg"},
+			{"image/jpeg; charset=binary", "jpeg"},
+		} {
+			t.Run(tc.mime, func(t *testing.T) {
+				req := geminiRequest(t, tc.mime)
+				prepared, _, err := PrepareTarget(req, wire.Bedrock, "", "", "model", nil, false)
+				if err != nil {
+					t.Fatalf("unexpected refusal for %s: %v", tc.mime, err)
+				}
+				got, ok := prepared.Document().Lookup("/messages/0/content/1")
+				if !ok {
+					t.Fatalf("missing part in %s", prepared.Document().Raw())
+				}
+				want := fmt.Sprintf(`{"image":{"format":%q,"source":{"bytes":"eA=="}}}`, tc.format)
+				requireMediaPart(t, got.Bytes(), want)
+			})
+		}
+	})
+
+	t.Run("refuses empty MIME for bedrock image", func(t *testing.T) {
+		part := Part{Kind: PartImage, Data: "eA==", Path: "/messages/0/content/1"}
+		_, err := encodeImagePart(part, wire.Bedrock)
+		requireMediaRefusal(t, err, part.Path, string(part.Kind))
+		if !strings.Contains(err.Error(), "Bedrock requires a supported MIME type") {
+			t.Fatalf("unexpected refusal message: %v", err)
 		}
 	})
 
