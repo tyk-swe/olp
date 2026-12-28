@@ -159,6 +159,25 @@ func (c importedCredential) refreshWithOptions(options map[string]string) abi.Gr
 	return abi.GrantRefresh{Profile: c.refresh.Profile, RefreshToken: c.refresh.RefreshToken, Facts: c.refresh.Facts, Options: options}
 }
 
+type verifiableCredentialImport interface {
+	Verify(ctx context.Context, client *http.Client) (abi.GrantRefresh, error)
+	Secrets() []string
+}
+
+func verifyCredentialImport(ctx context.Context, client *http.Client, credentials verifiableCredentialImport, principal func(map[string]string) string) (importedCredential, error) {
+	refresh, err := credentials.Verify(ctx, client)
+	if err != nil {
+		return importedCredential{}, err
+	}
+	return importedCredential{
+		refresh: refresh,
+		secrets: credentials.Secrets(),
+		matches: func(grant abi.Grant) bool {
+			return grant.Principal == principal(refresh.Facts) && maps.Equal(grant.Facts, refresh.Facts)
+		},
+	}, nil
+}
+
 func prepareCredentialImport(ctx context.Context, adapter code.Adapter, input, clientID string, client *http.Client) (importedCredential, error) {
 	switch adapter {
 	case code.AdapterCodex:
@@ -172,25 +191,15 @@ func prepareCredentialImport(ctx context.Context, adapter code.Adapter, input, c
 		if err != nil {
 			return importedCredential{}, err
 		}
-		refresh, err := credentials.Verify(ctx, client)
-		if err != nil {
-			return importedCredential{}, err
-		}
-		return importedCredential{refresh: refresh, secrets: credentials.Secrets(), matches: func(grant abi.Grant) bool {
-			return grant.Principal == claude.Principal(refresh.Facts) && maps.Equal(grant.Facts, refresh.Facts)
-		}}, nil
+		return verifyCredentialImport(ctx, client, credentials, claude.Principal)
 	case code.AdapterAntigravity:
 		credentials, err := antigravity.ParseCredentialImport(input, clientID, time.Now())
 		if err != nil {
 			return importedCredential{}, err
 		}
-		refresh, err := credentials.Verify(ctx, client)
-		if err != nil {
-			return importedCredential{}, err
-		}
-		return importedCredential{refresh: refresh, secrets: credentials.Secrets(), matches: func(grant abi.Grant) bool {
-			return grant.Principal == antigravity.Principal(refresh.Facts["subject"], refresh.Facts["project_id"]) && maps.Equal(grant.Facts, refresh.Facts)
-		}}, nil
+		return verifyCredentialImport(ctx, client, credentials, func(facts map[string]string) string {
+			return antigravity.Principal(facts["subject"], facts["project_id"])
+		})
 	default:
 		return importedCredential{}, problem.Invalid("credentials", "This subscription profile does not support credential import.")
 	}

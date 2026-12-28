@@ -84,15 +84,8 @@ func scanCredentialItem(row pgx.CollectableRow) (credentialItem, error) {
 }
 
 func (s *Server) credentials(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "provider_id")
+	current, page, err := s.pagedVisibleProvider(r, p)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	page, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if _, err = visibleProvider(r.Context(), s.access.Pool, p, id); err != nil {
 		return httpkit.Reply{}, err
 	}
 	rows, err := s.access.Pool.Query(r.Context(), `SELECT c.id::text,c.version,
@@ -103,7 +96,7 @@ func (s *Server) credentials(r *http.Request, p authz.Principal) (httpkit.Reply,
 		FROM olp.provider_credentials c JOIN olp.providers p ON p.id=c.provider_id
 		LEFT JOIN olp.provider_revisions r ON r.id=p.active_revision_id
 		LEFT JOIN olp.provider_grants g ON g.credential_id=c.id
-		WHERE c.provider_id=$1 AND c.id<$2 ORDER BY c.id DESC LIMIT $3`, id, page.Before, page.Limit+1)
+		WHERE c.provider_id=$1 AND c.id<$2 ORDER BY c.id DESC LIMIT $3`, current.ID, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

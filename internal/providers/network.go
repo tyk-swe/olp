@@ -45,18 +45,15 @@ type networkCredentialItem struct {
 }
 
 func (s *Server) networkCredentials(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "provider_id")
+	current, err := s.visibleProvider(r, principal)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if _, err := visibleProvider(r.Context(), s.access.Pool, principal, id); err != nil {
 		return httpkit.Reply{}, err
 	}
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := s.access.Pool.Query(r.Context(), "SELECT id::text,version,created_at,revoked_at FROM olp.provider_network_credentials WHERE provider_id=$1 AND id<$2 ORDER BY id DESC LIMIT $3", id, page.Before, page.Limit+1)
+	rows, err := s.access.Pool.Query(r.Context(), "SELECT id::text,version,created_at,revoked_at FROM olp.provider_network_credentials WHERE provider_id=$1 AND id<$2 ORDER BY id DESC LIMIT $3", current.ID, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

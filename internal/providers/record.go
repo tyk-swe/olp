@@ -2,10 +2,12 @@ package providers
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -82,6 +84,30 @@ func visibleProvider(ctx context.Context, q database.Queryer, p authz.Principal,
 		return nil, err
 	}
 	return current, nil
+}
+
+func (s *Server) visibleProvider(r *http.Request, p authz.Principal) (*record, error) {
+	id, err := httpkit.IDParam(r, "provider_id")
+	if err != nil {
+		return nil, err
+	}
+	return visibleProvider(r.Context(), s.access.Pool, p, id)
+}
+
+func (s *Server) pagedVisibleProvider(r *http.Request, p authz.Principal) (*record, database.Pagination, error) {
+	id, err := httpkit.IDParam(r, "provider_id")
+	if err != nil {
+		return nil, database.Pagination{}, err
+	}
+	page, err := httpkit.Page(r)
+	if err != nil {
+		return nil, database.Pagination{}, err
+	}
+	current, err := visibleProvider(r.Context(), s.access.Pool, p, id)
+	if err != nil {
+		return nil, database.Pagination{}, err
+	}
+	return current, page, nil
 }
 
 func touch(ctx context.Context, tx pgx.Tx, id string) (string, error) {
