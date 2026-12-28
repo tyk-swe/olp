@@ -73,6 +73,7 @@ export const sinkTypeFormats: Record<ExportSink['type'], { value: ExportSink['fo
     { value: 'cloudevents', label: 'CloudEvents' }
   ],
   otlp_logs: [{ value: 'otlp', label: 'OTLP logs' }],
+  otlp_traces: [{ value: 'otlp', label: 'OTLP traces' }],
   s3: objectFormats,
   gcs: objectFormats,
   azure_blob: objectFormats,
@@ -85,6 +86,7 @@ export function isSinkType(value: string): value is ExportSink['type'] {
 export const sinkTypeLabels: Record<string, string> = {
   https: 'HTTPS',
   otlp_logs: 'OTLP logs',
+  otlp_traces: 'OTLP traces',
   s3: 'S3',
   gcs: 'GCS',
   azure_blob: 'Azure Blob',

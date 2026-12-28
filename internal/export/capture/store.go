@@ -1,6 +1,6 @@
 package capture
 
-const CapturableSink = `s.enabled AND s.project_id IS NULL AND s.format IN ('json','jsonl','otlp')`
+const CapturableSink = `s.enabled AND s.project_id IS NULL AND s.format IN ('json','jsonl','otlp') AND s.type <> 'otlp_traces'`
 
 const PolicyJSON = `jsonb_build_object('id',p.id,'project_id',p.project_id,'route_slug',p.route_slug,'sink',p.sink_id,
  'sample_ratio',p.sample_ratio,'include',p.include,'redact',p.redact,'key_ids',p.key_ids,'end_user_digests',p.end_user_digests,

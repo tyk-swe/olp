@@ -969,6 +969,7 @@ const (
 	CreateExportSinkRequestTypeGcs         CreateExportSinkRequestType = "gcs"
 	CreateExportSinkRequestTypeHttps       CreateExportSinkRequestType = "https"
 	CreateExportSinkRequestTypeOtlpLogs    CreateExportSinkRequestType = "otlp_logs"
+	CreateExportSinkRequestTypeOtlpTraces  CreateExportSinkRequestType = "otlp_traces"
 	CreateExportSinkRequestTypeS3          CreateExportSinkRequestType = "s3"
 	CreateExportSinkRequestTypeStripeMeter CreateExportSinkRequestType = "stripe_meter"
 )
@@ -983,6 +984,8 @@ func (e CreateExportSinkRequestType) Valid() bool {
 	case CreateExportSinkRequestTypeHttps:
 		return true
 	case CreateExportSinkRequestTypeOtlpLogs:
+		return true
+	case CreateExportSinkRequestTypeOtlpTraces:
 		return true
 	case CreateExportSinkRequestTypeS3:
 		return true

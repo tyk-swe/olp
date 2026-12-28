@@ -101,15 +101,37 @@ describe('export sink vendor presets', () => {
     });
   });
 
-  it('detects matching presets and filters compatible presets for existing sinks', () => {
-    const datadogEu = exportSink({
+  it('defaults observability vendor presets to otlp_traces with /v1/traces endpoints and detects both otlp_traces and legacy otlp_logs sinks', () => {
+    for (const id of ['langfuse', 'datadog', 'arize_phoenix', 'grafana_cloud', 'signoz'] as const) {
+      const preset = findPreset(id);
+      expect(preset.type).toBe('otlp_traces');
+      expect(preset.format).toBe('otlp');
+      expect(preset.regions?.length).toBeGreaterThan(0);
+      for (const region of preset.regions ?? []) {
+        expect(region.endpoint).toMatch(/\/v1\/traces$/);
+      }
+      for (const stream of preset.defaultStreams ?? []) {
+        expect(['requests', 'attempts', 'guardrail_decisions', 'trace_spans']).toContain(stream);
+      }
+    }
+
+    const datadogTracesEu = exportSink({
+      type: 'otlp_traces',
+      format: 'otlp',
+      destination: 'https://otlp.datadoghq.eu/v1/traces'
+    });
+    expect(detectPreset(datadogTracesEu)).toEqual({ preset: 'datadog', region: 'eu' });
+    expect(compatiblePresets(datadogTracesEu).map((p) => p.id)).toContain('datadog');
+    expect(compatiblePresets(datadogTracesEu).map((p) => p.id)).not.toContain('https_webhook');
+
+    const datadogLogsEu = exportSink({
       type: 'otlp_logs',
       format: 'otlp',
       destination: 'https://otlp.datadoghq.eu/v1/logs'
     });
-    expect(detectPreset(datadogEu)).toEqual({ preset: 'datadog', region: 'eu' });
-    expect(compatiblePresets(datadogEu).map((p) => p.id)).toContain('datadog');
-    expect(compatiblePresets(datadogEu).map((p) => p.id)).not.toContain('https_webhook');
-    expect(findPreset('langfuse').regions?.[0].endpoint).toBe('https://cloud.langfuse.com/api/public/otel/v1/logs');
+    expect(detectPreset(datadogLogsEu)).toEqual({ preset: 'datadog', region: 'eu' });
+    expect(compatiblePresets(datadogLogsEu).map((p) => p.id)).toContain('datadog');
+    expect(compatiblePresets(datadogLogsEu).map((p) => p.id)).not.toContain('https_webhook');
+    expect(findPreset('langfuse').regions?.[0].endpoint).toBe('https://cloud.langfuse.com/api/public/otel/v1/traces');
   });
 });

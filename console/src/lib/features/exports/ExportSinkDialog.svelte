@@ -21,7 +21,14 @@
   import { createExportSink, testExportSink, updateExportSink, type ExportSink } from './api';
   import { exportSinkDraft, validateExportSink, type ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './api';
-  import { compatiblePresets, emptyPresetFields, findPreset, isPresetId, type ExportSinkPresetId } from './presets';
+  import {
+    compatiblePresets,
+    emptyPresetFields,
+    findPreset,
+    isPresetId,
+    regionEndpointForSink,
+    type ExportSinkPresetId
+  } from './presets';
   import {
     isSinkType,
     sinkOutcomeLabels,
@@ -30,7 +37,7 @@
     sinkTypeLabels,
     type SinkOutcome
   } from './presentation';
-  import { changeSinkDelivery, toggleSinkStream } from './sinkSettings';
+  import { changeSinkDelivery, isTraceStream, toggleSinkStream } from './sinkSettings';
   import SinkTestAction from './SinkTestAction.svelte';
   import StripeMeterFields from './StripeMeterFields.svelte';
 
@@ -105,15 +112,22 @@
     draft.credential = '';
     if (!editingSink && preset.type && preset.format) {
       const next = changeSinkDelivery(draft.delivery, preset.type, preset.format);
-      draft.delivery =
-        preset.defaultStreams && next.format !== 'cloudevents' && next.format !== 'stripe' && next.format !== 'csv_gzip'
-          ? { ...next, streams: [...preset.defaultStreams] }
-          : next;
+      if (preset.defaultStreams) {
+        if (next.type === 'otlp_traces') {
+          draft.delivery = { ...next, streams: preset.defaultStreams.filter(isTraceStream) };
+        } else if (next.format !== 'cloudevents' && next.format !== 'stripe' && next.format !== 'csv_gzip') {
+          draft.delivery = { ...next, streams: [...preset.defaultStreams] };
+        } else {
+          draft.delivery = next;
+        }
+      } else {
+        draft.delivery = next;
+      }
     }
     const firstRegion = preset.regions?.[0];
     draft.presetRegion = firstRegion?.id ?? '';
     if (!editingSink && firstRegion) {
-      draft.destination = firstRegion.endpoint;
+      draft.destination = regionEndpointForSink(firstRegion.endpoint, draft.delivery.type);
     }
   }
 
@@ -123,9 +137,11 @@
     const region = regions.find((item) => item.id === regionId);
     if (!region) return;
     const currentDestination = draft.destination.trim().toLowerCase();
-    const matchesKnownRegion = regions.some((item) => item.endpoint.toLowerCase() === currentDestination);
+    const matchesKnownRegion = regions.some(
+      (item) => regionEndpointForSink(item.endpoint, draft.delivery.type).toLowerCase() === currentDestination
+    );
     if (!editingSink || matchesKnownRegion) {
-      draft.destination = region.endpoint;
+      draft.destination = regionEndpointForSink(region.endpoint, draft.delivery.type);
     }
   }
 
@@ -239,7 +255,7 @@
           <fieldset class="form-field">
             <legend>Streams</legend>
             {#each sinkStreamOptions as stream (stream.value)}
-              {#if stream.value !== 'focus' || focusVisible}
+              {#if (stream.value !== 'focus' || focusVisible) && (draft.delivery.type !== 'otlp_traces' || isTraceStream(stream.value))}
                 <CheckField
                   label={stream.label}
                   checked={draft.delivery.streams.some((value) => value === stream.value)}
@@ -253,6 +269,9 @@
               {/if}
             {/each}
             {#if streamLock}<small>This format carries {streamLock[0]} only.</small>{/if}
+            {#if draft.delivery.type === 'otlp_traces'}
+              <small>OTLP traces sinks carry trace-compatible streams only.</small>
+            {/if}
             <FieldError id={streamsErrorId} message={action.fieldErrors.streams} />
           </fieldset>
           <FormField label="Only for project">

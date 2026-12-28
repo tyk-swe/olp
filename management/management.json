@@ -47254,6 +47254,7 @@
             "enum": [
               "https",
               "otlp_logs",
+              "otlp_traces",
               "s3",
               "gcs",
               "azure_blob",
@@ -49849,6 +49850,7 @@
             "enum": [
               "https",
               "otlp_logs",
+              "otlp_traces",
               "s3",
               "gcs",
               "azure_blob",
