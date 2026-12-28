@@ -2,6 +2,7 @@ import { createQuery, type CreateQueryOptions } from '@tanstack/svelte-query';
 import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
 import { projectQueries } from '#lib/domain/projects/api.js';
 import { providerQueries } from '#lib/domain/providers/api.js';
+import { userQueries } from '#lib/domain/users/api.js';
 import type { ManagementRoute } from '#lib/management/requirements.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
 
@@ -14,12 +15,20 @@ export interface EntityLookup {
   readonly isError: boolean;
 }
 
-function indexNames<T extends NamedEntity>(items: readonly T[] | undefined): Readonly<Record<string, string>> {
+function indexBy<T extends { readonly id: string }>(
+  items: readonly T[] | undefined,
+  labelOf: (item: T) => string
+): Readonly<Record<string, string>> {
   const index: Record<string, string> = {};
   for (const item of items ?? []) {
-    index[item.id] = item.name;
+    const label = labelOf(item).trim();
+    if (label) index[item.id] = label;
   }
   return index;
+}
+
+function indexNames<T extends NamedEntity>(items: readonly T[] | undefined): Readonly<Record<string, string>> {
+  return indexBy(items, (item) => item.name);
 }
 
 export function lookupFrom<T extends NamedEntity>(query: {
@@ -51,11 +60,20 @@ export function entityLookup<T extends NamedEntity, K extends readonly unknown[]
   route: ManagementRoute,
   enabled?: () => boolean
 ): EntityLookup {
+  return keyedLookup(query, route, (item) => item.name, enabled);
+}
+
+function keyedLookup<T extends { readonly id: string }, K extends readonly unknown[]>(
+  query: () => CreateQueryOptions<T[], Error, T[], K>,
+  route: ManagementRoute,
+  labelOf: (item: T) => string,
+  enabled?: () => boolean
+): EntityLookup {
   const access = useRole();
   const result = createQuery(() => ({
     ...query(),
     enabled: access.allows(route) && (enabled?.() ?? true),
-    select: (items: T[] | undefined) => indexNames(items)
+    select: (items: T[] | undefined) => indexBy(items, labelOf)
   }));
   return {
     name(id: string | null | undefined) {
@@ -82,3 +100,6 @@ export const apiKeyLookup = (enabled?: () => boolean) =>
 
 export const providerLookup = (enabled?: () => boolean) =>
   entityLookup(providerQueries.all, 'GET /api/v1/providers', enabled);
+
+export const userLookup = (enabled?: () => boolean) =>
+  keyedLookup(userQueries.all, 'GET /api/v1/users', (user) => user.display_name?.trim() || user.email, enabled);

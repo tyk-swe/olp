@@ -10,10 +10,12 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { parseJsonObject } from '#lib/editing/json.js';
+  import { formatDate } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import {
     cancelEvalRun,
@@ -101,6 +103,7 @@
   const datasetOptions = $derived(
     datasets.map((ds) => ({ value: ds.id, label: `${ds.name} (${ds.item_count} items)` }))
   );
+  const datasetNameById = $derived(new Map(datasets.map((ds) => [ds.id, ds.name])));
   const revisionOptions = $derived(revisions.map((rev) => ({ value: rev.id, label: formatRevisionLabel(rev) })));
   const routeOptions = $derived(
     (routes.data ?? [])
@@ -440,6 +443,20 @@
     if (!run.total_items) return '—';
     return `${Math.round((run.passed_items / run.total_items) * 100)}% (${run.passed_items}/${run.total_items})`;
   }
+
+  function datasetLabel(datasetId: string | undefined): string {
+    if (!datasetId) return 'Dataset';
+    return datasetNameById.get(datasetId) ?? `Dataset ${datasetId.slice(0, 8)}`;
+  }
+
+  function revisionLabel(revisionId: string): string {
+    const idx = revisions.findIndex((rev) => rev.id === revisionId);
+    if (idx === -1) return 'Revision';
+    const rev = revisions[idx];
+    const tags = [rev.current ? 'current' : '', ...rev.labels].filter(Boolean);
+    if (tags.length > 0) return tags.join(', ');
+    return idx === 0 ? 'Latest' : `Rev -${idx}`;
+  }
 </script>
 
 <div class="stack eval-panel" data-testid="prompt-eval-panel">
@@ -684,8 +701,27 @@
       emptyText="Start an evaluation run above to compare prompt revisions."
     >
       {#snippet row(run)}
-        <td class="mono">{run.id.slice(0, 8)}</td>
-        <td class="mono">{run.revision_id.slice(0, 8)}</td>
+        <td>
+          <div class="run-primary">
+            <strong>{datasetLabel(run.dataset_id)}</strong>
+            {#if run.created_at}
+              <span class="run-meta">{formatDate(run.created_at)}</span>
+            {/if}
+            <TruncatedValue value={run.id} display={run.id.slice(0, 8)} label="Run ID" mono class="run-meta" />
+          </div>
+        </td>
+        <td>
+          <div class="run-primary">
+            <span>{revisionLabel(run.revision_id)}</span>
+            <TruncatedValue
+              value={run.revision_id}
+              display={run.revision_id.slice(0, 8)}
+              label="Revision ID"
+              mono
+              class="run-meta"
+            />
+          </div>
+        </td>
         <td class="mono">{run.route_slug}</td>
         <td><StatusBadge tone={statusTone(run.status)} label={run.status} /></td>
         <td>{passRate(run)}</td>
@@ -698,7 +734,7 @@
         <td class="row-actions">
           <Button
             variant="quiet"
-            srContext={`run ${run.id.slice(0, 8)}`}
+            srContext={`${datasetLabel(run.dataset_id)} run ${run.id.slice(0, 8)}`}
             busy={inspectedRunId === run.id && inspectedRunQuery.isFetching}
             onclick={() => inspectRun(run.id, false)}
           >
@@ -706,7 +742,7 @@
           </Button>
           <Button
             variant="quiet"
-            srContext={`run ${run.id.slice(0, 8)}`}
+            srContext={`${datasetLabel(run.dataset_id)} run ${run.id.slice(0, 8)}`}
             busy={compareRunId === run.id && compareRunQuery.isFetching}
             onclick={() => inspectRun(run.id, true)}
           >
@@ -715,7 +751,7 @@
           {#if (run.status === 'queued' || run.status === 'running') && canManage}
             <Button
               variant="quiet"
-              srContext={`run ${run.id.slice(0, 8)}`}
+              srContext={`${datasetLabel(run.dataset_id)} run ${run.id.slice(0, 8)}`}
               busy={busyAction === `cancel:${run.id}`}
               onclick={() => void handleCancelRun(run.id)}
             >
@@ -735,12 +771,40 @@
         <strong>Side-by-side comparison</strong>
         <div class="grid-2">
           <div>
-            <div><strong>Run A ({inspectedRun.revision_id.slice(0, 8)})</strong></div>
+            <div class="run-heading">
+              <strong>Run A · {datasetLabel(inspectedRun.dataset_id)}</strong>
+              <span>{revisionLabel(inspectedRun.revision_id)}</span>
+              <TruncatedValue
+                value={inspectedRun.revision_id}
+                display={inspectedRun.revision_id.slice(0, 8)}
+                label="Run A revision ID"
+                mono
+              />
+            </div>
+            <div class="run-meta">
+              {#if inspectedRun.created_at}{formatDate(inspectedRun.created_at)} ·
+              {/if}
+              <TruncatedValue value={inspectedRun.id} display={inspectedRun.id.slice(0, 8)} label="Run A ID" mono />
+            </div>
             <div>Pass rate: {passRate(inspectedRun)}</div>
             <div>Cost: ${inspectedRun.estimated_cost_usd.toFixed(4)}</div>
           </div>
           <div>
-            <div><strong>Run B ({compareRun.revision_id.slice(0, 8)})</strong></div>
+            <div class="run-heading">
+              <strong>Run B · {datasetLabel(compareRun.dataset_id)}</strong>
+              <span>{revisionLabel(compareRun.revision_id)}</span>
+              <TruncatedValue
+                value={compareRun.revision_id}
+                display={compareRun.revision_id.slice(0, 8)}
+                label="Run B revision ID"
+                mono
+              />
+            </div>
+            <div class="run-meta">
+              {#if compareRun.created_at}{formatDate(compareRun.created_at)} ·
+              {/if}
+              <TruncatedValue value={compareRun.id} display={compareRun.id.slice(0, 8)} label="Run B ID" mono />
+            </div>
             <div>Pass rate: {passRate(compareRun)}</div>
             <div>Cost: ${compareRun.estimated_cost_usd.toFixed(4)}</div>
           </div>
@@ -755,7 +819,26 @@
     {:else if inspectedRun}
       <div class="subcard stack" data-testid="eval-run-detail">
         <div class="section-bar">
-          <strong>Run {inspectedRun.id.slice(0, 8)} — Revision {inspectedRun.revision_id.slice(0, 8)}</strong>
+          <div class="run-heading">
+            <strong>{datasetLabel(inspectedRun.dataset_id)}</strong>
+            <span>· {revisionLabel(inspectedRun.revision_id)}</span>
+            <TruncatedValue
+              value={inspectedRun.revision_id}
+              display={inspectedRun.revision_id.slice(0, 8)}
+              label="Revision ID"
+              mono
+            />
+            {#if inspectedRun.created_at}
+              <span class="run-meta">· {formatDate(inspectedRun.created_at)}</span>
+            {/if}
+            <TruncatedValue
+              value={inspectedRun.id}
+              display={`Run ${inspectedRun.id.slice(0, 8)}`}
+              label="Run ID"
+              mono
+              class="run-meta"
+            />
+          </div>
           <Button
             variant="quiet"
             busy={inspectedRunQuery.isFetching}
@@ -883,5 +966,21 @@
   .row-actions {
     display: inline-flex;
     gap: calc(var(--space-tight) / 2);
+  }
+  .run-primary {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.125rem;
+  }
+  .run-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem;
+  }
+  .run-meta {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
   }
 </style>

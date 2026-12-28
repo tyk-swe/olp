@@ -48,7 +48,7 @@ export function providerDisabled(current: Pick<ProviderStatusValue, 'state'>): b
 export function disableNotice(generation: number | null): string {
   return generation == null
     ? 'Provider disabled. No revision is serving traffic.'
-    : `Provider disabled in runtime generation ${generation}.`;
+    : 'Provider disabled. It stops serving new traffic as soon as the update takes effect.';
 }
 
 export function providerStatus(current: ProviderStatusValue): string {

@@ -144,7 +144,7 @@
 
 <FormDialog
   title={`Publish ${entries.length} ${entries.length === 1 ? 'route' : 'routes'}`}
-  description="Review route slugs and conflict handling before publishing in one atomic runtime generation."
+  description="Review route slugs and conflict handling before publishing all routes together."
   placement="side"
   size="wide"
   {dirty}

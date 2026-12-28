@@ -146,7 +146,7 @@
 
     {#if data.local_payload_available && !canReadPayload}
       <p class="muted payload-note">
-        You do not have <code class="mono">read_payloads</code> permission to inspect captured payload content.
+        You need the &ldquo;Read captured request payloads&rdquo; permission to inspect captured payload content.
       </p>
     {:else if data.local_payload_available && expanded}
       <div class="payload-body">

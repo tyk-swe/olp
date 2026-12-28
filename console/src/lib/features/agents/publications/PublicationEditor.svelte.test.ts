@@ -238,19 +238,25 @@ it('renders revision history with badges and confirms moving production label to
   );
 
   await eventually(() => {
-    expect(target.textContent).toContain('rev-20000000');
-    expect(target.textContent).toContain('rev-10000000');
+    expect(target.querySelectorAll('tbody tr')).toHaveLength(2);
   });
 
-  expect(target.textContent).toContain('user-2222');
-  expect(target.textContent).toContain('user-1111');
-  expect(target.textContent).toContain('aaaaaaaaaaaa');
+  const firstRow = target.querySelectorAll('tbody tr')[0];
+  expect(firstRow.textContent).toContain('rev-2000');
+  expect(firstRow.textContent).toContain('user-222');
+  expect(firstRow.textContent).toContain('aaaaaaaaaaaa');
   expect(target.textContent).toContain('bbbbbbbbbbbb');
   expect(target.textContent).toContain('current');
   expect(target.textContent).toContain('staging');
   expect(target.textContent).toContain('production');
+  expect(findButton(target, 'Inspect revision')).toBeTruthy();
+  expect(target.textContent).not.toContain('immutable revision');
 
-  const firstRow = target.querySelectorAll('tbody tr')[0];
+  const revisionTrigger = firstRow.querySelector<HTMLButtonElement>('td:first-child button')!;
+  flushSync(() => revisionTrigger.click());
+  const revisionPopover = firstRow.querySelector<HTMLDivElement>(`#${revisionTrigger.getAttribute('aria-controls')}`)!;
+  expect(revisionPopover.textContent).toContain('rev-20000000');
+
   const setProdButton = findButton(firstRow, 'Set production');
   expect(setProdButton?.disabled).toBe(false);
 
@@ -355,6 +361,99 @@ it('opens PromptRevisionDiff to compare draft against production and two immutab
     expect(target.textContent).toContain('Be helpful.');
     expect(target.textContent).toContain('0.3');
   });
+});
+
+it('resolves revision creators via GET /api/v1/users when permitted and falls back without fetching when unpermitted', async () => {
+  let userFetches = 0;
+  serve(
+    routes({
+      'GET /api/v1/users': () => {
+        userFetches += 1;
+        return {
+          items: [
+            { id: 'user-2222', display_name: 'Ada Lovelace', email: 'ada@example.test', active: true },
+            { id: 'user-1111', display_name: '', email: 'grace@example.test', active: true }
+          ]
+        };
+      }
+    }),
+    ['read', 'access_read']
+  );
+
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const draft = $state(publicationDraft(publication));
+
+  const permitted = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: publication,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  await eventually(() => {
+    expect(permitted.target.textContent).toContain('Ada Lovelace');
+    expect(permitted.target.textContent).toContain('grace@example.test');
+  });
+  expect(userFetches).toBeGreaterThan(0);
+
+  let nonAdminUserFetches = 0;
+  serve(
+    routes({
+      'GET /api/v1/users': () => {
+        nonAdminUserFetches += 1;
+        return { items: [] };
+      }
+    }),
+    ['read']
+  );
+
+  const unpermittedDraft = $state(publicationDraft(publication));
+  const unpermitted = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: publication,
+      busy: false,
+      canPrice: false,
+      canManage: false,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft: unpermittedDraft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  await eventually(() => expect(unpermitted.target.querySelectorAll('tbody tr')).toHaveLength(2));
+  expect(nonAdminUserFetches).toBe(0);
+  expect(unpermitted.target.querySelectorAll('tbody tr')[0].textContent).toContain('user-222');
 });
 
 it('remounts PromptRevisionMetrics and PromptEvalPanel, aborts in-flight queries, and clears eval state when current.id changes', async () => {
