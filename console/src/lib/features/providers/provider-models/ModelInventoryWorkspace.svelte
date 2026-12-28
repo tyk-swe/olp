@@ -2,6 +2,7 @@
   import { untrack, type Snippet } from 'svelte';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
+  import BulkActionBar from '#lib/components/BulkActionBar.svelte';
   import Button from '#lib/components/Button.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -57,7 +58,7 @@
   let editing = $state.raw<ProviderModelInventory>();
   let bulkOpen = $state(false);
   let selectedById = $state.raw<Record<string, ProviderModelInventory>>({});
-  let bulkBarEl = $state<HTMLElement>();
+  let bulkBarEl = $state<HTMLDivElement>();
   let errorRegionEl = $state<HTMLDivElement>();
   let searchInputEl = $state<HTMLInputElement>();
   let tableFieldsetEl = $state<HTMLFieldSetElement>();
@@ -355,11 +356,11 @@
 />
 
 {#if canSelect && selectedEntries.length > 0}
-  <section class="bulk-action-bar" aria-label="Bulk model actions" bind:this={bulkBarEl}>
+  <BulkActionBar label="Bulk model actions" bind:el={bulkBarEl}>
     <span class="bulk-count">
       {`${selectedEntries.length} ${selectedEntries.length === 1 ? 'model' : 'models'} selected`}
     </span>
-    <div class="bulk-actions">
+    <div class="bulk-buttons">
       <Button variant="quiet" small onclick={clearSelection} busy={false} disabled={busy}>Clear selection</Button>
       {#if canManage}
         <Button
@@ -393,7 +394,7 @@
         </Button>
       {/if}
     </div>
-  </section>
+  </BulkActionBar>
 {/if}
 
 <QueryView
@@ -473,23 +474,12 @@
     gap: 0.5rem;
     margin-left: auto;
   }
-  .bulk-action-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.75rem;
-    padding: 0.625rem 0.875rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface-subtle);
-  }
   .bulk-count {
+    margin-right: auto;
     font-size: var(--text-body-sm);
     font-weight: 500;
   }
-  .bulk-actions {
+  .bulk-buttons {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

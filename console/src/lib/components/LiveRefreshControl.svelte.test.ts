@@ -196,4 +196,86 @@ describe('LiveRefreshControl', () => {
     expect(findButton(target, 'Pause updates')).toBeUndefined();
     expect(document.activeElement).toBe(refreshButton);
   });
+
+  it('renders cadence selector options, updates status summary on selection, and announces changes', () => {
+    const onIntervalChange = vi.fn();
+    const intervalOptions = [
+      { value: false, label: 'Off' },
+      { value: 10_000, label: '10s' },
+      { value: 30_000, label: '30s' }
+    ] as const;
+    const props = $state<{
+      intervalOptions: typeof intervalOptions;
+      selectedInterval: number | false;
+      onIntervalChange: (interval: number | false) => void;
+      lastUpdatedAt: number;
+      onRefresh: () => void;
+    }>({
+      intervalOptions,
+      selectedInterval: 10_000,
+      onIntervalChange,
+      lastUpdatedAt: Date.UTC(2026, 0, 1, 12, 0, 0),
+      onRefresh: vi.fn()
+    });
+    const { target } = mountWithState(LiveRefreshControl, props, { attach: true });
+
+    expect(findButton(target, 'Pause updates')).toBeUndefined();
+    expect(findButton(target, 'Refresh')).toBeDefined();
+
+    const radios = [...target.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(radios.map((input) => input.closest('label')?.textContent?.trim())).toEqual(['Off', '10s', '30s']);
+    expect(radios[1].checked).toBe(true);
+
+    const visualStatus = target.querySelector('.inline-status')!;
+    const liveRegion = target.querySelector('[role="status"]')!;
+    expect(visualStatus.textContent).toContain('Refreshes every 10 seconds.');
+    expect(visualStatus.textContent).toContain('Last checked');
+
+    radios[2].click();
+    props.selectedInterval = 30_000;
+    flushSync();
+
+    expect(onIntervalChange).toHaveBeenLastCalledWith(30_000);
+    expect(visualStatus.textContent).toContain('Refreshes every 30 seconds.');
+    expect(liveRegion.textContent).toBe('Refreshes every 30 seconds.');
+
+    radios[0].click();
+    props.selectedInterval = false;
+    flushSync();
+
+    expect(onIntervalChange).toHaveBeenLastCalledWith(false);
+    expect(visualStatus.textContent).not.toContain('Refreshes every');
+    expect(visualStatus.textContent).toContain('Last checked');
+    expect(liveRegion.textContent).toBe('Live updates turned off.');
+  });
+
+  it('displays pauseReason alongside Last checked and keeps manual refresh working', async () => {
+    const onRefresh = vi.fn().mockResolvedValue(undefined);
+    const props = $state({
+      intervalOptions: [
+        { value: false, label: 'Off' },
+        { value: 10_000, label: '10s' },
+        { value: 30_000, label: '30s' }
+      ] as const,
+      selectedInterval: 10_000 as number | false,
+      onIntervalChange: vi.fn(),
+      pauseReason: 'Live paused on older page',
+      lastUpdatedAt: Date.UTC(2026, 0, 1, 12, 15, 0),
+      onRefresh
+    });
+    const { target } = mountWithState(LiveRefreshControl, props, { attach: true });
+
+    const visualStatus = target.querySelector('.inline-status')!;
+    const liveRegion = target.querySelector('[role="status"]')!;
+    expect(visualStatus.textContent).toContain('Live paused on older page.');
+    expect(visualStatus.textContent).toContain('Last checked');
+    expect(visualStatus.textContent).not.toContain('Refreshes every');
+
+    const refresh = findButton(target, 'Refresh')!;
+    refresh.click();
+    await vi.waitFor(() => {
+      expect(onRefresh).toHaveBeenCalledOnce();
+      expect(liveRegion.textContent).toContain('Refreshed. Last checked');
+    });
+  });
 });
