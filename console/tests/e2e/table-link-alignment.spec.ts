@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './journey';
 
+const PROJECT_NAME = 'table-link-guardrails-project';
 const LONG_CHECK_NAME = 'table-link-check-unbroken-identifier-0123456789abcdef0123456789';
 const LONG_POLICY_NAME = 'table-link-policy-unbroken-identifier-0123456789abcdef0123456789';
 
@@ -79,6 +80,16 @@ async function expectTableLinkAlignment(page: Page, path: string, itemName: stri
 test('guardrails button table-links left-align with headers and wrap inside sticky mobile cells', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
 
+  await test.step('create a project for guardrails', async () => {
+    await page.goto('/projects');
+    await page.getByRole('button', { name: 'New project' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'New project' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Name').fill(PROJECT_NAME);
+    await dialog.getByRole('button', { name: 'Create project' }).click();
+    await expect(page).toHaveURL(/\/projects\/[^/]+$/);
+  });
+
   await test.step('create a guardrail check with a long unbroken name', async () => {
     await page.goto('/guardrails/checks');
     await page.locator('.toolbar .page-actions').getByRole('button', { name: 'New check' }).click();
@@ -86,10 +97,8 @@ test('guardrails button table-links left-align with headers and wrap inside stic
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Name').fill(LONG_CHECK_NAME);
     const projectSelect = dialog.getByLabel('Project');
-    if ((await projectSelect.inputValue()) === '') {
-      const firstOption = await projectSelect.locator('option[value]:not([value=""])').first().getAttribute('value');
-      if (firstOption) await projectSelect.selectOption(firstOption);
-    }
+    await expect(projectSelect.locator('option', { hasText: PROJECT_NAME })).toBeAttached();
+    await projectSelect.selectOption({ label: PROJECT_NAME });
     await dialog.getByRole('button', { name: 'Save draft' }).click();
     const savedDialog = page.getByRole('dialog', { name: LONG_CHECK_NAME });
     await expect(savedDialog.getByRole('button', { name: /Activate revision/ })).toBeVisible();
@@ -104,10 +113,8 @@ test('guardrails button table-links left-align with headers and wrap inside stic
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Name').fill(LONG_POLICY_NAME);
     const projectSelect = dialog.getByLabel('Project');
-    if ((await projectSelect.inputValue()) === '') {
-      const firstOption = await projectSelect.locator('option[value]:not([value=""])').first().getAttribute('value');
-      if (firstOption) await projectSelect.selectOption(firstOption);
-    }
+    await expect(projectSelect.locator('option', { hasText: PROJECT_NAME })).toBeAttached();
+    await projectSelect.selectOption({ label: PROJECT_NAME });
     await dialog.getByRole('button', { name: 'Save policy draft' }).click();
     const savedDialog = page.getByRole('dialog', { name: LONG_POLICY_NAME });
     await expect(savedDialog.getByRole('button', { name: 'Activate revision' })).toBeVisible();
