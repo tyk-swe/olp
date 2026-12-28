@@ -195,7 +195,14 @@ func encodeImagePart(p Part, target wire.Format) (any, error) {
 		if _, err := base64.StdEncoding.DecodeString(p.Data); err != nil {
 			return nil, p.refusal("invalid base64 image data")
 		}
-		return bedrockImgPart{Image: bedrockMedia{Format: mediaSubtype(p.MIME), Source: bedrockByteSource{Bytes: p.Data}}}, nil
+		format := bedrockImageFormat(p.MIME)
+		if format == "" {
+			if p.MIME == "" {
+				return nil, p.refusal("Bedrock requires a supported MIME type")
+			}
+			return nil, p.refusal("Bedrock cannot represent format " + p.MIME)
+		}
+		return bedrockImgPart{Image: bedrockMedia{Format: format, Source: bedrockByteSource{Bytes: p.Data}}}, nil
 	}
 	return nil, p.refusal(fmt.Sprintf("%s cannot represent format %s", target, p.MIME))
 }
@@ -313,6 +320,22 @@ func anthropicFormatRefusal(p Part) error {
 		return p.refusal("Anthropic requires a supported MIME type")
 	}
 	return p.refusal("Anthropic cannot represent format " + p.MIME)
+}
+
+var bedrockImageFormats = map[string]string{
+	"image/png":  "png",
+	"image/jpeg": "jpeg",
+	"image/jpg":  "jpeg",
+	"image/gif":  "gif",
+	"image/webp": "webp",
+}
+
+func bedrockImageFormat(mimeType string) string {
+	mediaType, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return ""
+	}
+	return bedrockImageFormats[mediaType]
 }
 
 var bedrockDocumentFormats = map[string]string{
