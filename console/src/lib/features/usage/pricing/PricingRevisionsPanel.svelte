@@ -19,6 +19,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
 
   import { createPricingRevision, listPricing, pricingKeys } from './pricing.js';
+  import { providerLookup, userLookup } from '#lib/domain/entityLookup.svelte.js';
   import { providerQueries } from '#lib/domain/providers/api.js';
 
   const CREATE_FAILED = 'The pricing revision could not be created.';
@@ -43,6 +44,8 @@
 
   const providerVendors = createQuery(providerQueries.vendors);
   const providerKinds = createQuery(providerQueries.kinds);
+  const users = userLookup(() => services.limitsEnforced);
+  const providers = providerLookup(() => services.limitsEnforced);
 
   $effect(() => {
     if (!form.providerKind && providerKinds.data?.[0]) form.providerKind = providerKinds.data[0].kind;
@@ -121,7 +124,7 @@
       {/snippet}
       <div class="revision-list" aria-busy={pricing.isPlaceholderData}>
         {#each pricing.data?.items ?? [] as revision (revision.id)}
-          <PricingRevisionCard {revision} />
+          <PricingRevisionCard {revision} {users} {providers} />
         {/each}
       </div>
       <CursorPagination

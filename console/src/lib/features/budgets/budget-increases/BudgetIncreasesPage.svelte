@@ -1,8 +1,20 @@
 <script lang="ts">
   import type { EntitySource } from '#lib/components/entityOptions.js';
+  import EntityLink from '#lib/components/EntityLink.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
+  import {
+    apiKeyLookup,
+    budgetGroupLookup,
+    organizationLookup,
+    projectLookup,
+    userLookup,
+    type EntityLookup
+  } from '#lib/domain/entityLookup.svelte.js';
   import { apiKeyOptions, budgetGroupOptions, organizationOptions, projectOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
-  import { formatDate, stateTitle } from '#lib/format.js';
+  import { formatDate, shortDigest, stateTitle } from '#lib/format.js';
+  import type { EntityKind } from '#lib/navigation/entityLinks.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createIncrease, listIncreases, revokeIncrease, type BudgetIncrease, type IncreaseInput } from './api';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -30,6 +42,56 @@
     queryFn: ({ signal }) => listIncreases(pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
+  const projects = projectLookup(() =>
+    Boolean(
+      query.data?.items.some(
+        (item) =>
+          item.target.kind === 'project' ||
+          item.target.kind === 'project_end_user' ||
+          item.target.kind === 'attribution'
+      )
+    )
+  );
+  const apiKeys = apiKeyLookup(() =>
+    Boolean(
+      query.data?.items.some(
+        (item) =>
+          item.target.kind === 'api_key' || item.target.kind === 'key_route' || item.target.kind === 'key_end_user'
+      )
+    )
+  );
+  const budgetGroups = budgetGroupLookup(() =>
+    Boolean(query.data?.items.some((item) => item.target.kind === 'budget_group'))
+  );
+  const organizations = organizationLookup(() =>
+    Boolean(query.data?.items.some((item) => item.target.kind === 'organization'))
+  );
+  const users = userLookup(() => Boolean(query.data?.items.length));
+
+  function targetSpec(kind: BudgetIncrease['target']['kind']): {
+    kind: EntityKind | null;
+    lookup?: EntityLookup;
+    copyKind: string;
+  } {
+    switch (kind) {
+      case 'project':
+      case 'project_end_user':
+      case 'attribution':
+        return { kind: 'project', lookup: projects, copyKind: 'project' };
+      case 'api_key':
+      case 'key_route':
+      case 'key_end_user':
+        return { kind: 'api_key', lookup: apiKeys, copyKind: 'API key' };
+      case 'budget_group':
+        return { kind: 'budget_group', lookup: budgetGroups, copyKind: 'budget group' };
+      case 'organization':
+        return { kind: null, lookup: organizations, copyKind: 'organization' };
+      case 'guardrail':
+        return { kind: 'guardrail', copyKind: 'guardrail' };
+      default:
+        return { kind: null, copyKind: 'target' };
+    }
+  }
   const empty = $derived(!query.data?.items.length && pagination.history.length === 0 && !query.isPlaceholderData);
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
   const canInstall = $derived(access.allows('PUT /api/v1/budgets/installation'));
@@ -182,6 +244,8 @@
 >
   {#snippet row(item)}
     {@const expired = new Date(item.expires_at).getTime() <= Date.now()}
+    {@const target = targetSpec(item.target.kind)}
+    {@const targetName = item.target.id ? target.lookup?.name(item.target.id) : undefined}
     <td>
       <strong>
         {kinds.find((choice) => choice.value === item.target.kind)?.label ?? stateTitle(item.target.kind)}
@@ -189,13 +253,32 @@
       <span class="muted">
         {budgetWindowLabels[item.window_kind]} window
       </span>
-      {#if item.target.id}<code class="mono">
-          {item.target.id}
-        </code>{/if}{#if item.target.route}<code class="mono">
-          {item.target.route}
-        </code>{/if}{#if item.target.end_user_digest}<code class="mono">
-          {item.target.end_user_digest}
-        </code>{/if}{#if item.target.label}<code class="mono">
+      {#if item.target.id}
+        <span class="target-detail">
+          <EntityLink
+            kind={target.kind}
+            id={item.target.id}
+            label={targetName ?? item.target.id}
+            mono={!targetName}
+            copy
+            copyAriaLabel={`Copy ${target.copyKind} ID ${item.target.id}`}
+          />
+        </span>
+      {/if}{#if item.target.route}
+        <span class="target-meta">
+          Route <code class="mono">{item.target.route}</code>
+        </span>
+      {/if}{#if item.target.end_user_digest}
+        <span class="target-meta">
+          End user
+          <TruncatedValue
+            value={item.target.end_user_digest}
+            display={shortDigest(item.target.end_user_digest)}
+            label="End user digest"
+            mono
+          />
+        </span>
+      {/if}{#if item.target.label}<code class="mono">
           {item.target.label}={item.target.value}
         </code>{/if}
     </td>
@@ -209,7 +292,7 @@
     </td>
     <td>
       {formatDate(item.created_at)}<span class="muted">
-        {item.created_by}
+        <EntityName id={item.created_by} lookup={users} inline />
       </span>
     </td>
     <td>
@@ -230,10 +313,18 @@
 <BudgetIncreaseRequests />
 
 <style>
-  td code,
-  .muted {
+  td > code,
+  .muted,
+  .target-detail,
+  .target-meta {
     display: block;
     overflow-wrap: anywhere;
     font-size: var(--text-caption);
+  }
+  .target-meta {
+    color: var(--foreground-muted);
+  }
+  .target-meta code {
+    color: var(--foreground);
   }
 </style>

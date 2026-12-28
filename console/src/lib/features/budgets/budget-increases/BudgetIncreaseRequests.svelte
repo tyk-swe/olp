@@ -1,5 +1,8 @@
 <script lang="ts">
+  import EntityLink from '#lib/components/EntityLink.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import { projectLookup, userLookup } from '#lib/domain/entityLookup.svelte.js';
   import { projectOptions } from '#lib/domain/projects/api.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
@@ -63,6 +66,8 @@
     queryFn: ({ signal }) => listIncreaseRequests(pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
+  const projects = projectLookup(() => Boolean(query.data?.items.length));
+  const users = userLookup(() => Boolean(query.data?.items.length));
   const empty = $derived(!query.data?.items.length && pagination.history.length === 0 && !query.isPlaceholderData);
   const canRequest = $derived(access.allows('POST /api/v1/budget-increase-requests'));
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
@@ -208,7 +213,17 @@
     busy={query.isPlaceholderData}
   >
     {#snippet row(item)}
-      <td><code class="mono">{item.project_id}</code></td>
+      {@const projectName = projects.name(item.project_id)}
+      <td>
+        <EntityLink
+          kind="project"
+          id={item.project_id}
+          label={projectName ?? item.project_id}
+          mono={!projectName}
+          copy
+          copyAriaLabel={`Copy project ID ${item.project_id}`}
+        />
+      </td>
       <td>
         +${item.amount}<span class="muted">
           {budgetWindowLabels[item.window_kind]} window on a ${item.base_cap}
@@ -221,7 +236,7 @@
       </td>
       <td>
         {formatDate(item.created_at)}<span class="muted">
-          {item.requested_by}
+          <EntityName id={item.requested_by} lookup={users} inline />
         </span>
       </td>
       <td>
@@ -231,7 +246,7 @@
               variant="quiet"
               small
               disabled={decide.busy || query.isPlaceholderData}
-              srContext={`budget increase for ${item.project_id}`}
+              srContext={`budget increase for ${projectName ?? item.project_id}`}
               onclick={() => decideRequest(item, 'approve')}
             >
               Approve
@@ -241,7 +256,7 @@
             variant="danger"
             small
             disabled={decide.busy || query.isPlaceholderData}
-            srContext={`budget increase for ${item.project_id}`}
+            srContext={`budget increase for ${projectName ?? item.project_id}`}
             onclick={() => decideRequest(item, 'decline')}
           >
             Decline
@@ -253,7 +268,6 @@
 </section>
 
 <style>
-  td code,
   .muted {
     display: block;
     overflow-wrap: anywhere;

@@ -2,6 +2,7 @@ import type { CreateQueryResult } from '@tanstack/svelte-query';
 import { expect, it } from 'vitest';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import type { CursorPage } from '#lib/management/http.js';
+import { json, serve } from '#lib/session/test/transport.js';
 import { mountWithState } from '#test/mount.js';
 import type { MediaJob } from './api.js';
 import MediaJobList from './MediaJobList.svelte';
@@ -70,4 +71,41 @@ it('exposes table semantics and unique row-identifying View link labels', () => 
   const labels = [...target.querySelectorAll('tbody a')].map((link) => link.getAttribute('aria-label'));
   expect(labels).toEqual(['View media job images/prod (job-1)', 'View media job images/prod (job-2)']);
   expect(new Set(labels).size).toBe(2);
+});
+
+it('renders a role-gated provider link without a raw provider UUID subline and falls back cleanly', () => {
+  serve(() => json({}), ['read']);
+  const listState = $state(emptyListState());
+  const unnamedJob = { ...mediaJob('job-2', 'images/fallback'), provider_id: 'prov_missing', provider_name: '' };
+  const { target: allowed } = mountWithState(MediaJobList, {
+    listState,
+    problem: null,
+    blocked: false,
+    query: queryResult([mediaJob('job-1', 'images/prod'), unnamedJob]),
+    onApply: () => {},
+    onClear: () => {}
+  });
+
+  const providerLink = allowed.querySelector<HTMLAnchorElement>('a[href="/providers/prov_1"]');
+  expect(providerLink?.textContent?.trim()).toBe('OpenAI');
+  expect(allowed.textContent).toContain('gpt-image-1');
+  expect(allowed.textContent).not.toContain('prov_1');
+
+  const fallbackLink = allowed.querySelector<HTMLAnchorElement>('a[href="/providers/prov_missing"]');
+  expect(fallbackLink?.textContent?.trim()).toBe('prov_missing');
+  expect(fallbackLink?.classList.contains('mono')).toBe(true);
+
+  serve(() => json({}), []);
+  const { target: restricted } = mountWithState(MediaJobList, {
+    listState,
+    problem: null,
+    blocked: false,
+    query: queryResult([mediaJob('job-1', 'images/prod')]),
+    onApply: () => {},
+    onClear: () => {}
+  });
+
+  expect(restricted.querySelector('a[href="/providers/prov_1"]')).toBeNull();
+  expect(restricted.textContent).toContain('OpenAI');
+  expect(restricted.textContent).not.toContain('prov_1');
 });

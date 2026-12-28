@@ -220,3 +220,171 @@ it('renders collapsed summary cards without loading prices, then fetches and cac
   await eventually(() => expect(target.textContent).toContain('gpt-4o'));
   expect(detailCalls).toHaveBeenCalledOnce();
 });
+
+it('resolves revision authors and provider links across cards without duplicate lookup fetches', async () => {
+  const userFetches = vi.fn();
+  const providerFetches = vi.fn();
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities')
+        return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
+      if (path === '/api/v1/provider-kinds') return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
+      if (path === '/api/v1/provider-vendors') return json([]);
+      if (path === '/api/v1/users') {
+        userFetches();
+        return json({ items: [{ id: 'user-1', display_name: 'Clara Finance', email: 'clara@example.com' }] });
+      }
+      if (path === '/api/v1/providers') {
+        providerFetches();
+        return json({ items: [{ id: 'prov-1', name: 'OpenAI Primary' }] });
+      }
+      if (path === '/api/v1/pricing/revisions') {
+        return json({
+          items: [
+            {
+              id: 'rev-10',
+              revision: 10,
+              effective_at: '2026-06-01T00:00:00Z',
+              created_by: 'user-1',
+              created_at: '2026-06-01T00:00:00Z',
+              price_count: 2,
+              currency: 'USD'
+            },
+            {
+              id: 'rev-9',
+              revision: 9,
+              effective_at: '2026-05-01T00:00:00Z',
+              created_by: 'user-deleted',
+              created_at: '2026-05-01T00:00:00Z',
+              price_count: 0,
+              currency: 'USD'
+            }
+          ],
+          next_cursor: null
+        });
+      }
+      if (path === '/api/v1/pricing/revisions/rev-10') {
+        return json({
+          id: 'rev-10',
+          revision: 10,
+          effective_at: '2026-06-01T00:00:00Z',
+          created_by: 'user-1',
+          created_at: '2026-06-01T00:00:00Z',
+          price_count: 2,
+          currency: 'USD',
+          prices: [
+            {
+              provider_kind: 'openai',
+              vendor_id: 'openai',
+              provider_id: 'prov-1',
+              model: 'gpt-4o',
+              operation: 'generation',
+              input_per_million: '2.50',
+              output_per_million: '10.00',
+              currency: 'USD'
+            },
+            {
+              provider_kind: 'openai',
+              vendor_id: 'openai',
+              provider_id: 'prov-deleted',
+              model: 'gpt-4o-mini',
+              operation: 'generation',
+              input_per_million: '0.15',
+              output_per_million: '0.60',
+              currency: 'USD'
+            }
+          ]
+        });
+      }
+      return json({ items: [], next_cursor: null });
+    },
+    ['usage', 'read', 'access_read']
+  );
+
+  const { target } = mountWithState(PricingRevisionsPanel, {}, { attach: true });
+  await eventually(() => {
+    expect(target.textContent).toContain('Clara Finance');
+    expect(target.textContent).toContain('user-deleted');
+  });
+
+  // Lookups are instantiated once in PricingRevisionsPanel, not once per PricingRevisionCard.
+  expect(userFetches).toHaveBeenCalledOnce();
+  expect(providerFetches).toHaveBeenCalledOnce();
+
+  const details = target.querySelector<HTMLDetailsElement>('details.card')!;
+  details.open = true;
+  details.dispatchEvent(new Event('toggle'));
+
+  await eventually(() => {
+    expect(target.querySelector('a[href="/providers/prov-1"]')?.textContent?.trim()).toBe('OpenAI Primary');
+    expect(target.textContent).toContain('prov-deleted');
+  });
+  expect(target.querySelector('a[href="/providers/prov-deleted"]')?.classList.contains('mono')).toBe(true);
+});
+
+it('falls back to raw author and provider IDs without lookup fetches when user lacks read and access_read', async () => {
+  const forbiddenPaths: string[] = [];
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/users' || path === '/api/v1/providers') forbiddenPaths.push(path);
+      if (path === '/api/v1/auth/capabilities')
+        return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
+      if (path === '/api/v1/provider-kinds') return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
+      if (path === '/api/v1/provider-vendors') return json([]);
+      if (path === '/api/v1/pricing/revisions') {
+        return json({
+          items: [
+            {
+              id: 'rev-1',
+              revision: 1,
+              effective_at: '2026-06-01T00:00:00Z',
+              created_by: 'user-restricted',
+              created_at: '2026-06-01T00:00:00Z',
+              price_count: 1,
+              currency: 'USD'
+            }
+          ],
+          next_cursor: null
+        });
+      }
+      if (path === '/api/v1/pricing/revisions/rev-1') {
+        return json({
+          id: 'rev-1',
+          revision: 1,
+          effective_at: '2026-06-01T00:00:00Z',
+          created_by: 'user-restricted',
+          created_at: '2026-06-01T00:00:00Z',
+          price_count: 1,
+          currency: 'USD',
+          prices: [
+            {
+              provider_kind: 'openai',
+              vendor_id: 'openai',
+              provider_id: 'prov-restricted',
+              model: 'gpt-4o',
+              operation: 'generation',
+              input_per_million: '2.50',
+              output_per_million: '10.00',
+              currency: 'USD'
+            }
+          ]
+        });
+      }
+      return json({ items: [], next_cursor: null });
+    },
+    ['usage']
+  );
+
+  const { target } = mountWithState(PricingRevisionsPanel, {}, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('user-restricted'));
+
+  const details = target.querySelector<HTMLDetailsElement>('details.card')!;
+  details.open = true;
+  details.dispatchEvent(new Event('toggle'));
+
+  await eventually(() => expect(target.textContent).toContain('prov-restricted'));
+  expect(target.querySelector('a[href="/providers/prov-restricted"]')).toBeNull();
+  expect(forbiddenPaths).toEqual([]);
+});

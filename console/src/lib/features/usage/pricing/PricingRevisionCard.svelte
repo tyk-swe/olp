@@ -1,12 +1,19 @@
 <script lang="ts">
+  import EntityLink from '#lib/components/EntityLink.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import type { EntityLookup } from '#lib/domain/entityLookup.svelte.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { getPricingRevision, pricingKeys, type PricingRevision, type PricingRevisionSummary } from './pricing.js';
 
-  let { revision }: { revision: PricingRevisionSummary } = $props();
+  let {
+    revision,
+    users,
+    providers
+  }: { revision: PricingRevisionSummary; users?: EntityLookup; providers?: EntityLookup } = $props();
 
   let open = $state(false);
 
@@ -55,7 +62,7 @@
       </small><small>
         Created {formatDate(revision.created_at)} by
         {#if revision.created_by}
-          <span class="mono">{revision.created_by}</span>
+          <EntityName id={revision.created_by} lookup={users} inline />
         {:else}
           <span>System (automatic)</span>
         {/if}
@@ -89,11 +96,17 @@
           ]}
         >
           {#snippet row(price)}
+            {@const providerName = price.provider_id ? providers?.name(price.provider_id) : undefined}
             <td>
               <strong>
                 {price.vendor_id ?? price.provider_kind}
               </strong>{#if price.provider_id}<small>
-                  {price.provider_id}
+                  <EntityLink
+                    kind="provider"
+                    id={price.provider_id}
+                    label={providerName ?? price.provider_id}
+                    mono={!providerName}
+                  />
                 </small>{/if}<small>{price.model}</small>
             </td><td>{stateTitle(price.operation)}</td><td>
               {price.input_per_million ?? '—'}
