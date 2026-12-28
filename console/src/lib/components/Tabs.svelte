@@ -4,32 +4,106 @@
   import { activeTab, type TabLink } from '#lib/components/tabLinks.js';
   let { tabs, label, active }: { tabs: readonly TabLink[]; label: string; active?: string } = $props();
   const current = $derived(active ?? activeTab(page.url.pathname, tabs)?.href);
+
+  let scroller = $state<HTMLDivElement>();
+  let list = $state<HTMLUListElement>();
+  let canScrollLeft = $state(false);
+  let canScrollRight = $state(false);
+
+  function measure() {
+    if (!scroller) return;
+    canScrollLeft = scroller.scrollLeft > 1;
+    canScrollRight = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1;
+  }
+
+  $effect(() => {
+    void tabs;
+    const node = scroller;
+    if (!node) return;
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    if (list) observer.observe(list);
+    return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    if (!current || !list) return;
+    const activeLink = list.querySelector<HTMLElement>('a.active');
+    activeLink?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    measure();
+  });
 </script>
 
 {#if tabs.length > 1}
-  <nav class="tabs" aria-label={label}>
-    <ul use:slidingIndicator={current}>
-      {#each tabs as tab (tab.href)}
-        <li>
-          <a
-            class:active={tab.href === current}
-            href={tab.href}
-            aria-current={tab.href === current ? 'page' : undefined}
-          >
-            {tab.label}
-          </a>
-        </li>
-      {/each}
-    </ul>
+  <nav
+    class="tabs"
+    aria-label={label}
+    data-scroll-left={canScrollLeft || undefined}
+    data-scroll-right={canScrollRight || undefined}
+  >
+    <div class="tabs-scroll" bind:this={scroller} onscroll={measure}>
+      <ul bind:this={list} use:slidingIndicator={current}>
+        {#each tabs as tab (tab.href)}
+          <li>
+            <a
+              class:active={tab.href === current}
+              href={tab.href}
+              aria-current={tab.href === current ? 'page' : undefined}
+            >
+              {tab.label}
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </div>
   </nav>
 {/if}
 
 <style>
   .tabs {
+    position: relative;
+    min-width: 0;
     margin: -0.375rem 0 1.25rem;
     border-bottom: 1px solid var(--border);
+  }
+
+  .tabs::before,
+  .tabs::after {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    width: 1.75rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-popover) var(--ease-out);
+  }
+
+  .tabs::before {
+    left: 0;
+    background: linear-gradient(to right, var(--canvas), transparent);
+  }
+
+  .tabs::after {
+    right: 0;
+    background: linear-gradient(to left, var(--canvas), transparent);
+  }
+
+  .tabs[data-scroll-left]::before,
+  .tabs[data-scroll-right]::after {
+    opacity: 1;
+  }
+
+  .tabs-scroll {
     overflow-x: auto;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+  }
+
+  .tabs-scroll::-webkit-scrollbar {
+    display: none;
   }
 
   ul {
@@ -90,6 +164,8 @@
   }
 
   @media (forced-colors: active) {
+    .tabs::before,
+    .tabs::after,
     ul::after {
       display: none;
     }
