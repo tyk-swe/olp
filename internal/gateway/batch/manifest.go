@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -169,11 +168,14 @@ func decodeGeminiProviderFile(response []byte) (FileObject, error) {
 	}, nil
 }
 
-type batchLine struct {
-	CustomID string          `json:"custom_id"`
-	Method   string          `json:"method"`
-	URL      string          `json:"url"`
+type geminiBatchLine struct {
+	Key     string          `json:"key"`
+	Request json.RawMessage `json:"request"`
+}
+
+type managedBatchLine struct {
 	Body     json.RawMessage `json:"body"`
+	CustomID string          `json:"custom_id"`
 }
 
 type LineTarget struct {
@@ -182,6 +184,32 @@ type LineTarget struct {
 	Route               *routing.Route
 	Adapter             connectors.BatchAdapter
 	CheckOpenAIEndpoint func(endpoint, pointer string) *fault.Error
+}
+
+type lineTranslator struct {
+	target            LineTarget
+	upstreamModel     string
+	upstreamModelJSON string
+	routeSlugJSON     string
+	customIDLimit     int
+	endpoint          string
+	operation         wire.LineOperation
+	family            wire.Format
+	encodedWire       wire.Format
+	defaults          protocols.Object
+	hasEndpoint       bool
+	hasDefaults       bool
+}
+
+func newLineTranslator(target LineTarget) lineTranslator {
+	upstreamModel := target.Provider.Connector().Model(target.Model)
+	return lineTranslator{
+		target:            target,
+		upstreamModel:     upstreamModel,
+		upstreamModelJSON: string(mustJSON(upstreamModel)),
+		routeSlugJSON:     string(mustJSON(target.Route.Slug)),
+		customIDLimit:     customIDLimit(target.Adapter),
+	}
 }
 
 func batchFileError(format string, lineNumber int) *fault.Error {
@@ -198,6 +226,7 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 	scanner.Buffer(make([]byte, 64*1024), LineLimit+2)
 	seen := map[string]struct{}{}
 	manifestHash := sha256.New()
+	translator := newLineTranslator(target)
 	endpoint := ""
 	count := 0
 	for lineNumber := 1; scanner.Scan(); lineNumber++ {
@@ -208,21 +237,26 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 		if count >= MaxLines || len(raw) > LineLimit {
 			return fail(batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber))
 		}
-		line, encoded, err := target.translate(raw, lineNumber)
+		customID, lineURL, encoded, err := translator.translate(raw, lineNumber)
 		if err != nil {
 			return fail(err)
 		}
-		if _, duplicate := seen[line.CustomID]; duplicate {
+		if _, duplicate := seen[customID]; duplicate {
 			return fail(batchFileError("Batch file line %d repeats a custom_id.", lineNumber))
 		}
-		if endpoint != "" && endpoint != line.URL {
+		if endpoint != "" && endpoint != lineURL {
 			return fail(batchFileError("Batch file line %d has an unsupported or mixed endpoint.", lineNumber))
 		}
-		customIDDigest, ok := digest(line.CustomID)
+		customIDDigest, ok := digest(customID)
 		if !ok {
 			return fail(errors.New("batch digest key is unavailable"))
 		}
-		seen[line.CustomID], endpoint = struct{}{}, line.URL
+		if endpoint == "" {
+			endpoint = strings.Clone(lineURL)
+			translator.endpoint = endpoint
+			translator.hasEndpoint = true
+		}
+		seen[customID] = struct{}{}
 		_, _ = manifestHash.Write(customIDDigest)
 		if _, err := writer.Write(append(encoded, '\n')); err != nil {
 			return fail(err)
@@ -242,115 +276,135 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 	}, nil
 }
 
-func (t LineTarget) translate(raw []byte, lineNumber int) (batchLine, []byte, error) {
+func (s *lineTranslator) translate(raw []byte, lineNumber int) (string, string, []byte, error) {
 	document, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
 	if err != nil || document.Root().Kind() != oif.Object {
-		return batchLine{}, nil, batchFileError("Batch file line %d is not a JSON object.", lineNumber)
+		return "", "", nil, batchFileError("Batch file line %d is not a JSON object.", lineNumber)
 	}
-	var line batchLine
-	if json.Unmarshal(raw, &line) != nil || line.CustomID == "" || len(line.CustomID) > customIDLimit(t.Adapter) ||
-		line.Method != "POST" || len(line.Body) == 0 {
-		return batchLine{}, nil, batchFileError("Batch file line %d has an unsupported shape.", lineNumber)
+	root := document.Root()
+	customIDVal, hasCustomID := root.Lookup("custom_id")
+	customID, customIDOK := customIDVal.Text()
+	methodVal, hasMethod := root.Lookup("method")
+	method, methodOK := methodVal.Chars()
+	bodyVal, hasBody := root.Lookup("body")
+	urlVal, hasURL := root.Lookup("url")
+	url := ""
+	urlOK := true
+	if hasURL && urlVal.Kind() != oif.Null {
+		url, urlOK = urlVal.Chars()
 	}
-	operation, family, ok := batchEndpoint(t.Adapter, t.Provider.Connector().BatchLineEndpoint(line.URL))
-	if !ok {
-		return batchLine{}, nil, batchFileError("Batch file line %d has an unsupported or mixed endpoint.", lineNumber)
+	if !hasCustomID || !customIDOK || customID == "" || len(customID) > s.customIDLimit ||
+		!hasMethod || !methodOK || method != "POST" || !hasBody || !urlOK {
+		return "", "", nil, batchFileError("Batch file line %d has an unsupported shape.", lineNumber)
 	}
-	var body struct {
-		Model string `json:"model"`
+	var operation wire.LineOperation
+	var family wire.Format
+	var encodedWire wire.Format
+	if s.hasEndpoint && url == s.endpoint {
+		operation, family, encodedWire = s.operation, s.family, s.encodedWire
+	} else {
+		var ok bool
+		operation, family, ok = batchEndpoint(s.target.Adapter, s.target.Provider.Connector().BatchLineEndpoint(url))
+		if !ok {
+			return "", "", nil, batchFileError("Batch file line %d has an unsupported or mixed endpoint.", lineNumber)
+		}
+		if s.target.Adapter == connectors.BatchGeminiManaged {
+			encodedWire = wire.Gemini
+		} else {
+			encodedWire = protocols.WireFamily(string(s.target.Provider.Kind), s.target.Provider.VendorID, family)
+		}
+		if !s.hasEndpoint {
+			s.operation, s.family, s.encodedWire = operation, family, encodedWire
+		}
 	}
-	upstreamModel := t.Provider.Connector().Model(t.Model)
-	if json.Unmarshal(line.Body, &body) != nil || body.Model != t.Route.Slug && body.Model != t.Model && body.Model != upstreamModel {
-		return batchLine{}, nil, batchFileError("Batch file line %d has an unsupported model.", lineNumber)
+	if bodyVal.Kind() != oif.Object {
+		return "", "", nil, batchFileError("Batch file line %d has an unsupported model.", lineNumber)
 	}
-	if t.Adapter == connectors.BatchOpenAI {
-		encoded, err := t.bindOpenAILine(document, line, upstreamModel)
-		return line, encoded, err
+	modelVal, hasModel := bodyVal.Lookup("model")
+	bodyModel, modelOK := modelVal.Chars()
+	if !hasModel || !modelOK || (bodyModel != s.target.Route.Slug && bodyModel != s.target.Model && bodyModel != s.upstreamModel) {
+		return "", "", nil, batchFileError("Batch file line %d has an unsupported model.", lineNumber)
 	}
-	encoded, err := t.encodeLine(line, operation, family, upstreamModel, lineNumber)
-	return line, encoded, err
+	if s.target.Adapter == connectors.BatchOpenAI {
+		encoded, err := s.bindOpenAILine(document, url, modelVal)
+		return customID, url, encoded, err
+	}
+	encoded, err := s.encodeLine(customID, url, bodyVal, bodyModel, operation, family, encodedWire, lineNumber)
+	return customID, url, encoded, err
 }
 
-func (t LineTarget) bindOpenAILine(document oif.Document, line batchLine, upstreamModel string) ([]byte, error) {
-	if t.CheckOpenAIEndpoint != nil {
-		if e := t.CheckOpenAIEndpoint(line.URL, "file"); e != nil {
+func (s *lineTranslator) bindOpenAILine(document oif.Document, url string, modelVal oif.Value) ([]byte, error) {
+	if s.target.CheckOpenAIEndpoint != nil {
+		if e := s.target.CheckOpenAIEndpoint(url, "file"); e != nil {
 			return nil, e
 		}
 	}
-	bound, err := oif.Apply(document, []oif.Change{{Pointer: "/body/model", Value: string(mustJSON(upstreamModel)), Origin: oif.ResourceBinding, Reason: "batch model affinity"}})
+	if modelVal.Raw() == s.upstreamModelJSON {
+		return document.Bytes(), nil
+	}
+	bound, err := oif.Apply(document, []oif.Change{{Pointer: "/body/model", Value: s.upstreamModelJSON, Origin: oif.ResourceBinding, Reason: "batch model affinity"}})
 	if err != nil {
 		return nil, err
 	}
 	return bound.Bytes(), nil
 }
 
-func (t LineTarget) encodeLine(line batchLine, operation wire.LineOperation, family wire.Format, upstreamModel string, lineNumber int) ([]byte, error) {
+func (s *lineTranslator) encodeLine(customID, url string, bodyVal oif.Value, bodyModel string, operation wire.LineOperation, family, encodedWire wire.Format, lineNumber int) ([]byte, error) {
 	untranslatable := batchFileError("Batch file line %d cannot be translated.", lineNumber)
-	bodyDocument, err := oif.ParseJSON(line.Body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
+	bodyDocument, err := oif.ParseValidJSONString(bodyVal.Raw(), oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
 	if err != nil {
 		return nil, err
 	}
-	ingress, err := oif.Apply(bodyDocument, []oif.Change{{Pointer: "/model", Value: string(mustJSON(t.Route.Slug)), Origin: oif.IdentityBinding, Reason: "batch ingress model alias"}})
-	if err != nil {
-		return nil, err
+	ingress := bodyDocument
+	if bodyModel != s.target.Route.Slug {
+		ingress, err = oif.Apply(bodyDocument, []oif.Change{{Pointer: "/model", Value: s.routeSlugJSON, Origin: oif.IdentityBinding, Reason: "batch ingress model alias"}})
+		if err != nil {
+			return nil, err
+		}
 	}
-	request, err := protocols.Parse(family, ingress.Bytes(), t.Route.Slug)
+	request, err := protocols.ParseDocument(family, ingress, s.target.Route.Slug)
 	if err != nil || request.Stream {
 		return nil, untranslatable
 	}
-	defaults, err := t.lineDefaults(operation)
-	if err != nil {
-		return nil, untranslatable
-	}
-	encoded, err := t.encodeRequest(request, upstreamModel, defaults)
-	if err != nil {
-		return nil, untranslatable
-	}
-	if t.Adapter == connectors.BatchGeminiManaged {
-		document, err := oif.ParseJSON(encoded, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
-		if err != nil || GeminiBatchHasFileReference(document.Root()) {
-			return nil, fault.InvalidRequest("unsupported_parameter", "Gemini batch input cannot use unbound file or cached-content references.", new("file"))
+	var defaults protocols.Object
+	if s.hasDefaults && s.hasEndpoint && url == s.endpoint {
+		defaults = s.defaults
+	} else {
+		defaults, err = s.target.lineDefaults(operation)
+		if err != nil {
+			return nil, untranslatable
+		}
+		if !s.hasDefaults {
+			s.defaults = defaults
+			s.hasDefaults = true
 		}
 	}
-	encodedRequest, err := t.withoutModel(encoded)
+	prepared, _, err := protocols.PrepareTarget(request, encodedWire, string(s.target.Provider.Kind), s.target.Provider.VendorID, s.upstreamModel, defaults, false)
 	if err != nil {
-		return nil, err
+		return nil, untranslatable
 	}
-	if t.Adapter == connectors.BatchGeminiManaged {
-		return json.Marshal(map[string]any{"key": line.CustomID, "request": encodedRequest})
+	doc := prepared.Document()
+	if s.target.Adapter == connectors.BatchGeminiManaged && GeminiBatchHasFileReference(doc.Root()) {
+		return nil, fault.InvalidRequest("unsupported_parameter", "Gemini batch input cannot use unbound file or cached-content references.", new("file"))
 	}
-	return json.Marshal(map[string]any{"custom_id": line.CustomID, "body": encodedRequest})
+	if s.target.Adapter == connectors.BatchMistral || s.target.Adapter == connectors.BatchGeminiManaged {
+		if _, hasModel := doc.Root().Lookup("model"); hasModel {
+			doc, err = oif.Apply(doc, []oif.Change{{Pointer: "/model", Remove: true, Origin: oif.IdentityBinding, Reason: "batch request body omits model"}})
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	encodedRequest := json.RawMessage(doc.Bytes())
+	if s.target.Adapter == connectors.BatchGeminiManaged {
+		return json.Marshal(geminiBatchLine{Key: customID, Request: encodedRequest})
+	}
+	return json.Marshal(managedBatchLine{Body: encodedRequest, CustomID: customID})
 }
 
 func (t LineTarget) lineDefaults(operation wire.LineOperation) (protocols.Object, error) {
 	defaults, _, err := t.Provider.Connector().DefaultsFor(string(operation), t.Model)
 	return defaults, err
-}
-
-func (t LineTarget) encodeRequest(request *wire.Request, upstreamModel string, defaults protocols.Object) ([]byte, error) {
-	if t.Adapter == connectors.BatchGeminiManaged {
-		encoded, _, err := protocols.EncodeTarget(request, wire.Gemini, string(t.Provider.Kind), t.Provider.VendorID, upstreamModel, defaults)
-		return encoded, err
-	}
-	encoded, _, err := protocols.Encode(request, string(t.Provider.Kind), t.Provider.VendorID, upstreamModel, defaults)
-	return encoded, err
-}
-
-func (t LineTarget) withoutModel(encoded []byte) (json.RawMessage, error) {
-	if t.Adapter != connectors.BatchMistral && t.Adapter != connectors.BatchGeminiManaged {
-		return encoded, nil
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		return nil, errors.New("translated batch line is malformed")
-	}
-	return json.Marshal(maps.Collect(func(yield func(string, json.RawMessage) bool) {
-		for name, value := range fields {
-			if name != "model" && !yield(name, value) {
-				return
-			}
-		}
-	}))
 }
 
 func customIDLimit(adapter connectors.BatchAdapter) int {

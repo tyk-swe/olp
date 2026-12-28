@@ -109,6 +109,71 @@ describe('RequestResultsList session refresh', () => {
     expect(page).toHaveBeenCalledTimes(expected + 1);
     expect(summary).toHaveBeenCalledTimes(expected + 1);
   });
+
+  it('mounts SessionTimeline and starts session summary fetch while requests query is still pending', async () => {
+    const listState = requestUrl.state(new URLSearchParams('session_id=sess-parallel'));
+    let resolveRequests!: (response: Response) => void;
+    const pendingRequests = new Promise<Response>((resolve) => {
+      resolveRequests = resolve;
+    });
+
+    const page = vi.fn(() => pendingRequests);
+    const summary = vi.fn(() =>
+      json({
+        session_id: 'sess-parallel',
+        request_count: 3,
+        error_count: 0,
+        total_latency_ms: 900,
+        avg_latency_ms: 300,
+        max_latency_ms: 480,
+        input_tokens: 240,
+        output_tokens: 90,
+        cached_input_tokens: 0,
+        cache_write_input_tokens: 0,
+        estimated_cost: '0.0024',
+        currency: 'USD',
+        unpriced_count: 0
+      })
+    );
+    serve(routes({ 'GET /api/v1/requests': page, 'GET /api/v1/sessions/sess-parallel/summary': summary }), [
+      'read',
+      'usage'
+    ]);
+
+    const { target, value: component } = mountState(({ target }) => {
+      const requests = createQuery(() => requestQueries.page(listState.applied));
+      return mount(RequestResultsList, {
+        target,
+        props: {
+          requests,
+          listState,
+          queryProblem: null,
+          exporting: false,
+          exportError: '',
+          pollInterval: false,
+          onPollChange: () => {},
+          onExport: () => {}
+        },
+        context: getAllContexts()
+      });
+    });
+    onTestFinished(() => unmount(component));
+
+    // Session summary must be requested and rendered before GET /api/v1/requests resolves.
+    await eventually(() => {
+      expect(page).toHaveBeenCalledTimes(1);
+      expect(summary).toHaveBeenCalledTimes(1);
+      expect(target.textContent).toContain('sess-parallel');
+      expect(target.textContent).toContain('3 requests');
+    });
+
+    // Now resolve the requests page and confirm the table populates and page scope updates.
+    resolveRequests(json({ items: [sampleRequests[0]], next_cursor: null }));
+    await eventually(() => {
+      expect(target.querySelectorAll('.desktop-results tbody tr')).toHaveLength(1);
+      expect(target.textContent).toContain('Showing 1 of 3');
+    });
+  });
 });
 
 describe('RequestResultsList accessible names', () => {

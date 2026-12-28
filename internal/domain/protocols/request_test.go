@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -133,5 +134,103 @@ func TestNativeChatRejectsConflictingCallerLimits(t *testing.T) {
 	var refusal *wire.RequestError
 	if !errors.As(err, &refusal) || refusal.Code != "invalid_value" || refusal.Param != "max_completion_tokens" {
 		t.Fatalf("expected invalid_value for max_completion_tokens, got body %s, err %v", body, err)
+	}
+}
+
+func TestValidateAnthropicValueParity(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		family  wire.Format
+		body    string
+		wantErr bool
+	}{
+		{
+			name:   "valid generation",
+			family: wire.Anthropic,
+			body:   `{"model":"claude-route","max_tokens":128,"temperature":0.5,"top_p":0.9,"top_k":40,"messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name:   "valid count tokens",
+			family: wire.AnthropicCount,
+			body:   `{"model":"claude-route","messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name:    "missing max_tokens",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "non-integer max_tokens",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":1.5,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "out of range temperature",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"temperature":2.5,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "out of range top_p",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"top_p":1.1,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "negative top_k",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"top_k":-1,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "non-boolean stream",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"stream":"true","messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "empty messages",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"messages":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "invalid role",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"messages":[{"role":"tool","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "missing content",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"messages":[{"role":"user"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "count tokens with stream true",
+			family:  wire.AnthropicCount,
+			body:    `{"model":"claude-route","stream":true,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			doc, err := oif.ParseJSON([]byte(tc.body), oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(tc.body)})
+			if err != nil {
+				t.Fatalf("oif.ParseJSON failed: %v", err)
+			}
+			valErr := ValidateAnthropicValue(tc.family, doc.Root())
+			_, parseErr := Parse(tc.family, []byte(tc.body), "")
+			if (valErr != nil) != tc.wantErr {
+				t.Fatalf("ValidateAnthropicValue err = %v, wantErr = %v", valErr, tc.wantErr)
+			}
+			if (valErr != nil) != (parseErr != nil) {
+				t.Fatalf("parity mismatch: ValidateAnthropicValue=%v vs Parse=%v", valErr, parseErr)
+			}
+		})
 	}
 }

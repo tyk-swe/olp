@@ -202,3 +202,210 @@ func BenchmarkCandidateEvaluatorApplyPrepared(b *testing.B) {
 		}
 	}
 }
+
+func benchmarkTemplateView(b *testing.B, capCount int) (*View, Route, Route, string) {
+	b.Helper()
+	providerID := uuid.NewString()
+	fixedRouteID := uuid.NewString()
+	fixedTargetID := uuid.NewString()
+	wildcardRouteID := uuid.NewString()
+	wildcardTargetID := uuid.NewString()
+	credID := uuid.NewString()
+	version := 1
+
+	targetModel := fmt.Sprintf("gpt-model-%04d", capCount-1)
+	caps := make([]Capability, 0, capCount+4)
+	for i := range capCount {
+		model := fmt.Sprintf("gpt-model-%04d", i)
+		caps = append(caps, Capability{
+			Model:     model,
+			Operation: "generation",
+			Surface:   "openai",
+			Mode:      "unary",
+		})
+	}
+	caps = append(caps,
+		Capability{Model: targetModel, Operation: "embeddings", Surface: "openai", Mode: "unary"},
+		Capability{Model: targetModel, Operation: "image_generation", Surface: "openai", Mode: "unary"},
+		Capability{Model: targetModel, Operation: "batch", Surface: "openai", Mode: "unary"},
+		Capability{Model: targetModel, Operation: "realtime", Surface: "openai", Mode: "realtime"},
+	)
+
+	ops := []string{"embeddings", "image_generation", "batch", "realtime"}
+	snapshot := Snapshot{
+		Generation: Generation{ID: uuid.NewString(), Ordinal: 1},
+		Providers: map[string]Provider{
+			providerID: {
+				ID:               providerID,
+				Name:             "bench-openai",
+				Enabled:          true,
+				RevisionID:       uuid.NewString(),
+				ActiveCredential: &credID,
+				Identity:         config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", Endpoint: "https://api.openai.com/v1"},
+				Options:          config.Options[string]{VendorID: "openai"},
+				Capabilities:     caps,
+				Slots: []Slot{{
+					ID:                uuid.NewString(),
+					Name:              "default",
+					Enabled:           true,
+					Weight:            1,
+					CredentialID:      &credID,
+					CredentialVersion: &version,
+				}},
+			},
+		},
+		Routes: map[string]Route{
+			"fixed-openai": {
+				ID:             fixedRouteID,
+				Slug:           "fixed-openai",
+				RoutingID:      fixedRouteID,
+				OverallTimeout: 3000,
+				MaxAttempts:    1,
+				Operations:     ops,
+				Fidelity:       RouteFidelity{Mode: FidelityStrict},
+				Targets: []Target{{
+					ID:            fixedTargetID,
+					RoutingID:     fixedTargetID,
+					ProviderID:    providerID,
+					ProviderModel: targetModel,
+					Weight:        1,
+					Timeout:       1000,
+				}},
+			},
+			"openai/*": {
+				ID:             wildcardRouteID,
+				Slug:           "openai/*",
+				RoutingID:      wildcardRouteID,
+				OverallTimeout: 3000,
+				MaxAttempts:    1,
+				Operations:     ops,
+				Fidelity:       RouteFidelity{Mode: FidelityStrict},
+				Targets: []Target{{
+					ID:            wildcardTargetID,
+					RoutingID:     wildcardTargetID,
+					ProviderID:    providerID,
+					ProviderModel: "*",
+					Weight:        1,
+					Timeout:       1000,
+				}},
+			},
+		},
+	}
+	view, err := snapshot.CompiledView()
+	if err != nil {
+		b.Fatal(err)
+	}
+	fixedRoute, _, ok := view.ResolveBoundRoute("fixed-openai")
+	if !ok {
+		b.Fatal("ResolveBoundRoute(fixed-openai) failed")
+	}
+	wildcardRoute, _, ok := view.ResolveBoundRoute("openai/" + targetModel)
+	if !ok {
+		b.Fatal("ResolveBoundRoute(openai/*) failed")
+	}
+	return view, fixedRoute, wildcardRoute, targetModel
+}
+
+func BenchmarkViewOperationTemplate(b *testing.B) {
+	view, fixedRoute, wildcardRoute, _ := benchmarkTemplateView(b, 200)
+	b.Run("fixed", func(b *testing.B) {
+		targetID := fixedRoute.Targets[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tmpl, ok := view.OperationTemplate(&fixedRoute, targetID, "embeddings")
+			if !ok || tmpl == nil {
+				b.Fatal("OperationTemplate(fixed) failed")
+			}
+		}
+	})
+	b.Run("wildcard", func(b *testing.B) {
+		targetID := wildcardRoute.Targets[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tmpl, ok := view.OperationTemplate(&wildcardRoute, targetID, "embeddings")
+			if !ok || tmpl == nil {
+				b.Fatal("OperationTemplate(wildcard) failed")
+			}
+		}
+	})
+}
+
+func BenchmarkViewMediaTemplate(b *testing.B) {
+	view, fixedRoute, wildcardRoute, _ := benchmarkTemplateView(b, 200)
+	b.Run("fixed", func(b *testing.B) {
+		targetID := fixedRoute.Targets[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tmpl, ok := view.MediaTemplate(&fixedRoute, targetID, "image_generation")
+			if !ok || tmpl == nil {
+				b.Fatal("MediaTemplate(fixed) failed")
+			}
+		}
+	})
+	b.Run("wildcard", func(b *testing.B) {
+		targetID := wildcardRoute.Targets[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tmpl, ok := view.MediaTemplate(&wildcardRoute, targetID, "image_generation")
+			if !ok || tmpl == nil {
+				b.Fatal("MediaTemplate(wildcard) failed")
+			}
+		}
+	})
+}
+
+func BenchmarkViewDurableTemplate(b *testing.B) {
+	view, fixedRoute, wildcardRoute, _ := benchmarkTemplateView(b, 200)
+	b.Run("fixed", func(b *testing.B) {
+		targetID := fixedRoute.Targets[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tmpl, ok := view.DurableTemplate(&fixedRoute, targetID)
+			if !ok || tmpl == nil {
+				b.Fatal("DurableTemplate(fixed) failed")
+			}
+		}
+	})
+	b.Run("wildcard", func(b *testing.B) {
+		targetID := wildcardRoute.Targets[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tmpl, ok := view.DurableTemplate(&wildcardRoute, targetID)
+			if !ok || tmpl == nil {
+				b.Fatal("DurableTemplate(wildcard) failed")
+			}
+		}
+	})
+}
+
+func BenchmarkViewRealtimeTemplate(b *testing.B) {
+	view, fixedRoute, wildcardRoute, _ := benchmarkTemplateView(b, 200)
+	b.Run("fixed", func(b *testing.B) {
+		targetID := fixedRoute.Targets[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tmpl, ok := view.RealtimeTemplate(&fixedRoute, targetID)
+			if !ok || tmpl == nil {
+				b.Fatal("RealtimeTemplate(fixed) failed")
+			}
+		}
+	})
+	b.Run("wildcard", func(b *testing.B) {
+		targetID := wildcardRoute.Targets[0].ID
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tmpl, ok := view.RealtimeTemplate(&wildcardRoute, targetID)
+			if !ok || tmpl == nil {
+				b.Fatal("RealtimeTemplate(wildcard) failed")
+			}
+		}
+	})
+}

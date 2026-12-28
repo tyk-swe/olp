@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { useQueryClient } from '@tanstack/svelte-query';
 import { providerKeys, type Provider } from '#lib/domain/providers/api.js';
 import { listProviderModelSnapshot } from '../models/models';
@@ -26,11 +27,12 @@ export function useSavedProvider() {
     adopt(providerId: string) {
       id = providerId;
     },
-    record(provider: Provider, modelId: string, enabled: boolean) {
+    record(provider: Provider, modelIds: readonly string[], enabled: boolean) {
       if (!snapshot) return;
+      const changed = new SvelteSet(modelIds);
       snapshot = {
         provider,
-        items: snapshot.items.map((model) => (model.id === modelId ? { ...model, enabled } : model))
+        items: snapshot.items.map((model) => (changed.has(model.id) ? { ...model, enabled } : model))
       };
     },
     async refetch() {

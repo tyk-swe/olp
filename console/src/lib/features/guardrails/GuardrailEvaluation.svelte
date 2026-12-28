@@ -104,6 +104,10 @@
 
   const selectedCount = $derived(selectedTargets.length);
   const atLimit = $derived(selectedCount >= MAX_TARGETS);
+  const evaluationStatus = $derived.by(() => {
+    if (evaluateAction.busy || evaluateAction.error || !cards) return '';
+    return `Evaluation complete. ${cards.length} ${cards.length === 1 ? 'target' : 'targets'} evaluated.`;
+  });
 
   function toggleCheck(revisionId: string, checked: boolean) {
     if (checked) {
@@ -264,8 +268,10 @@
   </div>
 </form>
 
+<p class="sr-only" role="status" aria-atomic="true">{evaluationStatus}</p>
+
 {#if cards}
-  <section class="compare-results" aria-label="Comparison results" role="status">
+  <section class="compare-results" aria-label="Comparison results">
     <div class="results-toolbar">
       <CheckField label="Show IDs" bind:checked={showIds} />
     </div>
