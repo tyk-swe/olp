@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -8,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/param"
+	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
 func usageRequest(t *testing.T, query string) *http.Request {
@@ -322,5 +325,184 @@ func TestRequestFiltersParseSearchAndHasPayload(t *testing.T) {
 	_, err = api.requestFilters(conflictReq, reader)
 	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
 		t.Fatalf("search + has_payload=false gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+}
+
+func TestParseBreakdownQuery(t *testing.T) {
+	projectA := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	projectB := "bbbbbbbb-cccc-7ddd-8eee-ffffffffffff"
+	principal := authz.Principal{
+		Projects: map[string]string{projectA: authz.RoleViewer},
+	}
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=model&limit=25&project_id="+projectA, nil)
+	filters, dim, limit, err := parseBreakdownQuery(req, principal)
+	if err != nil {
+		t.Fatalf("parseBreakdownQuery: %v", err)
+	}
+	if dim != reports.DimensionModel {
+		t.Fatalf("dimension = %q, want %q", dim, reports.DimensionModel)
+	}
+	if limit != 25 {
+		t.Fatalf("limit = %d, want 25", limit)
+	}
+	if filters.Start.Format(time.RFC3339) != "2026-01-01T00:00:00Z" {
+		t.Fatalf("start = %s, want 2026-01-01T00:00:00Z", filters.Start.Format(time.RFC3339))
+	}
+
+	// Default limit when omitted.
+	defaultLimitReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=provider&project_id="+projectA, nil)
+	_, dim, limit, err = parseBreakdownQuery(defaultLimitReq, principal)
+	if err != nil {
+		t.Fatalf("parseBreakdownQuery default limit: %v", err)
+	}
+	if dim != reports.DimensionProvider || limit != 50 {
+		t.Fatalf("dim=%q limit=%d, want provider/50", dim, limit)
+	}
+
+	// Raw dimension value is forwarded without trimming.
+	paddedDimReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=+model+&project_id="+projectA, nil)
+	_, _, _, err = parseBreakdownQuery(paddedDimReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_dimension" {
+		t.Fatalf("padded dimension gave %d %s, want 400 invalid_dimension", p.Status, p.Code)
+	}
+
+	// Invalid limit is rejected with 400 invalid_limit.
+	badLimitReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=model&limit=0&project_id="+projectA, nil)
+	_, _, _, err = parseBreakdownQuery(badLimitReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_limit" {
+		t.Fatalf("bad limit gave %d %s, want 400 invalid_limit", p.Status, p.Code)
+	}
+
+	// Unauthorized project is rejected with 404 not_found.
+	unauthReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&dimension=model&project_id="+projectB, nil)
+	_, _, _, err = parseBreakdownQuery(unauthReq, principal)
+	if p := usageProblem(t, err); p.Status != 404 || p.Code != "not_found" {
+		t.Fatalf("unauthorized project gave %d %s, want 404 not_found", p.Status, p.Code)
+	}
+}
+
+func TestParseGranularityQuery(t *testing.T) {
+	projectA := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	projectB := "bbbbbbbb-cccc-7ddd-8eee-ffffffffffff"
+	principal := authz.Principal{
+		Projects: map[string]string{projectA: authz.RoleViewer},
+	}
+
+	// Omitted or whitespace-only granularity defaults to hour.
+	for _, query := range []string{
+		"start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id=" + projectA,
+		"start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&granularity=+++&project_id=" + projectA,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/time-series?"+query, nil)
+		_, granularity, err := parseGranularityQuery(req, principal)
+		if err != nil {
+			t.Fatalf("parseGranularityQuery(%q): %v", query, err)
+		}
+		if granularity != reports.GranularityHour {
+			t.Fatalf("granularity = %q, want %q", granularity, reports.GranularityHour)
+		}
+	}
+
+	// Whitespace around a valid granularity is trimmed.
+	dayReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/time-series?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&granularity=+day+&project_id="+projectA, nil)
+	_, granularity, err := parseGranularityQuery(dayReq, principal)
+	if err != nil {
+		t.Fatalf("parseGranularityQuery day: %v", err)
+	}
+	if granularity != reports.GranularityDay {
+		t.Fatalf("granularity = %q, want %q", granularity, reports.GranularityDay)
+	}
+
+	// Invalid granularity is rejected with 400 invalid_granularity.
+	badReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/time-series?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&granularity=week&project_id="+projectA, nil)
+	_, _, err = parseGranularityQuery(badReq, principal)
+	if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_granularity" {
+		t.Fatalf("bad granularity gave %d %s, want 400 invalid_granularity", p.Status, p.Code)
+	}
+
+	// Unauthorized project is rejected with 404 not_found.
+	unauthReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/time-series?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectB, nil)
+	_, _, err = parseGranularityQuery(unauthReq, principal)
+	if p := usageProblem(t, err); p.Status != 404 || p.Code != "not_found" {
+		t.Fatalf("unauthorized project gave %d %s, want 404 not_found", p.Status, p.Code)
+	}
+}
+
+type fakeKeyProjectRow struct {
+	project *string
+	err     error
+}
+
+func (r fakeKeyProjectRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	if ptr, ok := dest[0].(**string); ok {
+		*ptr = r.project
+	}
+	return nil
+}
+
+type fakeKeyProjectQueryer struct {
+	row fakeKeyProjectRow
+}
+
+func (q fakeKeyProjectQueryer) QueryRow(context.Context, string, ...any) pgx.Row {
+	return q.row
+}
+
+func (q fakeKeyProjectQueryer) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, errors.New("unexpected Query call")
+}
+
+func TestAuthorizeRequestProject(t *testing.T) {
+	projectA := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	projectB := "bbbbbbbb-cccc-7ddd-8eee-ffffffffffff"
+	keyID := "11111111-2222-7333-8444-555555555555"
+
+	allProjects := authz.Principal{AllProjects: true, Role: authz.RoleViewer}
+	scopedA := authz.Principal{Projects: map[string]string{projectA: authz.RoleViewer}}
+
+	// Keyless request is allowed for AllProjects without querying DB.
+	got, err := authorizeRequestProject(context.Background(), nil, allProjects, nil, "The request does not exist.")
+	if err != nil || got != nil {
+		t.Fatalf("keyless all-projects = (%v, %v), want (nil, nil)", got, err)
+	}
+
+	// Keyless request is rejected for scoped principal with caller's message.
+	_, err = authorizeRequestProject(context.Background(), nil, scopedA, nil, "The request payload is not available.")
+	if p := usageProblem(t, err); p.Status != http.StatusNotFound || p.Code != "not_found" || p.Detail != "The request payload is not available." {
+		t.Fatalf("keyless scoped = %d %s %q, want 404 not_found payload message", p.Status, p.Code, p.Detail)
+	}
+
+	// Keyed request belonging to authorized project succeeds and returns keyProject.
+	qA := fakeKeyProjectQueryer{row: fakeKeyProjectRow{project: &projectA}}
+	got, err = authorizeRequestProject(context.Background(), qA, scopedA, &keyID, "The request does not exist.")
+	if err != nil || got == nil || *got != projectA {
+		t.Fatalf("authorized keyed request = (%v, %v), want (%s, nil)", got, err, projectA)
+	}
+
+	// Keyed request belonging to another project is rejected with 404 and caller's message.
+	qB := fakeKeyProjectQueryer{row: fakeKeyProjectRow{project: &projectB}}
+	_, err = authorizeRequestProject(context.Background(), qB, scopedA, &keyID, "The request payload is not available.")
+	if p := usageProblem(t, err); p.Status != http.StatusNotFound || p.Code != "not_found" || p.Detail != "The request payload is not available." {
+		t.Fatalf("unauthorized keyed request = %d %s %q, want 404 not_found payload message", p.Status, p.Code, p.Detail)
+	}
+
+	// Database errors from ReadKeyProject are propagated unchanged.
+	dbErr := errors.New("db unavailable")
+	qErr := fakeKeyProjectQueryer{row: fakeKeyProjectRow{err: dbErr}}
+	_, err = authorizeRequestProject(context.Background(), qErr, allProjects, &keyID, "The request does not exist.")
+	if !errors.Is(err, dbErr) {
+		t.Fatalf("db error = %v, want %v", err, dbErr)
 	}
 }
