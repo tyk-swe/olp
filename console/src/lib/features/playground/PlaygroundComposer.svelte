@@ -28,7 +28,7 @@
   } from './imageAttachments';
   import { nativeDialects } from './nativeOperation';
   import { playgroundTemplates } from '#lib/requestTemplates.js';
-  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
+  import { focusAfterRemoval, handoffFocusOnUnmount, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { isJsonObject, parseJson } from '#lib/editing/json.js';
   import { errorMessage } from '#lib/management/http.js';
   import { isApplePlatform } from '#lib/platform.js';
@@ -38,6 +38,7 @@
   let { playground }: { playground: PlaygroundState } = $props();
   const id = $props.id();
   const validationErrorId = `${id}-validation-error`;
+  const imageUrlEntryId = `${id}-image-url-entry`;
 
   function errorIdFor(field: PlaygroundValidationField): string | undefined {
     return playground.validationError && playground.validationField === field ? validationErrorId : undefined;
@@ -289,6 +290,31 @@
       origin,
       getItems: () => threadListEl?.querySelectorAll<HTMLButtonElement>('[data-remove-turn]'),
       fallback: promptTextarea
+    });
+  }
+
+  function removeTurnImage(turnIndex: number, attachmentIndex: number, origin?: Element | null) {
+    playground.removeMessageAttachment(turnIndex, attachmentIndex);
+    void focusAfterRemoval({
+      index: attachmentIndex,
+      origin,
+      container: () => composerEl,
+      getItems: () => threadListEl?.querySelectorAll<HTMLButtonElement>(`[data-remove-turn-image="${turnIndex}"]`),
+      fallback: [
+        () => threadListEl?.querySelector<HTMLButtonElement>(`[data-attach-turn-image="${turnIndex}"]`),
+        promptTextarea
+      ]
+    });
+  }
+
+  function removePromptImage(attachmentIndex: number, origin?: Element | null) {
+    playground.removeInputAttachment(attachmentIndex);
+    void focusAfterRemoval({
+      index: attachmentIndex,
+      origin,
+      container: () => composerEl,
+      getItems: () => composerEl?.querySelectorAll<HTMLButtonElement>('[data-remove-prompt-image]'),
+      fallback: [() => composerEl?.querySelector<HTMLButtonElement>('[data-attach-prompt-image]'), promptTextarea]
     });
   }
 
@@ -655,6 +681,7 @@
                     <Button
                       variant="quiet"
                       small
+                      data-attach-turn-image={index}
                       disabled={(msg.attachments?.length ?? 0) >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
                       aria-label={`Attach image to turn ${index + 1}`}
                       onclick={() => openTurnFilePicker(index)}
@@ -720,8 +747,9 @@
                         variant="quiet"
                         icon
                         small
+                        data-remove-turn-image={index}
                         aria-label={`Remove turn ${index + 1} image ${attIndex + 1}`}
-                        onclick={() => playground.removeMessageAttachment(index, attIndex)}
+                        onclick={(event) => removeTurnImage(index, attIndex, event.currentTarget)}
                       >
                         <NavIcon name="close" size={12} />
                       </Button>
@@ -776,6 +804,7 @@
         />
         <Button
           small
+          data-attach-prompt-image
           disabled={playground.inputAttachments.length >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
           onclick={() => promptFileInputEl?.click()}
         >
@@ -785,6 +814,9 @@
         <Button
           small
           variant="quiet"
+          data-add-image-url
+          aria-expanded={urlEntryOpen}
+          aria-controls={urlEntryOpen ? imageUrlEntryId : undefined}
           disabled={playground.inputAttachments.length >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
           onclick={() => {
             urlEntryOpen = !urlEntryOpen;
@@ -799,7 +831,12 @@
         </small>
       </div>
       {#if urlEntryOpen}
-        <div class="url-entry-row" data-testid="image-url-entry">
+        <div
+          id={imageUrlEntryId}
+          class="url-entry-row"
+          data-testid="image-url-entry"
+          use:handoffFocusOnUnmount={{ container: () => composerEl, target: ['[data-add-image-url]', promptTextarea] }}
+        >
           <div class="url-input-wrap">
             <InputField
               label="Image URL"
@@ -841,8 +878,9 @@
                 variant="quiet"
                 icon
                 small
+                data-remove-prompt-image
                 aria-label={`Remove image ${attIndex + 1}`}
-                onclick={() => playground.removeInputAttachment(attIndex)}
+                onclick={(event) => removePromptImage(attIndex, event.currentTarget)}
               >
                 <NavIcon name="close" size={12} />
               </Button>

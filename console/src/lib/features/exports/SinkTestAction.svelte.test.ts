@@ -117,3 +117,69 @@ it.each([
     }
   }
 );
+
+it('moves focus from Cancel test to Dismiss and restores focus to the trigger when the inline panel closes', async () => {
+  const pending = Promise.withResolvers<TestDeliveryResult>();
+  const { target } = mountWithState(
+    SinkTestAction,
+    {
+      sinkName: 'production-events',
+      label: 'Test saved sink',
+      presentation: 'inline',
+      runTest: (signal) => {
+        signal.addEventListener('abort', () => pending.reject(new DOMException('Aborted', 'AbortError')));
+        return pending.promise;
+      }
+    },
+    { attach: true }
+  );
+
+  const trigger = findButton(target, 'Test saved sink')!;
+  trigger.focus();
+  trigger.click();
+  await eventually(() => expect(findButton(target, 'Cancel test')).toBeDefined());
+
+  const cancelBtn = findButton(target, 'Cancel test')!;
+  cancelBtn.focus();
+  cancelBtn.click();
+
+  await eventually(() => {
+    const dismissBtn = findButton(target, 'Dismiss');
+    expect(dismissBtn).toBeDefined();
+    expect(document.activeElement).toBe(dismissBtn);
+  });
+
+  const dismissBtn = findButton(target, 'Dismiss')!;
+  dismissBtn.click();
+
+  await eventually(() => {
+    expect(target.querySelector('.inline-test-panel')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+it('does not steal focus when the inline panel closes while focus is on an unrelated control', async () => {
+  const { target } = mountWithState(
+    SinkTestAction,
+    {
+      sinkName: 'production-events',
+      presentation: 'inline',
+      runTest: async () => ({ status: 'delivered' as const, duration_ms: 12 })
+    },
+    { attach: true }
+  );
+
+  const externalButton = document.createElement('button');
+  externalButton.textContent = 'Unrelated';
+  target.appendChild(externalButton);
+
+  clickButton(target, 'Send test');
+  await eventually(() => expect(findButton(target, 'Dismiss')).toBeDefined());
+
+  externalButton.focus();
+  expect(document.activeElement).toBe(externalButton);
+
+  clickButton(target, 'Dismiss');
+  await eventually(() => expect(target.querySelector('.inline-test-panel')).toBeNull());
+  expect(document.activeElement).toBe(externalButton);
+});

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
+import { MAX_IMAGE_ATTACHMENTS_PER_MESSAGE } from './imageAttachments';
 import PlaygroundComposer from './PlaygroundComposer.svelte';
 import type { PlaygroundState, PlaygroundValidationField } from './playgroundState.svelte';
 import { parseTools, type PlaygroundTool, type ResponseFormatMode, type ToolChoiceSelection } from './validation';
@@ -231,6 +232,159 @@ describe('PlaygroundComposer focus handoff', () => {
     await Promise.resolve();
 
     const promptTextarea = target.querySelector<HTMLTextAreaElement>('textarea[data-prompt-input]')!;
+    expect(document.activeElement).toBe(promptTextarea);
+  });
+
+  it('moves focus to the next remaining turn image remove button and falls back to the turn attach button or prompt textarea', async () => {
+    const playground = makePlayground([
+      {
+        role: 'user',
+        content: 'Describe these',
+        attachments: [
+          { url: 'https://example.com/a.png', detail: 'auto' },
+          { url: 'https://example.com/b.png', detail: 'auto' }
+        ]
+      }
+    ]);
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const turnRemoveButtons = () => target.querySelectorAll<HTMLButtonElement>('[data-remove-turn-image="0"]');
+    expect(turnRemoveButtons()).toHaveLength(2);
+
+    turnRemoveButtons()[0]!.focus();
+    turnRemoveButtons()[0]!.click();
+    flushSync();
+    await Promise.resolve();
+
+    expect(turnRemoveButtons()).toHaveLength(1);
+    expect(document.activeElement).toBe(turnRemoveButtons()[0]);
+
+    turnRemoveButtons()[0]!.focus();
+    turnRemoveButtons()[0]!.click();
+    flushSync();
+    await Promise.resolve();
+
+    const turnAttachBtn = target.querySelector<HTMLButtonElement>('[data-attach-turn-image="0"]')!;
+    expect(turnRemoveButtons()).toHaveLength(0);
+    expect(document.activeElement).toBe(turnAttachBtn);
+  });
+
+  it('moves focus to the next remaining prompt image remove button and falls back to Attach images', async () => {
+    const playground = makePlayground([]);
+    playground.inputAttachments = [
+      { url: 'https://example.com/1.png', detail: 'auto' },
+      { url: 'https://example.com/2.png', detail: 'auto' }
+    ];
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const promptRemoveButtons = () => target.querySelectorAll<HTMLButtonElement>('[data-remove-prompt-image]');
+    expect(promptRemoveButtons()).toHaveLength(2);
+
+    promptRemoveButtons()[0]!.focus();
+    promptRemoveButtons()[0]!.click();
+    flushSync();
+    await Promise.resolve();
+
+    expect(promptRemoveButtons()).toHaveLength(1);
+    expect(document.activeElement).toBe(promptRemoveButtons()[0]);
+
+    promptRemoveButtons()[0]!.focus();
+    promptRemoveButtons()[0]!.click();
+    flushSync();
+    await Promise.resolve();
+
+    const attachBtn = target.querySelector<HTMLButtonElement>('[data-attach-prompt-image]')!;
+    expect(promptRemoveButtons()).toHaveLength(0);
+    expect(document.activeElement).toBe(attachBtn);
+  });
+
+  it('exposes disclosure ARIA on Add image URL and restores focus on Cancel, Escape, Add, and attachment limit', async () => {
+    const playground = makePlayground([]);
+    const { target } = mountWithState(
+      PlaygroundComposer,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    const addUrlToggle = findButton(target, 'Add image URL')!;
+    const promptTextarea = target.querySelector<HTMLTextAreaElement>('textarea[data-prompt-input]')!;
+
+    // Closed state: aria-expanded="false", no dangling aria-controls
+    expect(addUrlToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(addUrlToggle.getAttribute('aria-controls')).toBeNull();
+
+    // Open state: aria-expanded="true" and aria-controls matches .url-entry-row id
+    addUrlToggle.click();
+    flushSync();
+    const entryRow = target.querySelector<HTMLElement>('[data-testid="image-url-entry"]')!;
+    expect(entryRow.id).toBeTruthy();
+    expect(addUrlToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(addUrlToggle.getAttribute('aria-controls')).toBe(entryRow.id);
+
+    // Close via Cancel -> focus returns to Add image URL
+    const cancelBtn = findButton(entryRow, 'Cancel')!;
+    cancelBtn.focus();
+    cancelBtn.click();
+    flushSync();
+    await Promise.resolve();
+    expect(target.querySelector('[data-testid="image-url-entry"]')).toBeNull();
+    expect(addUrlToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(addUrlToggle.getAttribute('aria-controls')).toBeNull();
+    expect(document.activeElement).toBe(addUrlToggle);
+
+    // Close via Escape -> focus returns to Add image URL
+    addUrlToggle.click();
+    flushSync();
+    const urlInputEsc = target.querySelector<HTMLInputElement>('[data-testid="image-url-entry"] input[type="url"]')!;
+    urlInputEsc.focus();
+    urlInputEsc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+    await Promise.resolve();
+    expect(target.querySelector('[data-testid="image-url-entry"]')).toBeNull();
+    expect(document.activeElement).toBe(addUrlToggle);
+
+    // Close via Add (below limit) -> focus returns to Add image URL
+    addUrlToggle.click();
+    flushSync();
+    const urlInputAdd = target.querySelector<HTMLInputElement>('[data-testid="image-url-entry"] input[type="url"]')!;
+    urlInputAdd.value = 'https://example.com/one.png';
+    urlInputAdd.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    const addBtn = findButton(target.querySelector('[data-testid="image-url-entry"]')!, 'Add')!;
+    addBtn.focus();
+    addBtn.click();
+    flushSync();
+    await Promise.resolve();
+    expect(target.querySelector('[data-testid="image-url-entry"]')).toBeNull();
+    expect(document.activeElement).toBe(addUrlToggle);
+
+    // Close via Add reaching MAX_IMAGE_ATTACHMENTS_PER_MESSAGE -> Add image URL disables, falls back to Prompt textarea
+    playground.inputAttachments = Array.from({ length: MAX_IMAGE_ATTACHMENTS_PER_MESSAGE - 1 }, (_, i) => ({
+      url: `https://example.com/${i + 1}.png`,
+      detail: 'auto' as const
+    }));
+    flushSync();
+    addUrlToggle.click();
+    flushSync();
+    const urlInputMax = target.querySelector<HTMLInputElement>('[data-testid="image-url-entry"] input[type="url"]')!;
+    urlInputMax.value = 'https://example.com/final.png';
+    urlInputMax.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    const addMaxBtn = findButton(target.querySelector('[data-testid="image-url-entry"]')!, 'Add')!;
+    addMaxBtn.focus();
+    addMaxBtn.click();
+    flushSync();
+    await Promise.resolve();
+    expect(target.querySelector('[data-testid="image-url-entry"]')).toBeNull();
+    expect(addUrlToggle.disabled).toBe(true);
     expect(document.activeElement).toBe(promptTextarea);
   });
 });
