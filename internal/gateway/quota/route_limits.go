@@ -30,7 +30,7 @@ func (req KeyRequest) routeBoundary(l *keyauthority.ApplicableLimits) (callerBou
 	request, owner := req.reservation(l, keyauthority.Route, false)
 	route := l.Route()
 	boundary := newCallerBoundary(request, owner, "This request exceeds the API key token limit for this route.", func(ex *limits.ExceededError) *fault.Error {
-		failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis)
+		failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry)
 		param := "route_limits." + route
 		failure.Param = &param
 		failure.Message = "The API key limit for this route was exhausted."

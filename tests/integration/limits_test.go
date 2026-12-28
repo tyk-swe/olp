@@ -382,3 +382,89 @@ func TestTotalBudgetDurationChangeRequiresReconciliation(t *testing.T) {
 		t.Fatalf("reverting to lifetime should recover historical spend: %v", err)
 	}
 }
+
+func TestLifetimeTotalCostRetrySemantics(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	runner := newRunner(t)
+	now := time.Now().UTC()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	dayEnd := dayStart.Add(24 * time.Hour)
+	weekEnd := dayStart.Add(7 * 24 * time.Hour)
+	monthEnd := dayStart.AddDate(0, 1, 0)
+
+	install := func(ownerID string, totalStart, totalEnd time.Time, totalAccrued string) {
+		t.Helper()
+		snap := limits.Snapshot{
+			Basis:   limits.BasisCost,
+			OwnerID: ownerID,
+			Windows: limits.Windows{
+				DailyID: 1, DailyStart: dayStart, DailyEnd: dayEnd,
+				WeeklyID: 1, WeeklyStart: dayStart, WeeklyEnd: weekEnd,
+				MonthlyID: 1, MonthlyStart: dayStart, MonthlyEnd: monthEnd,
+				HasTotal: true, TotalID: max(1, totalStart.Unix()), TotalStart: totalStart, TotalEnd: totalEnd,
+			},
+			DailyAccrued: "0", WeeklyAccrued: "0", MonthlyAccrued: "0", TotalAccrued: totalAccrued,
+		}
+		if _, err := runner.InstallSnapshot(ctx, snap, &scripts.Durable{Open: "0"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("permanent lifetime accrued exhaustion returns NoRetry and RetryAfter 0", func(t *testing.T) {
+		t.Parallel()
+		ownerID := uuid.NewString()
+		install(ownerID, now.Add(-time.Hour), limits.LifetimeWindowEnd, "10")
+		caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: ownerID, Basis: limits.BasisCost}, Total: "10"}
+		err := runner.ReserveCost(ctx, caps, "1", uuid.NewString(), time.Minute)
+		ex := refusal(err)
+		if ex.Dimension != limits.DimensionTotalCost || !ex.NoRetry || ex.RetryAfter != 0 || ex.Estimate {
+			t.Fatalf("permanent accrued lifetime refusal = %+v, want DimensionTotalCost NoRetry=true RetryAfter=0 Estimate=false", ex)
+		}
+	})
+
+	t.Run("permanent lifetime estimate exhaustion returns NoRetry and RetryAfter 0 even alongside daily cap", func(t *testing.T) {
+		t.Parallel()
+		ownerID := uuid.NewString()
+		install(ownerID, now.Add(-time.Hour), limits.LifetimeWindowEnd, "8")
+		caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: ownerID, Basis: limits.BasisCost}, Daily: "1", Total: "10"}
+		err := runner.ReserveCost(ctx, caps, "3", uuid.NewString(), time.Minute)
+		ex := refusal(err)
+		if ex.Dimension != limits.DimensionTotalCost || !ex.NoRetry || ex.RetryAfter != 0 || !ex.Estimate {
+			t.Fatalf("permanent estimate lifetime refusal = %+v, want DimensionTotalCost NoRetry=true RetryAfter=0 Estimate=true", ex)
+		}
+	})
+
+	t.Run("pending-lease contention on lifetime budget returns 1s RetryAfter without NoRetry", func(t *testing.T) {
+		t.Parallel()
+		ownerID := uuid.NewString()
+		install(ownerID, now.Add(-time.Hour), limits.LifetimeWindowEnd, "4")
+		caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: ownerID, Basis: limits.BasisCost}, Total: "10"}
+		if err := runner.ReserveCost(ctx, caps, "6", uuid.NewString(), time.Minute); err != nil {
+			t.Fatalf("initial reserve failed: %v", err)
+		}
+		err := runner.ReserveCost(ctx, caps, "5", uuid.NewString(), time.Minute)
+		ex := refusal(err)
+		if ex.Dimension != limits.DimensionTotalCost || ex.NoRetry || ex.RetryAfter != time.Second || !ex.Estimate {
+			t.Fatalf("pending-lease lifetime refusal = %+v, want DimensionTotalCost NoRetry=false RetryAfter=1s Estimate=true", ex)
+		}
+		checkEx := refusal(runner.CheckCost(ctx, caps))
+		if checkEx.Dimension != limits.DimensionTotalCost || checkEx.NoRetry || checkEx.RetryAfter != time.Second {
+			t.Fatalf("read-only pending-lease lifetime refusal = %+v, want DimensionTotalCost NoRetry=false RetryAfter=1s", checkEx)
+		}
+	})
+
+	t.Run("custom-duration resetting total_cost returns exact window TTL without NoRetry", func(t *testing.T) {
+		t.Parallel()
+		ownerID := uuid.NewString()
+		totalStart := now.Add(-15 * time.Minute)
+		totalEnd := totalStart.Add(time.Hour)
+		install(ownerID, totalStart, totalEnd, "10")
+		caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: ownerID, Basis: limits.BasisCost}, Total: "10", Duration: time.Hour}
+		err := runner.ReserveCost(ctx, caps, "1", uuid.NewString(), time.Minute)
+		ex := refusal(err)
+		if ex.Dimension != limits.DimensionTotalCost || ex.NoRetry || ex.RetryAfter <= 30*time.Minute || ex.RetryAfter > time.Hour {
+			t.Fatalf("resetting total_cost refusal = %+v, want DimensionTotalCost NoRetry=false RetryAfter in (30m, 1h]", ex)
+		}
+	})
+}

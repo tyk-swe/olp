@@ -108,10 +108,10 @@ func LimitsUnavailable() *fault.Error {
 }
 
 func RateLimited(dimension limits.Dimension, retryAfter time.Duration, estimate bool) *fault.Error {
-	return RateLimitedBasis(dimension, retryAfter, estimate, limits.BasisCost)
+	return RateLimitedBasis(dimension, retryAfter, estimate, limits.BasisCost, false)
 }
 
-func RateLimitedBasis(dimension limits.Dimension, retryAfter time.Duration, estimate bool, basis limits.Basis) *fault.Error {
+func RateLimitedBasis(dimension limits.Dimension, retryAfter time.Duration, estimate bool, basis limits.Basis, noRetry bool) *fault.Error {
 	code, message := "rate_limit_exceeded", "The API key rate limit was exceeded."
 	switch dimension {
 	case limits.DimensionRequests:
@@ -136,13 +136,17 @@ func RateLimitedBasis(dimension limits.Dimension, retryAfter time.Duration, esti
 			message = "The API key " + budgetKind + " was exhausted. Unpriced attempts accrue 0."
 		}
 	}
-	return &fault.Error{
-		Status:     http.StatusTooManyRequests,
-		Type:       "rate_limit_error",
-		Code:       code,
-		Message:    message,
-		RetryAfter: retryHint(dimension, retryAfter),
+	err := &fault.Error{
+		Status:  http.StatusTooManyRequests,
+		Type:    "rate_limit_error",
+		Code:    code,
+		Message: message,
+		NoRetry: noRetry,
 	}
+	if !noRetry {
+		err.RetryAfter = retryHint(dimension, retryAfter)
+	}
+	return err
 }
 
 func retryHint(dimension limits.Dimension, retryAfter time.Duration) time.Duration {

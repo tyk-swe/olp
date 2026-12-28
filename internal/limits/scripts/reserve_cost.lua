@@ -131,6 +131,7 @@ if weekly_hi ~= nil then
 end
 
 local total_state, total_spent_hi, total_spent_lo = "disabled", 0, 0
+local total_lifetime = total_hi ~= nil and string.sub(ARGV[9], 1, 6) == "until:"
 if total_hi ~= nil then
   total_state, total_spent_hi, total_spent_lo, total_ttl, total_window = read_state(
     KEYS[7], {"window", "accrued"}, now_ms, ARGV[9]
@@ -188,7 +189,7 @@ if weekly_state == "current" and compare_amount(weekly_spent_hi, weekly_spent_lo
   return {RESPONSE_VERSION, 0, "weekly_cost", week_ttl, day_window, month_window}
 end
 if total_state == "current" and compare_amount(total_spent_hi, total_spent_lo, total_hi, total_lo) > (verify and 0 or -1) then
-  return {RESPONSE_VERSION, 0, "total_cost", total_ttl, day_window, month_window}
+  return {RESPONSE_VERSION, 0, "total_cost", total_lifetime and 0 or total_ttl, day_window, month_window}
 end
 
 -- Only authoritative snapshots may initialize a window. Missing state can
@@ -257,7 +258,7 @@ if priced then
   -- How long to wait before a window that cannot hold the request may admit it,
   -- or nil when it can. Waiting only helps when in-flight reservations are what
   -- stands in the way: spent plus this request alone would still fit.
-  local function wait_for(limit_hi, limit_lo, spent_hi, spent_lo, window_ttl)
+  local function wait_for(limit_hi, limit_lo, spent_hi, spent_lo, window_ttl, permanent)
     local total_hi, total_lo = add_amount(spent_hi, spent_lo, held_hi, held_lo)
     if compare_amount(total_hi, total_lo, limit_hi, limit_lo) <= 0 then
       return nil
@@ -265,6 +266,9 @@ if priced then
     local alone_hi, alone_lo = add_amount(spent_hi, spent_lo, amount_hi, amount_lo)
     if compare_amount(alone_hi, alone_lo, limit_hi, limit_lo) <= 0 then
       return math.min(window_ttl, PENDING_RETRY_MS)
+    end
+    if permanent then
+      return 0
     end
     return window_ttl
   end
@@ -290,8 +294,8 @@ if priced then
     end
   end
   if total_hi ~= nil then
-    local wait = wait_for(total_hi, total_lo, total_spent_hi, total_spent_lo, total_ttl)
-    if wait ~= nil and (refused == nil or wait > retry) then
+    local wait = wait_for(total_hi, total_lo, total_spent_hi, total_spent_lo, total_ttl, total_lifetime)
+    if wait ~= nil and (refused == nil or wait == 0 or wait > retry) then
       refused, retry = "total_cost", wait
     end
   end

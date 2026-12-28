@@ -114,7 +114,7 @@ func decodeCost(value any, basis limits.Basis) error {
 	switch {
 	case h.status == 1 && h.detail == "ok" && h.retry == 0:
 		return nil
-	case h.status == 0 && h.retry >= 1:
+	case h.status == 0:
 		return costExceeded(h, basis)
 	case failed && h.detail == "uninitialized_durable_cost_state":
 		return ErrDurableMissing
@@ -152,6 +152,15 @@ func costExceeded(h head, basis limits.Basis) error {
 	for _, window := range costWindows {
 		name := string(window.dimension)
 		if (h.detail == name || h.detail == name+"_estimate") && h.retry <= window.longest {
+			if h.retry == 0 {
+				if window.dimension != limits.DimensionTotalCost {
+					return limits.ErrUnexpectedResponse
+				}
+				return &limits.ExceededError{
+					Dimension: window.dimension, Basis: basis, Estimate: h.detail != name,
+					NoRetry: true,
+				}
+			}
 			return &limits.ExceededError{
 				Dimension: window.dimension, Basis: basis, Estimate: h.detail != name,
 				RetryAfter: time.Duration(h.retry) * time.Millisecond,

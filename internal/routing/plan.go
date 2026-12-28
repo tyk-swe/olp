@@ -124,6 +124,9 @@ type Decision struct {
 	// EstimatedCost is the attempt's cost bound pair for a simulation, null
 	// when the target's price cannot bound or no demand is known.
 	EstimatedCost *EstimatedCost `json:"estimated_cost"`
+	// RetryAfter carries an exhausted supply spend cap's reset duration from
+	// pre-dispatch probing into gateway fault construction.
+	RetryAfter time.Duration `json:"-"`
 }
 
 // EstimatedCost is the minimum and maximum one attempt on a target could

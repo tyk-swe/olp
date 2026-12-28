@@ -392,6 +392,95 @@ func TestRouteBudgetExhaustionBeforeDispatch(t *testing.T) {
 	}
 }
 
+type routeBudgetExhaustedWithTTL struct {
+	unreachableValkey
+	retryMS int64
+}
+
+func (c routeBudgetExhaustedWithTTL) Pipeline(context.Context, ...[]string) ([]any, error) {
+	return []any{[]any{int64(1), int64(0), "daily_cost", c.retryMS, int64(1), int64(2)}}, nil
+}
+
+type dispatchCapExhausted struct {
+	retryMS int64
+}
+
+func (c dispatchCapExhausted) replyFor(cmd []string) any {
+	// Pre-dispatch Supply check passes ("check" is ARGV[3]), dispatch Reserve fails with daily_cost.
+	if slices.Contains(cmd, "check") {
+		return []any{int64(1), int64(1), "ok", int64(0), int64(1), int64(2)}
+	}
+	return []any{int64(1), int64(0), "daily_cost", c.retryMS, int64(1), int64(2)}
+}
+
+func (c dispatchCapExhausted) Do(_ context.Context, cmd ...string) (any, error) {
+	return c.replyFor(cmd), nil
+}
+
+func (c dispatchCapExhausted) Pipeline(_ context.Context, cmds ...[]string) ([]any, error) {
+	replies := make([]any, len(cmds))
+	for i, cmd := range cmds {
+		replies[i] = c.replyFor(cmd)
+	}
+	return replies, nil
+}
+
+func TestSupplyBudgetExhaustedEmitsRetryAfter(t *testing.T) {
+	t.Parallel()
+
+	assertSupplyBudget := func(t *testing.T, resp *http.Response, wantRetryAfter string) {
+		t.Helper()
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", resp.StatusCode)
+		}
+		var decoded struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+			t.Fatalf("decode body: %v", err)
+		}
+		if decoded.Error.Code != "supply_budget_exhausted" {
+			t.Fatalf("code = %q, want %q", decoded.Error.Code, "supply_budget_exhausted")
+		}
+		if got := resp.Header.Get("Retry-After"); got != wantRetryAfter {
+			t.Fatalf("Retry-After = %q, want %q", got, wantRetryAfter)
+		}
+		if got := resp.Header.Get("X-Should-Retry"); got != "" {
+			t.Fatalf("X-Should-Retry = %q, want empty", got)
+		}
+	}
+
+	t.Run("pre-dispatch route_budget_exhausted preserves Retry-After", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, Config{}, limitsWithClient(t, routeBudgetExhaustedWithTTL{retryMS: 120_000}))
+		h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
+			route := s.Routes[routeSlug]
+			route.Targets = route.Targets[:1]
+			route.Budget = &routing.CostLimits{DailyCostLimit: new("1")}
+			s.Routes[routeSlug] = route
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(entryChat), nil)
+		defer func() { _ = resp.Body.Close() }()
+		assertSupplyBudget(t, resp, "120")
+	})
+
+	t.Run("dispatch-time cap refusal preserves Retry-After", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, Config{}, limitsWithClient(t, dispatchCapExhausted{retryMS: 45_000}))
+		h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
+			route := s.Routes[routeSlug]
+			route.Targets = route.Targets[:1]
+			route.Budget = &routing.CostLimits{DailyCostLimit: new("1")}
+			s.Routes[routeSlug] = route
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(entryChat), nil)
+		defer func() { _ = resp.Body.Close() }()
+		assertSupplyBudget(t, resp, "45")
+	})
+}
+
 func TestRouteRetryRulesAndFallbackErrors(t *testing.T) {
 	const always = 1 << 20
 	brief := routing.Retry{classRateLimit: {MaxRetries: 2, BaseBackoffMS: 1, MaxBackoffMS: 1}}

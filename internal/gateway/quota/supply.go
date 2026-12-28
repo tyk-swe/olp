@@ -55,7 +55,11 @@ func (a *Admission) ReadSupply(ctx context.Context, query routing.SupplyQuery) *
 	for i, cap := range query.Caps {
 		caps[i] = admission.CapProbe{OwnerID: cap.OwnerID, Daily: cap.Limits.DailyCostLimit, Monthly: cap.Limits.MonthlyCostLimit}
 	}
-	state := &routing.SupplyState{Headroom: map[routing.SlotModel]float64{}, Spend: map[string]routing.Spend{}}
+	state := &routing.SupplyState{
+		Headroom:        map[routing.SlotModel]float64{},
+		Spend:           map[string]routing.Spend{},
+		SpendRetryAfter: map[string]time.Duration{},
+	}
 	if len(quotas) == 0 && len(caps) == 0 {
 		return state
 	}
@@ -80,11 +84,14 @@ func (a *Admission) ReadSupply(ctx context.Context, query routing.SupplyQuery) *
 		}
 	}
 	for i, cap := range caps {
-		switch spend[i] {
+		switch spend[i].State {
 		case admission.CapAvailable:
 			state.Spend[cap.OwnerID] = routing.SpendAvailable
 		case admission.CapExhausted:
 			state.Spend[cap.OwnerID] = routing.SpendExhausted
+			if spend[i].RetryAfter > 0 {
+				state.SpendRetryAfter[cap.OwnerID] = spend[i].RetryAfter
+			}
 		}
 	}
 	return state
