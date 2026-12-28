@@ -331,7 +331,7 @@
               {@render captureNote(request)}
             </div>
           </div>
-          <dl class="stack">
+          <dl class="fact-grid fact-grid-2">
             <div>
               <dt>Started</dt>
               <dd>{formatDate(request.started_at)}</dd>
@@ -493,20 +493,8 @@
     margin-top: 0.15rem;
     color: var(--foreground-muted);
   }
-  dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-top: var(--space);
-  }
-  dl div {
-    min-width: 0;
-  }
-  dt {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  dd {
-    overflow-wrap: anywhere;
-    margin-top: 0.15rem;
+  .mobile-results dl {
+    --fact-dd-gap: 0.15rem;
   }
   @media (max-width: 40rem) {
     .desktop-results :global(.scroll-table) {

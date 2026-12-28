@@ -6,7 +6,7 @@
 </script>
 
 {#if routing}
-  <dl class="stack" aria-label="Credential and routing provenance">
+  <dl class="fact-grid fact-grid-auto fact-grid-divided" aria-label="Credential and routing provenance">
     {#if routing.policy}<div>
         <dt>Routing policy</dt>
         <dd class="mono">
@@ -77,23 +77,3 @@
     </div>
   </dl>
 {/if}
-
-<style>
-  dl {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
-    margin-top: var(--space);
-    padding-top: var(--space);
-    border-top: 1px solid var(--border-hairline);
-  }
-  dl div {
-    min-width: 0;
-  }
-  dt {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  dd {
-    overflow-wrap: anywhere;
-    margin-top: 0.25rem;
-  }
-</style>

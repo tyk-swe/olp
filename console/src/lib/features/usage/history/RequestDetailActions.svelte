@@ -1,13 +1,12 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { requestKeys } from '#lib/domain/requests/api.js';
-  import { lookupRoute, routeKeys } from '#lib/domain/routes/api.js';
+  import { useRouteLookup } from '#lib/domain/routes/lookup.svelte.js';
   import { buildPlaygroundReplayHref } from '#lib/features/playground/playgroundParams.js';
-  import { UUID } from '#lib/listing/filters.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createRequestFeedback, type RequestDetail } from './api.js';
@@ -32,15 +31,7 @@
     feedbackNotice = '';
   });
 
-  const routeLookup = createQuery(() => {
-    const route = data.route?.trim() ?? '';
-    const canRead = UUID.test(route) ? role.allows('GET /api/v1/routes/{route_id}') : role.allows('GET /api/v1/routes');
-    return {
-      queryKey: routeKeys.lookup(route),
-      queryFn: ({ signal }) => lookupRoute(route, signal),
-      enabled: Boolean(route) && canRead
-    };
-  });
+  const routeLookup = useRouteLookup(() => data.route);
 
   const feedbackMutation = createMutation(() => ({
     mutationFn: (payload: { value: number; weight: number }) =>
