@@ -583,7 +583,7 @@ func mergePendingWords(existing map[string]bool, ids []string) map[string]bool {
 }
 
 func errorOutcome(r compiledEntry) guardrail.Outcome {
-	if r.definition.OnError == guardrail.FailClosed && !r.entry.Monitor {
+	if r.definition.OnError == guardrail.FailClosed && r.enforcesUnavailable() {
 		return guardrail.FailedClosed
 	}
 	return guardrail.FailedOpen

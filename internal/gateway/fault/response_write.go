@@ -119,8 +119,16 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 		return fmt.Errorf("%w: %v", ErrClientWrite, err)
 	}
 	switch sw.Family {
+	case wire.Chat, wire.Completions:
+		sw.trackOpenAIStreamFrame(frame)
 	case wire.Responses:
 		sw.trackResponsesFrame(frame)
+	case wire.Anthropic:
+		sw.trackAnthropicFrame(frame)
+	case wire.Gemini, wire.GeminiStream:
+		sw.trackGeminiFrame(frame)
+	case wire.Bedrock:
+		sw.trackBedrockFrame(frame)
 	case wire.GeminiInteractions:
 		sw.trackGeminiInteractionsFrame(frame)
 	}
@@ -253,11 +261,22 @@ func scanSSEFrame(frame []byte, onEvent func(name []byte), onData func(data []by
 	flushEvent()
 }
 
+func (sw *StreamWriter) trackOpenAIStreamFrame(frame []byte) {
+	if sw.terminalDelivered || !bytes.Contains(frame, []byte("[DONE]")) {
+		return
+	}
+	scanSSEFrame(frame, nil, func(data []byte) {
+		if bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]")) {
+			sw.terminalDelivered = true
+		}
+	})
+}
+
 func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 	scanSSEFrame(
 		frame,
 		func(name []byte) {
-			if bytes.Equal(name, []byte("response.failed")) || bytes.Equal(name, []byte("error")) {
+			if wire.IsTerminalResponseEvent(string(name)) || bytes.Equal(name, []byte("error")) {
 				sw.terminalDelivered = true
 			}
 		},
@@ -267,7 +286,7 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 				SequenceNumber *int   `json:"sequence_number"`
 			}
 			if err := json.Unmarshal(data, &envelope); err == nil {
-				if envelope.Type == "response.failed" || envelope.Type == "error" {
+				if wire.IsTerminalResponseEvent(envelope.Type) || envelope.Type == "error" {
 					sw.terminalDelivered = true
 				}
 				if envelope.SequenceNumber != nil {
@@ -280,6 +299,80 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 			}
 		},
 	)
+}
+
+func (sw *StreamWriter) trackAnthropicFrame(frame []byte) {
+	if sw.terminalDelivered || (!bytes.Contains(frame, []byte("message_stop")) && !bytes.Contains(frame, []byte("error")) && !bytes.Contains(frame, []byte(`\u`))) {
+		return
+	}
+	scanSSEFrame(
+		frame,
+		func(name []byte) {
+			if bytes.Equal(name, []byte("message_stop")) || bytes.Equal(name, []byte("error")) {
+				sw.terminalDelivered = true
+			}
+		},
+		func(data []byte) {
+			if sw.terminalDelivered {
+				return
+			}
+			var envelope struct {
+				Type string `json:"type"`
+			}
+			if err := json.Unmarshal(data, &envelope); err == nil {
+				if envelope.Type == "message_stop" || envelope.Type == "error" {
+					sw.terminalDelivered = true
+				}
+			}
+		},
+	)
+}
+
+func (sw *StreamWriter) trackGeminiFrame(frame []byte) {
+	if sw.terminalDelivered || (!bytes.Contains(frame, []byte("finishReason")) && !bytes.Contains(frame, []byte("promptFeedback")) && !bytes.Contains(frame, []byte(`\u`))) {
+		return
+	}
+	scanSSEFrame(frame, nil, func(data []byte) {
+		if sw.terminalDelivered {
+			return
+		}
+		var envelope struct {
+			Candidates []struct {
+				FinishReason string `json:"finishReason"`
+			} `json:"candidates"`
+			PromptFeedback json.RawMessage `json:"promptFeedback"`
+		}
+		if err := json.Unmarshal(data, &envelope); err == nil {
+			for _, candidate := range envelope.Candidates {
+				if candidate.FinishReason != "" {
+					sw.terminalDelivered = true
+					return
+				}
+			}
+			if len(envelope.Candidates) == 0 && len(envelope.PromptFeedback) > 0 && !bytes.Equal(bytes.TrimSpace(envelope.PromptFeedback), []byte("null")) {
+				sw.terminalDelivered = true
+			}
+		}
+	})
+}
+
+func (sw *StreamWriter) trackBedrockFrame(frame []byte) {
+	if sw.terminalDelivered || !bytes.Contains(frame, []byte("messageStop")) {
+		return
+	}
+	dec := eventstream.NewDecoder()
+	r := bytes.NewReader(frame)
+	var buf []byte
+	for r.Len() > 0 {
+		msg, err := dec.Decode(r, buf)
+		if err != nil {
+			return
+		}
+		if h := msg.Headers.Get(":event-type"); h != nil && h.String() == "messageStop" {
+			sw.terminalDelivered = true
+			return
+		}
+	}
 }
 
 func (sw *StreamWriter) trackGeminiInteractionsFrame(frame []byte) {
