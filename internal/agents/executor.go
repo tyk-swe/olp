@@ -24,6 +24,8 @@ const (
 	ErrPushNotificationNotSupported Failure = "Push notification not supported"
 	ErrUnsupportedOperation         Failure = "Unsupported operation"
 	ErrUnsupportedContentType       Failure = "Unsupported content type"
+	ErrInvalidAgentResponse         Failure = "Invalid agent response"
+	ErrExtendedCardNotConfigured    Failure = "Extended card not configured"
 	ErrExtensionSupportRequired     Failure = "Extension support required"
 	ErrVersionNotSupported          Failure = "Version not supported"
 	ErrUnboundedWork                Failure = "A finite budget requires a declared remote work bound"
@@ -125,6 +127,10 @@ func upstreamError(err error) error {
 		return ErrUnsupportedOperation
 	case errors.Is(err, protocol.ErrUnsupportedContentType):
 		return ErrUnsupportedContentType
+	case errors.Is(err, protocol.ErrInvalidAgentResponse):
+		return ErrInvalidAgentResponse
+	case errors.Is(err, protocol.ErrExtendedCardNotConfigured):
+		return ErrExtendedCardNotConfigured
 	case errors.Is(err, protocol.ErrExtensionSupportRequired):
 		return ErrExtensionSupportRequired
 	case errors.Is(err, protocol.ErrVersionNotSupported):
