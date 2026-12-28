@@ -267,6 +267,14 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 		{"anthropic slash", "/anthropic/v1/models/anthropic/claude-sonnet-4-6", "anthropic/claude-sonnet-4-6", false},
 		{"gemini v1 slash", "/gemini/v1/models/anthropic/claude-sonnet-4-6", "models/anthropic/claude-sonnet-4-6", true},
 		{"gemini v1beta slash", "/gemini/v1beta/models/anthropic/claude-sonnet-4-6", "models/anthropic/claude-sonnet-4-6", true},
+		{"openai wildcard", "/v1/models/anthropic/*", "anthropic/*", false},
+		{"openai encoded wildcard", "/v1/models/anthropic%2F*", "anthropic/*", false},
+		{"anthropic wildcard", "/anthropic/v1/models/anthropic/*", "anthropic/*", false},
+		{"anthropic encoded wildcard", "/anthropic/v1/models/anthropic%2F*", "anthropic/*", false},
+		{"gemini v1 wildcard", "/gemini/v1/models/anthropic/*", "models/anthropic/*", true},
+		{"gemini v1 encoded wildcard", "/gemini/v1/models/anthropic%2F*", "models/anthropic/*", true},
+		{"gemini v1beta wildcard", "/gemini/v1beta/models/anthropic/*", "models/anthropic/*", true},
+		{"gemini v1beta encoded wildcard", "/gemini/v1beta/models/anthropic%2F*", "models/anthropic/*", true},
 	} {
 		rec = httptest.NewRecorder()
 		mux.ServeHTTP(rec, readRequest(tc.path))
@@ -290,13 +298,27 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 		}
 	}
 
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, readRequest("/v1/models/anthropic/claude-opus-4"))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for unauthorized exact route override, got %d", rec.Code)
+	for _, path := range []string{
+		"/v1/models/anthropic/claude-opus-4",
+		"/v1/models/anthropic/private/*",
+		"/v1/models/anthropic%2Fprivate%2F*",
+		"/anthropic/v1/models/anthropic/private/*",
+		"/gemini/v1/models/anthropic/private/*",
+		"/gemini/v1beta/models/anthropic/private/*",
+		"/v1/models/unknown/*",
+		"/v1/models/anthropic/unknown/*",
+		"/anthropic/v1/models/unknown/*",
+		"/gemini/v1/models/unknown/*",
+		"/gemini/v1beta/models/unknown/*",
+	} {
+		rec = httptest.NewRecorder()
+		mux.ServeHTTP(rec, readRequest(path))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for %s, got %d (%s)", path, rec.Code, rec.Body)
+		}
 	}
 
-	// Unrestricted key can retrieve multi-slash slugs through http.ServeMux.
+	// Unrestricted key can retrieve multi-slash slugs and nested wildcard slugs through http.ServeMux.
 	fullMux := catalogMux(buildHandler(true, nil))
 	for _, tc := range []struct {
 		path   string
@@ -306,6 +328,11 @@ func TestWildcardModelsDiscoveryAndExpansion(t *testing.T) {
 		{"/v1/models/anthropic/private/example", "anthropic/private/example", false},
 		{"/anthropic/v1/models/anthropic/private/example", "anthropic/private/example", false},
 		{"/gemini/v1beta/models/anthropic/private/example", "models/anthropic/private/example", true},
+		{"/v1/models/anthropic/private/*", "anthropic/private/*", false},
+		{"/v1/models/anthropic%2Fprivate%2F*", "anthropic/private/*", false},
+		{"/anthropic/v1/models/anthropic/private/*", "anthropic/private/*", false},
+		{"/gemini/v1/models/anthropic/private/*", "models/anthropic/private/*", true},
+		{"/gemini/v1beta/models/anthropic/private/*", "models/anthropic/private/*", true},
 	} {
 		rec = httptest.NewRecorder()
 		fullMux.ServeHTTP(rec, readRequest(tc.path))
