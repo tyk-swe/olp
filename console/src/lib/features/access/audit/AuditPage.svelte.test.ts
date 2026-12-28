@@ -166,8 +166,15 @@ describe('AuditPage structured pickers and resource links', () => {
       flushSync();
 
       await eventually(() => {
-        const diffRegion = target.querySelector('[role="region"][aria-label="Change diff"]');
+        const diffCell = target.querySelector('tr.diff-row > td.diff-cell[colspan="8"]');
+        const diffViewport = diffCell?.querySelector('.diff-viewport');
+        const diffRegion = diffViewport?.querySelector('[role="region"][aria-label="Change diff"]');
         expect(diffRegion).not.toBeNull();
+        expect(diffRegion?.querySelectorAll('.diff-entry')).toHaveLength(2);
+        const sideLabels = [...(diffRegion?.querySelectorAll('.diff-side-label') ?? [])].map((el) =>
+          el.textContent?.trim()
+        );
+        expect(sideLabels).toEqual(['Before', 'After', 'Before', 'After']);
         expect(diffRegion?.textContent).toContain('Old Provider');
         expect(diffRegion?.textContent).toContain('New Provider');
         expect(diffRegion?.textContent).toContain('max_budget');
@@ -185,5 +192,37 @@ describe('AuditPage structured pickers and resource links', () => {
       createUrl.mockRestore();
       revokeUrl.mockRestore();
     }
+  });
+
+  it('keeps multiple expanded inline diffs open simultaneously inside sticky diff viewports', async () => {
+    const multiDiffEvents = [
+      auditEvents[0],
+      { ...auditEvents[1], before_value: { retention_days: 30 }, after_value: { retention_days: 90 } }
+    ];
+    serve(routes({ 'GET /api/v1/audit': { items: multiDiffEvents }, 'GET /api/v1/users': { items: [] } }), [
+      'read',
+      'access_read'
+    ]);
+
+    const { target } = mountWithState(AuditPage, {}, { attach: true });
+
+    await eventually(() => {
+      const diffButtons = [...target.querySelectorAll('button')].filter((b) => b.textContent?.includes('View diff'));
+      expect(diffButtons).toHaveLength(2);
+    });
+
+    const diffButtons = [...target.querySelectorAll('button')].filter((b) => b.textContent?.includes('View diff'));
+    diffButtons[0].click();
+    diffButtons[1].click();
+    flushSync();
+
+    await eventually(() => {
+      const viewports = target.querySelectorAll('tr.diff-row > td.diff-cell > .diff-viewport');
+      expect(viewports).toHaveLength(2);
+      const regions = target.querySelectorAll('.diff-viewport > [role="region"][aria-label="Change diff"]');
+      expect(regions).toHaveLength(2);
+      expect(regions[0].textContent).toContain('Old Provider');
+      expect(regions[1].textContent).toContain('retention_days');
+    });
   });
 });
