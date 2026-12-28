@@ -18,10 +18,61 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-const filesBeta = "files-api-2025-04-14"
+const (
+	filesBeta             = "files-api-2025-04-14"
+	anthropicBetaMaxBytes = 2048
+)
 
-func filesHeaders() http.Header {
-	return http.Header{"Anthropic-Beta": {filesBeta}}
+func invalidBetaHeader() *fault.Error {
+	param := "anthropic-beta"
+	return fault.InvalidRequest("invalid_request", "Anthropic-Beta header is invalid.", &param)
+}
+
+func betaHeaders(header http.Header, required ...string) (http.Header, *fault.Error) {
+	seen := map[string]bool{}
+	var out []string
+	appendTokens := func(raw string) {
+		for token := range strings.SplitSeq(raw, ",") {
+			token = strings.TrimSpace(token)
+			if token == "" || seen[token] {
+				continue
+			}
+			seen[token] = true
+			out = append(out, token)
+		}
+	}
+	for _, value := range header.Values("Anthropic-Beta") {
+		appendTokens(value)
+	}
+	for _, value := range required {
+		appendTokens(value)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	merged := strings.Join(out, ",")
+	if len(merged) > anthropicBetaMaxBytes {
+		return nil, invalidBetaHeader()
+	}
+	return http.Header{"Anthropic-Beta": {merged}}, nil
+}
+
+// The pinned exchange applies PinnedHeaders after authentication, replacing
+// any semantic header from the provider. Preserve its tokens first.
+func mergeProviderBeta(x *kernel.Run, p *kernel.Pin) *fault.Error {
+	if x.Bindings.PinnedHeaders == nil {
+		return nil
+	}
+	configured, ok := p.Provider.Connector().SemanticHeader("Anthropic-Beta")
+	if !ok {
+		return nil
+	}
+	headers, err := betaHeaders(http.Header{"Anthropic-Beta": {configured}}, x.Bindings.PinnedHeaders.Get("Anthropic-Beta"))
+	if err != nil {
+		return err
+	}
+	x.Bindings.PinnedHeaders = headers
+	return nil
 }
 
 func filesQuery() url.Values {
@@ -34,6 +85,12 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.kernel.Entry.Gate.Release(r.Context())
+	headers, betaErr := betaHeaders(r.Header, filesBeta)
+	if betaErr != nil {
+		s.kernel.Entry.Refuse(x, w, betaErr)
+		return
+	}
+	x.Bindings.PinnedHeaders = headers
 	route, err := s.pinned.NativeStateRoute(x, authority, r, "", stateRouteWording)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
@@ -64,6 +121,10 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
 	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if err := mergeProviderBeta(x, p); err != nil {
+		s.kernel.Entry.Refuse(x, w, err)
+		return
+	}
 	if e := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
@@ -72,7 +133,6 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	x.Bindings.PinnedHeaders = filesHeaders()
 	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "files", filesQuery())
 	if urlErr != nil {
 		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
@@ -119,15 +179,22 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.Ret
 		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
 	}
 	s.pinned.ServeResource(w, r, wire.AnthropicFile, true, s.begin, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
+		headers, err := betaHeaders(r.Header, filesBeta)
+		if err != nil {
+			return resourcehttp.ResourceTarget{}, err
+		}
+		x.Bindings.PinnedHeaders = headers
 		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
 	}, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
+		if err := mergeProviderBeta(x, target.Pin); err != nil {
+			return err
+		}
 		return op(ctx, x, target.Resource, target.Pin)
 	})
 }
 
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
-		x.Bindings.PinnedHeaders = filesHeaders()
 		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
 			NotFound: func() *fault.Error {
@@ -159,7 +226,6 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
-		x.Bindings.PinnedHeaders = filesHeaders()
 		exchange, e := s.pinned.DoPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
 			NotFound: func() *fault.Error {
@@ -181,7 +247,6 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
-		x.Bindings.PinnedHeaders = filesHeaders()
 		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", filesQuery())
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
@@ -215,12 +280,11 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func validateFilesBeta(header http.Header) *fault.Error {
-	param := "anthropic-beta"
 	total := 0
 	for _, line := range header.Values("Anthropic-Beta") {
 		total += len(line)
-		if total > 2048 || strings.ContainsAny(line, "\r\n\x00") {
-			return fault.InvalidRequest("invalid_request", "Anthropic-Beta header is invalid.", &param)
+		if total > anthropicBetaMaxBytes || strings.ContainsAny(line, "\r\n\x00") {
+			return invalidBetaHeader()
 		}
 	}
 	return nil
