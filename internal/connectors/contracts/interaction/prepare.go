@@ -19,13 +19,13 @@ func (t *Template) Bind(request *wire.Request, context Context) (*Plan, error) {
 	}
 	native := request.OIF().Descriptor().Dialect == wire.Descriptor(t.wire, request.Stream).Dialect
 	config, headerReceipt, err := contracts.BindSemantic(contracts.SemanticBinding{
-		Provider:              t.config.Provider,
-		Profile:               t.profile,
-		Headers:               context.Headers,
-		Query:                 context.Query,
-		Native:                native,
-		Evidence:              evidenceNative,
-		SkipGeminiSSESelector: request.Family == wire.GeminiStream,
+		Provider:                 t.config.Provider,
+		Profile:                  t.profile,
+		Headers:                  context.Headers,
+		Query:                    context.Query,
+		Native:                   native,
+		Evidence:                 evidenceNative,
+		SkipGeminiStreamSelector: request.Family == wire.GeminiStream,
 	})
 	if err != nil {
 		return nil, err

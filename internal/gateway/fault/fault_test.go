@@ -1143,6 +1143,119 @@ func TestStreamWriterGeminiInteractionsErrorFraming(t *testing.T) {
 			t.Fatalf("cancelled stream must not emit error frame: %q", rec.Body.String())
 		}
 	})
+
+	t.Run("JSONArray frames multi-chunk SSE payloads as valid JSON array with per-chunk flush", func(t *testing.T) {
+		t.Parallel()
+		rec := &flushCountingRecorder{ResponseRecorder: httptest.NewRecorder()}
+		sw := &StreamWriter{W: rec, Family: wire.GeminiStream, JSONArray: true}
+		if err := sw.Emit([]byte(": keepalive\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if sw.Committed || rec.flushes != 0 {
+			t.Fatalf("comment-only frame should not commit or flush: committed=%v flushes=%d", sw.Committed, rec.flushes)
+		}
+		if err := sw.Emit([]byte("data: {\"candidates\":[{\"index\":0,\"content\":{\"parts\":[{\"text\":\"hi\"}]}}]}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if rec.flushes != 1 {
+			t.Fatalf("flushes after chunk 1 = %d, want 1", rec.flushes)
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
+			t.Fatalf("Content-Type = %q, want application/json; charset=utf-8", ct)
+		}
+		if err := sw.Emit([]byte("data: {\"candidates\":[{\"index\":0,\"finishReason\":\"STOP\"}]}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if rec.flushes != 2 {
+			t.Fatalf("flushes after chunk 2 = %d, want 2", rec.flushes)
+		}
+		if status := sw.Finish(nil, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		if rec.flushes != 3 {
+			t.Fatalf("flushes after Finish = %d, want 3", rec.flushes)
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, "data:") {
+			t.Fatalf("JSONArray response must not contain SSE data prefix: %q", body)
+		}
+		var chunks []map[string]any
+		if err := json.Unmarshal([]byte(body), &chunks); err != nil {
+			t.Fatalf("invalid JSON array %q: %v", body, err)
+		}
+		if len(chunks) != 2 {
+			t.Fatalf("chunks len = %d, want 2", len(chunks))
+		}
+	})
+
+	t.Run("JSONArray committed failure appends Gemini error object and closes array without SSE framing", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiStream, JSONArray: true}
+		if err := sw.Emit([]byte("data: {\"candidates\":[{\"index\":0}]}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, "data:") {
+			t.Fatalf("JSONArray committed error must not contain SSE data prefix: %q", body)
+		}
+		var items []map[string]any
+		if err := json.Unmarshal([]byte(body), &items); err != nil {
+			t.Fatalf("invalid JSON array %q: %v", body, err)
+		}
+		if len(items) != 2 {
+			t.Fatalf("items len = %d, want 2 (%q)", len(items), body)
+		}
+		errObj, ok := items[1]["error"].(map[string]any)
+		if !ok || errObj["code"] != float64(http.StatusBadGateway) {
+			t.Fatalf("expected Gemini error object as second element, got %v", items[1])
+		}
+	})
+
+	t.Run("JSONArray uncommitted failure returns unary Gemini error envelope", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiStream, JSONArray: true}
+		if status := sw.Finish(failure, false); status != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", status)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		errObj, ok := got["error"].(map[string]any)
+		if !ok || errObj["code"] != float64(http.StatusBadGateway) {
+			t.Fatalf("unexpected unary Gemini error: %v", got)
+		}
+	})
+
+	t.Run("JSONArray cancelled committed stream returns status 0 without error element", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiStream, JSONArray: true}
+		if err := sw.Emit([]byte("data: {\"candidates\":[]}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, true); status != 0 {
+			t.Fatalf("status = %d, want 0", status)
+		}
+		if strings.Contains(rec.Body.String(), `"error"`) {
+			t.Fatalf("cancelled stream must not emit error object: %q", rec.Body.String())
+		}
+	})
+}
+
+type flushCountingRecorder struct {
+	*httptest.ResponseRecorder
+	flushes int
+}
+
+func (f *flushCountingRecorder) Flush() {
+	f.flushes++
+	f.ResponseRecorder.Flush()
 }
 
 func TestHeaderListCapacityAndBudget(t *testing.T) {

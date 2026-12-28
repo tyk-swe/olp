@@ -46,3 +46,38 @@ func TestSemanticConflictsAndBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestBindSemanticSkipsGeminiStreamAltSelectors(t *testing.T) {
+	t.Parallel()
+	for _, alt := range []string{"sse", "json"} {
+		cfg, receipts, err := BindSemantic(SemanticBinding{
+			Native:                   true,
+			SkipGeminiStreamSelector: true,
+			Provider:                 connectors.Config{QuerySettings: map[string]string{"alt": "other"}},
+			Profile:                  connectors.Profile{QuerySettings: []string{"alt"}},
+			Query:                    url.Values{"alt": {alt}},
+		})
+		if err != nil {
+			t.Fatalf("alt=%s unexpected error: %v", alt, err)
+		}
+		if cfg.QuerySettings["alt"] != "other" {
+			t.Fatalf("alt=%s unexpectedly modified QuerySettings: %v", alt, cfg.QuerySettings)
+		}
+		if len(receipts) != 0 {
+			t.Fatalf("alt=%s unexpected receipts: %+v", alt, receipts)
+		}
+	}
+
+	for _, values := range [][]string{{"xml"}, {""}, {"sse", "json"}} {
+		_, _, err := BindSemantic(SemanticBinding{
+			Native:                   true,
+			SkipGeminiStreamSelector: true,
+			Provider:                 connectors.Config{QuerySettings: map[string]string{"alt": "sse"}},
+			Profile:                  connectors.Profile{QuerySettings: []string{"alt"}},
+			Query:                    url.Values{"alt": values},
+		})
+		if err == nil {
+			t.Fatalf("alt=%v expected conflict/configuration error, got nil", values)
+		}
+	}
+}

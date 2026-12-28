@@ -3,6 +3,7 @@ package gemini
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -70,11 +71,19 @@ func Register(k Dependencies, mux *http.ServeMux, catalog *models.Handler, state
 				return
 			}
 			var family wire.Format
+			opts := kernel.InferenceOptions{Ingress: "gemini"}
 			switch action {
 			case "generateContent":
 				family = wire.Gemini
 			case "streamGenerateContent":
+				jsonArray, err := parseStreamAlt(r.URL.RawQuery)
+				if err != nil {
+					k.Entry.BeginRelease(w, r)
+					fault.WriteSurfaceError(w, err, "gemini")
+					return
+				}
 				family = wire.GeminiStream
+				opts.JSONArray = jsonArray
 			case "countTokens":
 				family = wire.GeminiCount
 			case "embedContent":
@@ -96,7 +105,7 @@ func Register(k Dependencies, mux *http.ServeMux, catalog *models.Handler, state
 				return
 			}
 			r.SetPathValue("model", model)
-			k.Infer(family, kernel.InferenceOptions{Ingress: "gemini"})(w, r)
+			k.Infer(family, opts)(w, r)
 		})
 	}
 
@@ -107,4 +116,31 @@ func Register(k Dependencies, mux *http.ServeMux, catalog *models.Handler, state
 	mux.HandleFunc("GET /gemini/ws/"+livePath, live.live)
 	mux.HandleFunc("GET /ws/"+livePath, live.live)
 	mux.HandleFunc("OPTIONS /gemini/ws/", k.Entry.Preflight)
+}
+
+func parseStreamAlt(rawQuery string) (bool, *fault.Error) {
+	if rawQuery == "" {
+		return true, nil
+	}
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		param := "query"
+		return false, fault.InvalidRequest("invalid_request", "The query must be unambiguous URL-encoded parameters.", &param)
+	}
+	values, present := query["alt"]
+	if !present {
+		return true, nil
+	}
+	param := "alt"
+	if len(values) != 1 {
+		return false, fault.InvalidRequest("invalid_request", "Provide at most one alt query parameter ('json' or 'sse').", &param)
+	}
+	switch values[0] {
+	case "json":
+		return true, nil
+	case "sse":
+		return false, nil
+	default:
+		return false, fault.InvalidRequest("invalid_request", "Unsupported alt query parameter; use 'json' or 'sse'.", &param)
+	}
 }

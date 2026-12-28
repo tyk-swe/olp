@@ -246,7 +246,11 @@ func TestAllSurfacesDispatchActionsAndOperationsOnOneMux(t *testing.T) {
 	recordInfer := func(family wire.Format, opts kernel.InferenceOptions) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(string(family) + "|" + opts.Dialect + "|" + r.PathValue("model")))
+			suffix := ""
+			if opts.JSONArray {
+				suffix = "|json"
+			}
+			_, _ = w.Write([]byte(string(family) + "|" + opts.Dialect + "|" + r.PathValue("model") + suffix))
 		}
 	}
 
@@ -261,21 +265,35 @@ func TestAllSurfacesDispatchActionsAndOperationsOnOneMux(t *testing.T) {
 	geminiActions := []struct {
 		action string
 		family wire.Format
+		suffix string
 	}{
-		{"generateContent", wire.Gemini},
-		{"streamGenerateContent", wire.GeminiStream},
-		{"countTokens", wire.GeminiCount},
-		{"embedContent", wire.GeminiEmbeddings},
-		{"batchEmbedContents", wire.GeminiEmbeddingsBatch},
+		{"generateContent", wire.Gemini, ""},
+		{"streamGenerateContent", wire.GeminiStream, "|json"},
+		{"streamGenerateContent?alt=json", wire.GeminiStream, "|json"},
+		{"streamGenerateContent?alt=sse", wire.GeminiStream, ""},
+		{"countTokens", wire.GeminiCount, ""},
+		{"embedContent", wire.GeminiEmbeddings, ""},
+		{"batchEmbedContents", wire.GeminiEmbeddingsBatch, ""},
 	}
 	for _, prefix := range []string{"/gemini/v1", "/gemini/v1beta"} {
 		for _, tc := range geminiActions {
 			path := prefix + "/models/team/gemini/gemini-2.5-pro:" + tc.action
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
-			want := string(tc.family) + "||team/gemini/gemini-2.5-pro"
+			want := string(tc.family) + "||team/gemini/gemini-2.5-pro" + tc.suffix
 			if rec.Code != http.StatusOK || rec.Body.String() != want {
 				t.Fatalf("POST %s = (%d, %q), want (200, %q)", path, rec.Code, rec.Body.String(), want)
+			}
+		}
+		for _, badQuery := range []string{"?alt=xml", "?alt=", "?alt=proto", "?alt=sse&alt=json"} {
+			path := prefix + "/models/team/gemini/gemini-2.5-pro:streamGenerateContent" + badQuery
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("POST %s = %d (%q), want 400", path, rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), `"status":"INVALID_ARGUMENT"`) {
+				t.Fatalf("POST %s expected Gemini INVALID_ARGUMENT error, got %q", path, rec.Body.String())
 			}
 		}
 		// batchGenerateContent routes to states.createBatch (not 404 unknown operation).
