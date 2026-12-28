@@ -127,3 +127,192 @@ func TestCardRevisionRespectsCurrencyFailures(t *testing.T) {
 		})
 	}
 }
+
+type fakeRows struct {
+	pgx.Rows
+	rows  [][]any
+	index int
+	err   error
+}
+
+func (f *fakeRows) Close() {}
+
+func (f *fakeRows) Err() error { return f.err }
+
+func (f *fakeRows) Next() bool {
+	if f.index >= len(f.rows) {
+		return false
+	}
+	f.index++
+	return true
+}
+
+func (f *fakeRows) Scan(dest ...any) error {
+	row := f.rows[f.index-1]
+	if len(dest) != len(row) {
+		return errors.New("unexpected scan destination count")
+	}
+	for i := range dest {
+		switch d := dest[i].(type) {
+		case *string:
+			*d = row[i].(string)
+		case **string:
+			if row[i] == nil {
+				*d = nil
+			} else {
+				v := row[i].(string)
+				*d = &v
+			}
+		case *int:
+			*d = row[i].(int)
+		case *time.Time:
+			*d = row[i].(time.Time)
+		case *[]byte:
+			if row[i] == nil {
+				*d = nil
+			} else {
+				*d = row[i].([]byte)
+			}
+		default:
+			return errors.New("unsupported fake scan destination")
+		}
+	}
+	return nil
+}
+
+type fakeQueryer struct {
+	queries []string
+	args    [][]any
+	results []*fakeRows
+	row     pgx.Row
+}
+
+func (f *fakeQueryer) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	f.queries = append(f.queries, sql)
+	f.args = append(f.args, args)
+	idx := len(f.queries) - 1
+	if idx >= len(f.results) {
+		return &fakeRows{}, nil
+	}
+	return f.results[idx], nil
+}
+
+func (f *fakeQueryer) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+	f.queries = append(f.queries, sql)
+	f.args = append(f.args, args)
+	if f.row != nil {
+		return f.row
+	}
+	return pricingFailureRow{pgx.ErrNoRows}
+}
+
+func (f *fakeQueryer) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, nil
+}
+
+func sampleJoinedPriceRow(revID string, rev int, effectiveAt, createdAt time.Time, model, inputRate, currency string) []any {
+	// 7 revision columns + p.provider_id + 27 PriceRowColumns = 35 columns
+	row := make([]any, 35)
+	row[0] = revID
+	row[1] = rev
+	row[2] = effectiveAt
+	row[3] = nil // created_by
+	row[4] = createdAt
+	row[5] = nil // source_snapshot_id
+	row[6] = nil // source_name
+	row[7] = nil // provider_id
+	// PriceRowColumns:
+	// 0: provider_kind, 1: vendor_id, 2: model, 3: operation, 4: input_per_million,
+	// 5: cached_input_per_million, 6: cache_write_input_per_million, 7: cache_write_5m_input_per_million,
+	// 8: cache_write_1h_input_per_million, 9: output_per_million, 10: audio_input_per_million,
+	// 11: cached_audio_input_per_million, 12: audio_output_per_million, 13: image_input_per_million,
+	// 14: cached_image_input_per_million, 15: image_output_per_million, 16: unit_price, 17: per_request,
+	// 18: batch_multiplier, 19: tool_calls, 20: tiers, 21: windows, 22: currency,
+	// 23: training_per_million, 24: storage_per_gib_day, 25: cache_storage_per_million_token_hour, 26: container_per_session
+	row[8] = "openai"
+	row[10] = model
+	row[11] = "generation"
+	row[12] = inputRate
+	row[30] = currency
+	return row
+}
+
+func TestListRevisionSummariesDoesNotJoinPriceColumnsAndPaginates(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.FixedZone("UTC+2", 2*3600))
+	q := &fakeQueryer{
+		results: []*fakeRows{{
+			rows: [][]any{
+				{"rev-3", 3, now, nil, now, "snap-3", "Bundled reference catalog", 751, "USD"},
+				{"rev-2", 2, now, "user-1", now, nil, nil, 0, nil},
+				{"rev-1", 1, now, nil, now, "snap-1", "Bundled reference catalog", 750, "USD"},
+			},
+		}},
+	}
+
+	items, next, err := ListRevisionSummaries(t.Context(), q, nil, 2)
+	if err != nil {
+		t.Fatalf("ListRevisionSummaries error: %v", err)
+	}
+	if len(q.queries) != 1 {
+		t.Fatalf("expected 1 query, got %d", len(q.queries))
+	}
+	if len(items) != 2 {
+		t.Fatalf("len(items) = %d, want 2", len(items))
+	}
+	if next == nil || *next != "2" {
+		t.Fatalf("next cursor = %v, want 2", next)
+	}
+	if items[0].PriceCount != 751 || items[0].Currency == nil || *items[0].Currency != "USD" {
+		t.Fatalf("items[0] summary = (%d, %v), want (751, USD)", items[0].PriceCount, items[0].Currency)
+	}
+	if items[0].EffectiveAt.Location() != time.UTC || items[0].CreatedAt.Location() != time.UTC {
+		t.Fatalf("timestamps were not normalized to UTC: %+v", items[0])
+	}
+	if items[1].PriceCount != 0 || items[1].Currency != nil {
+		t.Fatalf("items[1] summary = (%d, %v), want (0, nil)", items[1].PriceCount, items[1].Currency)
+	}
+}
+
+func TestGetRevisionReturnsFullPricesAndErrNoRowsWhenMissing(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	t.Run("found", func(t *testing.T) {
+		q := &fakeQueryer{
+			results: []*fakeRows{{
+				rows: [][]any{
+					sampleJoinedPriceRow("rev-1", 1, now, now, "gpt-4o", "2.50", "USD"),
+					sampleJoinedPriceRow("rev-1", 1, now, now, "gpt-4o-mini", "0.15", "USD"),
+				},
+			}},
+		}
+		rev, err := GetRevision(t.Context(), q, "rev-1")
+		if err != nil {
+			t.Fatalf("GetRevision error: %v", err)
+		}
+		if rev.ID != "rev-1" || rev.PriceCount != 2 || rev.Currency == nil || *rev.Currency != "USD" {
+			t.Fatalf("unexpected revision metadata: %+v", rev)
+		}
+		if len(rev.Prices) != 2 || rev.Prices[0].Model != "gpt-4o" || rev.Prices[1].Model != "gpt-4o-mini" {
+			t.Fatalf("unexpected prices: %+v", rev.Prices)
+		}
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		q := &fakeQueryer{results: []*fakeRows{{}}}
+		_, err := GetRevision(t.Context(), q, "rev-missing")
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("GetRevision missing error = %v, want pgx.ErrNoRows", err)
+		}
+	})
+}
+
+func TestGetCardRevisionReturnsNotFoundWhenMissing(t *testing.T) {
+	t.Parallel()
+	q := &fakeQueryer{row: pricingFailureRow{pgx.ErrNoRows}}
+	_, err := GetCardRevision(t.Context(), q, ids.New(), ids.New())
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("GetCardRevision missing error = %v, want pgx.ErrNoRows", err)
+	}
+}

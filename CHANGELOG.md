@@ -53,6 +53,10 @@ formats without compatibility or upgrade guarantees.
 
 ### Changed
 
+- **Breaking change** for clients of `GET /api/v1/pricing/revisions` and
+  `GET /api/v1/rate-cards/{rate_card_id}/revisions`. Both endpoints now return
+  summaries with `price_count` and `currency` by default. Add
+  `include_prices=true` to the query to keep receiving the `prices` array.
 - Route targets now support paged model search. Routing previews identify the
   published release and report the local installation sequence. Health shows
   the cost accounting check and the end of an affected budget window.

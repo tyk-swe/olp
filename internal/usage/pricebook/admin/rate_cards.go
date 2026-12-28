@@ -43,7 +43,7 @@ func scanCard(row interface{ Scan(...any) error }) (pricebook.RateCard, error) {
 	return c, err
 }
 
-func loadCardRevisionSummaries(ctx context.Context, q database.Queryer, cardID string) ([]pricebook.CardRevision, error) {
+func loadCardRevisionSummaries(ctx context.Context, q database.Queryer, cardID string) ([]pricebook.CardRevisionSummary, error) {
 	summaries, err := loadCardRevisionSummariesByCards(ctx, q, []string{cardID})
 	if err != nil {
 		return nil, err
@@ -51,14 +51,14 @@ func loadCardRevisionSummaries(ctx context.Context, q database.Queryer, cardID s
 	if revisions := summaries[cardID]; revisions != nil {
 		return revisions, nil
 	}
-	return []pricebook.CardRevision{}, nil
+	return []pricebook.CardRevisionSummary{}, nil
 }
 
-func loadCardRevisionSummariesByCards(ctx context.Context, q database.Queryer, cardIDs []string) (map[string][]pricebook.CardRevision, error) {
+func loadCardRevisionSummariesByCards(ctx context.Context, q database.Queryer, cardIDs []string) (map[string][]pricebook.CardRevisionSummary, error) {
 	if len(cardIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := q.Query(ctx, pricebook.CardRevisionColumns+
+	rows, err := q.Query(ctx, pricebook.CardRevisionSummaryColumns+
 		` WHERE r.rate_card_id = ANY($1::uuid[])
 		  AND (r.revision=(SELECT MAX(revision) FROM olp.rate_card_revisions WHERE rate_card_id=r.rate_card_id)
 		   OR r.id=(SELECT id FROM olp.rate_card_revisions
@@ -69,9 +69,9 @@ func loadCardRevisionSummariesByCards(ctx context.Context, q database.Queryer, c
 		return nil, err
 	}
 	defer rows.Close()
-	byCard := make(map[string][]pricebook.CardRevision, len(cardIDs))
+	byCard := make(map[string][]pricebook.CardRevisionSummary, len(cardIDs))
 	for rows.Next() {
-		revision, err := pricebook.ScanCardRevision(rows)
+		revision, err := pricebook.ScanCardRevisionSummary(rows)
 		if err != nil {
 			return nil, err
 		}

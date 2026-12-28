@@ -7,157 +7,265 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"regexp"
-
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"slices"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/resources"
 )
 
-var customID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
-
-func commonModel(body []byte) (string, bool) {
-	var object struct {
-		Requests []struct {
-			Params struct {
-				Model string `json:"model"`
-			} `json:"params"`
-		} `json:"requests"`
+func isValidCustomID(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
 	}
-	if json.Unmarshal(body, &object) != nil || len(object.Requests) == 0 {
+	for i := range len(s) {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func commonModelFromDoc(source oif.Document) (string, bool) {
+	if source.Root().Kind() != oif.Object {
 		return "", false
 	}
-	model := object.Requests[0].Params.Model
-	for _, request := range object.Requests[1:] {
-		if request.Params.Model != model {
+	requests, ok := source.Root().Lookup("requests")
+	if !ok || requests.Kind() != oif.Array || requests.Len() == 0 {
+		return "", false
+	}
+	var common string
+	for i := range requests.Len() {
+		item := requests.Elem(i)
+		if item.Kind() != oif.Object {
+			return "", false
+		}
+		params, ok := item.Lookup("params")
+		if !ok || params.Kind() != oif.Object {
+			return "", false
+		}
+		modelVal, ok := params.Lookup("model")
+		if !ok || modelVal.Kind() != oif.String {
+			return "", false
+		}
+		model, ok := modelVal.Chars()
+		if !ok || model == "" {
+			return "", false
+		}
+		if i == 0 {
+			common = model
+		} else if model != common {
 			return "", false
 		}
 	}
-	return model, model != ""
+	return strings.Clone(common), common != ""
 }
 
-func batchFileReferences(body []byte) ([]string, error) {
-	var request struct {
-		Requests []batchEntry `json:"requests"`
-	}
-	if err := json.Unmarshal(body, &request); err != nil {
-		return nil, err
-	}
-	refs := []string{}
-	for _, item := range request.Requests {
-		itemRefs, err := fileReferences(item.Params)
-		if err != nil {
-			return nil, err
-		}
-		refs = append(refs, itemRefs...)
-	}
-	return uniqueStrings(refs), nil
+type byteSpan struct {
+	start, end int
 }
 
-type batchEntry struct {
-	CustomID string          `json:"custom_id"`
-	Params   json.RawMessage `json:"params"`
+type fileRefSpan struct {
+	start, end int
+	id         string
 }
 
-func validateBatchRequest(body []byte, routeSlug, targetModel, boundModel string) ([]byte, []string, []string, *fault.Error) {
-	source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
-	if err != nil || source.Root().Kind() != oif.Object {
-		return nil, nil, nil, fault.InvalidRequest("invalid_request", "The request body must be a JSON object containing requests.", nil)
+type bytePatch struct {
+	start, end  int
+	replacement []byte
+}
+
+type parsedBatchRequest struct {
+	source      oif.Document
+	requests    oif.Value
+	itemCount   int
+	itemModels  []string
+	modelSpans  []byteSpan
+	fileIDs     []string
+	fileSpans   []fileRefSpan
+	itemPatches []bytePatch
+}
+
+func parseBatchRequest(source oif.Document, routeSlug string) (*parsedBatchRequest, *fault.Error) {
+	if !source.Valid() || source.Root().Kind() != oif.Object {
+		return nil, fault.InvalidRequest("invalid_request", "The request body must be a JSON object containing requests.", nil)
 	}
 	requestsValue, present := source.Root().Lookup("requests")
-	elements := requestsValue.Elements()
-	if !present || requestsValue.Kind() != oif.Array || len(elements) < 1 || len(elements) > 100000 {
-		return nil, nil, nil, fault.InvalidRequest("invalid_request", "requests must contain between 1 and 100000 entries.", nil)
+	count := requestsValue.Len()
+	if !present || requestsValue.Kind() != oif.Array || count < 1 || count > 100000 {
+		return nil, fault.InvalidRequest("invalid_request", "requests must contain between 1 and 100000 entries.", nil)
 	}
-	var requests []batchEntry
-	if json.Unmarshal(body, &struct {
-		Requests *[]batchEntry `json:"requests"`
-	}{Requests: &requests}) != nil || len(requests) != len(elements) {
-		return nil, nil, nil, fault.InvalidRequest("invalid_request", "Every request must contain custom_id and params.", nil)
-	}
-	seen := make(map[string]struct{}, len(requests))
-	fileIDs := []string{}
+	seen := make(map[string]struct{}, count)
+	itemModels := make([]string, 0, count)
+	modelSpans := make([]byteSpan, 0, count)
+	var seenFiles map[string]struct{}
+	var fileIDs []string
+	var fileSpans []fileRefSpan
+	var itemPatches []bytePatch
 	model := routeSlug
-	for i, request := range requests {
-		if elements[i].Kind() != oif.Object {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d] must be an object containing custom_id and params.", i), nil)
+	for i := range count {
+		elem := requestsValue.Elem(i)
+		if elem.Kind() != oif.Object {
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d] must be an object containing custom_id and params.", i), nil)
 		}
-		_, hasCustomID := elements[i].Lookup("custom_id")
-		_, hasParams := elements[i].Lookup("params")
+		customIDVal, hasCustomID := elem.Lookup("custom_id")
+		paramsVal, hasParams := elem.Lookup("params")
 		if !hasCustomID || !hasParams {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d] must contain custom_id and params.", i), nil)
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d] must contain custom_id and params.", i), nil)
 		}
-		if !customID.MatchString(request.CustomID) {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].custom_id is invalid.", i), nil)
+		cid, ok := customIDVal.Chars()
+		if !ok || !isValidCustomID(cid) {
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].custom_id is invalid.", i), nil)
 		}
-		if _, exists := seen[request.CustomID]; exists {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].custom_id is duplicated.", i), nil)
+		if _, exists := seen[cid]; exists {
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].custom_id is duplicated.", i), nil)
 		}
-		seen[request.CustomID] = struct{}{}
-		params, parseErr := oif.ParseJSON(request.Params, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(request.Params)})
-		if parseErr != nil || params.Root().Kind() != oif.Object {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params must be an object.", i), nil)
+		seen[cid] = struct{}{}
+		if paramsVal.Kind() != oif.Object {
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params must be an object.", i), nil)
 		}
-		if stream, ok := params.Root().Lookup("stream"); ok && stream.Raw() == "true" {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params.stream is unsupported.", i), nil)
+		if elem.Len() > 2 {
+			// Forward only custom_id and params. Keep the original params span
+			// intact so model and file bindings still apply inside it.
+			start, end := elem.Bounds()
+			paramsStart, paramsEnd := paramsVal.Bounds()
+			itemPatches = append(itemPatches,
+				bytePatch{start: start, end: paramsStart, replacement: []byte(`{"custom_id":` + customIDVal.Raw() + `,"params":`)},
+				bytePatch{start: paramsEnd, end: end, replacement: []byte("}")},
+			)
 		}
-		modelValue, hasModel := params.Root().Lookup("model")
-		requestModel, _ := modelValue.Text()
-		parseModel := routeSlug
-		if parseModel == "" {
-			parseModel = requestModel
+		if stream, ok := paramsVal.Lookup("stream"); ok && stream.Raw() == "true" {
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params.stream is unsupported.", i), nil)
 		}
-		if parsed, parseErr := protocols.Parse(wire.Anthropic, request.Params, parseModel); parseErr != nil || parsed == nil {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params is invalid.", i), nil)
+		modelVal, hasModel := paramsVal.Lookup("model")
+		requestModel, _ := modelVal.Chars()
+		if err := protocols.ValidateAnthropicValue(wire.Anthropic, paramsVal); err != nil {
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params is invalid.", i), nil)
 		}
 		if routeSlug == "" {
-			if !hasModel || requestModel == "" || i > 0 && model != requestModel {
-				return nil, nil, nil, fault.InvalidRequest("invalid_request", "A single common params.model or X-OLP-Route is required.", nil)
+			if !hasModel || requestModel == "" || (i > 0 && model != requestModel) {
+				return nil, fault.InvalidRequest("invalid_request", "A single common params.model or X-OLP-Route is required.", nil)
 			}
 			model = requestModel
 		}
-		if requestModel == "" || targetModel != "" && requestModel != routeSlug && requestModel != targetModel {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params.model does not match the route.", i), nil)
+		if requestModel == "" {
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params.model does not match the route.", i), nil)
 		}
-		refs, refErr := fileReferences(request.Params)
+		refErr := visitFileSourcesValue(paramsVal, func(id string, fileIDVal oif.Value) error {
+			start, end := fileIDVal.Bounds()
+			fileSpans = append(fileSpans, fileRefSpan{start: start, end: end, id: id})
+			if seenFiles == nil {
+				seenFiles = make(map[string]struct{})
+			}
+			if _, exists := seenFiles[id]; !exists {
+				seenFiles[id] = struct{}{}
+				fileIDs = append(fileIDs, id)
+			}
+			return nil
+		})
 		if refErr != nil {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params contains an invalid file source.", i), nil)
+			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params contains an invalid file source.", i), nil)
 		}
-		fileIDs = append(fileIDs, refs...)
+		modelStart, modelEnd := modelVal.Bounds()
+		modelSpans = append(modelSpans, byteSpan{start: modelStart, end: modelEnd})
+		itemModels = append(itemModels, requestModel)
 	}
-	bound, err := bindBatchModel(requests, cmp.Or(boundModel, targetModel))
-	if err != nil {
-		return nil, nil, nil, fault.InvalidRequest("invalid_request", "Every request params must be an object.", nil)
-	}
-	return kernel.MustJSON(struct {
-		Requests []batchEntry `json:"requests"`
-	}{Requests: bound}), uniqueStrings(fileIDs), requestsCustomIDs(requests), nil
+	return &parsedBatchRequest{
+		source:      source,
+		requests:    requestsValue,
+		itemCount:   count,
+		itemModels:  itemModels,
+		modelSpans:  modelSpans,
+		fileIDs:     fileIDs,
+		fileSpans:   fileSpans,
+		itemPatches: itemPatches,
+	}, nil
 }
 
-func bindBatchModel(requests []batchEntry, model string) ([]batchEntry, error) {
-	bound := make([]batchEntry, len(requests))
-	for i, request := range requests {
-		var params map[string]json.RawMessage
-		if err := json.Unmarshal(request.Params, &params); err != nil {
-			return nil, err
+func (b *parsedBatchRequest) verifyModels(routeSlug, targetModel string) *fault.Error {
+	for i, requestModel := range b.itemModels {
+		if requestModel == "" || (targetModel != "" && requestModel != routeSlug && requestModel != targetModel) {
+			return fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params.model does not match the route.", i), nil)
 		}
-		if model != "" {
-			params["model"] = kernel.MustJSON(model)
-		}
-		bound[i] = batchEntry{CustomID: request.CustomID, Params: kernel.MustJSON(params)}
 	}
-	return bound, nil
+	return nil
 }
 
-func requestsCustomIDs(requests []batchEntry) []string {
-	out := make([]string, len(requests))
-	for i := range requests {
-		out[i] = requests[i].CustomID
+func (b *parsedBatchRequest) splice(boundModel string, files []*resources.Resource) ([]byte, *fault.Error) {
+	raw := b.source.Raw()
+	arrStart, arrEnd := b.requests.Bounds()
+	var boundModelJSON []byte
+	if boundModel != "" {
+		var err error
+		boundModelJSON, err = json.Marshal(boundModel)
+		if err != nil {
+			return nil, fault.InvalidRequest("invalid_request", "Every request params must be an object.", nil)
+		}
 	}
-	return out
+	var fileReplacements map[string][]byte
+	if len(b.fileSpans) > 0 {
+		fileReplacements = make(map[string][]byte, len(files))
+		for _, file := range files {
+			encoded, err := json.Marshal(file.UpstreamID)
+			if err != nil {
+				return nil, fault.InvalidRequest("invalid_request", "A referenced file could not be bound.", nil)
+			}
+			fileReplacements[file.ID] = encoded
+		}
+	}
+	patchCount := len(b.fileSpans) + len(b.itemPatches)
+	if boundModel != "" {
+		patchCount += len(b.modelSpans)
+	}
+	patches := make([]bytePatch, 0, patchCount)
+	patches = append(patches, b.itemPatches...)
+	if boundModel != "" {
+		for _, span := range b.modelSpans {
+			patches = append(patches, bytePatch{start: span.start, end: span.end, replacement: boundModelJSON})
+		}
+	}
+	for _, span := range b.fileSpans {
+		replacement, ok := fileReplacements[span.id]
+		if !ok {
+			return nil, fault.InvalidRequest("invalid_request", "A referenced file could not be bound.", nil)
+		}
+		patches = append(patches, bytePatch{start: span.start, end: span.end, replacement: replacement})
+	}
+	if len(patches) > 1 {
+		slices.SortFunc(patches, func(a, b bytePatch) int {
+			if a.start != b.start {
+				return cmp.Compare(a.start, b.start)
+			}
+			return cmp.Compare(a.end, b.end)
+		})
+	}
+	const prefix = `{"requests":`
+	const suffix = `}`
+	outLen := len(prefix) + (arrEnd - arrStart) + len(suffix)
+	cursor := arrStart
+	for _, p := range patches {
+		if p.start < cursor || p.start > p.end || p.end > arrEnd {
+			return nil, fault.InvalidRequest("invalid_request", "A referenced file could not be bound.", nil)
+		}
+		outLen += len(p.replacement) - (p.end - p.start)
+		cursor = p.end
+	}
+	out := make([]byte, 0, outLen)
+	out = append(out, prefix...)
+	cursor = arrStart
+	for _, p := range patches {
+		out = append(out, raw[cursor:p.start]...)
+		out = append(out, p.replacement...)
+		cursor = p.end
+	}
+	out = append(out, raw[cursor:arrEnd]...)
+	out = append(out, suffix...)
+	return out, nil
 }
 
 type batchView struct {

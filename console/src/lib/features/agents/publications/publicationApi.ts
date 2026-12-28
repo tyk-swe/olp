@@ -55,10 +55,14 @@ export const getRevision = async (kind: PublicationKind, id: string, revision: s
 
 export const getPromptMetrics = async (
   id: string,
-  query?: { start?: string; end?: string; label?: PublicationLabel }
+  query?: { start?: string; end?: string; label?: PublicationLabel },
+  signal?: AbortSignal
 ) =>
   unwrap(
-    await apiClient.GET('/api/v1/prompts/{publication_id}/metrics', { params: { path: { publication_id: id }, query } })
+    await apiClient.GET('/api/v1/prompts/{publication_id}/metrics', {
+      params: { path: { publication_id: id }, query },
+      signal
+    })
   );
 
 export async function setPromptLabelSplit(

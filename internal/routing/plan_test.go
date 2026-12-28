@@ -212,3 +212,179 @@ func BenchmarkGuardrailSnapshot(b *testing.B) {
 		})
 	}
 }
+
+func makeSupplyFixture(slotCount int) (Route, []rankedCandidate) {
+	route := Route{
+		ID:       "route-1",
+		Behavior: Behavior{Budget: &CostLimits{DailyCostLimit: new("100")}},
+	}
+	projectID := "project-1"
+	slots := make([]Slot, slotCount)
+	for i := range slots {
+		slots[i] = Slot{
+			ID:                fmt.Sprintf("slot-%04d", i),
+			Name:              fmt.Sprintf("Slot %d", i),
+			Enabled:           true,
+			Priority:          i % 3,
+			Weight:            1,
+			CredentialID:      new(fmt.Sprintf("cred-%04d", i)),
+			CredentialVersion: new(1),
+			AllowedModels:     []string{"wire-model", "wire-model-alt"},
+			Limits: Limits{
+				RequestsPerMinute: new(int64(100)),
+				TokensPerMinute:   new(int64(10000)),
+			},
+		}
+	}
+	capabilities := make([]Capability, 16)
+	for i := range capabilities {
+		capabilities[i] = Capability{Model: fmt.Sprintf("model-%d", i), Operation: "generation", Surface: "openai", Mode: "unary"}
+	}
+	provider := Provider{
+		ID:                "provider-1",
+		Name:              "Provider 1",
+		Enabled:           true,
+		ProjectID:         &projectID,
+		Capabilities:      capabilities,
+		Limits:            &Limits{RequestsPerMinute: new(int64(1000)), Supply: Supply{DailyCostLimit: new("50")}},
+		SharedTokenQuotas: []SharedTokenQuota{{Model: "wire-model", Group: "shared-a", TokensPerMinute: 50000}},
+		Slots:             slots,
+	}
+	rows := []rankedCandidate{
+		{
+			provider: provider,
+			slots:    slots,
+			attempt:  Attempt{ProviderID: provider.ID, UpstreamModel: "wire-model"},
+			decision: Decision{Eligible: true},
+		},
+	}
+	return route, rows
+}
+
+func TestSupplyQueryIsolatesPublishedLimits(t *testing.T) {
+	t.Parallel()
+	route, rows := makeSupplyFixture(2)
+	query := supplyQuery(route, rows, true)
+	*query.Slots[0].Provider.Limits.RequestsPerMinute = 1
+	*query.Slots[0].Slot.RequestsPerMinute = 2
+	if *rows[0].provider.Limits.RequestsPerMinute != 1000 || *rows[0].slots[0].RequestsPerMinute != 100 {
+		t.Fatal("supply reader mutated published quota limits")
+	}
+}
+
+func TestSupplyQueryPreservesSlotsAndCapsAcrossRowReorder(t *testing.T) {
+	t.Parallel()
+	route, rows := makeSupplyFixture(12)
+	rows[0].slots[0].DailyCostLimit = new("10")
+	// Add a second eligible candidate to verify row reordering does not alias rows[i].provider.
+	second := rows[0]
+	second.provider.ID = "provider-2"
+	second.attempt.ProviderID = "provider-2"
+	second.attempt.UpstreamModel = "wire-model-2"
+	second.slots = []Slot{{ID: "slot-second-0", Enabled: true, Limits: Limits{RequestsPerMinute: new(int64(50))}}}
+	second.provider.Slots = second.slots
+	rows = append(rows, second)
+
+	query := supplyQuery(route, rows, true)
+	if len(query.Slots) != 13 {
+		t.Fatalf("got %d supply slots, want 13", len(query.Slots))
+	}
+	// Route cap + provider-1 cap + slot-0000 cap + provider-2 cap.
+	if len(query.Caps) != 4 {
+		t.Fatalf("got %d spend caps, want 4: %+v", len(query.Caps), query.Caps)
+	}
+	// Reorder rows after supplyQuery and confirm SupplySlot.Provider still refers to original providers.
+	rows[0], rows[1] = rows[1], rows[0]
+	for i := range 12 {
+		if query.Slots[i].Provider != query.Slots[0].Provider {
+			t.Fatalf("slot %d did not reuse candidate provider pointer", i)
+		}
+		if query.Slots[i].Provider.ID != "provider-1" || query.Slots[i].Slot.ID != fmt.Sprintf("slot-%04d", i) || query.Slots[i].Model != "wire-model" {
+			t.Fatalf("slot %d corrupted after row reorder: %+v", i, query.Slots[i])
+		}
+	}
+	if query.Slots[12].Provider.ID != "provider-2" || query.Slots[12].Slot.ID != "slot-second-0" || query.Slots[12].Model != "wire-model-2" {
+		t.Fatalf("second candidate slot corrupted after row reorder: %+v", query.Slots[12])
+	}
+
+	nonCapacity := supplyQuery(route, rows, false)
+	if len(nonCapacity.Slots) != 0 {
+		t.Fatalf("expected no supply slots when capacity=false, got %d", len(nonCapacity.Slots))
+	}
+	if len(nonCapacity.Caps) != 4 {
+		t.Fatalf("expected spend caps when capacity=false, got %d", len(nonCapacity.Caps))
+	}
+}
+
+func TestArrangeSlotsOrderUnknownAndDuplicateFirstMatch(t *testing.T) {
+	t.Parallel()
+	for _, size := range []int{4, 8, 9, 32} {
+		t.Run(fmt.Sprintf("size=%d", size), func(t *testing.T) {
+			t.Parallel()
+			slots := make([]Slot, size)
+			for i := range slots {
+				slots[i] = Slot{ID: fmt.Sprintf("s-%02d", i), Name: fmt.Sprintf("first-%02d", i)}
+			}
+			// Inject a duplicate ID at the end with a distinct Name to verify first-match semantics.
+			dupID := slots[1].ID
+			slots[size-1] = Slot{ID: dupID, Name: "duplicate-last"}
+
+			order := []string{slots[size-2].ID, "missing-1", dupID, slots[0].ID, "missing-2"}
+			got := ArrangeSlots(slots, order)
+			wantIDs := []string{slots[size-2].ID, dupID, slots[0].ID}
+			if len(got) != len(wantIDs) {
+				t.Fatalf("got %d slots, want %d: %+v", len(got), len(wantIDs), got)
+			}
+			for i, wantID := range wantIDs {
+				if got[i].ID != wantID {
+					t.Fatalf("index %d: got ID %q, want %q", i, got[i].ID, wantID)
+				}
+			}
+			if got[1].Name != "first-01" {
+				t.Fatalf("duplicate ID matched %q, want first match %q", got[1].Name, "first-01")
+			}
+
+			empty := ArrangeSlots(slots, nil)
+			if empty == nil || len(empty) != 0 {
+				t.Fatalf("empty order returned %#v, want empty non-nil slice", empty)
+			}
+		})
+	}
+}
+
+func BenchmarkSupplyQuery(b *testing.B) {
+	for _, size := range []int{10, 100, 500} {
+		b.Run(fmt.Sprintf("slots=%d", size), func(b *testing.B) {
+			route, rows := makeSupplyFixture(size)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				q := supplyQuery(route, rows, true)
+				if len(q.Slots) != size {
+					b.Fatalf("got %d slots, want %d", len(q.Slots), size)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkArrangeSlots(b *testing.B) {
+	for _, size := range []int{10, 100, 500} {
+		b.Run(fmt.Sprintf("slots=%d", size), func(b *testing.B) {
+			_, rows := makeSupplyFixture(size)
+			slots := rows[0].slots
+			order := make([]string, size)
+			for i := range size {
+				order[i] = slots[size-1-i].ID
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				arranged := ArrangeSlots(slots, order)
+				if len(arranged) != size {
+					b.Fatalf("got %d slots, want %d", len(arranged), size)
+				}
+			}
+		})
+	}
+}
