@@ -342,10 +342,12 @@ func encodeGeminiGeneration(c *Generation, model string, count bool, signatureFr
 	}
 	if len(c.Tools) > 0 {
 		tools := make([]gemToolDecl, len(c.Tools))
+		toolNames := make(map[string]struct{}, len(c.Tools))
 		for i, t := range c.Tools {
 			if t.Strict != nil && *t.Strict {
 				return nil, requestError("tools.strict", "The selected protocol cannot guarantee strict tool validation.")
 			}
+			toolNames[t.Name] = struct{}{}
 			decl := gemToolDecl{Description: t.Description, Name: t.Name}
 			if present(t.Schema) {
 				if geminiSchemaField(t.Schema, "parameters", "parametersJsonSchema") == "parameters" {
@@ -357,13 +359,15 @@ func encodeGeminiGeneration(c *Generation, model string, count bool, signatureFr
 			tools[i] = decl
 		}
 		f["tools"] = raw([1]gemToolsWrap{{FunctionDeclarations: tools}})
-	}
-	if v := c.Parameters["tool_choice"]; present(v) {
-		choice, err := encodeGeminiToolChoice(v)
-		if err != nil {
-			return nil, err
+		if v := c.Parameters["tool_choice"]; present(v) {
+			choice, err := encodeGeminiToolChoice(v, toolNames)
+			if err != nil {
+				return nil, err
+			}
+			f["toolConfig"] = raw(Object{"functionCallingConfig": raw(choice)})
 		}
-		f["toolConfig"] = raw(Object{"functionCallingConfig": raw(choice)})
+	} else if v := c.Parameters["tool_choice"]; present(v) && str(v) != "none" && str(v) != "auto" {
+		return nil, unsupported("tool choice without tools")
 	}
 	if count {
 		delete(f, "generationConfig")
@@ -406,7 +410,7 @@ func encodeGeminiConfig(params Object) (Object, error) {
 	return config, nil
 }
 
-func encodeGeminiToolChoice(v json.RawMessage) (Object, error) {
+func encodeGeminiToolChoice(v json.RawMessage, toolNames map[string]struct{}) (Object, error) {
 	choice := Object{}
 	switch str(v) {
 	case "auto":
@@ -418,14 +422,24 @@ func encodeGeminiToolChoice(v json.RawMessage) (Object, error) {
 	default:
 		o, e := object(v)
 		if e != nil {
-			return nil, e
+			return nil, unsupported("tool_choice")
+		}
+		if str(o["type"]) != "function" {
+			return nil, unsupported("tool_choice")
 		}
 		fun, e := object(o["function"])
 		if e != nil {
-			return nil, e
+			return nil, unsupported("tool_choice")
+		}
+		name := str(fun["name"])
+		if name == "" {
+			return nil, unsupported("tool_choice")
+		}
+		if _, ok := toolNames[name]; !ok {
+			return nil, unsupported("unknown named tool")
 		}
 		choice["mode"] = raw("ANY")
-		choice["allowedFunctionNames"] = raw([]string{str(fun["name"])})
+		choice["allowedFunctionNames"] = raw([]string{name})
 	}
 	return choice, nil
 }

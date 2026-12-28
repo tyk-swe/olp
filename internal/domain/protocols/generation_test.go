@@ -1197,6 +1197,263 @@ func TestAnthropicToolChoiceEncoding(t *testing.T) {
 	}
 }
 
+func TestGeminiToolChoiceEncoding(t *testing.T) {
+	t.Parallel()
+	const toolDef = `{"type":"function","function":{"name":"clock","parameters":{"type":"object"}}}`
+	buildBody := func(target wire.Format, withTools bool, extra string) (wire.Format, []byte) {
+		var b strings.Builder
+		source := wire.Chat
+		if target == wire.GeminiCount {
+			source = wire.InputTokens
+			b.WriteString(`{"model":"route","input":"hello"`)
+		} else {
+			b.WriteString(`{"model":"route","messages":[{"role":"user","content":"hello"}]`)
+		}
+		if withTools {
+			b.WriteString(`,"tools":[`)
+			b.WriteString(toolDef)
+			b.WriteString(`]`)
+		}
+		if extra != "" {
+			b.WriteString(`,`)
+			b.WriteString(extra)
+		}
+		b.WriteString(`}`)
+		return source, []byte(b.String())
+	}
+
+	for _, tc := range []struct {
+		name      string
+		target    wire.Format
+		withTools bool
+		extra     string
+		want      string // empty means toolConfig must be absent
+		wantParam string // non-empty expects unsupported_parameter error for this param
+	}{
+		// With tools: valid auto, none, required, and declared named function choices.
+		{
+			name:      "auto with tools",
+			target:    wire.Gemini,
+			withTools: true,
+			extra:     `"tool_choice":"auto"`,
+			want:      `{"functionCallingConfig":{"mode":"AUTO"}}`,
+		},
+		{
+			name:      "none with tools",
+			target:    wire.Gemini,
+			withTools: true,
+			extra:     `"tool_choice":"none"`,
+			want:      `{"functionCallingConfig":{"mode":"NONE"}}`,
+		},
+		{
+			name:      "required with tools",
+			target:    wire.Gemini,
+			withTools: true,
+			extra:     `"tool_choice":"required"`,
+			want:      `{"functionCallingConfig":{"mode":"ANY"}}`,
+		},
+		{
+			name:      "declared named function with tools",
+			target:    wire.Gemini,
+			withTools: true,
+			extra:     `"tool_choice":{"type":"function","function":{"name":"clock"}}`,
+			want:      `{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["clock"]}}`,
+		},
+		{
+			name:      "undeclared named function with tools is rejected",
+			target:    wire.Gemini,
+			withTools: true,
+			extra:     `"tool_choice":{"type":"function","function":{"name":"weather"}}`,
+			wantParam: "unknown named tool",
+		},
+		// Without tools: omit toolConfig for absent, auto, and none; reject required and named choices.
+		{
+			name:      "no tools with absent tool_choice omits toolConfig",
+			target:    wire.Gemini,
+			withTools: false,
+		},
+		{
+			name:      "no tools with tool_choice auto omits toolConfig",
+			target:    wire.Gemini,
+			withTools: false,
+			extra:     `"tool_choice":"auto"`,
+		},
+		{
+			name:      "no tools with tool_choice none omits toolConfig",
+			target:    wire.Gemini,
+			withTools: false,
+			extra:     `"tool_choice":"none"`,
+		},
+		{
+			name:      "no tools with tool_choice auto omits toolConfig on count",
+			target:    wire.GeminiCount,
+			withTools: false,
+			extra:     `"tool_choice":"auto"`,
+		},
+		{
+			name:      "no tools with tool_choice none omits toolConfig on count",
+			target:    wire.GeminiCount,
+			withTools: false,
+			extra:     `"tool_choice":"none"`,
+		},
+		{
+			name:      "no tools with tool_choice required is rejected",
+			target:    wire.Gemini,
+			withTools: false,
+			extra:     `"tool_choice":"required"`,
+			wantParam: "tool choice without tools",
+		},
+		{
+			name:      "no tools with named function tool_choice is rejected",
+			target:    wire.Gemini,
+			withTools: false,
+			extra:     `"tool_choice":{"type":"function","function":{"name":"clock"}}`,
+			wantParam: "tool choice without tools",
+		},
+		{
+			name:      "no tools with tool_choice required is rejected on count",
+			target:    wire.GeminiCount,
+			withTools: false,
+			extra:     `"tool_choice":"required"`,
+			wantParam: "tool choice without tools",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, body := buildBody(tc.target, tc.withTools, tc.extra)
+			req, err := Parse(source, body, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, _, err := EncodeTarget(req, tc.target, "gemini", "gemini", "served", nil)
+			if tc.wantParam != "" {
+				var refusal *wire.RequestError
+				if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != tc.wantParam {
+					t.Fatalf("want unsupported_parameter for %q, got %#v", tc.wantParam, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			doc, err := oif.ParseJSON(encoded, oif.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := "/toolConfig"
+			if tc.target == wire.GeminiCount {
+				path = "/generateContentRequest/toolConfig"
+			}
+			got, ok := doc.Lookup(path)
+			if tc.want == "" {
+				if ok {
+					t.Fatalf("expected %s to be omitted, got %s in %s", path, got.Raw(), encoded)
+				}
+				return
+			}
+			if !ok {
+				t.Fatalf("expected %s %s, got absent in %s", path, tc.want, encoded)
+			}
+			requireMediaPart(t, got.Bytes(), tc.want)
+		})
+	}
+
+	// Direct encoder validation for malformed and invalid tool_choice values.
+	for _, tc := range []struct {
+		name      string
+		withTools bool
+		choice    string
+		wantParam string
+	}{
+		{
+			name:      "with tools wrong type is rejected",
+			withTools: true,
+			choice:    `{"type":"tool","function":{"name":"clock"}}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools missing type is rejected",
+			withTools: true,
+			choice:    `{"function":{"name":"clock"}}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools missing function object is rejected",
+			withTools: true,
+			choice:    `{"type":"function"}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools empty function name is rejected",
+			withTools: true,
+			choice:    `{"type":"function","function":{"name":""}}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools non-string function name is rejected",
+			withTools: true,
+			choice:    `{"type":"function","function":{"name":123}}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools undeclared function name is rejected",
+			withTools: true,
+			choice:    `{"type":"function","function":{"name":"other"}}`,
+			wantParam: "unknown named tool",
+		},
+		{
+			name:      "with tools number tool_choice is rejected",
+			withTools: true,
+			choice:    `42`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools array tool_choice is rejected",
+			withTools: true,
+			choice:    `["clock"]`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools unknown string tool_choice is rejected",
+			withTools: true,
+			choice:    `"bogus"`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "no tools number tool_choice is rejected",
+			withTools: false,
+			choice:    `42`,
+			wantParam: "tool choice without tools",
+		},
+		{
+			name:      "no tools array tool_choice is rejected",
+			withTools: false,
+			choice:    `["clock"]`,
+			wantParam: "tool choice without tools",
+		},
+		{
+			name:      "no tools unknown string tool_choice is rejected",
+			withTools: false,
+			choice:    `"bogus"`,
+			wantParam: "tool choice without tools",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gen := &Generation{
+				Messages:   []Message{{Role: "user", Parts: []Part{{Kind: PartText, Text: "hello"}}}},
+				Parameters: Object{"tool_choice": json.RawMessage(tc.choice)},
+			}
+			if tc.withTools {
+				gen.Tools = []Tool{{Name: "clock"}}
+			}
+			_, err := encodeGeminiGeneration(gen, "gemini-2.5-pro", false, 0)
+			var refusal *wire.RequestError
+			if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != tc.wantParam {
+				t.Fatalf("want unsupported_parameter for %q, got %#v", tc.wantParam, err)
+			}
+		})
+	}
+}
+
 func TestAnthropicToolUseInputMustBeObject(t *testing.T) {
 	t.Parallel()
 
