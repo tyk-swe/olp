@@ -6,6 +6,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/agents/adminquery"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
@@ -73,33 +74,12 @@ const taskColumns = `id::text AS id, project_id::text AS project_id, api_key_id:
  NULLIF(delegation_pair_digest,'') AS delegation_pair_id, state, callback_attempts, created_at, deadline_at`
 
 func (s *API) listTasks(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	page, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	project, err := p.ProjectFilter(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	items, err := database.QueryRowsByName[TaskView](r.Context(), s.access.Pool, `SELECT `+taskColumns+` FROM olp.a2a_tasks
- WHERE id<$1 AND ($2 OR project_id=ANY($3::uuid[])) AND ($4='' OR project_id=NULLIF($4,'')::uuid)
- ORDER BY id DESC LIMIT $5`, page.Before, p.AllProjects, p.ProjectIDs(), project, page.Limit+1)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.ListReplyBy(items, page, func(item TaskView) string { return item.ID }), nil
+	return adminquery.ListProjectScoped(r, p, s.access.Pool, "olp.a2a_tasks", taskColumns, func(item TaskView) string { return item.ID })
 }
 
 func (s *API) getTask(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "task_id")
+	task, err := adminquery.GetVisible(r, p, s.access.Pool, "task_id", "olp.a2a_tasks", taskColumns, func(item TaskView) string { return item.ProjectID })
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	task, err := database.QueryOneByName[TaskView](r.Context(), s.access.Pool, `SELECT `+taskColumns+` FROM olp.a2a_tasks WHERE id=$1`, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(&task.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	fees, err := database.QueryRowsByName[TaskRemoteFee](r.Context(), s.access.Pool, `SELECT d.id::text AS dispatch_id,d.run_id::text AS run_id,d.state,d.currency,
@@ -107,7 +87,7 @@ func (s *API) getTask(r *http.Request, p authz.Principal) (httpkit.Reply, error)
  (CASE WHEN d.closed_at IS NOT NULL THEN 0 ELSE GREATEST(0,d.cost_bound-d.observed_cost) END)::text AS remaining_cost,
  (CASE WHEN d.closed_at IS NOT NULL THEN 0 ELSE GREATEST(0,d.charge_bound-d.observed_charge) END)::text AS remaining_charge,d.created_at
  FROM olp.execution_debits d WHERE d.kind='agent' AND (d.id=(SELECT dispatch_id FROM olp.a2a_tasks WHERE id=$1)
- OR EXISTS(SELECT 1 FROM olp.a2a_task_capabilities c WHERE c.dispatch_id=d.id AND c.task_id=$1)) ORDER BY d.created_at,d.id`, id)
+ OR EXISTS(SELECT 1 FROM olp.a2a_task_capabilities c WHERE c.dispatch_id=d.id AND c.task_id=$1)) ORDER BY d.created_at,d.id`, task.ID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -122,7 +102,7 @@ func (s *API) getTask(r *http.Request, p authz.Principal) (httpkit.Reply, error)
  FROM olp.a2a_task_callback_accounting c LEFT JOIN olp.attempt_usage_facts f ON f.request_id=c.accounting_id
  WHERE c.kind='inference' AND (c.dispatch_id=(SELECT dispatch_id FROM olp.a2a_tasks WHERE id=$1)
  OR EXISTS(SELECT 1 FROM olp.a2a_task_capabilities cap WHERE cap.dispatch_id=c.dispatch_id AND cap.task_id=$1))
- ORDER BY c.created_at,c.accounting_id,f.attempt_ordinal`, id)
+ ORDER BY c.created_at,c.accounting_id,f.attempt_ordinal`, task.ID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -136,7 +116,7 @@ func (s *API) getTask(r *http.Request, p authz.Principal) (httpkit.Reply, error)
  LEFT JOIN olp.mcp_tool_calls m ON m.dispatch_id=d.id
  WHERE c.kind='tools' AND (c.dispatch_id=(SELECT dispatch_id FROM olp.a2a_tasks WHERE id=$1)
  OR EXISTS(SELECT 1 FROM olp.a2a_task_capabilities cap WHERE cap.dispatch_id=c.dispatch_id AND cap.task_id=$1))
- ORDER BY c.created_at,c.accounting_id`, id)
+ ORDER BY c.created_at,c.accounting_id`, task.ID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/agents/adminquery"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -121,34 +122,15 @@ func validateInvestigationEvidence(ctx context.Context, tx pgx.Tx, project strin
 	return nil
 }
 
+const investigationColumns = `id::text AS id, project_id::text AS project_id, filters, evidence, summary, created_at`
+
 func (s *Management) listInvestigations(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	page, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	project, err := p.ProjectFilter(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	items, err := database.QueryRowsByName[Investigation](r.Context(), s.access.Pool, `SELECT id::text,project_id::text,filters,evidence,summary,created_at FROM olp.investigations
- WHERE id<$1 AND ($2 OR project_id=ANY($3::uuid[])) AND ($4='' OR project_id=NULLIF($4,'')::uuid)
- ORDER BY id DESC LIMIT $5`, page.Before, p.AllProjects, p.ProjectIDs(), project, page.Limit+1)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.ListReplyBy(items, page, func(item Investigation) string { return item.ID }), nil
+	return adminquery.ListProjectScoped(r, p, s.access.Pool, "olp.investigations", investigationColumns, func(item Investigation) string { return item.ID })
 }
 
 func (s *Management) getInvestigation(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "investigation_id")
+	item, err := adminquery.GetVisible(r, p, s.access.Pool, "investigation_id", "olp.investigations", investigationColumns, func(item Investigation) string { return item.ProjectID })
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	item, err := database.QueryOneByName[Investigation](r.Context(), s.access.Pool, `SELECT id::text AS id,project_id::text AS project_id,filters,evidence,summary,created_at FROM olp.investigations WHERE id=$1`, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(&item.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	evidence, err := database.QueryRowsByName[investigationEvidenceView](r.Context(), s.access.Pool, `SELECT ref.value->>'kind' AS kind,ref.value->>'id' AS id,
