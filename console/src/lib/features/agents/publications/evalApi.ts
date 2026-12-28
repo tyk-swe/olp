@@ -1,3 +1,4 @@
+import { queryOptions } from '@tanstack/svelte-query';
 import { apiClient } from '#lib/session/client.js';
 import type { components } from '#lib/management/schema.js';
 import { createHeaders, ensureOk, unwrap } from '#lib/management/http.js';
@@ -13,10 +14,11 @@ export type EvalRunCreate = components['schemas']['EvalRunCreate'];
 export type EvalRunDetail = components['schemas']['EvalRunDetail'];
 export type EvalRunResult = components['schemas']['EvalRunResult'];
 
-export const listEvalDatasets = async (projectId?: string) =>
+export const listEvalDatasets = async (projectId?: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/evals/datasets', {
-      params: { query: projectId ? { project_id: projectId, limit: 100 } : { limit: 100 } }
+      params: { query: projectId ? { project_id: projectId, limit: 100 } : { limit: 100 } },
+      signal
     })
   );
 
@@ -30,10 +32,11 @@ export const deleteEvalDataset = async (datasetId: string, requestId: string) =>
     })
   );
 
-export const listEvalDatasetItems = async (datasetId: string) =>
+export const listEvalDatasetItems = async (datasetId: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/evals/datasets/{dataset_id}/items', {
-      params: { path: { dataset_id: datasetId }, query: { limit: 200 } }
+      params: { path: { dataset_id: datasetId }, query: { limit: 200 } },
+      signal
     })
   );
 
@@ -52,14 +55,14 @@ export const deleteEvalDatasetItem = async (datasetId: string, itemId: string, r
     })
   );
 
-export const listEvalRuns = async (query?: { prompt_id?: string; dataset_id?: string }) =>
-  unwrap(await apiClient.GET('/api/v1/evals/runs', { params: { query: { ...query, limit: 50 } } }));
+export const listEvalRuns = async (query?: { prompt_id?: string; dataset_id?: string }, signal?: AbortSignal) =>
+  unwrap(await apiClient.GET('/api/v1/evals/runs', { params: { query: { ...query, limit: 50 } }, signal }));
 
 export const createEvalRun = async (input: EvalRunCreate, requestId: string) =>
   unwrap(await apiClient.POST('/api/v1/evals/runs', { params: { header: createHeaders(requestId) }, body: input }));
 
-export const getEvalRun = async (runId: string) =>
-  unwrap(await apiClient.GET('/api/v1/evals/runs/{run_id}', { params: { path: { run_id: runId } } }));
+export const getEvalRun = async (runId: string, signal?: AbortSignal) =>
+  unwrap(await apiClient.GET('/api/v1/evals/runs/{run_id}', { params: { path: { run_id: runId } }, signal }));
 
 export const cancelEvalRun = async (runId: string, requestId: string) =>
   unwrap(
@@ -67,3 +70,33 @@ export const cancelEvalRun = async (runId: string, requestId: string) =>
       params: { path: { run_id: runId }, header: createHeaders(requestId) }
     })
   );
+
+const root = ['evals'] as const;
+
+export const evalKeys = {
+  root,
+  datasets: (projectId: string) => [...root, 'datasets', projectId] as const,
+  datasetItems: (datasetId: string) => [...root, 'datasets', datasetId, 'items'] as const,
+  runs: (promptId: string) => [...root, 'runs', { promptId }] as const,
+  run: (runId: string) => [...root, 'runs', runId] as const
+};
+
+export const evalQueries = {
+  datasets: (projectId: string) =>
+    queryOptions({
+      queryKey: evalKeys.datasets(projectId),
+      queryFn: ({ signal }) => listEvalDatasets(projectId, signal)
+    }),
+  datasetItems: (datasetId: string) =>
+    queryOptions({
+      queryKey: evalKeys.datasetItems(datasetId),
+      queryFn: ({ signal }) => listEvalDatasetItems(datasetId, signal)
+    }),
+  runs: (promptId: string) =>
+    queryOptions({
+      queryKey: evalKeys.runs(promptId),
+      queryFn: ({ signal }) => listEvalRuns({ prompt_id: promptId }, signal)
+    }),
+  run: (runId: string) =>
+    queryOptions({ queryKey: evalKeys.run(runId), queryFn: ({ signal }) => getEvalRun(runId, signal) })
+};

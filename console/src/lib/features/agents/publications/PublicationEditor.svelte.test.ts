@@ -355,3 +355,128 @@ it('opens PromptRevisionDiff to compare draft against production and two immutab
     expect(target.textContent).toContain('0.3');
   });
 });
+
+it('remounts prompt metrics and eval panels, aborts in-flight queries, and clears eval selections on publication switch', async () => {
+  const { routes, serve } = await import('#lib/session/test/transport.js');
+  const abortedSignals: Record<string, AbortSignal | undefined> = {};
+
+  const secondPublication: Publication = {
+    ...publication,
+    id: 'pub-2',
+    name: 'Billing Prompts',
+    revision_id: 'rev-30000000',
+    etag: '"pub-2"'
+  };
+
+  vi.mocked(listRevisions).mockImplementation(async (_kind, pubId) =>
+    pubId === 'pub-1'
+      ? revisionSummaries
+      : [
+          {
+            id: 'rev-30000000',
+            publication_id: 'pub-2',
+            digest: 'c'.repeat(64),
+            created_by: 'user-3333',
+            created_at: '2026-12-27T09:00:00Z',
+            current: true,
+            labels: ['production']
+          }
+        ]
+  );
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'proj-1' }] },
+      'GET /api/v1/prompts/pub-1/metrics': (request) => {
+        abortedSignals.metrics = request.signal;
+        return new Promise<Response>(() => {});
+      },
+      'GET /api/v1/prompts/pub-2/metrics': {
+        publication_id: 'pub-2',
+        start: '2026-12-20T00:00:00Z',
+        end: '2026-12-27T00:00:00Z',
+        items: []
+      },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 1 }] },
+      'GET /api/v1/evals/runs': (request) => {
+        const promptId = new URL(request.url).searchParams.get('prompt_id');
+        if (promptId === 'pub-1') {
+          return {
+            items: [
+              {
+                id: 'run-pub1-1111',
+                revision_id: 'rev-20000000',
+                route_slug: 'support',
+                status: 'completed',
+                total_items: 1,
+                passed_items: 1,
+                estimated_cost_usd: 0.01
+              }
+            ]
+          };
+        }
+        return { items: [] };
+      },
+      'GET /api/v1/evals/runs/run-pub1-1111': {
+        id: 'run-pub1-1111',
+        revision_id: 'rev-20000000',
+        route_slug: 'support',
+        status: 'completed',
+        total_items: 1,
+        passed_items: 1,
+        estimated_cost_usd: 0.01,
+        results: []
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const props = $state({
+    kind: 'prompts' as const,
+    current: publication as Publication | null,
+    busy: false,
+    canPrice: false,
+    canManage: true,
+    canTrust: false,
+    unsaved: false,
+    inspected: null,
+    status,
+    projects: [{ id: 'proj-1', name: 'Core' }],
+    servers: [],
+    draft: publicationDraft(publication),
+    onWrite: vi.fn(),
+    onAbandon: vi.fn(),
+    onChooseServer: vi.fn(),
+    onSavePricing: vi.fn(),
+    onAddTool: vi.fn(),
+    onInspect: vi.fn()
+  });
+
+  const { target } = mountWithState(PublicationEditor, props, { attach: true });
+
+  const evalPanel = target.querySelector('[data-testid="prompt-eval-panel"]')!;
+  await eventually(() => expect(findButton(evalPanel, 'Inspect')).toBeTruthy());
+  expect(abortedSignals.metrics?.aborted).toBe(false);
+
+  // Select compare revision and inspect a run in pub-1
+  const compareSelect = findControl(evalPanel, 'Compare revision (optional)', HTMLSelectElement);
+  setFieldValue(compareSelect, 'rev-10000000');
+  findButton(evalPanel, 'Inspect')!.click();
+  await eventually(() =>
+    expect(evalPanel.querySelector('[data-testid="eval-run-detail"]')?.textContent).toContain('Run run-pub1')
+  );
+
+  // Switch to pub-2
+  props.current = secondPublication;
+  props.draft = publicationDraft(secondPublication);
+
+  await eventually(() => expect(abortedSignals.metrics?.aborted).toBe(true));
+  await eventually(() => {
+    const remountedEval = target.querySelector('[data-testid="prompt-eval-panel"]')!;
+    expect(remountedEval).not.toBe(evalPanel);
+    expect(remountedEval.querySelector('[data-testid="eval-run-detail"]')).toBeNull();
+    expect(findControl(remountedEval, 'Compare revision (optional)', HTMLSelectElement).value).toBe('');
+    expect(findControl(remountedEval, 'Target revision', HTMLSelectElement).value).toBe('rev-30000000');
+  });
+});

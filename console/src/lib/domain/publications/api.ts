@@ -35,7 +35,9 @@ export const publicationKeys = {
   list: (kind: PublicationKind) => [...root, kind] as const,
   revisions: (kind: PublicationKind, id: string) => [...root, kind, id, 'revisions'] as const,
   revision: (kind: PublicationKind, id: string, revisionId: string) =>
-    [...root, kind, id, 'revisions', revisionId] as const
+    [...root, kind, id, 'revisions', revisionId] as const,
+  metrics: (id: string, label: string, windowDays: string) =>
+    [...root, 'prompts', id, 'metrics', label, windowDays] as const
 };
 
 export const publicationQueries = {
