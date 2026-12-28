@@ -7,32 +7,16 @@ import (
 	"encoding/json"
 	"iter"
 	"net/http"
-	"strings"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/exportfmt"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
-const (
-	exportMaxRows  = 10000
-	exportMaxBytes = 32 << 20
-)
-
-type boundedBuffer struct {
-	bytes.Buffer
-	kind string
-}
-
-func (b *boundedBuffer) Write(data []byte) (int, error) {
-	if len(data) > exportMaxBytes-b.Len() {
-		return 0, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the filters to produce a "+b.kind+" export of at most 32 MiB.")
-	}
-	return b.Buffer.Write(data)
-}
+const exportMaxRows = 10000
 
 func (a *API) exportCSV(w http.ResponseWriter, r *http.Request, _ authz.Principal) error {
 	filters, err := parseAuditFilters(r)
@@ -110,15 +94,6 @@ func readAuditExportRows(ctx context.Context, q database.Queryer, filters auditF
 	return data, rows.Err()
 }
 
-func csvCell(value string) string {
-	start := strings.TrimLeftFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\uFEFF' })
-	if start != "" && strings.ContainsRune("=+-@", rune(start[0])) ||
-		strings.HasPrefix(value, "\t") || strings.HasPrefix(value, "\r") || strings.HasPrefix(value, "\n") {
-		return "'" + value
-	}
-	return value
-}
-
 func optionalString(v *string) string {
 	if v == nil {
 		return ""
@@ -135,7 +110,7 @@ func optionalJSON(raw json.RawMessage) string {
 }
 
 func encodeAuditCSV(items iter.Seq2[int, auditListItem]) ([]byte, error) {
-	buffer := boundedBuffer{kind: "CSV"}
+	buffer := exportfmt.BoundedBuffer{Kind: "CSV"}
 	writer := csv.NewWriter(&buffer)
 	writer.UseCRLF = true
 	if err := writer.Write([]string{
@@ -179,7 +154,7 @@ func encodeAuditCSV(items iter.Seq2[int, auditListItem]) ([]byte, error) {
 			optionalJSON(item.AfterValue),
 		}
 		for i, value := range row {
-			row[i] = csvCell(value)
+			row[i] = exportfmt.SanitizeCSVCell(value)
 		}
 		if err := writer.Write(row); err != nil {
 			return nil, err
@@ -190,7 +165,7 @@ func encodeAuditCSV(items iter.Seq2[int, auditListItem]) ([]byte, error) {
 }
 
 func encodeAuditJSONL(items iter.Seq2[int, auditListItem]) ([]byte, error) {
-	buffer := boundedBuffer{kind: "JSONL"}
+	buffer := exportfmt.BoundedBuffer{Kind: "JSONL"}
 	for i, item := range items {
 		if i >= exportMaxRows {
 			return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the audit filters to at most 10000 events.")
