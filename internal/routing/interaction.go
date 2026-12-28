@@ -3,6 +3,7 @@ package routing
 import (
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 
@@ -14,14 +15,93 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 )
 
+const defaultWildcardTemplateCacheLimit = 1024
+
+type wildcardTemplateKey struct {
+	slug          string
+	target        string
+	operation     string
+	providerModel string
+}
+
+type wildcardTemplateCache[T any] struct {
+	mu      sync.RWMutex
+	limit   int
+	entries map[wildcardTemplateKey]*T
+	ring    []wildcardTemplateKey
+	next    int
+}
+
+func newWildcardTemplateCache[T any](limit int) *wildcardTemplateCache[T] {
+	return &wildcardTemplateCache[T]{limit: limit}
+}
+
+func (c *wildcardTemplateCache[T]) get(key wildcardTemplateKey) (*T, bool) {
+	if c == nil {
+		return nil, false
+	}
+	c.mu.RLock()
+	tmpl, ok := c.entries[key]
+	c.mu.RUnlock()
+	return tmpl, ok
+}
+
+func (c *wildcardTemplateCache[T]) put(key wildcardTemplateKey, tmpl *T) {
+	if c == nil || tmpl == nil || c.limit <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, exists := c.entries[key]; exists {
+		return
+	}
+	if c.entries == nil {
+		c.entries = make(map[wildcardTemplateKey]*T)
+	}
+	if len(c.entries) >= c.limit {
+		evict := c.ring[c.next]
+		delete(c.entries, evict)
+		c.ring[c.next] = key
+		c.next = (c.next + 1) % c.limit
+	} else {
+		c.ring = append(c.ring, key)
+	}
+	c.entries[key] = tmpl
+}
+
+func (c *wildcardTemplateCache[T]) len() int {
+	if c == nil {
+		return 0
+	}
+	c.mu.RLock()
+	n := len(c.entries)
+	c.mu.RUnlock()
+	return n
+}
+
 type compiledContracts struct {
-	interactions map[string]map[string]*interaction.Template
-	operations   map[string]map[string]*unary.Template
-	media        map[string]map[string]*media.Template
-	durable      map[string]map[string]*DurableTemplate
-	realtime     map[string]map[string]*RealtimeTemplate
-	webrtc       map[string]map[string]*RealtimeTemplate
-	duplex       map[string]map[string]*duplex.Template
+	interactions       map[string]map[string]*interaction.Template
+	operations         map[string]map[string]*unary.Template
+	media              map[string]map[string]*media.Template
+	durable            map[string]map[string]*DurableTemplate
+	realtime           map[string]map[string]*RealtimeTemplate
+	webrtc             map[string]map[string]*RealtimeTemplate
+	duplex             map[string]map[string]*duplex.Template
+	wildcardOperations *wildcardTemplateCache[unary.Template]
+	wildcardMedia      *wildcardTemplateCache[media.Template]
+	wildcardDurable    *wildcardTemplateCache[DurableTemplate]
+	wildcardRealtime   *wildcardTemplateCache[RealtimeTemplate]
+	wildcardWebRTC     *wildcardTemplateCache[RealtimeTemplate]
+	wildcardDuplex     *wildcardTemplateCache[duplex.Template]
+}
+
+func (c *compiledContracts) initWildcardCaches() {
+	c.wildcardOperations = newWildcardTemplateCache[unary.Template](defaultWildcardTemplateCacheLimit)
+	c.wildcardMedia = newWildcardTemplateCache[media.Template](defaultWildcardTemplateCacheLimit)
+	c.wildcardDurable = newWildcardTemplateCache[DurableTemplate](defaultWildcardTemplateCacheLimit)
+	c.wildcardRealtime = newWildcardTemplateCache[RealtimeTemplate](defaultWildcardTemplateCacheLimit)
+	c.wildcardWebRTC = newWildcardTemplateCache[RealtimeTemplate](defaultWildcardTemplateCacheLimit)
+	c.wildcardDuplex = newWildcardTemplateCache[duplex.Template](defaultWildcardTemplateCacheLimit)
 }
 
 type routeContracts struct {
@@ -95,6 +175,7 @@ func (s *Snapshot) compileContracts(retained bool) (compiledContracts, error) {
 		webrtc:       make(map[string]map[string]*RealtimeTemplate, len(s.Routes)),
 		duplex:       make(map[string]map[string]*duplex.Template, len(s.Routes)),
 	}
+	compiled.initWildcardCaches()
 	for slug, r := range s.Routes {
 		rc, err := s.compileRouteContracts(r, retained)
 		if err != nil {
@@ -311,9 +392,7 @@ func compileDurableTarget(target Target, provider Provider) (*DurableTemplate, b
 	if provider.Kind != "openai" && provider.Kind != "azure_openai" {
 		return nil, false, nil
 	}
-	if !slices.ContainsFunc(provider.Capabilities, func(c Capability) bool {
-		return c.Model == target.ProviderModel && c.Operation == "batch" && c.Surface == "openai" && c.Mode == "unary"
-	}) {
+	if !provider.Supports(target.ProviderModel, "batch", "openai", "unary") {
 		return nil, false, nil
 	}
 	template, err := compileDurableContract(durableContractConfig{Provider: provider.Connector(), ProviderID: provider.ID, RevisionID: provider.RevisionID, Model: target.ProviderModel})
