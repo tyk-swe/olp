@@ -18,8 +18,12 @@ type Format = contract.CreateExportSinkRequestFormat
 type Stream = contract.CreateExportSinkRequestStreams
 
 const (
-	MeteringStream = contract.CreateExportSinkRequestStreamsMetering
-	FOCUSStream    = contract.CreateExportSinkRequestStreamsFocus
+	RequestsStream           = contract.CreateExportSinkRequestStreamsRequests
+	AttemptsStream           = contract.CreateExportSinkRequestStreamsAttempts
+	GuardrailDecisionsStream = contract.CreateExportSinkRequestStreamsGuardrailDecisions
+	TraceSpansStream         = contract.CreateExportSinkRequestStreamsTraceSpans
+	MeteringStream           = contract.CreateExportSinkRequestStreamsMetering
+	FOCUSStream              = contract.CreateExportSinkRequestStreamsFocus
 )
 
 type Spec interface {
@@ -27,9 +31,17 @@ type Spec interface {
 }
 
 type Kind struct {
-	Format Format
-	Only   Stream
-	Parse  func(provider Type, settings json.RawMessage) (Spec, error)
+	Format  Format
+	Only    Stream
+	Allowed []Stream
+	Parse   func(provider Type, settings json.RawMessage) (Spec, error)
+}
+
+var traceStreams = []Stream{
+	RequestsStream,
+	AttemptsStream,
+	GuardrailDecisionsStream,
+	TraceSpansStream,
 }
 
 var kinds = map[Type][]Kind{
@@ -39,6 +51,9 @@ var kinds = map[Type][]Kind{
 	},
 	contract.CreateExportSinkRequestTypeOtlpLogs: {
 		{Format: contract.CreateExportSinkRequestFormatOtlp, Parse: parseOTLPLogs},
+	},
+	contract.CreateExportSinkRequestTypeOtlpTraces: {
+		{Format: contract.CreateExportSinkRequestFormatOtlp, Allowed: traceStreams, Parse: parseOTLPTraces},
 	},
 	contract.CreateExportSinkRequestTypeS3:        objectKinds,
 	contract.CreateExportSinkRequestTypeGcs:       objectKinds,
@@ -56,7 +71,7 @@ var objectKinds = []Kind{
 func Lookup(sinkType Type, format Format) (Kind, error) {
 	formats, ok := kinds[sinkType]
 	if !ok {
-		return Kind{}, problem.Invalid("type", "type must be https, otlp_logs, s3, gcs, azure_blob or stripe_meter")
+		return Kind{}, problem.Invalid("type", "type must be https, otlp_logs, otlp_traces, s3, gcs, azure_blob or stripe_meter")
 	}
 	i := slices.IndexFunc(formats, func(k Kind) bool { return k.Format == format })
 	if i < 0 {
@@ -67,6 +82,38 @@ func Lookup(sinkType Type, format Format) (Kind, error) {
 		return Kind{}, problem.Invalid("format", fmt.Sprintf("%s sinks support format %s", sinkType, strings.Join(names, " or ")))
 	}
 	return formats[i], nil
+}
+
+func (k Kind) ValidateStreams(streams []Stream) error {
+	if len(streams) < 1 || len(streams) > 6 {
+		return problem.Invalid("streams", "streams must contain from 1 to 6 entries")
+	}
+	seen := map[Stream]bool{}
+	for _, stream := range streams {
+		if !stream.Valid() || seen[stream] {
+			return problem.Invalid("streams", "streams must contain distinct supported entries")
+		}
+		seen[stream] = true
+	}
+	switch {
+	case k.Only == MeteringStream && (len(streams) != 1 || streams[0] != MeteringStream):
+		return problem.Invalid("streams", fmt.Sprintf("%s sinks carry only the metering stream", k.Format))
+	case k.Only == FOCUSStream && (len(streams) != 1 || streams[0] != FOCUSStream):
+		return problem.Invalid("streams", "csv_gzip sinks carry only the focus stream")
+	case len(k.Allowed) > 0:
+		for _, stream := range streams {
+			if !slices.Contains(k.Allowed, stream) {
+				names := make([]string, len(k.Allowed))
+				for i, allowed := range k.Allowed {
+					names[i] = string(allowed)
+				}
+				return problem.Invalid("streams", fmt.Sprintf("otlp_traces sinks support only %s streams", strings.Join(names, ", ")))
+			}
+		}
+	case k.Only != FOCUSStream && seen[FOCUSStream]:
+		return problem.Invalid("streams", "the focus stream requires a csv_gzip object sink")
+	}
+	return nil
 }
 
 func ParseSpec(sinkType Type, format Format, settings json.RawMessage) (Spec, error) {

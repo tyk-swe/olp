@@ -70,4 +70,16 @@ it('changes delivery formats without carrying unsupported streams', () => {
   expect(focus.streams).toEqual(['focus']);
   expect(toggleSinkStream(focus, 'audit')).toEqual(focus);
   expect(changeSinkDelivery(focus, 'https', 'json').streams).toEqual([]);
+
+  const traces = changeSinkDelivery(audit, 'otlp_traces', 'otlp');
+  expect(traces).toEqual({ type: 'otlp_traces', format: 'otlp', streams: ['requests'] });
+  expect(toggleSinkStream(traces, 'audit')).toEqual(traces);
+  expect(toggleSinkStream(traces, 'trace_spans')).toEqual({
+    type: 'otlp_traces',
+    format: 'otlp',
+    streams: ['requests', 'trace_spans']
+  });
+
+  const logs = changeSinkDelivery(audit, 'otlp_logs', 'otlp');
+  expect(logs).toEqual({ type: 'otlp_logs', format: 'otlp', streams: ['requests', 'audit'] });
 });

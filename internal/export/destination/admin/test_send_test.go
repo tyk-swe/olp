@@ -12,6 +12,7 @@ import (
 	"time"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
@@ -130,6 +131,74 @@ func TestDeliverTestHTTPSAndOTLP(t *testing.T) {
 		}
 		if gotHeader != "dd-secret-key" {
 			t.Errorf("DD-API-KEY = %q", gotHeader)
+		}
+
+		reject = true
+		rejResult := deliverTest(t.Context(), sender, sink, spec, cred, time.Now().UTC())
+		if rejResult.Status != "failed" {
+			t.Fatalf("expected failed, got %+v", rejResult)
+		}
+		if rejResult.ErrorCode == nil || *rejResult.ErrorCode != "otlp_rejected" {
+			t.Fatalf("expected otlp_rejected, got %v", rejResult.ErrorCode)
+		}
+	})
+
+	t.Run("otlp_traces delivered and rejected", func(t *testing.T) {
+		var reject bool
+		var gotHeader string
+		var gotReq *coltracepb.ExportTraceServiceRequest
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotHeader = r.Header.Get("Authorization")
+			body, _ := io.ReadAll(r.Body)
+			var req coltracepb.ExportTraceServiceRequest
+			if err := proto.Unmarshal(body, &req); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			gotReq = &req
+			resp := &coltracepb.ExportTraceServiceResponse{}
+			if reject {
+				resp.PartialSuccess = &coltracepb.ExportTracePartialSuccess{RejectedSpans: 1}
+			}
+			encoded, _ := proto.Marshal(resp)
+			w.Header().Set("Content-Type", "application/x-protobuf")
+			_, _ = w.Write(encoded)
+		}))
+		defer server.Close()
+
+		sender := destination.NewSender(loopbackPolicy(), func(string) string { return "" }, "inst-1")
+		spec, err := destination.ParseSpec(contract.CreateExportSinkRequestTypeOtlpTraces, contract.CreateExportSinkRequestFormatOtlp, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sink := stored{
+			ID:          "00000000-0000-4000-8000-000000000007",
+			Type:        contract.CreateExportSinkRequestTypeOtlpTraces,
+			Format:      contract.CreateExportSinkRequestFormatOtlp,
+			Destination: server.URL + "/v1/traces",
+			Streams:     []destination.Stream{contract.CreateExportSinkRequestStreamsRequests, contract.CreateExportSinkRequestStreamsTraceSpans},
+		}
+		cred := []byte(`{"headers":{"Authorization":"Basic dGVzdDpzZWNyZXQ="}}`)
+
+		okResult := deliverTest(t.Context(), sender, sink, spec, cred, time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC))
+		if okResult.Status != "delivered" {
+			t.Fatalf("expected delivered, got %+v", okResult)
+		}
+		if gotHeader != "Basic dGVzdDpzZWNyZXQ=" {
+			t.Errorf("Authorization = %q", gotHeader)
+		}
+		if gotReq == nil || len(gotReq.ResourceSpans) != 1 || len(gotReq.ResourceSpans[0].ScopeSpans) != 1 || len(gotReq.ResourceSpans[0].ScopeSpans[0].Spans) != 1 {
+			t.Fatalf("expected one OTLP trace span, got %+v", gotReq)
+		}
+		span := gotReq.ResourceSpans[0].ScopeSpans[0].Spans[0]
+		if len(span.TraceId) != 16 {
+			t.Errorf("expected 16-byte trace_id, got %d", len(span.TraceId))
+		}
+		if len(span.SpanId) != 8 {
+			t.Errorf("expected 8-byte span_id, got %d", len(span.SpanId))
+		}
+		if span.Name != "olp.export_sink.test" {
+			t.Errorf("span.Name = %q", span.Name)
 		}
 
 		reject = true

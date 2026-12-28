@@ -17,11 +17,11 @@ An observability sink defines a destination for durable facts scoped either to t
 
 | Field | Contract |
 | --- | --- |
-| `type` | `otlp_logs`, `s3`, `gcs`, `azure_blob`, `https`, or `stripe_meter` |
+| `type` | `otlp_logs`, `otlp_traces`, `s3`, `gcs`, `azure_blob`, `https`, or `stripe_meter` |
 | `destination` | Endpoint, bucket, or container validated against the provider egress policy on creation and on every dial |
 | `credential` | Write-only secret sealed under the `sink_credential` purpose, or workload identity where supported |
-| `streams` | Between 1 and 6 distinct streams chosen from `requests`, `attempts`, `usage_rollups`, `guardrail_decisions`, `audit`, `runs`, `trace_spans`, `metering`, and `focus`. `metering` works on every sink type, while `cloudevents` and `stripe` formats accept only `metering`, and `focus` requires a `csv_gzip` object sink carrying only `focus` |
-| `format` | `jsonl` or `csv_gzip` for object stores, `otlp` for `otlp_logs`, `json` or `cloudevents` for `https`, and `stripe` for `stripe_meter`. Parquet is unsupported |
+| `streams` | Between 1 and 6 distinct streams chosen from `requests`, `attempts`, `usage_rollups`, `guardrail_decisions`, `audit`, `runs`, `trace_spans`, `metering`, and `focus`. `otlp_traces` accepts only trace-compatible streams (`requests`, `attempts`, `guardrail_decisions`, and `trace_spans`), `cloudevents` and `stripe` formats accept only `metering`, and `focus` requires a `csv_gzip` object sink carrying only `focus` |
+| `format` | `jsonl` or `csv_gzip` for object stores, `otlp` for `otlp_logs` and `otlp_traces`, `json` or `cloudevents` for `https`, and `stripe` for `stripe_meter`. Parquet is unsupported |
 | `filter` | Optional project, route, and outcome filters |
 
 The `export_delivery` worker task delivers transactional fact snapshots from PostgreSQL using per-sink acknowledgements and stream cursors so late commits cannot be skipped by a timestamp checkpoint. Object stores receive deterministic object names per event so redelivery overwrites rather than creating duplicates, and HTTPS deliveries include `X-OLP-Event-ID` plus `X-OLP-Signature` when a signing secret is configured. Delivery is at least once.
@@ -48,7 +48,7 @@ Each test sends a synthetic `olp.export_sink.test` event (`test: true`) with a 1
 | `network` | Connection, DNS, TLS, or network reachability failure before receiving an HTTP response |
 | `status` | Destination returned a non-2xx HTTP status code |
 | `otlp_response` | OTLP endpoint returned an unreadable protobuf response |
-| `otlp_rejected` | OTLP collector rejected the synthetic test log record |
+| `otlp_rejected` | OTLP collector rejected the synthetic test log record or trace span |
 | `authentication` | Cloud storage authentication failed for the configured credentials or workload identity |
 | `unmapped` | Sink could not map or format the synthetic test record (for example, missing Stripe meter project mapping or reportable value) |
 

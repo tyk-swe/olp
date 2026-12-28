@@ -2,11 +2,14 @@ package admin
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/export/destination"
@@ -87,6 +90,31 @@ func buildTestRecord(sink stored, now time.Time) (destination.Record, error) {
 		streamName = string(sink.Streams[0])
 	}
 	now = now.UTC()
+	data := json.RawMessage(`{"test":true,"event":"olp.export_sink.test","message":"Synthetic test event from OpenLLMProxy"}`)
+	if sink.Type == contract.CreateExportSinkRequestTypeOtlpTraces {
+		var traceID [16]byte
+		var spanID [8]byte
+		_, _ = rand.Read(traceID[:])
+		_, _ = rand.Read(spanID[:])
+		startedNanos := now.UnixNano()
+		endedNanos := now.Add(time.Millisecond).UnixNano()
+		traceData, err := json.Marshal(map[string]any{
+			"trace_id":      hex.EncodeToString(traceID[:]),
+			"span_id":       hex.EncodeToString(spanID[:]),
+			"started_nanos": startedNanos,
+			"ended_nanos":   endedNanos,
+			"category":      "olp.export_sink.test",
+			"status":        "ok",
+			"attributes": map[string]any{
+				"event":   "olp.export_sink.test",
+				"message": "Synthetic test span from OpenLLMProxy",
+			},
+		})
+		if err != nil {
+			return destination.Record{}, err
+		}
+		data = traceData
+	}
 	payload, err := json.Marshal(struct {
 		Version    int             `json:"version"`
 		Test       bool            `json:"test"`
@@ -108,7 +136,7 @@ func buildTestRecord(sink stored, now time.Time) (destination.Record, error) {
 		ProjectID:  sink.ProjectID,
 		Stream:     streamName,
 		OccurredAt: now.Format(time.RFC3339Nano),
-		Data:       json.RawMessage(`{"test":true,"event":"olp.export_sink.test","message":"Synthetic test event from OpenLLMProxy"}`),
+		Data:       data,
 	})
 	if err != nil {
 		return destination.Record{}, err

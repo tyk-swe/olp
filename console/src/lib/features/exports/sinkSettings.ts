@@ -2,6 +2,13 @@ import type { ExportSink } from './api';
 
 type Stream = ExportSink['streams'][number];
 type RegularStream = Exclude<Stream, 'focus'>;
+export type TraceStream = 'requests' | 'attempts' | 'guardrail_decisions' | 'trace_spans';
+export const TRACE_STREAMS: readonly TraceStream[] = ['requests', 'attempts', 'guardrail_decisions', 'trace_spans'];
+
+export function isTraceStream(stream: Stream): stream is TraceStream {
+  return (TRACE_STREAMS as readonly string[]).includes(stream);
+}
+
 type Storage = 's3' | 'gcs' | 'azure_blob';
 export type SinkSettingsDraft =
   | { format: 'json' | 'jsonl' | 'otlp' }
@@ -19,6 +26,7 @@ export type SinkDelivery =
   | { type: 'https'; format: 'json'; streams: RegularStream[] }
   | ({ type: 'https'; streams: ['metering'] } & Extract<SinkSettingsDraft, { format: 'cloudevents' }>)
   | { type: 'otlp_logs'; format: 'otlp'; streams: RegularStream[] }
+  | { type: 'otlp_traces'; format: 'otlp'; streams: TraceStream[] }
   | { type: Storage; format: 'jsonl'; streams: RegularStream[] }
   | ({ type: Storage; streams: ['focus'] } & Extract<SinkSettingsDraft, { format: 'csv_gzip' }>)
   | ({ type: 'stripe_meter'; streams: ['metering'] } & Extract<SinkSettingsDraft, { format: 'stripe' }>);
@@ -37,6 +45,8 @@ export function newSinkDelivery(type: ExportSink['type'], format?: ExportSink['f
         ? { type, format, streams: ['metering'], ceSource: '' }
         : { type, format: 'json', streams: ['requests'] };
     case 'otlp_logs':
+      return { type, format: 'otlp', streams: ['requests'] };
+    case 'otlp_traces':
       return { type, format: 'otlp', streams: ['requests'] };
     case 'stripe_meter':
       return {
@@ -63,6 +73,9 @@ export function changeSinkDelivery(
 ): SinkDelivery {
   const next = newSinkDelivery(type, format);
   if (next.format === 'cloudevents' || next.format === 'stripe' || next.format === 'csv_gzip') return next;
+  if (next.type === 'otlp_traces') {
+    return { ...next, streams: delivery.streams.filter(isTraceStream) };
+  }
   return { ...next, streams: delivery.streams.filter((stream): stream is RegularStream => stream !== 'focus') };
 }
 
@@ -95,6 +108,9 @@ export function editSinkDelivery(sink: ExportSink): SinkDelivery {
       };
     }
     default:
+      if (delivery.type === 'otlp_traces') {
+        return { ...delivery, streams: sink.streams.filter(isTraceStream) };
+      }
       return { ...delivery, streams: sink.streams.filter((stream): stream is RegularStream => stream !== 'focus') };
   }
 }
@@ -107,6 +123,15 @@ export function toggleSinkStream(delivery: SinkDelivery, stream: Stream): SinkDe
     stream === 'focus'
   )
     return delivery;
+  if (delivery.type === 'otlp_traces') {
+    if (!isTraceStream(stream)) return delivery;
+    return {
+      ...delivery,
+      streams: delivery.streams.includes(stream)
+        ? delivery.streams.filter((value) => value !== stream)
+        : [...delivery.streams, stream]
+    };
+  }
   return {
     ...delivery,
     streams: delivery.streams.includes(stream)

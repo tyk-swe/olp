@@ -216,23 +216,5 @@ func present(raw json.RawMessage) bool {
 }
 
 func checkStreams(k destination.Kind, streams []destination.Stream) error {
-	if len(streams) < 1 || len(streams) > 6 {
-		return problem.Invalid("streams", "streams must contain from 1 to 6 entries")
-	}
-	seen := map[destination.Stream]bool{}
-	for _, stream := range streams {
-		if !stream.Valid() || seen[stream] {
-			return problem.Invalid("streams", "streams must contain distinct supported entries")
-		}
-		seen[stream] = true
-	}
-	switch {
-	case k.Only == destination.MeteringStream && (len(streams) != 1 || streams[0] != destination.MeteringStream):
-		return problem.Invalid("streams", fmt.Sprintf("%s sinks carry only the metering stream", k.Format))
-	case k.Only == destination.FOCUSStream && (len(streams) != 1 || streams[0] != destination.FOCUSStream):
-		return problem.Invalid("streams", "csv_gzip sinks carry only the focus stream")
-	case k.Only != destination.FOCUSStream && seen[destination.FOCUSStream]:
-		return problem.Invalid("streams", "the focus stream requires a csv_gzip object sink")
-	}
-	return nil
+	return k.ValidateStreams(streams)
 }

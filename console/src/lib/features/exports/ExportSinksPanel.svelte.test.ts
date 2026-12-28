@@ -70,7 +70,7 @@ it('creates a sink using a vendor preset with structured credentials instead of 
       'POST /api/v1/observability/sinks': async (request) => {
         const body: unknown = await request.json();
         created(body);
-        return json(exportSink({ name: 'Langfuse US', type: 'otlp_logs', format: 'otlp' }), 201);
+        return json(exportSink({ name: 'Langfuse US', type: 'otlp_traces', format: 'otlp' }), 201);
       }
     }),
     ['read', 'settings']
@@ -86,7 +86,7 @@ it('creates a sink using a vendor preset with structured credentials instead of 
   await eventually(() => expect(findControl(target, 'Region', HTMLSelectElement)).toBeDefined());
   setFieldValue(findControl(target, 'Region', HTMLSelectElement), 'us');
 
-  expect(findControl(target, 'Destination').value).toBe('https://us.cloud.langfuse.com/api/public/otel/v1/logs');
+  expect(findControl(target, 'Destination').value).toBe('https://us.cloud.langfuse.com/api/public/otel/v1/traces');
   expect(target.textContent).not.toContain('Credential JSON');
 
   setFieldValue(findControl(target, 'Public key'), 'pk-lf-test');
@@ -96,9 +96,9 @@ it('creates a sink using a vendor preset with structured credentials instead of 
   await eventually(() => expect(created).toHaveBeenCalledOnce());
   expect(created.mock.calls[0][0]).toMatchObject({
     name: 'Langfuse US',
-    type: 'otlp_logs',
+    type: 'otlp_traces',
     format: 'otlp',
-    destination: 'https://us.cloud.langfuse.com/api/public/otel/v1/logs',
+    destination: 'https://us.cloud.langfuse.com/api/public/otel/v1/traces',
     streams: ['requests', 'attempts', 'trace_spans'],
     credential: { headers: { Authorization: `Basic ${btoa('pk-lf-test:sk-lf-test')}` } }
   });
