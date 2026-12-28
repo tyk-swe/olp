@@ -77,6 +77,11 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 			refuse(fault.InvalidRequest("invalid_websocket_subprotocol", err.Error(), new("Sec-WebSocket-Protocol")))
 			return
 		}
+		openAIBeta, err := routing.ParseRealtimeOpenAIBeta(r.Header.Values("OpenAI-Beta"))
+		if err != nil {
+			refuse(fault.InvalidRequest("invalid_openai_beta", err.Error(), new("OpenAI-Beta")))
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), realtimeSession)
 		defer cancel()
 		x.Input.SessionEstimate()
@@ -95,7 +100,11 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 			refuse(e)
 			return
 		}
-		conn, e := s.kernel.Sessions.RealtimeDial(ctx, x, pin, dialURL, subprotocols...)
+		dialOpts := kernel.RealtimeDialOptions{Subprotocols: subprotocols}
+		if openAIBeta != "" {
+			dialOpts.Headers = http.Header{"OpenAI-Beta": {openAIBeta}}
+		}
+		conn, e := s.kernel.Sessions.RealtimeDialWithOptions(ctx, x, pin, dialURL, dialOpts)
 		if e != nil {
 			refuse(e)
 			return

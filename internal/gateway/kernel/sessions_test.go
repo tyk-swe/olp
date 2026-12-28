@@ -707,6 +707,294 @@ func TestOpenAIRealtimeSubprotocolNegotiation(t *testing.T) {
 	})
 }
 
+func TestOpenAIRealtimeHandshakeHeadersAndOpenAIBetaForwarding(t *testing.T) {
+	t.Parallel()
+
+	for _, strict := range []bool{false, true} {
+		mode := "non-strict"
+		if strict {
+			mode = "strict"
+		}
+
+		t.Run(mode+" forwards multi-line OpenAI-Beta and drops browser/proxy headers", func(t *testing.T) {
+			t.Parallel()
+			surface := sessionSurfaces()[0]
+			surface.strict = strict
+			h := newSurfaceHarness(t, false)
+			surface.publish(t, h)
+			h.price(t, true)
+
+			var upstreamHeaders http.Header
+			var mu sync.Mutex
+			h.mock.set(surface.mock, func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				upstreamHeaders = r.Header.Clone()
+				mu.Unlock()
+				conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+					Subprotocols: []string{"realtime"},
+				})
+				if err != nil {
+					return
+				}
+				defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+				_ = conn.Write(r.Context(), websocket.MessageText, []byte(surface.upstream[0].write))
+				_, _, _ = conn.Read(r.Context())
+			})
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{
+				HTTPHeader: http.Header{
+					"Authorization":   {"Bearer " + fullKey},
+					"OpenAI-Beta":     {"realtime=v1", "assistants=v2"},
+					"Cache-Control":   {"no-cache", "no-store"},
+					"Pragma":          {"no-cache"},
+					"Accept-Language": {"en-US,en;q=0.9", "fr-CA;q=0.8"},
+					"X-Forwarded-For": {"192.0.2.43", "198.51.100.17"},
+					"Forwarded":       {"for=192.0.2.43", "for=198.51.100.17"},
+					"Via":             {"1.1 proxy-a", "1.1 proxy-b"},
+				},
+				Subprotocols: []string{"realtime", "openai-beta.realtime-v1"},
+			})
+			if err != nil {
+				t.Fatalf("websocket.Dial() error = %v", err)
+			}
+			defer func() { _ = conn.CloseNow() }()
+
+			if resp.StatusCode != http.StatusSwitchingProtocols {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusSwitchingProtocols)
+			}
+			_, frame, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("conn.Read() error = %v", err)
+			}
+			if !strings.Contains(string(frame), "response.done") {
+				t.Fatalf("frame = %s, want response.done", frame)
+			}
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+			select {
+			case <-h.returned:
+			case <-ctx.Done():
+				t.Fatal("session handler did not return")
+			}
+
+			mu.Lock()
+			got := upstreamHeaders
+			mu.Unlock()
+			if gotBeta := got.Values("OpenAI-Beta"); len(gotBeta) != 1 || gotBeta[0] != "realtime=v1,assistants=v2" {
+				t.Fatalf("upstream OpenAI-Beta = %q, want [\"realtime=v1,assistants=v2\"]", gotBeta)
+			}
+			if got.Get("api-key") == "" && got.Get("Authorization") == "" {
+				t.Fatalf("upstream provider credential header missing: %v", got)
+			}
+			if got.Get("Authorization") == "Bearer "+fullKey {
+				t.Fatal("caller Authorization leaked to upstream")
+			}
+			for _, forbidden := range []string{"Cache-Control", "Pragma", "Accept-Language", "X-Forwarded-For", "Forwarded", "Via"} {
+				if vals := got.Values(forbidden); len(vals) > 0 {
+					t.Fatalf("upstream received non-forwarded header %s = %q", forbidden, vals)
+				}
+			}
+		})
+
+		for _, tc := range []struct {
+			name   string
+			values []string
+		}{
+			{"empty", []string{""}},
+			{"whitespace", []string{"   "}},
+			{"exceeds 2048 bytes", []string{strings.Repeat("a", 2049)}},
+		} {
+			t.Run(mode+" rejects malformed OpenAI-Beta ("+tc.name+") before dialing upstream", func(t *testing.T) {
+				t.Parallel()
+				surface := sessionSurfaces()[0]
+				surface.strict = strict
+				h := newSurfaceHarness(t, false)
+				surface.publish(t, h)
+				h.price(t, true)
+
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{
+					HTTPHeader: http.Header{
+						"Authorization": {"Bearer " + fullKey},
+						"OpenAI-Beta":   tc.values,
+					},
+				})
+				if err == nil {
+					t.Fatal("websocket.Dial() succeeded, want HTTP 400 error")
+				}
+				if resp == nil || resp.StatusCode != http.StatusBadRequest {
+					t.Fatalf("response status = %v, want %d", resp, http.StatusBadRequest)
+				}
+				select {
+				case <-h.returned:
+				case <-ctx.Done():
+					t.Fatal("session handler did not return")
+				}
+				if dials := h.mock.count(surface.mock); dials != 0 {
+					t.Fatalf("upstream dials = %d, want 0", dials)
+				}
+			})
+		}
+
+		t.Run(mode+" rejects control character in OpenAI-Beta before dialing upstream", func(t *testing.T) {
+			t.Parallel()
+			surface := sessionSurfaces()[0]
+			surface.strict = strict
+			h := newSurfaceHarness(t, false)
+			surface.publish(t, h)
+			h.price(t, true)
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://gateway.local"+surface.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+fullKey)
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			req.Header.Set("Sec-WebSocket-Version", "13")
+			req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+			req.Header.Add("OpenAI-Beta", "realtime=v1\x7f")
+
+			rec := newNonHijackRecorder()
+			h.server.Config.Handler.ServeHTTP(rec, req)
+			if rec.status != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", rec.status, http.StatusBadRequest)
+			}
+			if dials := h.mock.count(surface.mock); dials != 0 {
+				t.Fatalf("upstream dials = %d, want 0", dials)
+			}
+		})
+
+		t.Run(mode+" negotiates multi-line Sec-WebSocket-Protocol", func(t *testing.T) {
+			t.Parallel()
+			surface := sessionSurfaces()[0]
+			surface.strict = strict
+			h := newSurfaceHarness(t, false)
+			surface.publish(t, h)
+			h.price(t, true)
+
+			var upstreamProto string
+			var mu sync.Mutex
+			h.mock.set(surface.mock, func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				upstreamProto = r.Header.Get("Sec-WebSocket-Protocol")
+				mu.Unlock()
+				conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+					Subprotocols: []string{"realtime"},
+				})
+				if err != nil {
+					return
+				}
+				defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+				_ = conn.Write(r.Context(), websocket.MessageText, []byte(surface.upstream[0].write))
+				_, _, _ = conn.Read(r.Context())
+			})
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			baseTransport := h.server.Client().Transport
+			splitClient := &http.Client{
+				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					cloned := req.Clone(req.Context())
+					cloned.Header.Del("Sec-WebSocket-Protocol")
+					cloned.Header.Add("Sec-WebSocket-Protocol", "openai-beta.realtime-v1")
+					cloned.Header.Add("Sec-WebSocket-Protocol", "realtime")
+					return baseTransport.RoundTrip(cloned)
+				}),
+			}
+			conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{
+				HTTPClient:   splitClient,
+				HTTPHeader:   http.Header{"Authorization": {"Bearer " + fullKey}},
+				Subprotocols: []string{"openai-beta.realtime-v1", "realtime"},
+			})
+			if err != nil {
+				t.Fatalf("websocket.Dial() error = %v", err)
+			}
+			defer func() { _ = conn.CloseNow() }()
+
+			if resp.StatusCode != http.StatusSwitchingProtocols {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusSwitchingProtocols)
+			}
+			if got := resp.Header.Get("Sec-WebSocket-Protocol"); got != "realtime" {
+				t.Fatalf("response Sec-WebSocket-Protocol = %q, want realtime", got)
+			}
+			_, frame, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("conn.Read() error = %v", err)
+			}
+			if !strings.Contains(string(frame), "response.done") {
+				t.Fatalf("frame = %s, want response.done", frame)
+			}
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+			select {
+			case <-h.returned:
+			case <-ctx.Done():
+				t.Fatal("session handler did not return")
+			}
+
+			mu.Lock()
+			gotProto := upstreamProto
+			mu.Unlock()
+			if gotProto != "openai-beta.realtime-v1,realtime" {
+				t.Fatalf("upstream Sec-WebSocket-Protocol = %q, want openai-beta.realtime-v1,realtime", gotProto)
+			}
+		})
+	}
+
+	t.Run("prepareWebSocketDial does not overwrite slot credential headers", func(t *testing.T) {
+		t.Parallel()
+		surface := sessionSurfaces()[0]
+		h := newSurfaceHarness(t, false)
+		surface.publish(t, h)
+		h.price(t, true)
+
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://gateway.local"+surface.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x := h.gateway.Entry.SessionCall(newNonHijackRecorder(), req, wire.Realtime, "realtime")
+		snapshot := x.Snapshot()
+		route, _, ok := snapshot.ResolveBoundRoute(routeSlug)
+		if !ok {
+			t.Fatal("route not found")
+		}
+		var provider routing.Provider
+		var foundProvider bool
+		for id, p := range snapshot.Providers() {
+			if id == route.Targets[0].ProviderID {
+				provider, foundProvider = p, true
+				break
+			}
+		}
+		if !foundProvider {
+			t.Fatal("provider not found")
+		}
+		endpoint, err := provider.Connector().RealtimeURL(modelA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pin := &Pin{}
+		pin.Provider, pin.Slot, pin.Model, pin.Target = provider, provider.Slots[0], modelA, route.Targets[0]
+
+		prep, _, faultErr := h.gateway.Sessions.prepareWebSocketDial(t.Context(), x, pin, endpoint, http.Header{
+			"api-key":       {"attacker-override"},
+			"Authorization": {"Bearer attacker-override"},
+			"OpenAI-Beta":   {"realtime=v1"},
+		})
+		if faultErr != nil {
+			t.Fatalf("prepareWebSocketDial() error = %v", faultErr)
+		}
+		if got := prep.headers.Get("OpenAI-Beta"); got != "realtime=v1" {
+			t.Fatalf("OpenAI-Beta = %q, want realtime=v1", got)
+		}
+		if got := prep.headers.Get("api-key"); got == "attacker-override" || got == "" {
+			t.Fatalf("api-key = %q, want provider slot credential preserved", got)
+		}
+	})
+}
+
 type nonHijackRecorder struct {
 	header http.Header
 	status int
@@ -719,3 +1007,7 @@ func newNonHijackRecorder() *nonHijackRecorder {
 func (r *nonHijackRecorder) Header() http.Header         { return r.header }
 func (r *nonHijackRecorder) WriteHeader(statusCode int)  { r.status = statusCode }
 func (r *nonHijackRecorder) Write(p []byte) (int, error) { return len(p), nil }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
