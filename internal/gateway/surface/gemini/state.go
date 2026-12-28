@@ -10,7 +10,7 @@ import (
 )
 
 type stateSurface struct {
-	kernel     Dependencies
+	kernel     resourcehttp.SurfaceDependencies
 	pinned     *resourcehttp.Service
 	store      *resources.Store
 	gemini     *resources.GeminiStore
@@ -19,7 +19,7 @@ type stateSurface struct {
 	lineDigest func(string) ([]byte, bool)
 }
 
-func newStateSurface(k Dependencies, state StateDeps) stateSurface {
+func newStateSurface(k resourcehttp.SurfaceDependencies, state StateDeps) stateSurface {
 	return stateSurface{
 		kernel:     k,
 		pinned:     state.Pinned,

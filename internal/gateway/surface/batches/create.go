@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -38,63 +39,60 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, e)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	p, adapter, input, e := s.target(ctx, r, x, authority, route, body)
-	if e != nil {
-		s.fail(x, w, e)
-		return
-	}
-	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if err := s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); err != nil {
-		s.fail(x, w, err)
-		return
-	}
-	source, err := ingress.ParseObjectRequest(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
-	if err != nil {
-		s.fail(x, w, fault.InvalidRequest("invalid_json", "The request body must be one JSON object.", nil))
-		return
-	}
-	plan, err := planJob(p, adapter, input)
-	if err != nil {
-		s.fail(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud batch control-plane URL could not be resolved."))
-		return
-	}
-	submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
-		ResourceID: plan.id, Kind: resources.KindCloudBatch, Adapter: adapter, Surface: batches.SurfaceNative,
-		Operation: wire.LineGeneration, Window: plan.window, Submission: plan.submission,
-		Source: source, Body: source.Bytes(), Effective: plan.body,
+	var (
+		p       *kernel.Pin
+		adapter connectors.BatchAdapter
+		input   request
+	)
+	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
+		Run: x, Authority: authority, Route: route,
+		SelectPin: func(ctx context.Context) (*kernel.Pin, *fault.Error) {
+			var err *fault.Error
+			p, adapter, input, err = s.target(ctx, r, x, authority, route, body)
+			return p, err
+		},
+		Refuse: func(err *fault.Error) { s.fail(x, w, err) },
+	}, func(ctx context.Context) *fault.Error {
+		source, err := ingress.ParseObjectRequest(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
+		if err != nil {
+			return fault.InvalidRequest("invalid_json", "The request body must be one JSON object.", nil)
+		}
+		plan, err := planJob(p, adapter, input)
+		if err != nil {
+			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud batch control-plane URL could not be resolved.")
+		}
+		submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
+			ResourceID: plan.id, Kind: resources.KindCloudBatch, Adapter: adapter, Surface: batches.SurfaceNative,
+			Operation: wire.LineGeneration, Window: plan.window, Submission: plan.submission,
+			Source: source, Body: source.Bytes(), Effective: plan.body,
+		})
+		if e != nil {
+			return e
+		}
+		result, exchange, e := s.pinned.SendBatch(ctx, x, p, plan.id, plan.endpoint, plan.body)
+		if e != nil {
+			return e
+		}
+		accepted, err := acceptedJob(adapter, result, s.kernel.Entry.Now())
+		if err != nil {
+			return s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted.")
+		}
+		job, err := upstream.DecodeCloudJob(adapter, accepted)
+		if err != nil {
+			return s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted.")
+		}
+		record := upstream.CloudRecord{
+			Dialect: dialect, RouteModel: slug, UpstreamModel: p.Model,
+			InputURI: input.InputURI, OutputURIPrefix: input.OutputURIPrefix, ProviderJob: accepted,
+		}
+		exchange.Complete(kernel.ClassSuccess)
+		stored, e := s.pinned.ActivateBatch(ctx, submission, pinned.AcceptedBatch{UpstreamID: job.ID, State: string(job.Status), Metadata: kernel.MustJSON(record)})
+		if e != nil {
+			return e
+		}
+		s.kernel.Settle.WriteStateJSON(w, x, project(job, stored.ID, record), exchange)
+		return nil
 	})
-	if e != nil {
-		s.fail(x, w, e)
-		return
-	}
-	result, exchange, e := s.pinned.SendBatch(ctx, x, p, plan.id, plan.endpoint, plan.body)
-	if e != nil {
-		s.fail(x, w, e)
-		return
-	}
-	accepted, err := acceptedJob(adapter, result, s.kernel.Entry.Now())
-	if err != nil {
-		s.fail(x, w, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted."))
-		return
-	}
-	job, err := upstream.DecodeCloudJob(adapter, accepted)
-	if err != nil {
-		s.fail(x, w, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted."))
-		return
-	}
-	record := upstream.CloudRecord{
-		Dialect: dialect, RouteModel: slug, UpstreamModel: p.Model,
-		InputURI: input.InputURI, OutputURIPrefix: input.OutputURIPrefix, ProviderJob: accepted,
-	}
-	exchange.Complete(kernel.ClassSuccess)
-	stored, e := s.pinned.ActivateBatch(ctx, submission, pinned.AcceptedBatch{UpstreamID: job.ID, State: string(job.Status), Metadata: kernel.MustJSON(record)})
-	if e != nil {
-		s.fail(x, w, e)
-		return
-	}
-	s.kernel.Settle.WriteStateJSON(w, x, project(job, stored.ID, record), exchange)
 }
 
 func batchRoute(x *kernel.Run, authority keyauthority.Authority, slug string, now time.Time) (*routing.Route, *fault.Error) {

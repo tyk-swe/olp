@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
@@ -115,7 +116,7 @@ func newGeminiWildcardKernel(t *testing.T, profileID, routeSlug, targetPattern, 
 func TestInteractionsWildcardPrefixBindingAndRejection(t *testing.T) {
 	t.Parallel()
 	k, auth := newGeminiWildcardKernel(t, profile, "gemini/*", "*", "generation", "unary", "gemini-2.5-pro")
-	deps := Dependencies{Entry: k.Entry, Retained: k.Retained, Plan: k.Plan, Settle: k.Settle}
+	deps := resourcehttp.SurfaceDependencies{Entry: k.Entry, Retained: k.Retained, Plan: k.Plan, Settle: k.Settle}
 
 	// Concrete model behind wildcard prefix binds target and selects concrete Pin.Model.
 	req := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/interactions", nil)
@@ -150,7 +151,7 @@ func TestInteractionsWildcardPrefixBindingAndRejection(t *testing.T) {
 func TestGeminiLiveWildcardPrefixBindingAndRejection(t *testing.T) {
 	t.Parallel()
 	k, auth := newGeminiWildcardKernel(t, "gemini-live", "gemini/*", "models/*", "realtime", "realtime", "models/gemini-2.5-pro")
-	deps := Dependencies{Entry: k.Entry, Retained: k.Retained, Plan: k.Plan, Settle: k.Settle, Sessions: k.Sessions}
+	deps := resourcehttp.SurfaceDependencies{Entry: k.Entry, Retained: k.Retained, Plan: k.Plan, Settle: k.Settle, Sessions: k.Sessions}
 
 	runSetup := func(model string) (*routing.Route, *kernel.Run, *websocket.Conn, func(), *faultCheck) {
 		t.Helper()

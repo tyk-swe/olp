@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -45,19 +46,18 @@ func (s stateSurface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if err := s.gates(ctx, x, authority, p, route, true); err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	reply, exchange, err := s.submit(ctx, x, authority, p, body, bound, file)
-	if err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	s.kernel.Settle.WriteStateJSON(w, x, reply, exchange)
+	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
+		Run: x, Writer: w, Authority: authority, Route: route, Pin: p,
+		Limits:     s.kernel.Limits,
+		Guardrails: true,
+	}, func(ctx context.Context) *fault.Error {
+		reply, exchange, err := s.submit(ctx, x, authority, p, body, bound, file)
+		if err != nil {
+			return err
+		}
+		s.kernel.Settle.WriteStateJSON(w, x, reply, exchange)
+		return nil
+	})
 }
 
 func (s stateSurface) batchRequest(w http.ResponseWriter, r *http.Request, x *kernel.Run, authority keyauthority.Authority) (*routing.Route, []byte, batchInput, *fault.Error) {

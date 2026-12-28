@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -82,6 +83,59 @@ func (s *Service) RunResource(ctx context.Context, x *kernel.Run, key authority.
 		}
 	}
 	op(ctx)
+}
+
+type StateExec struct {
+	Run        *kernel.Run
+	Writer     http.ResponseWriter
+	Authority  authority.Authority
+	Route      *routing.Route
+	Pin        *kernel.Pin
+	SelectPin  func(context.Context) (*kernel.Pin, *fault.Error)
+	Before     func() *fault.Error
+	Limits     func(authority.Authority, *kernel.Pin, *routing.Route) *fault.Error
+	Guardrails bool
+	StateOnly  bool
+	Refuse     func(*fault.Error)
+}
+
+func (s *Service) RunState(ctx context.Context, exec StateExec, op func(context.Context) *fault.Error) {
+	refuse := exec.Refuse
+	if refuse == nil {
+		refuse = func(err *fault.Error) { s.kernel.Entry.Refuse(exec.Run, exec.Writer, err) }
+	}
+	ctx, cancel := s.kernel.Retained.StateDeadline(ctx, exec.Route)
+	defer cancel()
+	pin := exec.Pin
+	if exec.SelectPin != nil {
+		var err *fault.Error
+		if pin, err = exec.SelectPin(ctx); err != nil {
+			refuse(err)
+			return
+		}
+	}
+	defer s.kernel.Settle.ResourceSettle(ctx, exec.Run, pin)
+	var err *fault.Error
+	if exec.Before != nil {
+		err = exec.Before()
+	}
+	if err == nil && exec.Limits != nil {
+		err = exec.Limits(exec.Run.AdmissionAuthority(exec.Authority), pin, exec.Route)
+	}
+	if err == nil && exec.Guardrails {
+		err = exec.Run.GuardrailSurfaceGate(exec.Route)
+	}
+	if err == nil && exec.StateOnly {
+		err = s.kernel.Retained.ReserveState(ctx, exec.Run, exec.Authority, time.Duration(exec.Route.OverallTimeout)*time.Millisecond)
+	} else if err == nil {
+		err = s.kernel.Retained.ReserveStateAndSlot(ctx, exec.Run, exec.Authority, pin, exec.Route)
+	}
+	if err == nil {
+		err = op(ctx)
+	}
+	if err != nil {
+		refuse(err)
+	}
 }
 
 type StateRouteWording struct {

@@ -8,13 +8,29 @@ import (
 	"net/url"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type SurfaceDependencies struct {
+	Entry    *kernel.Admission
+	Plan     *kernel.Planner
+	Settle   *kernel.Settlement
+	Retained *kernel.Retained
+	Sessions *kernel.Sessions
+	Egress   *egress.Policy
+	Log      *slog.Logger
+	Infer    func(wire.Format, kernel.InferenceOptions) http.HandlerFunc
+	Limits   func(authority.Authority, *kernel.Pin, *routing.Route) *fault.Error
+}
 
 type Dependencies struct {
 	Entry    *kernel.Admission
@@ -95,6 +111,16 @@ func (s *Service) ReadPinnedResource(ctx context.Context, x *kernel.Run, p *kern
 		return nil, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", message)
 	}
 	return body, response.Exchange, nil
+}
+
+func (s *Service) PostPinnedEmptyJSON(ctx context.Context, x *kernel.Run, p *kernel.Pin, endpoint string) *fault.Error {
+	response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodPost, endpoint, []byte(`{}`), "application/json")
+	if failure != nil {
+		return kernel.UpstreamError(failure)
+	}
+	_ = response.Body.Close()
+	response.Exchange.Complete(kernel.ClassSuccess)
+	return nil
 }
 
 func (s *Service) SendBatch(ctx context.Context, x *kernel.Run, p *kernel.Pin, resourceID uuid.UUID, endpoint string, body []byte) ([]byte, *kernel.PinnedExchange, *fault.Error) {

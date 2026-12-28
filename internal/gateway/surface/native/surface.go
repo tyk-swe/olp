@@ -1,34 +1,19 @@
 package native
 
 import (
-	"log/slog"
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/modelpath"
-	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 )
 
-type Dependencies struct {
-	Entry    *kernel.Admission
-	Plan     *kernel.Planner
-	Settle   *kernel.Settlement
-	Retained *kernel.Retained
-	Sessions *kernel.Sessions
-	Egress   *egress.Policy
-	Log      *slog.Logger
-	Infer    func(wire.Format, kernel.InferenceOptions) http.HandlerFunc
-	Limits   func(authority.Authority, *kernel.Pin, *routing.Route) *fault.Error
+type surface struct {
+	kernel resourcehttp.SurfaceDependencies
 }
 
-type surface struct{ kernel Dependencies }
-
-func Register(k Dependencies, mux *http.ServeMux) {
+func Register(k resourcehttp.SurfaceDependencies, mux *http.ServeMux) {
 	s := surface{kernel: k}
 	mux.HandleFunc("POST /native/{dialect}/models/{model...}", func(w http.ResponseWriter, r *http.Request) {
 		slug, ok := modelpath.ParseSlug(r.PathValue("model"))

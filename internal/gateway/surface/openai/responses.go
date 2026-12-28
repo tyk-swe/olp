@@ -68,29 +68,39 @@ type upstreamResponseRequest struct {
 	query    url.Values
 }
 
-func (s surface) responseUpstream(ctx context.Context, w http.ResponseWriter, req upstreamResponseRequest) *fault.Error {
-	x, res, contract, p := req.run, req.resource, req.contract, req.pin
-	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, p.Provider.Connector().ResponsesPath(req.suffix), req.query)
+func (s surface) fetchResponseDocument(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin, method, suffix string, query url.Values, body []byte, contentType, parseCode, parseMsg string) (oif.Document, *kernel.PinnedExchange, *fault.Error) {
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, p.Provider.Connector().ResponsesPath(suffix), query)
 	if err != nil {
-		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
+		return oif.Document{}, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, req.method, endpoint, req.body, "application/json")
+	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, method, endpoint, body, contentType)
 	if failure != nil {
-		return s.storedResponseUpstreamError(ctx, res.ID, failure)
+		return oif.Document{}, nil, s.storedResponseUpstreamError(ctx, res.ID, failure)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	result, err := resp.ReadBody(s.kernel.Entry.Config.MaxResponseBytes)
 	if err != nil {
-		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
+		return oif.Document{}, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
 	}
 	doc, parseErr := oif.ParseJSON(result, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(s.kernel.Entry.Config.MaxResponseBytes)})
 	if parseErr != nil {
-		if res.Kind == resources.KindStrictResponse {
-			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The retained provider returned an invalid native response.")
-		}
-		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
+		return oif.Document{}, nil, fault.ServerError(http.StatusBadGateway, parseCode, parseMsg)
 	}
+	return doc, resp.Exchange, nil
+}
+
+func (s surface) responseUpstream(ctx context.Context, w http.ResponseWriter, req upstreamResponseRequest) *fault.Error {
+	x, res, contract, p := req.run, req.resource, req.contract, req.pin
+	parseCode, parseMsg := "upstream_error", "The provider returned a malformed response object."
+	if res.Kind == resources.KindStrictResponse {
+		parseCode, parseMsg = "fidelity_protocol_violation", "The retained provider returned an invalid native response."
+	}
+	doc, exchange, fetchErr := s.fetchResponseDocument(ctx, x, res, p, req.method, req.suffix, req.query, req.body, "application/json", parseCode, parseMsg)
+	if fetchErr != nil {
+		return fetchErr
+	}
+	var err error
 	var native genrefs.NativeResponse
 	if res.Kind == resources.KindStrictResponse {
 		native, err = genrefs.ValidateNativeResponse(doc, "", res.UpstreamID)
@@ -114,7 +124,7 @@ func (s surface) responseUpstream(ctx context.Context, w http.ResponseWriter, re
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid completed response output.")
 		}
 	}
-	resp.Exchange.Complete(kernel.ClassSuccess)
+	exchange.Complete(kernel.ClassSuccess)
 	commitCtx, stopCommit := genrefs.CommitContext(ctx)
 	defer stopCommit()
 	if e := s.applyResponseObservation(commitCtx, res.ID, observation); e != nil {
@@ -165,7 +175,7 @@ func (s surface) responseUpstream(ctx context.Context, w http.ResponseWriter, re
 			out, _ = json.Marshal(map[string]string{"id": res.ID, "object": "response", "status": nativeStatus})
 		}
 	}
-	s.kernel.Settle.WriteStateJSON(w, x, out, resp.Exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, out, exchange)
 	return nil
 }
 
@@ -235,35 +245,20 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 	s.responseCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
-		query := r.URL.Query()
-		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)+"/input_items"), query)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-		}
-		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
-		if failure != nil {
-			return s.storedResponseUpstreamError(ctx, res.ID, failure)
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		result, err := resp.ReadBody(s.kernel.Entry.Config.MaxResponseBytes)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
-		}
-		document, err := oif.ParseJSON(result, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(s.kernel.Entry.Config.MaxResponseBytes)})
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned invalid input items.")
+		document, exchange, fetchErr := s.fetchResponseDocument(ctx, x, res, p, http.MethodGet, "/"+url.PathEscape(res.UpstreamID)+"/input_items", r.URL.Query(), nil, "", "fidelity_protocol_violation", "The provider returned invalid input items.")
+		if fetchErr != nil {
+			return fetchErr
 		}
 		refs, err := genrefs.InInputItems(document)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned input items with unbound resource references.")
 		}
-		resp.Exchange.Complete(kernel.ClassSuccess)
+		exchange.Complete(kernel.ClassSuccess)
 		projected, err := genrefs.ProjectInputItems(document, refs, s.storedResultResolver(ctx, res))
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned input items with unbound resource references.")
 		}
-		s.kernel.Settle.WriteStateJSON(w, x, projected.Bytes(), resp.Exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, projected.Bytes(), exchange)
 		return nil
 	})
 }

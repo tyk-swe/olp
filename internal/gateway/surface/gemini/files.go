@@ -18,20 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/routing"
 )
-
-func (s stateSurface) gates(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, route *routing.Route, newWork bool) *fault.Error {
-	if newWork {
-		if err := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); err != nil {
-			return err
-		}
-		if err := x.GuardrailSurfaceGate(route); err != nil {
-			return err
-		}
-	}
-	return s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route)
-}
 
 func fileMetadata(body []byte, model string) (json.RawMessage, string, *time.Time, error) {
 	var file map[string]json.RawMessage

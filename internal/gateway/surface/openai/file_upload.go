@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -190,29 +191,24 @@ func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kern
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if e := s.kernel.Retained.ReserveState(ctx, x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	sent, e := u.send(ctx, sending)
-	if e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	kept, e := u.keep(ctx, sending.manifest, contract, sent)
-	if e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	out, err := u.object(r.Context(), sent.body, kept)
-	if err != nil {
-		s.kernel.Entry.Refuse(x, w, malformedFileObject())
-		return
-	}
-	s.kernel.Settle.WriteStateJSON(w, x, out, sent.exchange)
+	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
+		Run: x, Writer: w, Authority: authority, Route: route, Pin: p, StateOnly: true,
+	}, func(ctx context.Context) *fault.Error {
+		sent, e := u.send(ctx, sending)
+		if e != nil {
+			return e
+		}
+		kept, e := u.keep(ctx, sending.manifest, contract, sent)
+		if e != nil {
+			return e
+		}
+		out, err := u.object(r.Context(), sent.body, kept)
+		if err != nil {
+			return malformedFileObject()
+		}
+		s.kernel.Settle.WriteStateJSON(w, x, out, sent.exchange)
+		return nil
+	})
 }
 
 func (s surface) unstage(part *staging.Part, warning string) {

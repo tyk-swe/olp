@@ -142,13 +142,7 @@ func (s surface) stop(ctx context.Context, x *kernel.Run, p *kernel.Pin, cfg con
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud control-plane URL could not be resolved.")
 	}
-	response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodPost, endpoint, []byte(`{}`), "application/json")
-	if failure != nil {
-		return kernel.UpstreamError(failure)
-	}
-	_ = response.Body.Close()
-	response.Exchange.Complete(kernel.ClassSuccess)
-	return nil
+	return s.pinned.PostPinnedEmptyJSON(ctx, x, p, endpoint)
 }
 
 func (s surface) get(w http.ResponseWriter, r *http.Request) {
