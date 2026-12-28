@@ -54,10 +54,11 @@
 
   async function refreshNow() {
     if (actionBusy) return;
+    const targetJobId = jobId;
     await jobAction.run(
-      () => refreshMediaJob(jobId),
+      () => refreshMediaJob(targetJobId),
       (updated) => {
-        queryClient.setQueryData(mediaJobKeys.detail(jobId), updated);
+        queryClient.setQueryData(mediaJobKeys.detail(targetJobId), updated);
         void queryClient.invalidateQueries({ queryKey: mediaJobKeys.pages() });
       },
       { key: 'refresh', failure: (error) => errorMessage(error, 'The refresh could not be completed.') }
@@ -66,8 +67,9 @@
 
   async function download() {
     if (actionBusy) return;
+    const targetJobId = jobId;
     await jobAction.run(
-      () => downloadMediaJobContent(jobId, downloadVariant),
+      () => downloadMediaJobContent(targetJobId, downloadVariant),
       ({ blob, filename }) => {
         downloadBlob(blob, filename);
       },
@@ -78,6 +80,7 @@
   async function remove() {
     const job = polling.detail.data;
     if (!job || actionBusy) return;
+    const targetJobId = jobId;
     if (
       !(await confirmAction({
         title: 'Delete the provider’s copy of this output?',
@@ -88,7 +91,7 @@
     )
       return;
     await jobAction.run(
-      () => deleteMediaJob(jobId, job.etag),
+      () => deleteMediaJob(targetJobId, job.etag),
       async (_, current) => {
         await queryClient.invalidateQueries({ queryKey: mediaJobKeys.all });
         if (!current()) return;

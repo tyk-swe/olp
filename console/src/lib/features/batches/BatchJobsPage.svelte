@@ -57,10 +57,11 @@
 
   async function refreshNow() {
     if (actionBusy) return;
+    const targetJobId = jobId;
     await jobAction.run(
-      () => refreshBatchJob(jobId),
+      () => refreshBatchJob(targetJobId),
       (updated) => {
-        queryClient.setQueryData(batchJobKeys.detail(jobId), updated);
+        queryClient.setQueryData(batchJobKeys.detail(targetJobId), updated);
         void queryClient.invalidateQueries({ queryKey: batchJobKeys.pages() });
       },
       { key: 'refresh', failure: (error) => errorMessage(error, 'The batch status could not be refreshed.') }
@@ -69,6 +70,7 @@
 
   async function cancelJob() {
     if (actionBusy) return;
+    const targetJobId = jobId;
     if (
       !(await confirmAction({
         title: 'Cancel this batch job at the upstream provider?',
@@ -80,9 +82,9 @@
       return;
     }
     await jobAction.run(
-      () => cancelBatchJob(jobId),
+      () => cancelBatchJob(targetJobId),
       (updated) => {
-        queryClient.setQueryData(batchJobKeys.detail(jobId), updated);
+        queryClient.setQueryData(batchJobKeys.detail(targetJobId), updated);
         void queryClient.invalidateQueries({ queryKey: batchJobKeys.pages() });
         notify('Cancellation requested at the upstream provider.');
       },
@@ -92,6 +94,7 @@
 
   async function retryFailed() {
     if (actionBusy) return;
+    const targetJobId = jobId;
     if (
       !(await confirmAction({
         title: 'Retry failed lines in a new batch job?',
@@ -103,7 +106,7 @@
     }
     const idempotencyKey = crypto.randomUUID();
     await jobAction.run(
-      () => retryBatchJobFailedLines(jobId, idempotencyKey),
+      () => retryBatchJobFailedLines(targetJobId, idempotencyKey),
       async (created, current) => {
         queryClient.setQueryData(batchJobKeys.detail(created.id), created);
         await queryClient.invalidateQueries({ queryKey: batchJobKeys.all });
@@ -117,8 +120,9 @@
 
   async function downloadStream(stream: BatchStreamKind) {
     if (actionBusy) return;
+    const targetJobId = jobId;
     await jobAction.run(
-      () => downloadBatchJobContent(jobId, stream),
+      () => downloadBatchJobContent(targetJobId, stream),
       ({ blob, filename }) => {
         downloadBlob(blob, filename);
       },

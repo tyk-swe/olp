@@ -6,4 +6,6 @@
   const projectId = $derived(page.url.searchParams.get('project_id') ?? undefined);
 </script>
 
-<TraceWaterfallPage {traceId} {projectId} />
+{#key `${traceId}:${projectId ?? ''}`}
+  <TraceWaterfallPage {traceId} {projectId} />
+{/key}

@@ -1,23 +1,38 @@
-import { expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
-import { json, serve } from '#lib/session/test/transport.js';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { flushSync, getAllContexts, mount, unmount } from 'svelte';
+import { json, problem, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
+import {
+  clickButton,
+  findButton,
+  findControl,
+  mountState,
+  mountWithState,
+  setFieldValue,
+  submitForm
+} from '#test/mount.js';
 import BatchJobsPage from './BatchJobsPage.svelte';
-import { batchJobUrl } from './batchJobListState.js';
-import type { BatchJob } from './api.js';
+import BatchJobDetailRoute from '../../../routes/(console)/batch-jobs/[jobId]/+page.svelte';
+import { batchJobList, batchJobUrl } from './batchJobListState.js';
+import { batchJobKeys, type BatchJob } from './api.js';
 
 const gotoMock = vi.hoisted(() => vi.fn());
+const confirmActionMock = vi.hoisted(() => vi.fn(async () => true));
 let currentUrl = $state(new URL('http://console.test/batch-jobs'));
+let currentParams = $state<{ jobId?: string }>({});
 
 vi.mock('$app/state', () => ({
   page: {
     get url() {
       return currentUrl;
+    },
+    get params() {
+      return currentParams;
     }
   }
 }));
 vi.mock('$app/navigation', () => ({ goto: gotoMock }));
+vi.mock('#lib/components/confirm.js', () => ({ confirmAction: confirmActionMock }));
 
 const sampleJob: BatchJob = {
   id: '11111111-1111-1111-1111-111111111111',
@@ -312,4 +327,169 @@ it('announces batch job filter counts and restored counts through the QueryTable
   findButton(target, 'Clear')?.click();
   flushSync();
   await eventually(() => expect(status?.textContent).toBe('1 batch job'));
+});
+
+it('scopes in-flight refresh and cancel cache writes to the captured targetJobId when jobId changes', async () => {
+  const jobA: BatchJob = {
+    ...sampleJob,
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    route: 'batch-route-a',
+    state: 'in_progress',
+    cancellable: true
+  };
+  const jobB: BatchJob = {
+    ...sampleJob,
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    route: 'batch-route-b',
+    state: 'completed',
+    cancellable: false
+  };
+
+  let resolveRefresh!: (response: Response) => void;
+  let resolveCancel!: (response: Response) => void;
+  const refreshCalled = vi.fn();
+  const cancelCalled = vi.fn();
+
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (request.method === 'GET' && url.pathname === `/api/v1/batch-jobs/${jobA.id}`) return json(jobA);
+      if (request.method === 'GET' && url.pathname === `/api/v1/batch-jobs/${jobB.id}`) return json(jobB);
+      if (request.method === 'GET' && url.pathname.endsWith('/preview')) {
+        return json({ stream: 'output', truncated: false, lines: [] });
+      }
+      if (request.method === 'POST' && url.pathname === `/api/v1/batch-jobs/${jobA.id}/refresh`) {
+        refreshCalled();
+        return new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      if (request.method === 'POST' && url.pathname === `/api/v1/batch-jobs/${jobA.id}/cancel`) {
+        cancelCalled();
+        return new Promise<Response>((resolve) => {
+          resolveCancel = resolve;
+        });
+      }
+      return json({ title: 'not found' }, 404);
+    },
+    ['read', 'configure']
+  );
+
+  const props = $state({ jobId: jobA.id, listState: batchJobUrl.state(new URLSearchParams()) });
+  const { target, client } = mountWithState(BatchJobsPage, props, { attach: true });
+
+  await eventually(() => expect(target.textContent).toContain('batch-route-a'));
+
+  // Start refresh on jobA, switch jobId to jobB before it resolves.
+  clickButton(target, 'Refresh status');
+  await eventually(() => expect(refreshCalled).toHaveBeenCalledTimes(1));
+
+  props.jobId = jobB.id;
+  flushSync();
+  await eventually(() => expect(target.textContent).toContain('batch-route-b'));
+
+  const updatedJobA: BatchJob = { ...jobA, state: 'finalizing' };
+  resolveRefresh(json(updatedJobA));
+  await eventually(() => {
+    expect(client.getQueryData<BatchJob>(batchJobKeys.detail(jobA.id))?.state).toBe('finalizing');
+  });
+  expect(client.getQueryData<BatchJob>(batchJobKeys.detail(jobB.id))?.id).toBe(jobB.id);
+  expect(client.getQueryData<BatchJob>(batchJobKeys.detail(jobB.id))?.route).toBe('batch-route-b');
+
+  // Switch back to jobA, start cancel, switch to jobB before cancel resolves.
+  props.jobId = jobA.id;
+  flushSync();
+  await eventually(() => expect(findButton(target, 'Cancel batch')).toBeDefined());
+
+  confirmActionMock.mockResolvedValueOnce(true);
+  clickButton(target, 'Cancel batch');
+  await eventually(() => expect(cancelCalled).toHaveBeenCalledTimes(1));
+
+  props.jobId = jobB.id;
+  flushSync();
+  await eventually(() => expect(target.textContent).toContain('batch-route-b'));
+
+  const cancelledJobA: BatchJob = { ...jobA, state: 'cancelling' };
+  resolveCancel(json(cancelledJobA));
+  await eventually(() => {
+    expect(client.getQueryData<BatchJob>(batchJobKeys.detail(jobA.id))?.state).toBe('cancelling');
+  });
+  expect(client.getQueryData<BatchJob>(batchJobKeys.detail(jobB.id))?.id).toBe(jobB.id);
+  expect(client.getQueryData<BatchJob>(batchJobKeys.detail(jobB.id))?.state).toBe('completed');
+});
+
+it('remounts batch detail route on jobId change, clearing action errors, cancelling in-flight refresh, and preserving listState', async () => {
+  const parentJob: BatchJob = {
+    ...sampleJob,
+    id: '11111111-aaaa-1111-aaaa-111111111111',
+    route: 'parent-batch-route',
+    retry_job_ids: ['22222222-bbbb-2222-bbbb-222222222222']
+  };
+  const retryJob: BatchJob = {
+    ...sampleJob,
+    id: '22222222-bbbb-2222-bbbb-222222222222',
+    route: 'retry-batch-route',
+    parent_job_id: parentJob.id
+  };
+
+  let resolveInFlightRefresh!: (response: Response) => void;
+  let refreshCount = 0;
+
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (request.method === 'GET' && url.pathname === `/api/v1/batch-jobs/${parentJob.id}`) return json(parentJob);
+      if (request.method === 'GET' && url.pathname === `/api/v1/batch-jobs/${retryJob.id}`) return json(retryJob);
+      if (request.method === 'GET' && url.pathname.endsWith('/preview')) {
+        return json({ stream: 'output', truncated: false, lines: [] });
+      }
+      if (request.method === 'POST' && url.pathname === `/api/v1/batch-jobs/${parentJob.id}/refresh`) {
+        refreshCount += 1;
+        if (refreshCount === 1) return problem(502, 'Upstream batch refresh failed');
+        return new Promise<Response>((resolve) => {
+          resolveInFlightRefresh = resolve;
+        });
+      }
+      return json({ title: 'not found' }, 404);
+    },
+    ['read', 'configure']
+  );
+
+  currentUrl = new URL(`http://console.test/batch-jobs/${parentJob.id}`);
+  currentParams = { jobId: parentJob.id };
+
+  const { target, client, value } = mountState(
+    ({ target }) => {
+      batchJobList.init(() => (currentParams.jobId ? `/${currentParams.jobId}` : ''));
+      const sharedListState = batchJobList.get();
+      sharedListState.route = 'preserved-filter';
+      const component = mount(BatchJobDetailRoute, { target, context: getAllContexts() });
+      return { sharedListState, component };
+    },
+    { attach: true }
+  );
+  onTestFinished(() => unmount(value.component));
+
+  await eventually(() => expect(target.textContent).toContain('parent-batch-route'));
+
+  // Trigger a failing refresh to display an actionError banner.
+  clickButton(target, 'Refresh status');
+  await eventually(() => expect(target.textContent).toContain('Upstream batch refresh failed'));
+
+  // Start a second in-flight refresh, then navigate to the linked retry job before it resolves.
+  clickButton(target, 'Refresh status');
+  await eventually(() => expect(refreshCount).toBe(2));
+
+  currentUrl = new URL(`http://console.test/batch-jobs/${retryJob.id}`);
+  currentParams = { jobId: retryJob.id };
+  flushSync();
+
+  await eventually(() => expect(target.textContent).toContain('retry-batch-route'));
+  expect(target.textContent).not.toContain('Upstream batch refresh failed');
+
+  // Resolving the prior in-flight refresh after remount must not overwrite retryJob's cache entry.
+  resolveInFlightRefresh(json({ ...parentJob, route: 'stale-parent-payload' }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(client.getQueryData<BatchJob>(batchJobKeys.detail(retryJob.id))?.route).toBe('retry-batch-route');
+  expect(value.sharedListState.route).toBe('preserved-filter');
 });

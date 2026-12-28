@@ -6,4 +6,6 @@
   let listState = batchJobList.get();
 </script>
 
-<BatchJobsPage jobId={page.params.jobId} bind:listState />
+{#key page.params.jobId}
+  <BatchJobsPage jobId={page.params.jobId} bind:listState />
+{/key}
