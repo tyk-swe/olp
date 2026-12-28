@@ -22,10 +22,16 @@ import { nativeChatRequest } from './browserContinuation';
 import { CompareState } from './compareState.svelte';
 import { hasExternalImageUrls, routeHasBedrockTarget, validateMultimodalPayloadBudget } from './imageAttachments';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
+import { PlaygroundHistoryState } from './playgroundHistory.svelte';
 import { PlaygroundInspection } from './playgroundInspection.svelte';
 import { PromptLibraryState } from './promptLibraryState.svelte';
 import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
-import { resolvePlaygroundInitialParams, type PlaygroundInitialParams } from './playgroundParams';
+import {
+  hasExplicitPlaygroundParams,
+  resolvePlaygroundInitialParams,
+  type PlaygroundInitialParams
+} from './playgroundParams';
+import { cloneMessage, type PlaygroundPresetParams, type PlaygroundSessionSnapshot } from './playgroundStorage';
 import { extractReplayFields } from './replayPayload';
 import { StreamCapabilityCheck } from './streamCapability.svelte';
 import {
@@ -198,6 +204,7 @@ export class PlaygroundState {
   private readonly capturePrincipal = usePrincipalLifetime(() => {
     this.submitEpoch += 1;
     this.publicApiKey = '';
+    this.audioFiles = undefined;
     this.streamCapability.reset();
     this.execution.resetForPrincipalChange();
     this.evaluationContext = null;
@@ -219,7 +226,10 @@ export class PlaygroundState {
     this.replayError = '';
     this.boundWildcardSlug = null;
     this.inspection.reset();
+    this.history?.resetForPrincipalChange();
   });
+
+  readonly history!: PlaygroundHistoryState;
 
   private readonly streamCapability = new StreamCapabilityCheck(
     () => ({
@@ -916,17 +926,211 @@ export class PlaygroundState {
     }
   };
 
+  exportSnapshot = (): PlaygroundSessionSnapshot => ({
+    viewMode: this.viewMode,
+    composer: this.composer,
+    mode: this.mode,
+    operation: this.operation,
+    surface: this.surface,
+    model: this.model,
+    input: this.input,
+    inputAttachments: this.inputAttachments.map((att) => ({ ...att })),
+    systemPrompt: this.systemPrompt,
+    messages: this.messages.map(cloneMessage),
+    rawJson: this.rawJson,
+    templateKey: this.templateKey,
+    nativeDialect: this.nativeDialect,
+    inspectDialect: this.inspectDialect,
+    temperature: this.temperature,
+    topP: this.topP,
+    maxOutputTokens: this.maxOutputTokens,
+    routing: this.routing,
+    toolsJson: this.toolsJson,
+    toolChoice: this.toolChoice,
+    responseFormat: this.responseFormat,
+    toolSource: this.toolSource,
+    selectedMcpServerIds: [...this.selectedMcpServerIds],
+    selectedToolsetIds: [...this.selectedToolsetIds],
+    toolExecutionMode: this.toolExecutionMode,
+    maxIterations: this.maxIterations,
+    maxToolCalls: this.maxToolCalls,
+    schemaJson: this.schemaJson,
+    audioPrompt: this.audioPrompt,
+    audioTemperature: this.audioTemperature,
+    audioFormat: this.audioFormat,
+    compare: this.compare.exportSnapshot()
+  });
+
+  private isSnapshotNonEmpty(snapshot: PlaygroundSessionSnapshot): boolean {
+    if (snapshot.messages.length > 0) return true;
+    if (snapshot.input.trim() !== '' || snapshot.inputAttachments.length > 0) return true;
+    if (snapshot.systemPrompt.trim() !== '') return true;
+    if (snapshot.model.trim() !== '') return true;
+    if (snapshot.viewMode === 'compare') return true;
+    if (snapshot.composer === 'advanced' || snapshot.mode !== 'text' || snapshot.surface !== 'openai') return true;
+    if (snapshot.temperature.trim() !== '' || snapshot.topP.trim() !== '' || snapshot.maxOutputTokens.trim() !== '') {
+      return true;
+    }
+    if (snapshot.routing.trim() !== '' && snapshot.routing.trim() !== '{}') return true;
+    if (snapshot.selectedMcpServerIds.length > 0 || snapshot.selectedToolsetIds.length > 0) return true;
+    if (
+      snapshot.compare.followUpInput.trim() !== '' ||
+      snapshot.compare.lanes.some((lane) => lane.model.trim() !== '' || lane.messages.length > 0)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  applySnapshot = (snapshot: PlaygroundSessionSnapshot) => {
+    this.submitEpoch += 1;
+    this.publicApiKey = '';
+    this.audioFiles = undefined;
+    this.execution.clear();
+    this.evaluationContext = null;
+    this.validationError = '';
+    this.validationField = null;
+    this.attachmentError = '';
+    this.standardToolResults = [];
+    this.boundWildcardSlug = null;
+    this.inspection.reset();
+
+    this.viewMode = snapshot.viewMode === 'compare' ? 'compare' : 'single';
+    this.composer = snapshot.composer === 'advanced' ? 'advanced' : 'basic';
+    this.mode = snapshot.mode;
+    this.operation = snapshot.operation;
+    this.surface = snapshot.surface;
+    this.model = snapshot.model;
+    this.input = snapshot.input;
+    this.inputAttachments = snapshot.inputAttachments.map((att) => ({ ...att }));
+    this.systemPrompt = snapshot.systemPrompt;
+    this.messages = snapshot.messages.map(cloneMessage);
+    this.rawJson = snapshot.rawJson;
+    this.templateKey = snapshot.templateKey;
+    this.nativeDialect = snapshot.nativeDialect;
+    this.inspectDialect = snapshot.inspectDialect;
+    this.temperature = snapshot.temperature;
+    this.topP = snapshot.topP;
+    this.maxOutputTokens = snapshot.maxOutputTokens;
+    this.routingPreferences = snapshot.routing || '{}';
+    this.toolsJson = snapshot.toolsJson;
+    this.toolChoice = snapshot.toolChoice;
+    this.responseFormat = snapshot.responseFormat;
+    this.toolSource = snapshot.toolSource;
+    this.selectedMcpServerIds = [...snapshot.selectedMcpServerIds];
+    this.selectedToolsetIds = [...snapshot.selectedToolsetIds];
+    this.toolExecutionMode = snapshot.toolExecutionMode;
+    this.maxIterations = snapshot.maxIterations;
+    this.maxToolCalls = snapshot.maxToolCalls;
+    this.schemaJson = snapshot.schemaJson;
+    this.audioPrompt = snapshot.audioPrompt;
+    this.audioTemperature = snapshot.audioTemperature;
+    this.audioFormat = snapshot.audioFormat;
+    this.compare.restoreSnapshot(snapshot.compare);
+  };
+
+  resetToBlank = () => {
+    this.submitEpoch += 1;
+    this.publicApiKey = '';
+    this.audioFiles = undefined;
+    this.execution.clear();
+    this.evaluationContext = null;
+    this.validationError = '';
+    this.validationField = null;
+    this.attachmentError = '';
+    this.standardToolResults = [];
+    this.boundWildcardSlug = null;
+    this.replayRequestId = null;
+    this.replayLoading = false;
+    this.replayLoaded = false;
+    this.replayError = '';
+    this.inspection.reset();
+
+    this.viewMode = 'single';
+    this.composer = 'basic';
+    this.mode = 'text';
+    this.operation = 'generation';
+    this.surface = 'openai';
+    this.model = '';
+    this.input = '';
+    this.inputAttachments = [];
+    this.systemPrompt = '';
+    this.messages = [];
+    this.rawJson = JSON.stringify(playgroundTemplates[0].request, null, 2);
+    this.templateKey = playgroundTemplates[0].key;
+    this.nativeDialect = '';
+    this.inspectDialect = '';
+    this.temperature = '';
+    this.topP = '';
+    this.maxOutputTokens = '';
+    this.routingPreferences = '{}';
+    this.toolsJson = defaultToolsJson;
+    this.toolChoice = 'auto';
+    this.responseFormat = 'json_schema';
+    this.toolSource = 'inline';
+    this.selectedMcpServerIds = [];
+    this.selectedToolsetIds = [];
+    this.toolExecutionMode = 'validate';
+    this.maxIterations = '5';
+    this.maxToolCalls = '16';
+    this.schemaJson = defaultSchemaJson;
+    this.audioPrompt = '';
+    this.audioTemperature = '';
+    this.audioFormat = 'json';
+    this.compare.resetToBlank();
+  };
+
+  exportPresetParams = (): PlaygroundPresetParams => ({
+    surface: this.surface,
+    mode: this.mode,
+    temperature: this.temperature,
+    topP: this.topP,
+    maxOutputTokens: this.maxOutputTokens,
+    routing: this.routing,
+    responseFormat: this.responseFormat,
+    schemaJson: this.schemaJson,
+    toolsJson: this.toolsJson,
+    toolChoice: this.toolChoice,
+    toolSource: this.toolSource,
+    selectedMcpServerIds: [...this.selectedMcpServerIds],
+    selectedToolsetIds: [...this.selectedToolsetIds],
+    toolExecutionMode: this.toolExecutionMode,
+    maxIterations: this.maxIterations,
+    maxToolCalls: this.maxToolCalls
+  });
+
+  applyPresetParams = (params: PlaygroundPresetParams) => {
+    this.surface = params.surface;
+    this.mode = params.mode;
+    this.temperature = params.temperature;
+    this.topP = params.topP;
+    this.maxOutputTokens = params.maxOutputTokens;
+    this.routing = params.routing || '{}';
+    this.responseFormat = params.responseFormat;
+    this.schemaJson = params.schemaJson;
+    this.toolsJson = params.toolsJson;
+    this.toolChoice = params.toolChoice;
+    this.toolSource = params.toolSource;
+    this.selectedMcpServerIds = [...params.selectedMcpServerIds];
+    this.selectedToolsetIds = [...params.selectedToolsetIds];
+    this.toolExecutionMode = params.toolExecutionMode;
+    this.maxIterations = params.maxIterations;
+    this.maxToolCalls = params.maxToolCalls;
+  };
+
   constructor(initial?: string | PlaygroundInitialParams) {
     const searchParams = page.url?.searchParams;
     const explicit = typeof initial === 'string' ? { route: initial } : initial;
-    const hydrated = resolvePlaygroundInitialParams({
+    const rawParams: PlaygroundInitialParams = {
       route: explicit?.route || searchParams?.get('route') || searchParams?.get('model') || '',
       surface: explicit?.surface || searchParams?.get('surface') || '',
       operation: explicit?.operation || searchParams?.get('operation') || '',
       prompt: explicit?.prompt || searchParams?.get('prompt') || '',
       revision: explicit?.revision || searchParams?.get('revision') || '',
       replayRequestId: explicit?.replayRequestId || searchParams?.get('replay_request_id') || ''
-    });
+    };
+    const explicitLaunch = hasExplicitPlaygroundParams(rawParams);
+    const hydrated = resolvePlaygroundInitialParams(rawParams);
 
     if (hydrated.route) {
       this.model = hydrated.route;
@@ -943,6 +1147,23 @@ export class PlaygroundState {
     if (hydrated.replayRequestId) {
       void this.loadReplayRequest(hydrated.replayRequestId);
     }
+
+    this.history = new PlaygroundHistoryState({
+      readSnapshot: this.exportSnapshot,
+      applySnapshot: this.applySnapshot,
+      resetToBlank: this.resetToBlank,
+      readPresetParams: this.exportPresetParams,
+      applyPresetParams: this.applyPresetParams,
+      hasExplicitLaunchParams: explicitLaunch
+    });
+
+    $effect(() => {
+      const snapshot = this.exportSnapshot();
+      const nonEmpty = this.isSnapshotNonEmpty(snapshot);
+      untrack(() => {
+        this.history.saveActiveSnapshot(snapshot, nonEmpty);
+      });
+    });
 
     $effect(() => {
       void this.model;

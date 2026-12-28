@@ -14,6 +14,7 @@
   import { formatCost, formatInteger } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
+  import PlaygroundPresetBar from './PlaygroundPresetBar.svelte';
   import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
   import PlaygroundVariablesPanel from './PlaygroundVariablesPanel.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
@@ -145,6 +146,9 @@
 
       {#if playground.promptLibrary}
         <PlaygroundPromptBar promptLibrary={playground.promptLibrary} compact disabled={compare.running} />
+      {/if}
+      {#if playground.history}
+        <PlaygroundPresetBar history={playground.history} compact disabled={compare.running} />
       {/if}
 
       <TextareaField

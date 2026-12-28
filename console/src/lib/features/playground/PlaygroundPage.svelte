@@ -14,6 +14,7 @@
   import PlaygroundCompareView from './PlaygroundCompareView.svelte';
   import PlaygroundComposer from './PlaygroundComposer.svelte';
   import PlaygroundExportDialog from './PlaygroundExportDialog.svelte';
+  import PlaygroundRecentsDrawer from './PlaygroundRecentsDrawer.svelte';
   import PlaygroundResult from './PlaygroundResult.svelte';
   import PlaygroundSavePromptDialog from './PlaygroundSavePromptDialog.svelte';
   import RealtimeTrace from './RealtimeTrace.svelte';
@@ -93,6 +94,26 @@
             />
           </label>
         {/if}
+        {#if playground.history.canPersist}
+          <Button
+            small
+            onclick={() => {
+              playground.history.recentsOpen = true;
+            }}
+          >
+            <NavIcon name="sidebar" size={14} />
+            {playground.history.sessions.length > 0 ? `Recents (${playground.history.sessions.length})` : 'Recents'}
+          </Button>
+          <Button
+            small
+            busy={playground.running || playground.compare.running}
+            disabled={playground.running || playground.compare.running}
+            onclick={playground.history.startNewSession}
+          >
+            <NavIcon name="plus" size={14} />
+            New session
+          </Button>
+        {/if}
         <Button small onclick={() => (playground.exportOpen = true)}>
           <NavIcon name="code" size={14} />
           Export code
@@ -109,44 +130,64 @@
 
 {#if view === 'realtime'}
   <RealtimeTrace />
-{:else if playground.viewMode === 'compare'}
-  <PlaygroundCompareView {playground} />
 {:else}
-  {#if playground.replayLoading}
-    <div class="replay-banner">
-      <Callout tone="info">
-        Loading redacted payload from request <code class="mono">{playground.replayRequestId}</code>…
-      </Callout>
-    </div>
-  {:else if playground.replayError}
-    <div class="replay-banner">
-      <Callout tone="warning">{playground.replayError}</Callout>
-    </div>
-  {:else if playground.replayLoaded && playground.replayRequestId}
-    <div class="replay-banner">
-      <Callout tone="info">
-        Loaded redacted payload from request
-        <a class="mono" href={resolve(`requests/${encodeURIComponent(playground.replayRequestId)}`)}>
-          {playground.replayRequestId}
-        </a>.
+  {#if playground.history.storageNotice}
+    <div class="replay-banner" data-testid="playground-storage-notice">
+      <Callout tone="warning">
+        {playground.history.storageNotice}
+        {#snippet actions()}
+          <Button small variant="quiet" onclick={playground.history.dismissStorageNotice}>Dismiss</Button>
+        {/snippet}
       </Callout>
     </div>
   {/if}
-  <div class="playground-grid">
-    <PlaygroundComposer {playground} />
+  {#if playground.viewMode === 'compare'}
+    <PlaygroundCompareView {playground} />
+  {:else}
+    {#if playground.replayLoading}
+      <div class="replay-banner">
+        <Callout tone="info">
+          Loading redacted payload from request <code class="mono">{playground.replayRequestId}</code>…
+        </Callout>
+      </div>
+    {:else if playground.replayError}
+      <div class="replay-banner">
+        <Callout tone="warning">{playground.replayError}</Callout>
+      </div>
+    {:else if playground.replayLoaded && playground.replayRequestId}
+      <div class="replay-banner">
+        <Callout tone="info">
+          Loaded redacted payload from request
+          <a class="mono" href={resolve(`requests/${encodeURIComponent(playground.replayRequestId)}`)}>
+            {playground.replayRequestId}
+          </a>.
+        </Callout>
+      </div>
+    {/if}
+    <div class="playground-grid">
+      <PlaygroundComposer {playground} />
 
-    <PlaygroundResult {playground} />
-  </div>
+      <PlaygroundResult {playground} />
+    </div>
 
-  {#if playground.explanation}
-    <section class="card stack-card">
-      <h2>Routing explanation</h2>
-      <p class="section-help">
-        {playground.explanation.dryRun ? 'Dry run, no provider request sent.' : 'From the request that just ran.'}
-      </p>
-      <RoutingDecisions rows={decisionRows(playground.explanation.decisions)} />
-    </section>
+    {#if playground.explanation}
+      <section class="card stack-card">
+        <h2>Routing explanation</h2>
+        <p class="section-help">
+          {playground.explanation.dryRun ? 'Dry run, no provider request sent.' : 'From the request that just ran.'}
+        </p>
+        <RoutingDecisions rows={decisionRows(playground.explanation.decisions)} />
+      </section>
+    {/if}
   {/if}
+{/if}
+
+{#if playground.history.recentsOpen}
+  <PlaygroundRecentsDrawer
+    history={playground.history}
+    disabled={playground.running || playground.compare.running}
+    onClose={() => (playground.history.recentsOpen = false)}
+  />
 {/if}
 
 {#if playground.exportOpen}

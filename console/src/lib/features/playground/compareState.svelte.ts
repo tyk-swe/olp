@@ -3,6 +3,7 @@ import { abortError, errorMessage } from '#lib/management/http.js';
 import type { PlaygroundMessage, PlaygroundRequest } from './api';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
 import type { PlaygroundSurface } from './playgroundPlan';
+import { cloneMessage, type PersistedCompareSnapshot } from './playgroundStorage';
 import { parseMaxOutputTokens, parseTemperature, parseTopP } from './validation';
 
 export const MAX_COMPARE_LANES = 3;
@@ -225,6 +226,69 @@ export class CompareState {
       lane.resetForPrincipalChange();
     }
   };
+
+  resetToBlank = () => {
+    this.submitEpoch += 1;
+    this.validationError = '';
+    this.followUpInput = '';
+    this.streamEnabled = true;
+    this.settingsCollapsed = false;
+    for (const lane of this.pool) {
+      lane.clear();
+      lane.model = '';
+      lane.showRawFrames = false;
+    }
+    this.activeIds = [this.pool[0]!.id, this.pool[1]!.id];
+  };
+
+  exportSnapshot(): PersistedCompareSnapshot {
+    return {
+      lanes: this.lanes.map((lane) => ({
+        id: lane.id,
+        model: lane.model,
+        messages: lane.messages.map(cloneMessage),
+        showRawFrames: lane.showRawFrames
+      })),
+      followUpInput: this.followUpInput,
+      streamEnabled: this.streamEnabled,
+      settingsCollapsed: this.settingsCollapsed
+    };
+  }
+
+  restoreSnapshot(snapshot: PersistedCompareSnapshot): void {
+    this.submitEpoch += 1;
+    this.validationError = '';
+    this.followUpInput = snapshot.followUpInput ?? '';
+    this.streamEnabled = Boolean(snapshot.streamEnabled);
+    this.settingsCollapsed = Boolean(snapshot.settingsCollapsed);
+
+    for (const lane of this.pool) {
+      lane.clear();
+      lane.model = '';
+      lane.showRawFrames = false;
+    }
+
+    const incoming = snapshot.lanes.slice(0, MAX_COMPARE_LANES);
+    if (incoming.length === 0) {
+      this.activeIds = [this.pool[0]!.id, this.pool[1]!.id];
+      return;
+    }
+
+    const nextIds: string[] = [];
+    for (let i = 0; i < incoming.length; i += 1) {
+      const saved = incoming[i]!;
+      const target =
+        this.pool.find((lane) => lane.id === saved.id && !nextIds.includes(lane.id)) ??
+        this.pool.find((lane) => !nextIds.includes(lane.id));
+      if (!target) break;
+      target.model = saved.model ?? '';
+      target.messages = (saved.messages ?? []).map(cloneMessage);
+      target.showRawFrames = Boolean(saved.showRawFrames);
+      nextIds.push(target.id);
+    }
+
+    this.activeIds = nextIds.length > 0 ? nextIds : [this.pool[0]!.id, this.pool[1]!.id];
+  }
 
   private parseSharedParams() {
     const shared = this.readShared();

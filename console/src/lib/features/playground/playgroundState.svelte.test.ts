@@ -1142,6 +1142,7 @@ describe('playground composer', () => {
     flushSync();
     expect(asyncState.compare.lanes.every((lane) => lane.model === '')).toBe(true);
 
+    localStorage.clear();
     vi.mocked(listRoutes).mockResolvedValueOnce(activeRoutes.slice(0, 1));
     const oneRoute = playground();
     await eventually(() => expect(oneRoute.routes.data).toHaveLength(1));

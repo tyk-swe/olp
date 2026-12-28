@@ -15,6 +15,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
+  import PlaygroundPresetBar from './PlaygroundPresetBar.svelte';
   import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
   import PlaygroundVariablesPanel from './PlaygroundVariablesPanel.svelte';
   import PublicKeyField from './PublicKeyField.svelte';
@@ -596,6 +597,9 @@
     {:else if playground.composer === 'basic'}
       {#if playground.promptLibrary}
         <PlaygroundPromptBar promptLibrary={playground.promptLibrary} disabled={running} />
+      {/if}
+      {#if playground.history}
+        <PlaygroundPresetBar history={playground.history} disabled={running} />
       {/if}
       <Advanced label="System prompt" open={Boolean(playground.systemPrompt.trim())}>
         <TextareaField

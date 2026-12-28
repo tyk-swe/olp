@@ -74,6 +74,17 @@ function findTemplateForOperation(operation: PlaygroundOperation, surface: Playg
   return anyForOperation?.key ?? null;
 }
 
+export function hasExplicitPlaygroundParams(params: PlaygroundInitialParams): boolean {
+  return Boolean(
+    params.route?.trim() ||
+    params.surface?.trim() ||
+    params.operation?.trim() ||
+    params.prompt?.trim() ||
+    params.revision?.trim() ||
+    params.replayRequestId?.trim()
+  );
+}
+
 export function resolvePlaygroundInitialParams(params: PlaygroundInitialParams): ResolvedPlaygroundInitialParams {
   const route = params.route?.trim() ?? '';
   const operation = normalizePlaygroundOperation(params.operation) ?? 'generation';
