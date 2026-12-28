@@ -108,16 +108,22 @@
     }));
   });
 
+  let chartInteractive = $state<HTMLDivElement>();
   let chartContainer = $state<HTMLDivElement>();
   let chartScrubber = $state<HTMLInputElement>();
   let chartWidth = $state(640);
   let chartHeight = $state(260);
   let activeIndex = $state<number | null>(null);
+  let pointerInside = false;
 
   $effect(() => {
     void seriesPoints;
     void activeMetric;
     activeIndex = null;
+  });
+
+  $effect(() => {
+    if (!chartInteractive) pointerInside = false;
   });
 
   $effect(() => {
@@ -215,6 +221,37 @@
     if (event.key !== 'Escape') event.preventDefault();
     activeIndex = step.next;
   }
+
+  function handleInteractivePointerEnter() {
+    pointerInside = true;
+  }
+
+  function handleInteractivePointerLeave() {
+    pointerInside = false;
+    if (!chartInteractive?.contains(document.activeElement)) {
+      activeIndex = null;
+    }
+  }
+
+  function handleInteractiveFocusOut(event: FocusEvent) {
+    const nextTarget = event.relatedTarget;
+    if (nextTarget instanceof Node && chartInteractive?.contains(nextTarget)) return;
+    if (pointerInside) return;
+    activeIndex = null;
+  }
+
+  function handleInteractiveKeyDown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || activeIndex === null) return;
+    const returnFocusToScrubber =
+      (document.activeElement !== chartScrubber && Boolean(chartInteractive?.contains(document.activeElement))) ||
+      (event.target instanceof Node &&
+        event.target !== chartScrubber &&
+        Boolean(chartInteractive?.contains(event.target)));
+    activeIndex = null;
+    if (returnFocusToScrubber) {
+      chartScrubber?.focus();
+    }
+  }
 </script>
 
 <figure class="card usage-chart" aria-labelledby="usage-chart-title">
@@ -264,114 +301,116 @@
       </EmptyState>
     </div>
   {:else}
-    <div class="readout" aria-live="polite">
-      {#if activeTelemetryPoint}
-        <span class="readout-time">{bucketLabel(activeTelemetryPoint.bucket)}</span>
-        <span>p95 {formatLatency(activeTelemetryPoint.p95_latency_ms)}</span>
-        <span>p50 {formatLatency(activeTelemetryPoint.p50_latency_ms)}</span>
-        <span>mean {formatLatency(activeTelemetryPoint.mean_latency_ms)}</span>
-        <span>TTFT {formatLatency(activeTelemetryPoint.p95_ttft_ms)}</span>
-        <span>
-          {activeTelemetryPoint.request_count > 0 ? formatPercent(activeTelemetryPoint.error_rate) : '—'} errors ({formatCompact(
-            activeTelemetryPoint.error_count
-          )} / {formatCompact(activeTelemetryPoint.request_count)})
-        </span>
-        {#if applied && canViewRequests}
-          <a
-            class="readout-link"
-            href={usageBucketRequestsHref(activeTelemetryPoint.bucket, granularity, applied, {
-              errorsOnly: activeMetric === 'error_rate'
-            })}
-          >
-            {activeMetric === 'error_rate' ? 'View errors' : 'View requests'}
-          </a>
-        {/if}
-      {:else if activeUsagePoint}
-        <span class="readout-time">{bucketLabel(activeUsagePoint.bucket)}</span>
-        <span>{formatCompact(activeUsagePoint.request_count)} req</span>
-        <span>
-          {formatCompact(usagePointTokens(activeUsagePoint))} tokens ({formatCompact(activeUsagePoint.input_tokens)} in /
-          {formatCompact(activeUsagePoint.output_tokens)} out)
-        </span>
-        <span>
-          {formatCost(activeUsagePoint.estimated_cost, activeUsagePoint.currency)}
-        </span>
-        {#if applied && canViewRequests}
-          <a class="readout-link" href={usageBucketRequestsHref(activeUsagePoint.bucket, granularity, applied)}>
-            View requests
-          </a>
-        {/if}
-      {:else}
-        <span class="muted">Hover or focus chart to inspect buckets</span>
-      {/if}
-    </div>
-    <!-- svelte-ignore a11y_no_static_element_interactions (The range input inside the chart owns keyboard bucket selection.) -->
+    <!-- svelte-ignore a11y_no_static_element_interactions (Wraps the focusable scrubber and readout link to coordinate shared hover, focusout, and Escape dismissal.) -->
     <div
-      bind:this={chartContainer}
-      class="chart"
-      onpointerdown={handlePointer}
-      onpointermove={handlePointer}
-      onpointerleave={() => {
-        if (!chartScrubber?.matches(':focus')) activeIndex = null;
-      }}
+      bind:this={chartInteractive}
+      class="chart-interactive"
+      onpointerenter={handleInteractivePointerEnter}
+      onpointerleave={handleInteractivePointerLeave}
+      onfocusout={handleInteractiveFocusOut}
+      onkeydown={handleInteractiveKeyDown}
     >
-      <input
-        bind:this={chartScrubber}
-        class="chart-scrubber"
-        type="range"
-        min="0"
-        max={Math.max(0, seriesPoints.length - 1)}
-        value={activeIndex ?? 0}
-        aria-label="Inspect usage bucket"
-        aria-valuetext={scrubberValueText}
-        oninput={(event) => (activeIndex = Number(event.currentTarget.value))}
-        onblur={() => (activeIndex = null)}
-        onkeydown={handleKey}
-      />
-      <svg viewBox={`0 0 ${bounds.width} ${bounds.height}`} aria-hidden="true">
-        {#each chart.ticks as tick (tick.y)}
-          <line class="grid" x1={bounds.left} x2={bounds.width - bounds.right} y1={tick.y} y2={tick.y} />
-          <text class="axis-label" x={bounds.left - 8} y={tick.y + 4} text-anchor="end">
-            {formatTick(tick.value)}
-          </text>
-        {/each}
-        {#if activeCoord}
-          <line
-            class="crosshair"
-            x1={activeCoord.x}
-            x2={activeCoord.x}
-            y1={bounds.top}
-            y2={bounds.height - bounds.bottom}
-          />
-        {/if}
-        {#each chart.segments as segment, segIndex (segIndex)}
-          {#if segment.area}
-            <polygon class="area" points={segment.area} />
-          {/if}
-          {#if segment.polyline}
-            <polyline class="series" points={segment.polyline} />
-          {/if}
-        {/each}
-        {#each chart.coordinates as point, index (seriesPoints[index].bucket)}
-          {#if point.y !== null}
-            <circle
-              class="point"
-              class:active={index === activeIndex}
-              cx={point.x}
-              cy={point.y}
-              r={index === activeIndex ? 4.5 : 2.5}
+      <!-- svelte-ignore a11y_no_static_element_interactions (The range input inside the chart owns keyboard bucket selection.) -->
+      <div bind:this={chartContainer} class="chart" onpointerdown={handlePointer} onpointermove={handlePointer}>
+        <input
+          bind:this={chartScrubber}
+          class="chart-scrubber"
+          type="range"
+          min="0"
+          max={Math.max(0, seriesPoints.length - 1)}
+          value={activeIndex ?? 0}
+          aria-label="Inspect usage bucket"
+          aria-valuetext={scrubberValueText}
+          oninput={(event) => (activeIndex = Number(event.currentTarget.value))}
+          onkeydown={handleKey}
+        />
+        <svg viewBox={`0 0 ${bounds.width} ${bounds.height}`} aria-hidden="true">
+          {#each chart.ticks as tick (tick.y)}
+            <line class="grid" x1={bounds.left} x2={bounds.width - bounds.right} y1={tick.y} y2={tick.y} />
+            <text class="axis-label" x={bounds.left - 8} y={tick.y + 4} text-anchor="end">
+              {formatTick(tick.value)}
+            </text>
+          {/each}
+          {#if activeCoord}
+            <line
+              class="crosshair"
+              x1={activeCoord.x}
+              x2={activeCoord.x}
+              y1={bounds.top}
+              y2={bounds.height - bounds.bottom}
             />
           {/if}
-        {/each}
-        <text class="axis-label" x={bounds.left} y={bounds.height - 8}>
-          {bucketLabel(seriesPoints[0].bucket)}
-        </text>
-        {#if seriesPoints.length > 1}
-          <text class="axis-label" x={bounds.width - bounds.right} y={bounds.height - 8} text-anchor="end">
-            {bucketLabel(seriesPoints.at(-1)?.bucket)}
+          {#each chart.segments as segment, segIndex (segIndex)}
+            {#if segment.area}
+              <polygon class="area" points={segment.area} />
+            {/if}
+            {#if segment.polyline}
+              <polyline class="series" points={segment.polyline} />
+            {/if}
+          {/each}
+          {#each chart.coordinates as point, index (seriesPoints[index].bucket)}
+            {#if point.y !== null}
+              <circle
+                class="point"
+                class:active={index === activeIndex}
+                cx={point.x}
+                cy={point.y}
+                r={index === activeIndex ? 4.5 : 2.5}
+              />
+            {/if}
+          {/each}
+          <text class="axis-label" x={bounds.left} y={bounds.height - 8}>
+            {bucketLabel(seriesPoints[0].bucket)}
           </text>
+          {#if seriesPoints.length > 1}
+            <text class="axis-label" x={bounds.width - bounds.right} y={bounds.height - 8} text-anchor="end">
+              {bucketLabel(seriesPoints.at(-1)?.bucket)}
+            </text>
+          {/if}
+        </svg>
+      </div>
+      <div class="readout" aria-live="polite">
+        {#if activeTelemetryPoint}
+          <span class="readout-time">{bucketLabel(activeTelemetryPoint.bucket)}</span>
+          <span>p95 {formatLatency(activeTelemetryPoint.p95_latency_ms)}</span>
+          <span>p50 {formatLatency(activeTelemetryPoint.p50_latency_ms)}</span>
+          <span>mean {formatLatency(activeTelemetryPoint.mean_latency_ms)}</span>
+          <span>TTFT {formatLatency(activeTelemetryPoint.p95_ttft_ms)}</span>
+          <span>
+            {activeTelemetryPoint.request_count > 0 ? formatPercent(activeTelemetryPoint.error_rate) : '—'} errors ({formatCompact(
+              activeTelemetryPoint.error_count
+            )} / {formatCompact(activeTelemetryPoint.request_count)})
+          </span>
+          {#if applied && canViewRequests}
+            <a
+              class="readout-link"
+              href={usageBucketRequestsHref(activeTelemetryPoint.bucket, granularity, applied, {
+                errorsOnly: activeMetric === 'error_rate'
+              })}
+            >
+              {activeMetric === 'error_rate' ? 'View errors' : 'View requests'}
+            </a>
+          {/if}
+        {:else if activeUsagePoint}
+          <span class="readout-time">{bucketLabel(activeUsagePoint.bucket)}</span>
+          <span>{formatCompact(activeUsagePoint.request_count)} req</span>
+          <span>
+            {formatCompact(usagePointTokens(activeUsagePoint))} tokens ({formatCompact(activeUsagePoint.input_tokens)} in
+            /
+            {formatCompact(activeUsagePoint.output_tokens)} out)
+          </span>
+          <span>
+            {formatCost(activeUsagePoint.estimated_cost, activeUsagePoint.currency)}
+          </span>
+          {#if applied && canViewRequests}
+            <a class="readout-link" href={usageBucketRequestsHref(activeUsagePoint.bucket, granularity, applied)}>
+              View requests
+            </a>
+          {/if}
+        {:else}
+          <span class="muted">Hover or focus chart to inspect buckets</span>
         {/if}
-      </svg>
+      </div>
     </div>
     <UsageChartTable
       {points}
@@ -406,13 +445,18 @@
   .chart-empty {
     margin-top: 1rem;
   }
+  .chart-interactive {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-top: 1rem;
+  }
   .readout {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem 1rem;
     min-height: 1.5rem;
-    margin-top: 1rem;
     color: var(--foreground-subtle);
     font-size: var(--text-caption);
     font-variant-numeric: tabular-nums;
@@ -437,7 +481,6 @@
     position: relative;
     width: 100%;
     height: 18rem;
-    margin-top: 0.35rem;
     border-radius: var(--radius-item);
     cursor: crosshair;
   }
