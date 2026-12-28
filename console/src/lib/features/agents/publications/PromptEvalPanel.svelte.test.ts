@@ -3,6 +3,8 @@ import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import PromptEvalPanel from './PromptEvalPanel.svelte';
+import type { RevisionSummary } from './publicationApi.js';
+import { formatRevisionLabel } from './revisionFormat.js';
 
 const basePublication = {
   id: 'prompt',
@@ -382,4 +384,69 @@ it('shows loading state and aborts superseded getEvalRun requests when inspectin
   });
   await Promise.resolve();
   expect(target.querySelector('[data-testid="eval-run-detail"]')?.textContent).toContain('Run run-2222');
+});
+
+it('formats target and compare revision dropdowns using the shared revision label helper', async () => {
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [] }
+    }),
+    ['read', 'configure']
+  );
+
+  const evalRevisions: RevisionSummary[] = [
+    {
+      id: 'aaaa1111-1111-4111-8111-111111111111',
+      publication_id: 'prompt',
+      digest: 'a'.repeat(64),
+      created_at: '2026-12-27T08:00:00Z',
+      created_by: 'author',
+      current: true,
+      labels: ['production']
+    },
+    {
+      id: 'bbbb2222-2222-4222-8222-222222222222',
+      publication_id: 'prompt',
+      digest: 'b'.repeat(64),
+      created_at: '2026-12-26T08:00:00Z',
+      created_by: 'author',
+      current: false,
+      labels: ['staging']
+    }
+  ];
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    {
+      publication: {
+        id: 'prompt',
+        revision_id: evalRevisions[0].id,
+        project_id: 'project',
+        kind: 'prompt',
+        name: 'Support',
+        retired: false,
+        etag: 'etag',
+        draft: { name: 'Support', project_id: 'project' }
+      },
+      revisions: evalRevisions,
+      canManage: true
+    },
+    { attach: true }
+  );
+
+  const expectedLabels = evalRevisions.map((rev) => formatRevisionLabel(rev));
+  const targetRevision = findControl(target, 'Target revision', HTMLSelectElement);
+  const compareRevision = findControl(target, 'Compare revision (optional)', HTMLSelectElement);
+
+  expect(
+    Array.from(targetRevision.options)
+      .slice(1)
+      .map((o) => o.textContent)
+  ).toEqual(expectedLabels);
+  expect(
+    Array.from(compareRevision.options)
+      .slice(1)
+      .map((o) => o.textContent)
+  ).toEqual(expectedLabels);
 });

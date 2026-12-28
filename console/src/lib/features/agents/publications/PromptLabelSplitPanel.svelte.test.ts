@@ -1,9 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import { ApiProblem } from '#lib/management/http.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState } from '#test/mount.js';
+import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
 import PromptLabelSplitPanel from './PromptLabelSplitPanel.svelte';
 import { setPromptLabelSplit, type Publication, type RevisionSummary } from './publicationApi.js';
+import { formatRevisionLabel } from './revisionFormat.js';
 
 vi.mock('./publicationApi.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./publicationApi.js')>();
@@ -145,4 +146,100 @@ it('requires explicit acknowledgement when candidate revisions have incompatible
       expect.any(String)
     )
   );
+});
+
+it('switches labels with SegmentedRadioGroup, formats revisions with shared helper, and indicates active splits', async () => {
+  const splitPub: Publication = {
+    ...pub,
+    labels: {
+      production: [
+        { revision_id: revisions[0].id, weight: 80 },
+        { revision_id: revisions[1].id, weight: 20 }
+      ],
+      staging: [{ revision_id: revisions[1].id, weight: 100 }]
+    }
+  };
+
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: splitPub, revisions, canManage: true, onUpdated: vi.fn() },
+    { attach: true }
+  );
+
+  const radios = Array.from(target.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+  expect(radios.map((r) => r.value)).toEqual(['production', 'staging']);
+  expect(radios[0].checked).toBe(true);
+  expect(target.textContent).toContain('Production (split)');
+  expect(target.textContent).toContain('Staging');
+
+  const revisionSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Revision 1"]');
+  expect(revisionSelect).toBeTruthy();
+  expect(Array.from(revisionSelect!.options).map((o) => o.textContent)).toEqual(
+    revisions.map((rev) => formatRevisionLabel(rev))
+  );
+
+  radios[1].click();
+  await eventually(() => expect(findButton(target, 'Save staging split')).toBeTruthy());
+  expect(target.querySelectorAll('[data-testid^="split-row-"]')).toHaveLength(1);
+});
+
+it('keeps cleared weight input empty with an inline error and non-success badge without resetting to 0', async () => {
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: pub, revisions, canManage: true, onUpdated: vi.fn() },
+    { attach: true }
+  );
+
+  clickButton(target, 'Add revision to split');
+  await eventually(() => expect(target.querySelectorAll('[data-testid^="split-row-"]').length).toBe(2));
+
+  const weightInput = target.querySelector<HTMLInputElement>('input[aria-label="Weight percent for revision 2"]');
+  expect(weightInput).toBeTruthy();
+  setFieldValue(weightInput!, '');
+
+  await eventually(() => {
+    expect(weightInput!.value).toBe('');
+    expect(weightInput!.getAttribute('aria-invalid')).toBe('true');
+    expect(target.textContent).toContain('Enter a whole number between 1 and 100.');
+    expect(target.textContent).toContain('Weights must total 100% (currently 90%).');
+  });
+
+  const badge = target.querySelector<HTMLElement>('.split-summary .badge');
+  expect(badge?.textContent).toContain('Total: 90%');
+  expect(badge?.classList.contains('success')).toBe(false);
+  expect(badge?.classList.contains('danger')).toBe(true);
+  expect(findButton(target, 'Save production split')?.disabled).toBe(true);
+});
+
+it('shows inline duplicate revision error and non-success badge even when weights total 100%', async () => {
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: pub, revisions, canManage: true, onUpdated: vi.fn() },
+    { attach: true }
+  );
+
+  clickButton(target, 'Add revision to split');
+  await eventually(() => expect(target.querySelectorAll('[data-testid^="split-row-"]').length).toBe(2));
+
+  const secondSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Revision 2"]');
+  expect(secondSelect).toBeTruthy();
+  setFieldValue(secondSelect!, revisions[0].id);
+
+  await eventually(() => {
+    expect(secondSelect!.getAttribute('aria-invalid')).toBe('true');
+    expect(target.textContent).toContain('Duplicate revision. Select a distinct revision for each row.');
+  });
+
+  const badge = target.querySelector<HTMLElement>('.split-summary .badge');
+  expect(badge?.textContent).toContain('Total: 100%');
+  expect(badge?.classList.contains('success')).toBe(false);
+  expect(badge?.classList.contains('danger')).toBe(true);
+  expect(findButton(target, 'Save production split')?.disabled).toBe(true);
+
+  // Fixing the duplicate re-enables save and restores success tone
+  setFieldValue(secondSelect!, revisions[1].id);
+  await eventually(() => {
+    expect(findButton(target, 'Save production split')?.disabled).toBe(false);
+    expect(badge?.classList.contains('success')).toBe(true);
+  });
 });
