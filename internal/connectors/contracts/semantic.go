@@ -15,13 +15,13 @@ import (
 )
 
 type SemanticBinding struct {
-	Provider              connectors.Config
-	Profile               connectors.Profile
-	Headers               http.Header
-	Query                 url.Values
-	Native                bool
-	Evidence              string
-	SkipGeminiSSESelector bool
+	Provider                 connectors.Config
+	Profile                  connectors.Profile
+	Headers                  http.Header
+	Query                    url.Values
+	Native                   bool
+	Evidence                 string
+	SkipGeminiStreamSelector bool
 }
 
 func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition, error) {
@@ -88,7 +88,7 @@ func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition
 		receipts = append(receipts, oif.Disposition{Field: "/headers/" + name, Disposition: "preserved", Rule: "caller_semantic_header", Evidence: binding.Evidence})
 	}
 	for name, values := range binding.Query {
-		if binding.SkipGeminiSSESelector && name == "alt" && len(values) == 1 && values[0] == "sse" {
+		if binding.SkipGeminiStreamSelector && name == "alt" && len(values) == 1 && (values[0] == "sse" || values[0] == "json") {
 			continue
 		}
 		if !binding.Native || !slices.Contains(binding.Profile.QuerySettings, name) {

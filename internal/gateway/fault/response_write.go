@@ -31,7 +31,10 @@ type StreamWriter struct {
 	// has none.
 	Headers *StreamHeaders
 	// ContentType overrides the default stream Content-Type when non-empty.
-	ContentType       string
+	ContentType string
+	// JSONArray frames internal SSE data payloads as a streamed JSON array
+	// instead of forwarding raw SSE frames.
+	JSONArray         bool
 	Committed         bool
 	Written           int64
 	SSEErrorDeadline  time.Time
@@ -39,6 +42,8 @@ type StreamWriter struct {
 	deadlineUpdated   time.Time
 	terminalDelivered bool
 	nextSequence      int
+	jsonElements      int
+	jsonClosed        bool
 }
 
 func (sw *StreamWriter) isBedrock() bool {
@@ -87,6 +92,9 @@ func (sw *StreamWriter) Emit(frame []byte) error {
 }
 
 func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
+	if sw.JSONArray {
+		return sw.emitJSONArrayBefore(frame, deadline)
+	}
 	rc := sw.controller()
 	if !deadline.IsZero() {
 		now := time.Now()
@@ -94,21 +102,7 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 	}
 	if !sw.Committed {
-		h := sw.W.Header()
-		contentType := sw.ContentType
-		if contentType == "" {
-			contentType = "text/event-stream; charset=utf-8"
-			if sw.isBedrock() {
-				contentType = "application/vnd.amazon.eventstream"
-			}
-		}
-		h.Set("Content-Type", contentType)
-		h.Set("X-Accel-Buffering", "no")
-		if sw.Headers != nil && sw.Headers.Opening != nil {
-			sw.Headers.Opening(h)
-		}
-		sw.W.WriteHeader(http.StatusOK)
-		sw.Committed = true
+		sw.commitHeaders("text/event-stream; charset=utf-8")
 	}
 	if deadline.IsZero() {
 		sw.refreshDeadline(rc)
@@ -131,6 +125,85 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 		sw.trackGeminiInteractionsFrame(frame)
 	}
 	return nil
+}
+
+func (sw *StreamWriter) commitHeaders(defaultContentType string) {
+	h := sw.W.Header()
+	contentType := sw.ContentType
+	if contentType == "" {
+		contentType = defaultContentType
+		if sw.isBedrock() {
+			contentType = "application/vnd.amazon.eventstream"
+		}
+	}
+	h.Set("Content-Type", contentType)
+	h.Set("X-Accel-Buffering", "no")
+	if sw.Headers != nil && sw.Headers.Opening != nil {
+		sw.Headers.Opening(h)
+	}
+	sw.W.WriteHeader(http.StatusOK)
+	sw.Committed = true
+}
+
+func (sw *StreamWriter) emitJSONArrayBefore(frame []byte, deadline time.Time) error {
+	var out bytes.Buffer
+	elements := 0
+	scanSSEFrame(frame, nil, func(data []byte) {
+		trimmed := bytes.TrimSpace(data)
+		if len(trimmed) == 0 {
+			return
+		}
+		if sw.jsonElements+elements == 0 {
+			out.WriteByte('[')
+		} else {
+			out.WriteString(",\n")
+		}
+		out.Write(trimmed)
+		elements++
+	})
+	if elements == 0 {
+		return nil
+	}
+	rc := sw.controller()
+	if !deadline.IsZero() {
+		now := time.Now()
+		_ = rc.SetWriteDeadline(now.Add(min(deadline.Sub(now), ResponseWriteTimeout)))
+		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+	}
+	if !sw.Committed {
+		sw.commitHeaders("application/json; charset=utf-8")
+	}
+	if deadline.IsZero() {
+		sw.refreshDeadline(rc)
+	}
+	payload := out.Bytes()
+	if n, err := sw.W.Write(payload); err != nil || n != len(payload) {
+		sw.Written += int64(n)
+		if err == nil {
+			err = io.ErrShortWrite
+		}
+		return fmt.Errorf("%w: %v", ErrClientWrite, err)
+	}
+	sw.Written += int64(len(payload))
+	sw.jsonElements += elements
+	if err := rc.Flush(); err != nil {
+		return fmt.Errorf("%w: %v", ErrClientWrite, err)
+	}
+	return nil
+}
+
+func (sw *StreamWriter) writeJSONTail(data []byte, deadline time.Time) {
+	rc := sw.controller()
+	if !deadline.IsZero() {
+		now := time.Now()
+		_ = rc.SetWriteDeadline(now.Add(min(deadline.Sub(now), ResponseWriteTimeout)))
+		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+	} else {
+		sw.refreshDeadline(rc)
+	}
+	n, _ := sw.W.Write(data)
+	sw.Written += int64(n)
+	_ = rc.Flush()
 }
 
 func scanSSEFrame(frame []byte, onEvent func(name []byte), onData func(data []byte)) {
@@ -236,6 +309,10 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 		sw.Headers.Closing(sw.W.Header(), sw.Committed)
 	}
 	if failure == nil {
+		if sw.JSONArray && sw.Committed && !sw.jsonClosed {
+			sw.writeJSONTail([]byte("]"), time.Time{})
+			sw.jsonClosed = true
+		}
 		return http.StatusOK
 	}
 	if cancelled {
@@ -251,6 +328,10 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 		return failure.Status
 	}
 	if sw.terminalDelivered {
+		if sw.JSONArray && !sw.jsonClosed {
+			sw.writeJSONTail([]byte("]"), time.Time{})
+			sw.jsonClosed = true
+		}
 		return http.StatusOK
 	}
 	// The response is committed: signal the failure in-band the way the
@@ -269,6 +350,22 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 		return http.StatusOK
 	}
 	if !sw.SSEErrorDeadline.IsZero() && time.Until(sw.SSEErrorDeadline) <= 0 {
+		return http.StatusOK
+	}
+	if sw.JSONArray {
+		if !sw.jsonClosed {
+			body := failure.StreamBody(sw.Family)
+			var out bytes.Buffer
+			if sw.jsonElements == 0 {
+				out.WriteByte('[')
+			} else {
+				out.WriteString(",\n")
+			}
+			out.Write(body)
+			out.WriteByte(']')
+			sw.writeJSONTail(out.Bytes(), sw.SSEErrorDeadline)
+			sw.jsonClosed = true
+		}
 		return http.StatusOK
 	}
 	var body []byte

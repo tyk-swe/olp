@@ -49,6 +49,7 @@ type Run struct {
 type Input struct {
 	body          *ingress.MeasuredBody
 	mode          string
+	jsonArray     bool
 	estimate      int64
 	sizedInput    *int64
 	strictServing func(targetID string) (oif.ServingIdentity, bool)
@@ -83,6 +84,7 @@ type lineage struct {
 type initialPlan struct {
 	operation, surface, ingress string
 	mode                        string
+	jsonArray                   bool
 	semantics                   semantics
 	plan                        RoutePlan
 	pricing                     Pricing
@@ -94,7 +96,7 @@ func newRun(req incoming, family wire.Format, caller Principal, origin lineage, 
 	return &Run{
 		Identity: req.base.identify(family, start.operation, start.surface, start.ingress),
 		Caller:   caller, lineage: origin, callerCredential: req.callerCredential,
-		Input: Input{body: req.body, mode: start.mode, semantics: start.semantics},
+		Input: Input{body: req.body, mode: start.mode, jsonArray: start.jsonArray, semantics: start.semantics},
 		Plan:  start.plan, Pricing: start.pricing, Bindings: Bindings{retained: start.retained}, model: start.model,
 	}
 }

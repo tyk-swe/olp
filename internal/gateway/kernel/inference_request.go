@@ -72,8 +72,9 @@ type inferenceCaller struct {
 }
 
 type InferenceOptions struct {
-	Ingress string
-	Dialect string
+	Ingress   string
+	Dialect   string
+	JSONArray bool
 }
 
 func (s *Inference) InferenceHandler(family wire.Format, options InferenceOptions) http.HandlerFunc {
@@ -85,7 +86,7 @@ func (s *Inference) InferenceHandler(family wire.Format, options InferenceOption
 }
 
 func (s *Inference) newInferenceRequest(w http.ResponseWriter, r *http.Request, family wire.Format, options InferenceOptions) inferenceRequest {
-	work := initialPlan{ingress: options.Ingress, semantics: readSemantics(r)}
+	work := initialPlan{ingress: options.Ingress, jsonArray: options.JSONArray, semantics: readSemantics(r)}
 	if options.Dialect != "" {
 		if codec, ok := registry.Lookup(options.Dialect); ok {
 			work.operation, work.surface = codec.Operation.ID, "native"
