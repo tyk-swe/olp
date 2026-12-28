@@ -1219,6 +1219,42 @@ func TestUnifiedResourceURINamespacing(t *testing.T) {
 		}
 	})
 
+	t.Run("federated links from a server without resources stay raw", func(t *testing.T) {
+		t.Parallel()
+		_, _, postMCP, initSession := newHarness(t,
+			upstream.Capabilities{Tools: true, Prompts: true},
+			upstream.Capabilities{Tools: true, Resources: true}, false)
+		sid := initSession("/mcp")
+		tool := federatedIdentifier(server1ID, alias1)
+		prompt := federatedIdentifier(server1ID, "review")
+		for _, body := range []string{
+			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"` + tool + `","arguments":{"query":"q"},"_meta":{"olp.call_id":"raw-call"}}}`,
+			`{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"` + prompt + `"}}`,
+		} {
+			rec := postMCP("/mcp", body, sid)
+			var env struct {
+				Result struct {
+					Content  []upstream.ToolContent   `json:"content"`
+					Messages []upstream.PromptMessage `json:"messages"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+				t.Fatal(err)
+			}
+			blocks := env.Result.Content
+			for _, msg := range env.Result.Messages {
+				blocks = append(blocks, msg.Content)
+			}
+			if len(blocks) < 2 {
+				t.Fatalf("missing resource blocks in %s", rec.Body.String())
+			}
+			resource, link := blocks[len(blocks)-2].Resource, blocks[len(blocks)-1]
+			if resource == nil || resource.URI != "file:///docs/a.md" || link.URI != "file:///docs/b.md" {
+				t.Errorf("expected raw URIs from server without resources, got %s", rec.Body.String())
+			}
+		}
+	})
+
 	t.Run("single-toolset single-resource-server session preserves raw URIs", func(t *testing.T) {
 		t.Parallel()
 		_, calls, postMCP, initSession := newHarness(

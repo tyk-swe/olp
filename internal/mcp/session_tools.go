@@ -61,6 +61,11 @@ func needsResourceNamespacing(current sessions.Record) bool {
 	return false
 }
 
+// Only advertise olp:// links for servers that can handle resources/read.
+func namespaceServerResources(current sessions.Record, serverID string) bool {
+	return current.ServerCapabilities(serverID).Resources && needsResourceNamespacing(current)
+}
+
 func rewriteToolContentResourceURIs(content *upstream.ToolContent, serverID string) {
 	if content.Resource != nil && content.Resource.URI != "" {
 		content.Resource.URI = federatedResourceURI(serverID, content.Resource.URI)
@@ -277,7 +282,7 @@ func (s *Server) sessionCallTool(w http.ResponseWriter, r *http.Request, authori
 		return
 	}
 	s.recordCallCertification(r.Context(), current, tool, certification, outcome)
-	writeSessionExecution(w, message.ID, resolvedToolset{id: resolved.id, revisionID: resolved.revisionID}, tool.ServerID, needsResourceNamespacing(current), outcome)
+	writeSessionExecution(w, message.ID, resolvedToolset{id: resolved.id, revisionID: resolved.revisionID}, tool.ServerID, namespaceServerResources(current, tool.ServerID), outcome)
 }
 
 func (s *Server) recordCallCertification(ctx context.Context, current sessions.Record, tool routing.MCPToolsetTool, before sessions.Certification, execution Execution) {

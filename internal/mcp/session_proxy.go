@@ -448,7 +448,6 @@ func (s *Server) sessionGetPrompt(w http.ResponseWriter, r *http.Request, author
 	}
 	targets := pinnedServersForCapability(toolsets, current, false, true)
 	namespacePrompts := current.IsFederated() || len(targets) > 1
-	namespaceResources := needsResourceNamespacing(current)
 	target, upstreamName, found := resolveFederatedTarget(targets, namespacePrompts, params.Name, parseFederatedIdentifier)
 	if !found {
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: "The prompt does not belong to a pinned server with prompts support.", data: rpcErrorData{Code: "prompt_not_found"}})
@@ -463,7 +462,7 @@ func (s *Server) sessionGetPrompt(w http.ResponseWriter, r *http.Request, author
 		if promptResult.ReflectsCredential(credential) {
 			return upstream.ErrTransport
 		}
-		if namespaceResources {
+		if namespaceServerResources(current, target.tool.ServerID) {
 			for i := range promptResult.Messages {
 				rewriteToolContentResourceURIs(&promptResult.Messages[i].Content, target.tool.ServerID)
 			}
