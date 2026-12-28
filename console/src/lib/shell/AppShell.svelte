@@ -93,13 +93,20 @@
         <InstallationMark size={20} />
       </span>
       {#if crumbs.length}
-        <nav class="crumbs" aria-label="Breadcrumb">
+        {@const collapsedMobile = crumbs.length > 2}
+        <nav class="crumbs" class:collapsed-mobile={collapsedMobile} aria-label="Breadcrumb">
           <ol>
             {#each crumbs as crumb, index (index)}
-              <li>
-                {#if crumb.href && index < crumbs.length - 1}<a href={crumb.href}>
-                    {crumb.label}
-                  </a>{:else}<span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>
+              {@const isCurrent = index === crumbs.length - 1}
+              {@const isParent = collapsedMobile && index === crumbs.length - 2}
+              {@const isAncestor = collapsedMobile && index < crumbs.length - 2}
+              <li class:crumb-ancestor={isAncestor} class:crumb-parent={isParent}>
+                {#if crumb.href && !isCurrent}<a href={crumb.href}>
+                    {#if isParent}<span class="crumb-back" aria-hidden="true">
+                        <NavIcon name="chevron" size={14} />
+                      </span>{/if}
+                    <span class="crumb-label">{crumb.label}</span>
+                  </a>{:else}<span class="crumb-label" aria-current={isCurrent ? 'page' : undefined}>
                     {crumb.label}
                   </span>{/if}
               </li>
@@ -184,6 +191,7 @@
     background: var(--canvas);
   }
   .crumbs {
+    position: relative;
     min-width: 0;
     flex: 1;
   }
@@ -195,32 +203,50 @@
     font-size: var(--text-control-sm);
   }
   .crumbs li {
+    display: flex;
     min-width: 0;
-    overflow: hidden;
+    align-items: center;
     color: var(--foreground-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .crumbs li + li::before {
     content: '/';
+    flex-shrink: 0;
     margin-right: 0.5rem;
     color: var(--border-strong);
   }
   .crumbs a {
     display: inline-flex;
     align-items: center;
+    gap: 0.25rem;
     min-width: var(--target-min);
     min-height: var(--target-min);
+    max-width: 100%;
     color: var(--foreground-muted);
     text-decoration: none;
+  }
+  .crumb-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .crumb-back {
+    display: none;
+    flex-shrink: 0;
+    color: var(--foreground-subtle);
+    transform: rotate(90deg);
   }
   @media (hover: hover) {
     .crumbs a:hover {
       color: var(--foreground);
     }
+    .crumbs a:hover .crumb-back {
+      color: var(--foreground);
+    }
   }
   .crumbs [aria-current='page'] {
     color: var(--foreground);
+    font-weight: 500;
   }
   .topbar :global(:is(.menu-button, .search-button)),
   .mobile-brand {
@@ -308,6 +334,26 @@
     }
     main {
       padding: 1rem 1rem 3rem;
+    }
+  }
+  @media (max-width: 40rem) {
+    .crumbs.collapsed-mobile li.crumb-ancestor {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .crumbs.collapsed-mobile li.crumb-parent::before {
+      content: none;
+    }
+    .crumbs.collapsed-mobile .crumb-back {
+      display: inline-flex;
+      align-items: center;
     }
   }
   @media (max-height: 32rem) {
