@@ -157,11 +157,8 @@ func (s *Server) testTool(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	if err := in.normalizeAndValidate(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	saved, err := Load(r.Context(), s.access.Pool, id, false)
+	saved, err := s.loadAuthorized(r.Context(), p, id, authz.Change)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(&saved.ProjectID, authz.Change); err != nil {
 		return httpkit.Reply{}, err
 	}
 	response, err := s.executeToolTest(r.Context(), saved, in)

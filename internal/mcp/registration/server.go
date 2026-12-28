@@ -139,16 +139,24 @@ func (s *Server) list(r *http.Request, p authz.Principal) (httpkit.Reply, error)
 	}
 	return httpkit.ListReplyBy(items, page, func(item serverSummary) string { return item.ID }), nil
 }
+func (s *Server) loadAuthorized(ctx context.Context, p authz.Principal, id string, need authz.Need) (*Definition, error) {
+	d, err := Load(ctx, s.access.Pool, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.Project(&d.ProjectID, need); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
 func (s *Server) get(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "server_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	d, err := Load(r.Context(), s.access.Pool, id, false)
+	d, err := s.loadAuthorized(r.Context(), p, id, authz.View)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err = p.Project(&d.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Detail(d, d.ETag), nil
@@ -181,11 +189,8 @@ func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	d, err := Load(r.Context(), s.access.Pool, id, false)
+	d, err := s.loadAuthorized(r.Context(), p, id, authz.View)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err = p.Project(&d.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	var version int64
