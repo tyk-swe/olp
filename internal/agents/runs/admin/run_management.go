@@ -8,6 +8,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/agents/adminquery"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -73,36 +74,11 @@ const runColumns = `id::text AS id, api_key_id::text AS api_key_id, project_id::
  revision_id::text AS revision_id, route_revision_id::text AS route_revision_id, created_at`
 
 func (s *API) listRuns(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	page, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	project, err := p.ProjectFilter(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	items, err := database.QueryRowsByName[RunView](r.Context(), s.access.Pool, `SELECT `+runColumns+` FROM olp.agent_runs
- WHERE id<$1 AND ($2 OR project_id=ANY($3::uuid[])) AND ($4='' OR project_id=NULLIF($4,'')::uuid)
- ORDER BY id DESC LIMIT $5`, page.Before, p.AllProjects, p.ProjectIDs(), project, page.Limit+1)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.ListReplyBy(items, page, func(item RunView) string { return item.ID }), nil
+	return adminquery.ListProjectScoped(r, p, s.access.Pool, "olp.agent_runs", runColumns, func(item RunView) string { return item.ID })
 }
 
 func (s *API) visibleRun(r *http.Request, p authz.Principal) (RunView, error) {
-	id, err := httpkit.IDParam(r, "run_id")
-	if err != nil {
-		return RunView{}, err
-	}
-	run, err := database.QueryOneByName[RunView](r.Context(), s.access.Pool, `SELECT `+runColumns+` FROM olp.agent_runs WHERE id=$1`, id)
-	if err != nil {
-		return RunView{}, err
-	}
-	if err := p.Project(&run.ProjectID, authz.View); err != nil {
-		return RunView{}, err
-	}
-	return run, nil
+	return adminquery.GetVisible(r, p, s.access.Pool, "run_id", "olp.agent_runs", runColumns, func(item RunView) string { return item.ProjectID })
 }
 
 func (s *API) getRun(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
