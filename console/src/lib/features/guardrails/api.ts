@@ -7,7 +7,6 @@ import type { Definition } from '#lib/domain/guardrails/api.js';
 export type Policy = components['schemas']['GuardrailPolicy'];
 export type CompareInput = components['schemas']['GuardrailCompareInput'];
 export type CompareTarget = components['schemas']['GuardrailCompareTarget'];
-export type CompareResult = components['schemas']['GuardrailCompareResult'];
 export type CompareItemResult = components['schemas']['GuardrailCompareItemResult'];
 export type PreviewSelection = operations['preview_guardrails']['parameters']['query'];
 export type PreviewEntry = components['schemas']['GuardrailPreviewEntry'];

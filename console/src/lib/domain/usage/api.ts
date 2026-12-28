@@ -10,10 +10,7 @@ export type UsagePoint = components['schemas']['UsagePointResponse'];
 export type UsageSummary = components['schemas']['UsageSummaryResponse'];
 export type UsageTelemetry = components['schemas']['UsageTelemetryResponse'];
 export type UsageTelemetryPoint = components['schemas']['TelemetryPointResponse'];
-export type UsageTelemetryMetrics = components['schemas']['TelemetryMetrics'];
-export type UsageTelemetryCoverage = components['schemas']['TelemetryCoverageResponse'];
 export type UsageTelemetryBreakdown = components['schemas']['UsageTelemetryBreakdownResponse'];
-export type UsageTelemetryBreakdownItem = components['schemas']['TelemetryBreakdownItemResponse'];
 
 export async function usageActivity(filters: UsageFilters, granularity: 'hour' | 'day', signal: AbortSignal) {
   const query = compactQuery(filters);
