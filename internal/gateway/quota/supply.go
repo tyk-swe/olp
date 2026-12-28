@@ -2,7 +2,6 @@ package quota
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/routing"
@@ -17,18 +16,24 @@ import (
 // and ranks after slots whose headroom is known.
 func (a *Admission) ReadSupply(ctx context.Context, query routing.SupplyQuery) *routing.SupplyState {
 	var quotas []admission.QuotaProbe
+	var probeIndex map[string]int
 	probe := func(lookup string, rpm, tpm, itpm, otpm, concurrency *int64) int {
 		if rpm == nil && tpm == nil && itpm == nil && otpm == nil && concurrency == nil {
 			return -1
 		}
-		if i := slices.IndexFunc(quotas, func(q admission.QuotaProbe) bool { return q.Lookup == lookup }); i >= 0 {
+		if i, ok := probeIndex[lookup]; ok {
 			return i
 		}
+		if probeIndex == nil {
+			probeIndex = make(map[string]int, len(query.Slots))
+		}
+		idx := len(quotas)
 		quotas = append(quotas, admission.QuotaProbe{
 			Lookup: lookup, RequestsPerMinute: rpm, TokensPerMinute: tpm,
 			InputTokensPerMinute: itpm, OutputTokensPerMinute: otpm, MaxConcurrency: concurrency,
 		})
-		return len(quotas) - 1
+		probeIndex[lookup] = idx
+		return idx
 	}
 	type slotProbes struct {
 		key                      routing.SlotModel

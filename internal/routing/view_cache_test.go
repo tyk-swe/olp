@@ -2,7 +2,9 @@ package routing
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -486,5 +488,443 @@ func TestIntersectMetadataStringsEdgeCases(t *testing.T) {
 	withUnknown := []ModelMetadata{{SupportedParameters: &empty}, {SupportedParameters: nil}}
 	if vals, ok := intersectMetadataStrings(withUnknown, get); ok || vals != nil {
 		t.Fatalf("known empty followed by unknown: got (%v, %v), want (nil, false)", vals, ok)
+	}
+}
+
+func wildcardTemplateTestSnapshot(t *testing.T, model string) (Snapshot, string, string) {
+	t.Helper()
+	openaiProviderID := uuid.NewString()
+	duplexProviderID := uuid.NewString()
+	openaiRouteID := uuid.NewString()
+	openaiTargetID := uuid.NewString()
+	duplexRouteID := uuid.NewString()
+	duplexTargetID := uuid.NewString()
+	credID := uuid.NewString()
+	version := 1
+
+	openaiProvider := Provider{
+		ID:               openaiProviderID,
+		Name:             "openai-wildcard",
+		Enabled:          true,
+		RevisionID:       uuid.NewString(),
+		ActiveCredential: &credID,
+		Identity:         config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", Endpoint: "https://api.openai.com/v1"},
+		Options:          config.Options[string]{VendorID: "openai"},
+		Capabilities: []Capability{
+			{Model: model, Operation: "embeddings", Surface: "openai", Mode: "unary"},
+			{Model: model, Operation: "image_generation", Surface: "openai", Mode: "unary"},
+			{Model: model, Operation: "batch", Surface: "openai", Mode: "unary"},
+			{Model: model, Operation: "realtime", Surface: "openai", Mode: "realtime"},
+			{Model: model, Operation: "realtime", Surface: "openai", Mode: "webrtc"},
+		},
+		Slots: []Slot{{
+			ID:                uuid.NewString(),
+			Name:              "default",
+			Enabled:           true,
+			Weight:            1,
+			CredentialID:      &credID,
+			CredentialVersion: &version,
+		}},
+	}
+	duplexProvider := Provider{
+		ID:               duplexProviderID,
+		Name:             "xai-wildcard",
+		Enabled:          true,
+		RevisionID:       uuid.NewString(),
+		ActiveCredential: &credID,
+		Identity:         config.Identity[string]{Kind: "openai_compatible", ProfileID: "xai-realtime", ProfileRevision: "1", Endpoint: "https://api.x.ai/v1"},
+		Options:          config.Options[string]{VendorID: "xai"},
+		Capabilities: []Capability{
+			{Model: model, Operation: "realtime", Surface: "native", Mode: "realtime"},
+		},
+		Slots: []Slot{{
+			ID:                uuid.NewString(),
+			Name:              "default",
+			Enabled:           true,
+			Weight:            1,
+			CredentialID:      &credID,
+			CredentialVersion: &version,
+		}},
+	}
+
+	snapshot := Snapshot{
+		Generation: Generation{ID: uuid.NewString(), Ordinal: 1},
+		Providers: map[string]Provider{
+			openaiProviderID: openaiProvider,
+			duplexProviderID: duplexProvider,
+		},
+		Routes: map[string]Route{
+			"openai/*": {
+				ID:             openaiRouteID,
+				Slug:           "openai/*",
+				RoutingID:      openaiRouteID,
+				OverallTimeout: 3000,
+				MaxAttempts:    1,
+				Operations:     []string{"embeddings", "image_generation", "batch", "realtime"},
+				Fidelity:       RouteFidelity{Mode: FidelityStrict},
+				Targets: []Target{{
+					ID:            openaiTargetID,
+					RoutingID:     openaiTargetID,
+					ProviderID:    openaiProviderID,
+					ProviderModel: "*",
+					Weight:        1,
+					Timeout:       1000,
+				}},
+			},
+			"xai/*": {
+				ID:             duplexRouteID,
+				Slug:           "xai/*",
+				RoutingID:      duplexRouteID,
+				OverallTimeout: 3000,
+				MaxAttempts:    1,
+				Operations:     []string{"realtime"},
+				Fidelity:       RouteFidelity{Mode: FidelityStrict},
+				Targets: []Target{{
+					ID:            duplexTargetID,
+					RoutingID:     duplexTargetID,
+					ProviderID:    duplexProviderID,
+					ProviderModel: "*",
+					Weight:        1,
+					Timeout:       1000,
+				}},
+			},
+		},
+	}
+	return snapshot, openaiProviderID, duplexProviderID
+}
+
+func TestWildcardTemplateCacheHitsAndFailedCompilations(t *testing.T) {
+	t.Parallel()
+	const model = "gpt-test-1"
+	snapshot, openaiProviderID, duplexProviderID := wildcardTemplateTestSnapshot(t, model)
+	view, err := snapshot.CompiledView()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	openaiRoute, _, ok := view.ResolveBoundRoute("openai/" + model)
+	if !ok {
+		t.Fatal("ResolveBoundRoute(openai/*) failed")
+	}
+	duplexRoute, _, ok := view.ResolveBoundRoute("xai/" + model)
+	if !ok {
+		t.Fatal("ResolveBoundRoute(xai/*) failed")
+	}
+	openaiTargetID := openaiRoute.Targets[0].ID
+	duplexTargetID := duplexRoute.Targets[0].ID
+
+	// Warm all six contract families.
+	if tmpl, ok := view.OperationTemplate(&openaiRoute, openaiTargetID, "embeddings"); !ok || tmpl == nil {
+		t.Fatal("OperationTemplate failed on miss")
+	}
+	if tmpl, ok := view.MediaTemplate(&openaiRoute, openaiTargetID, "image_generation"); !ok || tmpl == nil {
+		t.Fatal("MediaTemplate failed on miss")
+	}
+	if tmpl, ok := view.DurableTemplate(&openaiRoute, openaiTargetID); !ok || tmpl == nil {
+		t.Fatal("DurableTemplate failed on miss")
+	}
+	if tmpl, ok := view.RealtimeTemplate(&openaiRoute, openaiTargetID); !ok || tmpl == nil {
+		t.Fatal("RealtimeTemplate failed on miss")
+	}
+	if tmpl, ok := view.WebRTCTemplate(&openaiRoute, openaiTargetID); !ok || tmpl == nil {
+		t.Fatal("WebRTCTemplate failed on miss")
+	}
+	if tmpl, ok := view.DuplexTemplate(&duplexRoute, duplexTargetID); !ok || tmpl == nil {
+		t.Fatal("DuplexTemplate failed on miss")
+	}
+
+	if got := view.snapshot.contracts.wildcardOperations.len(); got != 1 {
+		t.Fatalf("wildcardOperations len = %d, want 1", got)
+	}
+	if got := view.snapshot.contracts.wildcardMedia.len(); got != 1 {
+		t.Fatalf("wildcardMedia len = %d, want 1", got)
+	}
+	if got := view.snapshot.contracts.wildcardDurable.len(); got != 1 {
+		t.Fatalf("wildcardDurable len = %d, want 1", got)
+	}
+	if got := view.snapshot.contracts.wildcardRealtime.len(); got != 1 {
+		t.Fatalf("wildcardRealtime len = %d, want 1", got)
+	}
+	if got := view.snapshot.contracts.wildcardWebRTC.len(); got != 1 {
+		t.Fatalf("wildcardWebRTC len = %d, want 1", got)
+	}
+	if got := view.snapshot.contracts.wildcardDuplex.len(); got != 1 {
+		t.Fatalf("wildcardDuplex len = %d, want 1", got)
+	}
+
+	// Failed compilations must not be cached.
+	uncatalogedOpenAI, _, ok := view.ResolveBoundRoute("openai/uncataloged-model")
+	if !ok {
+		t.Fatal("ResolveBoundRoute(openai/uncataloged-model) failed")
+	}
+	if tmpl, ok := view.DurableTemplate(&uncatalogedOpenAI, openaiTargetID); ok || tmpl != nil {
+		t.Fatalf("DurableTemplate(uncataloged) = (%v, %v), want (nil, false)", tmpl, ok)
+	}
+	if tmpl, ok := view.RealtimeTemplate(&uncatalogedOpenAI, openaiTargetID); ok || tmpl != nil {
+		t.Fatalf("RealtimeTemplate(uncataloged) = (%v, %v), want (nil, false)", tmpl, ok)
+	}
+	if got := view.snapshot.contracts.wildcardDurable.len(); got != 1 {
+		t.Fatalf("wildcardDurable cached failed compilation: len = %d, want 1", got)
+	}
+	if got := view.snapshot.contracts.wildcardRealtime.len(); got != 1 {
+		t.Fatalf("wildcardRealtime cached failed compilation: len = %d, want 1", got)
+	}
+
+	// Remove providers from the snapshot; subsequent lookups for cached keys must still hit the cache.
+	delete(view.snapshot.Providers, openaiProviderID)
+	delete(view.snapshot.Providers, duplexProviderID)
+
+	if tmpl, ok := view.OperationTemplate(&openaiRoute, openaiTargetID, "embeddings"); !ok || tmpl == nil {
+		t.Fatal("OperationTemplate did not serve from wildcard cache")
+	}
+	if tmpl, ok := view.MediaTemplate(&openaiRoute, openaiTargetID, "image_generation"); !ok || tmpl == nil {
+		t.Fatal("MediaTemplate did not serve from wildcard cache")
+	}
+	if tmpl, ok := view.DurableTemplate(&openaiRoute, openaiTargetID); !ok || tmpl == nil {
+		t.Fatal("DurableTemplate did not serve from wildcard cache")
+	}
+	if tmpl, ok := view.RealtimeTemplate(&openaiRoute, openaiTargetID); !ok || tmpl == nil {
+		t.Fatal("RealtimeTemplate did not serve from wildcard cache")
+	}
+	if tmpl, ok := view.WebRTCTemplate(&openaiRoute, openaiTargetID); !ok || tmpl == nil {
+		t.Fatal("WebRTCTemplate did not serve from wildcard cache")
+	}
+	if tmpl, ok := view.DuplexTemplate(&duplexRoute, duplexTargetID); !ok || tmpl == nil {
+		t.Fatal("DuplexTemplate did not serve from wildcard cache")
+	}
+}
+
+func TestWildcardTemplateCacheIsolation(t *testing.T) {
+	t.Parallel()
+	const model = "gpt-iso-1"
+	snapshot, _, _ := wildcardTemplateTestSnapshot(t, model)
+	view, err := snapshot.CompiledView()
+	if err != nil {
+		t.Fatal(err)
+	}
+	route, _, ok := view.ResolveBoundRoute("openai/" + model)
+	if !ok {
+		t.Fatal("ResolveBoundRoute failed")
+	}
+	targetID := route.Targets[0].ID
+
+	// Mutate template returned on cache miss (first call).
+	first, ok := view.RealtimeTemplate(&route, targetID)
+	if !ok || first.Model() != model {
+		t.Fatalf("first RealtimeTemplate = (%+v, %v)", first, ok)
+	}
+	first.model = "mutated-on-miss"
+
+	// Mutate template returned on cache hit (second call).
+	second, ok := view.RealtimeTemplate(&route, targetID)
+	if !ok || second.Model() != model {
+		t.Fatalf("second RealtimeTemplate leaked miss mutation: model=%q want %q", second.Model(), model)
+	}
+	second.model = "mutated-on-hit"
+
+	third, ok := view.RealtimeTemplate(&route, targetID)
+	if !ok || third.Model() != model {
+		t.Fatalf("third RealtimeTemplate leaked hit mutation: model=%q want %q", third.Model(), model)
+	}
+}
+
+func TestWildcardTemplateCacheConcurrentReadOnlyViews(t *testing.T) {
+	t.Parallel()
+	const modelCount = 8
+	snapshot, openaiProviderID, duplexProviderID := wildcardTemplateTestSnapshot(t, "gpt-conc-0")
+	openai := snapshot.Providers[openaiProviderID]
+	duplex := snapshot.Providers[duplexProviderID]
+	for i := 1; i < modelCount; i++ {
+		m := fmt.Sprintf("gpt-conc-%d", i)
+		openai.Capabilities = append(openai.Capabilities,
+			Capability{Model: m, Operation: "embeddings", Surface: "openai", Mode: "unary"},
+			Capability{Model: m, Operation: "image_generation", Surface: "openai", Mode: "unary"},
+			Capability{Model: m, Operation: "batch", Surface: "openai", Mode: "unary"},
+			Capability{Model: m, Operation: "realtime", Surface: "openai", Mode: "realtime"},
+			Capability{Model: m, Operation: "realtime", Surface: "openai", Mode: "webrtc"},
+		)
+		duplex.Capabilities = append(duplex.Capabilities,
+			Capability{Model: m, Operation: "realtime", Surface: "native", Mode: "realtime"},
+		)
+	}
+	snapshot.Providers[openaiProviderID] = openai
+	snapshot.Providers[duplexProviderID] = duplex
+	if err := snapshot.Compile(); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			view := snapshot.ReadOnly()
+			for iter := range 20 {
+				m := fmt.Sprintf("gpt-conc-%d", (worker+iter)%modelCount)
+				openaiRoute, _, ok := view.ResolveBoundRoute("openai/" + m)
+				if !ok {
+					t.Errorf("ResolveBoundRoute(openai/%s) failed", m)
+					return
+				}
+				tid := openaiRoute.Targets[0].ID
+				if tmpl, ok := view.OperationTemplate(&openaiRoute, tid, "embeddings"); !ok || tmpl == nil {
+					t.Errorf("OperationTemplate(%s) failed", m)
+				}
+				if tmpl, ok := view.MediaTemplate(&openaiRoute, tid, "image_generation"); !ok || tmpl == nil {
+					t.Errorf("MediaTemplate(%s) failed", m)
+				}
+				if tmpl, ok := view.DurableTemplate(&openaiRoute, tid); !ok || tmpl.Model() != m {
+					t.Errorf("DurableTemplate(%s) = (%v, %v)", m, tmpl, ok)
+				}
+				if tmpl, ok := view.RealtimeTemplate(&openaiRoute, tid); !ok || tmpl.Model() != m {
+					t.Errorf("RealtimeTemplate(%s) = (%v, %v)", m, tmpl, ok)
+				}
+				if tmpl, ok := view.WebRTCTemplate(&openaiRoute, tid); !ok || !tmpl.WebRTC() {
+					t.Errorf("WebRTCTemplate(%s) = (%v, %v)", m, tmpl, ok)
+				}
+				duplexRoute, _, ok := view.ResolveBoundRoute("xai/" + m)
+				if !ok {
+					t.Errorf("ResolveBoundRoute(xai/%s) failed", m)
+					return
+				}
+				if tmpl, ok := view.DuplexTemplate(&duplexRoute, duplexRoute.Targets[0].ID); !ok || tmpl == nil {
+					t.Errorf("DuplexTemplate(%s) failed", m)
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+}
+
+func TestWildcardTemplateCacheBoundedEviction(t *testing.T) {
+	t.Parallel()
+	var nilCache *wildcardTemplateCache[int]
+	if v, ok := nilCache.get(wildcardTemplateKey{}); ok || v != nil || nilCache.len() != 0 {
+		t.Fatal("nil cache did not return empty defaults")
+	}
+	nilCache.put(wildcardTemplateKey{slug: "a/*"}, new(1))
+
+	cache := newWildcardTemplateCache[int](3)
+	key := func(i int) wildcardTemplateKey {
+		return wildcardTemplateKey{slug: "openai/*", target: "t1", operation: "embeddings", providerModel: fmt.Sprintf("m-%d", i)}
+	}
+	cache.put(key(0), nil)
+	if cache.len() != 0 {
+		t.Fatalf("nil template was cached: len=%d", cache.len())
+	}
+
+	for i := range 5 {
+		v := i
+		cache.put(key(i), &v)
+	}
+	if got := cache.len(); got != 3 {
+		t.Fatalf("cache len = %d, want 3", got)
+	}
+	// Duplicate put for an existing key must not evict another entry.
+	dup := 99
+	cache.put(key(3), &dup)
+	if got := cache.len(); got != 3 {
+		t.Fatalf("cache len after duplicate put = %d, want 3", got)
+	}
+	for i := range 2 {
+		if _, ok := cache.get(key(i)); ok {
+			t.Fatalf("expected evicted key %d to miss", i)
+		}
+	}
+	for i := 2; i < 5; i++ {
+		got, ok := cache.get(key(i))
+		if !ok || *got != i {
+			t.Fatalf("expected retained key %d to hit with value %d, got (%v, %v)", i, i, got, ok)
+		}
+	}
+}
+
+func TestViewWithRouteResetsWildcardTemplateCaches(t *testing.T) {
+	t.Parallel()
+	const model = "gpt-overlay-1"
+	snapshot, _, _ := wildcardTemplateTestSnapshot(t, model)
+	base, err := snapshot.CompiledView()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	baseRoute, _, ok := base.ResolveBoundRoute("openai/" + model)
+	if !ok {
+		t.Fatal("ResolveBoundRoute failed")
+	}
+	targetID := baseRoute.Targets[0].ID
+	if tmpl, ok := base.OperationTemplate(&baseRoute, targetID, "embeddings"); !ok || tmpl == nil {
+		t.Fatal("base OperationTemplate failed")
+	}
+	if got := base.snapshot.contracts.wildcardOperations.len(); got != 1 {
+		t.Fatalf("base wildcardOperations len = %d, want 1", got)
+	}
+
+	// Create an overlay route with the same wildcard slug but non-strict fidelity and no embeddings op.
+	overlay := base.Route("openai/*")
+	overlay.Operations = []string{"realtime"}
+	derived := base.WithRoute(overlay)
+
+	if got := derived.snapshot.contracts.wildcardOperations.len(); got != 0 {
+		t.Fatalf("WithRoute retained parent wildcardOperations cache: len=%d", got)
+	}
+	if got := base.snapshot.contracts.wildcardOperations.len(); got != 1 {
+		t.Fatalf("WithRoute mutated parent wildcardOperations cache: len=%d", got)
+	}
+
+	// Populating derived's cache must not pollute the base view's cache.
+	derivedRoute, _, ok := derived.ResolveBoundRoute("openai/" + model)
+	if !ok {
+		t.Fatal("derived ResolveBoundRoute failed")
+	}
+	if tmpl, ok := derived.RealtimeTemplate(&derivedRoute, targetID); !ok || tmpl == nil {
+		t.Fatal("derived RealtimeTemplate failed")
+	}
+	if got := derived.snapshot.contracts.wildcardRealtime.len(); got != 1 {
+		t.Fatalf("derived wildcardRealtime len = %d, want 1", got)
+	}
+	if got := base.snapshot.contracts.wildcardRealtime.len(); got != 0 {
+		t.Fatalf("derived cache write leaked into base view: len=%d", got)
+	}
+}
+
+func TestCompileDurableTargetUsesPrecomputedCapabilitiesAndFallback(t *testing.T) {
+	t.Parallel()
+	const model = "gpt-batch-1"
+	snapshot, openaiProviderID, _ := wildcardTemplateTestSnapshot(t, model)
+	view, err := snapshot.CompiledView()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := Target{ID: uuid.NewString(), ProviderID: openaiProviderID, ProviderModel: model}
+
+	// Compiled provider with Capabilities cleared must still succeed via capabilitySet.
+	compiledProvider := view.Provider(openaiProviderID)
+	compiledProvider.Capabilities = nil
+	tmpl, keep, err := compileDurableTarget(target, compiledProvider)
+	if err != nil || !keep || tmpl == nil || tmpl.Model() != model {
+		t.Fatalf("compileDurableTarget(compiled, nil Capabilities) = (%+v, %v, %v), want model %q", tmpl, keep, err, model)
+	}
+
+	// Uncompiled provider (capabilitySet == nil) falls back to scanning Capabilities.
+	uncompiledProvider := snapshot.Providers[openaiProviderID]
+	uncompiledProvider.capabilitySet = nil
+	tmpl, keep, err = compileDurableTarget(target, uncompiledProvider)
+	if err != nil || !keep || tmpl == nil || tmpl.Model() != model {
+		t.Fatalf("compileDurableTarget(uncompiled) = (%+v, %v, %v), want model %q", tmpl, keep, err, model)
+	}
+
+	// Missing batch capability returns (nil, false, nil).
+	missingTarget := target
+	missingTarget.ProviderModel = "gpt-no-batch"
+	if tmpl, keep, err := compileDurableTarget(missingTarget, compiledProvider); err != nil || keep || tmpl != nil {
+		t.Fatalf("compileDurableTarget(missing capability) = (%+v, %v, %v), want (nil, false, nil)", tmpl, keep, err)
+	}
+
+	// Non-OpenAI/Azure provider returns (nil, false, nil).
+	otherProvider := compiledProvider
+	otherProvider.Kind = "anthropic"
+	if tmpl, keep, err := compileDurableTarget(target, otherProvider); err != nil || keep || tmpl != nil {
+		t.Fatalf("compileDurableTarget(anthropic) = (%+v, %v, %v), want (nil, false, nil)", tmpl, keep, err)
 	}
 }

@@ -9,6 +9,16 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Include the full prices array on each revision. Defaults to false.",
+            "in": "query",
+            "name": "include_prices",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -96,6 +106,58 @@
           {
             "managementToken": [
               "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "pricing"
+        ]
+      }
+    },
+    "/api/v1/pricing/revisions/{pricing_revision_id}": {
+      "get": {
+        "operationId": "get_pricing_revision",
+        "parameters": [
+          {
+            "description": "Pricing revision identifier",
+            "in": "path",
+            "name": "pricing_revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingRevisionResponse"
+                }
+              }
+            },
+            "description": "Pricing revision with full price list"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage",
               "installation"
             ]
           }
@@ -823,6 +885,16 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Include the full explicit prices array on each revision. Defaults to false.",
+            "in": "query",
+            "name": "include_prices",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -835,6 +907,9 @@
               }
             },
             "description": "Rate card revisions"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -910,6 +985,61 @@
           {
             "managementToken": [
               "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "pricing"
+        ]
+      }
+    },
+    "/api/v1/rate-cards/{rate_card_id}/revisions/{rate_card_revision_id}": {
+      "get": {
+        "operationId": "get_rate_card_revision",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/RateCardIdPath"
+          },
+          {
+            "description": "Rate card revision identifier",
+            "in": "path",
+            "name": "rate_card_revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateCardRevision"
+                }
+              }
+            },
+            "description": "Rate card revision with explicit prices"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage",
               "installation"
             ]
           }
@@ -1411,6 +1541,13 @@
               "null"
             ]
           },
+          "currency": {
+            "description": "Three-letter ISO currency code for prices in this revision, or null when the revision has no prices.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "effective_at": {
             "format": "date-time",
             "type": "string"
@@ -1418,6 +1555,12 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "price_count": {
+            "description": "Number of price entries in this revision.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           },
           "prices": {
             "items": {
@@ -1452,7 +1595,85 @@
           "effective_at",
           "created_by",
           "created_at",
+          "price_count",
+          "currency",
           "prices",
+          "source_snapshot_id",
+          "source_name"
+        ],
+        "type": "object"
+      },
+      "PricingRevisionSummary": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "description": "User who created this revision, or null when created automatically by the system.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "description": "Three-letter ISO currency code for prices in this revision, or null when the revision has no prices.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effective_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "price_count": {
+            "description": "Number of price entries in this revision.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prices": {
+            "description": "Present only when include_prices=true.",
+            "items": {
+              "$ref": "#/components/schemas/PriceResponse"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_name": {
+            "description": "Pricing source this revision was published from, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_snapshot_id": {
+            "description": "Snapshot this revision was published from, if any.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "effective_at",
+          "created_by",
+          "created_at",
+          "price_count",
+          "currency",
           "source_snapshot_id",
           "source_name"
         ],
@@ -1462,7 +1683,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/PricingRevisionResponse"
+              "$ref": "#/components/schemas/PricingRevisionSummary"
             },
             "type": "array"
           },
@@ -2179,6 +2400,26 @@
             "format": "date-time",
             "type": "string"
           },
+          "price_count": {
+            "description": "Number of explicit price entries in this revision.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "currency": {
+            "description": "Three-letter ISO currency code for explicit prices in this revision, or null when the revision has no explicit prices.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prices": {
+            "description": "Present only when include_prices=true.",
+            "items": {
+              "$ref": "#/components/schemas/RateCardPriceEntry"
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -2194,6 +2435,8 @@
           "revision",
           "markup",
           "effective_at",
+          "price_count",
+          "currency",
           "created_at",
           "created_by"
         ],
@@ -2428,6 +2671,19 @@
             "format": "date-time",
             "type": "string"
           },
+          "price_count": {
+            "description": "Number of explicit price entries in this revision.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "currency": {
+            "description": "Three-letter ISO currency code for explicit prices in this revision, or null when the revision has no explicit prices.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -2449,6 +2705,8 @@
           "revision",
           "markup",
           "effective_at",
+          "price_count",
+          "currency",
           "created_at",
           "created_by",
           "prices"
@@ -2534,7 +2792,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/RateCardRevision"
+              "$ref": "#/components/schemas/RateCardRevisionSummary"
             },
             "type": "array"
           },

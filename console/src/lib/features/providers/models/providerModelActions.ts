@@ -3,6 +3,7 @@ import { readResult } from '#lib/editing/result.js';
 import { errorMessage } from '#lib/management/http.js';
 import { getProvider, type Provider, type ProviderModelInventory } from '#lib/domain/providers/api.js';
 import {
+  MAX_BATCH_MODELS,
   declareProviderModels,
   discoverProviderModels,
   setProviderModel,
@@ -11,8 +12,6 @@ import {
 } from './models.js';
 import { activateProvider } from '../providers';
 import { activationReceipt, type ProviderWrite } from '../providerWrite';
-
-const MAX_BATCH_MODELS = 64;
 
 export type BatchModelFailure = { providerId: string; providerName: string; message: string };
 
