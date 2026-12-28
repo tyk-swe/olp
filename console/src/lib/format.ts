@@ -1,3 +1,5 @@
+import { ERROR_CLASS_LABELS } from './copy/glossary.js';
+
 const LOCALE = 'en-US';
 
 const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'long' });
@@ -166,6 +168,12 @@ export function stateLabel(value?: string | null): string {
 export function stateTitle(value?: string | null): string {
   const label = stateLabel(value);
   return `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
+}
+
+export function errorClassLabel(value?: string | null): string {
+  const normalized = value?.trim();
+  if (!normalized) return 'Unknown';
+  return ERROR_CLASS_LABELS[normalized as keyof typeof ERROR_CLASS_LABELS] ?? stateTitle(normalized);
 }
 
 const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];

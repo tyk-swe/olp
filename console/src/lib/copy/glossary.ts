@@ -20,6 +20,12 @@ export const SECTION_COPY = {
   pendingAgentSpend: {
     loading: 'Loading pending agent spend…',
     emptyTitle: 'No pending agent spend records',
+    emptyText: 'Estimated and settled agent spend appears here once tool or model runs execute.',
+    itemSingular: 'pending spend record',
+    itemPlural: 'pending spend records',
+    runColumn: 'Run ID / API key',
+    estimatedCostColumn: 'Estimated cost / charge',
+    recordedCostColumn: 'Recorded cost / charge',
     limitExceededColumn: 'Limit exceeded',
     pagesLabel: 'Pending agent spend pages'
   },
@@ -107,7 +113,21 @@ export const FIELDS = {
     placeholder: 'https://example.com/olp',
     hint: 'URI identifying this gateway in CloudEvents envelopes.'
   },
-  endUserHash: { label: 'End-user hash', hint: 'SHA-256 hash of the end-user ID; look it up in Usage or Requests.' },
+  attemptId: {
+    label: 'Attempt ID',
+    placeholder: 'Paste an attempt ID',
+    hint: 'Unique ID from a code-mode attempt card or request log.'
+  },
+  bindingId: {
+    label: 'Binding ID',
+    placeholder: 'Paste a binding ID',
+    hint: 'Unique ID from a code-mode binding card to trace linked attempts.'
+  },
+  endUserHash: {
+    label: 'End-user hash',
+    placeholder: 'Paste a SHA-256 hash or "unidentified"',
+    hint: 'SHA-256 hash of the end-user ID; look it up in Usage or Requests.'
+  },
   endUserHashes: {
     label: 'End-user hashes',
     placeholder: 'Optional comma-separated SHA-256 hashes',
@@ -148,11 +168,36 @@ export const FIELDS = {
   }
 } as const satisfies Record<string, FieldCopy & { readonly lockedHint?: string }>;
 
+export const ERROR_CLASS_LABELS = {
+  upstream_error: 'Upstream error',
+  upstream_unavailable: 'Upstream unavailable',
+  upstream_rate_limit: 'Upstream rate limit',
+  rate_limit_exceeded: 'Rate limit exceeded',
+  gateway_timeout: 'Gateway timeout',
+  request_timeout: 'Request timeout',
+  invalid_request: 'Invalid request',
+  invalid_api_key: 'Invalid API key',
+  permission_denied: 'Permission denied',
+  route_not_found: 'Route not found',
+  route_forbidden: 'Route forbidden',
+  budget_exhausted: 'Budget exhausted',
+  cost_limit_exceeded: 'Cost limit exceeded',
+  guardrail_blocked: 'Blocked by guardrail',
+  content_filter: 'Content filtered',
+  client_cancelled: 'Client cancelled'
+} as const satisfies Readonly<Record<string, string>>;
+
 export const BANNED_COPY_TERMS = [
   'sealed',
   'provisional exposure',
+  'execution debit',
+  'execution debits',
   'execution debit records',
   'bound violation',
+  'authority update',
+  'reconciliation pass',
+  'reconciliation error',
+  'olp job',
   'gateway epoch',
   'gateway epochs',
   'process epoch',

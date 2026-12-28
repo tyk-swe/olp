@@ -195,14 +195,23 @@ describe('RequestFilters', () => {
     details.dispatchEvent(new Event('toggle'));
     flushSync();
 
-    // Error class input has datalist suggestions
+    // Error class input has datalist suggestions with readable labels and exact wire values
     const errorInput = target.querySelector<HTMLInputElement>('input[name="error"]');
     expect(errorInput?.getAttribute('list')).toBe('request-error-classes');
-    const errorOptions = [...target.querySelectorAll<HTMLOptionElement>('#request-error-classes option')].map(
-      (option) => option.value
-    );
+    expect(errorInput?.placeholder).toBe('Any error class');
+    const errorOptionEls = [...target.querySelectorAll<HTMLOptionElement>('#request-error-classes option')];
+    const errorOptions = errorOptionEls.map((option) => option.value);
     expect(errorOptions).toContain('upstream_error');
     expect(errorOptions).toContain('rate_limit_exceeded');
+    expect(errorOptionEls.find((option) => option.value === 'invalid_api_key')?.textContent).toBe('Invalid API key');
+
+    // Captured payload select uses plain phrasing while preserving boolean wire values
+    const payloadSelect = findControl(target, 'Captured payload', HTMLSelectElement);
+    expect([...payloadSelect.options].map((option) => option.textContent?.trim())).toEqual([
+      'Any capture state',
+      'Captured payload available',
+      'No captured payload'
+    ]);
 
     // Selecting a status preset updates statusClass, clears statusCode, and fires onStatusClassChange
     const errorsRadio = target.querySelector<HTMLInputElement>('input[name="status_class"][value="errors"]');

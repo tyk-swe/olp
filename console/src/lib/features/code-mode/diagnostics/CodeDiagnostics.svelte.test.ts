@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
+import { flushSync } from 'svelte';
+import { FIELDS } from '#lib/copy/glossary.js';
 import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState } from '#test/mount.js';
+import { findButton, findControl, mountWithState } from '#test/mount.js';
 import CodeDiagnostics from './CodeDiagnostics.svelte';
 
 function attempt(id: string) {
@@ -120,4 +122,29 @@ it('explains an upstream refusal even when usage settled', async () => {
   expect(target.textContent).toContain('Usage · Settled');
   expect(target.textContent).toContain('HTTP 429');
   expect(target.textContent).toContain('remaining allowance');
+});
+
+it('shows plain-language glossary guidance for ID lookup filters', async () => {
+  serve(routes({ 'GET /api/v1/code/attempts': { items: [] }, 'GET /api/v1/code/decisions': { items: [] } }));
+  const target = render();
+  const details = await eventually(() => {
+    const found = target.querySelector<HTMLDetailsElement>('details');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+
+  details.open = true;
+  details.dispatchEvent(new Event('toggle'));
+  flushSync();
+
+  const attemptInput = findControl(target, FIELDS.attemptId.label, HTMLInputElement);
+  const bindingInput = findControl(target, FIELDS.bindingId.label, HTMLInputElement);
+  const endUserInput = findControl(target, FIELDS.endUserHash.label, HTMLInputElement);
+
+  expect(attemptInput.placeholder).toBe(FIELDS.attemptId.placeholder);
+  expect(bindingInput.placeholder).toBe(FIELDS.bindingId.placeholder);
+  expect(endUserInput.placeholder).toBe(FIELDS.endUserHash.placeholder);
+  expect(target.textContent).toContain(FIELDS.attemptId.hint);
+  expect(target.textContent).toContain(FIELDS.bindingId.hint);
+  expect(target.textContent).toContain(FIELDS.endUserHash.hint);
 });

@@ -329,6 +329,37 @@ it('announces batch job filter counts and restored counts through the QueryTable
   await eventually(() => expect(status?.textContent).toBe('1 batch job'));
 });
 
+it('formats batch job error classes in plain status-sync language', async () => {
+  const failedJob: BatchJob = {
+    ...sampleJob,
+    id: '55555555-5555-5555-5555-555555555555',
+    state: 'failed',
+    last_error_class: 'invalid_api_key',
+    output_file_id: null,
+    error_file_id: null
+  };
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === `/api/v1/batch-jobs/${failedJob.id}`) {
+        return json(failedJob);
+      }
+      return json({ title: 'not found' }, 404);
+    },
+    ['read']
+  );
+
+  const listState = $state(batchJobUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(BatchJobsPage, { jobId: failedJob.id, listState }, { attach: true });
+
+  await eventually(() => {
+    expect(target.textContent).toContain('Invalid API key');
+    expect(target.textContent).toContain('The latest status sync reported: Invalid API key.');
+  });
+  expect(target.textContent).not.toContain('reconciliation pass');
+  expect(target.textContent).not.toContain('invalid_api_key');
+});
+
 it('scopes in-flight refresh and cancel cache writes to the captured targetJobId when jobId changes', async () => {
   const jobA: BatchJob = {
     ...sampleJob,

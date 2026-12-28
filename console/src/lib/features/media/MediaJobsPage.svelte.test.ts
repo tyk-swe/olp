@@ -207,6 +207,46 @@ describe('MediaJobsPage live refresh control', () => {
     await eventually(() => expect(job2Handler).toHaveBeenCalledTimes(2));
   });
 
+  it('displays Gateway job ID and plain status-sync error copy on the media job detail view', async () => {
+    serve(
+      routes({
+        'GET /api/v1/media-jobs/job-err': makeJob({
+          id: 'job-err',
+          state: 'failed',
+          error_class: 'invalid_api_key',
+          reconciliation_error: 'Provider rejected credentials.'
+        }),
+        'GET /api/v1/media-jobs/job-sync': makeJob({
+          id: 'job-sync',
+          state: 'failed',
+          error_class: null,
+          reconciliation_error: 'Upstream status endpoint timed out.'
+        })
+      }),
+      ['read']
+    );
+
+    const props = $state({ jobId: 'job-err', listState: emptyListState() });
+    const { target } = mountWithState(MediaJobsPage, props, { attach: true });
+
+    await eventually(() => {
+      expect(target.textContent).toContain('Gateway job ID');
+      expect(target.textContent).toContain('Invalid API key');
+      expect(target.textContent).toContain('Provider rejected credentials.');
+    });
+    expect(target.textContent).not.toContain('OLP job');
+    expect(target.textContent).not.toContain('Reconciliation error');
+
+    props.jobId = 'job-sync';
+    flushSync();
+
+    await eventually(() => {
+      expect(target.textContent).toContain('Status sync error');
+      expect(target.textContent).toContain('Upstream status endpoint timed out.');
+    });
+    expect(target.textContent).not.toContain('Reconciliation error');
+  });
+
   it('scopes in-flight refreshNow cache writes to the captured targetJobId when jobId changes', async () => {
     const job1 = makeJob({ id: 'job-1', route: 'videos/one', state: 'succeeded', content_available: true });
     const job2 = makeJob({ id: 'job-2', route: 'videos/two', state: 'succeeded', content_available: true });

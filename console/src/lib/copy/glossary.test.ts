@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BANNED_COPY_TERMS, FIELDS, SECRETS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+import { BANNED_COPY_TERMS, ERROR_CLASS_LABELS, FIELDS, SECRETS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+import { BANNED_JARGON_PATTERNS } from '../../../scripts/eslint-ux-rules.mjs';
 import { MANAGEMENT_RULES } from '#lib/management/requirements.js';
 import type { Grant } from '#lib/session/authorization.js';
 import { paletteEntries } from '#lib/shell/navigation.js';
@@ -103,7 +104,7 @@ export function extractUserVisibleCopy(source: string, isSvelte: boolean): strin
 
   // Extract quoted attribute values for copy-bearing HTML/component attributes.
   const attrPattern =
-    /\b(?:label|title|caption|emptyTitle|emptyText|loading|placeholder|hint|description|aria-label|errorTitle|failure|submit|confirmLabel|body)="([^"]*)"/g;
+    /\b(?:label|title|caption|emptyTitle|emptyText|loading|placeholder|hint|description|aria-label|errorTitle|failure|submit|confirmLabel|body|note)="([^"]*)"/g;
   for (const match of markup.matchAll(attrPattern)) {
     if (!isTechnicalLiteral(match[1])) snippets.push(match[1]);
   }
@@ -157,7 +158,8 @@ describe('copy glossary', () => {
       ...collectStrings(SECTIONS, 'SECTIONS'),
       ...collectStrings(SECTION_COPY, 'SECTION_COPY'),
       ...collectStrings(SECRETS, 'SECRETS'),
-      ...collectStrings(FIELDS, 'FIELDS')
+      ...collectStrings(FIELDS, 'FIELDS'),
+      ...collectStrings(ERROR_CLASS_LABELS, 'ERROR_CLASS_LABELS')
     ];
 
     expect(entries.length).toBeGreaterThan(0);
@@ -167,6 +169,28 @@ describe('copy glossary', () => {
       for (const banned of BANNED_COPY_TERMS) {
         expect(bannedTermPattern(banned).test(text), `${path} should not contain banned term "${banned}"`).toBe(false);
       }
+      for (const { term, re } of BANNED_JARGON_PATTERNS) {
+        expect(re.test(text), `${path} should not match ESLint banned jargon "${term}"`).toBe(false);
+      }
+    }
+  });
+
+  it('keeps BANNED_COPY_TERMS aligned with expanded ESLint jargon patterns', () => {
+    const sharedJargonTerms = [
+      'authority update',
+      'reconciliation pass',
+      'reconciliation error',
+      'execution debit',
+      'provisional exposure',
+      'bound violation',
+      'OLP job'
+    ];
+    const bannedLower = new Set(BANNED_COPY_TERMS.map((term) => term.toLowerCase()));
+    const eslintTerms = new Set(BANNED_JARGON_PATTERNS.map((entry) => entry.term.toLowerCase()));
+
+    for (const term of sharedJargonTerms) {
+      expect(bannedLower.has(term.toLowerCase()), `BANNED_COPY_TERMS should include "${term}"`).toBe(true);
+      expect(eslintTerms.has(term.toLowerCase()), `BANNED_JARGON_PATTERNS should include "${term}"`).toBe(true);
     }
   });
 
@@ -327,12 +351,15 @@ describe('copy glossary', () => {
       <section aria-label="Upload artifact">
         <h2>Configuration promotion</h2>
       </section>
+      <BulkActionBar note="Bulk changes apply in one authority update." />
     `;
     const dirtySnippets = extractUserVisibleCopy(dirtySample, true);
     const matched = BANNED_COPY_TERMS.filter((banned) =>
       dirtySnippets.some((snippet) => bannedTermPattern(banned).test(snippet))
     );
-    expect(matched).toEqual(expect.arrayContaining(['gateway epochs', 'upload artifact', 'configuration promotion']));
+    expect(matched).toEqual(
+      expect.arrayContaining(['gateway epochs', 'upload artifact', 'configuration promotion', 'authority update'])
+    );
   });
 
   it('keeps raw identifier prompts out of FormField labels and EntityPicker emptyLabel props', () => {
