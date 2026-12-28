@@ -2018,6 +2018,10 @@ func TestAnthropicMessageNormalization(t *testing.T) {
 					_, err := encodeAnthropicGeneration(&Generation{Messages: tc.messages}, "served", count)
 					assertUnsupportedParam(t, err, tc.wantParam)
 				}
+				for _, op := range []string{"generation", "token_count"} {
+					_, err := encodeBedrock(&Generation{Messages: tc.messages}, "served", op)
+					assertUnsupportedParam(t, err, tc.wantParam)
+				}
 			})
 		}
 	})

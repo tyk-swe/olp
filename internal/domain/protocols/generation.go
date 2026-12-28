@@ -222,6 +222,56 @@ func encodeGeneration(c *Generation, family wire.Format, model, operation string
 	return fields, nil
 }
 
+type turnMessage struct {
+	Content []any  `json:"content"`
+	Role    string `json:"role"`
+}
+
+func encodeTurnMessages(
+	input []Message,
+	target wire.Format,
+	wrapToolResult func(m Message, parts []any) any,
+) ([]turnMessage, []any, error) {
+	messages := make([]turnMessage, 0, len(input))
+	system := []any{}
+	for i, m := range input {
+		if m.Role != "tool" && m.ToolID != "" {
+			return nil, nil, unsupported("tool result ID on non-tool message")
+		}
+		parts, err := encodeParts(m, i, target)
+		if err != nil {
+			return nil, nil, err
+		}
+		if m.Role == "system" || m.Role == "developer" {
+			if m.ToolID != "" || len(m.Calls) > 0 {
+				return nil, nil, unsupported("system tool metadata")
+			}
+			system = append(system, parts...)
+			continue
+		}
+		role := m.Role
+		if role == "tool" {
+			if m.ToolID == "" || len(m.Calls) > 0 {
+				return nil, nil, unsupported("tool result")
+			}
+			role = "user"
+			parts = []any{wrapToolResult(m, parts)}
+		}
+		if role != "user" && role != "assistant" {
+			return nil, nil, unsupported("message role")
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		if n := len(messages); n > 0 && messages[n-1].Role == role {
+			messages[n-1].Content = append(messages[n-1].Content, parts...)
+			continue
+		}
+		messages = append(messages, turnMessage{Content: parts, Role: role})
+	}
+	return messages, system, nil
+}
+
 func joinText(parts []Part) string {
 	var b strings.Builder
 	for _, p := range parts {
