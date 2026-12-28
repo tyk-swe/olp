@@ -334,18 +334,7 @@
         />
       {/if}
       {#if alerts.canRead}
-        <InlineThresholdAlerts
-          bind:rows={alerts.rows}
-          destinations={alerts.scopedDestinations}
-          editable={alerts.canEdit}
-          busy={Boolean(busy)}
-          loading={alerts.loading}
-          unavailable={alerts.unavailable}
-          error={alerts.loadError}
-          retrying={alerts.retrying}
-          onRetry={alerts.retry}
-          rowErrors={alerts.rowErrors}
-        />
+        <InlineThresholdAlerts controller={alerts} busy={Boolean(busy)} />
       {/if}
     </section>
     {#if errors.advanced}

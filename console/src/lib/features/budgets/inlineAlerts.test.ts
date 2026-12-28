@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Destination, Rule } from '#lib/features/notifications/api.js';
+import { notificationQueries, type Destination, type Rule } from '#lib/features/notifications/api.js';
 import {
+  InlineAlertSyncError,
   availableDestinations,
   formatAlertSyncFailure,
   inlineAlertRows,
   inlineAlertsChanged,
   matchingThresholdRules,
+  saveInlineAlertsAndInvalidate,
   syncInlineAlerts,
   validateInlineAlerts
 } from './inlineAlerts';
@@ -199,5 +201,89 @@ describe('inlineAlerts helpers', () => {
     expect(formatAlertSyncFailure(result, { budgetSaved: true, subjectLabel: 'Project budget' })).toBe(
       'Project budget saved and 3 alert changes saved, but 1 alert failed to save: Destination dest-2 is disabled.'
     );
+  });
+
+  it('saveInlineAlertsAndInvalidate succeeds without running onError or invalidating queries', async () => {
+    const reconcile = vi.fn();
+    const onError = vi.fn();
+    const invalidateQueries = vi.fn(async () => {});
+    const create = vi.fn(async () => makeRule({ id: 'r-new' }));
+
+    await saveInlineAlertsAndInvalidate(
+      {
+        initialRules: [],
+        rows: [{ key: 'new-1', window_kind: 'month', threshold_percent: '80', destination_id: 'dest-1' }],
+        reconcile
+      },
+      {
+        subjectKind: 'api_key',
+        subjectId: 'key-1',
+        projectId: 'proj-1',
+        subjectLabel: 'Prod key',
+        create,
+        update: vi.fn(),
+        remove: vi.fn(),
+        newRequestId: () => 'req-id'
+      },
+      { queryClient: { invalidateQueries }, invalidateKeys: [['api-keys'], ['overview']], onError }
+    );
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    expect(invalidateQueries).not.toHaveBeenCalled();
+  });
+
+  it('saveInlineAlertsAndInvalidate reconciles, runs onError before invalidating supplied keys plus notifications, and rethrows InlineAlertSyncError', async () => {
+    const events: string[] = [];
+    const reconcile = vi.fn(() => {
+      events.push('reconcile');
+    });
+    const onError = vi.fn(() => {
+      events.push('onError');
+    });
+    const invalidateQueries = vi.fn(async (filters?: { queryKey?: readonly unknown[] }) => {
+      const label = Array.isArray(filters?.queryKey) ? filters.queryKey.join(':') : 'unknown';
+      events.push(`invalidate:${label}`);
+      if (label === 'budget-groups') {
+        throw new Error('cache refresh failed');
+      }
+    });
+
+    await expect(
+      saveInlineAlertsAndInvalidate(
+        {
+          initialRules: [],
+          rows: [{ key: 'new-1', window_kind: 'month', threshold_percent: '80', destination_id: 'dest-1' }],
+          reconcile
+        },
+        {
+          subjectKind: 'budget_group',
+          subjectId: 'bg-1',
+          projectId: 'proj-1',
+          subjectLabel: 'Team budget',
+          create: vi.fn(async () => {
+            throw new Error('Destination disabled');
+          }),
+          update: vi.fn(),
+          remove: vi.fn(),
+          newRequestId: () => 'req-id'
+        },
+        { queryClient: { invalidateQueries }, invalidateKeys: [['budget-groups']], onError }
+      )
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof InlineAlertSyncError && err.message === 'Alert could not be saved: Destination disabled'
+    );
+
+    expect(events).toEqual([
+      'reconcile',
+      'onError',
+      'invalidate:budget-groups',
+      `invalidate:${notificationQueries.root.join(':')}`
+    ]);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(invalidateQueries).toHaveBeenCalledTimes(2);
   });
 });

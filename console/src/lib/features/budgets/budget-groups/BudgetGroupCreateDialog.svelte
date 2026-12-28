@@ -221,18 +221,7 @@
         </section>
 
         {#if alerts.canRead}
-          <InlineThresholdAlerts
-            bind:rows={alerts.rows}
-            destinations={alerts.scopedDestinations}
-            editable={alerts.canEdit}
-            busy={action.busy}
-            loading={alerts.loading}
-            unavailable={alerts.unavailable}
-            error={alerts.loadError}
-            retrying={alerts.retrying}
-            onRetry={alerts.retry}
-            rowErrors={alerts.rowErrors}
-          />
+          <InlineThresholdAlerts controller={alerts} busy={action.busy} />
         {/if}
 
         <div class="form-actions is-sticky">

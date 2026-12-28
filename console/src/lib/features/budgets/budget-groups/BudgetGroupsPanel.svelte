@@ -18,12 +18,12 @@
     type UpdateBudgetGroupInput
   } from '#lib/features/budgets/budget-groups/api.js';
   import { type BudgetGroup, budgetGroupKeys, budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
-  import { createRule, deleteRule, notificationQueries, updateRule } from '#lib/features/notifications/api.js';
+  import { notificationQueries } from '#lib/features/notifications/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import BudgetGroupCreateDialog from './BudgetGroupCreateDialog.svelte';
-  import { saveInlineAlerts, type InlineAlertsPlan } from '../inlineAlerts.js';
+  import { InlineAlertSyncError, saveInlineAlertsAndInvalidate, type InlineAlertsPlan } from '../inlineAlerts.js';
   import { budgetGroupServerFields, type BudgetGroupField } from './budgetGroupDraft';
 
   type DrawerSubmitPayload =
@@ -104,31 +104,27 @@
   function submitDrawer(payload: DrawerSubmitPayload) {
     if (!canManage) return Promise.resolve(false);
     if (payload.kind === 'create') {
-      let alertSyncFailed = false;
       return drawerAction.submit(
         payload.input,
         async (value, requestId) => {
           const created = await createBudgetGroup(value, requestId);
           if (payload.alerts) {
-            try {
-              await saveInlineAlerts(payload.alerts, {
+            await saveInlineAlertsAndInvalidate(
+              payload.alerts,
+              {
                 subjectKind: 'budget_group',
                 subjectId: created.id,
                 projectId: value.project_id ?? null,
-                subjectLabel: value.name,
-                create: createRule,
-                update: updateRule,
-                remove: deleteRule
-              });
-            } catch (cause) {
-              alertSyncFailed = true;
-              editingGroup = createdGroupSnapshot(created.id, created.etag, value);
-              await Promise.allSettled([
-                queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }),
-                queryClient.invalidateQueries({ queryKey: notificationQueries.root })
-              ]);
-              throw cause;
-            }
+                subjectLabel: value.name
+              },
+              {
+                queryClient,
+                invalidateKeys: [budgetGroupKeys.root],
+                onError: () => {
+                  editingGroup = createdGroupSnapshot(created.id, created.etag, value);
+                }
+              }
+            );
           }
           return created;
         },
@@ -144,7 +140,7 @@
           fallback: 'The budget group could not be created.',
           serverFields: budgetGroupServerFields,
           failure: (cause, stage) =>
-            alertSyncFailed
+            cause instanceof InlineAlertSyncError
               ? `Budget group created, but threshold alerts could not be saved. ${errorMessage(cause)}`
               : stage === 'accept'
                 ? `Budget group created, but refreshing failed. ${errorMessage(cause)}`
@@ -153,7 +149,6 @@
       );
     }
 
-    let alertSyncFailed = false;
     return drawerAction.run(
       async () => {
         const updated = await updateBudgetGroup(payload.group, payload.input);
@@ -193,24 +188,16 @@
           };
         }
         if (payload.alerts) {
-          try {
-            await saveInlineAlerts(payload.alerts, {
+          await saveInlineAlertsAndInvalidate(
+            payload.alerts,
+            {
               subjectKind: 'budget_group',
               subjectId: payload.group.id,
               projectId: payload.group.project_id ?? null,
-              subjectLabel: payload.input.name || payload.group.name,
-              create: createRule,
-              update: updateRule,
-              remove: deleteRule
-            });
-          } catch (cause) {
-            alertSyncFailed = true;
-            await Promise.allSettled([
-              queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }),
-              queryClient.invalidateQueries({ queryKey: notificationQueries.root })
-            ]);
-            throw cause;
-          }
+              subjectLabel: payload.input.name || payload.group.name
+            },
+            { queryClient, invalidateKeys: [budgetGroupKeys.root] }
+          );
         }
         return updated;
       },
@@ -226,7 +213,7 @@
         fallback: 'The budget group could not be updated.',
         serverFields: budgetGroupServerFields,
         failure: (cause, stage) =>
-          alertSyncFailed
+          cause instanceof InlineAlertSyncError
             ? `Budget group updated, but threshold alerts could not be updated. ${errorMessage(cause)}`
             : stage === 'accept'
               ? `Budget group updated, but refreshing failed. ${errorMessage(cause)}`

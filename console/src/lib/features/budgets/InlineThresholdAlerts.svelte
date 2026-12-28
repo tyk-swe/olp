@@ -9,19 +9,10 @@
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import type { Destination } from '#lib/features/notifications/api.js';
   import { alertPeriodLabels, type InlineAlertRow, type InlineAlertRowError } from './inlineAlerts';
+  import type { InlineAlertsController } from './inlineAlerts.svelte.js';
 
-  let {
-    rows = $bindable<InlineAlertRow[]>(),
-    destinations,
-    editable = true,
-    busy = false,
-    loading = false,
-    unavailable = false,
-    error,
-    retrying = false,
-    onRetry,
-    rowErrors = {}
-  }: {
+  type StandaloneProps = {
+    controller?: undefined;
     rows: InlineAlertRow[];
     destinations: readonly Destination[];
     editable?: boolean;
@@ -32,28 +23,71 @@
     retrying?: boolean;
     onRetry?: () => Promise<unknown> | unknown;
     rowErrors?: Readonly<Record<string, InlineAlertRowError>>;
-  } = $props();
+  };
+
+  type ControllerProps = {
+    controller: InlineAlertsController;
+    busy?: boolean;
+    rows?: never;
+    destinations?: never;
+    editable?: never;
+    loading?: never;
+    unavailable?: never;
+    error?: never;
+    retrying?: never;
+    onRetry?: never;
+    rowErrors?: never;
+  };
+
+  let {
+    controller,
+    rows = $bindable<InlineAlertRow[]>([]),
+    destinations = [],
+    editable = true,
+    busy = false,
+    loading = false,
+    unavailable = false,
+    error,
+    retrying = false,
+    onRetry,
+    rowErrors = {}
+  }: StandaloneProps | ControllerProps = $props();
+
+  const activeRows = $derived(controller ? controller.rows : rows);
+  const activeDestinations = $derived(controller ? controller.scopedDestinations : destinations);
+  const activeEditable = $derived(controller ? controller.canEdit : editable);
+  const activeLoading = $derived(controller ? controller.loading : loading);
+  const activeUnavailable = $derived(controller ? controller.unavailable : unavailable);
+  const activeError = $derived(controller ? controller.loadError : error);
+  const activeRetrying = $derived(controller ? controller.retrying : retrying);
+  const activeRetry = $derived(controller ? controller.retry : onRetry);
+  const activeRowErrors = $derived(controller ? controller.rowErrors : rowErrors);
+
+  function setRows(next: InlineAlertRow[]) {
+    if (controller) controller.rows = next;
+    else rows = next;
+  }
 
   const id = $props.id();
   let nextKey = 0;
   let containerEl = $state<HTMLElement>();
 
   const destinationName = (destinationId: string) =>
-    destinations.find((destination) => destination.id === destinationId)?.name ?? 'Unknown destination';
+    activeDestinations.find((destination) => destination.id === destinationId)?.name ?? 'Unknown destination';
 
   function addAlert() {
-    if (!editable || busy) return;
+    if (!activeEditable || busy) return;
     nextKey += 1;
-    const defaultDestination = destinations[0]?.id ?? '';
-    rows = [
-      ...rows,
+    const defaultDestination = activeDestinations[0]?.id ?? '';
+    setRows([
+      ...activeRows,
       { key: `new-${id}-${nextKey}`, window_kind: 'month', threshold_percent: '80', destination_id: defaultDestination }
-    ];
+    ]);
   }
 
   function removeAlert(key: string, index: number, origin?: Element | null) {
-    if (!editable || busy) return;
-    rows = rows.filter((row) => row.key !== key);
+    if (!activeEditable || busy) return;
+    setRows(activeRows.filter((row) => row.key !== key));
     void focusAfterRemoval({
       index,
       origin,
@@ -69,48 +103,48 @@
       <h3 id={`${id}-heading`}>Threshold alerts</h3>
       <p class="section-help">
         Notify a configured destination when accrued spend reaches a percentage of the cap.
-        {#if editable && !loading && !unavailable && destinations.length > 0}
+        {#if activeEditable && !activeLoading && !activeUnavailable && activeDestinations.length > 0}
           <a class="notifications-link" href={resolve('notifications')}>Manage destinations in Notifications</a>
         {/if}
       </p>
     </div>
-    {#if editable && !loading && !unavailable}
-      <Button small busy={false} data-add-alert disabled={busy || destinations.length === 0} onclick={addAlert}>
+    {#if activeEditable && !activeLoading && !activeUnavailable}
+      <Button small busy={false} data-add-alert disabled={busy || activeDestinations.length === 0} onclick={addAlert}>
         + Add alert
       </Button>
     {/if}
   </div>
 
-  {#if unavailable}
+  {#if activeUnavailable}
     <QueryError
-      query={{ isError: true, error, isFetching: retrying, refetch: async () => onRetry?.() }}
+      query={{ isError: true, error: activeError, isFetching: activeRetrying, refetch: async () => activeRetry?.() }}
       title="Threshold alerts couldn’t load"
       retryLabel="Retry alerts"
     />
-  {:else if loading}
+  {:else if activeLoading}
     <Skeleton label="Loading threshold alerts…" rows={2} />
   {:else}
-    {#if !editable}
+    {#if !activeEditable}
       <p class="section-help">Read-only: you do not have permission to modify notification rules for this scope.</p>
-    {:else if destinations.length === 0}
+    {:else if activeDestinations.length === 0}
       <p class="section-help">
         No notification destinations are configured for this scope.
         <a class="notifications-link" href={resolve('notifications')}>Create one in Notifications</a> to add threshold alerts.
       </p>
     {/if}
 
-    {#if rows.length === 0}
+    {#if activeRows.length === 0}
       <p class="section-help empty-alerts">No threshold alerts configured.</p>
     {:else}
       <div class="alert-rows">
-        {#each rows as row, index (row.key)}
-          {@const err = rowErrors[row.key]}
+        {#each activeRows as row, index (row.key)}
+          {@const err = activeRowErrors[row.key]}
           {@const errorId = `${id}-error-${row.key}`}
           <div class="alert-row" data-alert-row={index}>
             <div class="alert-field alert-period">
-              <FormField id={`${id}-period-${row.key}`} label="Period" compact hasControl={editable}>
+              <FormField id={`${id}-period-${row.key}`} label="Period" compact hasControl={activeEditable}>
                 {#snippet control(attributes)}
-                  {#if editable}
+                  {#if activeEditable}
                     <SelectField
                       inline
                       {...attributes}
@@ -131,13 +165,13 @@
                 id={`${id}-threshold-${row.key}`}
                 label="Threshold"
                 compact
-                hasControl={editable}
-                unit={editable ? '%' : undefined}
-                unitLabel={editable ? 'percent' : undefined}
+                hasControl={activeEditable}
+                unit={activeEditable ? '%' : undefined}
+                unitLabel={activeEditable ? 'percent' : undefined}
                 externalErrorId={err?.threshold_percent || err?.duplicate || err?.save ? errorId : undefined}
               >
                 {#snippet control(attributes)}
-                  {#if editable}
+                  {#if activeEditable}
                     <input
                       {...attributes}
                       inputmode="numeric"
@@ -157,11 +191,11 @@
                 id={`${id}-destination-${row.key}`}
                 label="Destination"
                 compact
-                hasControl={editable}
+                hasControl={activeEditable}
                 externalErrorId={err?.destination_id || err?.duplicate ? errorId : undefined}
               >
                 {#snippet control(attributes)}
-                  {#if editable}
+                  {#if activeEditable}
                     <SelectField
                       inline
                       {...attributes}
@@ -169,7 +203,7 @@
                       disabled={busy}
                       options={[
                         { value: '', label: 'Choose a destination', disabled: true },
-                        ...destinations.map((destination) => ({ value: destination.id, label: destination.name }))
+                        ...activeDestinations.map((destination) => ({ value: destination.id, label: destination.name }))
                       ]}
                       bind:value={row.destination_id}
                     />
@@ -180,7 +214,7 @@
               </FormField>
             </div>
 
-            {#if editable}
+            {#if activeEditable}
               <div class="alert-remove">
                 <button
                   type="button"
