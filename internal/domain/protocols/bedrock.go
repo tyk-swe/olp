@@ -40,9 +40,23 @@ func encodeBedrock(c *Generation, model, operation string) (Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	messages, system, err := encodeBedrockMessages(c.Messages)
+	messages, system, err := encodeTurnMessages(c.Messages, wire.Bedrock, func(m Message, parts []any) any {
+		if len(parts) == 0 {
+			parts = []any{bedrockTextPart{Text: ""}}
+		}
+		result := bedrockToolRes{Content: parts, ToolUseID: m.ToolID}
+		if m.ToolError {
+			result.Status = "error"
+		}
+		return bedrockToolResPart{ToolResult: result}
+	})
 	if err != nil {
 		return nil, err
+	}
+	for _, msg := range messages {
+		if err := validateBedrockDocumentTurn(msg.Content); err != nil {
+			return nil, err
+		}
 	}
 	f := Object{"messages": raw(messages)}
 	if len(system) > 0 {
@@ -112,10 +126,6 @@ type (
 	bedrockToolUsePart struct {
 		ToolUse bedrockToolUse `json:"toolUse"`
 	}
-	bedrockMsg struct {
-		Content []any  `json:"content"`
-		Role    string `json:"role"`
-	}
 	bedrockInputSchema struct {
 		JSON json.RawMessage `json:"json"`
 	}
@@ -147,65 +157,6 @@ func encodeBedrockInference(params Object) (Object, error) {
 		}
 	}
 	return inference, nil
-}
-
-func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
-	type turn struct {
-		role    string
-		content []any
-	}
-	turns := make([]turn, 0, len(input))
-	system := []any{}
-	for i, m := range input {
-		if m.Role != "tool" && m.ToolID != "" {
-			return nil, nil, unsupported("tool result ID on non-tool message")
-		}
-		parts, err := encodeParts(m, i, wire.Bedrock)
-		if err != nil {
-			return nil, nil, err
-		}
-		if m.Role == "system" || m.Role == "developer" {
-			if m.ToolID != "" || len(m.Calls) > 0 {
-				return nil, nil, unsupported("system tool metadata")
-			}
-			system = append(system, parts...)
-			continue
-		}
-		role := m.Role
-		if role == "tool" {
-			if m.ToolID == "" || len(m.Calls) > 0 {
-				return nil, nil, unsupported("tool result")
-			}
-			if len(parts) == 0 {
-				parts = []any{bedrockTextPart{Text: ""}}
-			}
-			result := bedrockToolRes{Content: parts, ToolUseID: m.ToolID}
-			if m.ToolError {
-				result.Status = "error"
-			}
-			parts = []any{bedrockToolResPart{ToolResult: result}}
-			role = "user"
-		}
-		if role != "user" && role != "assistant" {
-			return nil, nil, unsupported("message role")
-		}
-		if len(parts) == 0 {
-			continue
-		}
-		if n := len(turns); n > 0 && turns[n-1].role == role {
-			turns[n-1].content = append(turns[n-1].content, parts...)
-		} else {
-			turns = append(turns, turn{role, parts})
-		}
-	}
-	messages := make([]bedrockMsg, len(turns))
-	for i, t := range turns {
-		if err := validateBedrockDocumentTurn(t.content); err != nil {
-			return nil, nil, err
-		}
-		messages[i] = bedrockMsg{Content: t.content, Role: t.role}
-	}
-	return messages, system, nil
 }
 
 func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, error) {

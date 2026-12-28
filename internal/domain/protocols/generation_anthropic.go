@@ -214,10 +214,6 @@ type (
 		Name  string          `json:"name"`
 		Type  string          `json:"type"`
 	}
-	anthMsg struct {
-		Content []any  `json:"content"`
-		Role    string `json:"role"`
-	}
 )
 
 var emptyObjectSchema = json.RawMessage(`{"type":"object","properties":{}}`)
@@ -241,7 +237,13 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 	if !count && !present(c.Parameters["max_output_tokens"]) {
 		f["max_tokens"] = raw(defaultAnthropicMaxTokens)
 	}
-	messages, system, err := encodeAnthropicMessages(c.Messages)
+	messages, system, err := encodeTurnMessages(c.Messages, wire.Anthropic, func(m Message, parts []any) any {
+		result := anthToolResult{ToolUseID: m.ToolID, Type: "tool_result", IsError: m.ToolError}
+		if len(parts) > 0 {
+			result.Content = parts
+		}
+		return result
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -281,51 +283,6 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 		return nil, err
 	}
 	return f, nil
-}
-
-func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
-	messages := make([]anthMsg, 0, len(input))
-	system := []any{}
-	for i, m := range input {
-		if m.Role != "tool" && m.ToolID != "" {
-			return nil, nil, unsupported("tool result ID on non-tool message")
-		}
-		parts, e := encodeParts(m, i, wire.Anthropic)
-		if e != nil {
-			return nil, nil, e
-		}
-		if m.Role == "system" || m.Role == "developer" {
-			if m.ToolID != "" || len(m.Calls) > 0 {
-				return nil, nil, unsupported("system tool metadata")
-			}
-			system = append(system, parts...)
-			continue
-		}
-		role := m.Role
-		if role == "tool" {
-			if m.ToolID == "" || len(m.Calls) > 0 {
-				return nil, nil, unsupported("tool result")
-			}
-			role = "user"
-			result := anthToolResult{ToolUseID: m.ToolID, Type: "tool_result", IsError: m.ToolError}
-			if len(parts) > 0 {
-				result.Content = parts
-			}
-			parts = []any{result}
-		}
-		if role != "user" && role != "assistant" {
-			return nil, nil, unsupported("message role")
-		}
-		if len(parts) == 0 {
-			continue
-		}
-		if n := len(messages); n > 0 && messages[n-1].Role == role {
-			messages[n-1].Content = append(messages[n-1].Content, parts...)
-			continue
-		}
-		messages = append(messages, anthMsg{Content: parts, Role: role})
-	}
-	return messages, system, nil
 }
 
 func validateAnthropicToolChoiceWithoutTools(params Object) error {
