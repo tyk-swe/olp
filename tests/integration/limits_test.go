@@ -404,7 +404,7 @@ func TestLifetimeTotalCostRetrySemantics(t *testing.T) {
 				MonthlyID: 1, MonthlyStart: dayStart, MonthlyEnd: monthEnd,
 				HasTotal: true, TotalID: max(1, totalStart.Unix()), TotalStart: totalStart, TotalEnd: totalEnd,
 			},
-			DailyAccrued: "0", WeeklyAccrued: "0", MonthlyAccrued: "0", TotalAccrued: totalAccrued,
+			DailyAccrued: "1", WeeklyAccrued: "1", MonthlyAccrued: "1", TotalAccrued: totalAccrued,
 		}
 		if _, err := runner.InstallSnapshot(ctx, snap, &scripts.Durable{Open: "0"}); err != nil {
 			t.Fatal(err)
@@ -415,7 +415,7 @@ func TestLifetimeTotalCostRetrySemantics(t *testing.T) {
 		t.Parallel()
 		ownerID := uuid.NewString()
 		install(ownerID, now.Add(-time.Hour), limits.LifetimeWindowEnd, "10")
-		caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: ownerID, Basis: limits.BasisCost}, Total: "10"}
+		caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: ownerID, Basis: limits.BasisCost}, Daily: "1", Total: "10"}
 		err := runner.ReserveCost(ctx, caps, "1", uuid.NewString(), time.Minute)
 		ex := refusal(err)
 		if ex.Dimension != limits.DimensionTotalCost || !ex.NoRetry || ex.RetryAfter != 0 || ex.Estimate {
@@ -427,11 +427,13 @@ func TestLifetimeTotalCostRetrySemantics(t *testing.T) {
 		t.Parallel()
 		ownerID := uuid.NewString()
 		install(ownerID, now.Add(-time.Hour), limits.LifetimeWindowEnd, "8")
-		caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: ownerID, Basis: limits.BasisCost}, Daily: "1", Total: "10"}
-		err := runner.ReserveCost(ctx, caps, "3", uuid.NewString(), time.Minute)
-		ex := refusal(err)
-		if ex.Dimension != limits.DimensionTotalCost || !ex.NoRetry || ex.RetryAfter != 0 || !ex.Estimate {
-			t.Fatalf("permanent estimate lifetime refusal = %+v, want DimensionTotalCost NoRetry=true RetryAfter=0 Estimate=true", ex)
+		caps := scripts.CostCaps{Owner: limits.Owner{Kind: limits.OwnerKey, ID: ownerID, Basis: limits.BasisCost}, Total: "10"}
+		for _, daily := range []string{"1", "2"} {
+			caps.Daily = daily
+			ex := refusal(runner.ReserveCost(ctx, caps, "3", uuid.NewString(), time.Minute))
+			if ex.Dimension != limits.DimensionTotalCost || !ex.NoRetry || ex.RetryAfter != 0 || !ex.Estimate {
+				t.Errorf("daily cap %s: permanent estimate lifetime refusal = %+v, want DimensionTotalCost NoRetry=true RetryAfter=0 Estimate=true", daily, ex)
+			}
 		}
 	})
 
