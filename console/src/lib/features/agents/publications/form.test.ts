@@ -40,12 +40,50 @@ describe('publication configuration', () => {
       project: id,
       name: ' Greeting ',
       messages: [{ role: 'user', content: 'Hello {{name}}' }],
-      variables: 'name'
+      variables: [
+        { name: 'name', type: 'string', required: true, defaultValue: '', enumOptions: '', description: '' },
+        {
+          name: 'tone',
+          type: 'enum',
+          required: false,
+          defaultValue: 'formal',
+          enumOptions: 'formal, casual',
+          description: 'Reply tone'
+        },
+        {
+          name: 'include_examples',
+          type: 'boolean',
+          required: false,
+          defaultValue: 'true',
+          enumOptions: '',
+          description: ''
+        },
+        { name: 'count', type: 'integer', required: false, defaultValue: '3', enumOptions: '', description: '' },
+        { name: 'items', type: 'array', required: false, defaultValue: 'a, b', enumOptions: '', description: '' }
+      ]
     });
     const prompt = publicationInput('prompts', form);
     expect(prompt.name).toBe('Greeting');
     expect(prompt.prompt?.messages).toEqual([{ role: 'user', content: 'Hello {{name}}' }]);
     expect(prompt.prompt?.variable_schema.required).toEqual(['name']);
+    expect(prompt.prompt?.variable_schema.properties).toEqual({
+      name: { type: 'string' },
+      tone: { type: 'enum', enum: ['formal', 'casual'], default: 'formal', description: 'Reply tone' },
+      include_examples: { type: 'boolean', default: true },
+      count: { type: 'integer', default: 3 },
+      items: { type: 'array', default: ['a', 'b'] }
+    });
+    const hydrated = publicationForm({
+      id,
+      project_id: id,
+      kind: 'prompt',
+      name: 'Greeting',
+      etag: id,
+      revision_id: null,
+      retired: false,
+      draft: prompt
+    });
+    expect(hydrated.variables).toEqual(form.variables);
     form.toolsetRevisions = `${id},\n${id}`;
     const agent = publicationInput('agents', form);
     expect(agent.agent?.toolset_revisions).toEqual([id, id]);

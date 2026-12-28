@@ -19,7 +19,8 @@ import {
   renderPromptTemplate,
   type PlaygroundPromptFields,
   type PromptVariableDescriptor,
-  type PromptVariableSchema
+  type PromptVariableSchema,
+  type TemplateValue
 } from './promptTemplate';
 
 export type PromptLibraryHost = {
@@ -100,7 +101,7 @@ export class PromptLibraryState {
       : `Fill required variables before running: ${missing.join(', ')}.`;
   };
 
-  private resolveRenderValues(): Record<string, string> {
+  private resolveRenderValues(): Record<string, TemplateValue> {
     return buildRenderValues(this.variables, this.variableValues);
   }
 

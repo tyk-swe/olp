@@ -293,6 +293,7 @@
     status={problem}
     projects={projects.data ?? []}
     servers={servers.data ?? []}
+    availablePartials={kind === 'prompts' ? (items.data ?? []) : []}
     bind:draft
     onWrite={write}
     onAbandon={abandon}

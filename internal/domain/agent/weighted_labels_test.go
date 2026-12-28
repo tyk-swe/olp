@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -85,5 +86,33 @@ func TestValidatePromptVariableCompatibility(t *testing.T) {
 	rDiffType := makePromptRevision(proj, pub, ids.New(), []string{"name"}, map[string]prompts.VariableProperty{"name": {Type: "number"}}, nil, nil)
 	if err := ValidatePromptVariableCompatibility([]Revision{r1, rDiffType}); err == nil {
 		t.Fatal("expected incompatibility error when variable types conflict")
+	}
+
+	rEnumA := makePromptRevision(proj, pub, ids.New(), []string{"name"}, map[string]prompts.VariableProperty{
+		"name": {Type: "string"},
+		"tone": {Type: "enum", Enum: []string{"formal", "casual"}, Default: json.RawMessage(`"formal"`)},
+	}, nil, nil)
+	rEnumSame := makePromptRevision(proj, pub, ids.New(), []string{"name"}, map[string]prompts.VariableProperty{
+		"name": {Type: "string"},
+		"tone": {Type: "enum", Enum: []string{"casual", "formal"}, Default: json.RawMessage(`"formal"`)},
+	}, nil, nil)
+	if err := ValidatePromptVariableCompatibility([]Revision{rEnumA, rEnumSame}); err != nil {
+		t.Fatalf("expected compatible enum/default schemas to pass, got: %v", err)
+	}
+
+	rEnumDiff := makePromptRevision(proj, pub, ids.New(), []string{"name"}, map[string]prompts.VariableProperty{
+		"name": {Type: "string"},
+		"tone": {Type: "enum", Enum: []string{"formal", "brief"}, Default: json.RawMessage(`"formal"`)},
+	}, nil, nil)
+	if err := ValidatePromptVariableCompatibility([]Revision{rEnumA, rEnumDiff}); err == nil {
+		t.Fatal("expected incompatibility error when enum options differ")
+	}
+
+	rDefaultDiff := makePromptRevision(proj, pub, ids.New(), []string{"name"}, map[string]prompts.VariableProperty{
+		"name": {Type: "string"},
+		"tone": {Type: "enum", Enum: []string{"formal", "casual"}, Default: json.RawMessage(`"casual"`)},
+	}, nil, nil)
+	if err := ValidatePromptVariableCompatibility([]Revision{rEnumA, rDefaultDiff}); err == nil {
+		t.Fatal("expected incompatibility error when default values differ")
 	}
 }

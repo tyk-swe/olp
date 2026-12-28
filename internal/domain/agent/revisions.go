@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -127,10 +130,48 @@ func ValidatePromptVariableCompatibility(revisions []Revision) error {
 			return fmt.Errorf("candidate revisions require different variable sets (%v vs %v)", baseRequired, otherRequired)
 		}
 		for name, prop := range other.Properties {
-			if baseProp, exists := baseline.VariableSchema.Properties[name]; exists && baseProp.Type != prop.Type {
-				return fmt.Errorf("variable %q has conflicting types (%s vs %s)", name, baseProp.Type, prop.Type)
+			if baseProp, exists := baseline.VariableSchema.Properties[name]; exists {
+				if baseProp.Type != prop.Type {
+					return fmt.Errorf("variable %q has conflicting types (%s vs %s)", name, baseProp.Type, prop.Type)
+				}
+				if !sameStringSet(baseProp.Enum, prop.Enum) {
+					return fmt.Errorf("variable %q has conflicting enum options", name)
+				}
+				if !sameJSONDefault(baseProp.Default, prop.Default) {
+					return fmt.Errorf("variable %q has conflicting default values", name)
+				}
 			}
 		}
 	}
 	return nil
+}
+
+func sameStringSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	left := slices.Clone(a)
+	right := slices.Clone(b)
+	slices.Sort(left)
+	slices.Sort(right)
+	return slices.Equal(left, right)
+}
+
+func sameJSONDefault(a, b json.RawMessage) bool {
+	left := bytes.TrimSpace(a)
+	right := bytes.TrimSpace(b)
+	if len(left) == 0 && len(right) == 0 {
+		return true
+	}
+	if len(left) == 0 || len(right) == 0 {
+		return false
+	}
+	var lv, rv any
+	if err := json.Unmarshal(left, &lv); err != nil {
+		return false
+	}
+	if err := json.Unmarshal(right, &rv); err != nil {
+		return false
+	}
+	return reflect.DeepEqual(lv, rv)
 }

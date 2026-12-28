@@ -5,11 +5,25 @@ import type { PublicationKind } from '#lib/domain/publications/api.js';
 import type { ServerPricingForm } from '#lib/features/agents/servers/serverPricing.js';
 import type { components } from '#lib/management/schema.js';
 
+export type PromptVariableType = components['schemas']['PromptVariableProperty']['type'];
+export type PromptVariableRow = {
+  name: string;
+  type: PromptVariableType;
+  required: boolean;
+  defaultValue: string;
+  enumOptions: string;
+  description: string;
+};
+
+export function emptyVariableRow(): PromptVariableRow {
+  return { name: '', type: 'string', required: true, defaultValue: '', enumOptions: '', description: '' };
+}
+
 export type PublicationForm = {
   project: string;
   name: string;
   tools: ToolPin[];
-  variables: string;
+  variables: PromptVariableRow[];
   messages: components['schemas']['PromptMessage'][];
   temperature: string;
   topP: string;
@@ -36,13 +50,75 @@ export type PublicationForm = {
   routeRevisions: string;
 };
 const resourceIDs = (raw: string) => raw.split(/[\s,]+/).filter(Boolean);
+
+function formatVariableDefault(value: unknown, type: PromptVariableType): string {
+  if (value === undefined) return '';
+  if (type === 'array' && Array.isArray(value)) return value.map((item) => String(item)).join(', ');
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return JSON.stringify(value);
+}
+
+function parseVariableDefault(row: PromptVariableRow): unknown {
+  const raw = row.defaultValue;
+  if (raw.trim() === '') return undefined;
+  switch (row.type) {
+    case 'integer': {
+      const parsed = Number(raw.trim());
+      return Number.isInteger(parsed) ? parsed : raw.trim();
+    }
+    case 'number': {
+      const parsed = Number(normalizeDecimal(raw));
+      return Number.isFinite(parsed) ? parsed : raw.trim();
+    }
+    case 'boolean': {
+      const lowered = raw.trim().toLowerCase();
+      if (lowered === 'true') return true;
+      if (lowered === 'false') return false;
+      return raw.trim();
+    }
+    case 'array': {
+      const trimmed = raw.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed: unknown = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) return parsed.map((item) => String(item));
+        } catch {
+          // Fall through to comma-separated parsing.
+        }
+      }
+      return trimmed
+        .split(/[,\n]+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+    }
+    default:
+      return raw;
+  }
+}
+
+function variableRowsFromSchema(
+  schema: components['schemas']['PromptVariableSchema'] | null | undefined
+): PromptVariableRow[] {
+  if (!schema?.properties) return [];
+  const required = new Set(schema.required ?? []);
+  return Object.entries(schema.properties).map(([name, prop]) => ({
+    name,
+    type: prop.type,
+    required: required.has(name),
+    defaultValue: formatVariableDefault(prop.default, prop.type),
+    enumOptions: (prop.enum ?? []).join(', '),
+    description: prop.description ?? ''
+  }));
+}
+
 export function publicationForm(current: Publication | null = null): PublicationForm {
   const d = current?.draft;
   return {
     project: d?.project_id ?? '',
     name: d?.name ?? '',
     tools: (d?.toolset?.tools ?? []).map((tool) => ({ ...tool })),
-    variables: (d?.prompt?.variable_schema?.required ?? []).join(', '),
+    variables: variableRowsFromSchema(d?.prompt?.variable_schema),
     messages: d?.prompt?.messages?.length
       ? d.prompt.messages.map((message) => ({ ...message }))
       : [{ role: 'user', content: '' }],
@@ -76,7 +152,31 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
   const base = { project_id: form.project, name: form.name.trim() };
   if (kind === 'toolsets') return { ...base, toolset: { tools: form.tools.map((tool) => ({ ...tool })) } };
   if (kind === 'prompts') {
-    const names = resourceIDs(form.variables);
+    const properties: Record<string, components['schemas']['PromptVariableProperty']> = {};
+    const required: string[] = [];
+    for (const row of form.variables) {
+      const name = row.name.trim();
+      if (!name) continue;
+      const prop: components['schemas']['PromptVariableProperty'] = { type: row.type };
+      const enumValues = row.enumOptions
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      if (row.type === 'enum' || (row.type === 'string' && enumValues.length > 0)) {
+        prop.enum = enumValues;
+      }
+      const parsedDefault = parseVariableDefault(row);
+      if (parsedDefault !== undefined) {
+        prop.default = parsedDefault;
+      }
+      if (row.description.trim() !== '') {
+        prop.description = row.description.trim();
+      }
+      properties[name] = prop;
+      if (row.required && !required.includes(name)) {
+        required.push(name);
+      }
+    }
     const defaults = {
       ...(form.temperature.trim() !== '' ? { temperature: Number(normalizeDecimal(form.temperature)) } : {}),
       ...(form.topP.trim() !== '' ? { top_p: Number(normalizeDecimal(form.topP)) } : {}),
@@ -84,12 +184,7 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
     };
     const prompt: NonNullable<Draft['prompt']> = {
       messages: form.messages.map((message) => ({ ...message })),
-      variable_schema: {
-        type: 'object',
-        properties: Object.fromEntries(names.map((name) => [name, { type: 'string' as const }])),
-        required: names,
-        additionalProperties: false
-      },
+      variable_schema: { type: 'object', properties, required, additionalProperties: false },
       ...(Object.keys(defaults).length ? { default_parameters: defaults } : {})
     };
     return { ...base, prompt };

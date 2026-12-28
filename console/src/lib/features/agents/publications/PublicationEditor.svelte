@@ -53,6 +53,7 @@
     status,
     projects,
     servers,
+    availablePartials = [],
     draft = $bindable(),
     onWrite,
     onAbandon,
@@ -74,6 +75,7 @@
     status: Snippet;
     projects: readonly { id: string; name: string }[];
     servers: Awaited<ReturnType<typeof listServers>>;
+    availablePartials?: readonly { id: string; name: string; project_id: string; revision_id?: string | null }[];
     draft: PublicationEditorDraft;
     onWrite: (action: PublicationAction, revisionID?: string) => void;
     onAbandon: () => void;
@@ -205,7 +207,7 @@
           {onAddTool}
         />
       {:else if kind === 'prompts'}
-        <PublicationPromptFields bind:form={draft.form} />
+        <PublicationPromptFields bind:form={draft.form} currentId={current?.id ?? ''} {availablePartials} />
       {:else}
         <PublicationTrustFields
           bind:form={draft.form}

@@ -60542,8 +60542,27 @@
           "type": {
             "type": "string",
             "enum": [
-              "string"
+              "string",
+              "integer",
+              "number",
+              "boolean",
+              "enum",
+              "array"
             ]
+          },
+          "enum": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {
+            "description": "Default value applied when an optional variable is omitted at runtime."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1024
           }
         },
         "required": [

@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type Server struct {
@@ -23,8 +24,8 @@ type Server struct {
 	runner *Runner
 }
 
-func New(a *access.Server, generate func(*http.Request, kernel.Member) *kernel.MemberGeneration, log *slog.Logger) *Server {
-	runner := NewRunner(GatewayExecutor{Generate: generate}, pgRunStore{q: a.Pool}, log)
+func New(a *access.Server, generate func(*http.Request, kernel.Member) *kernel.MemberGeneration, snapshot func() *routing.View, log *slog.Logger) *Server {
+	runner := NewRunner(GatewayExecutor{Generate: generate, Snapshot: snapshot}, pgRunStore{q: a.Pool}, log)
 	return &Server{access: a, runner: runner}
 }
 

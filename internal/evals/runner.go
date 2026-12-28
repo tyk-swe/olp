@@ -57,6 +57,7 @@ type Executor interface {
 // enforcing route admission policies and recording usage telemetry.
 type GatewayExecutor struct {
 	Generate func(*http.Request, kernel.Member) *kernel.MemberGeneration
+	Snapshot func() *routing.View
 }
 
 func (g GatewayExecutor) ExecutePrompt(ctx context.Context, in ExecutionInput) (ExecutionOutput, error) {
@@ -66,7 +67,24 @@ func (g GatewayExecutor) ExecutePrompt(ctx context.Context, in ExecutionInput) (
 	if in.Definition == nil {
 		return ExecutionOutput{}, errors.New("prompt definition is missing")
 	}
-	rendered, err := in.Definition.RenderJSONMessages(in.Variables, prompts.MaxTemplateBytes)
+	var resolver prompts.PartialResolver
+	if g.Snapshot != nil {
+		view := g.Snapshot()
+		if view != nil {
+			affinity := []byte(in.RevisionID)
+			if len(affinity) == 0 {
+				affinity = []byte(in.PromptID)
+			}
+			resolver = func(partial prompts.PartialRef) (*prompts.Definition, error) {
+				target, ok := view.SelectPromptPublication(in.ProjectID, partial.PublicationID, partial.RevisionID, partial.Label, affinity)
+				if !ok || target.Definition.Prompt == nil {
+					return nil, prompts.ErrTemplate
+				}
+				return target.Definition.Prompt, nil
+			}
+		}
+	}
+	rendered, err := in.Definition.RenderJSONMessagesWithPartials(in.Variables, prompts.MaxTemplateBytes, resolver)
 	if err != nil {
 		return ExecutionOutput{}, fmt.Errorf("render prompt variables: %w", err)
 	}

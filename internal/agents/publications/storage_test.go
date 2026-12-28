@@ -62,3 +62,111 @@ func TestSavingAndPublishingOwnTheirDrafts(t *testing.T) {
 		t.Fatal("saved draft retained caller-owned input")
 	}
 }
+
+type partialQueryer struct {
+	pgx.Tx
+	byRevision map[string]agent.Draft
+	byLabel    map[string][]agent.Draft
+}
+
+type draftRow struct {
+	draft agent.Draft
+	err   error
+}
+
+func (r draftRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	*dest[0].(*agent.Draft) = r.draft
+	return nil
+}
+
+type draftRows struct {
+	pgx.Rows
+	items []agent.Draft
+	idx   int
+}
+
+func (r *draftRows) Close()     {}
+func (r *draftRows) Err() error { return nil }
+func (r *draftRows) Next() bool { r.idx++; return r.idx <= len(r.items) }
+func (r *draftRows) Scan(dest ...any) error {
+	*dest[0].(*agent.Draft) = r.items[r.idx-1]
+	return nil
+}
+
+func (q partialQueryer) QueryRow(_ context.Context, _ string, args ...any) pgx.Row {
+	key := args[2].(string) + ":" + args[1].(string) + "@" + args[0].(string)
+	if d, ok := q.byRevision[key]; ok {
+		return draftRow{draft: d}
+	}
+	return draftRow{err: pgx.ErrNoRows}
+}
+
+func (q partialQueryer) Query(_ context.Context, _ string, args ...any) (pgx.Rows, error) {
+	key := args[2].(string) + ":" + args[0].(string) + "@" + args[1].(string)
+	return &draftRows{items: q.byLabel[key]}, nil
+}
+
+func TestValidatePromptPartialsDepthCyclesAndOwnership(t *testing.T) {
+	proj := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"
+	pubRoot := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50610"
+	pubA := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50611"
+	pubB := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50612"
+	pubC := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50613"
+	pubD := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50614"
+	revA := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50621"
+
+	makeDraft := func(content string) agent.Draft {
+		return agent.Draft{
+			ProjectID: proj,
+			Name:      "p",
+			Prompt: &prompts.Definition{
+				Messages:       []prompts.Message{{Role: "user", Content: content}},
+				VariableSchema: &prompts.VariableSchema{Type: "object", Properties: map[string]prompts.VariableProperty{}, Required: []string{}},
+			},
+		}
+	}
+
+	q := partialQueryer{
+		byRevision: map[string]agent.Draft{
+			proj + ":" + pubA + "@" + revA: makeDraft("A->{{> " + pubB + "@production}}"),
+		},
+		byLabel: map[string][]agent.Draft{
+			proj + ":" + pubB + "@production": {makeDraft("B->{{> " + pubC + "@staging}}")},
+			proj + ":" + pubC + "@staging":    {makeDraft("C")},
+		},
+	}
+
+	// Depth 3 passes.
+	root := makeDraft("Root->{{> " + pubA + "@" + revA + "}}")
+	if err := publications.ValidatePromptPartials(t.Context(), q, pubRoot, root); err != nil {
+		t.Fatalf("expected valid depth-3 partial graph, got: %v", err)
+	}
+
+	// Self-reference cycle fails.
+	selfCycle := makeDraft("Self->{{> " + pubRoot + "@production}}")
+	if err := publications.ValidatePromptPartials(t.Context(), q, pubRoot, selfCycle); err == nil {
+		t.Fatal("expected self-cycle to be rejected")
+	}
+
+	// Missing / other-project partial fails.
+	missing := makeDraft("Missing->{{> " + pubD + "@production}}")
+	if err := publications.ValidatePromptPartials(t.Context(), q, pubRoot, missing); err == nil {
+		t.Fatal("expected missing partial to be rejected")
+	}
+
+	// Multi-hop cycle fails (C -> Root).
+	q.byLabel[proj+":"+pubC+"@staging"] = []agent.Draft{makeDraft("C->{{> " + pubRoot + "@production}}")}
+	if err := publications.ValidatePromptPartials(t.Context(), q, pubRoot, root); err == nil {
+		t.Fatal("expected multi-hop cycle to be rejected")
+	}
+
+	// Depth 4 fails (C -> D).
+	q.byLabel[proj+":"+pubC+"@staging"] = []agent.Draft{makeDraft("C->{{> " + pubD + "@production}}")}
+	q.byLabel[proj+":"+pubD+"@production"] = []agent.Draft{makeDraft("D")}
+	if err := publications.ValidatePromptPartials(t.Context(), q, pubRoot, root); err == nil {
+		t.Fatal("expected depth-4 partial graph to be rejected")
+	}
+}

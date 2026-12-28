@@ -52,7 +52,19 @@ func Expand(scope Scope, family wire.Format, doc oif.Document, pathModel string)
 	if !found {
 		return oif.Document{}, nil, ref.invalid("The published prompt revision was not found for this project.")
 	}
-	rendered, err := revision.Definition.Prompt.RenderJSONMessages(chosen.Variables, inputLimit(route.MaxBodyBytes, scope.MaxBodyBytes))
+	affinity := scope.affinity(chosen)
+	resolver := func(partial prompts.PartialRef) (*prompts.Definition, error) {
+		if route.ProjectID == nil || scope.Snapshot == nil {
+			return nil, prompts.ErrTemplate
+		}
+		target, ok := scope.Snapshot.SelectPromptPublication(*route.ProjectID, partial.PublicationID, partial.RevisionID, partial.Label, []byte(affinity))
+		if !ok || target.Definition.Prompt == nil {
+			return nil, prompts.ErrTemplate
+		}
+		return target.Definition.Prompt, nil
+	}
+	renderLimit := min(inputLimit(route.MaxBodyBytes, scope.MaxBodyBytes), int64(prompts.MaxTemplateBytes))
+	rendered, err := revision.Definition.Prompt.RenderJSONMessagesWithPartials(chosen.Variables, renderLimit, resolver)
 	if errors.Is(err, prompts.ErrRenderTooLarge) {
 		return oif.Document{}, nil, ingress.BodyTooLarge()
 	}
@@ -90,10 +102,7 @@ func (scope Scope) route(doc oif.Document, family wire.Format, pathModel string,
 	return route, nil
 }
 
-func (scope Scope) revision(route routing.Route, publication string, chosen selection) (agent.Revision, bool) {
-	if route.ProjectID == nil {
-		return agent.Revision{}, false
-	}
+func (scope Scope) affinity(chosen selection) string {
 	affinity := chosen.AffinityKey
 	if affinity == "" {
 		affinity = scope.AffinityKey
@@ -101,7 +110,14 @@ func (scope Scope) revision(route routing.Route, publication string, chosen sele
 	if affinity == "" {
 		affinity = scope.RequestID
 	}
-	return scope.Snapshot.SelectPromptPublication(*route.ProjectID, publication, chosen.RevisionID, chosen.Label, []byte(affinity))
+	return affinity
+}
+
+func (scope Scope) revision(route routing.Route, publication string, chosen selection) (agent.Revision, bool) {
+	if route.ProjectID == nil {
+		return agent.Revision{}, false
+	}
+	return scope.Snapshot.SelectPromptPublication(*route.ProjectID, publication, chosen.RevisionID, chosen.Label, []byte(scope.affinity(chosen)))
 }
 
 func (ref reference) replace(doc oif.Document, family wire.Format, rendered []prompts.Message, parameters *prompts.Parameters) (oif.Document, error) {

@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/prompts"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -354,4 +355,64 @@ func TestEncodeDatasetItemMaps(t *testing.T) {
 			t.Fatalf("got err %v, want 422 problem on field metadata", err)
 		}
 	})
+}
+
+func TestGatewayExecutorResolvesSnapshotPartialsAndTypedDefaults(t *testing.T) {
+	t.Parallel()
+	projID := ids.New()
+	partialPub := ids.New()
+	partialRev := ids.New()
+	partialDraft := agent.Draft{
+		ProjectID: projID,
+		Name:      "rubric",
+		Prompt: &prompts.Definition{
+			Messages:       []prompts.Message{{Role: "system", Content: "Follow rubric"}},
+			VariableSchema: &prompts.VariableSchema{Type: "object", Properties: map[string]prompts.VariableProperty{}, Required: []string{}},
+		},
+	}
+	snap := (&routing.Snapshot{
+		AgentPublications: []agent.Revision{{
+			ID: partialRev, PublicationID: partialPub, ProjectID: projID, Kind: "prompt",
+			Labels: []string{"production"}, Definition: partialDraft, Digest: agent.DraftDigest(partialDraft),
+		}},
+	}).ReadOnly()
+
+	var capturedBody []byte
+	exec := GatewayExecutor{
+		Snapshot: func() *routing.View { return snap },
+		Generate: func(_ *http.Request, member kernel.Member) *kernel.MemberGeneration {
+			capturedBody = append([]byte(nil), member.Document...)
+			return nil
+		},
+	}
+	def := &prompts.Definition{
+		Messages: []prompts.Message{{Role: "user", Content: "{{> " + partialPub + "@production}} ({{tone}})"}},
+		VariableSchema: &prompts.VariableSchema{
+			Type: "object",
+			Properties: map[string]prompts.VariableProperty{
+				"tone": {Type: "enum", Enum: []string{"formal", "casual"}, Default: json.RawMessage(`"formal"`)},
+			},
+			Required: []string{},
+		},
+	}
+
+	// Invalid enum value fails before generation.
+	if _, err := exec.ExecutePrompt(t.Context(), ExecutionInput{
+		ProjectID: projID, RouteSlug: "route", PromptID: ids.New(), RevisionID: ids.New(),
+		Definition: def, Variables: map[string]json.RawMessage{"tone": json.RawMessage(`"invalid"`)},
+	}); err == nil {
+		t.Fatal("expected error for invalid enum variable")
+	}
+
+	// Valid render resolves partial and applies default (stops right at nil MemberGeneration).
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = exec.ExecutePrompt(t.Context(), ExecutionInput{
+			ProjectID: projID, RouteSlug: "route", PromptID: ids.New(), RevisionID: ids.New(),
+			Definition: def, Variables: map[string]json.RawMessage{},
+		})
+	}()
+	if !strings.Contains(string(capturedBody), "Follow rubric (formal)") {
+		t.Fatalf("expected rendered partial + default in generated payload, got: %s", string(capturedBody))
+	}
 }

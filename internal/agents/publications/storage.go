@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/prompts"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -67,6 +68,15 @@ func SaveDraft(ctx context.Context, tx pgx.Tx, actor string, current *agent.Publ
 	if err := validateEndpoint(draft, policy); err != nil {
 		return agent.Publication{}, err
 	}
+	if kind == "prompt" {
+		selfID := ""
+		if current != nil {
+			selfID = current.ID
+		}
+		if err := ValidatePromptPartials(ctx, tx, selfID, draft); err != nil {
+			return agent.Publication{}, err
+		}
+	}
 	if current == nil {
 		var count int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM olp.agent_publications WHERE project_id=$1 AND NOT retired`, draft.ProjectID).Scan(&count); err != nil {
@@ -101,6 +111,11 @@ func SaveDraft(ctx context.Context, tx pgx.Tx, actor string, current *agent.Publ
 func ValidateReferences(ctx context.Context, tx database.Queryer, kind string, d agent.Draft) error {
 	if err := d.Validate(kind); err != nil {
 		return problem.Invalid("draft", err.Error())
+	}
+	if kind == "prompt" {
+		if err := ValidatePromptPartials(ctx, tx, "", d); err != nil {
+			return err
+		}
 	}
 	if d.Toolset != nil {
 		for _, tool := range d.Toolset.Tools {
@@ -207,7 +222,102 @@ func validatePublication(ctx context.Context, tx pgx.Tx, publication agent.Publi
 	if draft.Agent != nil && draft.Agent.OAuth != nil && draft.Agent.OAuth.EntraOBO != nil && draft.Agent.CredentialID == nil {
 		return problem.Invalid("entra_client_secret", "Supply the Entra client secret before publishing.")
 	}
+	if publication.Kind == "prompt" {
+		if err := ValidatePromptPartials(ctx, tx, publication.ID, draft); err != nil {
+			return err
+		}
+	}
 	return ValidateReferences(ctx, tx, publication.Kind, draft)
+}
+
+// ValidatePromptPartials verifies that all {{> publication_id@revision_id}} and
+// {{> publication_id@label}} partial references resolve to active prompts in the
+// same project, form an acyclic graph, and stay within prompts.MaxPartialDepth.
+func ValidatePromptPartials(ctx context.Context, tx database.Queryer, selfPublicationID string, d agent.Draft) error {
+	if d.Prompt == nil {
+		return nil
+	}
+	refs, err := prompts.ExtractPartialRefs(d.Prompt.Messages)
+	if err != nil {
+		return problem.Invalid("prompt", err.Error())
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	stack := make(map[string]bool)
+	if selfPublicationID != "" {
+		stack[selfPublicationID] = true
+	}
+	return validatePartialGraph(ctx, tx, d.ProjectID, refs, 1, stack)
+}
+
+func validatePartialGraph(ctx context.Context, tx database.Queryer, projectID string, refs []prompts.PartialRef, depth int, stack map[string]bool) error {
+	if depth > prompts.MaxPartialDepth {
+		return problem.Invalid("prompt", "Partial include depth exceeds the maximum of 3 levels.")
+	}
+	for _, ref := range refs {
+		if stack[ref.PublicationID] {
+			return problem.Invalid("prompt", "Circular partial reference detected for "+ref.PublicationID+".")
+		}
+		targets, err := loadPartialTargets(ctx, tx, projectID, ref)
+		if err != nil {
+			return err
+		}
+		stack[ref.PublicationID] = true
+		for _, target := range targets {
+			if target.Prompt == nil {
+				delete(stack, ref.PublicationID)
+				return problem.Invalid("prompt", "Referenced partial "+ref.String()+" is not a valid prompt.")
+			}
+			childRefs, err := prompts.ExtractPartialRefs(target.Prompt.Messages)
+			if err != nil {
+				delete(stack, ref.PublicationID)
+				return problem.Invalid("prompt", err.Error())
+			}
+			if len(childRefs) > 0 {
+				if err := validatePartialGraph(ctx, tx, projectID, childRefs, depth+1, stack); err != nil {
+					delete(stack, ref.PublicationID)
+					return err
+				}
+			}
+		}
+		delete(stack, ref.PublicationID)
+	}
+	return nil
+}
+
+func loadPartialTargets(ctx context.Context, tx database.Queryer, projectID string, ref prompts.PartialRef) ([]agent.Draft, error) {
+	if ref.RevisionID != "" {
+		var draft agent.Draft
+		err := tx.QueryRow(ctx, `SELECT v.definition FROM olp.agent_publication_revisions v JOIN olp.agent_publications p ON p.id=v.publication_id WHERE v.id=$1 AND v.publication_id=$2 AND p.project_id=$3 AND v.kind='prompt' AND NOT p.retired`, ref.RevisionID, ref.PublicationID, projectID).Scan(&draft)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, problem.Invalid("prompt", "Referenced partial "+ref.String()+" was not found in this project.")
+			}
+			return nil, err
+		}
+		return []agent.Draft{draft}, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT v.definition FROM olp.prompt_labels l JOIN olp.agent_publication_revisions v ON v.id=l.revision_id JOIN olp.agent_publications p ON p.id=v.publication_id WHERE l.publication_id=$1 AND l.label=$2 AND p.project_id=$3 AND v.kind='prompt' AND NOT p.retired`, ref.PublicationID, ref.Label, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var targets []agent.Draft
+	for rows.Next() {
+		var draft agent.Draft
+		if err := rows.Scan(&draft); err != nil {
+			return nil, err
+		}
+		targets = append(targets, draft)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(targets) == 0 {
+		return nil, problem.Invalid("prompt", "Referenced partial "+ref.String()+" was not found in this project.")
+	}
+	return targets, nil
 }
 
 func publishRevision(ctx context.Context, tx pgx.Tx, actor string, p agent.Publication, draft agent.Draft) (string, error) {

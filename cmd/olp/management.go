@@ -254,7 +254,12 @@ func (m Management) registerAgents(mux *http.ServeMux) *registration.Server {
 	plane := m.serving.agents
 	a2aadmin.NewAPI(m.Access, plane.tasks, plane.operations).Register(mux)
 	publications.New(m.Access, m.core.policy, plane.peers.ValidateCard, m.installationSecrets(), publishRuntime).Register(mux)
-	evals.New(m.Access, m.serving.inference.MemberGeneration, m.log).Register(mux)
+	evals.New(m.Access, m.serving.inference.MemberGeneration, func() *routing.View {
+		if rel := m.core.rt.Release(); rel != nil {
+			return rel.Snapshot()
+		}
+		return nil
+	}, m.log).Register(mux)
 	runsadmin.NewAPI(m.Access).Register(mux)
 	tasksadmin.NewAPI(m.Access).Register(mux)
 	investigations.NewManagement(m.Access).Register(mux)

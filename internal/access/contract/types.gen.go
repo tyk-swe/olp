@@ -2117,12 +2117,27 @@ func (e PromptMessageRole) Valid() bool {
 
 // Defines values for PromptVariablePropertyType.
 const (
-	PromptVariablePropertyTypeString PromptVariablePropertyType = "string"
+	PromptVariablePropertyTypeArray   PromptVariablePropertyType = "array"
+	PromptVariablePropertyTypeBoolean PromptVariablePropertyType = "boolean"
+	PromptVariablePropertyTypeEnum    PromptVariablePropertyType = "enum"
+	PromptVariablePropertyTypeInteger PromptVariablePropertyType = "integer"
+	PromptVariablePropertyTypeNumber  PromptVariablePropertyType = "number"
+	PromptVariablePropertyTypeString  PromptVariablePropertyType = "string"
 )
 
 // Valid indicates whether the value is a known member of the PromptVariablePropertyType enum.
 func (e PromptVariablePropertyType) Valid() bool {
 	switch e {
+	case PromptVariablePropertyTypeArray:
+		return true
+	case PromptVariablePropertyTypeBoolean:
+		return true
+	case PromptVariablePropertyTypeEnum:
+		return true
+	case PromptVariablePropertyTypeInteger:
+		return true
+	case PromptVariablePropertyTypeNumber:
+		return true
 	case PromptVariablePropertyTypeString:
 		return true
 	default:
@@ -4981,7 +4996,11 @@ type PromptMessageRole string
 
 // PromptVariableProperty defines model for PromptVariableProperty.
 type PromptVariableProperty struct {
-	Type PromptVariablePropertyType `json:"type"`
+	// Default Default value applied when an optional variable is omitted at runtime.
+	Default     any                        `json:"default,omitempty"`
+	Description *string                    `json:"description,omitempty"`
+	Enum        *[]string                  `json:"enum,omitempty"`
+	Type        PromptVariablePropertyType `json:"type"`
 }
 
 // PromptVariablePropertyType defines model for PromptVariableProperty.Type.

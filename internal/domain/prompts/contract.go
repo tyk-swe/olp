@@ -1,13 +1,15 @@
 package prompts
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
-	"iter"
+	"fmt"
 	"maps"
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -26,7 +28,10 @@ type Message struct {
 }
 
 type VariableProperty struct {
-	Type string `json:"type"`
+	Type        string          `json:"type"`
+	Enum        []string        `json:"enum,omitempty"`
+	Default     json.RawMessage `json:"default,omitempty"`
+	Description string          `json:"description,omitempty"`
 }
 
 type VariableSchema struct {
@@ -60,7 +65,19 @@ func cloneSchema(schema *VariableSchema) *VariableSchema {
 	if schema == nil {
 		return nil
 	}
-	return &VariableSchema{Type: schema.Type, Properties: maps.Clone(schema.Properties), Required: slices.Clone(schema.Required), AdditionalProperties: schema.AdditionalProperties}
+	var props map[string]VariableProperty
+	if schema.Properties != nil {
+		props = make(map[string]VariableProperty, len(schema.Properties))
+		for k, v := range schema.Properties {
+			props[k] = VariableProperty{
+				Type:        v.Type,
+				Enum:        slices.Clone(v.Enum),
+				Default:     slices.Clone(v.Default),
+				Description: v.Description,
+			}
+		}
+	}
+	return &VariableSchema{Type: schema.Type, Properties: props, Required: slices.Clone(schema.Required), AdditionalProperties: schema.AdditionalProperties}
 }
 
 func cloneParameters(parameters *Parameters) *Parameters {
@@ -90,6 +107,37 @@ func validMessages(messages []Message, remaining int) bool {
 	return validMessages(messages[1:], remaining-len(message.Content))
 }
 
+func validateProperty(name string, prop VariableProperty) error {
+	switch prop.Type {
+	case "string", "integer", "number", "boolean", "enum", "array":
+	default:
+		return fmt.Errorf("%w: variable %q has unsupported type %q", ErrTemplate, name, prop.Type)
+	}
+	if !utf8.ValidString(prop.Description) || len(prop.Description) > MaxDescriptionBytes {
+		return fmt.Errorf("%w: variable %q description is invalid or too long", ErrTemplate, name)
+	}
+	if prop.Type == "enum" {
+		if len(prop.Enum) == 0 || len(prop.Enum) > MaxEnumOptions {
+			return fmt.Errorf("%w: enum variable %q must declare between 1 and %d options", ErrTemplate, name, MaxEnumOptions)
+		}
+	} else if len(prop.Enum) > 0 {
+		if prop.Type != "string" || len(prop.Enum) > MaxEnumOptions {
+			return fmt.Errorf("%w: variable %q of type %q cannot declare enum options", ErrTemplate, name, prop.Type)
+		}
+	}
+	for i, option := range prop.Enum {
+		if !utf8.ValidString(option) || option == "" || slices.Contains(prop.Enum[:i], option) {
+			return fmt.Errorf("%w: variable %q has duplicate or invalid enum option", ErrTemplate, name)
+		}
+	}
+	if len(bytes.TrimSpace(prop.Default)) > 0 {
+		if _, err := parseJSONValue(name, prop, prop.Default); err != nil {
+			return fmt.Errorf("%w: invalid default for variable %q", ErrTemplate, name)
+		}
+	}
+	return nil
+}
+
 func (d Definition) Validate() error {
 	schema := d.VariableSchema
 	if schema == nil || schema.Type != "object" || len(schema.Properties) > 256 || len(schema.Required) > len(schema.Properties) {
@@ -99,146 +147,242 @@ func (d Definition) Validate() error {
 		return ErrTemplate
 	}
 	for name, property := range schema.Properties {
-		if !namePattern.MatchString(name) || property.Type == "" {
-			return ErrTemplate
+		if !namePattern.MatchString(name) {
+			return fmt.Errorf("%w: invalid variable name %q", ErrTemplate, name)
+		}
+		if err := validateProperty(name, property); err != nil {
+			return err
 		}
 	}
 	for i, name := range schema.Required {
 		if _, ok := schema.Properties[name]; !ok || slices.Contains(schema.Required[:i], name) {
-			return ErrTemplate
+			return fmt.Errorf("%w: invalid required variable %q", ErrTemplate, name)
 		}
 	}
 	if !validParameters(d.DefaultParameters) || len(d.Messages) == 0 || len(d.Messages) > 256 || !validMessages(d.Messages, MaxTemplateBytes) {
 		return ErrTemplate
 	}
+	for _, msg := range d.Messages {
+		nodes, err := parseTemplate(msg.Content)
+		if err != nil {
+			return err
+		}
+		if err := validateNodes(nodes, schema, false); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-func render(template string, vars map[string]string, limit int64) (string, error) {
-	var out strings.Builder
-	write := func(segment string) error {
-		if int64(out.Len())+int64(len(segment)) > limit {
-			return ErrRenderTooLarge
-		}
-		out.WriteString(segment)
-		return nil
+func parseJSONValue(name string, prop VariableProperty, raw json.RawMessage) (renderedValue, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || !json.Valid(raw) {
+		return renderedValue{}, fmt.Errorf("%w: variable %q must be valid JSON", ErrTemplate, name)
 	}
-	for i := 0; i < len(template); {
-		rel := strings.Index(template[i:], "{{")
-		if rel < 0 {
-			if err := write(template[i:]); err != nil {
-				return "", err
+	switch prop.Type {
+	case "string":
+		if trimmed[0] != '"' {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be a string", ErrTemplate, name)
+		}
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil || !utf8.ValidString(s) {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be a valid UTF-8 string", ErrTemplate, name)
+		}
+		if len(prop.Enum) > 0 && !slices.Contains(prop.Enum, s) {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be one of the allowed enum values", ErrTemplate, name)
+		}
+		return renderedValue{present: true, kind: "string", text: s, truthy: s != ""}, nil
+
+	case "enum":
+		if trimmed[0] != '"' {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be a string enum value", ErrTemplate, name)
+		}
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil || !utf8.ValidString(s) || !slices.Contains(prop.Enum, s) {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be one of the allowed enum values", ErrTemplate, name)
+		}
+		return renderedValue{present: true, kind: "enum", text: s, truthy: s != ""}, nil
+
+	case "integer":
+		n, err := strconv.ParseInt(trimmed, 10, 64)
+		if err != nil {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be an integer", ErrTemplate, name)
+		}
+		return renderedValue{present: true, kind: "integer", text: strconv.FormatInt(n, 10), truthy: n != 0}, nil
+
+	case "number":
+		if trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9') {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be a number", ErrTemplate, name)
+		}
+		var f float64
+		if err := json.Unmarshal(raw, &f); err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be a finite number", ErrTemplate, name)
+		}
+		return renderedValue{present: true, kind: "number", text: trimmed, truthy: f != 0}, nil
+
+	case "boolean":
+		if trimmed != "true" && trimmed != "false" {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be a boolean", ErrTemplate, name)
+		}
+		b := trimmed == "true"
+		return renderedValue{present: true, kind: "boolean", text: trimmed, truthy: b}, nil
+
+	case "array":
+		if trimmed[0] != '[' {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be a string array", ErrTemplate, name)
+		}
+		var items []string
+		if err := json.Unmarshal(raw, &items); err != nil || len(items) > MaxArrayItems {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be an array of at most %d strings", ErrTemplate, name, MaxArrayItems)
+		}
+		for _, item := range items {
+			if !utf8.ValidString(item) {
+				return renderedValue{}, fmt.Errorf("%w: variable %q contains invalid UTF-8", ErrTemplate, name)
 			}
-			break
 		}
-		if err := write(template[i : i+rel]); err != nil {
-			return "", err
-		}
-		start := i + rel
-		if start+2 < len(template) && template[start+2] == '{' {
-			if err := write("{"); err != nil {
-				return "", err
-			}
-			i = start + 1
-			continue
-		}
-		closeRel := strings.Index(template[start+2:], "}}")
-		if closeRel < 0 {
-			if err := write(template[start:]); err != nil {
-				return "", err
-			}
-			break
-		}
-		candidate := strings.TrimSpace(template[start+2 : start+2+closeRel])
-		if value, ok := vars[candidate]; ok {
-			if err := write(value); err != nil {
-				return "", err
-			}
-			i = start + 2 + closeRel + 2
-			continue
-		}
-		if err := write("{{"); err != nil {
-			return "", err
-		}
-		i = start + 2
+		return renderedValue{present: true, kind: "array", text: strings.Join(items, ", "), truthy: len(items) > 0, items: items}, nil
+
+	default:
+		return renderedValue{}, fmt.Errorf("%w: variable %q has unsupported type %q", ErrTemplate, name, prop.Type)
 	}
-	return out.String(), nil
 }
 
-type renderedMessage struct {
-	message Message
-	err     error
+func parseStringValue(name string, prop VariableProperty, value string) (renderedValue, error) {
+	if !utf8.ValidString(value) {
+		return renderedValue{}, fmt.Errorf("%w: variable %q contains invalid UTF-8", ErrTemplate, name)
+	}
+	switch prop.Type {
+	case "string":
+		if len(prop.Enum) > 0 && !slices.Contains(prop.Enum, value) {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be one of the allowed enum values", ErrTemplate, name)
+		}
+		return renderedValue{present: true, kind: "string", text: value, truthy: value != ""}, nil
+	case "enum":
+		if !slices.Contains(prop.Enum, value) {
+			return renderedValue{}, fmt.Errorf("%w: variable %q must be one of the allowed enum values", ErrTemplate, name)
+		}
+		return renderedValue{present: true, kind: "enum", text: value, truthy: value != ""}, nil
+	case "integer":
+		return parseJSONValue(name, prop, json.RawMessage(strings.TrimSpace(value)))
+	case "number":
+		return parseJSONValue(name, prop, json.RawMessage(strings.TrimSpace(value)))
+	case "boolean":
+		return parseJSONValue(name, prop, json.RawMessage(strings.TrimSpace(value)))
+	case "array":
+		return parseJSONValue(name, prop, json.RawMessage(strings.TrimSpace(value)))
+	default:
+		return renderedValue{}, fmt.Errorf("%w: variable %q has unsupported type %q", ErrTemplate, name, prop.Type)
+	}
 }
 
-func renderMessages(messages []Message, vars map[string]string, remaining int64) iter.Seq[renderedMessage] {
-	return func(yield func(renderedMessage) bool) {
-		if len(messages) == 0 {
-			return
+func resolvePartialValues(schema *VariableSchema, parent map[string]renderedValue) (map[string]renderedValue, error) {
+	resolved := make(map[string]renderedValue, len(parent)+len(schema.Properties))
+	maps.Copy(resolved, parent)
+	for name, prop := range schema.Properties {
+		if existing, ok := resolved[name]; ok && existing.present {
+			continue
 		}
-		content, err := render(messages[0].Content, vars, remaining)
-		if !yield(renderedMessage{message: Message{Role: messages[0].Role, Content: content}, err: err}) || err != nil {
-			return
+		if len(bytes.TrimSpace(prop.Default)) > 0 {
+			val, err := parseJSONValue(name, prop, prop.Default)
+			if err != nil {
+				return nil, err
+			}
+			resolved[name] = val
+			continue
 		}
-		renderMessages(messages[1:], vars, remaining-int64(len(content)))(yield)
+		if slices.Contains(schema.Required, name) {
+			return nil, fmt.Errorf("%w: missing required partial variable %q", ErrTemplate, name)
+		}
+		resolved[name] = renderedValue{present: false, kind: prop.Type}
 	}
+	return resolved, nil
 }
 
 func (d Definition) RenderMessages(vars map[string]string, limit int64) ([]Message, error) {
-	if d.Validate() != nil {
-		return nil, ErrTemplate
+	if err := d.Validate(); err != nil {
+		return nil, err
 	}
-	for _, name := range d.VariableSchema.Required {
-		if _, ok := vars[name]; !ok {
-			return nil, ErrTemplate
+	values := make(map[string]renderedValue, len(d.VariableSchema.Properties))
+	for name, prop := range d.VariableSchema.Properties {
+		raw, ok := vars[name]
+		if ok {
+			val, err := parseStringValue(name, prop, raw)
+			if err != nil {
+				return nil, err
+			}
+			values[name] = val
+			continue
 		}
-	}
-	values := make(map[string]string, len(d.VariableSchema.Properties))
-	for name := range d.VariableSchema.Properties {
-		if !utf8.ValidString(vars[name]) {
-			return nil, ErrTemplate
+		if len(bytes.TrimSpace(prop.Default)) > 0 {
+			val, err := parseJSONValue(name, prop, prop.Default)
+			if err != nil {
+				return nil, err
+			}
+			values[name] = val
+			continue
 		}
-		values[name] = vars[name]
+		if slices.Contains(d.VariableSchema.Required, name) {
+			return nil, fmt.Errorf("%w: missing required variable %q", ErrTemplate, name)
+		}
+		values[name] = renderedValue{present: false, kind: prop.Type}
 	}
-	return collectMessages(d.Messages, values, limit)
+	return d.renderWithValues(values, limit, nil)
 }
 
 func (d Definition) RenderJSONMessages(vars map[string]json.RawMessage, limit int64) ([]Message, error) {
-	if d.VariableSchema == nil {
-		return nil, ErrTemplate
-	}
-	values := make(map[string]string)
-	for name := range d.VariableSchema.Properties {
-		raw, ok := vars[name]
-		if !ok {
-			continue
-		}
-		value := strings.TrimSpace(string(raw))
-		if !json.Valid(raw) || value[0] == '{' || value[0] == '[' {
-			return nil, ErrTemplate
-		}
-		if value[0] == '"' {
-			var decoded string
-			if json.Unmarshal(raw, &decoded) != nil {
-				return nil, ErrTemplate
-			}
-			values[name] = decoded
-		} else {
-			values[name] = value
-		}
-	}
-	return d.RenderMessages(values, limit)
+	return d.RenderJSONMessagesWithPartials(vars, limit, nil)
 }
 
-func collectMessages(messages []Message, vars map[string]string, limit int64) ([]Message, error) {
-	results := slices.Collect(renderMessages(messages, vars, limit))
-	if len(results) > 0 && results[len(results)-1].err != nil {
-		return nil, results[len(results)-1].err
+func (d Definition) RenderJSONMessagesWithPartials(vars map[string]json.RawMessage, limit int64, resolver PartialResolver) ([]Message, error) {
+	if err := d.Validate(); err != nil {
+		return nil, err
 	}
-	return slices.Collect(func(yield func(Message) bool) {
-		for _, result := range results {
-			if !yield(result.message) {
-				return
+	values := make(map[string]renderedValue, len(d.VariableSchema.Properties))
+	for name, prop := range d.VariableSchema.Properties {
+		raw, ok := vars[name]
+		if ok {
+			val, err := parseJSONValue(name, prop, raw)
+			if err != nil {
+				return nil, err
 			}
+			values[name] = val
+			continue
 		}
-	}), nil
+		if len(bytes.TrimSpace(prop.Default)) > 0 {
+			val, err := parseJSONValue(name, prop, prop.Default)
+			if err != nil {
+				return nil, err
+			}
+			values[name] = val
+			continue
+		}
+		if slices.Contains(d.VariableSchema.Required, name) {
+			return nil, fmt.Errorf("%w: missing required variable %q", ErrTemplate, name)
+		}
+		values[name] = renderedValue{present: false, kind: prop.Type}
+	}
+	return d.renderWithValues(values, limit, resolver)
+}
+
+func (d Definition) renderWithValues(values map[string]renderedValue, limit int64, resolver PartialResolver) ([]Message, error) {
+	remaining := limit
+	rc := &renderContext{
+		remaining: &remaining,
+		resolver:  resolver,
+		depth:     0,
+		active:    make(map[string]bool),
+	}
+	rendered := make([]Message, 0, len(d.Messages))
+	for _, msg := range d.Messages {
+		nodes, err := parseTemplate(msg.Content)
+		if err != nil {
+			return nil, err
+		}
+		var out strings.Builder
+		if err := rc.renderNodes(&out, nodes, values, nil); err != nil {
+			return nil, err
+		}
+		rendered = append(rendered, Message{Role: msg.Role, Content: out.String()})
+	}
+	return rendered, nil
 }

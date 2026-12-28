@@ -28,6 +28,25 @@ describe('renderPromptTemplate', () => {
     expect(renderPromptTemplate('Unclosed {{name', { name: 'OLP' })).toBe('Unclosed {{name');
     expect(renderPromptTemplate('Unknown {{missing}} stays', { name: 'OLP' })).toBe('Unknown {{missing}} stays');
   });
+
+  it('renders conditional sections, inverted sections, array loops, and preview partials', () => {
+    const tpl =
+      '{{#include_examples}}Examples: {{#items}}[{{.}}]{{/items}}{{/include_examples}}{{^include_examples}}No examples{{/include_examples}} {{> rubric@production}}';
+    expect(
+      renderPromptTemplate(
+        tpl,
+        { include_examples: true, items: ['a', 'b'] },
+        { 'rubric@production': 'Follow {{tone}}', tone: 'ignored' }
+      )
+    ).toBe('Examples: [a][b] Follow {{tone}}');
+    expect(
+      renderPromptTemplate(
+        tpl,
+        { include_examples: false, items: [], tone: 'formal' },
+        { 'rubric@production': 'Follow {{tone}}' }
+      )
+    ).toBe('No examples Follow formal');
+  });
 });
 
 describe('renderPromptMessages', () => {
