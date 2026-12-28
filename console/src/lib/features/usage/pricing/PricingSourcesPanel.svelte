@@ -65,9 +65,9 @@
     staleTime: Infinity
   }));
   const latestRevisions = createQuery(() => ({
-    queryKey: pricingKeys.page(undefined),
+    queryKey: pricingKeys.latest(),
     enabled: canViewRevisions,
-    queryFn: ({ signal }) => listPricing(undefined, signal)
+    queryFn: ({ signal }) => listPricing(undefined, signal, 1)
   }));
 
   const latestRevision = $derived(latestRevisions.data?.items[0]);

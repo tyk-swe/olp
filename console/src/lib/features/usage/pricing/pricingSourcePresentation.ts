@@ -1,4 +1,4 @@
-import type { PricingRevision } from './pricing.js';
+import type { PricingRevisionSummary } from './pricing.js';
 import type { PricingSource, PricingSourceSnapshot, ReferenceCatalog } from './pricingSources.js';
 import { formatDate } from '#lib/format.js';
 
@@ -79,16 +79,16 @@ export function formatSyncTiming(
 
 export function activeRevisionBanner(
   source: Pick<PricingSource, 'name' | 'format' | 'url' | 'created_by'>,
-  latestRevision: PricingRevision | undefined,
+  latestRevision: PricingRevisionSummary | undefined,
   catalog: ReferenceCatalog | undefined
 ): string | null {
   if (!latestRevision || latestRevision.source_name !== source.name) return null;
-  const currency = latestRevision.prices[0]?.currency;
+  const currency = latestRevision.currency;
   const parts = [`Active in Revision ${latestRevision.revision}`];
   if (source.format === 'catalog' && source.url == null && catalog) {
     parts.push(`${catalog.model_count} models across ${catalog.vendor_count} vendors`);
   } else {
-    parts.push(`${latestRevision.prices.length} prices`);
+    parts.push(`${latestRevision.price_count} prices`);
   }
   if (currency) parts.push(currency);
   if (latestRevision.created_by == null) {
