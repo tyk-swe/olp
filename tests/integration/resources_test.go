@@ -3,10 +3,12 @@
 package integration_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -397,5 +399,201 @@ func TestStoreGetManyMatchesGetSemantics(t *testing.T) {
 		if errs[i] != nil || got[i] == nil || got[i].ID != wantRes.ID || got[i].UpstreamID != wantRes.UpstreamID || got[i].Kind != wantRes.Kind {
 			t.Errorf("lookup[%d] (%s, %s): GetMany = (%+v, %v), Get = (%+v, %v)", i, l.Kind, l.LocalID, got[i], errs[i], wantRes, wantErr)
 		}
+	}
+}
+
+func TestAnthropicFilesAndBatchesMergeBetaHeaders(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	const (
+		slug          = "anthropic-beta-merge"
+		model         = "claude-3-5-sonnet-20241022"
+		filesBeta     = "files-api-2025-04-14"
+		upstreamFile  = "file_" + providerOwned
+		upstreamBatch = "msgbatch_" + providerOwned
+	)
+	upstream := &retainedUpstream{
+		replies: func(request string, nth int) map[string]string {
+			fileJSON := func(id string) string {
+				return fmt.Sprintf(`{"id":%q,"type":"file","filename":"notes.txt","mime_type":"text/plain","size_bytes":5,"created_at":"2026-01-01T00:00:00Z","downloadable":true}`, id)
+			}
+			batchJSON := func(id, status, resultsURL string) string {
+				return fmt.Sprintf(`{"id":%q,"type":"message_batch","processing_status":%q,"request_counts":{"processing":1,"succeeded":0,"errored":0,"canceled":0,"expired":0},"created_at":"2026-01-01T00:00:00Z","expires_at":"2026-01-02T00:00:00Z","results_url":%s}`, id, status, resultsURL)
+			}
+			file1 := upstreamFile + "-1"
+			file2 := upstreamFile + "-2"
+			batch3 := upstreamBatch + "-3"
+			return map[string]string{
+				"POST /files":                                  fileJSON(fmt.Sprintf("%s-%d", upstreamFile, nth)),
+				"GET /files/" + file1:                          fileJSON(file1),
+				"GET /files/" + file1 + "/content":             "hello",
+				"DELETE /files/" + file2:                       fmt.Sprintf(`{"id":%q,"type":"file_deleted"}`, file2),
+				"POST /messages/batches":                       batchJSON(fmt.Sprintf("%s-%d", upstreamBatch, nth), "in_progress", "null"),
+				"GET /messages/batches/" + batch3:              batchJSON(batch3, "ended", fmt.Sprintf("%q", "https://provider.invalid/v1/messages/batches/"+batch3+"/results")),
+				"POST /messages/batches/" + batch3 + "/cancel": batchJSON(batch3, "canceling", "null"),
+				"GET /messages/batches/" + batch3 + "/results": `{"custom_id":"req-1","result":{"type":"succeeded"}}` + "\n",
+				"DELETE /messages/batches/" + batch3:           fmt.Sprintf(`{"id":%q,"type":"message_batch_deleted"}`, batch3),
+			}
+		},
+		headers: func(r *http.Request) map[string]string {
+			if strings.HasSuffix(r.URL.Path, "/content") {
+				return map[string]string{"Content-Type": "text/plain"}
+			}
+			if strings.HasSuffix(r.URL.Path, "/results") {
+				return map[string]string{"Content-Type": "application/jsonl"}
+			}
+			return nil
+		},
+	}
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: slug, model: model, kind: "anthropic", surface: "anthropic",
+		operations: []string{"generation", "batch"}, upstream: upstream,
+	})
+	g.key(t, "owner")
+
+	doRequest := func(t *testing.T, method, path, contentType string, body []byte, betas []string, want int) []byte {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, g.server.URL+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Api-Key", "owner")
+		req.Header.Set("X-OLP-Route", slug)
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		for _, beta := range betas {
+			req.Header.Add("Anthropic-Beta", beta)
+		}
+		resp, err := g.server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s betas=%v = %d, want %d: %s", method, path, betas, resp.StatusCode, want, raw)
+		}
+		return raw
+	}
+
+	uploadMultipart := func(t *testing.T, betas ...string) string {
+		t.Helper()
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		part, err := mw.CreateFormFile("file", "notes.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(part, "hello"); err != nil {
+			t.Fatal(err)
+		}
+		if err := mw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		raw := doRequest(t, http.MethodPost, "/anthropic/v1/files", mw.FormDataContentType(), buf.Bytes(), betas, http.StatusOK)
+		return decodeRetained(t, raw).ID
+	}
+
+	lastBeta := func(t *testing.T, request string) string {
+		t.Helper()
+		calls := upstream.sent(request)
+		if len(calls) == 0 {
+			t.Fatalf("no upstream call recorded for %s", request)
+		}
+		return calls[len(calls)-1].beta
+	}
+
+	// File endpoints: upload (caller token merged + duplicate files-api deduplicated), get, content, delete.
+	fileID := uploadMultipart(t, "prompt-caching-2024-07-31, extended-cache-ttl-2025-04-11")
+	if got, want := lastBeta(t, "POST /files"), "prompt-caching-2024-07-31,extended-cache-ttl-2025-04-11,"+filesBeta; got != want {
+		t.Fatalf("POST /files Anthropic-Beta = %q, want %q", got, want)
+	}
+	dupFileID := uploadMultipart(t, filesBeta+", custom-beta", "custom-beta")
+	if got, want := lastBeta(t, "POST /files"), filesBeta+",custom-beta"; got != want {
+		t.Fatalf("POST /files (dedup) Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	file1 := upstreamFile + "-1"
+	file2 := upstreamFile + "-2"
+	batch3 := upstreamBatch + "-3"
+
+	doRequest(t, http.MethodGet, "/anthropic/v1/files/"+fileID, "", nil, []string{"file-get-beta"}, http.StatusOK)
+	if got, want := lastBeta(t, "GET /files/"+file1), "file-get-beta,"+filesBeta; got != want {
+		t.Fatalf("GET /files Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	content := doRequest(t, http.MethodGet, "/anthropic/v1/files/"+fileID+"/content", "", nil, []string{"file-content-beta"}, http.StatusOK)
+	if string(content) != "hello" {
+		t.Fatalf("GET /files/content body = %q, want %q", content, "hello")
+	}
+	if got, want := lastBeta(t, "GET /files/"+file1+"/content"), "file-content-beta,"+filesBeta; got != want {
+		t.Fatalf("GET /files/content Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	doRequest(t, http.MethodDelete, "/anthropic/v1/files/"+dupFileID, "", nil, []string{"file-delete-beta"}, http.StatusOK)
+	if got, want := lastBeta(t, "DELETE /files/"+file2), "file-delete-beta,"+filesBeta; got != want {
+		t.Fatalf("DELETE /files Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	// Fileless batch creation: no beta header omits Anthropic-Beta; caller tokens forwarded without filesBeta.
+	filelessBody := []byte(fmt.Sprintf(`{"requests":[{"custom_id":"req-1","params":{"model":%q,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}}]}`, slug))
+	doRequest(t, http.MethodPost, "/anthropic/v1/messages/batches", "application/json", filelessBody, nil, http.StatusOK)
+	if got := lastBeta(t, "POST /messages/batches"); got != "" {
+		t.Fatalf("POST /messages/batches (fileless, empty) Anthropic-Beta = %q, want empty", got)
+	}
+
+	doRequest(t, http.MethodPost, "/anthropic/v1/messages/batches", "application/json", filelessBody, []string{"batch-beta-1, batch-beta-2", "batch-beta-2, batch-beta-3"}, http.StatusOK)
+	if got, want := lastBeta(t, "POST /messages/batches"), "batch-beta-1,batch-beta-2,batch-beta-3"; got != want {
+		t.Fatalf("POST /messages/batches (fileless, multi-line) Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	// File-backed batch creation: merges caller tokens with filesBeta and deduplicates filesBeta.
+	fileBackedBody := []byte(fmt.Sprintf(`{"requests":[{"custom_id":"req-1","params":{"model":%q,"max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":%q}}]}]}}]}`, slug, fileID))
+	batchRaw := doRequest(t, http.MethodPost, "/anthropic/v1/messages/batches", "application/json", fileBackedBody, []string{"batch-file-beta"}, http.StatusOK)
+	batchID := decodeRetained(t, batchRaw).ID
+	if got, want := lastBeta(t, "POST /messages/batches"), "batch-file-beta,"+filesBeta; got != want {
+		t.Fatalf("POST /messages/batches (file-backed) Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	doRequest(t, http.MethodPost, "/anthropic/v1/messages/batches", "application/json", fileBackedBody, []string{filesBeta + ", batch-dedup-beta"}, http.StatusOK)
+	if got, want := lastBeta(t, "POST /messages/batches"), filesBeta+",batch-dedup-beta"; got != want {
+		t.Fatalf("POST /messages/batches (file-backed, dedup) Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	// Overflow after appending filesBeta must be rejected before reaching upstream.
+	beforeOverflow := len(upstream.sent("POST /messages/batches"))
+	doRequest(t, http.MethodPost, "/anthropic/v1/messages/batches", "application/json", fileBackedBody, []string{strings.Repeat("x", 2040)}, http.StatusBadRequest)
+	if afterOverflow := len(upstream.sent("POST /messages/batches")); afterOverflow != beforeOverflow {
+		t.Fatalf("overflowing file-backed batch reached upstream (%d -> %d)", beforeOverflow, afterOverflow)
+	}
+
+	// Batch lifecycle calls: get, cancel, results, delete all preserve caller Anthropic-Beta tokens.
+	doRequest(t, http.MethodGet, "/anthropic/v1/messages/batches/"+batchID, "", nil, []string{"batch-get-beta"}, http.StatusOK)
+	if got, want := lastBeta(t, "GET /messages/batches/"+batch3), "batch-get-beta"; got != want {
+		t.Fatalf("GET /messages/batches Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	doRequest(t, http.MethodPost, "/anthropic/v1/messages/batches/"+batchID+"/cancel", "", nil, []string{"batch-cancel-beta"}, http.StatusOK)
+	if got, want := lastBeta(t, "POST /messages/batches/"+batch3+"/cancel"), "batch-cancel-beta"; got != want {
+		t.Fatalf("POST /messages/batches/cancel Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	doRequest(t, http.MethodGet, "/anthropic/v1/messages/batches/"+batchID+"/results", "", nil, []string{"batch-results-beta"}, http.StatusOK)
+	if got, want := lastBeta(t, "GET /messages/batches/"+batch3+"/results"), "batch-results-beta"; got != want {
+		t.Fatalf("GET /messages/batches/results Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	// Clear pending batch settlement so DELETE /messages/batches/{id} can reach upstream.
+	if _, err := pool.Exec(ctx, `DELETE FROM olp.batch_settlements`); err != nil {
+		t.Fatal(err)
+	}
+	doRequest(t, http.MethodDelete, "/anthropic/v1/messages/batches/"+batchID, "", nil, []string{"batch-delete-beta"}, http.StatusOK)
+	if got, want := lastBeta(t, "DELETE /messages/batches/"+batch3), "batch-delete-beta"; got != want {
+		t.Fatalf("DELETE /messages/batches Anthropic-Beta = %q, want %q", got, want)
 	}
 }

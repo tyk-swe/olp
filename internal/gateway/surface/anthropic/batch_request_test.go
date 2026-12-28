@@ -94,6 +94,111 @@ func TestFilesBetaBoundsAcrossHeaderLines(t *testing.T) {
 	}
 }
 
+func TestBetaHeaders(t *testing.T) {
+	t.Parallel()
+	exactWithoutFiles := strings.Repeat("a", anthropicBetaMaxBytes)
+	exactWithFiles := strings.Repeat("b", anthropicBetaMaxBytes-len(filesBeta)-1)
+	overflowWithFiles := strings.Repeat("c", anthropicBetaMaxBytes-len(filesBeta))
+	for _, tc := range []struct {
+		name     string
+		values   []string
+		required []string
+		want     string
+		wantNil  bool
+		wantErr  bool
+	}{
+		{
+			name:    "empty header and no required tokens",
+			wantNil: true,
+		},
+		{
+			name:    "whitespace and comma only with no required tokens",
+			values:  []string{" ,  , "},
+			wantNil: true,
+		},
+		{
+			name:     "empty header with files beta required",
+			required: []string{filesBeta},
+			want:     filesBeta,
+		},
+		{
+			name:   "single header line trimmed and deduplicated",
+			values: []string{" prompt-caching-2024-07-31 , extended-cache-ttl-2025-04-11 , prompt-caching-2024-07-31 "},
+			want:   "prompt-caching-2024-07-31,extended-cache-ttl-2025-04-11",
+		},
+		{
+			name:     "multi-line header merged with required token in order",
+			values:   []string{"beta-one, beta-two", "beta-three, beta-one"},
+			required: []string{filesBeta},
+			want:     "beta-one,beta-two,beta-three," + filesBeta,
+		},
+		{
+			name:     "duplicate files beta preserved in caller position",
+			values:   []string{filesBeta + ", beta-one", "beta-two, " + filesBeta},
+			required: []string{filesBeta},
+			want:     filesBeta + ",beta-one,beta-two",
+		},
+		{
+			name:   "exact 2048 byte caller header accepted",
+			values: []string{exactWithoutFiles},
+			want:   exactWithoutFiles,
+		},
+		{
+			name:     "exact 2048 byte merged header with files beta accepted",
+			values:   []string{exactWithFiles},
+			required: []string{filesBeta},
+			want:     exactWithFiles + "," + filesBeta,
+		},
+		{
+			name:     "duplicate files beta at 2048 bytes stays within limit",
+			values:   []string{filesBeta + "," + exactWithFiles},
+			required: []string{filesBeta},
+			want:     filesBeta + "," + exactWithFiles,
+		},
+		{
+			name:     "merged header overflow after appending files beta rejected",
+			values:   []string{overflowWithFiles},
+			required: []string{filesBeta},
+			wantErr:  true,
+		},
+		{
+			name:    "two 1024 byte header lines overflow when comma joined",
+			values:  []string{strings.Repeat("a", 1024), strings.Repeat("b", 1024)},
+			wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			header := http.Header{}
+			for _, v := range tc.values {
+				header.Add("Anthropic-Beta", v)
+			}
+			got, err := betaHeaders(header, tc.required...)
+			if tc.wantErr {
+				if err == nil || err.Status != http.StatusBadRequest || err.Param == nil || *err.Param != "anthropic-beta" {
+					t.Fatalf("betaHeaders error = %v, want 400 on anthropic-beta", err)
+				}
+				if got != nil {
+					t.Fatalf("betaHeaders header = %v on error, want nil", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("betaHeaders unexpected error: %v", err)
+			}
+			if tc.wantNil {
+				if got != nil {
+					t.Fatalf("betaHeaders = %v, want nil", got)
+				}
+				return
+			}
+			if values := got.Values("Anthropic-Beta"); len(values) != 1 || values[0] != tc.want {
+				t.Fatalf("betaHeaders Anthropic-Beta = %v, want [%q]", values, tc.want)
+			}
+		})
+	}
+}
+
 type resourceRuntime struct{ kernel.Runtime }
 
 func (resourceRuntime) Release() *release.Release      { return nil }
@@ -125,6 +230,7 @@ func TestAnthropicResourceRefusals(t *testing.T) {
 	}{
 		{"GET", "files", "denied", "", "", 403, ""},
 		{"GET", "files", "allowed", strings.Repeat("x", 2049), "", 400, "Anthropic-Beta"},
+		{"POST", "files", "allowed", strings.Repeat("x", 2040), "", 400, "Anthropic-Beta"},
 		{"GET", "messages/batches?limit=0", "allowed", "", "", 400, "limit"},
 		{"GET", "files?before_id=a&after_id=b", "allowed", "", "", 400, "before_id"},
 		{"POST", "files", "allowed", "", "", 400, "X-OLP-Route"},

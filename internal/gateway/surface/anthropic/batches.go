@@ -56,6 +56,16 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, validationErr)
 		return
 	}
+	var required []string
+	if len(parsed.fileIDs) > 0 {
+		required = []string{filesBeta}
+	}
+	headers, betaErr := betaHeaders(r.Header, required...)
+	if betaErr != nil {
+		s.kernel.Entry.Refuse(x, w, betaErr)
+		return
+	}
+	x.Bindings.PinnedHeaders = headers
 	p, files, e := s.selectPinWithFiles(r.Context(), x, authority, route, parsed.fileIDs)
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
@@ -89,9 +99,6 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	if e = s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
-	}
-	if len(parsed.fileIDs) > 0 {
-		x.Bindings.PinnedHeaders = filesHeaders()
 	}
 	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "messages/batches", nil)
 	if urlErr != nil {
@@ -157,6 +164,11 @@ func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.Re
 		Missing: "No message batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
 	}
 	s.pinned.ServeResource(w, r, wire.AnthropicBatch, true, s.begin, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
+		headers, err := betaHeaders(r.Header)
+		if err != nil {
+			return resourcehttp.ResourceTarget{}, err
+		}
+		x.Bindings.PinnedHeaders = headers
 		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
 	}, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
 		return op(ctx, x, authority, target.Resource, target.Pin)
