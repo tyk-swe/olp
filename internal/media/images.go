@@ -184,7 +184,9 @@ func encodeImageEdit(r *Request, p ImageEdit, _ connectors.Config, model string)
 	}
 	fields = textField(fields, "n", int64Text(p.Count))
 	fields = textField(fields, "size", p.Size)
-	fields = textValue(fields, "stream", strconv.FormatBool(p.Stream))
+	if p.Stream {
+		fields = textValue(fields, "stream", "true")
+	}
 	fields = textField(fields, "quality", p.Quality)
 	fields = textField(fields, "response_format", p.Format)
 	fields = textField(fields, "user", p.User)

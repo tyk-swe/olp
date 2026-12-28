@@ -5,7 +5,6 @@ import (
 	"math"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -151,7 +150,9 @@ func encodeTranscription(r *Request, p Transcription, _ connectors.Config, model
 		fields = textValue(fields, "known_speaker_names[]", name)
 		fields = textValue(fields, "known_speaker_references[]", p.KnownSpeakerReferences[i])
 	}
-	fields = textValue(fields, "stream", strconv.FormatBool(p.Stream))
+	if p.Stream {
+		fields = textValue(fields, "stream", "true")
+	}
 	return &UpstreamCall{Method: http.MethodPost, Endpoint: Path{Path: "audio/transcriptions"}, Accept: "application/json",
 		Body: FormBody(extraFields(fields, r.formExtra)), Response: transcriptReply(p.Stream, ptr.Or(p.Format, "json")), Ambiguous: true}, nil
 }

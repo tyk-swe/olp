@@ -591,10 +591,6 @@
           {
             "name": "response_format",
             "text": "verbose_json"
-          },
-          {
-            "name": "stream",
-            "text": "false"
           }
         ]
       }
@@ -703,10 +699,6 @@
           {
             "name": "n",
             "text": "1"
-          },
-          {
-            "name": "stream",
-            "text": "false"
           },
           {
             "name": "input_fidelity",
@@ -1082,10 +1074,6 @@
           {
             "name": "chunking_strategy",
             "text": "auto"
-          },
-          {
-            "name": "stream",
-            "text": "false"
           }
         ]
       }
@@ -1160,10 +1148,6 @@
           {
             "name": "temperature",
             "text": "0.2"
-          },
-          {
-            "name": "stream",
-            "text": "false"
           }
         ]
       }
@@ -1287,10 +1271,6 @@
           {
             "name": "response_format",
             "text": "text"
-          },
-          {
-            "name": "stream",
-            "text": "false"
           }
         ]
       }
@@ -1342,10 +1322,6 @@
           {
             "name": "timestamp_granularities[]",
             "text": "word"
-          },
-          {
-            "name": "stream",
-            "text": "false"
           }
         ]
       }
@@ -1584,10 +1560,6 @@
           {
             "name": "chunking_strategy",
             "text": "auto"
-          },
-          {
-            "name": "stream",
-            "text": "false"
           }
         ]
       }

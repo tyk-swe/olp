@@ -612,3 +612,147 @@ func TestMediaContentType(t *testing.T) {
 		})
 	}
 }
+
+func formFieldValues(t *testing.T, body Body, name string) []string {
+	t.Helper()
+	fields, ok := body.(FormBody)
+	if !ok {
+		t.Fatalf("expected FormBody, got %T", body)
+	}
+	var values []string
+	for _, field := range fields {
+		if field.Name != name {
+			continue
+		}
+		text, ok := field.Value.(staging.Text)
+		if !ok {
+			t.Fatalf("expected staging.Text for field %q, got %T", name, field.Value)
+		}
+		values = append(values, string(text))
+	}
+	return values
+}
+
+func TestMultipartEncodersOmitFalseStream(t *testing.T) {
+	openAICfg := connectors.Config{
+		Kind:            connectors.KindOpenAI,
+		AuthMode:        connectors.AuthAPIKey,
+		ProfileID:       "openai-chat",
+		ProfileRevision: connectors.ProfileRevision,
+	}
+	groqCfg := connectors.Config{
+		Kind:            connectors.KindOpenAICompatible,
+		AuthMode:        connectors.AuthAPIKey,
+		ProfileID:       "compatible-chat",
+		ProfileRevision: connectors.ProfileRevision,
+		VendorID:        "groq",
+	}
+
+	buildTranscription := func(t *testing.T, stream *string) *Request {
+		t.Helper()
+		fields := []staging.Field{
+			{Name: "model", Value: staging.Text("stt-route")},
+			{Name: "file", Value: testPart("aud-1", "clip.wav", "audio/wav")},
+		}
+		if stream != nil {
+			fields = append(fields, staging.Field{Name: "stream", Value: staging.Text(*stream)})
+		}
+		req, failure := DecodeTranscription(staging.FormOf(fields, false))
+		if failure != nil {
+			t.Fatalf("DecodeTranscription failed: %v", failure)
+		}
+		return req
+	}
+
+	buildImageEdit := func(t *testing.T, stream *string) *Request {
+		t.Helper()
+		fields := []staging.Field{
+			{Name: "model", Value: staging.Text("img-route")},
+			{Name: "prompt", Value: staging.Text("add clouds")},
+			{Name: "image", Value: testPart("img-1", "sky.png", "image/png")},
+		}
+		if stream != nil {
+			fields = append(fields, staging.Field{Name: "stream", Value: staging.Text(*stream)})
+		}
+		req, failure := DecodeImageEdit(staging.FormOf(fields, false))
+		if failure != nil {
+			t.Fatalf("DecodeImageEdit failed: %v", failure)
+		}
+		return req
+	}
+
+	falseVal := "false"
+	trueVal := "true"
+
+	for _, tc := range []struct {
+		name       string
+		stream     *string
+		wantStream []string
+		wantEvent  bool
+	}{
+		{name: "omitted", stream: nil, wantStream: nil, wantEvent: false},
+		{name: "false", stream: &falseVal, wantStream: nil, wantEvent: false},
+		{name: "true", stream: &trueVal, wantStream: []string{"true"}, wantEvent: true},
+	} {
+		t.Run("openai_transcription/"+tc.name, func(t *testing.T) {
+			call, _, failure := EncodeConfigured(buildTranscription(t, tc.stream), openAICfg, "whisper-1")
+			if failure != nil {
+				t.Fatalf("EncodeConfigured failed: %v", failure)
+			}
+			got := formFieldValues(t, call.Body, "stream")
+			if len(got) != len(tc.wantStream) || (len(got) == 1 && got[0] != tc.wantStream[0]) {
+				t.Fatalf("stream form values = %v, want %v", got, tc.wantStream)
+			}
+			if tc.wantEvent {
+				if _, ok := call.Response.(EventReply); !ok {
+					t.Fatalf("response = %T, want EventReply", call.Response)
+				}
+			} else {
+				if _, ok := call.Response.(TranscriptReply); !ok {
+					t.Fatalf("response = %T, want TranscriptReply", call.Response)
+				}
+			}
+		})
+
+		t.Run("openai_image_edit/"+tc.name, func(t *testing.T) {
+			call, _, failure := EncodeConfigured(buildImageEdit(t, tc.stream), openAICfg, "dall-e-2")
+			if failure != nil {
+				t.Fatalf("EncodeConfigured failed: %v", failure)
+			}
+			got := formFieldValues(t, call.Body, "stream")
+			if len(got) != len(tc.wantStream) || (len(got) == 1 && got[0] != tc.wantStream[0]) {
+				t.Fatalf("stream form values = %v, want %v", got, tc.wantStream)
+			}
+			if tc.wantEvent {
+				if _, ok := call.Response.(EventReply); !ok {
+					t.Fatalf("response = %T, want EventReply", call.Response)
+				}
+			} else {
+				if _, ok := call.Response.(ImageReply); !ok {
+					t.Fatalf("response = %T, want ImageReply", call.Response)
+				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		stream *string
+	}{
+		{name: "omitted", stream: nil},
+		{name: "false", stream: &falseVal},
+	} {
+		t.Run("groq_transcription/"+tc.name, func(t *testing.T) {
+			call, _, failure := EncodeConfigured(buildTranscription(t, tc.stream), groqCfg, "whisper-large-v3")
+			if failure != nil {
+				t.Fatalf("EncodeConfigured failed: %v", failure)
+			}
+			if got := formFieldValues(t, call.Body, "stream"); len(got) != 0 {
+				t.Fatalf("stream form values = %v, want none", got)
+			}
+			if _, ok := call.Response.(TranscriptReply); !ok {
+				t.Fatalf("response = %T, want TranscriptReply", call.Response)
+			}
+		})
+	}
+}
