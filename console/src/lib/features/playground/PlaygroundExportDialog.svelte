@@ -4,7 +4,8 @@
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { nativeObject } from '#lib/nativeJson.js';
-  import { generateCodeSnippet, type PromptReferenceExport } from './codeExport';
+  import type { PlaygroundImageAttachment, PlaygroundMessage } from './api';
+  import { generateCodeSnippet, type CodeExportInput, type PromptReferenceExport } from './codeExport';
   import { nativeOperationRequest } from './nativeOperation';
   import type { PlaygroundState } from './playgroundState.svelte';
   import { parseNativeValue } from './publicGateway';
@@ -80,32 +81,48 @@
     return playground.surface;
   });
 
-  const exportResult = $derived.by(() => {
-    const warnings: string[] = [];
+  function buildGenerationSnippet(options: {
+    model: string;
+    history: PlaygroundMessage[];
+    prompt: string;
+    attachments?: PlaygroundImageAttachment[];
+    stream: boolean;
+    extra?: Partial<CodeExportInput>;
+  }): string {
     const temp = parseTemperature(playground.temperature);
     const topP = parseTopP(playground.topP);
     const maxTokens = parseMaxOutputTokens(playground.maxOutputTokens);
+    const rawMessages = composeMessages(options.history, options.prompt, options.attachments);
+    const messages = playground.promptLibrary ? playground.promptLibrary.renderMessages(rawMessages) : rawMessages;
+    const system = playground.promptLibrary
+      ? playground.promptLibrary.renderText(playground.systemPrompt)
+      : playground.systemPrompt;
+
+    return generateCodeSnippet(language, {
+      model: options.model,
+      surface: playground.surface,
+      system,
+      messages,
+      temperature: temp.ok ? temp.value : undefined,
+      topP: topP.ok ? topP.value : undefined,
+      maxOutputTokens: maxTokens.ok ? maxTokens.value : undefined,
+      stream: options.stream,
+      promptReference,
+      ...options.extra
+    });
+  }
+
+  const exportResult = $derived.by(() => {
+    const warnings: string[] = [];
 
     if (isCompare) {
-      const model = activeLane?.model.trim() ?? '';
-      const rawMessages = composeMessages(activeLane?.messages ?? [], playground.compare.followUpInput.trim());
-      const messages = playground.promptLibrary ? playground.promptLibrary.renderMessages(rawMessages) : rawMessages;
-      const system = playground.promptLibrary
-        ? playground.promptLibrary.renderText(playground.systemPrompt)
-        : playground.systemPrompt;
-
       return {
         warnings,
-        snippet: generateCodeSnippet(language, {
-          model,
-          surface: playground.surface,
-          system,
-          messages,
-          temperature: temp.ok ? temp.value : undefined,
-          topP: topP.ok ? topP.value : undefined,
-          maxOutputTokens: maxTokens.ok ? maxTokens.value : undefined,
-          stream: playground.compare.streamEnabled,
-          promptReference
+        snippet: buildGenerationSnippet({
+          model: activeLane?.model.trim() ?? '',
+          history: activeLane?.messages ?? [],
+          prompt: playground.compare.followUpInput.trim(),
+          stream: playground.compare.streamEnabled
         })
       };
     }
@@ -190,29 +207,21 @@
       warnings.push(`JSON Schema: ${responseSchema.error}`);
     }
 
-    const rawMessages = composeMessages(playground.messages, playground.input, playground.inputAttachments);
-    const messages = playground.promptLibrary ? playground.promptLibrary.renderMessages(rawMessages) : rawMessages;
-    const system = playground.promptLibrary
-      ? playground.promptLibrary.renderText(playground.systemPrompt)
-      : playground.systemPrompt;
-
     return {
       warnings,
-      snippet: generateCodeSnippet(language, {
+      snippet: buildGenerationSnippet({
         model,
-        surface: playground.surface,
-        system,
-        messages,
-        temperature: temp.ok ? temp.value : undefined,
-        topP: topP.ok ? topP.value : undefined,
-        maxOutputTokens: maxTokens.ok ? maxTokens.value : undefined,
+        history: playground.messages,
+        prompt: playground.input,
+        attachments: playground.inputAttachments,
         stream: playground.streamEnabled,
-        composer: 'basic',
-        operation: 'generation',
-        tools: tools.ok ? tools.value : undefined,
-        responseSchema: responseSchema.ok ? responseSchema.value : undefined,
-        routing: routing.ok ? routing.value : undefined,
-        promptReference
+        extra: {
+          composer: 'basic',
+          operation: 'generation',
+          tools: tools.ok ? tools.value : undefined,
+          responseSchema: responseSchema.ok ? responseSchema.value : undefined,
+          routing: routing.ok ? routing.value : undefined
+        }
       })
     };
   });

@@ -359,6 +359,17 @@ export class PlaygroundExecution {
     this.streamAbort = abort;
     this.streaming = true;
     const canReceive = () => !abort.signal.aborted && owner === this.runEpoch && isCurrent();
+    const upsertToolExecution = (execution: PlaygroundToolExecution) => {
+      if (!canReceive()) return;
+      const idx = this.streamToolExecutions.findIndex(
+        (item) => item.turn === execution.turn && item.tool_call_id === execution.tool_call_id
+      );
+      if (idx >= 0) {
+        this.streamToolExecutions = this.streamToolExecutions.map((item, i) => (i === idx ? execution : item));
+      } else {
+        this.streamToolExecutions = [...this.streamToolExecutions, execution];
+      }
+    };
     let terminal = false;
     let failed = false;
     const result = await readResult(() =>
@@ -371,28 +382,8 @@ export class PlaygroundExecution {
             const delta = extractStreamText(frame);
             if (delta) this.streamAssistantText += delta;
           },
-          toolCall: (execution) => {
-            if (!canReceive()) return;
-            const idx = this.streamToolExecutions.findIndex(
-              (item) => item.turn === execution.turn && item.tool_call_id === execution.tool_call_id
-            );
-            if (idx >= 0) {
-              this.streamToolExecutions = this.streamToolExecutions.map((item, i) => (i === idx ? execution : item));
-            } else {
-              this.streamToolExecutions = [...this.streamToolExecutions, execution];
-            }
-          },
-          toolResult: (execution) => {
-            if (!canReceive()) return;
-            const idx = this.streamToolExecutions.findIndex(
-              (item) => item.turn === execution.turn && item.tool_call_id === execution.tool_call_id
-            );
-            if (idx >= 0) {
-              this.streamToolExecutions = this.streamToolExecutions.map((item, i) => (i === idx ? execution : item));
-            } else {
-              this.streamToolExecutions = [...this.streamToolExecutions, execution];
-            }
-          },
+          toolCall: upsertToolExecution,
+          toolResult: upsertToolExecution,
           done: (meta) => {
             if (!canReceive()) return;
             terminal = true;
