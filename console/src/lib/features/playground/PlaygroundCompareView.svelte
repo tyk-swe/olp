@@ -6,15 +6,14 @@
   import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { focusAfterRemoval, handoffFocusOnUnmount, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formatCost, formatInteger } from '#lib/format.js';
-  import { errorMessage } from '#lib/management/http.js';
   import type { CompareLane } from './compareState.svelte';
   import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
+  import PlaygroundRoutesStatus from './PlaygroundRoutesStatus.svelte';
   import PlaygroundVariablesPanel from './PlaygroundVariablesPanel.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
@@ -206,17 +205,7 @@
   {/if}
 
   <section class="compare-main" aria-label="Route comparison lanes">
-    <QueryView
-      query={playground.routes}
-      loading="Loading active routes…"
-      failure={`${errorMessage(playground.routes.error, 'Active routes could not be loaded.')} You can still enter a route slug.`}
-      retryLabel="Retry routes"
-      compact
-    >
-      {#if playground.routes.data?.length === 0}
-        <small>No active routes are available. Activate a route to get started.</small>
-      {/if}
-    </QueryView>
+    <PlaygroundRoutesStatus routes={playground.routes} />
 
     <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
     <div class="lanes-grid" style:--lane-count={laneCount} bind:this={lanesGridEl}>

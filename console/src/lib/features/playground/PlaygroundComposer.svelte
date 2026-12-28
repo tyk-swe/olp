@@ -16,6 +16,7 @@
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
   import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
+  import PlaygroundRoutesStatus from './PlaygroundRoutesStatus.svelte';
   import PlaygroundVariablesPanel from './PlaygroundVariablesPanel.svelte';
   import PublicKeyField from './PublicKeyField.svelte';
   import { translationFormats } from './audioTranslation';
@@ -438,17 +439,7 @@
           {/each}
         </datalist>
         <div id="route-status">
-          <QueryView
-            query={playground.routes}
-            loading="Loading active routes…"
-            failure={`${errorMessage(playground.routes.error, 'Active routes could not be loaded.')} You can still enter a route slug.`}
-            retryLabel="Retry routes"
-            compact
-          >
-            {#if playground.routes.data?.length === 0}
-              <small> No active routes are available. Activate a route to get started. </small>
-            {/if}
-          </QueryView>
+          <PlaygroundRoutesStatus routes={playground.routes} />
         </div>
       </div>
       <SelectField
