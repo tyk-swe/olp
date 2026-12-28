@@ -81,13 +81,14 @@ type bytePatch struct {
 }
 
 type parsedBatchRequest struct {
-	source     oif.Document
-	requests   oif.Value
-	itemCount  int
-	itemModels []string
-	modelSpans []byteSpan
-	fileIDs    []string
-	fileSpans  []fileRefSpan
+	source      oif.Document
+	requests    oif.Value
+	itemCount   int
+	itemModels  []string
+	modelSpans  []byteSpan
+	fileIDs     []string
+	fileSpans   []fileRefSpan
+	itemPatches []bytePatch
 }
 
 func parseBatchRequest(source oif.Document, routeSlug string) (*parsedBatchRequest, *fault.Error) {
@@ -105,6 +106,7 @@ func parseBatchRequest(source oif.Document, routeSlug string) (*parsedBatchReque
 	var seenFiles map[string]struct{}
 	var fileIDs []string
 	var fileSpans []fileRefSpan
+	var itemPatches []bytePatch
 	model := routeSlug
 	for i := range count {
 		elem := requestsValue.Elem(i)
@@ -126,6 +128,16 @@ func parseBatchRequest(source oif.Document, routeSlug string) (*parsedBatchReque
 		seen[cid] = struct{}{}
 		if paramsVal.Kind() != oif.Object {
 			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params must be an object.", i), nil)
+		}
+		if elem.Len() > 2 {
+			// Forward only custom_id and params. Keep the original params span
+			// intact so model and file bindings still apply inside it.
+			start, end := elem.Bounds()
+			paramsStart, paramsEnd := paramsVal.Bounds()
+			itemPatches = append(itemPatches,
+				bytePatch{start: start, end: paramsStart, replacement: []byte(`{"custom_id":` + customIDVal.Raw() + `,"params":`)},
+				bytePatch{start: paramsEnd, end: end, replacement: []byte("}")},
+			)
 		}
 		if stream, ok := paramsVal.Lookup("stream"); ok && stream.Raw() == "true" {
 			return nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params.stream is unsupported.", i), nil)
@@ -164,13 +176,14 @@ func parseBatchRequest(source oif.Document, routeSlug string) (*parsedBatchReque
 		itemModels = append(itemModels, requestModel)
 	}
 	return &parsedBatchRequest{
-		source:     source,
-		requests:   requestsValue,
-		itemCount:  count,
-		itemModels: itemModels,
-		modelSpans: modelSpans,
-		fileIDs:    fileIDs,
-		fileSpans:  fileSpans,
+		source:      source,
+		requests:    requestsValue,
+		itemCount:   count,
+		itemModels:  itemModels,
+		modelSpans:  modelSpans,
+		fileIDs:     fileIDs,
+		fileSpans:   fileSpans,
+		itemPatches: itemPatches,
 	}, nil
 }
 
@@ -205,11 +218,12 @@ func (b *parsedBatchRequest) splice(boundModel string, files []*resources.Resour
 			fileReplacements[file.ID] = encoded
 		}
 	}
-	patchCount := len(b.fileSpans)
+	patchCount := len(b.fileSpans) + len(b.itemPatches)
 	if boundModel != "" {
 		patchCount += len(b.modelSpans)
 	}
 	patches := make([]bytePatch, 0, patchCount)
+	patches = append(patches, b.itemPatches...)
 	if boundModel != "" {
 		for _, span := range b.modelSpans {
 			patches = append(patches, bytePatch{start: span.start, end: span.end, replacement: boundModelJSON})

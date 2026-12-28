@@ -330,6 +330,7 @@ func TestParseBatchRequestVerifyModelsAndSplice(t *testing.T) {
 		"extra": "must-not-be-forwarded",
 		"requests": [
 			{
+				"extra": "private",
 				"custom_id": "req-1",
 				"params": {
 					"messages": [
@@ -396,7 +397,11 @@ func TestParseBatchRequestVerifyModelsAndSplice(t *testing.T) {
 		t.Fatalf("expected only requests key, got %v", out)
 	}
 	reqs := out["requests"].([]any)
-	params := reqs[0].(map[string]any)["params"].(map[string]any)
+	item := reqs[0].(map[string]any)
+	if len(item) != 2 || item["custom_id"] != "req-1" {
+		t.Fatalf("expected only custom_id and params, got %v", item)
+	}
+	params := item["params"].(map[string]any)
 	if params["model"] != boundModel {
 		t.Fatalf("params.model = %q, want %q", params["model"], boundModel)
 	}
