@@ -538,6 +538,19 @@ describe('console-ux ESLint rules', () => {
       await lintSvelte(`<QueryTable {query} emptyTitle="None" emptyText="Publish the first immutable revision." />`)
     ).toContain('console-ux/no-backend-jargon');
     expect(await lintSvelte(`<p>{'Published in runtime generation'}</p>`)).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<BulkActionBar note="Bulk changes apply in one authority update." />`)).toContain(
+      'console-ux/no-backend-jargon'
+    );
+    expect(
+      await lintSvelte(`<Callout title="Reconciliation error">The latest reconciliation pass failed.</Callout>`)
+    ).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<QueryTable {query} emptyText="Provisional execution debits appear here." />`)).toContain(
+      'console-ux/no-backend-jargon'
+    );
+    expect(await lintSvelte(`<p>Review provisional exposure and bound violation records.</p>`)).toContain(
+      'console-ux/no-backend-jargon'
+    );
+    expect(await lintSvelte(`<dt>OLP job</dt>`)).toContain('console-ux/no-backend-jargon');
 
     // Allowed: plain operator language and script-level identifiers/contracts
     expect(
@@ -545,9 +558,12 @@ describe('console-ux ESLint rules', () => {
         <script>
           const scopeLabels = { read_payloads: 'Read captured request payloads' };
           const header = 'raw-vector-storage/1';
+          const fields = { reconciliation_error: 'none', bound_violation: false };
         </script>
         <p>You need the "Read captured request payloads" permission to inspect captured payload content.</p>
         <small>Preserves raw native embedding vectors.</small>
+        <BulkActionBar note="Bulk changes roll out together across serving replicas." />
+        <dt>Gateway job ID</dt>
         <Button>Inspect revision</Button>
       `)
     ).toEqual([]);

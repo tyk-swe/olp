@@ -357,7 +357,7 @@
     if (action === 'pause') {
       const confirmed = await confirmAction({
         title: `Pause ${countLabel}?`,
-        body: 'Paused keys stop authenticating requests once replicas pick up the authority update. You can resume them later.',
+        body: 'Paused keys stop authenticating requests once serving replicas pick up the change. You can resume them later.',
         confirmLabel: `Pause ${targets.length === 1 ? 'key' : 'keys'}`
       });
       if (!confirmed) return;
@@ -490,7 +490,11 @@
 <p class="sr-only" role="status" aria-atomic="true">{filterResultStatus}</p>
 
 {#if canManage && selected.length > 0}
-  <BulkActionBar label="Selected API keys" note="Bulk changes apply in one authority update." bind:el={bulkBarEl}>
+  <BulkActionBar
+    label="Selected API keys"
+    note="Bulk changes roll out together across serving replicas."
+    bind:el={bulkBarEl}
+  >
     <div class="bulk-actions-primary">
       <strong>{selected.length} selected</strong>
       <span class="bulk-divider" aria-hidden="true"></span>

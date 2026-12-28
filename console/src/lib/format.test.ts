@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   dateTimeLocalValue,
+  errorClassLabel,
   formatBudget,
   formatBytes,
   formatCompact,
@@ -131,5 +132,10 @@ describe('byte and status presentation', () => {
     expect(stateLabel()).toBe('unknown');
     expect(stateTitle('partially_ready')).toBe('Partially ready');
     expect(stateTitle(null)).toBe('Unknown');
+    expect(errorClassLabel('invalid_api_key')).toBe('Invalid API key');
+    expect(errorClassLabel('guardrail_blocked')).toBe('Blocked by guardrail');
+    expect(errorClassLabel('custom_provider_timeout')).toBe('Custom provider timeout');
+    expect(errorClassLabel('')).toBe('Unknown');
+    expect(errorClassLabel(null)).toBe('Unknown');
   });
 });

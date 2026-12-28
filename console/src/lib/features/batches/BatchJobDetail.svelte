@@ -10,7 +10,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import RetainedResourceControls from '#lib/features/resources/RetainedResourceControls.svelte';
   import type { ProviderResource } from '#lib/features/resources/api.js';
-  import { formatDate, stateTitle } from '#lib/format.js';
+  import { errorClassLabel, formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { batchJobTone } from './batchJobListState.js';
   import { batchJobKeys, previewBatchJobStream, type BatchJob, type BatchStreamKind } from './api.js';
@@ -193,8 +193,8 @@
     </div>
 
     {#if job.last_error_class}
-      <Callout tone="danger" title={stateTitle(job.last_error_class)}>
-        The latest reconciliation pass reported an error class of <code>{job.last_error_class}</code>.
+      <Callout tone="danger" title={errorClassLabel(job.last_error_class)}>
+        The latest status sync reported: {errorClassLabel(job.last_error_class)}.
       </Callout>
     {/if}
 

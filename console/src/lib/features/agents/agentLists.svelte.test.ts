@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState, submitForm } from '#test/mount.js';
+import { SECTION_COPY } from '#lib/copy/glossary.js';
 import DelegationsPage from '#lib/features/agents/activity/DelegationsPage.svelte';
 import ExposurePage from '#lib/features/agents/activity/ExposurePage.svelte';
 import InvestigationsPage from '#lib/features/agents/investigations/InvestigationsPage.svelte';
@@ -100,5 +101,18 @@ describe('agent list pages', () => {
     await shows('item-1');
     expect(target.textContent).toContain('Page 1');
     expect(findButton(target, 'Previous')?.disabled).toBe(true);
+  });
+
+  it('renders plain spend labels on ExposurePage without debit, provisional, or Dispatch jargon', async () => {
+    serve(routes({ 'GET /api/v1/execution-debits': { items: [], next_cursor: null } }));
+    const { target } = mountWithState(ExposurePage);
+
+    await eventually(() => {
+      expect(target.textContent).toContain(SECTION_COPY.pendingAgentSpend.emptyTitle);
+      expect(target.textContent).toContain(SECTION_COPY.pendingAgentSpend.emptyText);
+    });
+    expect(target.textContent?.toLowerCase()).not.toContain('debit');
+    expect(target.textContent?.toLowerCase()).not.toContain('provisional');
+    expect(target.textContent).not.toContain('Dispatch');
   });
 });
