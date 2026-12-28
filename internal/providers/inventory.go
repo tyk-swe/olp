@@ -84,6 +84,13 @@ func (s *Server) inventory(r *http.Request, principal authz.Principal) (httpkit.
 		}
 		enabled = &v
 	}
+	var providerID *string
+	if raw := strings.TrimSpace(query.Get("provider_id")); raw != "" {
+		if !ids.Valid(raw) {
+			return httpkit.Reply{}, problem.Fail(400, "invalid_query", "provider_id must be a valid UUID.")
+		}
+		providerID = &raw
+	}
 	rows, err := s.access.Pool.Query(r.Context(), `SELECT m.id::text,m.upstream_model,m.display_name,m.enabled,m.capabilities,m.discovered_at,p.id::text,p.name,p.kind,
 		p.state='active' AND EXISTS (
 			SELECT 1 FROM jsonb_array_elements(r.models) published,jsonb_array_elements(published->'capabilities') c
@@ -96,7 +103,8 @@ func (s *Server) inventory(r *http.Request, principal authz.Principal) (httpkit.
 		WHERE m.id<$1 AND ($2='' OR m.upstream_model ILIKE '%'||$2||'%' OR m.display_name ILIKE '%'||$2||'%' OR p.name ILIKE '%'||$2||'%')
 		AND ($3::boolean IS NULL OR m.enabled=$3) AND ($4='' OR EXISTS(SELECT 1 FROM jsonb_array_elements(m.capabilities) c WHERE c->>'surface'=$4))
 		AND ($6 OR p.project_id=ANY($7::uuid[])) AND ($8::uuid[] IS NULL OR m.id=ANY($8))
-		ORDER BY m.id DESC LIMIT $5`, page.Before, search, enabled, surface, page.Limit+1, principal.AllProjects, principal.ProjectIDs(), modelIDs)
+		AND ($9::uuid IS NULL OR m.provider_id=$9)
+		ORDER BY m.id DESC LIMIT $5`, page.Before, search, enabled, surface, page.Limit+1, principal.AllProjects, principal.ProjectIDs(), modelIDs, providerID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
