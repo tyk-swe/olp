@@ -12,7 +12,7 @@
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
-  import { pricingKeys, type PricingRevision } from './pricing.js';
+  import { pricingKeys, type PricingRevisionSummary } from './pricing.js';
   import {
     emptyPricingOverrideRow,
     PRICING_OVERRIDES_TEMPLATE,
@@ -48,7 +48,7 @@
     source: PricingSource;
     open: boolean;
     fetched: PricingSourceRefresh | undefined;
-    latestRevision?: PricingRevision;
+    latestRevision?: PricingRevisionSummary;
     canEdit: boolean;
     busy: string;
     publishId: string;

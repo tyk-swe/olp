@@ -157,12 +157,15 @@ it('gates schedule saving on dirty state, supports reset, and saves sync schedul
     last_sync_error: null,
     next_sync_at: new Date(Date.now() + 23 * 3600_000).toISOString()
   };
+  const revisionQueries: string[] = [];
   serve(
     async (request) => {
-      const path = new URL(request.url).pathname;
+      const url = new URL(request.url);
+      const path = url.pathname;
       if (path === '/api/v1/reference-catalog')
         return json({ model_count: 184, vendor_count: 11, published_at: '2026-06-01T00:00:00Z' });
-      if (path === '/api/v1/pricing/revisions')
+      if (path === '/api/v1/pricing/revisions') {
+        revisionQueries.push(url.search);
         return json({
           items: [
             {
@@ -173,11 +176,13 @@ it('gates schedule saving on dirty state, supports reset, and saves sync schedul
               created_at: '2026-06-01T00:00:00Z',
               source_snapshot_id: 'snap-1',
               source_name: 'Bundled reference catalog',
-              prices: [{ currency: 'USD', provider_kind: 'openai', model: 'gpt-4o', operation: 'generation' }]
+              price_count: 751,
+              currency: 'USD'
             }
           ],
           next_cursor: null
         });
+      }
       if (request.method === 'PATCH' && path === '/api/v1/pricing/sources/source-catalog') {
         const body = await request.json();
         patched(body);
@@ -201,6 +206,8 @@ it('gates schedule saving on dirty state, supports reset, and saves sync schedul
       'Active in Revision 1 · 184 models across 11 vendors · USD · Seeded automatically at startup'
     )
   );
+  expect(revisionQueries).toContain('?limit=1');
+  expect(revisionQueries.every((q) => !q.includes('include_prices=true'))).toBe(true);
 
   // Clean state: shows Up to date, no Save schedule / Reset / Unsaved changes, and no inline create form.
   expect(target.textContent).toContain('Up to date');

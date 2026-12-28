@@ -116,7 +116,8 @@ it('displays clear system provenance for system-attributed revisions', async () 
             created_at: '2026-01-01T00:00:00Z',
             source_snapshot_id: 'snapshot-1',
             source_name: 'Bundled reference catalog',
-            prices: []
+            price_count: 0,
+            currency: null
           }
         ],
         next_cursor: null
@@ -129,4 +130,93 @@ it('displays clear system provenance for system-attributed revisions', async () 
   expect(target.textContent).toContain('System (automatic)');
   expect(target.textContent).toContain('Bundled reference catalog');
   expect(target.textContent).not.toContain('by null');
+});
+
+it('renders collapsed summary cards without loading prices, then fetches and caches detail on expand', async () => {
+  const detailCalls = vi.fn<(path: string) => void>();
+  const listUrls: string[] = [];
+  serve(
+    async (request) => {
+      const url = new URL(request.url);
+      const path = url.pathname;
+      if (path === '/api/v1/auth/capabilities')
+        return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
+      if (path === '/api/v1/provider-kinds') return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
+      if (path === '/api/v1/provider-vendors') return json([]);
+      if (path === '/api/v1/pricing/revisions') {
+        listUrls.push(url.search);
+        return json({
+          items: [
+            {
+              id: 'revision-42',
+              revision: 42,
+              effective_at: '2026-06-01T00:00:00Z',
+              created_by: null,
+              created_at: '2026-06-01T00:00:00Z',
+              source_snapshot_id: 'snapshot-42',
+              source_name: 'Bundled reference catalog',
+              price_count: 751,
+              currency: 'USD'
+            }
+          ],
+          next_cursor: null
+        });
+      }
+      if (path === '/api/v1/pricing/revisions/revision-42') {
+        detailCalls(path);
+        return json({
+          id: 'revision-42',
+          revision: 42,
+          effective_at: '2026-06-01T00:00:00Z',
+          created_by: null,
+          created_at: '2026-06-01T00:00:00Z',
+          source_snapshot_id: 'snapshot-42',
+          source_name: 'Bundled reference catalog',
+          price_count: 1,
+          currency: 'USD',
+          prices: [
+            {
+              provider_kind: 'openai',
+              vendor_id: 'openai',
+              provider_id: null,
+              model: 'gpt-4o',
+              operation: 'generation',
+              input_per_million: '2.50',
+              output_per_million: '10.00',
+              currency: 'USD'
+            }
+          ]
+        });
+      }
+      return json({ items: [], next_cursor: null });
+    },
+    ['usage']
+  );
+
+  const { target } = mountWithState(PricingRevisionsPanel, {}, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('751 entries'));
+
+  expect(listUrls.length).toBeGreaterThan(0);
+  expect(listUrls[0]).not.toContain('include_prices=true');
+  expect(detailCalls).not.toHaveBeenCalled();
+  expect(target.querySelector('table')).toBeNull();
+
+  const details = target.querySelector<HTMLDetailsElement>('details.card');
+  expect(details).not.toBeNull();
+  details!.open = true;
+  details!.dispatchEvent(new Event('toggle'));
+
+  await eventually(() => expect(target.textContent).toContain('gpt-4o'));
+  expect(detailCalls).toHaveBeenCalledExactlyOnceWith('/api/v1/pricing/revisions/revision-42');
+  expect(target.querySelector('table')).not.toBeNull();
+
+  // Collapsing unmounts the table; reopening reuses the cached detail without a second fetch.
+  details!.open = false;
+  details!.dispatchEvent(new Event('toggle'));
+  await eventually(() => expect(target.querySelector('table')).toBeNull());
+
+  details!.open = true;
+  details!.dispatchEvent(new Event('toggle'));
+  await eventually(() => expect(target.textContent).toContain('gpt-4o'));
+  expect(detailCalls).toHaveBeenCalledOnce();
 });

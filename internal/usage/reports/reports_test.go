@@ -116,11 +116,11 @@ func TestMultiTagAttributionFiltersSQLAndValidation(t *testing.T) {
 	}
 	var qAnd filterQuery
 	andFilters.push(&qAnd)
-	wantAnd := " AND r.attribution ? $1 AND r.attribution->>$2 = $3 AND r.attribution ? $4 AND r.attribution->>$5 = $6 AND r.attribution ? $7 AND r.attribution->>$8 = $9"
+	wantAnd := " AND r.attribution ? $1 AND r.attribution->>$2 = $3 AND r.attribution ? $4 AND r.attribution->>$5 = $6 AND r.attribution ? 'session' AND r.attribution->>'session' = $7"
 	if qAnd.sql() != wantAnd {
 		t.Fatalf("AND sql = %q, want %q", qAnd.sql(), wantAnd)
 	}
-	if len(qAnd.args) != 9 || qAnd.args[0] != "team" || qAnd.args[2] != "core" || qAnd.args[3] != "env" || qAnd.args[5] != "prod" || qAnd.args[6] != "session" || qAnd.args[8] != "sess-9" {
+	if len(qAnd.args) != 7 || qAnd.args[0] != "team" || qAnd.args[2] != "core" || qAnd.args[3] != "env" || qAnd.args[5] != "prod" || qAnd.args[6] != "sess-9" {
 		t.Fatalf("AND args = %v", qAnd.args)
 	}
 
@@ -139,9 +139,12 @@ func TestMultiTagAttributionFiltersSQLAndValidation(t *testing.T) {
 	}
 	var qOr filterQuery
 	orFilters.push(&qOr)
-	wantOr := " AND ((r.attribution ? $1 AND r.attribution->>$2 = $3) OR r.attribution ? $4) AND r.attribution ? $5 AND r.attribution->>$6 = $7"
+	wantOr := " AND ((r.attribution ? $1 AND r.attribution->>$2 = $3) OR r.attribution ? $4) AND r.attribution ? 'session' AND r.attribution->>'session' = $5"
 	if qOr.sql() != wantOr {
 		t.Fatalf("OR sql = %q, want %q", qOr.sql(), wantOr)
+	}
+	if len(qOr.args) != 5 || qOr.args[0] != "team" || qOr.args[2] != "core" || qOr.args[3] != "tier" || qOr.args[4] != "sess-9" {
+		t.Fatalf("OR args = %v", qOr.args)
 	}
 
 	// Reject invalid match mode
@@ -160,6 +163,77 @@ func TestMultiTagAttributionFiltersSQLAndValidation(t *testing.T) {
 	empty := ""
 	if p := usageProblem(t, RequestFilters{Attributions: []AttributionFilter{{Key: "team", Value: &empty}}}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
 		t.Fatalf("empty value gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+}
+
+func TestRequestFiltersSessionPredicateUsesIndexLiteral(t *testing.T) {
+	sessionKey, sessionVal := "session", "sess-42"
+	teamKey, teamVal := "team", "billing"
+
+	cases := []struct {
+		name     string
+		filters  RequestFilters
+		wantSQL  string
+		wantArgs []any
+	}{
+		{
+			name:     "session_id filter",
+			filters:  RequestFilters{SessionID: &sessionVal, Projects: AllProjects()},
+			wantSQL:  " AND r.attribution ? 'session' AND r.attribution->>'session' = $1",
+			wantArgs: []any{"sess-42"},
+		},
+		{
+			name:     "attribution_key session with value",
+			filters:  RequestFilters{AttributionKey: &sessionKey, AttributionValue: &sessionVal, Projects: AllProjects()},
+			wantSQL:  " AND r.attribution ? 'session' AND r.attribution->>'session' = $1",
+			wantArgs: []any{"sess-42"},
+		},
+		{
+			name:     "attribution_key session key-only",
+			filters:  RequestFilters{AttributionKey: &sessionKey, Projects: AllProjects()},
+			wantSQL:  " AND r.attribution ? 'session'",
+			wantArgs: nil,
+		},
+		{
+			name: "multi-tag OR with session and non-session",
+			filters: RequestFilters{
+				Attributions: []AttributionFilter{
+					{Key: "session", Value: &sessionVal},
+					{Key: teamKey, Value: &teamVal},
+				},
+				AttributionMatch: AttributionMatchAny,
+				Projects:         AllProjects(),
+			},
+			wantSQL:  " AND ((r.attribution ? 'session' AND r.attribution->>'session' = $1) OR (r.attribution ? $2 AND r.attribution->>$3 = $4))",
+			wantArgs: []any{"sess-42", "team", "team", "billing"},
+		},
+		{
+			name:     "non-session attribution remains parameterized",
+			filters:  RequestFilters{AttributionKey: &teamKey, AttributionValue: &teamVal, Projects: AllProjects()},
+			wantSQL:  " AND r.attribution ? $1 AND r.attribution->>$2 = $3",
+			wantArgs: []any{"team", "team", "billing"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.filters.Validate(); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+			var q filterQuery
+			tc.filters.push(&q)
+			if got := q.sql(); got != tc.wantSQL {
+				t.Fatalf("sql = %q, want %q", got, tc.wantSQL)
+			}
+			if len(q.args) != len(tc.wantArgs) {
+				t.Fatalf("args = %v (len %d), want %v (len %d)", q.args, len(q.args), tc.wantArgs, len(tc.wantArgs))
+			}
+			for i := range tc.wantArgs {
+				if q.args[i] != tc.wantArgs[i] {
+					t.Fatalf("args[%d] = %v, want %v (all args=%v)", i, q.args[i], tc.wantArgs[i], q.args)
+				}
+			}
+		})
 	}
 }
 

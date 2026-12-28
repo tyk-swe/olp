@@ -163,6 +163,36 @@ func effectiveAttributions(key, value *string, attrs []AttributionFilter) []Attr
 	return nil
 }
 
+func appendAttributionPredicate(q *filterQuery, column, key string, value *string) {
+	if key == "session" {
+		if value != nil {
+			q.push("(" + column + " ? 'session' AND " + column + "->>'session' = " + q.bind(*value) + ")")
+		} else {
+			q.push(column + " ? 'session'")
+		}
+		return
+	}
+	if value != nil {
+		q.push("(" + column + " ? " + q.bind(key) + " AND " + column + "->>" + q.bind(key) + " = " + q.bind(*value) + ")")
+	} else {
+		q.push(column + " ? " + q.bind(key))
+	}
+}
+
+func appendAttributionAndPredicate(q *filterQuery, column, key string, value *string) {
+	if key == "session" {
+		q.push(" AND " + column + " ? 'session'")
+		if value != nil {
+			q.push(" AND " + column + "->>'session' = " + q.bind(*value))
+		}
+		return
+	}
+	q.pushBind(" AND "+column+" ? ", key)
+	if value != nil {
+		q.push(" AND " + column + "->>" + q.bind(key) + " = " + q.bind(*value))
+	}
+}
+
 func appendAttributionFilters(q *filterQuery, column string, key, value *string, attrs []AttributionFilter, match string, sessionID *string) {
 	preds := effectiveAttributions(key, value, attrs)
 	if len(preds) > 0 {
@@ -172,25 +202,17 @@ func appendAttributionFilters(q *filterQuery, column string, key, value *string,
 				if i > 0 {
 					q.push(" OR ")
 				}
-				if p.Value != nil {
-					q.push("(" + column + " ? " + q.bind(p.Key) + " AND " + column + "->>" + q.bind(p.Key) + " = " + q.bind(*p.Value) + ")")
-				} else {
-					q.push(column + " ? " + q.bind(p.Key))
-				}
+				appendAttributionPredicate(q, column, p.Key, p.Value)
 			}
 			q.push(")")
 		} else {
 			for _, p := range preds {
-				q.pushBind(" AND "+column+" ? ", p.Key)
-				if p.Value != nil {
-					q.push(" AND " + column + "->>" + q.bind(p.Key) + " = " + q.bind(*p.Value))
-				}
+				appendAttributionAndPredicate(q, column, p.Key, p.Value)
 			}
 		}
 	}
 	if sessionID != nil {
-		q.pushBind(" AND "+column+" ? ", "session")
-		q.push(" AND " + column + "->>" + q.bind("session") + " = " + q.bind(*sessionID))
+		appendAttributionAndPredicate(q, column, "session", sessionID)
 	}
 }
 

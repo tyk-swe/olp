@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -68,10 +69,12 @@ func parseBatchModelIDs(raw []string) ([]string, error) {
 	}
 	seen := make(map[string]struct{}, len(raw))
 	unique := make([]string, 0, len(raw))
-	for _, id := range raw {
-		if !ids.Valid(id) {
+	for _, value := range raw {
+		parsed, err := uuid.Parse(value)
+		if err != nil || parsed == uuid.Nil {
 			return nil, problem.Invalid("model_ids", "Use valid model UUIDs.")
 		}
+		id := parsed.String()
 		if _, ok := seen[id]; ok {
 			continue
 		}
@@ -80,10 +83,6 @@ func parseBatchModelIDs(raw []string) ([]string, error) {
 	}
 	slices.Sort(unique)
 	return unique, nil
-}
-
-func lockModel(ctx context.Context, tx pgx.Tx, providerID, modelID string) (storedModel, error) {
-	return scanModel(tx.QueryRow(ctx, "SELECT "+modelColumns+" FROM olp.provider_models WHERE provider_id=$1 AND id=$2 FOR UPDATE", providerID, modelID))
 }
 
 func (s *Server) setModel(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -166,26 +165,34 @@ func (input setModelRequest) capabilitiesFor(transport connectors.Config, curren
 	return capabilities, nil
 }
 
-func updateDraftModel(ctx context.Context, tx pgx.Tx, current *record, modelID string, input setModelRequest) error {
-	m, err := lockModel(ctx, tx, current.ID, modelID)
-	if err != nil {
-		return err
-	}
-	capabilities, err := input.capabilitiesFor(current.Connection.Transport(), m.Capabilities)
-	if err != nil {
-		return err
-	}
-	encoded, err := json.Marshal(capabilities)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, "UPDATE olp.provider_models SET enabled=$3,capabilities=$4 WHERE provider_id=$1 AND id=$2", current.ID, modelID, input.Enabled, encoded)
-	return err
-}
-
 func setDraftModels(ctx context.Context, tx pgx.Tx, current *record, modelIDs []string, input setModelRequest) error {
-	for _, modelID := range modelIDs {
-		if err := updateDraftModel(ctx, tx, current, modelID, input); err != nil {
+	if len(modelIDs) > 0 {
+		models, err := queryModels(ctx, tx, "SELECT "+modelColumns+" FROM olp.provider_models WHERE provider_id=$1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE", current.ID, modelIDs)
+		if err != nil {
+			return err
+		}
+		if len(models) != len(modelIDs) {
+			return pgx.ErrNoRows
+		}
+		transport := current.Connection.Transport()
+		updatedIDs := make([]string, len(models))
+		encodedCaps := make([][]byte, len(models))
+		for i, m := range models {
+			capabilities, err := input.capabilitiesFor(transport, m.Capabilities)
+			if err != nil {
+				return err
+			}
+			encoded, err := json.Marshal(capabilities)
+			if err != nil {
+				return err
+			}
+			updatedIDs[i] = m.ID
+			encodedCaps[i] = encoded
+		}
+		if _, err := tx.Exec(ctx, `UPDATE olp.provider_models AS m
+			SET enabled=$2,capabilities=u.capabilities
+			FROM unnest($3::uuid[],$4::jsonb[]) AS u(id,capabilities)
+			WHERE m.provider_id=$1 AND m.id=u.id`, current.ID, input.Enabled, updatedIDs, encodedCaps); err != nil {
 			return err
 		}
 	}
@@ -196,16 +203,30 @@ func setDraftModels(ctx context.Context, tx pgx.Tx, current *record, modelIDs []
 func (s *Drafts) storeDiscoveredModels(ctx context.Context, tx pgx.Tx, current *record, models []probe.DiscoveredModel, upstream bool, at time.Time) error {
 	document := current.Connection.Document()
 	metadata := maps.Clone(document.Options.Models)
-	for _, m := range models {
-		facts, merged, err := connection.MergeDiscoveredFacts(metadata, m.Name, m.Metadata)
-		if err != nil {
-			return err
+	if len(models) > 0 {
+		modelIDs := make([]string, len(models))
+		upstreamModels := make([]string, len(models))
+		displayNames := make([]string, len(models))
+		for i, m := range models {
+			facts, merged, err := connection.MergeDiscoveredFacts(metadata, m.Name, m.Metadata)
+			if err != nil {
+				return err
+			}
+			if merged {
+				if metadata == nil {
+					metadata = map[string]json.RawMessage{}
+				}
+				metadata[m.Name] = facts
+			}
+			modelIDs[i] = ids.New()
+			upstreamModels[i] = m.Name
+			displayNames[i] = m.Display
 		}
-		if merged {
-			metadata[m.Name] = facts
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities,discovered_at) VALUES($1,$2,$3,$4,false,'[]',$5)
-			ON CONFLICT(provider_id,upstream_model) DO UPDATE SET display_name=excluded.display_name,discovered_at=excluded.discovered_at`, ids.New(), current.ID, m.Name, m.Display, at); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities,discovered_at)
+			SELECT u.id,$1,u.upstream_model,u.display_name,false,'[]'::jsonb,$5
+			FROM unnest($2::uuid[],$3::text[],$4::text[]) AS u(id,upstream_model,display_name)
+			ON CONFLICT(provider_id,upstream_model) DO UPDATE SET display_name=excluded.display_name,discovered_at=excluded.discovered_at`,
+			current.ID, modelIDs, upstreamModels, displayNames, at); err != nil {
 			return err
 		}
 	}
