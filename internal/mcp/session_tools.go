@@ -9,6 +9,7 @@ import (
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
+	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -42,6 +43,45 @@ func parseFederatedResourceURI(value string) (prefix, uri string, ok bool) {
 		return "", "", false
 	}
 	return prefix, uri, true
+}
+
+func needsResourceNamespacing(current sessions.Record) bool {
+	if current.IsFederated() {
+		return true
+	}
+	resourceServers := 0
+	for _, caps := range current.Capabilities {
+		if caps.Resources {
+			resourceServers++
+			if resourceServers > 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func rewriteToolContentResourceURIs(content *upstream.ToolContent, serverID string) {
+	if content.Resource != nil && content.Resource.URI != "" {
+		content.Resource.URI = federatedResourceURI(serverID, content.Resource.URI)
+	}
+	if content.Type == "resource_link" && content.URI != "" {
+		content.URI = federatedResourceURI(serverID, content.URI)
+	}
+}
+
+func namespaceToolContentResources(content []upstream.ToolContent, serverID string, namespace bool) []upstream.ToolContent {
+	if content == nil {
+		return []upstream.ToolContent{}
+	}
+	if !namespace {
+		return content
+	}
+	rewritten := cloneToolContent(content)
+	for i := range rewritten {
+		rewriteToolContentResourceURIs(&rewritten[i], serverID)
+	}
+	return rewritten
 }
 
 type wireTool struct {
@@ -237,7 +277,7 @@ func (s *Server) sessionCallTool(w http.ResponseWriter, r *http.Request, authori
 		return
 	}
 	s.recordCallCertification(r.Context(), current, tool, certification, outcome)
-	writeSessionExecution(w, message.ID, resolvedToolset{id: resolved.id, revisionID: resolved.revisionID}, outcome)
+	writeSessionExecution(w, message.ID, resolvedToolset{id: resolved.id, revisionID: resolved.revisionID}, tool.ServerID, needsResourceNamespacing(current), outcome)
 }
 
 func (s *Server) recordCallCertification(ctx context.Context, current sessions.Record, tool routing.MCPToolsetTool, before sessions.Certification, execution Execution) {

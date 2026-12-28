@@ -260,6 +260,9 @@ func proxySessionList[Item, Page, Result any](
 	}
 	targets := pinnedServersForCapability(toolsets, current, cfg.wantResources, cfg.wantPrompts)
 	namespace := current.IsFederated() || len(targets) > 1
+	if cfg.wantResources {
+		namespace = needsResourceNamespacing(current)
+	}
 	items, failure := fanOutProxyList(r.Context(), targets, func(ctx context.Context, target pinnedServerTarget) ([]Item, *rpcFailure) {
 		var collected []Item
 		refused := s.withUpstreamProxy(ctx, authority, target, proxyListTimeout, func(callCtx context.Context, peer upstream.Upstream, credential []byte) error {
@@ -380,7 +383,7 @@ func (s *Server) sessionReadResource(w http.ResponseWriter, r *http.Request, aut
 		return
 	}
 	targets := pinnedServersForCapability(toolsets, current, true, false)
-	namespace := current.IsFederated() || len(targets) > 1
+	namespace := needsResourceNamespacing(current)
 	target, upstreamURI, found := resolveFederatedTarget(targets, namespace, params.URI, parseFederatedResourceURI)
 	if !found {
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: "The resource does not belong to a pinned server with resources support.", data: rpcErrorData{Code: "resource_not_found"}})
@@ -444,8 +447,9 @@ func (s *Server) sessionGetPrompt(w http.ResponseWriter, r *http.Request, author
 		return
 	}
 	targets := pinnedServersForCapability(toolsets, current, false, true)
-	namespace := current.IsFederated() || len(targets) > 1
-	target, upstreamName, found := resolveFederatedTarget(targets, namespace, params.Name, parseFederatedIdentifier)
+	namespacePrompts := current.IsFederated() || len(targets) > 1
+	namespaceResources := needsResourceNamespacing(current)
+	target, upstreamName, found := resolveFederatedTarget(targets, namespacePrompts, params.Name, parseFederatedIdentifier)
 	if !found {
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: "The prompt does not belong to a pinned server with prompts support.", data: rpcErrorData{Code: "prompt_not_found"}})
 		return
@@ -459,14 +463,9 @@ func (s *Server) sessionGetPrompt(w http.ResponseWriter, r *http.Request, author
 		if promptResult.ReflectsCredential(credential) {
 			return upstream.ErrTransport
 		}
-		if namespace {
+		if namespaceResources {
 			for i := range promptResult.Messages {
-				if promptResult.Messages[i].Content.Resource != nil {
-					promptResult.Messages[i].Content.Resource.URI = federatedResourceURI(target.tool.ServerID, promptResult.Messages[i].Content.Resource.URI)
-				}
-				if promptResult.Messages[i].Content.Type == "resource_link" && promptResult.Messages[i].Content.URI != "" {
-					promptResult.Messages[i].Content.URI = federatedResourceURI(target.tool.ServerID, promptResult.Messages[i].Content.URI)
-				}
+				rewriteToolContentResourceURIs(&promptResult.Messages[i].Content, target.tool.ServerID)
 			}
 		}
 		result = promptResult
