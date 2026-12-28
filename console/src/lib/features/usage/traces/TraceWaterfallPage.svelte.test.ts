@@ -2,10 +2,25 @@ import { flushSync, getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { mountState } from '#test/mount.js';
+import { mountState, mountWithState } from '#test/mount.js';
 import TraceWaterfallPage from './TraceWaterfallPage.svelte';
 
+let currentParams = $state<{ traceId?: string }>({});
+let currentUrl = $state(new URL('http://console.test/traces/0123456789abcdef0123456789abcdef'));
+
+vi.mock('$app/state', () => ({
+  page: {
+    get params() {
+      return currentParams;
+    },
+    get url() {
+      return currentUrl;
+    }
+  }
+}));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`) }));
+
+const { default: TraceDetailRoute } = await import('../../../../routes/(console)/traces/[traceId]/+page.svelte');
 
 const TRACE_ID = '0123456789abcdef0123456789abcdef';
 
@@ -131,5 +146,142 @@ describe('TraceWaterfallPage', () => {
     flushSync(() => toolRowBtn!.click());
     expect(target.textContent).toContain('2222222222222222');
     expect(target.querySelector('a[href="/activity/runs/run-99?span_id=span-row-2"]')).not.toBeNull();
+  });
+
+  it('remounts TraceWaterfallPage and WaterfallTimeline when traceId or projectId changes', async () => {
+    const TRACE_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const TRACE_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+    const makeTracePayload = (traceId: string, projectId: string, rootSpanId: string, childSpanId: string) => ({
+      trace_id: traceId,
+      trace_url: null,
+      requests: [],
+      spans: [
+        {
+          id: 'shared-root',
+          project_id: projectId,
+          api_key_id: 'key-1',
+          trace_id: traceId,
+          span_id: rootSpanId,
+          parent_span_id: null,
+          run_id: null,
+          attempt_id: null,
+          started_nanos: '1767268800000000000',
+          ended_nanos: '1767268800800000000',
+          duration_ms: 800,
+          category: 'invoke_agent',
+          status: 1,
+          input_tokens: null,
+          output_tokens: null,
+          http_status: null,
+          attributes: {},
+          received_at: '2026-01-01T12:00:01Z'
+        },
+        {
+          id: 'shared-child',
+          project_id: projectId,
+          api_key_id: 'key-1',
+          trace_id: traceId,
+          span_id: childSpanId,
+          parent_span_id: rootSpanId,
+          run_id: null,
+          attempt_id: null,
+          started_nanos: '1767268800150000000',
+          ended_nanos: '1767268800450000000',
+          duration_ms: 300,
+          category: 'execute_tool',
+          status: 1,
+          input_tokens: null,
+          output_tokens: null,
+          http_status: null,
+          attributes: {},
+          received_at: '2026-01-01T12:00:01Z'
+        }
+      ],
+      totals: {
+        request_count: 0,
+        span_count: 2,
+        error_count: 0,
+        total_duration_ms: 800,
+        input_tokens: 0,
+        output_tokens: 0,
+        cached_input_tokens: 0,
+        estimated_cost: null,
+        charge: null,
+        currency: 'USD',
+        unpriced: false
+      },
+      requests_truncated: false,
+      spans_truncated: false,
+      request_limit: 200,
+      span_limit: 500
+    });
+
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        const projectId = url.searchParams.get('project_id') ?? 'proj-1';
+        if (url.pathname === `/api/v1/traces/${TRACE_A}`) {
+          return json(makeTracePayload(TRACE_A, projectId, 'root-a-1111111111', 'child-a-2222222222'));
+        }
+        if (url.pathname === `/api/v1/traces/${TRACE_B}`) {
+          const suffix = projectId === 'proj-2' ? 'p2' : 'p1';
+          return json(makeTracePayload(TRACE_B, projectId, `root-b-${suffix}`, `child-b-${suffix}`));
+        }
+        return json({ title: 'not found' }, 404);
+      },
+      ['read', 'usage']
+    );
+
+    currentParams = { traceId: TRACE_A };
+    currentUrl = new URL(`http://console.test/traces/${TRACE_A}?project_id=proj-1`);
+
+    const { target } = mountWithState(TraceDetailRoute, {}, { attach: true });
+
+    await eventually(() => {
+      expect(target.querySelectorAll('.waterfall-row')).toHaveLength(2);
+    });
+
+    // Select the child node and collapse the root node in trace A.
+    const childBtnA = target.querySelector<HTMLButtonElement>('[data-node-id="span-shared-child"] .row-select');
+    flushSync(() => childBtnA!.click());
+    expect(target.textContent).toContain('child-a-2222222222');
+
+    const toggleBtnA = target.querySelector<HTMLButtonElement>('[data-node-id="span-shared-root"] .toggle-btn');
+    flushSync(() => toggleBtnA!.click());
+    expect(target.querySelectorAll('.waterfall-row')).toHaveLength(1);
+
+    // Navigate to trace B: selection resets to root and collapsed state resets so both rows render.
+    currentParams = { traceId: TRACE_B };
+    currentUrl = new URL(`http://console.test/traces/${TRACE_B}?project_id=proj-1`);
+    flushSync();
+
+    await eventually(() => {
+      expect(target.querySelectorAll('.waterfall-row')).toHaveLength(2);
+      expect(target.textContent).toContain('root-b-p1');
+    });
+    expect(target.querySelector('[data-node-id="span-shared-root"] .row-select')?.getAttribute('aria-pressed')).toBe(
+      'true'
+    );
+
+    // Select child and collapse root in trace B (proj-1), then change only project_id to proj-2.
+    const childBtnB = target.querySelector<HTMLButtonElement>('[data-node-id="span-shared-child"] .row-select');
+    flushSync(() => childBtnB!.click());
+    expect(target.textContent).toContain('child-b-p1');
+
+    const toggleBtnB = target.querySelector<HTMLButtonElement>('[data-node-id="span-shared-root"] .toggle-btn');
+    flushSync(() => toggleBtnB!.click());
+    expect(target.querySelectorAll('.waterfall-row')).toHaveLength(1);
+
+    currentUrl = new URL(`http://console.test/traces/${TRACE_B}?project_id=proj-2`);
+    flushSync();
+
+    await eventually(() => {
+      expect(target.querySelectorAll('.waterfall-row')).toHaveLength(2);
+      expect(target.textContent).toContain('root-b-p2');
+    });
+    expect(target.querySelector('[data-node-id="span-shared-root"] .row-select')?.getAttribute('aria-pressed')).toBe(
+      'true'
+    );
   });
 });

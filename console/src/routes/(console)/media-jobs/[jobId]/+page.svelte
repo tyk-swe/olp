@@ -6,4 +6,6 @@
   let listState = mediaJobList.get();
 </script>
 
-<MediaJobsPage jobId={page.params.jobId} bind:listState />
+{#key page.params.jobId}
+  <MediaJobsPage jobId={page.params.jobId} bind:listState />
+{/key}

@@ -3,4 +3,6 @@
   import RouteRevisionHistory from '#lib/features/routes/revisions/RouteRevisionHistory.svelte';
 </script>
 
-<RouteRevisionHistory routeId={page.params.routeId ?? ''} />
+{#key page.params.routeId}
+  <RouteRevisionHistory routeId={page.params.routeId ?? ''} />
+{/key}

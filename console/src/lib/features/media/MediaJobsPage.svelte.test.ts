@@ -1,16 +1,27 @@
-import { flushSync } from 'svelte';
+import { flushSync, getAllContexts, mount, unmount } from 'svelte';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { routes, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState } from '#test/mount.js';
-import type { MediaJob } from './api.js';
-import { MEDIA_JOB_POLL_INTERVAL, mediaJobFilters, type MediaJobListState } from './mediaJobListState.js';
+import { clickButton, findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
+import { mediaJobKeys, type MediaJob } from './api.js';
+import { MEDIA_JOB_POLL_INTERVAL, mediaJobFilters, mediaJobList, type MediaJobListState } from './mediaJobListState.js';
 import MediaJobsPage from './MediaJobsPage.svelte';
+import MediaJobDetailRoute from '../../../routes/(console)/media-jobs/[jobId]/+page.svelte';
 
-const mockPage = vi.hoisted(() => ({ url: new URL('http://console.test/media-jobs') }));
+let currentUrl = $state(new URL('http://console.test/media-jobs'));
+let currentParams = $state<{ jobId?: string }>({});
 
-vi.mock('$app/state', () => ({ page: mockPage }));
+vi.mock('$app/state', () => ({
+  page: {
+    get url() {
+      return currentUrl;
+    },
+    get params() {
+      return currentParams;
+    }
+  }
+}));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 
@@ -49,7 +60,8 @@ function emptyListState(): MediaJobListState {
 }
 
 beforeEach(() => {
-  mockPage.url = new URL('http://console.test/media-jobs');
+  currentUrl = new URL('http://console.test/media-jobs');
+  currentParams = {};
 });
 
 describe('MediaJobsPage live refresh control', () => {
@@ -125,7 +137,7 @@ describe('MediaJobsPage live refresh control', () => {
       vi.useRealTimers();
     });
 
-    mockPage.url = new URL('http://console.test/media-jobs?state=invalid_state');
+    currentUrl = new URL('http://console.test/media-jobs?state=invalid_state');
     const listHandler = vi.fn().mockReturnValue({ items: [makeJob()] });
     serve(routes({ 'GET /api/v1/media-jobs': listHandler }), ['read']);
 
@@ -193,5 +205,101 @@ describe('MediaJobsPage live refresh control', () => {
 
     await vi.advanceTimersByTimeAsync(MEDIA_JOB_POLL_INTERVAL);
     await eventually(() => expect(job2Handler).toHaveBeenCalledTimes(2));
+  });
+
+  it('scopes in-flight refreshNow cache writes to the captured targetJobId when jobId changes', async () => {
+    const job1 = makeJob({ id: 'job-1', route: 'videos/one', state: 'succeeded', content_available: true });
+    const job2 = makeJob({ id: 'job-2', route: 'videos/two', state: 'succeeded', content_available: true });
+
+    let resolveRefresh!: (response: Response) => void;
+    const refreshCalled = vi.fn();
+
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        if (request.method === 'GET' && url.pathname === '/api/v1/media-jobs/job-1') return json(job1);
+        if (request.method === 'GET' && url.pathname === '/api/v1/media-jobs/job-2') return json(job2);
+        if (request.method === 'POST' && url.pathname === '/api/v1/media-jobs/job-1/refresh') {
+          refreshCalled();
+          return new Promise<Response>((resolve) => {
+            resolveRefresh = resolve;
+          });
+        }
+        return json({ title: 'not found' }, 404);
+      },
+      ['read', 'configure']
+    );
+
+    const props = $state({ jobId: 'job-1', listState: emptyListState() });
+    const { target, client } = mountWithState(MediaJobsPage, props, { attach: true });
+
+    await eventually(() => expect(target.textContent).toContain('videos/one'));
+
+    clickButton(target, 'Refresh now');
+    await eventually(() => expect(refreshCalled).toHaveBeenCalledTimes(1));
+
+    props.jobId = 'job-2';
+    flushSync();
+    await eventually(() => expect(target.textContent).toContain('videos/two'));
+
+    resolveRefresh(json({ ...job1, progress_percent: 99 }));
+    await eventually(() => {
+      expect(client.getQueryData<MediaJob>(mediaJobKeys.detail('job-1'))?.progress_percent).toBe(99);
+    });
+    expect(client.getQueryData<MediaJob>(mediaJobKeys.detail('job-2'))?.id).toBe('job-2');
+    expect(client.getQueryData<MediaJob>(mediaJobKeys.detail('job-2'))?.route).toBe('videos/two');
+  });
+
+  it('remounts media detail route on jobId change, resetting downloadVariant and actionError while preserving listState', async () => {
+    const job1 = makeJob({ id: 'job-1', route: 'videos/first', state: 'succeeded', content_available: true });
+    const job2 = makeJob({ id: 'job-2', route: 'videos/second', state: 'succeeded', content_available: true });
+
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        if (request.method === 'GET' && url.pathname === '/api/v1/media-jobs/job-1') return json(job1);
+        if (request.method === 'GET' && url.pathname === '/api/v1/media-jobs/job-2') return json(job2);
+        if (request.method === 'POST' && url.pathname === '/api/v1/media-jobs/job-1/refresh') {
+          return problem(502, 'Media refresh failed upstream');
+        }
+        return json({ title: 'not found' }, 404);
+      },
+      ['read', 'configure']
+    );
+
+    currentUrl = new URL('http://console.test/media-jobs/job-1');
+    currentParams = { jobId: 'job-1' };
+
+    const { target, value } = mountState(
+      ({ target }) => {
+        mediaJobList.init(() => (currentParams.jobId ? `/${currentParams.jobId}` : ''));
+        const sharedListState = mediaJobList.get();
+        sharedListState.route = 'preserved-media-filter';
+        const component = mount(MediaJobDetailRoute, { target, context: getAllContexts() });
+        return { sharedListState, component };
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(value.component));
+
+    await eventually(() => expect(target.textContent).toContain('videos/first'));
+
+    const variantSelect = findControl(target, 'Variant', HTMLSelectElement);
+    expect(variantSelect.value).toBe('video');
+    setFieldValue(variantSelect, 'thumbnail');
+    expect(variantSelect.value).toBe('thumbnail');
+
+    clickButton(target, 'Refresh now');
+    await eventually(() => expect(target.textContent).toContain('Media refresh failed upstream'));
+
+    // Navigate to job-2 on the same dynamic route.
+    currentUrl = new URL('http://console.test/media-jobs/job-2');
+    currentParams = { jobId: 'job-2' };
+    flushSync();
+
+    await eventually(() => expect(target.textContent).toContain('videos/second'));
+    expect(target.textContent).not.toContain('Media refresh failed upstream');
+    expect(findControl(target, 'Variant', HTMLSelectElement).value).toBe('video');
+    expect(value.sharedListState.route).toBe('preserved-media-filter');
   });
 });
