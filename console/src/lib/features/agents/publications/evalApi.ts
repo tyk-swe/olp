@@ -25,13 +25,6 @@ export const listEvalDatasets = async (projectId?: string, signal?: AbortSignal)
 export const createEvalDataset = async (input: EvalDatasetWrite, requestId: string) =>
   unwrap(await apiClient.POST('/api/v1/evals/datasets', { params: { header: createHeaders(requestId) }, body: input }));
 
-export const deleteEvalDataset = async (datasetId: string, requestId: string) =>
-  ensureOk(
-    await apiClient.DELETE('/api/v1/evals/datasets/{dataset_id}', {
-      params: { path: { dataset_id: datasetId }, header: createHeaders(requestId) }
-    })
-  );
-
 export const listEvalDatasetItems = async (datasetId: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/evals/datasets/{dataset_id}/items', {
