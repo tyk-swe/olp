@@ -1,5 +1,5 @@
 import type { components } from '#lib/management/schema.js';
-import { unwrap } from '#lib/management/http.js';
+import { ensureOk, unwrap } from '#lib/management/http.js';
 import { apiClient } from '#lib/session/client.js';
 import { parseAttributionParam, serializeAttributionRow } from './attributionFilter.js';
 
@@ -24,7 +24,7 @@ export async function createSavedView(body: SavedViewCreateRequest): Promise<Sav
 }
 
 export async function deleteSavedView(id: string, etag?: string): Promise<void> {
-  unwrap(
+  ensureOk(
     await apiClient.DELETE('/api/v1/saved-views/{saved_view_id}', {
       params: { path: { saved_view_id: id }, header: etag ? { 'If-Match': etag } : undefined }
     })

@@ -58,18 +58,17 @@ func (c RouteCapabilities) clone() RouteCapabilities {
 func (s *Snapshot) compileRouteArtifacts() {
 	slugs := make([]string, 0, len(s.Routes))
 	caps := make(map[string]RouteCapabilities, len(s.Routes))
-	var wildcards []wildcardRoute
+	wildcards := make(map[string]string)
 	for slug, route := range s.Routes {
 		slugs = append(slugs, slug)
 		caps[slug] = EffectiveCapabilities(s, route)
 		if prefix, ok := ids.WildcardRoutePrefix(slug); ok {
-			wildcards = append(wildcards, wildcardRoute{prefix: prefix, slug: slug})
+			wildcards[prefix] = slug
 		}
 	}
 	slices.Sort(slugs)
-	sortWildcardRoutes(wildcards)
 	s.artifacts.routeSlugs = slugs
-	s.artifacts.wildcardRoutes = wildcards
+	s.artifacts.wildcardByPrefix = wildcards
 	s.artifacts.routeCapabilities = caps
 }
 

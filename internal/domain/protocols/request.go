@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -102,6 +103,101 @@ func ParseDocument(family wire.Format, doc oif.Document, model string) (*wire.Re
 	return parseDocument(family, doc, model, "")
 }
 
+// ValidateAnthropicValue validates an Anthropic request object already parsed
+// into an oif.Value without reparsing or materializing a field map.
+func ValidateAnthropicValue(family wire.Format, root oif.Value) error {
+	if family.Surface() != "anthropic" {
+		return requestError("", "expected an Anthropic protocol family")
+	}
+	_, _, err := validateAnthropicValue(family, root, "")
+	return err
+}
+
+func validateAnthropicValue(family wire.Format, root oif.Value, expectedModel string) (string, bool, error) {
+	if root.Kind() != oif.Object {
+		return "", false, requestError("", "expected a JSON object")
+	}
+	model := chars(member(root, "model"))
+	stream := false
+	if sv := member(root, "stream"); wire.Present(sv) {
+		if sv.Kind() != oif.Boolean {
+			return "", false, requestError("stream", "stream must be a boolean")
+		}
+		stream = sv.Raw() == "true"
+	}
+	messages := member(root, "messages")
+	if messages.Kind() != oif.Array || messages.Len() == 0 {
+		return "", false, requestError("messages", "messages must be a non-empty array")
+	}
+	if family.Operation() == "generation" {
+		mv := member(root, "max_tokens")
+		if mv.Kind() != oif.Number {
+			return "", false, requestError("max_tokens", "max_tokens must be a positive integer")
+		}
+		n, err := strconv.ParseInt(mv.Raw(), 10, 64)
+		if err != nil || n < 1 {
+			return "", false, requestError("max_tokens", "max_tokens must be a positive integer")
+		}
+	}
+	if err := validateAnthropicControlsValue(root); err != nil {
+		return "", false, err
+	}
+	for i := range messages.Len() {
+		msg := messages.Elem(i)
+		if msg.Kind() != oif.Object {
+			return "", false, requestError("", "expected a JSON object")
+		}
+		if role := chars(member(msg, "role")); role != "user" && role != "assistant" && role != "system" {
+			return "", false, requestError("messages.role", "Anthropic messages require user, assistant or system roles")
+		}
+		if !wire.Present(member(msg, "content")) {
+			return "", false, requestError("messages.content", "message content is required")
+		}
+	}
+	if (expectedModel == "" && !ids.ValidRouteSlug(model)) || (expectedModel != "" && model != expectedModel) {
+		return "", false, requestError("model", "model must name a published route slug")
+	}
+	if family.Operation() != "generation" && stream {
+		return "", false, requestError("stream", "token counting supports unary requests only")
+	}
+	return model, stream, nil
+}
+
+func validateAnthropicControlsValue(root oif.Value) error {
+	for _, spec := range [...]struct {
+		name     string
+		min, max int64
+	}{
+		{"max_tokens", 1, 4294967295},
+		{"top_k", 0, 2147483647},
+	} {
+		if v := member(root, spec.name); wire.Present(v) {
+			n, ok := wire.ParseCount(v.Raw())
+			if !ok || n < spec.min || n > spec.max {
+				return requestError(spec.name, "expected an integer within the protocol range")
+			}
+		}
+	}
+	for _, spec := range [...]struct {
+		name     string
+		min, max float64
+	}{
+		{"temperature", 0, 2},
+		{"top_p", 0, 1},
+	} {
+		if v := member(root, spec.name); wire.Present(v) {
+			if v.Kind() != oif.Number {
+				return requestError(spec.name, "numeric parameter is outside the protocol range")
+			}
+			n, err := strconv.ParseFloat(v.Raw(), 64)
+			if err != nil || n < spec.min || n > spec.max {
+				return requestError(spec.name, "numeric parameter is outside the protocol range")
+			}
+		}
+	}
+	return nil
+}
+
 func parseDocument(family wire.Format, doc oif.Document, model, expectedModel string) (*wire.Request, error) {
 	if family.Surface() == "openai" {
 		return openai.ParseDocumentForModel(family, doc, expectedModel)
@@ -109,79 +205,49 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 	if family.Surface() == "native" {
 		return parseNativeGeneration(family, doc, model)
 	}
-	// The members that carry the conversation are read from the document, so
-	// they are not copied into the fields.
-	f := doc.FieldsWithout("messages", "contents", "generateContentRequest")
-	if f == nil {
+	root := doc.Root()
+	if root.Kind() != oif.Object {
 		return nil, requestError("", "expected a JSON object")
 	}
-	root := doc.Root()
-	stream := family == wire.GeminiStream
 	if family.Surface() == "anthropic" {
-		model = str(f["model"])
-		if present(f["stream"]) {
-			if err := json.Unmarshal(f["stream"], &stream); err != nil {
-				return nil, requestError("stream", "stream must be a boolean")
-			}
-		}
-		messages := member(root, "messages")
-		if messages.Kind() != oif.Array || messages.Len() == 0 {
-			return nil, requestError("messages", "messages must be a non-empty array")
-		}
-		if family.Operation() == "generation" {
-			var n int64
-			if json.Unmarshal(f["max_tokens"], &n) != nil || n < 1 {
-				return nil, requestError("max_tokens", "max_tokens must be a positive integer")
-			}
-		}
-		if err := validateNativeControls(f, false); err != nil {
+		anthropicModel, stream, err := validateAnthropicValue(family, root, expectedModel)
+		if err != nil {
 			return nil, err
 		}
-		for i := range messages.Len() {
-			msg := messages.Elem(i)
-			if msg.Kind() != oif.Object {
-				return nil, requestError("", "expected a JSON object")
-			}
-			if role := chars(member(msg, "role")); role != "user" && role != "assistant" && role != "system" {
-				return nil, requestError("messages.role", "Anthropic messages require user, assistant or system roles")
-			}
-			if !wire.Present(member(msg, "content")) {
-				return nil, requestError("messages.content", "message content is required")
-			}
+		return wire.NewRequest(family, anthropicModel, stream, doc)
+	}
+	stream := family == wire.GeminiStream
+	content := root
+	if wrapped := member(root, "generateContentRequest"); wire.Present(wrapped) {
+		if family != wire.GeminiCount || wire.Present(member(root, "contents")) {
+			return nil, requestError("generateContentRequest", "countTokens accepts either contents or generateContentRequest")
 		}
-	} else {
-		content := root
-		if wrapped := member(root, "generateContentRequest"); wire.Present(wrapped) {
-			if family != wire.GeminiCount || wire.Present(member(root, "contents")) {
-				return nil, requestError("generateContentRequest", "countTokens accepts either contents or generateContentRequest")
-			}
-			if wrapped.Kind() != oif.Object {
-				return nil, requestError("", "expected a JSON object")
-			}
-			content = wrapped
+		if wrapped.Kind() != oif.Object {
+			return nil, requestError("", "expected a JSON object")
 		}
-		// The controls are in the generation config, and nothing else of the
-		// request is read for them.
-		controls := Object{}
-		if config := member(content, "generationConfig"); config.Kind() != oif.Absent {
-			controls["generationConfig"] = config.Bytes()
+		content = wrapped
+	}
+	// The controls are in the generation config, and nothing else of the
+	// request is read for them.
+	controls := Object{}
+	if config := member(content, "generationConfig"); config.Kind() != oif.Absent {
+		controls["generationConfig"] = config.Bytes()
+	}
+	if err := validateNativeControls(controls, true); err != nil {
+		return nil, err
+	}
+	contents := member(content, "contents")
+	if contents.Kind() != oif.Array || contents.Len() == 0 {
+		return nil, requestError("contents", "contents must be a non-empty array")
+	}
+	for i := range contents.Len() {
+		msg := contents.Elem(i)
+		if msg.Kind() != oif.Object {
+			return nil, requestError("", "expected a JSON object")
 		}
-		if err := validateNativeControls(controls, true); err != nil {
-			return nil, err
-		}
-		contents := member(content, "contents")
-		if contents.Kind() != oif.Array || contents.Len() == 0 {
-			return nil, requestError("contents", "contents must be a non-empty array")
-		}
-		for i := range contents.Len() {
-			msg := contents.Elem(i)
-			if msg.Kind() != oif.Object {
-				return nil, requestError("", "expected a JSON object")
-			}
-			parts := member(msg, "parts")
-			if parts.Kind() != oif.Array || parts.Len() == 0 {
-				return nil, requestError("contents.parts", "content parts must be a non-empty array")
-			}
+		parts := member(msg, "parts")
+		if parts.Kind() != oif.Array || parts.Len() == 0 {
+			return nil, requestError("contents.parts", "content parts must be a non-empty array")
 		}
 	}
 	if (expectedModel == "" && !ids.ValidRouteSlug(model)) || (expectedModel != "" && model != expectedModel) {
@@ -189,9 +255,6 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 	}
 	if family.Operation() != "generation" && stream {
 		return nil, requestError("stream", "token counting supports unary requests only")
-	}
-	if family.Surface() == "anthropic" {
-		return wire.NewRequest(family, model, stream, doc)
 	}
 	return pathRequest(family, model, stream, doc)
 }

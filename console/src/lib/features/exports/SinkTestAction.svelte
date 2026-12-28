@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { handoffFocusOnUnmount, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
@@ -75,10 +76,13 @@
     guidance: 'Check the destination URL, credentials, and sink settings, then try again.'
   };
 
+  const id = $props.id();
+  const triggerId = `${id}-trigger`;
   const action = useAction();
   let open = $state(false);
   let canceled = $state(false);
   let result = $state.raw<TestDeliveryResult | null>(null);
+  let panelEl = $state<HTMLElement>();
   let controller: AbortController | null = null;
 
   function abortActive() {
@@ -118,10 +122,13 @@
     execute();
   }
 
-  function cancelTest() {
+  function cancelTest(origin?: Element | null) {
     abortActive();
     result = null;
     canceled = true;
+    if (presentation === 'inline') {
+      void restoreFocusAfterUnmount('[data-inline-dismiss]', { origin, container: () => panelEl });
+    }
   }
 
   function close() {
@@ -165,6 +172,7 @@
 {/snippet}
 
 <Button
+  id={triggerId}
   {variant}
   {small}
   busy={action.busy}
@@ -176,13 +184,18 @@
 </Button>
 
 {#if open && presentation === 'inline'}
-  <section class="inline-test-panel" aria-label={`Test delivery for ${sinkName}`}>
+  <section
+    bind:this={panelEl}
+    class="inline-test-panel"
+    aria-label={`Test delivery for ${sinkName}`}
+    use:handoffFocusOnUnmount={{ target: () => document.getElementById(triggerId) }}
+  >
     {@render testStatus()}
     <div class="inline-actions">
       {#if action.busy}
-        <Button small variant="quiet" onclick={cancelTest}>Cancel test</Button>
+        <Button small variant="quiet" onclick={(event) => cancelTest(event.currentTarget)}>Cancel test</Button>
       {:else}
-        <Button small variant="quiet" onclick={close}>Dismiss</Button>
+        <Button small variant="quiet" data-inline-dismiss onclick={close}>Dismiss</Button>
       {/if}
     </div>
   </section>
@@ -193,7 +206,7 @@
       <div class="form-actions">
         <Button data-autofocus onclick={dismiss}>Close</Button>
         {#if action.busy}
-          <Button variant="secondary" onclick={cancelTest}>Cancel test</Button>
+          <Button variant="secondary" onclick={() => cancelTest()}>Cancel test</Button>
         {:else}
           <Button variant="primary" onclick={execute}>Send another test</Button>
         {/if}

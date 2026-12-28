@@ -34,6 +34,8 @@ const NUMERIC_OR_WS_RE = /^[\s\d.,+%-]*$/;
 const REMOVE_ACTION_RE = /\b(?:remove|delete)\b/i;
 const LIST_MUTATION_RE = /\.(?:filter|splice)\s*\(/;
 const FOCUS_HANDOFF_IMPORT_RE = /(?:^|\/)focusHandoff(?:\.[cm]?[jt]s)?$/;
+const FILTER_LABEL_RE = /\b(?:filter|filters|apply|search)\b/i;
+const FILTER_ATTR_RE = /filter/i;
 
 /** @param {AstNode} attr */
 function getAttrName(attr) {
@@ -545,6 +547,73 @@ function hasNonFalseRequiredAttr(attrs) {
     if (expr?.type === 'Identifier' && expr.name === 'undefined') return false;
   }
   return true;
+}
+
+/**
+ * @param {AstNode} node
+ * @param {string} token
+ * @param {SourceCodeLike} sourceCode
+ */
+function hasClassToken(node, token, sourceCode) {
+  const attrs = node.startTag?.attributes ?? [];
+  const tokenRe = new RegExp(`\\b${token}\\b`);
+  for (const attr of attrs) {
+    if (attr.type === 'SvelteDirective' && attr.kind === 'Class' && attr.key?.name?.name === token) {
+      return true;
+    }
+    if (getAttrName(attr) === 'class' && tokenRe.test(sourceCode.getText(attr))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** @param {AstNode | null | undefined} node */
+function unwrapChain(node) {
+  let current = node;
+  while (current?.type === 'ChainExpression') {
+    current = current.expression;
+  }
+  return current;
+}
+
+/** @param {AstNode | null | undefined} callee */
+function isNavigatorClipboardWriteText(callee) {
+  const writeCall = unwrapChain(callee);
+  if (
+    !writeCall ||
+    writeCall.type !== 'MemberExpression' ||
+    writeCall.computed ||
+    writeCall.property?.type !== 'Identifier' ||
+    writeCall.property.name !== 'writeText'
+  ) {
+    return false;
+  }
+
+  const clipboardAccess = unwrapChain(writeCall.object);
+  if (
+    !clipboardAccess ||
+    clipboardAccess.type !== 'MemberExpression' ||
+    clipboardAccess.computed ||
+    clipboardAccess.property?.type !== 'Identifier' ||
+    clipboardAccess.property.name !== 'clipboard'
+  ) {
+    return false;
+  }
+
+  const navigatorExpr = unwrapChain(clipboardAccess.object);
+  if (!navigatorExpr) return false;
+  if (navigatorExpr.type === 'Identifier' && navigatorExpr.name === 'navigator') {
+    return true;
+  }
+  return (
+    navigatorExpr.type === 'MemberExpression' &&
+    !navigatorExpr.computed &&
+    navigatorExpr.property?.type === 'Identifier' &&
+    navigatorExpr.property.name === 'navigator' &&
+    navigatorExpr.object?.type === 'Identifier' &&
+    (navigatorExpr.object.name === 'window' || navigatorExpr.object.name === 'globalThis')
+  );
 }
 
 /** @type {import('eslint').ESLint.Plugin} */
@@ -1276,6 +1345,144 @@ export const consoleUxPlugin = {
               if (onclickMutatesList(onclickAttr, sourceCode, scriptFunctions)) {
                 context.report({ node, messageId: 'missingFocusHandoff' });
               }
+            }
+          }
+        };
+      }
+    },
+
+    'require-filtered-table-status': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Require QueryTable components paired with filter forms to pass filtering or resultStatus for live status announcements.'
+        },
+        schema: [],
+        messages: {
+          missingFilteredTableStatus:
+            'Filtered <QueryTable> must pass filtering or resultStatus so screen reader users receive live status announcements when filters change.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const filename = context.filename ?? '';
+        if (filename.endsWith('/QueryTable.svelte') || filename.endsWith('\\QueryTable.svelte')) {
+          return {};
+        }
+
+        const sourceCode = context.sourceCode;
+        let hasFilterForm = false;
+        /** @type {Array<{ isFilterBar: boolean }>} */
+        const formStack = [];
+        /** @type {AstNode[]} */
+        const uncheckedQueryTables = [];
+
+        return {
+          /** @param {AstNode} node */
+          SvelteElement(node) {
+            const name = getElementName(node);
+            const attrs = node.startTag?.attributes ?? [];
+
+            if (name === 'QueryTable') {
+              const attrNames = new Set(attrs.map(getAttrName).filter(Boolean));
+              if (!attrNames.has('filtering') && !attrNames.has('resultStatus')) {
+                uncheckedQueryTables.push(node);
+              }
+              return;
+            }
+
+            if (node.kind === 'html' && name === 'form') {
+              const ariaLabelAttr = attrs.find(
+                /** @param {AstNode} attr */
+                (attr) => getAttrName(attr) === 'aria-label'
+              );
+              const ariaLabelText = ariaLabelAttr ? sourceCode.getText(ariaLabelAttr) : '';
+              const isFilterBar = hasClassToken(node, 'filter-bar', sourceCode);
+              if (hasClassToken(node, 'filters', sourceCode) || FILTER_ATTR_RE.test(ariaLabelText)) {
+                hasFilterForm = true;
+              }
+              formStack.push({ isFilterBar });
+              return;
+            }
+
+            if (hasFilterForm || !formStack.some((entry) => entry.isFilterBar)) return;
+
+            if (name === 'FormActions') {
+              const submitAttr = attrs.find(
+                /** @param {AstNode} attr */
+                (attr) => getAttrName(attr) === 'submit'
+              );
+              if (submitAttr && FILTER_LABEL_RE.test(sourceCode.getText(submitAttr))) {
+                hasFilterForm = true;
+              }
+              return;
+            }
+
+            if (name === 'Button' || (node.kind === 'html' && name === 'button')) {
+              const typeAttr = attrs.find(
+                /** @param {AstNode} attr */
+                (attr) => getAttrName(attr) === 'type'
+              );
+              const staticType = typeAttr ? getStaticStringAttrValue(typeAttr) : null;
+              const isSubmit = staticType === 'submit' || (node.kind === 'html' && !typeAttr);
+              if (isSubmit && FILTER_LABEL_RE.test(getButtonLabel(node, sourceCode))) {
+                hasFilterForm = true;
+              }
+              return;
+            }
+
+            if (name === 'InputField' || (node.kind === 'html' && name === 'input')) {
+              const typeAttr = attrs.find(
+                /** @param {AstNode} attr */
+                (attr) => getAttrName(attr) === 'type'
+              );
+              if (typeAttr && getStaticStringAttrValue(typeAttr)?.trim().toLowerCase() === 'search') {
+                hasFilterForm = true;
+              }
+            }
+          },
+          /** @param {AstNode} node */
+          'SvelteElement:exit'(node) {
+            if (node.kind === 'html' && getElementName(node) === 'form') {
+              formStack.pop();
+            }
+          },
+          'Program:exit'() {
+            if (!hasFilterForm) return;
+            for (const tableNode of uncheckedQueryTables) {
+              context.report({ node: tableNode, messageId: 'missingFilteredTableStatus' });
+            }
+          }
+        };
+      }
+    },
+
+    'no-direct-clipboard-write': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow direct navigator.clipboard.writeText calls outside CopyButton.svelte so copy actions announce status politely.'
+        },
+        schema: [],
+        messages: {
+          noDirectClipboardWrite:
+            'Use CopyButton (#lib/components/CopyButton.svelte) instead of calling navigator.clipboard.writeText directly so copy feedback is announced via a persistent role="status" live region.'
+        }
+      },
+      /** @param {RuleContextLike} context */
+      create(context) {
+        const filename = context.filename ?? '';
+        if (filename.endsWith('/CopyButton.svelte') || filename.endsWith('\\CopyButton.svelte')) {
+          return {};
+        }
+
+        return {
+          /** @param {AstNode} node */
+          CallExpression(node) {
+            if (isNavigatorClipboardWriteText(node.callee)) {
+              context.report({ node, messageId: 'noDirectClipboardWrite' });
             }
           }
         };
