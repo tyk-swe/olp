@@ -326,26 +326,39 @@
     border-bottom: 1px solid var(--border);
   }
   .status-strip-inputs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     gap: 0.75rem;
-    flex: 1 1 28rem;
-    justify-content: flex-end;
+    width: 100%;
   }
-  .status-code-field {
-    width: 6.5rem;
-    flex: 0 0 auto;
-  }
-  .id-lookup-field {
-    flex: 1 1 13rem;
-    max-width: 18rem;
-  }
+  .status-code-field,
+  .id-lookup-field,
   .session-id-field {
-    flex: 1 1 11rem;
-    max-width: 16rem;
+    min-width: 0;
+    width: auto;
+    max-width: none;
   }
   @container (min-width: 52rem) {
+    .status-strip-inputs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: flex-end;
+      flex: 1 1 28rem;
+      width: auto;
+    }
+    .status-code-field {
+      width: 6.5rem;
+      flex: 0 0 auto;
+    }
+    .id-lookup-field {
+      flex: 1 1 13rem;
+      max-width: 18rem;
+    }
+    .session-id-field {
+      flex: 1 1 11rem;
+      max-width: 16rem;
+    }
     .report-filters .request-fields {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
