@@ -718,4 +718,98 @@ describe('provider wizard', () => {
     flushSync();
     expect(wizard.summary()).toBeUndefined();
   });
+
+  it('batches toggled models in chunks of 64 via setProviderModels and threads ETags into activation', async () => {
+    let currentEtag = 'etag-0';
+    let state: Provider['state'] = 'draft';
+    const initialModels = [
+      providerModel({ id: 'm-disable-1', upstream_model: 'old-model-1', display_name: 'Old Model 1', enabled: true }),
+      providerModel({ id: 'm-disable-2', upstream_model: 'old-model-2', display_name: 'Old Model 2', enabled: true }),
+      ...Array.from({ length: 70 }, (_, idx) => {
+        const n = String(idx + 1).padStart(3, '0');
+        return providerModel({
+          id: `m-enable-${n}`,
+          upstream_model: `model-${n}`,
+          display_name: `Model ${n}`,
+          enabled: false
+        });
+      })
+    ];
+    const currentItems = initialModels.map((item) => ({ ...item }));
+    const saved = () =>
+      activatable({
+        state,
+        etag: currentEtag,
+        model_count: currentItems.length,
+        enabled_model_count: currentItems.filter((item) => item.enabled).length
+      });
+
+    const batchCalls: { ifMatch: string | null; modelIds: string[]; enabled: boolean }[] = [];
+    const batchPatch = vi.fn(async (request: Request) => {
+      const body = (await request.json()) as { model_ids: string[]; enabled: boolean };
+      batchCalls.push({ ifMatch: request.headers.get('If-Match'), modelIds: body.model_ids, enabled: body.enabled });
+      const changed = new Set(body.model_ids);
+      for (const item of currentItems) {
+        if (changed.has(item.id)) item.enabled = body.enabled;
+      }
+      currentEtag = `etag-${batchCalls.length}`;
+      return json(saved());
+    });
+    const singlePatch = vi.fn(() => {
+      throw new Error('Expected wizard activation to use batch PATCH instead of single-model PATCH.');
+    });
+    const activate = vi.fn((request: Request) => {
+      expect(request.headers.get('If-Match')).toBe(`"${currentEtag}"`);
+      state = 'active';
+      return json({ runtime_generation: { sequence: 99 } });
+    });
+
+    const singleEndpoints = Object.fromEntries(
+      initialModels.map((item) => [`PATCH /api/v1/providers/${savedProvider.id}/models/${item.id}`, singlePatch])
+    );
+
+    serveWizard({
+      saved,
+      endpoints: {
+        [`GET /api/v1/providers/${savedProvider.id}/models`]: () => ({ items: currentItems, provider: saved() }),
+        [`PATCH /api/v1/providers/${savedProvider.id}/models`]: batchPatch,
+        ...singleEndpoints,
+        [`POST /api/v1/providers/${savedProvider.id}/activate`]: activate
+      }
+    });
+
+    const wizard = await openWizard();
+    await wizard.save();
+
+    await wizard.press('Select all');
+    flushSync();
+
+    for (const model of [initialModels[0], initialModels[1]]) {
+      const label = Array.from(wizard.target.querySelectorAll('label.check-field')).find((el) =>
+        el.textContent?.includes(model.upstream_model)
+      );
+      expect(label).toBeDefined();
+      label?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+    }
+    flushSync();
+
+    await wizard.press('Activate provider');
+    await wizard.shows('Provider activated');
+
+    expect(singlePatch).not.toHaveBeenCalled();
+    expect(batchPatch).toHaveBeenCalledTimes(3);
+    expect(
+      batchCalls.map((call) => ({ ifMatch: call.ifMatch, count: call.modelIds.length, enabled: call.enabled }))
+    ).toEqual([
+      { ifMatch: '"etag-0"', count: 64, enabled: true },
+      { ifMatch: '"etag-1"', count: 6, enabled: true },
+      { ifMatch: '"etag-2"', count: 2, enabled: false }
+    ]);
+    expect(batchCalls[0].modelIds.concat(batchCalls[1].modelIds)).toEqual(
+      initialModels.slice(2).map((item) => item.id)
+    );
+    expect(batchCalls[2].modelIds).toEqual(['m-disable-1', 'm-disable-2']);
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(activate.mock.calls[0][0].headers.get('If-Match')).toBe('"etag-3"');
+  });
 });

@@ -1,7 +1,6 @@
 package routing
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -109,16 +108,4 @@ func BindPinnedTarget(routeSlug, pattern, model string) (string, bool) {
 		return "", false
 	}
 	return suffix, true
-}
-
-func sortWildcardRoutes(wildcards []wildcardRoute) {
-	slices.SortFunc(wildcards, func(a, b wildcardRoute) int {
-		if len(a.prefix) != len(b.prefix) {
-			if len(a.prefix) > len(b.prefix) {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.slug, b.slug)
-	})
 }

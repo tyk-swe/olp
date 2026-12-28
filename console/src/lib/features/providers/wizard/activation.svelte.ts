@@ -12,7 +12,7 @@ import {
 } from '#lib/features/routes/api.js';
 import type { BulkPublishEntry, BulkPublishReceipt } from '#lib/features/routes/bulkPublish.js';
 import { refreshProviderReceipt } from '../providerChanges';
-import { setProviderModel } from '../models/models';
+import { MAX_BATCH_MODELS, setProviderModels } from '../models/models';
 import { commitProviderActivation, type ActivationProgress } from './connectionProgress';
 import type { WizardOperation } from './operation.svelte';
 import type { SavedProvider } from './savedProvider.svelte';
@@ -69,14 +69,26 @@ export function useWizardActivation(
         'activate',
         async (isCurrent) => {
           if (progress?.phase === 'committed') return progress;
+          const toEnable: string[] = [];
+          const toDisable: string[] = [];
           for (const model of saved.items) {
             const enabled = selection().has(model.id);
             if (model.enabled === enabled) continue;
-            const current = saved.provider;
-            if (!current) return;
-            const updated = await setProviderModel(current, model.id, enabled);
-            if (!isCurrent()) return;
-            saved.record(updated, model.id, enabled);
+            if (enabled) toEnable.push(model.id);
+            else toDisable.push(model.id);
+          }
+          for (const [modelIds, enabled] of [
+            [toEnable, true],
+            [toDisable, false]
+          ] as const) {
+            for (let i = 0; i < modelIds.length; i += MAX_BATCH_MODELS) {
+              const current = saved.provider;
+              if (!current) return;
+              const chunk = modelIds.slice(i, i + MAX_BATCH_MODELS);
+              const updated = await setProviderModels(current, chunk, enabled);
+              if (!isCurrent()) return;
+              saved.record(updated, chunk, enabled);
+            }
           }
           const current = saved.provider;
           if (!current) return;

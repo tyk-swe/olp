@@ -13,6 +13,7 @@
     inventory,
     canManage,
     canPublish = false,
+    showProvider = true,
     selectedIds = new Set<string>(),
     busy,
     updating,
@@ -25,6 +26,7 @@
     inventory: ProviderModelInventory[];
     canManage: boolean;
     canPublish?: boolean;
+    showProvider?: boolean;
     selectedIds?: ReadonlySet<string>;
     busy: boolean;
     updating: boolean;
@@ -64,11 +66,11 @@
   key={(entry) => `${entry.provider_id}-${entry.model.id}`}
   label="Provider models"
   busy={updating}
-  tableClass="model-inventory-table"
+  tableClass={showProvider ? 'model-inventory-table' : 'model-inventory-table scoped-provider-table'}
   columns={[
     ...(canSelect ? [{ label: 'Select', class: 'select-col', header: selectionHeader }] : []),
     { label: 'Model', class: 'model-col' },
-    { label: 'Provider', class: 'provider-col' },
+    ...(showProvider ? [{ label: 'Provider', class: 'provider-col' }] : []),
     { label: 'Context', class: 'num-col' },
     { label: 'Max output', class: 'num-col' },
     { label: 'Price (in / out / 1M)', class: 'price-cell' },
@@ -111,23 +113,37 @@
         </details>
       {/if}
     </td>
-    <td class="provider-col">
-      <a class="table-link" href={resolve(`providers/${entry.provider_id}`)}>
-        {entry.provider_name}
-      </a>
-      <br />
-      <StatusBadge label={stateLabel(entry.provider_kind)} />
-    </td>
+    {#if showProvider}
+      <td class="provider-col">
+        <a class="table-link" href={resolve(`providers/${entry.provider_id}`)}>
+          {entry.provider_name}
+        </a>
+        <br />
+        <StatusBadge label={stateLabel(entry.provider_kind)} />
+      </td>
+    {/if}
     <td class="num-col">{formatInteger(entry.metadata.context_length)}</td>
     <td class="num-col">{formatInteger(entry.metadata.max_output_tokens)}</td>
     <td class="price-cell">
       {#if price.listed}
-        <span class="price-rates">{price.summary}</span>
+        <a
+          class="table-link price-rates"
+          href={resolve('pricing/sources')}
+          aria-label={`${price.summary} reference price for ${entry.model.display_name}`}
+        >
+          {price.summary}
+        </a>
         {#if price.cached}
           <small class="price-cached">{price.cached}</small>
         {/if}
       {:else}
-        <span class="price-unlisted">{price.summary}</span>
+        <a
+          class="table-link price-unlisted"
+          href={resolve('pricing/rate-cards')}
+          aria-label={`${price.summary}, configure rate card for ${entry.model.display_name}`}
+        >
+          {price.summary}
+        </a>
       {/if}
     </td>
     <td class="capabilities-col">
@@ -178,26 +194,38 @@
 
 <style>
   :global(.data-table.model-inventory-table) {
-    min-width: 72rem;
+    width: 100%;
+    min-width: 56rem;
+  }
+  :global(.data-table.model-inventory-table :is(th, td)) {
+    padding-inline: 0.625rem;
+  }
+  :global(.data-table.model-inventory-table thead th) {
+    height: auto;
+    line-height: 1.25;
+    white-space: normal;
+  }
+  :global(.data-table.model-inventory-table.scoped-provider-table) {
+    min-width: 60rem;
   }
   :global(.data-table.model-inventory-table .select-col) {
     width: 2.25rem;
     text-align: center;
   }
   :global(.data-table.model-inventory-table .model-col) {
-    min-width: 15rem;
+    min-width: 10.5rem;
   }
   :global(.data-table.model-inventory-table .provider-col) {
-    min-width: 10rem;
+    min-width: 7.5rem;
   }
-  :global(.data-table.model-inventory-table .num-col) {
+  :global(.data-table.model-inventory-table td.num-col) {
     white-space: nowrap;
   }
   :global(.data-table.model-inventory-table .capabilities-col) {
-    min-width: 17rem;
+    min-width: 11rem;
   }
-  :global(.data-table.model-inventory-table .eligibility-col),
-  :global(.data-table.model-inventory-table .route-col) {
+  :global(.data-table.model-inventory-table td.eligibility-col),
+  :global(.data-table.model-inventory-table td.route-col) {
     white-space: nowrap;
   }
   .eligibility-col .check-field,
@@ -255,7 +283,10 @@
     gap: 0.35rem;
   }
   .capabilities :global(.badge) {
+    max-width: 100%;
+    flex-wrap: wrap;
     gap: 0.25rem;
+    white-space: normal;
   }
   .capabilities + :global(.button) {
     margin-top: 0.35rem;

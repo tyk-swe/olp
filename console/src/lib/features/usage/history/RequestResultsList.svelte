@@ -214,11 +214,11 @@
   </a>
 {/snippet}
 
-{#if !queryProblem && listState.applied.session_id && requests.data && !requests.isPending && !requests.isError && !requests.isPlaceholderData}
+{#if !queryProblem && listState.applied.session_id}
   <SessionTimeline
     bind:this={timeline}
     bind:maxLatencyMs={sessionMaxLatencyMs}
-    items={requests.data.items}
+    items={requests.data?.items ?? []}
     sessionId={listState.applied.session_id}
     applied={listState.applied}
     pollInterval={pollPaused ? false : pollInterval}
