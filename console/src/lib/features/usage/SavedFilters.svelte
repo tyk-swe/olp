@@ -1,11 +1,13 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { projectOptions } from '#lib/domain/options.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -32,7 +34,6 @@
   let projectId = $state('');
   let selectedId = $state('');
   let error = $state('');
-  let copied = $state(false);
 
   const authenticated = $derived(Boolean(role.user));
   const canShareInstallation = $derived(role.globalScope && (role.role === 'owner' || role.role === 'operator'));
@@ -54,6 +55,11 @@
   const views = $derived(viewsQuery.data ?? []);
   const viewGroups = $derived(groupSavedViews(views));
   const selectedView = $derived(views.find((entry) => entry.id === selectedId) ?? null);
+  const selectedDirectUrl = $derived(
+    selectedView && typeof window !== 'undefined'
+      ? savedViewDirectUrl(window.location.origin, window.location.pathname, scope, selectedView.filters)
+      : ''
+  );
 
   const saveMutation = createMutation(() => ({
     mutationFn: () => {
@@ -70,6 +76,7 @@
       selectedId = created.id;
       name = '';
       error = '';
+      notify(`Saved view “${created.name}”.`);
       void queryClient.invalidateQueries({ queryKey: savedViewKeys.list(scope) });
     },
     onError: (err) => {
@@ -78,13 +85,16 @@
   }));
 
   const removeMutation = createMutation(() => ({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!selectedView) throw new Error('Choose a saved view to delete.');
-      return deleteSavedView(selectedView.id, selectedView.etag);
+      const target = selectedView;
+      await deleteSavedView(target.id, target.etag);
+      return target;
     },
-    onSuccess: () => {
+    onSuccess: (deleted) => {
       selectedId = '';
       error = '';
+      notify(`Deleted view “${deleted.name}”.`);
       void queryClient.invalidateQueries({ queryKey: savedViewKeys.list(scope) });
     },
     onError: (err) => {
@@ -110,21 +120,6 @@
     if (!selectedView) return;
     apply(savedViewFiltersToSearch(scope, selectedView.filters));
   }
-
-  async function copyLink() {
-    if (!selectedView) return;
-    const url = savedViewDirectUrl(window.location.origin, window.location.pathname, scope, selectedView.filters);
-    try {
-      await navigator.clipboard.writeText(url);
-      copied = true;
-      error = '';
-      setTimeout(() => {
-        copied = false;
-      }, 2000);
-    } catch {
-      error = 'Clipboard access is unavailable in this browser.';
-    }
-  }
 </script>
 
 <details class="saved-views">
@@ -139,9 +134,13 @@
         bind:value={selectedId}
       />
       <Button disabled={!selectedView || !authenticated} onclick={applySelected}>Apply view</Button>
-      <Button variant="secondary" disabled={!selectedView || !authenticated} onclick={copyLink}>
-        {copied ? 'Link copied' : 'Copy link'}
-      </Button>
+      <CopyButton
+        value={selectedDirectUrl}
+        label="Copy link"
+        copiedLabel="Link copied"
+        disabled={!selectedView || !authenticated}
+        class="button button-secondary"
+      />
       <Button
         variant="quiet"
         busy={removeMutation.isPending}
