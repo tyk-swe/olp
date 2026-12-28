@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -377,5 +378,224 @@ func TestWildcardSnapshotAndBehaviorValidation(t *testing.T) {
 	}
 	if err := (Behavior{UncatalogedModels: "bogus"}).Validate("anthropic/*", nil); err == nil {
 		t.Fatal("expected bogus uncataloged_models value to be rejected")
+	}
+}
+
+func TestCompiledZeroWildcardSnapshotResolution(t *testing.T) {
+	t.Parallel()
+	providerID := uuid.NewString()
+	provider := testWildcardProvider(providerID, "claude-sonnet-4-6")
+
+	snap := &Snapshot{
+		Generation: Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		Providers:  map[string]Provider{providerID: provider},
+		Routes: map[string]Route{
+			"anthropic/claude-sonnet-4-6": testWildcardRoute("anthropic/claude-sonnet-4-6", providerID, "claude-sonnet-4-6", Behavior{}),
+			"openai/gpt-5":                testWildcardRoute("openai/gpt-5", providerID, "gpt-5", Behavior{}),
+		},
+	}
+	if err := snap.Compile(); err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	if snap.artifacts.wildcardByPrefix == nil {
+		t.Fatal("expected compiled zero-wildcard snapshot to have non-nil wildcardByPrefix")
+	}
+	if len(snap.artifacts.wildcardByPrefix) != 0 {
+		t.Fatalf("expected empty wildcardByPrefix, got %v", snap.artifacts.wildcardByPrefix)
+	}
+
+	if r, suffix, ok := snap.ResolveRoute("anthropic/claude-sonnet-4-6"); !ok || r.Slug != "anthropic/claude-sonnet-4-6" || suffix != "" {
+		t.Fatalf("exact hit got (%q, %q, %v)", r.Slug, suffix, ok)
+	}
+	for _, miss := range []string{"anthropic/other", "missing", "", "/leading", "openai/gpt-5/extra"} {
+		if r, suffix, ok := snap.ResolveRoute(miss); ok {
+			t.Errorf("ResolveRoute(%q) = (%q, %q, true), want false", miss, r.Slug, suffix)
+		}
+	}
+}
+
+func TestWildcardNestedPrefixPrecedenceAndInvalidLongestSuffix(t *testing.T) {
+	t.Parallel()
+	providerID := uuid.NewString()
+	provider := testWildcardProvider(providerID, "claude-sonnet-4-6")
+
+	uncompiled := &Snapshot{
+		Generation: Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		Providers:  map[string]Provider{providerID: provider},
+		Routes: map[string]Route{
+			"org/*":              testWildcardRoute("org/*", providerID, "*", Behavior{}),
+			"org/team/*":         testWildcardRoute("org/team/*", providerID, "*", Behavior{}),
+			"org/team/project/*": testWildcardRoute("org/team/project/*", providerID, "*", Behavior{}),
+		},
+	}
+	compiled := uncompiled.Clone()
+	if err := compiled.Compile(); err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	if uncompiled.artifacts.wildcardByPrefix != nil {
+		t.Fatal("expected uncompiled snapshot to keep wildcardByPrefix nil")
+	}
+
+	validCases := []struct {
+		slug       string
+		wantRoute  string
+		wantSuffix string
+	}{
+		{slug: "org/model-a", wantRoute: "org/*", wantSuffix: "model-a"},
+		{slug: "org/other/model-a", wantRoute: "org/*", wantSuffix: "other/model-a"},
+		{slug: "org/team/model-b", wantRoute: "org/team/*", wantSuffix: "model-b"},
+		{slug: "org/team/sub/model-b", wantRoute: "org/team/*", wantSuffix: "sub/model-b"},
+		{slug: "org/team/project/model-c", wantRoute: "org/team/project/*", wantSuffix: "model-c"},
+		{slug: "org/team/project/v2/model-c", wantRoute: "org/team/project/*", wantSuffix: "v2/model-c"},
+	}
+
+	// Invalid suffixes on a longer matching prefix must be rejected immediately
+	// without falling back to a shorter matching prefix.
+	invalidCases := []string{
+		"org/team/",
+		"org/team/project/",
+		"org/team//model",
+		"org/team/project//model",
+		"org/team/a//b",
+		"org/team/../secret",
+		"org/team/project/../secret",
+		"org/team/project/a/../b",
+		"org/team/project/bad model",
+		"org/team/.",
+		"no-slash",
+		"",
+		"/org/model-a",
+		"unknown/team/model",
+	}
+
+	for _, tc := range []struct {
+		name string
+		snap *Snapshot
+	}{
+		{name: "compiled", snap: compiled},
+		{name: "uncompiled", snap: uncompiled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, vc := range validCases {
+				r, suffix, ok := tc.snap.ResolveRoute(vc.slug)
+				if !ok || r.Slug != vc.wantRoute || suffix != vc.wantSuffix {
+					t.Errorf("ResolveRoute(%q) = (%q, %q, %v), want (%q, %q, true)", vc.slug, r.Slug, suffix, ok, vc.wantRoute, vc.wantSuffix)
+				}
+			}
+			for _, bad := range invalidCases {
+				if r, suffix, ok := tc.snap.ResolveRoute(bad); ok {
+					t.Errorf("ResolveRoute(%q) = (%q, %q, true), want false", bad, r.Slug, suffix)
+				}
+			}
+		})
+	}
+}
+
+func TestViewWithRouteClearsWildcardIndexAndResolvesOverride(t *testing.T) {
+	t.Parallel()
+	providerID := uuid.NewString()
+	provider := testWildcardProvider(providerID, "claude-sonnet-4-6")
+
+	snap := &Snapshot{
+		Generation: Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		Providers:  map[string]Provider{providerID: provider},
+		Routes: map[string]Route{
+			"anthropic/*": testWildcardRoute("anthropic/*", providerID, "*", Behavior{}),
+		},
+	}
+	view, err := snap.CompiledView()
+	if err != nil {
+		t.Fatalf("CompiledView() error = %v", err)
+	}
+
+	// Override with a different wildcard route.
+	overrideWildcard := testWildcardRoute("openai/*", providerID, "*", Behavior{})
+	withWildcard := view.WithRoute(overrideWildcard)
+	if withWildcard.snapshot.artifacts.wildcardByPrefix != nil {
+		t.Fatal("expected View.WithRoute to clear wildcardByPrefix")
+	}
+	if r, suffix, ok := withWildcard.ResolveRoute("openai/gpt-5"); !ok || r.Slug != "openai/*" || suffix != "gpt-5" {
+		t.Fatalf("override wildcard ResolveRoute(openai/gpt-5) = (%q, %q, %v)", r.Slug, suffix, ok)
+	}
+	if _, _, ok := withWildcard.ResolveRoute("anthropic/claude-sonnet-4-6"); ok {
+		t.Fatal("expected previous wildcard route not to resolve after WithRoute override")
+	}
+
+	// Override with an exact route.
+	overrideExact := testWildcardRoute("exact/model", providerID, "claude-sonnet-4-6", Behavior{})
+	withExact := view.WithRoute(overrideExact)
+	if r, suffix, ok := withExact.ResolveRoute("exact/model"); !ok || r.Slug != "exact/model" || suffix != "" {
+		t.Fatalf("override exact ResolveRoute(exact/model) = (%q, %q, %v)", r.Slug, suffix, ok)
+	}
+	if _, _, ok := withExact.ResolveRoute("anthropic/claude-sonnet-4-6"); ok {
+		t.Fatal("expected previous wildcard route not to resolve after exact WithRoute override")
+	}
+
+	// Original view remains intact.
+	if r, suffix, ok := view.ResolveRoute("anthropic/claude-sonnet-4-6"); !ok || r.Slug != "anthropic/*" || suffix != "claude-sonnet-4-6" {
+		t.Fatalf("original view ResolveRoute(anthropic/claude-sonnet-4-6) = (%q, %q, %v)", r.Slug, suffix, ok)
+	}
+}
+
+func benchmarkSnapshotWithRoutes(b *testing.B, count int, wildcard bool) *Snapshot {
+	b.Helper()
+	providerID := uuid.NewString()
+	provider := testWildcardProvider(providerID, "model-0")
+	routes := make(map[string]Route, count)
+	for i := range count {
+		if wildcard {
+			slug := fmt.Sprintf("ns-%04d/team/*", i)
+			routes[slug] = testWildcardRoute(slug, providerID, "*", Behavior{})
+		} else {
+			slug := fmt.Sprintf("ns-%04d/model", i)
+			routes[slug] = testWildcardRoute(slug, providerID, "model-0", Behavior{})
+		}
+	}
+	snap := &Snapshot{
+		Generation: Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		Providers:  map[string]Provider{providerID: provider},
+		Routes:     routes,
+	}
+	if err := snap.Compile(); err != nil {
+		b.Fatalf("Compile() error = %v", err)
+	}
+	return snap
+}
+
+func BenchmarkResolveRoute(b *testing.B) {
+	for _, count := range []int{10, 100, 1000} {
+		b.Run(fmt.Sprintf("zero_wildcard_miss_%d", count), func(b *testing.B) {
+			snap := benchmarkSnapshotWithRoutes(b, count, false)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				if _, _, ok := snap.resolveRoute("missing/team/model"); ok {
+					b.Fatal("unexpected hit")
+				}
+			}
+		})
+
+		b.Run(fmt.Sprintf("wildcard_miss_%d", count), func(b *testing.B) {
+			snap := benchmarkSnapshotWithRoutes(b, count, true)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				if _, _, ok := snap.resolveRoute("missing/team/model"); ok {
+					b.Fatal("unexpected hit")
+				}
+			}
+		})
+
+		b.Run(fmt.Sprintf("wildcard_hit_%d", count), func(b *testing.B) {
+			snap := benchmarkSnapshotWithRoutes(b, count, true)
+			target := fmt.Sprintf("ns-%04d/team/claude-sonnet-4-6", count-1)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				if _, _, ok := snap.resolveRoute(target); !ok {
+					b.Fatal("expected hit")
+				}
+			}
+		})
 	}
 }

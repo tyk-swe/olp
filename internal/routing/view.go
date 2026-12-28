@@ -324,14 +324,23 @@ func (s *Snapshot) resolveRoute(slug string) (Route, string, bool) {
 	if route, ok := s.Routes[slug]; ok {
 		return route, "", true
 	}
-	if s.artifacts.wildcardRoutes != nil {
-		for _, w := range s.artifacts.wildcardRoutes {
-			if suffix, ok := strings.CutPrefix(slug, w.prefix); ok {
+	if s.artifacts.wildcardByPrefix != nil {
+		if len(s.artifacts.wildcardByPrefix) == 0 {
+			return Route{}, "", false
+		}
+		for end := len(slug); end > 0; {
+			slash := strings.LastIndexByte(slug[:end], '/')
+			if slash < 0 {
+				break
+			}
+			if routeSlug, ok := s.artifacts.wildcardByPrefix[slug[:slash+1]]; ok {
+				suffix := slug[slash+1:]
 				if !ids.ValidWildcardModelSuffix(suffix) {
 					return Route{}, "", false
 				}
-				return s.Routes[w.slug], suffix, true
+				return s.Routes[routeSlug], suffix, true
 			}
+			end = slash
 		}
 		return Route{}, "", false
 	}
@@ -451,7 +460,7 @@ func (v *View) WithRoute(route Route) *View {
 	snapshot.Routes = map[string]Route{route.Slug: cloneRoute(route)}
 	snapshot.policies = nil
 	snapshot.artifacts.routeSlugs = nil
-	snapshot.artifacts.wildcardRoutes = nil
+	snapshot.artifacts.wildcardByPrefix = nil
 	snapshot.artifacts.routeCapabilities = nil
 	return &View{snapshot: &snapshot}
 }
