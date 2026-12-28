@@ -199,6 +199,28 @@ func computeWallDurationMS(reqMinStart, reqMaxEnd *time.Time, spanMinNanos, span
 	return &ms
 }
 
+func attemptUsageFactsJoin(includeCacheWrite bool) string {
+	cacheWrite := ""
+	if includeCacheWrite {
+		cacheWrite = "\n\t\t\t\tSUM(f.cache_write_input_tokens)::bigint AS cache_write_input_tokens,"
+	}
+	return `
+		FROM olp.requests r
+		LEFT JOIN LATERAL (
+			SELECT SUM(f.input_tokens)::bigint AS input_tokens,
+				SUM(f.output_tokens)::bigint AS output_tokens,
+				SUM(f.cached_input_tokens)::bigint AS cached_input_tokens,` + cacheWrite + `
+				SUM(f.estimated_cost) AS estimated_cost,
+				SUM(f.charge) AS charge,
+				btrim(MAX(f.currency)) AS currency,
+				BOOL_OR(f.unpriced) AS unpriced
+			FROM olp.attempt_usage_facts f
+			WHERE f.request_id = r.id AND f.request_started_at = r.started_at
+			HAVING count(*) > 0
+		) u ON true
+		WHERE true`
+}
+
 // ReadTrace returns correlated gateway requests, ingested OTLP spans, and
 // server-computed totals for one OpenTelemetry trace within the caller's
 // authorized project scope. Returns pgx.ErrNoRows when no authorized requests
@@ -228,21 +250,7 @@ func ReadTrace(ctx context.Context, q database.Queryer, traceID []byte, opts Tra
 		SUM(u.estimated_cost)::text,
 		SUM(u.charge)::text,
 		btrim(MAX(u.currency)),
-		COALESCE(BOOL_OR(u.unpriced), false)
-		FROM olp.requests r
-		LEFT JOIN LATERAL (
-			SELECT SUM(f.input_tokens)::bigint AS input_tokens,
-				SUM(f.output_tokens)::bigint AS output_tokens,
-				SUM(f.cached_input_tokens)::bigint AS cached_input_tokens,
-				SUM(f.estimated_cost) AS estimated_cost,
-				SUM(f.charge) AS charge,
-				btrim(MAX(f.currency)) AS currency,
-				BOOL_OR(f.unpriced) AS unpriced
-			FROM olp.attempt_usage_facts f
-			WHERE f.request_id = r.id AND f.request_started_at = r.started_at
-			HAVING count(*) > 0
-		) u ON true
-		WHERE true`)
+		COALESCE(BOOL_OR(u.unpriced), false)` + attemptUsageFactsJoin(false))
 	reqFilters.push(&reqTotalsQuery)
 
 	var (
@@ -462,22 +470,7 @@ func ReadSessionSummary(ctx context.Context, q database.Queryer, sessionID strin
 		SUM(u.estimated_cost)::text,
 		SUM(u.charge)::text,
 		btrim(MAX(u.currency)),
-		COALESCE(SUM(CASE WHEN u.unpriced THEN 1 ELSE 0 END), 0)::bigint
-		FROM olp.requests r
-		LEFT JOIN LATERAL (
-			SELECT SUM(f.input_tokens)::bigint AS input_tokens,
-				SUM(f.output_tokens)::bigint AS output_tokens,
-				SUM(f.cached_input_tokens)::bigint AS cached_input_tokens,
-				SUM(f.cache_write_input_tokens)::bigint AS cache_write_input_tokens,
-				SUM(f.estimated_cost) AS estimated_cost,
-				SUM(f.charge) AS charge,
-				btrim(MAX(f.currency)) AS currency,
-				BOOL_OR(f.unpriced) AS unpriced
-			FROM olp.attempt_usage_facts f
-			WHERE f.request_id = r.id AND f.request_started_at = r.started_at
-			HAVING count(*) > 0
-		) u ON true
-		WHERE true`)
+		COALESCE(SUM(CASE WHEN u.unpriced THEN 1 ELSE 0 END), 0)::bigint` + attemptUsageFactsJoin(true))
 	filters.push(&query)
 
 	summary := SessionSummary{SessionID: sessionID}

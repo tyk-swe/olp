@@ -113,13 +113,15 @@ func (m *TelemetryMetrics) finalize() error {
 	return nil
 }
 
-// telemetryRows opens a CTE over retained raw requests matching the usage
-// filters, computing per-request TTFT from committed attempt first_output_ms
-// with fallback to the request's first_byte_ms, and per-request output TPS
-// from completed attempts with positive output tokens and generation duration.
-func (f Filters) telemetryRows(q *filterQuery) {
+// requestTelemetryRows opens a CTE over retained raw requests matching the
+// usage filters, computing per-request TTFT from committed attempt
+// first_output_ms with fallback to the request's first_byte_ms, and
+// per-request output TPS from completed attempts with positive output tokens
+// and generation duration.
+func (f Filters) requestTelemetryRows(q *filterQuery, firstColumn string) {
 	q.push("WITH telemetry_rows AS (" +
-		"SELECT r.started_at, r.status_code, r.error_class, r.total_latency_ms," +
+		"SELECT " + firstColumn + "," +
+		" r.status_code, r.error_class, r.total_latency_ms," +
 		" COALESCE(attempt_metrics.milliseconds, r.first_byte_ms::numeric) AS ttft_ms," +
 		" attempt_metrics.output_tps" +
 		" FROM olp.requests r" +
@@ -137,6 +139,10 @@ func (f Filters) telemetryRows(q *filterQuery) {
 	q.pushBind(" AND r.started_at < ", f.End)
 	f.telemetryDimensions(q)
 	q.push(")")
+}
+
+func (f Filters) telemetryRows(q *filterQuery) {
+	f.requestTelemetryRows(q, "r.started_at")
 }
 
 func (f Filters) telemetryDimensions(q *filterQuery) {
@@ -253,26 +259,7 @@ func (f Filters) telemetryBreakdownRows(q *filterQuery, dimension Dimension) {
 		q.push(")")
 		return
 	}
-	q.push("WITH telemetry_rows AS (" +
-		"SELECT " + dimExpr + " AS dimension," +
-		" r.status_code, r.error_class, r.total_latency_ms," +
-		" COALESCE(attempt_metrics.milliseconds, r.first_byte_ms::numeric) AS ttft_ms," +
-		" attempt_metrics.output_tps" +
-		" FROM olp.requests r" +
-		" LEFT JOIN LATERAL (" +
-		"SELECT" +
-		" min(EXTRACT(epoch FROM a.started_at - r.started_at) * 1000 + (a.routing->>'first_output_ms')::numeric)" +
-		" FILTER (WHERE a.committed AND a.routing->>'first_output_ms' IS NOT NULL) AS milliseconds," +
-		" AVG(" + attemptOutputTPSExpr + ") AS output_tps" +
-		" FROM olp.attempts a" +
-		" LEFT JOIN olp.attempt_usage_facts auf ON auf.attempt_id = a.id" +
-		" WHERE a.request_id = r.id AND a.request_started_at = r.started_at" +
-		") attempt_metrics ON true" +
-		" WHERE true")
-	q.pushBind(" AND r.started_at >= ", f.Start)
-	q.pushBind(" AND r.started_at < ", f.End)
-	f.telemetryDimensions(q)
-	q.push(")")
+	f.requestTelemetryRows(q, dimExpr+" AS dimension")
 }
 
 func readTelemetryCoverage(ctx context.Context, q database.Queryer, f Filters, now time.Time) (TelemetryCoverage, error) {

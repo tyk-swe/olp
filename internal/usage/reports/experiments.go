@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -94,25 +95,37 @@ func ReadSelectorSavings(ctx context.Context, q database.Queryer, f Filters) (Se
 	f.routeScope(&query, "route_slug")
 	f.attributionFilter(&query, "attribution")
 	query.push(" GROUP BY route_slug, selector ORDER BY route_slug, selector LIMIT " + query.bind(maxReportRows))
-	rows, err := q.Query(ctx, query.sql(), query.args...)
-	if err != nil {
-		return report, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	var err error
+	report.Items, report.Currency, err = scanCurrencyReportRows(ctx, q, query, func(rows pgx.Rows) (SelectorSavings, *string, error) {
 		var item SelectorSavings
 		var currency *string
-		if err = rows.Scan(&item.Route, &item.Selector, &item.Attempts, &item.ComparedAttempts, &item.Cost, &item.BaselineCost, &item.Savings, &currency); err != nil {
-			return report, err
+		err := rows.Scan(&item.Route, &item.Selector, &item.Attempts, &item.ComparedAttempts, &item.Cost, &item.BaselineCost, &item.Savings, &currency)
+		return item, currency, err
+	})
+	return report, err
+}
+
+func scanCurrencyReportRows[T any](ctx context.Context, q database.Queryer, query filterQuery, scan func(pgx.Rows) (T, *string, error)) ([]T, *string, error) {
+	items := []T{}
+	rows, err := q.Query(ctx, query.sql(), query.args...)
+	if err != nil {
+		return items, nil, err
+	}
+	defer rows.Close()
+	var reportCurrency *string
+	for rows.Next() {
+		item, currency, err := scan(rows)
+		if err != nil {
+			return items, reportCurrency, err
 		}
-		report.Items = append(report.Items, item)
-		report.Currency = cmp.Or(report.Currency, currency)
+		items = append(items, item)
+		reportCurrency = cmp.Or(reportCurrency, currency)
 	}
 	if err = rows.Err(); err != nil {
-		return report, err
+		return items, reportCurrency, err
 	}
-	report.Currency, err = labelCurrency(ctx, q, report.Currency)
-	return report, err
+	reportCurrency, err = labelCurrency(ctx, q, reportCurrency)
+	return items, reportCurrency, err
 }
 
 // labelCurrency is the currency the report's own rows carry, falling back to
@@ -178,28 +191,17 @@ func ReadExperiments(ctx context.Context, q database.Queryer, f Filters) (Experi
      GROUP BY pairs.route_slug, shadow.provider_id, shadow.upstream_model
      ORDER BY pairs.route_slug, shadow.provider_id, shadow.upstream_model
      LIMIT ` + query.bind(maxReportRows))
-	rows, err := q.Query(ctx, query.sql(), query.args...)
-	if err != nil {
-		return report, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	var err error
+	report.Items, report.Currency, err = scanCurrencyReportRows(ctx, q, query, func(rows pgx.Rows) (Experiment, *string, error) {
 		var item Experiment
 		var currency *string
 		p, s := &item.Primary, &item.Shadow
-		if err = rows.Scan(&item.Route, &item.ProviderID, &item.UpstreamModel, &item.Pairs,
+		err := rows.Scan(&item.Route, &item.ProviderID, &item.UpstreamModel, &item.Pairs,
 			&p.Successes, &p.MeanLatencyMS, &p.MeanFirstByteMS, &p.InputTokens, &p.OutputTokens, &p.EstimatedCost, &p.UnpricedRequests,
 			&s.Successes, &s.MeanLatencyMS, &s.MeanFirstByteMS, &s.InputTokens, &s.OutputTokens, &s.EstimatedCost, &s.UnpricedRequests,
 			&currency,
-		); err != nil {
-			return report, err
-		}
-		report.Items = append(report.Items, item)
-		report.Currency = cmp.Or(report.Currency, currency)
-	}
-	if err = rows.Err(); err != nil {
-		return report, err
-	}
-	report.Currency, err = labelCurrency(ctx, q, report.Currency)
+		)
+		return item, currency, err
+	})
 	return report, err
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/savedviews"
 )
@@ -117,16 +118,38 @@ func (s *API) listSavedViews(r *http.Request, p authz.Principal) (httpkit.Reply,
 	return httpkit.OK(savedViewListResponse{Items: items}), nil
 }
 
-func (s *API) getSavedView(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func loadSavedView(r *http.Request, p authz.Principal, q database.Queryer) (savedviews.SavedView, error) {
 	id, err := httpkit.IDParam(r, "saved_view_id")
 	if err != nil {
-		return httpkit.Reply{}, err
+		return savedviews.SavedView{}, err
 	}
-	view, err := savedviews.Get(r.Context(), s.Access.Pool, id)
+	view, err := savedviews.Get(r.Context(), q, id)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return savedviews.SavedView{}, err
 	}
 	if err := canViewSavedView(p, view); err != nil {
+		return savedviews.SavedView{}, err
+	}
+	return view, nil
+}
+
+func loadEditableSavedView(r *http.Request, p authz.Principal, q database.Queryer) (savedviews.SavedView, error) {
+	view, err := loadSavedView(r, p, q)
+	if err != nil {
+		return savedviews.SavedView{}, err
+	}
+	if err := canEditSavedView(p, view.Visibility, view.ProjectID, view.OwnerUserID); err != nil {
+		return savedviews.SavedView{}, err
+	}
+	if err := httpkit.Match(r, view.ETag); err != nil {
+		return savedviews.SavedView{}, err
+	}
+	return view, nil
+}
+
+func (s *API) getSavedView(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	view, err := loadSavedView(r, p, s.Access.Pool)
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	view.CanEdit = canEditSavedView(p, view.Visibility, view.ProjectID, view.OwnerUserID) == nil
@@ -188,21 +211,8 @@ func (s *API) createSavedView(r *http.Request, p authz.Principal) (httpkit.Reply
 }
 
 func (s *API) updateSavedView(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "saved_view_id")
+	existing, err := loadEditableSavedView(r, p, s.Access.Pool)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	existing, err := savedviews.Get(r.Context(), s.Access.Pool, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := canViewSavedView(p, existing); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := canEditSavedView(p, existing.Visibility, existing.ProjectID, existing.OwnerUserID); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := httpkit.Match(r, existing.ETag); err != nil {
 		return httpkit.Reply{}, err
 	}
 
@@ -264,21 +274,8 @@ func (s *API) updateSavedView(r *http.Request, p authz.Principal) (httpkit.Reply
 }
 
 func (s *API) deleteSavedView(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "saved_view_id")
+	existing, err := loadEditableSavedView(r, p, s.Access.Pool)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	existing, err := savedviews.Get(r.Context(), s.Access.Pool, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := canViewSavedView(p, existing); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := canEditSavedView(p, existing.Visibility, existing.ProjectID, existing.OwnerUserID); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := httpkit.Match(r, existing.ETag); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := savedviews.Delete(r.Context(), s.Access.Pool, existing.ID, existing.ETag); err != nil {
