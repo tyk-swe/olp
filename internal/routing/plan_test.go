@@ -261,6 +261,17 @@ func makeSupplyFixture(slotCount int) (Route, []rankedCandidate) {
 	return route, rows
 }
 
+func TestSupplyQueryIsolatesPublishedLimits(t *testing.T) {
+	t.Parallel()
+	route, rows := makeSupplyFixture(2)
+	query := supplyQuery(route, rows, true)
+	*query.Slots[0].Provider.Limits.RequestsPerMinute = 1
+	*query.Slots[0].Slot.RequestsPerMinute = 2
+	if *rows[0].provider.Limits.RequestsPerMinute != 1000 || *rows[0].slots[0].RequestsPerMinute != 100 {
+		t.Fatal("supply reader mutated published quota limits")
+	}
+}
+
 func TestSupplyQueryPreservesSlotsAndCapsAcrossRowReorder(t *testing.T) {
 	t.Parallel()
 	route, rows := makeSupplyFixture(12)

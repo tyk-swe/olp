@@ -231,8 +231,8 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 		}
 		var providerCopy *Provider
 		if capacity && row.decision.Eligible && len(row.slots) > 0 {
-			p := provider
-			providerCopy = &p
+			// Detach published state once per candidate before calling the supply reader.
+			providerCopy = new(cloneProvider(provider))
 		}
 		for _, slot := range row.slots {
 			if !route.CallerCostExempt {
@@ -247,7 +247,7 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 				}
 			}
 			if providerCopy != nil {
-				query.Slots = append(query.Slots, SupplySlot{Provider: providerCopy, Slot: slot, Model: row.attempt.UpstreamModel})
+				query.Slots = append(query.Slots, SupplySlot{Provider: providerCopy, Slot: cloneSlot(slot), Model: row.attempt.UpstreamModel})
 			}
 		}
 	}
