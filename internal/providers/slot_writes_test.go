@@ -16,7 +16,7 @@ func TestSlotAcceptsAtMostOneCredentialSource(t *testing.T) {
 		slot   slotInput
 		source secrets.Credential
 	}{
-		"existing version only":    {slot: slotInput{CredentialVersionID: &versionID}},
+		"existing version only":    {slot: slotInput{slotFields: slotFields{CredentialVersionID: &versionID}}},
 		"pasted credential only":   {source: secrets.Sealed{Secret: "sk-secret"}},
 		"external reference only":  {source: ref},
 		"no credential adjustment": {},

@@ -141,18 +141,11 @@ func (v *revisionRow) summary() revisionSummary {
 }
 
 func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "provider_id")
+	current, page, err := s.pagedVisibleProvider(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	page, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if _, err = visibleProvider(r.Context(), s.access.Pool, p, id); err != nil {
-		return httpkit.Reply{}, err
-	}
-	rows, err := s.access.Pool.Query(r.Context(), "SELECT "+revisionColumns+" FROM olp.provider_revisions WHERE provider_id=$1 AND id<$2 ORDER BY id DESC LIMIT $3", id, page.Before, page.Limit+1)
+	rows, err := s.access.Pool.Query(r.Context(), "SELECT "+revisionColumns+" FROM olp.provider_revisions WHERE provider_id=$1 AND id<$2 ORDER BY id DESC LIMIT $3", current.ID, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -170,14 +163,11 @@ func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, e
 }
 
 func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "provider_id")
+	current, err := s.visibleProvider(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, err = visibleProvider(r.Context(), s.access.Pool, p, id); err != nil {
-		return httpkit.Reply{}, err
-	}
-	v, err := loadRevision(r.Context(), s.access.Pool, id, r.PathValue("revision_id"))
+	v, err := loadRevision(r.Context(), s.access.Pool, current.ID, r.PathValue("revision_id"))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -185,18 +175,11 @@ func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, er
 }
 
 func (s *Server) revisionModels(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "provider_id")
+	current, page, err := s.pagedVisibleProvider(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	page, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if _, err = visibleProvider(r.Context(), s.access.Pool, p, id); err != nil {
-		return httpkit.Reply{}, err
-	}
-	v, err := loadRevision(r.Context(), s.access.Pool, id, r.PathValue("revision_id"))
+	v, err := loadRevision(r.Context(), s.access.Pool, current.ID, r.PathValue("revision_id"))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -361,18 +344,15 @@ func diffRevisions(from, to *revisionRow) (revisionDiffReply, error) {
 }
 
 func (s *Server) revisionDiff(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "provider_id")
+	current, err := s.visibleProvider(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, err = visibleProvider(r.Context(), s.access.Pool, p, id); err != nil {
-		return httpkit.Reply{}, err
-	}
-	from, err := loadRevision(r.Context(), s.access.Pool, id, r.URL.Query().Get("from"))
+	from, err := loadRevision(r.Context(), s.access.Pool, current.ID, r.URL.Query().Get("from"))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	to, err := loadRevision(r.Context(), s.access.Pool, id, r.URL.Query().Get("to"))
+	to, err := loadRevision(r.Context(), s.access.Pool, current.ID, r.URL.Query().Get("to"))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

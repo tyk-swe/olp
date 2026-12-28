@@ -22,12 +22,9 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type slotInput struct {
+type slotFields struct {
 	ID                    string   `json:"id"`
 	Name                  string   `json:"name"`
-	Enabled               *bool    `json:"enabled"`
-	Priority              *int     `json:"priority"`
-	Weight                *int64   `json:"weight"`
 	CredentialVersionID   *string  `json:"credential_version_id"`
 	AllowedAPIKeys        []string `json:"allowed_api_keys"`
 	AllowedModels         []string `json:"allowed_models"`
@@ -37,6 +34,13 @@ type slotInput struct {
 	TokensPerMinute       *int64   `json:"tokens_per_minute"`
 	InputTokensPerMinute  *int64   `json:"input_tokens_per_minute"`
 	OutputTokensPerMinute *int64   `json:"output_tokens_per_minute"`
+}
+
+type slotInput struct {
+	slotFields
+	Enabled  *bool  `json:"enabled"`
+	Priority *int   `json:"priority"`
+	Weight   *int64 `json:"weight"`
 	routing.Supply
 }
 
@@ -51,33 +55,25 @@ type slotWrite struct {
 }
 
 type slotReply struct {
-	ID                    string          `json:"id"`
-	Name                  string          `json:"name"`
-	Enabled               bool            `json:"enabled"`
-	Priority              int             `json:"priority"`
-	Weight                int64           `json:"weight"`
-	CredentialVersionID   *string         `json:"credential_version_id"`
-	AllowedAPIKeys        []string        `json:"allowed_api_keys"`
-	AllowedModels         []string        `json:"allowed_models"`
-	AllowedRoutes         []string        `json:"allowed_routes"`
-	MaxConcurrency        *int64          `json:"max_concurrency"`
-	RequestsPerMinute     *int64          `json:"requests_per_minute"`
-	TokensPerMinute       *int64          `json:"tokens_per_minute"`
-	InputTokensPerMinute  *int64          `json:"input_tokens_per_minute"`
-	OutputTokensPerMinute *int64          `json:"output_tokens_per_minute"`
-	DailyCostLimit        *string         `json:"daily_cost_limit"`
-	MonthlyCostLimit      *string         `json:"monthly_cost_limit"`
-	PriorityShares        *routing.Shares `json:"priority_shares"`
-	SaturationPercent     *int64          `json:"saturation_percent"`
+	slotFields
+	Enabled           bool            `json:"enabled"`
+	Priority          int             `json:"priority"`
+	Weight            int64           `json:"weight"`
+	DailyCostLimit    *string         `json:"daily_cost_limit"`
+	MonthlyCostLimit  *string         `json:"monthly_cost_limit"`
+	PriorityShares    *routing.Shares `json:"priority_shares"`
+	SaturationPercent *int64          `json:"saturation_percent"`
 }
 
 func (row slotRow) reply() slotReply {
 	return slotReply{
-		ID: row.ID, Name: row.Name, Enabled: row.Enabled, Priority: row.Priority, Weight: row.Weight,
-		CredentialVersionID: row.CredentialID,
-		AllowedAPIKeys:      ptr.NonNil(row.Restrictions.AllowedAPIKeys), AllowedModels: ptr.NonNil(row.Restrictions.AllowedModels), AllowedRoutes: ptr.NonNil(row.Restrictions.AllowedRoutes),
-		MaxConcurrency: row.Limits.MaxConcurrency, RequestsPerMinute: row.Limits.RequestsPerMinute, TokensPerMinute: row.Limits.TokensPerMinute,
-		InputTokensPerMinute: row.Limits.InputTokensPerMinute, OutputTokensPerMinute: row.Limits.OutputTokensPerMinute,
+		slotFields: slotFields{
+			ID: row.ID, Name: row.Name, CredentialVersionID: row.CredentialID,
+			AllowedAPIKeys: ptr.NonNil(row.Restrictions.AllowedAPIKeys), AllowedModels: ptr.NonNil(row.Restrictions.AllowedModels), AllowedRoutes: ptr.NonNil(row.Restrictions.AllowedRoutes),
+			MaxConcurrency: row.Limits.MaxConcurrency, RequestsPerMinute: row.Limits.RequestsPerMinute, TokensPerMinute: row.Limits.TokensPerMinute,
+			InputTokensPerMinute: row.Limits.InputTokensPerMinute, OutputTokensPerMinute: row.Limits.OutputTokensPerMinute,
+		},
+		Enabled: row.Enabled, Priority: row.Priority, Weight: row.Weight,
 		DailyCostLimit: row.Limits.DailyCostLimit, MonthlyCostLimit: row.Limits.MonthlyCostLimit, PriorityShares: row.Limits.PriorityShares, SaturationPercent: row.Limits.SaturationPercent,
 	}
 }
@@ -250,11 +246,7 @@ func (s *Server) quotaUnavailable(err error) {
 }
 
 func (s *Server) slots(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "provider_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	current, err := visibleProvider(r.Context(), s.access.Pool, p, id)
+	current, err := s.visibleProvider(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
