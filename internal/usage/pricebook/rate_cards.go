@@ -27,10 +27,24 @@ type RateCardOwner struct {
 // RateCard is one owner's charge terms: a card accumulates immutable
 // revisions over time, the newest in force when an attempt is observed.
 type RateCard struct {
-	ID        string         `json:"id"`
-	Owner     RateCardOwner  `json:"owner"`
-	Revisions []CardRevision `json:"revisions,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
+	ID        string                `json:"id"`
+	Owner     RateCardOwner         `json:"owner"`
+	Revisions []CardRevisionSummary `json:"revisions,omitempty"`
+	CreatedAt time.Time             `json:"created_at"`
+}
+
+// CardRevisionSummary is the lightweight metadata representation of a rate card
+// revision returned by list endpoints when full explicit prices are omitted.
+type CardRevisionSummary struct {
+	ID          string    `json:"id"`
+	RateCardID  string    `json:"rate_card_id"`
+	Revision    int       `json:"revision"`
+	Markup      string    `json:"markup"`
+	EffectiveAt time.Time `json:"effective_at"`
+	PriceCount  int       `json:"price_count"`
+	Currency    *string   `json:"currency"`
+	CreatedAt   time.Time `json:"created_at"`
+	CreatedBy   string    `json:"created_by"`
 }
 
 // CardRevision is one immutable revision: a required markup plus optional
@@ -41,6 +55,8 @@ type CardRevision struct {
 	Revision    int           `json:"revision"`
 	Markup      string        `json:"markup"`
 	EffectiveAt time.Time     `json:"effective_at"`
+	PriceCount  int           `json:"price_count"`
+	Currency    *string       `json:"currency"`
 	Prices      []rates.Price `json:"prices"`
 	CreatedAt   time.Time     `json:"created_at"`
 	CreatedBy   string        `json:"created_by"`
@@ -112,6 +128,20 @@ func insertCardPrice(ctx context.Context, tx pgx.Tx, revisionID string, price ra
 	return nil
 }
 
+const CardRevisionSummaryColumns = `SELECT r.id::text, r.rate_card_id::text, r.revision, r.markup::text,
+        r.effective_at,
+        (SELECT COUNT(*) FROM olp.rate_card_prices p WHERE p.rate_card_revision_id = r.id)::int,
+        (SELECT btrim(p.currency) FROM olp.rate_card_prices p WHERE p.rate_card_revision_id = r.id LIMIT 1),
+        r.created_at, r.created_by::text
+    FROM olp.rate_card_revisions r`
+
+func ScanCardRevisionSummary(row interface{ Scan(...any) error }) (CardRevisionSummary, error) {
+	var r CardRevisionSummary
+	err := row.Scan(&r.ID, &r.RateCardID, &r.Revision, &r.Markup, &r.EffectiveAt,
+		&r.PriceCount, &r.Currency, &r.CreatedAt, &r.CreatedBy)
+	return r, err
+}
+
 const CardRevisionColumns = `SELECT r.id::text, r.rate_card_id::text, r.revision, r.markup::text,
         r.effective_at, r.created_at, r.created_by::text
     FROM olp.rate_card_revisions r`
@@ -120,6 +150,27 @@ func ScanCardRevision(row interface{ Scan(...any) error }) (CardRevision, error)
 	var r CardRevision
 	err := row.Scan(&r.ID, &r.RateCardID, &r.Revision, &r.Markup, &r.EffectiveAt, &r.CreatedAt, &r.CreatedBy)
 	return r, err
+}
+
+// GetCardRevision loads one rate card revision with its explicit prices,
+// returning pgx.ErrNoRows if no such revision belongs to the card.
+func GetCardRevision(ctx context.Context, q database.Queryer, cardID, revisionID string) (CardRevision, error) {
+	revision, err := ScanCardRevision(q.QueryRow(ctx,
+		CardRevisionColumns+" WHERE r.rate_card_id=$1::uuid AND r.id=$2::uuid", cardID, revisionID))
+	if err != nil {
+		return CardRevision{}, err
+	}
+	prices, err := loadCardPrices(ctx, q, revision.ID)
+	if err != nil {
+		return CardRevision{}, err
+	}
+	revision.Prices = prices
+	revision.PriceCount = len(prices)
+	if len(prices) > 0 {
+		c := prices[0].Currency
+		revision.Currency = &c
+	}
+	return revision, nil
 }
 
 func loadCardPrices(ctx context.Context, q database.Queryer, revisionID string) ([]rates.Price, error) {
@@ -213,6 +264,11 @@ func createCardRevision(ctx context.Context, tx pgx.Tx, actor, cardID, markup st
 	revision.Prices, err = loadCardPrices(ctx, tx, revision.ID)
 	if err != nil {
 		return revision, fmt.Errorf("store rate card revision: %w", err)
+	}
+	revision.PriceCount = len(revision.Prices)
+	if len(revision.Prices) > 0 {
+		c := revision.Prices[0].Currency
+		revision.Currency = &c
 	}
 	return revision, nil
 }

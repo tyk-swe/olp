@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -66,6 +67,18 @@ func (s *API) createPricingDiscount(r *http.Request, _ authz.Principal) (httpkit
 	})
 }
 
+func parseIncludePrices(r *http.Request) (bool, error) {
+	raw := r.URL.Query().Get("include_prices")
+	if raw == "" {
+		return false, nil
+	}
+	parsed, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, problem.Fail(http.StatusBadRequest, "invalid_query", "include_prices must be true or false.")
+	}
+	return parsed, nil
+}
+
 func (s *API) listPricingRevisions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var err error
 	query := r.URL.Query()
@@ -77,11 +90,34 @@ func (s *API) listPricingRevisions(r *http.Request, p authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, next, err := pricebook.ListRevisions(r.Context(), s.Access.Pool, before, limit)
+	includePrices, err := parseIncludePrices(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(param.Page[pricebook.Revision]{Items: items, NextCursor: next}), nil
+	if includePrices {
+		items, next, err := pricebook.ListRevisions(r.Context(), s.Access.Pool, before, limit)
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+		return httpkit.OK(param.Page[pricebook.Revision]{Items: items, NextCursor: next}), nil
+	}
+	items, next, err := pricebook.ListRevisionSummaries(r.Context(), s.Access.Pool, before, limit)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(param.Page[pricebook.RevisionSummary]{Items: items, NextCursor: next}), nil
+}
+
+func (s *API) getPricingRevision(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "pricing_revision_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	revision, err := pricebook.GetRevision(r.Context(), s.Access.Pool, id)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(revision), nil
 }
 
 // pricingRevisionInput is the documented creation payload. effective_at is a

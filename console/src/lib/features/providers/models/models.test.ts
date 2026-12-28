@@ -105,14 +105,15 @@ describe('provider model API', () => {
             cursor: 'previous-page',
             enabled: 'false',
             search: 'fixture',
-            surface: 'openai'
+            surface: 'openai',
+            provider_id: provider.id
           });
           return { items: [item], next_cursor: 'next-page' };
         }
       })
     );
     expect(
-      await listProviderModelInventoryPage('previous-page', false, controller.signal, 'fixture', 'openai')
+      await listProviderModelInventoryPage('previous-page', false, controller.signal, 'fixture', 'openai', provider.id)
     ).toEqual({ items: [item], nextCursor: 'next-page' });
   });
 

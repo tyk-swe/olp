@@ -20,6 +20,21 @@ import (
 // for an unbounded time.
 const MaxRevisionPrices = 10000
 
+// RevisionSummary is the lightweight metadata representation of a pricing
+// revision returned by list endpoints when full inline prices are not requested.
+type RevisionSummary struct {
+	ID          string    `json:"id"`
+	Revision    int       `json:"revision"`
+	EffectiveAt time.Time `json:"effective_at"`
+	CreatedBy   *string   `json:"created_by"`
+	CreatedAt   time.Time `json:"created_at"`
+
+	SourceSnapshotID *string `json:"source_snapshot_id"`
+	SourceName       *string `json:"source_name"`
+	PriceCount       int     `json:"price_count"`
+	Currency         *string `json:"currency"`
+}
+
 // Revision is an immutable price list that takes effect at a point in time.
 // Facts are priced against the revision in force when they were observed, so a
 // later revision never restates history.
@@ -32,6 +47,8 @@ type Revision struct {
 
 	SourceSnapshotID *string       `json:"source_snapshot_id"`
 	SourceName       *string       `json:"source_name"`
+	PriceCount       int           `json:"price_count"`
+	Currency         *string       `json:"currency"`
 	Prices           []rates.Price `json:"prices"`
 }
 
@@ -57,12 +74,19 @@ func CreateRevision(ctx context.Context, tx pgx.Tx, actor string, effectiveAt ti
 	if actor != "" {
 		createdBy = &actor
 	}
+	var revisionCurrency *string
+	if len(normalized) > 0 {
+		c := normalized[0].Currency
+		revisionCurrency = &c
+	}
 	revision := Revision{
 		ID:          ids.New(),
 		Revision:    number,
 		EffectiveAt: effectiveAt.UTC(),
 		CreatedBy:   createdBy,
 		CreatedAt:   time.Now().UTC(),
+		PriceCount:  len(normalized),
+		Currency:    revisionCurrency,
 		Prices:      normalized,
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO olp.pricing_revisions
@@ -193,6 +217,17 @@ func priceJSON(value any) (any, error) {
 	return string(data), nil
 }
 
+const revisionSummaryColumns = `SELECT r.id::text, r.revision, r.effective_at, r.created_by::text,
+        r.created_at, r.source_snapshot_id::text, src.name,
+        (SELECT COUNT(*) FROM olp.prices p WHERE p.pricing_revision_id = r.id)::int,
+        (SELECT btrim(p.currency) FROM olp.prices p WHERE p.pricing_revision_id = r.id LIMIT 1)
+    FROM olp.pricing_revisions r
+    LEFT JOIN olp.pricing_source_snapshots snap ON snap.id = r.source_snapshot_id
+    LEFT JOIN olp.pricing_sources src ON src.id = snap.source_id
+    WHERE ($1::int IS NULL OR r.revision < $1)
+    ORDER BY r.revision DESC
+    LIMIT $2`
+
 const revisionColumns = `SELECT r.id::text, r.revision, r.effective_at, r.created_by::text,
         r.created_at, r.source_snapshot_id::text, src.name, p.provider_id::text, ` + rates.PriceRowColumns + `
     FROM olp.pricing_revisions r
@@ -204,15 +239,65 @@ const revisionColumns = `SELECT r.id::text, r.revision, r.effective_at, r.create
     ORDER BY r.revision DESC, p.provider_kind, p.provider_id NULLS FIRST, p.model, p.operation,
         p.vendor_id NULLS FIRST`
 
+const revisionDetailColumns = `SELECT r.id::text, r.revision, r.effective_at, r.created_by::text,
+        r.created_at, r.source_snapshot_id::text, src.name, p.provider_id::text, ` + rates.PriceRowColumns + `
+    FROM olp.pricing_revisions r
+    LEFT JOIN olp.pricing_source_snapshots snap ON snap.id = r.source_snapshot_id
+    LEFT JOIN olp.pricing_sources src ON src.id = snap.source_id
+    LEFT JOIN olp.prices p ON p.pricing_revision_id = r.id
+    WHERE r.id = $1::uuid
+    ORDER BY p.provider_kind, p.provider_id NULLS FIRST, p.model, p.operation,
+        p.vendor_id NULLS FIRST`
+
+func clampRevisionLimit(limit int) int {
+	if limit < 1 {
+		return 1
+	}
+	if limit > 200 {
+		return 200
+	}
+	return limit
+}
+
+// ListRevisionSummaries pages revisions newest first without loading price rows.
+// The cursor is the revision number, which is dense and immutable.
+func ListRevisionSummaries(ctx context.Context, q database.Queryer, beforeRevision *int, limit int) ([]RevisionSummary, *string, error) {
+	limit = clampRevisionLimit(limit)
+	rows, err := q.Query(ctx, revisionSummaryColumns, beforeRevision, int64(limit)+1)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list pricing revision summaries: %w", err)
+	}
+	defer rows.Close()
+	items := []RevisionSummary{}
+	for rows.Next() {
+		var summary RevisionSummary
+		if err := rows.Scan(
+			&summary.ID, &summary.Revision, &summary.EffectiveAt, &summary.CreatedBy,
+			&summary.CreatedAt, &summary.SourceSnapshotID, &summary.SourceName,
+			&summary.PriceCount, &summary.Currency,
+		); err != nil {
+			return nil, nil, fmt.Errorf("list pricing revision summaries: %w", err)
+		}
+		summary.EffectiveAt = summary.EffectiveAt.UTC()
+		summary.CreatedAt = summary.CreatedAt.UTC()
+		items = append(items, summary)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("list pricing revision summaries: %w", err)
+	}
+	var next *string
+	if len(items) > limit {
+		items = items[:limit]
+		token := strconv.Itoa(items[len(items)-1].Revision)
+		next = &token
+	}
+	return items, next, nil
+}
+
 // ListRevisions pages revisions newest first, each with its full price list.
 // The cursor is the revision number, which is dense and immutable.
 func ListRevisions(ctx context.Context, q database.Queryer, beforeRevision *int, limit int) ([]Revision, *string, error) {
-	if limit < 1 {
-		limit = 1
-	}
-	if limit > 200 {
-		limit = 200
-	}
+	limit = clampRevisionLimit(limit)
 	rows, err := q.Query(ctx, revisionColumns, beforeRevision, int64(limit)+1)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list pricing revisions: %w", err)
@@ -239,6 +324,11 @@ func ListRevisions(ctx context.Context, q database.Queryer, beforeRevision *int,
 		}
 		current := &items[len(items)-1]
 		current.Prices = append(current.Prices, *price)
+		current.PriceCount = len(current.Prices)
+		if current.Currency == nil {
+			c := price.Currency
+			current.Currency = &c
+		}
 	}
 	if err = rows.Err(); err != nil {
 		return nil, nil, fmt.Errorf("list pricing revisions: %w", err)
@@ -250,4 +340,47 @@ func ListRevisions(ctx context.Context, q database.Queryer, beforeRevision *int,
 		next = &token
 	}
 	return items, next, nil
+}
+
+// GetRevision loads one pricing revision with its full price list in canonical
+// display order, returning pgx.ErrNoRows if no revision has that identifier.
+func GetRevision(ctx context.Context, q database.Queryer, revisionID string) (Revision, error) {
+	rows, err := q.Query(ctx, revisionDetailColumns, revisionID)
+	if err != nil {
+		return Revision{}, fmt.Errorf("get pricing revision: %w", err)
+	}
+	defer rows.Close()
+	var revision Revision
+	found := false
+	for rows.Next() {
+		var rowRevision Revision
+		price, err := rates.ScanPriceRow(rows, "pricing", &rowRevision.ID, &rowRevision.Revision, &rowRevision.EffectiveAt,
+			&rowRevision.CreatedBy, &rowRevision.CreatedAt, &rowRevision.SourceSnapshotID, &rowRevision.SourceName)
+		if err != nil {
+			return Revision{}, fmt.Errorf("get pricing revision: %w", err)
+		}
+		if !found {
+			rowRevision.EffectiveAt = rowRevision.EffectiveAt.UTC()
+			rowRevision.CreatedAt = rowRevision.CreatedAt.UTC()
+			rowRevision.Prices = []rates.Price{}
+			revision = rowRevision
+			found = true
+		}
+		if price == nil {
+			continue
+		}
+		revision.Prices = append(revision.Prices, *price)
+		revision.PriceCount = len(revision.Prices)
+		if revision.Currency == nil {
+			c := price.Currency
+			revision.Currency = &c
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return Revision{}, fmt.Errorf("get pricing revision: %w", err)
+	}
+	if !found {
+		return Revision{}, pgx.ErrNoRows
+	}
+	return revision, nil
 }

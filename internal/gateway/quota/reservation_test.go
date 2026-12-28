@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -339,5 +340,158 @@ func TestSoftCostStillEnforcesHardRateLimitOnSameKey(t *testing.T) {
 	lease, failure = denyAdm.ReserveKey(t.Context(), caller.LimitsFor(""), req)
 	if lease != nil || failure == nil || failure.Status != 429 || failure.Code != "rate_limit_exceeded" {
 		t.Fatalf("soft cost + denied rate = (%v, %v), want 429 rate_limit_exceeded", lease, failure)
+	}
+}
+
+type supplyStore struct {
+	record         bool
+	lookups        []string
+	usage          map[string][]any
+	failKey        string
+	exhaustedOwner string
+}
+
+func (s *supplyStore) Pipeline(ctx context.Context, cmds ...[]string) ([]any, error) {
+	replies := make([]any, len(cmds))
+	for i, cmd := range cmds {
+		reply, err := s.Do(ctx, cmd...)
+		if err != nil {
+			return nil, err
+		}
+		replies[i] = reply
+	}
+	return replies, nil
+}
+
+func (s *supplyStore) Do(_ context.Context, a ...string) (any, error) {
+	key := a[3]
+	if s.failKey != "" && strings.Contains(key, s.failKey) {
+		return nil, errors.New("offline")
+	}
+	if strings.HasSuffix(key, ":rate") {
+		if s.record {
+			s.lookups = append(s.lookups, key)
+		}
+		if v, ok := s.usage[key]; ok {
+			return v, nil
+		}
+		return []any{int64(10), int64(100), int64(0), int64(0), int64(0)}, nil
+	}
+	if s.exhaustedOwner != "" && strings.Contains(key, s.exhaustedOwner) {
+		return []any{int64(1), int64(0), string(limits.DimensionDailyCost), int64(2000), int64(1), int64(1)}, nil
+	}
+	return []any{int64(1), int64(1), "ok", int64(0), int64(1), int64(1)}, nil
+}
+
+func makeSupplyQueryFixture(slotCount int) routing.SupplyQuery {
+	projectID := "project-1"
+	provider := &routing.Provider{
+		ID:                "provider-1",
+		ProjectID:         &projectID,
+		Limits:            &routing.Limits{RequestsPerMinute: new(int64(100))},
+		SharedTokenQuotas: []routing.SharedTokenQuota{{Model: "wire-model", Group: "shared-a", TokensPerMinute: 1000}},
+	}
+	slots := make([]routing.SupplySlot, slotCount)
+	for i := range slots {
+		slots[i] = routing.SupplySlot{
+			Provider: provider,
+			Slot: routing.Slot{
+				ID:     fmt.Sprintf("slot-%04d", i),
+				Limits: routing.Limits{RequestsPerMinute: new(int64(100))},
+			},
+			Model: "wire-model",
+		}
+	}
+	return routing.SupplyQuery{
+		Slots: slots,
+		Caps: []routing.SpendCap{
+			{OwnerID: "route-1", Limits: routing.CostLimits{DailyCostLimit: new("100")}},
+			{OwnerID: "provider-1", Limits: routing.CostLimits{DailyCostLimit: new("50")}},
+		},
+	}
+}
+
+func TestAdmissionReadSupplyDeduplicatesProbesAndComputesHeadroom(t *testing.T) {
+	t.Parallel()
+	query := makeSupplyQueryFixture(4)
+	// Add a slot with no limits to verify it inherits connection+shared headroom without adding a slot probe.
+	query.Slots[3].Slot.Limits = routing.Limits{}
+	// Add a duplicate slot entry to verify slot lookup deduplication preserves order.
+	query.Slots = append(query.Slots, query.Slots[0])
+
+	connKey := "quota:{" + limits.ConnectionLookup("provider-1") + "}:rate"
+	sharedGroupID := routing.SharedTokenQuotaGroupID("project-1", "shared-a")
+	sharedKey := "quota:{" + limits.SharedQuotaLookup(sharedGroupID) + "}:rate"
+	slot0Key := "quota:{" + limits.SlotLookup("slot-0000") + "}:rate"
+	slot1Key := "quota:{" + limits.SlotLookup("slot-0001") + "}:rate"
+	slot2Key := "quota:{" + limits.SlotLookup("slot-0002") + "}:rate"
+
+	store := &supplyStore{
+		record: true,
+		usage: map[string][]any{
+			// connection RPM: 20/100 used -> 0.80 headroom
+			connKey: {int64(20), int64(0), int64(0), int64(0), int64(0)},
+			// shared TPM: 300/1000 used -> 0.70 headroom
+			sharedKey: {int64(0), int64(300), int64(0), int64(0), int64(0)},
+			// slot-0000 RPM: 50/100 used -> 0.50 headroom (tightest)
+			slot0Key: {int64(50), int64(0), int64(0), int64(0), int64(0)},
+			// slot-0001 RPM: 10/100 used -> 0.90 headroom (shared 0.70 is tighter)
+			slot1Key: {int64(10), int64(0), int64(0), int64(0), int64(0)},
+			// slot-0002 RPM: 100/100 used -> 0.00 headroom
+			slot2Key: {int64(100), int64(0), int64(0), int64(0), int64(0)},
+		},
+		exhaustedOwner: "provider-1",
+	}
+	runner, err := scripts.NewRunner(store, "quota")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adm := NewAdmission(admission.NewDurable(runner, nil), nil, func() admission.OutagePolicy { return admission.FailOpen }, discard)
+
+	state := adm.ReadSupply(t.Context(), query)
+	wantLookups := []string{connKey, sharedKey, slot0Key, slot1Key, slot2Key}
+	if !slices.Equal(store.lookups, wantLookups) {
+		t.Fatalf("probe lookup order = %v, want %v", store.lookups, wantLookups)
+	}
+	wantHeadroom := map[routing.SlotModel]float64{
+		{Slot: "slot-0000", Model: "wire-model"}: 0.5,
+		{Slot: "slot-0001", Model: "wire-model"}: 0.7,
+		{Slot: "slot-0002", Model: "wire-model"}: 0.0,
+		{Slot: "slot-0003", Model: "wire-model"}: 0.7,
+	}
+	for key, want := range wantHeadroom {
+		got, ok := state.Headroom[key]
+		if !ok || got != want {
+			t.Fatalf("headroom[%v] = (%v, %v), want (%v, true)", key, got, ok, want)
+		}
+	}
+	if state.Spend["route-1"] != routing.SpendAvailable {
+		t.Fatalf("route-1 spend = %v, want SpendAvailable", state.Spend["route-1"])
+	}
+	if state.Spend["provider-1"] != routing.SpendExhausted {
+		t.Fatalf("provider-1 spend = %v, want SpendExhausted", state.Spend["provider-1"])
+	}
+}
+
+func BenchmarkAdmissionReadSupply(b *testing.B) {
+	for _, size := range []int{10, 100, 500} {
+		b.Run(fmt.Sprintf("slots=%d", size), func(b *testing.B) {
+			query := makeSupplyQueryFixture(size)
+			store := &supplyStore{}
+			runner, err := scripts.NewRunner(store, "quota")
+			if err != nil {
+				b.Fatal(err)
+			}
+			adm := NewAdmission(admission.NewDurable(runner, nil), nil, func() admission.OutagePolicy { return admission.FailOpen }, discard)
+			ctx := b.Context()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				state := adm.ReadSupply(ctx, query)
+				if len(state.Headroom) != size {
+					b.Fatalf("got %d headroom entries, want %d", len(state.Headroom), size)
+				}
+			}
+		})
 	}
 }

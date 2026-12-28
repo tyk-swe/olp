@@ -92,9 +92,13 @@ export async function listProviderModelInventoryPage(
   enabled?: boolean,
   signal?: AbortSignal,
   search?: string,
-  surface?: components['schemas']['Surface']
+  surface?: components['schemas']['Surface'],
+  providerId?: string
 ): Promise<CursorPage<ProviderModelInventory>> {
-  return getProviderModelInventory({ limit: PROVIDER_PAGE_SIZE, cursor, enabled, search, surface }, signal);
+  return getProviderModelInventory(
+    { limit: PROVIDER_PAGE_SIZE, cursor, enabled, search, surface, provider_id: providerId || undefined },
+    signal
+  );
 }
 
 async function getProviderModelInventory(
@@ -120,8 +124,13 @@ export const providerKeys = {
   profiles: () => ['provider-profiles'] as const,
   credentials: (id: string) => [...root, 'credentials', id] as const,
   modelCatalog,
-  filteredModelInventory: (cursor: string | undefined, search: string, surface: string, eligibility: string) =>
-    [...modelInventory(cursor), search, surface, eligibility] as const,
+  filteredModelInventory: (
+    cursor: string | undefined,
+    search: string,
+    surface: string,
+    eligibility: string,
+    providerId = ''
+  ) => [...modelInventory(cursor), search, surface, eligibility, providerId] as const,
   selectedModels: (ids: string) => [...modelCatalog, 'selected', ids] as const,
   modelsOf,
   snapshot: (id: string) => [...modelsOf(id), 'snapshot'] as const,

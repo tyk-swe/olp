@@ -187,6 +187,11 @@
 
   const inputs = $derived(combinedQuery([routes, keys, dialects]));
   const previewRows = $derived(preview.data?.entries.map((entry, index) => ({ entry, index })));
+  const previewStatus = $derived.by(() => {
+    if (!submitted || preview.isFetching || preview.isError || !preview.data) return '';
+    const count = preview.data.entries.length;
+    return `Preview complete. Serving release ${preview.data.release_sequence} with ${count} ${count === 1 ? 'guardrail' : 'guardrails'}.`;
+  });
 </script>
 
 <section
@@ -272,8 +277,10 @@
   </QueryView>
 </section>
 
+<p class="sr-only" role="status" aria-atomic="true">{previewStatus}</p>
+
 {#if submitted}
-  <section class="section" aria-label="Preview result" aria-live="polite">
+  <section class="section" aria-label="Preview result">
     {#if preview.data && !preview.isError}
       {@const result = preview.data}
       <div class="preview-header">

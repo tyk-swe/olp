@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -15,8 +16,16 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type batchLine struct {
+	CustomID string          `json:"custom_id"`
+	Method   string          `json:"method"`
+	URL      string          `json:"url"`
+	Body     json.RawMessage `json:"body"`
+}
 
 func testDigest(value string) ([]byte, bool) {
 	sum := sha256.Sum256([]byte(value))
@@ -189,5 +198,405 @@ func TestRequestBodyProducesAdapterSpecificPayloads(t *testing.T) {
 	}
 	if inputConfig["file_name"] != "files/up-1" {
 		t.Fatalf("Gemini file_name = %v", inputConfig["file_name"])
+	}
+}
+
+func TestTranslateLinesAdaptersAndModelStripping(t *testing.T) {
+	t.Parallel()
+
+	t.Run("openai binds route slug and preserves upstream model", func(t *testing.T) {
+		t.Parallel()
+		target := testTargetForAdapter(connectors.BatchOpenAI)
+		input := strings.Join([]string{
+			`{"custom_id":"r1","method":"POST","url":"/v1/chat/completions","body":{"model":"chat-route","messages":[{"role":"user","content":"one"}]}}`,
+			`{"custom_id":"r2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"two"}]}}`,
+		}, "\n") + "\n"
+		manifest, output, err := translateBatch(t, input, target)
+		if err != nil {
+			t.Fatalf("TranslateLines failed: %v", err)
+		}
+		if manifest.Adapter != connectors.BatchOpenAI || manifest.Endpoint != "/v1/chat/completions" || manifest.LineCount != 2 || manifest.LineOperation != wire.LineGeneration {
+			t.Fatalf("unexpected manifest: %+v", manifest)
+		}
+		lines := bytes.Split(bytes.TrimSuffix(output, []byte("\n")), []byte("\n"))
+		if len(lines) != 2 {
+			t.Fatalf("got %d lines, want 2", len(lines))
+		}
+		for i, line := range lines {
+			var row struct {
+				CustomID string `json:"custom_id"`
+				Body     struct {
+					Model string `json:"model"`
+				} `json:"body"`
+			}
+			if err := json.Unmarshal(line, &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.Body.Model != "gpt-4o" {
+				t.Fatalf("line %d model = %q, want gpt-4o", i, row.Body.Model)
+			}
+		}
+	})
+
+	t.Run("together translates lines and reuses cached defaults", func(t *testing.T) {
+		t.Parallel()
+		target := testTargetForAdapter(connectors.BatchTogether)
+		target.Provider.OperationDefaults = map[string]connectors.DefaultSet{
+			"generation": {
+				Dialect: "openai-chat",
+				Values:  map[string]json.RawMessage{"max_tokens": json.RawMessage(`128`)},
+			},
+		}
+		input := strings.Join([]string{
+			`{"custom_id":"t1","method":"POST","url":"/v1/chat/completions","body":{"model":"together-route","messages":[{"role":"user","content":"first"}]}}`,
+			`{"custom_id":"t2","method":"POST","url":"/v1/chat/completions","body":{"model":"meta-llama/Llama-3.3-70B-Instruct-Turbo","messages":[{"role":"user","content":"second"}]}}`,
+		}, "\n") + "\n"
+		manifest, output, err := translateBatch(t, input, target)
+		if err != nil {
+			t.Fatalf("TranslateLines failed: %v", err)
+		}
+		if manifest.Adapter != connectors.BatchTogether || manifest.LineCount != 2 {
+			t.Fatalf("unexpected manifest: %+v", manifest)
+		}
+		lines := bytes.Split(bytes.TrimSuffix(output, []byte("\n")), []byte("\n"))
+		for i, line := range lines {
+			var row struct {
+				CustomID string         `json:"custom_id"`
+				Body     map[string]any `json:"body"`
+			}
+			if err := json.Unmarshal(line, &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.Body["model"] != target.Model {
+				t.Fatalf("line %d body.model = %v, want %q", i, row.Body["model"], target.Model)
+			}
+			if row.Body["max_tokens"] != float64(128) {
+				t.Fatalf("line %d body.max_tokens = %v, want 128", i, row.Body["max_tokens"])
+			}
+		}
+	})
+
+	t.Run("mistral strips model from chat and embeddings bodies", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name     string
+			endpoint string
+			body     string
+		}{
+			{"chat", "/v1/chat/completions", `{"model":"mistral-route","messages":[{"role":"user","content":"hi"}]}`},
+			{"embeddings", "/v1/embeddings", `{"model":"mistral-route","input":"hello"}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				target := testTargetForAdapter(connectors.BatchMistral)
+				input := fmt.Sprintf(`{"custom_id":"m1","method":"POST","url":%q,"body":%s}`+"\n"+
+					`{"custom_id":"m2","method":"POST","url":%q,"body":%s}`+"\n", tc.endpoint, tc.body, tc.endpoint, tc.body)
+				manifest, output, err := translateBatch(t, input, target)
+				if err != nil {
+					t.Fatalf("TranslateLines failed: %v", err)
+				}
+				if manifest.Endpoint != tc.endpoint || manifest.LineCount != 2 {
+					t.Fatalf("unexpected manifest: %+v", manifest)
+				}
+				lines := bytes.Split(bytes.TrimSuffix(output, []byte("\n")), []byte("\n"))
+				for i, line := range lines {
+					var row struct {
+						CustomID string         `json:"custom_id"`
+						Body     map[string]any `json:"body"`
+					}
+					if err := json.Unmarshal(line, &row); err != nil {
+						t.Fatal(err)
+					}
+					if _, hasModel := row.Body["model"]; hasModel {
+						t.Fatalf("line %d unexpectedly retained model field: %s", i, line)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("gemini managed encodes key and request without model", func(t *testing.T) {
+		t.Parallel()
+		target := testTargetForAdapter(connectors.BatchGeminiManaged)
+		input := strings.Join([]string{
+			`{"custom_id":"g1","method":"POST","url":"/v1/chat/completions","body":{"model":"gemini-route","messages":[{"role":"user","content":"hello"}]}}`,
+			`{"custom_id":"g2","method":"POST","url":"/v1/chat/completions","body":{"model":"gemini-2.5-pro","messages":[{"role":"user","content":"world"}]}}`,
+		}, "\n") + "\n"
+		manifest, output, err := translateBatch(t, input, target)
+		if err != nil {
+			t.Fatalf("TranslateLines failed: %v", err)
+		}
+		if manifest.Adapter != connectors.BatchGeminiManaged || manifest.LineCount != 2 {
+			t.Fatalf("unexpected manifest: %+v", manifest)
+		}
+		lines := bytes.Split(bytes.TrimSuffix(output, []byte("\n")), []byte("\n"))
+		for i, line := range lines {
+			var row struct {
+				Key     string         `json:"key"`
+				Request map[string]any `json:"request"`
+			}
+			if err := json.Unmarshal(line, &row); err != nil {
+				t.Fatal(err)
+			}
+			wantKey := fmt.Sprintf("g%d", i+1)
+			if row.Key != wantKey {
+				t.Fatalf("line %d key = %q, want %q", i, row.Key, wantKey)
+			}
+			if _, hasModel := row.Request["model"]; hasModel {
+				t.Fatalf("line %d unexpectedly retained model field: %s", i, line)
+			}
+			if _, hasContents := row.Request["contents"]; !hasContents {
+				t.Fatalf("line %d missing contents in Gemini request: %s", i, line)
+			}
+		}
+	})
+}
+
+func TestTranslateLinesValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		adapter connectors.BatchAdapter
+		input   string
+		wantMsg string
+	}{
+		{
+			name:    "non-object line",
+			adapter: connectors.BatchOpenAI,
+			input:   `["not","an","object"]` + "\n",
+			wantMsg: "Batch file line 1 is not a JSON object.",
+		},
+		{
+			name:    "missing body is unsupported shape",
+			adapter: connectors.BatchOpenAI,
+			input:   `{"custom_id":"1","method":"POST","url":"/v1/chat/completions"}` + "\n",
+			wantMsg: "Batch file line 1 has an unsupported shape.",
+		},
+		{
+			name:    "non-string url is unsupported shape",
+			adapter: connectors.BatchOpenAI,
+			input:   `{"custom_id":"1","method":"POST","url":123,"body":{"model":"chat-route","messages":[{"role":"user","content":"hi"}]}}` + "\n",
+			wantMsg: "Batch file line 1 has an unsupported shape.",
+		},
+		{
+			name:    "missing url is unsupported endpoint",
+			adapter: connectors.BatchOpenAI,
+			input:   `{"custom_id":"1","method":"POST","body":{"model":"chat-route","messages":[{"role":"user","content":"hi"}]}}` + "\n",
+			wantMsg: "Batch file line 1 has an unsupported or mixed endpoint.",
+		},
+		{
+			name:    "null url is unsupported endpoint",
+			adapter: connectors.BatchOpenAI,
+			input:   `{"custom_id":"1","method":"POST","url":null,"body":{"model":"chat-route","messages":[{"role":"user","content":"hi"}]}}` + "\n",
+			wantMsg: "Batch file line 1 has an unsupported or mixed endpoint.",
+		},
+		{
+			name:    "null body is unsupported model",
+			adapter: connectors.BatchOpenAI,
+			input:   `{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":null}` + "\n",
+			wantMsg: "Batch file line 1 has an unsupported model.",
+		},
+		{
+			name:    "string body is unsupported model",
+			adapter: connectors.BatchMistral,
+			input:   `{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":"invalid"}` + "\n",
+			wantMsg: "Batch file line 1 has an unsupported model.",
+		},
+		{
+			name:    "array body is unsupported model",
+			adapter: connectors.BatchTogether,
+			input:   `{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":[]}` + "\n",
+			wantMsg: "Batch file line 1 has an unsupported model.",
+		},
+		{
+			name:    "wrong model is unsupported model",
+			adapter: connectors.BatchGeminiManaged,
+			input:   `{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":{"model":"wrong-model","messages":[{"role":"user","content":"hi"}]}}` + "\n",
+			wantMsg: "Batch file line 1 has an unsupported model.",
+		},
+		{
+			name:    "mixed endpoints rejected on second line",
+			adapter: connectors.BatchMistral,
+			input: strings.Join([]string{
+				`{"custom_id":"1","method":"POST","url":"/v1/chat/completions","body":{"model":"mistral-route","messages":[{"role":"user","content":"hi"}]}}`,
+				`{"custom_id":"2","method":"POST","url":"/v1/embeddings","body":{"model":"mistral-route","input":"hello"}}`,
+			}, "\n") + "\n",
+			wantMsg: "Batch file line 2 has an unsupported or mixed endpoint.",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			target := testTargetForAdapter(tc.adapter)
+			_, _, err := translateBatch(t, tc.input, target)
+			if err == nil {
+				t.Fatalf("expected error %q, got nil", tc.wantMsg)
+			}
+			var fe *fault.Error
+			if !errors.As(err, &fe) {
+				t.Fatalf("expected *fault.Error, got %T: %v", err, err)
+			}
+			if fe.Message != tc.wantMsg {
+				t.Fatalf("error message = %q, want %q", fe.Message, tc.wantMsg)
+			}
+		})
+	}
+}
+
+func TestTranslateLinesDuplicateKeys(t *testing.T) {
+	t.Parallel()
+
+	for _, adapter := range []connectors.BatchAdapter{
+		connectors.BatchOpenAI,
+		connectors.BatchTogether,
+		connectors.BatchMistral,
+		connectors.BatchGeminiManaged,
+	} {
+		t.Run(string(adapter), func(t *testing.T) {
+			t.Parallel()
+			target := testTargetForAdapter(adapter)
+			input := fmt.Sprintf(
+				`{"custom_id":"old","custom_id":"final-id","method":"GET","method":"POST","url":"/v1/invalid","url":"/v1/chat/completions","body":{"model":"wrong"},"body":{"model":"wrong","model":%q,"messages":[{"role":"user","content":"old","content":"kept"}]}}`+"\n",
+				target.Route.Slug,
+			)
+			manifest, output, err := translateBatch(t, input, target)
+			if err != nil {
+				t.Fatalf("TranslateLines with duplicate keys failed: %v", err)
+			}
+			if manifest.LineCount != 1 {
+				t.Fatalf("LineCount = %d, want 1", manifest.LineCount)
+			}
+			if !bytes.Contains(output, []byte("final-id")) || !bytes.Contains(output, []byte("kept")) {
+				t.Fatalf("translated output did not preserve last-key-wins values: %s", output)
+			}
+		})
+	}
+}
+
+func TestGeminiBatchHasFileReference(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"clean contents", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, false},
+		{"inline data allowed", `{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":"eA=="}}]}]}`, false},
+		{"fileData fileUri", `{"contents":[{"role":"user","parts":[{"fileData":{"fileUri":"files/123","mimeType":"image/png"}}]}]}`, true},
+		{"snake_case file_data file_uri", `{"contents":[{"role":"user","parts":[{"file_data":{"file_uri":"files/123"}}]}]}`, true},
+		{"functionResponse nested fileData", `{"contents":[{"role":"user","parts":[{"functionResponse":{"name":"fn","parts":[{"fileData":{"fileUri":"files/456"}}]}}]}]}`, true},
+		{"systemInstruction fileData", `{"systemInstruction":{"parts":[{"fileData":{"fileUri":"files/789"}}]},"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, true},
+		{"cachedContent", `{"cachedContent":"cachedContents/abc","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, true},
+		{"snake_case cached_content", `{"cached_content":"cachedContents/abc","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, true},
+		{"null cachedContent", `{"cachedContent":null,"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			doc, err := oif.ParseJSONString(tc.raw, oif.Limits{})
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if got := GeminiBatchHasFileReference(doc.Root()); got != tc.want {
+				t.Errorf("GeminiBatchHasFileReference = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func testTargetForAdapter(adapter connectors.BatchAdapter) LineTarget {
+	switch adapter {
+	case connectors.BatchTogether:
+		return LineTarget{
+			Provider: routing.Provider{
+				Identity: config.Identity[string]{
+					Kind:            connectors.KindOpenAICompatible,
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        "https://api.together.xyz/v1",
+					AuthMode:        connectors.AuthAPIKey,
+				},
+				VendorID: "together",
+			},
+			Model:   "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+			Route:   &routing.Route{Slug: "together-route"},
+			Adapter: adapter,
+		}
+	case connectors.BatchMistral:
+		return LineTarget{
+			Provider: routing.Provider{
+				Identity: config.Identity[string]{
+					Kind:            connectors.KindOpenAICompatible,
+					ProfileID:       "compatible-chat",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        "https://api.mistral.ai/v1",
+					AuthMode:        connectors.AuthAPIKey,
+				},
+				VendorID: "mistral",
+			},
+			Model:   "mistral-large-latest",
+			Route:   &routing.Route{Slug: "mistral-route"},
+			Adapter: adapter,
+		}
+	case connectors.BatchGeminiManaged:
+		return LineTarget{
+			Provider: routing.Provider{
+				Identity: config.Identity[string]{
+					Kind:            connectors.KindGemini,
+					ProfileID:       "gemini-generation",
+					ProfileRevision: connectors.ProfileRevision,
+					Endpoint:        "https://generativelanguage.googleapis.com/v1beta",
+					AuthMode:        connectors.AuthAPIKey,
+				},
+				VendorID: "google",
+			},
+			Model:   "gemini-2.5-pro",
+			Route:   &routing.Route{Slug: "gemini-route"},
+			Adapter: adapter,
+		}
+	default:
+		return testTarget(adapter)
+	}
+}
+
+func BenchmarkTranslateLines(b *testing.B) {
+	const lineCount = 10000
+	adapters := []struct {
+		name    string
+		adapter connectors.BatchAdapter
+	}{
+		{"openai", connectors.BatchOpenAI},
+		{"together", connectors.BatchTogether},
+		{"mistral", connectors.BatchMistral},
+		{"gemini_managed", connectors.BatchGeminiManaged},
+	}
+	for _, tc := range adapters {
+		b.Run(tc.name, func(b *testing.B) {
+			target := testTargetForAdapter(tc.adapter)
+			var buf strings.Builder
+			buf.Grow(lineCount * 260)
+			for i := range lineCount {
+				fmt.Fprintf(&buf, `{"custom_id":"req-%05d","method":"POST","url":"/v1/chat/completions","body":{"model":%q,"messages":[{"role":"system","content":"You are a concise assistant."},{"role":"user","content":"Summarize batch item %05d in one short sentence."}],"temperature":0.2}}`+"\n", i, target.Route.Slug, i)
+			}
+			payload := buf.String()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				reader, writer := io.Pipe()
+				done := make(chan error, 1)
+				go func() {
+					_, err := io.Copy(io.Discard, reader)
+					done <- err
+				}()
+				if _, err := TranslateLines(writer, strings.NewReader(payload), testDigest, target); err != nil {
+					b.Fatal(err)
+				}
+				if err := <-done; err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

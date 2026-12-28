@@ -62,6 +62,7 @@
 
   async function copyCredentialId(credentialId: string) {
     try {
+      // eslint-disable-next-line console-ux/no-direct-clipboard-write -- inside a popover Menu that closes on click; announces via notify() toast live region instead of CopyButton.
       await navigator.clipboard.writeText(credentialId);
       notify('Credential ID copied');
     } catch {
