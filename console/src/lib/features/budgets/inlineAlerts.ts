@@ -1,6 +1,16 @@
+import type { QueryClient, QueryKey } from '@tanstack/svelte-query';
 import type { components } from '#lib/management/schema.js';
 import { errorMessage } from '#lib/management/http.js';
-import type { CreateRuleInput, Destination, Rule, UpdateRuleInput } from '#lib/features/notifications/api.js';
+import {
+  createRule,
+  deleteRule,
+  notificationQueries,
+  updateRule,
+  type CreateRuleInput,
+  type Destination,
+  type Rule,
+  type UpdateRuleInput
+} from '#lib/features/notifications/api.js';
 
 export type BudgetSubjectKind = components['schemas']['BudgetSubjectKind'];
 export type BudgetWindowKind = components['schemas']['BudgetWindowKind'];
@@ -117,9 +127,9 @@ export interface SyncInlineAlertsParams {
   subjectId: string;
   projectId?: string | null;
   subjectLabel: string;
-  create: (input: CreateRuleInput, requestId: string) => Promise<Rule>;
-  update: (rule: Rule, input: UpdateRuleInput) => Promise<Rule>;
-  remove: (rule: { id: string; etag: string }, requestId: string) => Promise<void>;
+  create?: (input: CreateRuleInput, requestId: string) => Promise<Rule>;
+  update?: (rule: Rule, input: UpdateRuleInput) => Promise<Rule>;
+  remove?: (rule: { id: string; etag: string }, requestId: string) => Promise<void>;
   newRequestId?: () => string;
 }
 
@@ -129,6 +139,13 @@ export interface InlineAlertsPlan {
   reconcile: (result: SyncInlineAlertsResult) => void;
 }
 
+export class InlineAlertSyncError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'InlineAlertSyncError';
+  }
+}
+
 export async function saveInlineAlerts(
   plan: InlineAlertsPlan,
   subject: Omit<SyncInlineAlertsParams, 'initialRules' | 'rows'>
@@ -136,7 +153,32 @@ export async function saveInlineAlerts(
   const result = await syncInlineAlerts({ ...subject, initialRules: plan.initialRules, rows: plan.rows });
   if (!result.ok) {
     plan.reconcile(result);
-    throw new Error(formatAlertSyncFailure(result, { budgetSaved: false, subjectLabel: subject.subjectLabel }));
+    throw new InlineAlertSyncError(
+      formatAlertSyncFailure(result, { budgetSaved: false, subjectLabel: subject.subjectLabel })
+    );
+  }
+}
+
+export interface SaveInlineAlertsAndInvalidateOptions {
+  queryClient: Pick<QueryClient, 'invalidateQueries'>;
+  invalidateKeys: readonly QueryKey[];
+  onError?: (cause: unknown) => void;
+}
+
+export async function saveInlineAlertsAndInvalidate(
+  plan: InlineAlertsPlan,
+  subject: Omit<SyncInlineAlertsParams, 'initialRules' | 'rows'>,
+  options: SaveInlineAlertsAndInvalidateOptions
+) {
+  try {
+    await saveInlineAlerts(plan, subject);
+  } catch (cause) {
+    options.onError?.(cause);
+    await Promise.allSettled([
+      ...options.invalidateKeys.map((queryKey) => options.queryClient.invalidateQueries({ queryKey })),
+      options.queryClient.invalidateQueries({ queryKey: notificationQueries.root })
+    ]);
+    throw cause instanceof InlineAlertSyncError ? cause : new InlineAlertSyncError(errorMessage(cause), { cause });
   }
 }
 
@@ -166,9 +208,9 @@ export async function syncInlineAlerts(params: SyncInlineAlertsParams): Promise<
     subjectId,
     projectId,
     subjectLabel,
-    create,
-    update,
-    remove,
+    create = createRule,
+    update = updateRule,
+    remove = deleteRule,
     newRequestId = () => crypto.randomUUID()
   } = params;
 

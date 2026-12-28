@@ -224,3 +224,5 @@ export function useInlineAlerts(options: UseInlineAlertsOptions) {
     reload
   };
 }
+
+export type InlineAlertsController = ReturnType<typeof useInlineAlerts>;

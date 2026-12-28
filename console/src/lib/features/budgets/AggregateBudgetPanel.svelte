@@ -11,7 +11,7 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { createRule, deleteRule, notificationQueries, updateRule } from '#lib/features/notifications/api.js';
+  import { notificationQueries } from '#lib/features/notifications/api.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { getBudget, putBudget, type AggregateBudget, type BudgetPolicy } from './api';
   import {
@@ -118,10 +118,7 @@
             subjectKind,
             subjectId,
             projectId: scopeProjectId,
-            subjectLabel: title,
-            create: createRule,
-            update: updateRule,
-            remove: deleteRule
+            subjectLabel: title
           });
         }
         return { budgetSaved, alertResult };
@@ -217,18 +214,7 @@
       </p>
 
       {#if alerts.canRead && subjectId}
-        <InlineThresholdAlerts
-          bind:rows={alerts.rows}
-          destinations={alerts.scopedDestinations}
-          editable={alerts.canEdit}
-          busy={action.busy}
-          loading={alerts.loading}
-          unavailable={alerts.unavailable}
-          error={alerts.loadError}
-          retrying={alerts.retrying}
-          onRetry={alerts.retry}
-          rowErrors={alerts.rowErrors}
-        />
+        <InlineThresholdAlerts controller={alerts} busy={action.busy} />
       {/if}
 
       <FormErrorSummary message={action.error || alerts.error} />

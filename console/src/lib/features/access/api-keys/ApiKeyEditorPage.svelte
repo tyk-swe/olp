@@ -35,8 +35,12 @@
   import type { ConnectionPolicy } from './connectionExample';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
-  import { createRule, deleteRule, notificationQueries, updateRule } from '#lib/features/notifications/api.js';
-  import { saveInlineAlerts, type InlineAlertsPlan } from '#lib/features/budgets/inlineAlerts.js';
+  import { notificationQueries } from '#lib/features/notifications/api.js';
+  import {
+    InlineAlertSyncError,
+    saveInlineAlertsAndInvalidate,
+    type InlineAlertsPlan
+  } from '#lib/features/budgets/inlineAlerts.js';
   import type { Component } from 'svelte';
 
   const write = useMutation<PolicyField>();
@@ -126,7 +130,6 @@
     const command = result.value;
     if (command.kind === 'update') {
       const keyName = command.key.name;
-      let alertSyncFailed = false;
       return write.run(
         async () => {
           const updated = await updateApiKey(command.key, command.input);
@@ -139,25 +142,16 @@
             };
           }
           if (alertsPlan) {
-            try {
-              await saveInlineAlerts(alertsPlan, {
+            await saveInlineAlertsAndInvalidate(
+              alertsPlan,
+              {
                 subjectKind: 'api_key',
                 subjectId: command.key.id,
                 projectId: command.key.project_id ?? null,
-                subjectLabel: command.input.name || keyName,
-                create: createRule,
-                update: updateRule,
-                remove: deleteRule
-              });
-            } catch (cause) {
-              alertSyncFailed = true;
-              await Promise.allSettled([
-                queryClient.invalidateQueries({ queryKey: apiKeyKeys.root }),
-                queryClient.invalidateQueries({ queryKey: overviewKeys.root }),
-                queryClient.invalidateQueries({ queryKey: notificationQueries.root })
-              ]);
-              throw cause;
-            }
+                subjectLabel: command.input.name || keyName
+              },
+              { queryClient, invalidateKeys: [apiKeyKeys.root, overviewKeys.root] }
+            );
           }
           return updated;
         },
@@ -169,38 +163,28 @@
           key: 'update',
           serverFields,
           failure: (cause) =>
-            alertSyncFailed
+            cause instanceof InlineAlertSyncError
               ? `API key saved, but threshold alerts could not be updated. ${errorMessage(cause)}`
               : errorMessage(cause)
         }
       );
     }
-    let alertSyncFailed = false;
     return write.submit(
       command.input,
       async (input, requestId) => {
         const created = await createApiKey(input, requestId);
         issued = { secret: created, policy: command.input };
         if (alertsPlan) {
-          try {
-            await saveInlineAlerts(alertsPlan, {
+          await saveInlineAlertsAndInvalidate(
+            alertsPlan,
+            {
               subjectKind: 'api_key',
               subjectId: created.id,
               projectId: command.input.project_id ?? null,
-              subjectLabel: command.input.name,
-              create: createRule,
-              update: updateRule,
-              remove: deleteRule
-            });
-          } catch (cause) {
-            alertSyncFailed = true;
-            await Promise.allSettled([
-              queryClient.invalidateQueries({ queryKey: apiKeyKeys.root }),
-              queryClient.invalidateQueries({ queryKey: overviewKeys.root }),
-              queryClient.invalidateQueries({ queryKey: notificationQueries.root })
-            ]);
-            throw cause;
-          }
+              subjectLabel: command.input.name
+            },
+            { queryClient, invalidateKeys: [apiKeyKeys.root, overviewKeys.root] }
+          );
         }
         return created;
       },
@@ -211,7 +195,7 @@
         key: 'create',
         serverFields,
         failure: (cause) =>
-          alertSyncFailed
+          cause instanceof InlineAlertSyncError
             ? `API key created, but threshold alerts could not be saved. ${errorMessage(cause)}`
             : errorMessage(cause)
       }
