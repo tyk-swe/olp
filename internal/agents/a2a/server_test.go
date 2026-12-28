@@ -3,6 +3,8 @@ package a2a_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +33,7 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/tasks"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -614,6 +618,9 @@ func TestMidStreamSSEErrorCodes(t *testing.T) {
 		{name: "push notification not supported", upstreamErr: wrapUpstream(protocol.ErrPushNotificationNotSupported), wantCode: -32003, wantMessage: "Push notification not supported"},
 		{name: "unsupported operation", upstreamErr: wrapUpstream(protocol.ErrUnsupportedOperation), wantCode: -32004, wantMessage: "Unsupported operation"},
 		{name: "unsupported content type", upstreamErr: wrapUpstream(protocol.ErrUnsupportedContentType), wantCode: -32005, wantMessage: "Unsupported content type"},
+		{name: "invalid agent response", upstreamErr: wrapUpstream(protocol.ErrInvalidAgentResponse), wantCode: -32006, wantMessage: "Invalid agent response"},
+		{name: "invalid stream", upstreamErr: agents.ErrInvalidStream, wantCode: -32006, wantMessage: "Invalid upstream stream"},
+		{name: "extended card not configured", upstreamErr: wrapUpstream(protocol.ErrExtendedCardNotConfigured), wantCode: -32007, wantMessage: "Extended card not configured"},
 		{name: "extension support required", upstreamErr: wrapUpstream(protocol.ErrExtensionSupportRequired), wantCode: -32008, wantMessage: "Extension support required"},
 		{name: "version not supported", upstreamErr: wrapUpstream(protocol.ErrVersionNotSupported), wantCode: -32009, wantMessage: "Version not supported"},
 		{name: "invalid params", upstreamErr: wrapUpstream(protocol.ErrInvalidParams), wantCode: -32602, wantMessage: "Invalid parameters"},
@@ -722,6 +729,8 @@ func TestUnaryUpstreamErrorCodes(t *testing.T) {
 		{name: "push notification not supported", upstreamErr: wrapUpstream(protocol.ErrPushNotificationNotSupported), wantCode: -32003, wantMessage: "Push notification not supported"},
 		{name: "unsupported operation", upstreamErr: wrapUpstream(protocol.ErrUnsupportedOperation), wantCode: -32004, wantMessage: "Unsupported operation"},
 		{name: "unsupported content type", upstreamErr: wrapUpstream(protocol.ErrUnsupportedContentType), wantCode: -32005, wantMessage: "Unsupported content type"},
+		{name: "invalid agent response", upstreamErr: wrapUpstream(protocol.ErrInvalidAgentResponse), wantCode: -32006, wantMessage: "Invalid agent response"},
+		{name: "extended card not configured", upstreamErr: wrapUpstream(protocol.ErrExtendedCardNotConfigured), wantCode: -32007, wantMessage: "Extended card not configured"},
 		{name: "extension support required", upstreamErr: wrapUpstream(protocol.ErrExtensionSupportRequired), wantCode: -32008, wantMessage: "Extension support required"},
 		{name: "version not supported", upstreamErr: wrapUpstream(protocol.ErrVersionNotSupported), wantCode: -32009, wantMessage: "Version not supported"},
 		{name: "unauthenticated collapses to internal", upstreamErr: wrapUpstream(protocol.ErrUnauthenticated), wantCode: -32603, wantMessage: "Internal error"},
@@ -925,6 +934,42 @@ func TestRPCDecodeDispatchAndPushErrors(t *testing.T) {
 			body:     malformedSendWithPush,
 			wantCode: -32602,
 			wantID:   "8",
+		},
+		{
+			name:     "GetExtendedAgentCard returns -32007",
+			body:     `{"jsonrpc":"2.0","id":10,"method":"GetExtendedAgentCard"}`,
+			wantCode: -32007,
+			wantID:   "10",
+		},
+		{
+			name:     "ListTasks returns -32004",
+			body:     `{"jsonrpc":"2.0","id":11,"method":"ListTasks","params":{}}`,
+			wantCode: -32004,
+			wantID:   "11",
+		},
+		{
+			name:     "CreateTaskPushNotificationConfig returns -32003",
+			body:     `{"jsonrpc":"2.0","id":12,"method":"CreateTaskPushNotificationConfig","params":{}}`,
+			wantCode: -32003,
+			wantID:   "12",
+		},
+		{
+			name:     "GetTaskPushNotificationConfig returns -32003",
+			body:     `{"jsonrpc":"2.0","id":13,"method":"GetTaskPushNotificationConfig","params":{}}`,
+			wantCode: -32003,
+			wantID:   "13",
+		},
+		{
+			name:     "ListTaskPushNotificationConfigs returns -32003",
+			body:     `{"jsonrpc":"2.0","id":14,"method":"ListTaskPushNotificationConfigs","params":{}}`,
+			wantCode: -32003,
+			wantID:   "14",
+		},
+		{
+			name:     "DeleteTaskPushNotificationConfig returns -32003",
+			body:     `{"jsonrpc":"2.0","id":15,"method":"DeleteTaskPushNotificationConfig","params":{}}`,
+			wantCode: -32003,
+			wantID:   "15",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1168,6 +1213,338 @@ func TestRPCVersionNegotiation(t *testing.T) {
 					t.Fatalf("JSON-RPC id = %s, want %s", string(resp.ID), tc.wantID)
 				}
 			})
+		}
+	})
+}
+
+func TestInitialStreamInvalidStreamReturns32006(t *testing.T) {
+	sendParams := `{"message":{"messageId":"msg-1","role":"ROLE_USER","parts":[{"text":"hello"}]}}`
+	for _, tc := range []struct {
+		name      string
+		method    string
+		params    string
+		streamSeq iter.Seq2[protocol.Event, error]
+	}{
+		{
+			name:   "SendStreamingMessage initial ErrInvalidStream",
+			method: "SendStreamingMessage",
+			params: sendParams,
+			streamSeq: func(yield func(protocol.Event, error) bool) {
+				yield(nil, agents.ErrInvalidStream)
+			},
+		},
+		{
+			name:   "SendStreamingMessage malformed initial event",
+			method: "SendStreamingMessage",
+			params: sendParams,
+			streamSeq: func(yield func(protocol.Event, error) bool) {
+				yield(&protocol.Task{Status: protocol.TaskStatus{State: protocol.TaskStateWorking}}, nil)
+			},
+		},
+		{
+			name:   "SubscribeToTask initial ErrInvalidStream",
+			method: "SubscribeToTask",
+			params: `{"id":"public-task"}`,
+			streamSeq: func(yield func(protocol.Event, error) bool) {
+				yield(nil, agents.ErrInvalidStream)
+			},
+		},
+		{
+			name:   "SubscribeToTask mismatched initial task ID",
+			method: "SubscribeToTask",
+			params: `{"id":"public-task"}`,
+			streamSeq: func(yield func(protocol.Event, error) bool) {
+				yield(&protocol.Task{ID: "wrong-task", ContextID: "remote-context", Status: protocol.TaskStatus{State: protocol.TaskStateWorking}}, nil)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := rpcPeer{
+				streaming: true,
+				stream: func(*protocol.SendMessageRequest) iter.Seq2[protocol.Event, error] {
+					return tc.streamSeq
+				},
+				subscribe: func(*protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error] {
+					return tc.streamSeq
+				},
+			}
+			store := rpcTaskStore{
+				dispatch: rpcDispatch{},
+				owned: tasks.Task{
+					ID:         "public-task",
+					UpstreamID: "remote-task",
+					ContextID:  "remote-context",
+				},
+			}
+			mux, publicationID := newTestRPCServer(t, store, rpcPeers{peer: peer})
+			body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, tc.method, tc.params)
+			req := httptest.NewRequest(http.MethodPost, "/a2a/"+publicationID, bytes.NewBufferString(body))
+			req.Header.Set("Authorization", "Bearer olp_test_key")
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("HTTP status = %d, body = %s, want 200", rec.Code, rec.Body.String())
+			}
+			var resp struct {
+				Error *struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("unmarshal response %s: %v", rec.Body.String(), err)
+			}
+			if resp.Error == nil {
+				t.Fatalf("expected JSON-RPC error, got response %s", rec.Body.String())
+			}
+			if resp.Error.Code != -32006 || resp.Error.Message != agents.ErrInvalidStream.Error() {
+				t.Fatalf("JSON-RPC error = (%d, %q), want (-32006, %q)", resp.Error.Code, resp.Error.Message, agents.ErrInvalidStream.Error())
+			}
+		})
+	}
+}
+
+func makeSignedCard(t *testing.T, name, endpoint string, streaming bool) ([]byte, string) {
+	t.Helper()
+	card := protocol.AgentCard{
+		Name:         name,
+		Capabilities: protocol.AgentCapabilities{Streaming: streaming},
+		SupportedInterfaces: []*protocol.AgentInterface{{
+			URL:             endpoint,
+			ProtocolBinding: protocol.TransportProtocolJSONRPC,
+			ProtocolVersion: protocol.Version,
+		}},
+	}
+	raw, err := json.Marshal(card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	return raw, hex.EncodeToString(sum[:])
+}
+
+func TestPeersCardDiscovery(t *testing.T) {
+	t.Run("path-mounted endpoint discovers card without hitting origin root", func(t *testing.T) {
+		var mu sync.Mutex
+		var paths []string
+		var cardBytes []byte
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			paths = append(paths, r.URL.Path)
+			mu.Unlock()
+			if r.URL.Path == "/a2a/agent-1/.well-known/agent-card.json" {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(cardBytes)
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		endpoint := srv.URL + "/a2a/agent-1"
+		var digest string
+		cardBytes, digest = makeSignedCard(t, "path-mounted-agent", endpoint, true)
+
+		peers := a2a.NewPeers(&egress.Policy{}, nil)
+		def := agent.Definition{
+			Protocol:   "a2a-1.0.0",
+			Endpoint:   endpoint,
+			CardDigest: digest,
+		}
+
+		card, err := peers.Card(t.Context(), def)
+		if err != nil {
+			t.Fatalf("Peers.Card failed: %v", err)
+		}
+		if card.Name != "path-mounted-agent" || !card.Capabilities.Streaming {
+			t.Fatalf("unexpected card: %+v", card)
+		}
+
+		peer, err := peers.Open(t.Context(), def, nil, true)
+		if err != nil {
+			t.Fatalf("Peers.Open failed: %v", err)
+		}
+		defer peer.Close()
+		if !peer.Streaming() {
+			t.Fatal("expected peer.Streaming() to be true")
+		}
+
+		mu.Lock()
+		gotPaths := slices.Clone(paths)
+		mu.Unlock()
+		wantPaths := []string{
+			"/a2a/agent-1/.well-known/agent-card.json",
+			"/a2a/agent-1/.well-known/agent-card.json",
+		}
+		if !slices.Equal(gotPaths, wantPaths) {
+			t.Fatalf("requested paths = %v, want %v", gotPaths, wantPaths)
+		}
+	})
+
+	for _, fallbackStatus := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		t.Run(fmt.Sprintf("falls back to origin root on %d and enforces digest and interfaces", fallbackStatus), func(t *testing.T) {
+			var mu sync.Mutex
+			var paths []string
+			var rootBody []byte
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				paths = append(paths, r.URL.Path)
+				mu.Unlock()
+				switch r.URL.Path {
+				case "/prefix/.well-known/agent-card.json":
+					w.WriteHeader(fallbackStatus)
+				case "/.well-known/agent-card.json":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write(rootBody)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			endpoint := srv.URL + "/prefix"
+			var digest string
+			rootBody, digest = makeSignedCard(t, "root-card-agent", endpoint, false)
+
+			peers := a2a.NewPeers(&egress.Policy{}, nil)
+			def := agent.Definition{
+				Protocol:   "a2a-1.0.0",
+				Endpoint:   endpoint,
+				CardDigest: digest,
+			}
+
+			card, err := peers.Card(t.Context(), def)
+			if err != nil {
+				t.Fatalf("Peers.Card failed on %d fallback: %v", fallbackStatus, err)
+			}
+			if card.Name != "root-card-agent" {
+				t.Fatalf("card.Name = %q, want root-card-agent", card.Name)
+			}
+
+			mu.Lock()
+			gotPaths := slices.Clone(paths)
+			mu.Unlock()
+			wantPaths := []string{
+				"/prefix/.well-known/agent-card.json",
+				"/.well-known/agent-card.json",
+			}
+			if !slices.Equal(gotPaths, wantPaths) {
+				t.Fatalf("requested paths = %v, want %v", gotPaths, wantPaths)
+			}
+
+			// Fallback enforces CardDigest.
+			badDigestDef := def
+			badDigestDef.CardDigest = strings.Repeat("f", 64)
+			if _, err := peers.Card(t.Context(), badDigestDef); err == nil {
+				t.Fatal("expected CardDigest mismatch error on fallback card")
+			}
+
+			// Fallback enforces SupportedInterfaces matching definition.Endpoint.
+			wrongInterfaceBody, wrongInterfaceDigest := makeSignedCard(t, "wrong-iface", srv.URL+"/other", false)
+			rootBody = wrongInterfaceBody
+			wrongInterfaceDef := def
+			wrongInterfaceDef.CardDigest = wrongInterfaceDigest
+			if _, err := peers.Card(t.Context(), wrongInterfaceDef); err == nil {
+				t.Fatal("expected SupportedInterfaces mismatch error on fallback card")
+			}
+		})
+	}
+
+	t.Run("does not fall back on 403, 500, or CardDigest mismatch", func(t *testing.T) {
+		for _, tc := range []struct {
+			name           string
+			pathStatus     int
+			digestMismatch bool
+		}{
+			{name: "403 forbidden", pathStatus: http.StatusForbidden},
+			{name: "500 internal server error", pathStatus: http.StatusInternalServerError},
+			{name: "200 with digest mismatch", pathStatus: http.StatusOK, digestMismatch: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var mu sync.Mutex
+				var paths []string
+				var validBody []byte
+				var badBody []byte
+
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					paths = append(paths, r.URL.Path)
+					mu.Unlock()
+					switch r.URL.Path {
+					case "/prefix/.well-known/agent-card.json":
+						w.WriteHeader(tc.pathStatus)
+						if tc.pathStatus == http.StatusOK {
+							_, _ = w.Write(badBody)
+						}
+					case "/.well-known/agent-card.json":
+						w.Header().Set("Content-Type", "application/json")
+						_, _ = w.Write(validBody)
+					default:
+						http.NotFound(w, r)
+					}
+				}))
+				defer srv.Close()
+
+				endpoint := srv.URL + "/prefix"
+				var validDigest string
+				validBody, validDigest = makeSignedCard(t, "valid-root-card", endpoint, false)
+				badBody, _ = makeSignedCard(t, "different-path-card", endpoint, false)
+
+				peers := a2a.NewPeers(&egress.Policy{}, nil)
+				def := agent.Definition{
+					Protocol:   "a2a-1.0.0",
+					Endpoint:   endpoint,
+					CardDigest: validDigest,
+				}
+
+				if _, err := peers.Card(t.Context(), def); err == nil {
+					t.Fatalf("expected Peers.Card to fail for %s", tc.name)
+				}
+
+				mu.Lock()
+				gotPaths := slices.Clone(paths)
+				mu.Unlock()
+				wantPaths := []string{"/prefix/.well-known/agent-card.json"}
+				if !slices.Equal(gotPaths, wantPaths) {
+					t.Fatalf("requested paths = %v, want %v (must not fall back)", gotPaths, wantPaths)
+				}
+			})
+		}
+	})
+
+	t.Run("root-mounted endpoint issues only one GET request on 404", func(t *testing.T) {
+		var mu sync.Mutex
+		var paths []string
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			paths = append(paths, r.URL.Path)
+			mu.Unlock()
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		peers := a2a.NewPeers(&egress.Policy{}, nil)
+		def := agent.Definition{
+			Protocol:   "a2a-1.0.0",
+			Endpoint:   srv.URL,
+			CardDigest: strings.Repeat("0", 64),
+		}
+
+		if _, err := peers.Card(t.Context(), def); err == nil {
+			t.Fatal("expected Peers.Card to fail on 404")
+		}
+
+		mu.Lock()
+		gotPaths := slices.Clone(paths)
+		mu.Unlock()
+		wantPaths := []string{"/.well-known/agent-card.json"}
+		if !slices.Equal(gotPaths, wantPaths) {
+			t.Fatalf("requested paths = %v, want %v", gotPaths, wantPaths)
 		}
 	})
 }

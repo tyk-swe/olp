@@ -99,25 +99,15 @@ func loadCard(ctx context.Context, policy *egress.Policy, definition agent.Defin
 	if err != nil {
 		return protocol.AgentCard{}, err
 	}
-	cardURL := (&url.URL{Scheme: endpoint.Scheme, Host: endpoint.Host, Path: "/.well-known/agent-card.json"}).String()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cardURL, nil)
+	client := policy.Client(30 * time.Second)
+	primaryURL := (&url.URL{Scheme: endpoint.Scheme, Host: endpoint.Host, Path: endpoint.Path + "/.well-known/agent-card.json"}).String()
+	body, status, err := fetchCardBody(ctx, client, primaryURL, credential)
+	if err != nil && endpoint.Path != "" && (status == http.StatusNotFound || status == http.StatusMethodNotAllowed) {
+		fallbackURL := (&url.URL{Scheme: endpoint.Scheme, Host: endpoint.Host, Path: "/.well-known/agent-card.json"}).String()
+		body, _, err = fetchCardBody(ctx, client, fallbackURL, credential)
+	}
 	if err != nil {
 		return protocol.AgentCard{}, err
-	}
-	if len(credential) > 0 {
-		req.Header.Set("Authorization", "Bearer "+string(credential))
-	}
-	resp, err := policy.Client(30 * time.Second).Do(req)
-	if err != nil {
-		return protocol.AgentCard{}, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return protocol.AgentCard{}, errors.New("card response")
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCardBytes+1))
-	if err != nil || len(body) > maxCardBytes {
-		return protocol.AgentCard{}, errors.New("card size")
 	}
 	digest := sha256.Sum256(body)
 	if hex.EncodeToString(digest[:]) != definition.CardDigest {
@@ -136,6 +126,29 @@ func loadCard(ctx context.Context, policy *egress.Policy, definition agent.Defin
 		}
 	}
 	return protocol.AgentCard{}, errors.New("interface not declared")
+}
+
+func fetchCardBody(ctx context.Context, client *http.Client, cardURL string, credential []byte) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cardURL, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(credential) > 0 {
+		req.Header.Set("Authorization", "Bearer "+string(credential))
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, resp.StatusCode, errors.New("card response")
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCardBytes+1))
+	if err != nil || len(body) > maxCardBytes {
+		return nil, resp.StatusCode, errors.New("card size")
+	}
+	return body, resp.StatusCode, nil
 }
 
 type peer struct {

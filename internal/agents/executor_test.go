@@ -556,6 +556,8 @@ func TestUpstreamProtocolErrorMapping(t *testing.T) {
 		{name: "invalid params", upstreamErr: wrapUpstream(protocol.ErrInvalidParams), wantErr: agents.ErrInvalidParameters},
 		{name: "unsupported operation", upstreamErr: wrapUpstream(protocol.ErrUnsupportedOperation), wantErr: agents.ErrUnsupportedOperation},
 		{name: "unsupported content type", upstreamErr: wrapUpstream(protocol.ErrUnsupportedContentType), wantErr: agents.ErrUnsupportedContentType},
+		{name: "invalid agent response", upstreamErr: wrapUpstream(protocol.ErrInvalidAgentResponse), wantErr: agents.ErrInvalidAgentResponse},
+		{name: "extended card not configured", upstreamErr: wrapUpstream(protocol.ErrExtendedCardNotConfigured), wantErr: agents.ErrExtendedCardNotConfigured},
 		{name: "push notification not supported", upstreamErr: wrapUpstream(protocol.ErrPushNotificationNotSupported), wantErr: agents.ErrPushNotificationNotSupported},
 		{name: "extension support required", upstreamErr: wrapUpstream(protocol.ErrExtensionSupportRequired), wantErr: agents.ErrExtensionSupportRequired},
 		{name: "version not supported", upstreamErr: wrapUpstream(protocol.ErrVersionNotSupported), wantErr: agents.ErrVersionNotSupported},

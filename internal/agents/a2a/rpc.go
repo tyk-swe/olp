@@ -162,6 +162,12 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.stream(w, request.ID, s.executor.Subscribe(r.Context(), call, params))
+	case "GetExtendedAgentCard":
+		reply(w, request.ID, nil, rpcFailure(agents.ErrExtendedCardNotConfigured))
+	case "ListTasks":
+		reply(w, request.ID, nil, rpcFailure(agents.ErrUnsupportedOperation))
+	case "CreateTaskPushNotificationConfig", "GetTaskPushNotificationConfig", "ListTaskPushNotificationConfigs", "DeleteTaskPushNotificationConfig":
+		reply(w, request.ID, nil, rpcFailure(agents.ErrPushNotificationNotSupported))
 	default:
 		fail(w, request.ID, -32601, "Method not found")
 	}
@@ -211,6 +217,12 @@ func rpcFailure(err error) *rpcError {
 		return &rpcError{-32004, agents.ErrUnsupportedOperation.Error()}
 	case errors.Is(err, agents.ErrUnsupportedContentType):
 		return &rpcError{-32005, agents.ErrUnsupportedContentType.Error()}
+	case errors.Is(err, agents.ErrInvalidAgentResponse):
+		return &rpcError{-32006, agents.ErrInvalidAgentResponse.Error()}
+	case errors.Is(err, agents.ErrInvalidStream):
+		return &rpcError{-32006, agents.ErrInvalidStream.Error()}
+	case errors.Is(err, agents.ErrExtendedCardNotConfigured):
+		return &rpcError{-32007, agents.ErrExtendedCardNotConfigured.Error()}
 	case errors.Is(err, agents.ErrExtensionSupportRequired):
 		return &rpcError{-32008, agents.ErrExtensionSupportRequired.Error()}
 	case errors.Is(err, agents.ErrVersionNotSupported):
