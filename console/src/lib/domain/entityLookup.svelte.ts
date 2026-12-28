@@ -1,5 +1,7 @@
 import { createQuery, type CreateQueryOptions } from '@tanstack/svelte-query';
 import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
+import { budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
+import { organizationQueries } from '#lib/domain/organizations/api.js';
 import { projectQueries } from '#lib/domain/projects/api.js';
 import { providerQueries } from '#lib/domain/providers/api.js';
 import { userQueries } from '#lib/domain/users/api.js';
@@ -17,11 +19,11 @@ export interface EntityLookup {
 
 function indexBy<T extends { readonly id: string }>(
   items: readonly T[] | undefined,
-  labelOf: (item: T) => string
+  labelOf: (item: T) => string | null | undefined
 ): Readonly<Record<string, string>> {
   const index: Record<string, string> = {};
   for (const item of items ?? []) {
-    const label = labelOf(item).trim();
+    const label = labelOf(item)?.trim();
     if (label) index[item.id] = label;
   }
   return index;
@@ -103,3 +105,9 @@ export const providerLookup = (enabled?: () => boolean) =>
 
 export const userLookup = (enabled?: () => boolean) =>
   keyedLookup(userQueries.all, 'GET /api/v1/users', (user) => user.display_name?.trim() || user.email, enabled);
+
+export const budgetGroupLookup = (enabled?: () => boolean) =>
+  entityLookup(budgetGroupQueries.all, 'GET /api/v1/budget-groups', enabled);
+
+export const organizationLookup = (enabled?: () => boolean) =>
+  entityLookup(organizationQueries.all, 'GET /api/v1/organizations', enabled);

@@ -19,6 +19,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
 
   import { createPricingRevision, listPricing, pricingKeys } from './pricing.js';
+  import { providerLookup, userLookup } from '#lib/domain/entityLookup.svelte.js';
   import { providerQueries } from '#lib/domain/providers/api.js';
 
   const CREATE_FAILED = 'The pricing revision could not be created.';
@@ -28,6 +29,8 @@
   const queryClient = useQueryClient();
   const services = useServiceCapabilities();
   const access = useRole();
+  const users = userLookup();
+  const providers = providerLookup();
   const canEditPricing = $derived(access.allows('POST /api/v1/pricing/revisions'));
   let form = $state<PricingRevisionFormValues>({
     providerKind: null,
@@ -121,7 +124,7 @@
       {/snippet}
       <div class="revision-list" aria-busy={pricing.isPlaceholderData}>
         {#each pricing.data?.items ?? [] as revision (revision.id)}
-          <PricingRevisionCard {revision} />
+          <PricingRevisionCard {revision} {users} {providers} />
         {/each}
       </div>
       <CursorPagination

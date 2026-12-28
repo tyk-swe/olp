@@ -1,5 +1,16 @@
 <script lang="ts">
   import type { EntitySource } from '#lib/components/entityOptions.js';
+  import EntityLink from '#lib/components/EntityLink.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
+  import {
+    apiKeyLookup,
+    budgetGroupLookup,
+    organizationLookup,
+    projectLookup,
+    userLookup
+  } from '#lib/domain/entityLookup.svelte.js';
+  import type { EntityKind } from '#lib/navigation/entityLinks.js';
   import { apiKeyOptions, budgetGroupOptions, organizationOptions, projectOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
@@ -24,6 +35,11 @@
   import { confirmAction } from '#lib/components/confirm.js';
   const access = useRole();
   const client = useQueryClient();
+  const projects = projectLookup();
+  const apiKeys = apiKeyLookup();
+  const budgetGroups = budgetGroupLookup();
+  const organizations = organizationLookup();
+  const users = userLookup();
   const pagination = $state(emptyCursorHistory());
   const query = createQuery(() => ({
     queryKey: budgetIncreaseKeys.page(pagination.cursor),
@@ -90,6 +106,34 @@
       { acceptPrefix: 'Increase recorded, but refreshing the view failed:', serverFields: increaseServerFields }
     );
     if (!accepted) await focusFormError(form);
+  }
+  function targetEntity(target: BudgetIncrease['target']): {
+    kind: EntityKind | null;
+    name: string | undefined;
+    label: string;
+  } {
+    const id = target.id;
+    switch (target.kind) {
+      case 'project':
+      case 'project_end_user':
+      case 'attribution':
+        return { kind: 'project', name: projects.name(id), label: 'project' };
+      case 'api_key':
+      case 'key_route':
+      case 'key_end_user':
+        return { kind: 'api_key', name: apiKeys.name(id), label: 'API key' };
+      case 'budget_group':
+        return { kind: 'budget_group', name: budgetGroups.name(id), label: 'budget group' };
+      case 'organization':
+        return { kind: null, name: organizations.name(id), label: 'organization' };
+      case 'guardrail':
+        return { kind: 'guardrail', name: undefined, label: 'guardrail' };
+      default:
+        return { kind: null, name: undefined, label: 'target' };
+    }
+  }
+  function shortDigest(digest: string): string {
+    return digest.length > 12 ? `${digest.slice(0, 12)}…` : digest;
   }
   async function revoke(item: BudgetIncrease) {
     if (busy) return;
@@ -182,6 +226,7 @@
 >
   {#snippet row(item)}
     {@const expired = new Date(item.expires_at).getTime() <= Date.now()}
+    {@const targetRef = targetEntity(item.target)}
     <td>
       <strong>
         {kinds.find((choice) => choice.value === item.target.kind)?.label ?? stateTitle(item.target.kind)}
@@ -189,13 +234,30 @@
       <span class="muted">
         {budgetWindowLabels[item.window_kind]} window
       </span>
-      {#if item.target.id}<code class="mono">
-          {item.target.id}
-        </code>{/if}{#if item.target.route}<code class="mono">
-          {item.target.route}
-        </code>{/if}{#if item.target.end_user_digest}<code class="mono">
-          {item.target.end_user_digest}
-        </code>{/if}{#if item.target.label}<code class="mono">
+      {#if item.target.id}
+        <span class="target-entity">
+          <EntityLink
+            kind={targetRef.kind}
+            id={item.target.id}
+            label={targetRef.name ?? item.target.id}
+            mono={!targetRef.name}
+            copy
+            copyAriaLabel={`Copy ${targetRef.label} ID ${item.target.id}`}
+          />
+        </span>
+      {/if}{#if item.target.route}
+        <span class="muted target-detail">Route: <code class="mono">{item.target.route}</code></span>
+      {/if}{#if item.target.end_user_digest}
+        <span class="muted target-detail">
+          End-user hash:
+          <TruncatedValue
+            value={item.target.end_user_digest}
+            display={shortDigest(item.target.end_user_digest)}
+            label="End-user hash"
+            mono
+          />
+        </span>
+      {/if}{#if item.target.label}<code class="mono">
           {item.target.label}={item.target.value}
         </code>{/if}
     </td>
@@ -209,7 +271,7 @@
     </td>
     <td>
       {formatDate(item.created_at)}<span class="muted">
-        {item.created_by}
+        <EntityName id={item.created_by} lookup={users} inline />
       </span>
     </td>
     <td>
@@ -230,8 +292,9 @@
 <BudgetIncreaseRequests />
 
 <style>
-  td code,
-  .muted {
+  td > code,
+  .muted,
+  .target-entity {
     display: block;
     overflow-wrap: anywhere;
     font-size: var(--text-caption);

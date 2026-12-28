@@ -4,6 +4,7 @@
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import AsyncJobList from '#lib/components/AsyncJobList.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { stateTitle } from '#lib/format.js';
@@ -82,9 +83,13 @@
       </small>
     </td>
     <td>
-      {job.provider_name}<small>{job.provider_model}</small><small class="mono">
-        {job.provider_id}
-      </small>
+      <EntityLink
+        kind="provider"
+        id={job.provider_id}
+        label={job.provider_name || job.provider_id}
+        mono={!job.provider_name}
+      />
+      <small>{job.provider_model}</small>
     </td>
     <td>
       <StatusBadge label={stateTitle(job.state)} tone={mediaJobTone(job.state)} />
