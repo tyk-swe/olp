@@ -103,15 +103,18 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 type stagedTransform func(context.Context, *staging.Artifact, *kernel.PinnedExchange) (*staging.Artifact, *fault.Error)
 
 func resolveBatchGuardrailAction(r *http.Request, engine *guardrails.Engine, phase guardrail.Phase) (batch.GuardrailAction, *fault.Error) {
-	action := batch.DefaultGuardrailAction(engine, phase)
+	floor := batch.DefaultGuardrailAction(engine, phase)
 	if raw := r.Header.Get(batch.HeaderBatchGuardrailAction); raw != "" {
 		parsed, ok := batch.ParseGuardrailAction(raw)
 		if !ok {
 			return "", fault.InvalidRequest("invalid_request", "X-OLP-Batch-Guardrail-Action must be block_batch, drop_line, redact_line, or monitor.", new(batch.HeaderBatchGuardrailAction))
 		}
-		action = parsed
+		if parsed.WeakerThan(floor) {
+			return "", fault.InvalidRequest("guardrail_action_downgrade_forbidden", "X-OLP-Batch-Guardrail-Action cannot weaken the route guardrail policy floor ("+string(floor)+").", new(batch.HeaderBatchGuardrailAction))
+		}
+		return parsed, nil
 	}
-	return action, nil
+	return floor, nil
 }
 
 func (s surface) isBatchOutputFile(ctx context.Context, res *resources.Resource) bool {

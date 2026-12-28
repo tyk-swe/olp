@@ -53,6 +53,26 @@ func ParseGuardrailAction(raw string) (GuardrailAction, bool) {
 	}
 }
 
+func guardrailActionStrictness(action GuardrailAction) int {
+	switch action {
+	case GuardrailActionMonitor:
+		return 0
+	case GuardrailActionRedactLine:
+		return 1
+	case GuardrailActionDropLine:
+		return 2
+	case GuardrailActionBlockBatch:
+		return 3
+	default:
+		return -1
+	}
+}
+
+// WeakerThan reports whether a is strictly less restrictive than floor.
+func (a GuardrailAction) WeakerThan(floor GuardrailAction) bool {
+	return guardrailActionStrictness(a) < guardrailActionStrictness(floor)
+}
+
 // DefaultGuardrailAction derives the default batch guardrail action for a phase
 // from the compiled guardrail engine when no explicit override is configured.
 func DefaultGuardrailAction(engine *guardrails.Engine, phase guardrail.Phase) GuardrailAction {

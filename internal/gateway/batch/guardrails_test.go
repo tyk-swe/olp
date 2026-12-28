@@ -166,3 +166,25 @@ func TestScanJSONLEnforcesLineSizeBound(t *testing.T) {
 		t.Fatalf("err = %v, want batches.ErrLineTooLarge", err)
 	}
 }
+
+func TestGuardrailActionWeakerThan(t *testing.T) {
+	t.Parallel()
+
+	ordered := []GuardrailAction{
+		GuardrailActionMonitor,
+		GuardrailActionRedactLine,
+		GuardrailActionDropLine,
+		GuardrailActionBlockBatch,
+	}
+	for i, candidate := range ordered {
+		for j, floor := range ordered {
+			want := i < j
+			if got := candidate.WeakerThan(floor); got != want {
+				t.Errorf("%q.WeakerThan(%q) = %v, want %v", candidate, floor, got, want)
+			}
+		}
+		if !GuardrailAction("unknown").WeakerThan(candidate) {
+			t.Errorf("unknown action should be weaker than %q", candidate)
+		}
+	}
+}
