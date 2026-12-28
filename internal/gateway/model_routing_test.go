@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/surface/gemini"
 	"github.com/tyk-swe/olp/internal/gateway/surface/native"
 	"github.com/tyk-swe/olp/internal/gateway/surface/openai"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -257,9 +258,10 @@ func TestAllSurfacesDispatchActionsAndOperationsOnOneMux(t *testing.T) {
 	mux := http.NewServeMux()
 	openai.New(openai.Dependencies{Entry: k.Entry, Settle: k.Settle, Retained: k.Retained, Infer: recordInfer}, openai.Stores{}, openai.RetainedHooks{}).Register(mux, catalog, nil)
 	anthropic.Register(anthropic.Dependencies{Entry: k.Entry, Settle: k.Settle, Retained: k.Retained, Infer: recordInfer}, nil, mux, catalog, nil, nil)
-	gemini.Register(gemini.Dependencies{Entry: k.Entry, Plan: k.Plan, Settle: k.Settle, Retained: k.Retained, Sessions: k.Sessions, Infer: recordInfer}, mux, catalog, gemini.StateDeps{Resources: resStore, Spool: spool})
+	surfaceDeps := resourcehttp.SurfaceDependencies{Entry: k.Entry, Plan: k.Plan, Settle: k.Settle, Retained: k.Retained, Sessions: k.Sessions, Infer: recordInfer}
+	gemini.Register(surfaceDeps, mux, catalog, gemini.StateDeps{Resources: resStore, Spool: spool})
 	bedrock.Register(bedrock.Dependencies{Entry: k.Entry, Plan: k.Plan, Settle: k.Settle, Retained: k.Retained, Infer: recordInfer}, mux, resStore)
-	native.Register(native.Dependencies{Entry: k.Entry, Plan: k.Plan, Settle: k.Settle, Retained: k.Retained, Sessions: k.Sessions, Infer: recordInfer}, mux)
+	native.Register(surfaceDeps, mux)
 
 	// Verify all Gemini inference actions dispatch with full multi-segment model slug.
 	geminiActions := []struct {

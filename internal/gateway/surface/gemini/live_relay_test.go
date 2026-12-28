@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -117,7 +118,7 @@ func TestLiveRelayForwardsUpstreamCloseCodeAndRedactedReason(t *testing.T) {
 			defer upstreamServer.Close()
 
 			done := make(chan error, 1)
-			s := liveSurface{kernel: Dependencies{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+			s := liveSurface{kernel: resourcehttp.SurfaceDependencies{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}}
 			x := newStrictGeminiRun("gemini-secret-key")
 
 			gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

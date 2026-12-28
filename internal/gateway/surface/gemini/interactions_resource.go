@@ -36,68 +36,55 @@ func (i stored) parentID() string {
 }
 
 func (s interactionsSurface) resource(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.begin(w, r, true)
-	if !ok {
-		return
-	}
-	defer s.kernel.Entry.Gate.Release(r.Context())
-	defer func() {
-		s.kernel.Settle.Finish(t.x, t.end.out, t.end.status)
-		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
-	}()
-	asked, e := t.retrievalControls()
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	interaction, e := t.storedInteraction()
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), interaction.route)
-	defer cancel()
-	if e := s.kernel.Retained.ReserveRetrieval(ctx, t.x, t.authority, interaction.route); e != nil {
-		t.refuse(e)
-		return
-	}
-	pin, e := t.pinStored(ctx, interaction)
-	t.end.pin = pin
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	endpoint, e := t.storedURL(pin, interaction, asked)
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	response, failure := s.kernel.Retained.PinnedDo(ctx, t.x, pin, r.Method, endpoint, nil, "")
-	if r.Method == http.MethodDelete && (failure == nil || failure.Status == http.StatusNotFound) {
-		e := t.forget(ctx, response, interaction)
-		if e == nil {
-			return
+	var asked controls
+	var interaction stored
+	s.runTurn(w, r, true, func(t turn) (*routing.Route, *fault.Error) {
+		var e *fault.Error
+		if asked, e = t.retrievalControls(); e != nil {
+			return nil, e
 		}
-		if failure == nil {
-			t.refuse(e)
-			return
+		if interaction, e = t.storedInteraction(); e != nil {
+			return nil, e
 		}
-	}
-	if failure != nil {
-		t.refuse(failure.Fault())
-		return
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		t.refuse(unsupportedStatus())
-		return
-	}
-	if asked.stream {
-		writer, err := t.relay(ctx, pin, response, binding{store: true, existing: interaction.resource, upstream: interaction.upstream, resumed: asked.resumed})
-		t.streamed(writer, err, "The Interaction retrieval stream ended before its terminal contract.")
-		return
-	}
-	t.answerStored(ctx, response, interaction)
+		return interaction.route, nil
+	}, func(ctx context.Context, t turn, route *routing.Route) *fault.Error {
+		if e := s.kernel.Retained.ReserveRetrieval(ctx, t.x, t.authority, route); e != nil {
+			return e
+		}
+		pin, e := t.pinStored(ctx, interaction)
+		t.end.pin = pin
+		if e != nil {
+			return e
+		}
+		endpoint, e := t.storedURL(pin, interaction, asked)
+		if e != nil {
+			return e
+		}
+		response, failure := s.kernel.Retained.PinnedDo(ctx, t.x, pin, r.Method, endpoint, nil, "")
+		if r.Method == http.MethodDelete && (failure == nil || failure.Status == http.StatusNotFound) {
+			e := t.forget(ctx, response, interaction)
+			if e == nil {
+				return nil
+			}
+			if failure == nil {
+				return e
+			}
+		}
+		if failure != nil {
+			return failure.Fault()
+		}
+		defer func() { _ = response.Body.Close() }()
+		if response.StatusCode != http.StatusOK {
+			return unsupportedStatus()
+		}
+		if asked.stream {
+			writer, err := t.relay(ctx, pin, response, binding{store: true, existing: interaction.resource, upstream: interaction.upstream, resumed: asked.resumed})
+			t.streamed(writer, err, "The Interaction retrieval stream ended before its terminal contract.")
+			return nil
+		}
+		t.answerStored(ctx, response, interaction)
+		return nil
+	})
 }
 
 func (t turn) retrievalControls() (controls, *fault.Error) {

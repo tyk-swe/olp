@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
@@ -111,7 +112,7 @@ func TestNativeDuplexWildcardPrefixBindingAndRejection(t *testing.T) {
 			AllowedRoutes: []string{"duplex/*"},
 		},
 	}
-	deps := Dependencies{Entry: k.Entry, Retained: k.Retained, Plan: k.Plan, Settle: k.Settle, Sessions: k.Sessions}
+	deps := resourcehttp.SurfaceDependencies{Entry: k.Entry, Retained: k.Retained, Plan: k.Plan, Settle: k.Settle, Sessions: k.Sessions}
 
 	req := httptest.NewRequest(http.MethodGet, "/native/bedrock-realtime/sessions/duplex/nova-sonic-v1:0", nil)
 	x := k.Entry.SessionCall(httptest.NewRecorder(), req, wire.NativeDuplex, "realtime")

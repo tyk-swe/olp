@@ -233,14 +233,7 @@ func (s surface) cancelGeminiManagedBatch(ctx context.Context, x *kernel.Run, re
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodPost, endpoint, []byte(`{}`), "application/json")
-	if failure != nil {
-		return kernel.UpstreamError(failure)
-	}
-	_ = response.Body.Close()
-
-	response.Exchange.Complete(kernel.ClassSuccess)
-	return nil
+	return s.pinned.PostPinnedEmptyJSON(ctx, x, p, endpoint)
 }
 
 type refreshedBatch struct {

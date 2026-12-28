@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -131,54 +132,50 @@ func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if err := s.gates(ctx, x, authority, p, route, true); err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	u := upload{stateSurface: s, w: w, r: r, x: x, authority: authority, route: route, pin: p, state: sessionState{expected: declared.length, contentType: declared.contentType}, command: uploadCommand{finalize: declared.finalize}}
-	var staged chunk
-	if declared.media != nil {
-		staged, err = u.stage(ctx, declared.media)
-		defer s.unstage(staged)
+	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
+		Run: x, Writer: w, Authority: authority, Route: route, Pin: p,
+		Limits:     s.kernel.Limits,
+		Guardrails: true,
+	}, func(ctx context.Context) *fault.Error {
+		u := upload{stateSurface: s, w: w, r: r, x: x, authority: authority, route: route, pin: p, state: sessionState{expected: declared.length, contentType: declared.contentType}, command: uploadCommand{finalize: declared.finalize}}
+		var staged chunk
+		if declared.media != nil {
+			staged, err = u.stage(ctx, declared.media)
+			defer s.unstage(staged)
+			if err != nil {
+				return err
+			}
+			declared.length = cmp.Or(declared.length, staged.length)
+			if err := validateChunk(declared.length, 0, 0, staged.length, declared.finalize); err != nil {
+				return err
+			}
+		}
+		resp, sessionURL, err := s.openSession(ctx, x, p, declared)
+		if resp != nil {
+			defer func() { _ = resp.Body.Close() }()
+		}
 		if err != nil {
-			s.kernel.Entry.Refuse(x, w, err)
-			return
+			return err
 		}
-		declared.length = cmp.Or(declared.length, staged.length)
-		if err := validateChunk(declared.length, 0, 0, staged.length, declared.finalize); err != nil {
-			s.kernel.Entry.Refuse(x, w, err)
-			return
+		resource, err := s.storeSession(ctx, authority, route, p, declared, sessionURL)
+		if err != nil {
+			return err
 		}
-	}
-	resp, sessionURL, err := s.openSession(ctx, x, p, declared)
-	if resp != nil {
-		defer func() { _ = resp.Body.Close() }()
-	}
-	if err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	resource, err := s.storeSession(ctx, authority, route, p, declared, sessionURL)
-	if err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	if !declared.finalize || declared.media == nil {
-		w.Header().Set("X-Goog-Upload-URL", s.kernel.Entry.GatewayOrigin(r)+"/gemini/upload/"+url.PathEscape(resource.ID))
-	}
-	if declared.media != nil {
-		u.session = resource
-		u.state.expected = declared.length
-		u.transfer(ctx, staged)
-		return
-	}
-	x.ResponseHeaders(w.Header(), false)
-	w.Header().Set("X-Goog-Upload-Status", "active")
-	w.WriteHeader(http.StatusOK)
-	s.finishAck(w, x, resp.Exchange)
+		if !declared.finalize || declared.media == nil {
+			w.Header().Set("X-Goog-Upload-URL", s.kernel.Entry.GatewayOrigin(r)+"/gemini/upload/"+url.PathEscape(resource.ID))
+		}
+		if declared.media != nil {
+			u.session = resource
+			u.state.expected = declared.length
+			u.transfer(ctx, staged)
+			return nil
+		}
+		x.ResponseHeaders(w.Header(), false)
+		w.Header().Set("X-Goog-Upload-Status", "active")
+		w.WriteHeader(http.StatusOK)
+		s.finishAck(w, x, resp.Exchange)
+		return nil
+	})
 }
 
 func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declaredUpload, *fault.Error) {

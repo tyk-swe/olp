@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -83,24 +84,20 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if e := s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	resource, exchange, e := s.submitBatch(ctx, x, authority, p, request, plan)
-	if e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	out, err := s.batchObject(r.Context(), resource)
-	if err != nil {
-		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed batch object."))
-		return
-	}
-	s.kernel.Settle.WriteStateJSON(w, x, out, exchange)
+	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
+		Run: x, Writer: w, Authority: authority, Route: route, Pin: p,
+	}, func(ctx context.Context) *fault.Error {
+		resource, exchange, e := s.submitBatch(ctx, x, authority, p, request, plan)
+		if e != nil {
+			return e
+		}
+		out, err := s.batchObject(r.Context(), resource)
+		if err != nil {
+			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed batch object.")
+		}
+		s.kernel.Settle.WriteStateJSON(w, x, out, exchange)
+		return nil
+	})
 }
 
 func (s surface) batchCreateRequest(w http.ResponseWriter, r *http.Request) (batchCreateRequest, *fault.Error) {

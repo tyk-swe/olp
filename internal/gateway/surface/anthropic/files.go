@@ -118,59 +118,46 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if err := mergeProviderBeta(x, p); err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	if e := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	if e := s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "files", filesQuery())
-	if urlErr != nil {
-		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
-		return
-	}
-	resp, failure := s.pinned.UploadMultipart(ctx, x, p, endpoint, "", nil, file, false)
-	if failure != nil {
-		s.kernel.Entry.Refuse(x, w, kernel.UpstreamError(failure))
-		return
-	}
-	defer func() { _ = resp.Body.Close() }()
+	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
+		Run: x, Writer: w, Authority: authority, Route: route, Pin: p,
+		Before: func() *fault.Error { return mergeProviderBeta(x, p) },
+		Limits: s.kernel.Limits,
+	}, func(ctx context.Context) *fault.Error {
+		endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "files", filesQuery())
+		if urlErr != nil {
+			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
+		}
+		resp, failure := s.pinned.UploadMultipart(ctx, x, p, endpoint, "", nil, file, false)
+		if failure != nil {
+			return kernel.UpstreamError(failure)
+		}
+		defer func() { _ = resp.Body.Close() }()
 
-	body, readErr := resp.ReadBody(s.kernel.Entry.Config.MaxResponseBytes)
-	if readErr != nil {
-		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read."))
-		return
-	}
-	upstreamID, valid := refs.NativeResourceID(body, s.kernel.Entry.Config.MaxResponseBytes)
-	if !valid {
-		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object."))
-		return
-	}
-	metadata, state, expires := fileMetadata(body, p.Model)
-	resp.Exchange.Complete(kernel.ClassSuccess)
-	commitCtx, stopCommit := refs.CommitContext(ctx)
-	defer stopCommit()
-	res, putErr := s.store.Put(commitCtx, &resources.Resource{
-		Kind: resources.KindAnthropicFile, APIKeyID: authority.ID, RouteSlug: route.Slug,
-		ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: route.RevisionID,
-		TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID,
-		UpstreamID: upstreamID, State: state, Metadata: metadata, ExpiresAt: expires,
+		body, readErr := resp.ReadBody(s.kernel.Entry.Config.MaxResponseBytes)
+		if readErr != nil {
+			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
+		}
+		upstreamID, valid := refs.NativeResourceID(body, s.kernel.Entry.Config.MaxResponseBytes)
+		if !valid {
+			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object.")
+		}
+		metadata, state, expires := fileMetadata(body, p.Model)
+		resp.Exchange.Complete(kernel.ClassSuccess)
+		commitCtx, stopCommit := refs.CommitContext(ctx)
+		defer stopCommit()
+		res, putErr := s.store.Put(commitCtx, &resources.Resource{
+			Kind: resources.KindAnthropicFile, APIKeyID: authority.ID, RouteSlug: route.Slug,
+			ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: route.RevisionID,
+			TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID,
+			UpstreamID: upstreamID, State: state, Metadata: metadata, ExpiresAt: expires,
+		})
+		if putErr != nil {
+			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be stored.")
+		}
+		out, _ := refs.RewriteID(body, "id", res.ID)
+		s.kernel.Settle.WriteStateJSON(w, x, out, resp.Exchange)
+		return nil
 	})
-	if putErr != nil {
-		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be stored."))
-		return
-	}
-	out, _ := refs.RewriteID(body, "id", res.ID)
-	s.kernel.Settle.WriteStateJSON(w, x, out, resp.Exchange)
 }
 
 func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Run, *resources.Resource, *kernel.Pin) *fault.Error) {

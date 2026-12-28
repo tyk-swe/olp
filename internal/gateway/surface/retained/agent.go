@@ -101,46 +101,32 @@ func (s surface) readAgent(r *http.Request, method string) ([]byte, oif.Document
 }
 
 func (q agentRequest) create() {
-	s, e, end := q.server, q.endpoint, q.reply.end
-	submission, err := q.submission()
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	route, err := q.creationRoute(submission.slug)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	base, err := q.baseAgent(route)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	pin, err := s.selectCreationPin(q.r.Context(), q.x, end, route, e, base, nil)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	body, err := q.bindBase(pin, route)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
-	defer cancel()
-	endpoint, err := q.admit(ctx, pin, route, "agents")
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	lifecycle, err := q.begin(ctx, pin, route, submission)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	defer s.pinned.SettleFence(q.r.Context(), lifecycle.Close)
-	q.exchange(ctx, pin, endpoint, body, lifecycle.Resource(), lifecycle)
+	var body []byte
+	q.server.runCreate(q.r, q.x, q.reply, q.endpoint, creationHooks{
+		submission: q.submission,
+		route:      q.creationRoute,
+		binding: func(route *routing.Route) (*resources.Resource, []kernel.RetainedSlotQualifier, *fault.Error) {
+			base, err := q.baseAgent(route)
+			return base, nil, err
+		},
+		admit: func(pin *kernel.Pin, route *routing.Route) (context.Context, context.CancelFunc, string, *fault.Error) {
+			var err *fault.Error
+			if body, err = q.bindBase(pin, route); err != nil {
+				return nil, nil, "", err
+			}
+			ctx, cancel := q.server.kernel.Retained.StateDeadline(q.r.Context(), route)
+			endpoint, err := q.admit(ctx, pin, route, "agents")
+			if err != nil {
+				cancel()
+				return nil, nil, "", err
+			}
+			return ctx, cancel, endpoint, nil
+		},
+		begin: q.begin,
+		dispatch: func(ctx context.Context, pin *kernel.Pin, endpoint string, lifecycle *resources.Lifecycle) {
+			q.exchange(ctx, pin, endpoint, body, lifecycle.Resource(), lifecycle)
+		},
+	})
 }
 
 func (q agentRequest) submission() (retainedSubmission, *fault.Error) {

@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -175,34 +176,31 @@ func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.Plan.Leg.Route = route
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if err := s.gates(ctx, x, authority, p, route, true); err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	state, stateErr := readState(session)
-	if stateErr != nil {
-		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Gemini upload session metadata is invalid."))
-		return
-	}
-	u := upload{stateSurface: s, w: w, r: r, x: x, authority: authority, session: session, route: route, pin: p, state: state, command: command}
-	if command.query {
-		u.report()
-		return
-	}
-	if err := acceptsChunk(r.ContentLength, r.Header.Get("X-Goog-Upload-Offset"), state, command.finalize, s.kernel.Entry.Config.MaxMediaBodyBytes); err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	staged, err := u.stage(ctx, r.Body)
-	defer s.unstage(staged)
-	if err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	u.transfer(ctx, staged)
+	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
+		Run: x, Writer: w, Authority: authority, Route: route, Pin: p,
+		Limits:     s.kernel.Limits,
+		Guardrails: true,
+	}, func(ctx context.Context) *fault.Error {
+		state, stateErr := readState(session)
+		if stateErr != nil {
+			return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Gemini upload session metadata is invalid.")
+		}
+		u := upload{stateSurface: s, w: w, r: r, x: x, authority: authority, session: session, route: route, pin: p, state: state, command: command}
+		if command.query {
+			u.report()
+			return nil
+		}
+		if err := acceptsChunk(r.ContentLength, r.Header.Get("X-Goog-Upload-Offset"), state, command.finalize, s.kernel.Entry.Config.MaxMediaBodyBytes); err != nil {
+			return err
+		}
+		staged, err := u.stage(ctx, r.Body)
+		defer s.unstage(staged)
+		if err != nil {
+			return err
+		}
+		u.transfer(ctx, staged)
+		return nil
+	})
 }
 
 func (u upload) transfer(ctx context.Context, staged chunk) {

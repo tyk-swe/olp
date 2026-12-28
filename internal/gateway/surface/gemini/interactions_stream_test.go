@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
@@ -87,7 +88,7 @@ func TestNonStoredInteractionRelay(t *testing.T) {
 				t.Fatal(bad)
 			}
 			defer func() { _ = response.Body.Close() }()
-			call := turn{interactionsSurface: interactionsSurface{kernel: Dependencies{Entry: gw.Entry}}, x: x, w: w, r: req}
+			call := turn{interactionsSurface: interactionsSurface{kernel: resourcehttp.SurfaceDependencies{Entry: gw.Entry}}, x: x, w: w, r: req}
 			writer, err := call.relay(t.Context(), pin, response, binding{store: false})
 			committed := writer.Committed
 			fact := response.Exchange.Fact()
@@ -212,7 +213,7 @@ func TestInteractionStreamCommittedFailuresAndCancellation(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = response.Body.Close() })
 		call := turn{
-			interactionsSurface: interactionsSurface{kernel: Dependencies{Entry: gw.Entry}, store: store},
+			interactionsSurface: interactionsSurface{kernel: resourcehttp.SurfaceDependencies{Entry: gw.Entry}, store: store},
 			x:                   x,
 			w:                   w,
 			r:                   req,

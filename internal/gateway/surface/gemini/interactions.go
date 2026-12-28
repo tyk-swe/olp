@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -20,7 +21,7 @@ import (
 const profile = "gemini-interactions"
 
 type interactionsSurface struct {
-	kernel    Dependencies
+	kernel    resourcehttp.SurfaceDependencies
 	store     *resources.ContractStore
 	resolver  *resources.Resolver
 	admission snapshotInstaller
@@ -59,6 +60,28 @@ func (s interactionsSurface) begin(w http.ResponseWriter, r *http.Request, store
 		return turn{}, false
 	}
 	return turn{interactionsSurface: s, w: w, r: r, x: x, authority: authority, end: &turnEnd{status: http.StatusInternalServerError}}, true
+}
+
+func (s interactionsSurface) runTurn(w http.ResponseWriter, r *http.Request, stored bool, prepare func(turn) (*routing.Route, *fault.Error), run func(context.Context, turn, *routing.Route) *fault.Error) {
+	t, ok := s.begin(w, r, stored)
+	if !ok {
+		return
+	}
+	defer s.kernel.Entry.Gate.Release(r.Context())
+	defer func() {
+		s.kernel.Settle.Finish(t.x, t.end.out, t.end.status)
+		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
+	}()
+	route, e := prepare(t)
+	if e != nil {
+		t.refuse(e)
+		return
+	}
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
+	defer cancel()
+	if e := run(ctx, t, route); e != nil {
+		t.refuse(e)
+	}
 }
 
 func (t turn) refuse(e *fault.Error) {

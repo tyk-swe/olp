@@ -24,55 +24,86 @@ type retainedSubmission struct {
 	identity resources.Submission
 }
 
+type creationHooks struct {
+	submission func() (retainedSubmission, *fault.Error)
+	route      func(string) (*routing.Route, *fault.Error)
+	binding    func(*routing.Route) (*resources.Resource, []kernel.RetainedSlotQualifier, *fault.Error)
+	admit      func(*kernel.Pin, *routing.Route) (context.Context, context.CancelFunc, string, *fault.Error)
+	begin      func(context.Context, *kernel.Pin, *routing.Route, retainedSubmission) (*resources.Lifecycle, *fault.Error)
+	dispatch   func(context.Context, *kernel.Pin, string, *resources.Lifecycle)
+}
+
+func (s surface) runCreate(r *http.Request, x *kernel.Run, reply retainedReply, endpoint retained.Endpoint, h creationHooks) {
+	if err := s.executeCreate(r, x, reply.end, endpoint, h); err != nil {
+		reply.fail(err)
+	}
+}
+
+func (s surface) executeCreate(r *http.Request, x *kernel.Run, end *retainedEnd, endpoint retained.Endpoint, h creationHooks) *fault.Error {
+	submission, err := h.submission()
+	if err != nil {
+		return err
+	}
+	route, err := h.route(submission.slug)
+	if err != nil {
+		return err
+	}
+	bound, qualifiers, err := h.binding(route)
+	if err != nil {
+		return err
+	}
+	pin, err := s.selectCreationPin(r.Context(), x, end, route, endpoint, bound, qualifiers)
+	if err != nil {
+		return err
+	}
+	ctx, cancel, targetURL, err := h.admit(pin, route)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	lifecycle, err := h.begin(ctx, pin, route, submission)
+	if err != nil {
+		return err
+	}
+	defer s.pinned.SettleFence(r.Context(), lifecycle.Close)
+	h.dispatch(ctx, pin, targetURL, lifecycle)
+	return nil
+}
+
 func (q retainedRequest) create() {
 	if q.refCache == nil {
 		q.refCache = newRequestRefCache()
 	}
-	s, e, end := q.server, q.endpoint, q.reply.end
-	submission, err := q.submission()
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	route, err := q.creationRoute(submission.slug)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	bound, err := q.boundResource()
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	qualifiers, err := q.slotQualifiers(route)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	pin, err := s.selectCreationPin(q.r.Context(), q.x, end, route, e, bound, qualifiers)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	rewritten, contentType, err := q.rewriteCreation(pin, route)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	ctx, cancel, endpoint, err := q.admitAndResolveURL(pin, route, q.ancestors)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	defer cancel()
-	lifecycle, body, err := q.beginCreation(ctx, pin, route, submission, rewritten)
-	if err != nil {
-		q.reply.fail(err)
-		return
-	}
-	defer s.pinned.SettleFence(q.r.Context(), lifecycle.Close)
-	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), resourcehttp.RetainedDispatchRequest{
-		Call: q.x, Pin: pin, Endpoint: e, Resource: lifecycle.Resource(), Parent: q.parent, URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: q.reply.fail,
+	var rewritten, body []byte
+	var contentType string
+	q.server.runCreate(q.r, q.x, q.reply, q.endpoint, creationHooks{
+		submission: q.submission,
+		route:      q.creationRoute,
+		binding: func(route *routing.Route) (*resources.Resource, []kernel.RetainedSlotQualifier, *fault.Error) {
+			bound, err := q.boundResource()
+			if err != nil {
+				return nil, nil, err
+			}
+			qualifiers, err := q.slotQualifiers(route)
+			return bound, qualifiers, err
+		},
+		admit: func(pin *kernel.Pin, route *routing.Route) (context.Context, context.CancelFunc, string, *fault.Error) {
+			var err *fault.Error
+			if rewritten, contentType, err = q.rewriteCreation(pin, route); err != nil {
+				return nil, nil, "", err
+			}
+			return q.admitAndResolveURL(pin, route, q.ancestors)
+		},
+		begin: func(ctx context.Context, pin *kernel.Pin, route *routing.Route, submission retainedSubmission) (*resources.Lifecycle, *fault.Error) {
+			lifecycle, prepared, err := q.beginCreation(ctx, pin, route, submission, rewritten)
+			body = prepared
+			return lifecycle, err
+		},
+		dispatch: func(ctx context.Context, pin *kernel.Pin, endpoint string, lifecycle *resources.Lifecycle) {
+			q.reply.end.status = q.server.dispatch(q.reply.w, q.r.WithContext(ctx), resourcehttp.RetainedDispatchRequest{
+				Call: q.x, Pin: pin, Endpoint: q.endpoint, Resource: lifecycle.Resource(), Parent: q.parent, URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: q.reply.fail,
+			})
+		},
 	})
 }
 

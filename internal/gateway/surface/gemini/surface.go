@@ -1,7 +1,6 @@
 package gemini
 
 import (
-	"log/slog"
 	"net/http"
 	"net/url"
 
@@ -13,24 +12,9 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/modelpath"
 	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
-	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/routing"
 )
-
-type Dependencies struct {
-	Entry    *kernel.Admission
-	Plan     *kernel.Planner
-	Settle   *kernel.Settlement
-	Retained *kernel.Retained
-	Sessions *kernel.Sessions
-	Egress   *egress.Policy
-	Log      *slog.Logger
-	Infer    func(wire.Format, kernel.InferenceOptions) http.HandlerFunc
-	Limits   func(authority.Authority, *kernel.Pin, *routing.Route) *fault.Error
-}
 
 type StateDeps struct {
 	Pinned    *resourcehttp.Service
@@ -43,9 +27,11 @@ type StateDeps struct {
 	Digester  batch.Digester
 }
 
-type liveSurface struct{ kernel Dependencies }
+type liveSurface struct {
+	kernel resourcehttp.SurfaceDependencies
+}
 
-func Register(k Dependencies, mux *http.ServeMux, catalog *models.Handler, state StateDeps) {
+func Register(k resourcehttp.SurfaceDependencies, mux *http.ServeMux, catalog *models.Handler, state StateDeps) {
 	states := newStateSurface(k, state)
 	mux.HandleFunc("POST /gemini/v1beta/decisions", k.Infer(wire.GeminiDecisions, kernel.InferenceOptions{Ingress: "gemini"}))
 	interactions := interactionsSurface{kernel: k, store: state.Contracts, resolver: state.Resolver, admission: state.Admission}

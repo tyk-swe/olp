@@ -85,57 +85,41 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if err := mergeProviderBeta(x, p); err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
-		return
-	}
-	if e = s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	if e = x.GuardrailSurfaceGate(route); e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	if e = s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "messages/batches", nil)
-	if urlErr != nil {
-		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
-		return
-	}
-	expected := int64(parsed.itemCount)
-	submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
-		Kind: resources.KindAnthropicBatch, Adapter: connectors.BatchAnthropic, Surface: batches.SurfaceAnthropic,
-		Operation: wire.LineGeneration, Window: 24 * time.Hour, Expected: &expected,
-		Submission: batches.AnthropicSubmission{}, Source: source, Body: body, Effective: translated,
+	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
+		Run: x, Writer: w, Authority: authority, Route: route, Pin: p,
+		Before:     func() *fault.Error { return mergeProviderBeta(x, p) },
+		Limits:     s.kernel.Limits,
+		Guardrails: true,
+	}, func(ctx context.Context) *fault.Error {
+		endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "messages/batches", nil)
+		if urlErr != nil {
+			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
+		}
+		expected := int64(parsed.itemCount)
+		submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
+			Kind: resources.KindAnthropicBatch, Adapter: connectors.BatchAnthropic, Surface: batches.SurfaceAnthropic,
+			Operation: wire.LineGeneration, Window: 24 * time.Hour, Expected: &expected,
+			Submission: batches.AnthropicSubmission{}, Source: source, Body: body, Effective: translated,
+		})
+		if e != nil {
+			return e
+		}
+		id := submission.Resource.UUID
+		result, exchange, e := s.pinned.SendBatch(ctx, x, p, id, endpoint, translated)
+		if e != nil {
+			return e
+		}
+		view, projectionErr := projectBatch(result, resources.LocalID(resources.KindAnthropicBatch, id), s.kernel.Entry.GatewayOrigin(r), p.Model)
+		if projectionErr != nil {
+			return s.pinned.BatchSubmissionUnknown(ctx, id, "The provider returned a malformed batch object. The batch may have been accepted.")
+		}
+		exchange.Complete(kernel.ClassSuccess)
+		if _, e = s.pinned.ActivateBatch(ctx, submission, pinned.AcceptedBatch{UpstreamID: view.upstreamID, State: view.state, Metadata: view.metadata}); e != nil {
+			return e
+		}
+		s.kernel.Settle.WriteStateJSON(w, x, view.body, exchange)
+		return nil
 	})
-	if e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	id := submission.Resource.UUID
-	result, exchange, e := s.pinned.SendBatch(ctx, x, p, id, endpoint, translated)
-	if e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	view, projectionErr := projectBatch(result, resources.LocalID(resources.KindAnthropicBatch, id), s.kernel.Entry.GatewayOrigin(r), p.Model)
-	if projectionErr != nil {
-		s.kernel.Entry.Refuse(x, w, s.pinned.BatchSubmissionUnknown(ctx, id, "The provider returned a malformed batch object. The batch may have been accepted."))
-		return
-	}
-	exchange.Complete(kernel.ClassSuccess)
-	if _, e = s.pinned.ActivateBatch(ctx, submission, pinned.AcceptedBatch{UpstreamID: view.upstreamID, State: view.state, Metadata: view.metadata}); e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	s.kernel.Settle.WriteStateJSON(w, x, view.body, exchange)
 }
 
 func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, fileIDs []string) (*kernel.Pin, []*resources.Resource, *fault.Error) {

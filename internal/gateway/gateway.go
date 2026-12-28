@@ -71,19 +71,16 @@ func Register(k kernel.Assembly, mux *http.ServeMux, stores SurfaceStores, media
 		Entry: k.Entry, Settle: k.Settle, Retained: k.Retained,
 		Infer: k.Inference.InferenceHandler, Limits: k.Services.UnboundedPinLimits,
 	}, pins, mux, catalog, stores.Resources, stores.Staging)
-	gemini.Register(gemini.Dependencies{
+	surfaceDeps := resourcehttp.SurfaceDependencies{
 		Entry: k.Entry, Plan: k.Plan, Settle: k.Settle,
 		Retained: k.Retained, Sessions: k.Sessions, Egress: k.Services.Egress,
 		Log: k.Services.Log, Infer: k.Inference.InferenceHandler, Limits: k.Services.UnboundedPinLimits,
-	}, mux, catalog, gemini.StateDeps{
+	}
+	gemini.Register(surfaceDeps, mux, catalog, gemini.StateDeps{
 		Pinned: pins, Resources: stores.Resources, Gemini: stores.Gemini, Contracts: stores.Contracts,
 		Spool: stores.Staging, Resolver: stores.Resolver, Admission: k.Entry.Quota, Digester: k.Services.Digester,
 	})
-	native.Register(native.Dependencies{
-		Entry: k.Entry, Plan: k.Plan, Settle: k.Settle,
-		Retained: k.Retained, Sessions: k.Sessions, Egress: k.Services.Egress,
-		Log: k.Services.Log, Infer: k.Inference.InferenceHandler, Limits: k.Services.UnboundedPinLimits,
-	}, mux)
+	native.Register(surfaceDeps, mux)
 	batches.Register(batches.Dependencies{
 		Entry: k.Entry, Settle: k.Settle, Retained: k.Retained,
 		Limits: k.Services.UnboundedPinLimits,

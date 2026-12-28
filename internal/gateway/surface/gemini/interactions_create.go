@@ -25,51 +25,38 @@ type previous struct {
 }
 
 func (s interactionsSurface) create(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.begin(w, r, false)
-	if !ok {
-		return
-	}
-	defer s.kernel.Entry.Gate.Release(r.Context())
-	defer func() {
-		s.kernel.Settle.Finish(t.x, t.end.out, t.end.status)
-		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
-	}()
-	input, body, e := t.readGeneration()
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	route, e := t.admitGeneration(input)
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
-	defer cancel()
-	if e := s.kernel.Retained.ReserveGeneration(ctx, t.x, t.authority, len(body), route); e != nil {
-		t.refuse(e)
-		return
-	}
-	pin, parent, e := t.pinGeneration(ctx, input, route)
-	t.end.pin = pin
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	response, e := t.sendGeneration(ctx, pin, input, route, parent)
-	if response != nil {
-		defer func() { _ = response.Body.Close() }()
-	}
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	if input.Stream {
-		writer, err := t.relay(ctx, pin, response, binding{store: input.Store, parent: parent.resource})
-		t.streamed(writer, err, "The Interaction stream ended before its terminal contract.")
-		return
-	}
-	t.answerGeneration(ctx, pin, response, input, parent)
+	var input gemini.InteractionRequest
+	var body []byte
+	s.runTurn(w, r, false, func(t turn) (*routing.Route, *fault.Error) {
+		var e *fault.Error
+		if input, body, e = t.readGeneration(); e != nil {
+			return nil, e
+		}
+		return t.admitGeneration(input)
+	}, func(ctx context.Context, t turn, route *routing.Route) *fault.Error {
+		if e := s.kernel.Retained.ReserveGeneration(ctx, t.x, t.authority, len(body), route); e != nil {
+			return e
+		}
+		pin, parent, e := t.pinGeneration(ctx, input, route)
+		t.end.pin = pin
+		if e != nil {
+			return e
+		}
+		response, e := t.sendGeneration(ctx, pin, input, route, parent)
+		if response != nil {
+			defer func() { _ = response.Body.Close() }()
+		}
+		if e != nil {
+			return e
+		}
+		if input.Stream {
+			writer, err := t.relay(ctx, pin, response, binding{store: input.Store, parent: parent.resource})
+			t.streamed(writer, err, "The Interaction stream ended before its terminal contract.")
+			return nil
+		}
+		t.answerGeneration(ctx, pin, response, input, parent)
+		return nil
+	})
 }
 
 func (t turn) readGeneration() (gemini.InteractionRequest, []byte, *fault.Error) {

@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	relay "github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
@@ -32,7 +33,7 @@ func TestNativeRoutes(t *testing.T) {
 	t.Parallel()
 	k := kernel.New(kernel.Options{Runtime: offlineRuntime{}, Log: slog.New(slog.DiscardHandler), Getenv: func(string) string { return "" }, Egress: &egress.Policy{}}, kernel.Config{MaxInFlight: 1})
 	mux := http.NewServeMux()
-	Register(Dependencies{Entry: k.Entry, Settle: k.Settle, Infer: func(f wire.Format, opts kernel.InferenceOptions) http.HandlerFunc {
+	Register(resourcehttp.SurfaceDependencies{Entry: k.Entry, Settle: k.Settle, Infer: func(f wire.Format, opts kernel.InferenceOptions) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(string(f) + "/" + opts.Dialect + "/" + r.PathValue("model")))
 		}
@@ -239,7 +240,7 @@ func TestNativeDuplexForwardsUpstreamCloseCodeAndRedactedReason(t *testing.T) {
 			st := newRelay(t)
 			upstream := &fakeNativeUpstreamPeer{reads: make(chan error, 1)}
 			done := make(chan error, 1)
-			s := surface{kernel: Dependencies{Log: slog.New(slog.DiscardHandler)}}
+			s := surface{kernel: resourcehttp.SurfaceDependencies{Log: slog.New(slog.DiscardHandler)}}
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				client, err := websocket.Accept(w, r, nil)
@@ -313,7 +314,7 @@ func TestDuplexSetupBindsModelAndBodyLimit(t *testing.T) {
 			k := kernel.New(kernel.Options{Getenv: func(string) string { return "" }, Egress: &egress.Policy{}, Log: slog.New(slog.DiscardHandler)}, kernel.Config{MaxEventBytes: 1024})
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			req.SetPathValue("route", tc.model)
-			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry}}, descriptor: profile, r: req}
+			tr := turn{surface: surface{kernel: resourcehttp.SurfaceDependencies{Entry: k.Entry}}, descriptor: profile, r: req}
 			done := make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				defer close(done)
@@ -356,7 +357,7 @@ func (offlineRuntime) Authenticate(token string) (*authority.Authority, error) {
 func TestDuplexCredentials(t *testing.T) {
 	t.Parallel()
 	k := kernel.New(kernel.Options{Runtime: offlineRuntime{}, Log: slog.New(slog.DiscardHandler), Getenv: func(string) string { return "" }, Egress: &egress.Policy{}}, kernel.Config{})
-	s := surface{kernel: Dependencies{Entry: k.Entry}}
+	s := surface{kernel: resourcehttp.SurfaceDependencies{Entry: k.Entry}}
 	for _, tc := range []struct {
 		headers   http.Header
 		key, code string
