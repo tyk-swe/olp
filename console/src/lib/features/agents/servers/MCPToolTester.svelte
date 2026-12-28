@@ -5,8 +5,10 @@
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
+  import StatusAnnouncer from '#lib/components/StatusAnnouncer.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { parseJsonObject, validateJsonText } from '#lib/editing/json.js';
@@ -26,6 +28,7 @@
   let activeMode = $state<'validate' | 'live'>('validate');
   let confirmingLive = $state(false);
   let lastResult = $state<MCPServerToolTestResponse | null>(null);
+  let resultRevision = $state(0);
 
   const testAction = useAction();
 
@@ -83,9 +86,28 @@
       () => testServerTool(current.id, { tool_name: selectedTool.name, arguments: parsedArgs, mode }),
       (response) => {
         lastResult = response;
+        resultRevision += 1;
       }
     );
   }
+
+  const resultAnnouncement = $derived.by(() => {
+    if (!lastResult || lastResult.error_message) return '';
+    if (lastResult.validation_errors.length > 0) {
+      const count = lastResult.validation_errors.length;
+      return `Schema validation failed with ${count} ${count === 1 ? 'error' : 'errors'}.`;
+    }
+    switch (lastResult.status) {
+      case 'valid':
+        return `Arguments valid for ${lastResult.tool_name}.`;
+      case 'succeeded':
+        return `Live test succeeded for ${lastResult.tool_name} in ${lastResult.latency_ms} ms.`;
+      case 'tool_error':
+        return `Tool ${lastResult.tool_name} returned an error in ${lastResult.latency_ms} ms.`;
+      default:
+        return `${statusLabel(lastResult.status)} for ${lastResult.tool_name}.`;
+    }
+  });
 
   function statusTone(status: MCPServerToolTestResponse['status']): 'success' | 'warning' | 'danger' | 'neutral' {
     switch (status) {
@@ -136,6 +158,12 @@
       type="search"
       placeholder="Filter by tool name or description"
       bind:value={search}
+    />
+    <FilterStatus
+      count={filteredTools.length}
+      filtering={search.trim().length > 0}
+      itemLabel={['certified tool', 'certified tools']}
+      filterKey={search.trim().toLowerCase()}
     />
 
     {#if filteredTools.length === 0}
@@ -278,6 +306,8 @@
                 {testAction.error}
               </Callout>
             {/if}
+
+            <StatusAnnouncer message={resultAnnouncement} revision={resultRevision} />
 
             {#if lastResult}
               <div class="test-output">

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import RoutingPreferencesForm from '#lib/features/routes/routing/RoutingPreferencesForm.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
@@ -27,16 +28,17 @@
   } from './imageAttachments';
   import { nativeDialects } from './nativeOperation';
   import { playgroundTemplates } from '#lib/requestTemplates.js';
-  import { focusAfterRemoval, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
+  import { focusAfterRemoval, handoffFocusOnUnmount, restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { isJsonObject, parseJson } from '#lib/editing/json.js';
   import { errorMessage } from '#lib/management/http.js';
   import { isApplePlatform } from '#lib/platform.js';
   import type { PlaygroundState, PlaygroundValidationField } from './playgroundState.svelte';
-  import type { ResponseFormatMode, ToolChoiceSelection } from './validation';
+  import { parseTools, type ResponseFormatMode, type ToolChoiceSelection } from './validation';
 
   let { playground }: { playground: PlaygroundState } = $props();
   const id = $props.id();
   const validationErrorId = `${id}-validation-error`;
+  const imageUrlEntryId = `${id}-image-url-entry`;
 
   function errorIdFor(field: PlaygroundValidationField): string | undefined {
     return playground.validationError && playground.validationField === field ? validationErrorId : undefined;
@@ -83,10 +85,10 @@
     { value: 'tools', label: 'Tools' },
     { value: 'structured', label: 'Structured output' }
   ];
-  const responseFormatOptions: Array<{ value: ResponseFormatMode; label: string }> = [
-    { value: 'text', label: 'Text' },
-    { value: 'json_object', label: 'JSON object' },
-    { value: 'json_schema', label: 'JSON schema' }
+  type StructuredResponseFormat = Exclude<ResponseFormatMode, 'text'>;
+  const responseFormatOptions: Array<{ value: StructuredResponseFormat; label: string }> = [
+    { value: 'json_schema', label: 'JSON schema' },
+    { value: 'json_object', label: 'JSON object' }
   ];
   const defaultNewToolSchema = '{\n  "type": "object",\n  "properties": {},\n  "required": []\n}';
   const toolSources = [
@@ -111,6 +113,30 @@
 
   const running = $derived(playground.running);
   const parsedTools = $derived(playground.parsedTools ?? []);
+  const activeModelParamCount = $derived(
+    [playground.temperature, playground.topP, playground.maxOutputTokens].filter((value) => Boolean(value.trim()))
+      .length
+  );
+  const modelParamsHasError = $derived(
+    Boolean(
+      playground.validationError &&
+      (playground.validationField === 'temperature' ||
+        playground.validationField === 'topP' ||
+        playground.validationField === 'maxOutputTokens')
+    )
+  );
+  const toolsJsonHasError = $derived(
+    !parseTools(playground.toolsJson).ok ||
+      Boolean(playground.validationError && playground.validationField === 'toolsJson')
+  );
+  const effectiveStructuredFormat = $derived<StructuredResponseFormat>(
+    playground.responseFormat === 'json_object' ? 'json_object' : 'json_schema'
+  );
+  $effect(() => {
+    if (playground.mode === 'structured' && (!playground.responseFormat || playground.responseFormat === 'text')) {
+      playground.responseFormat = 'json_schema';
+    }
+  });
   const toolChoiceOptions = $derived([
     { value: 'auto', label: 'Auto (model decides)' },
     { value: 'none', label: 'None (disable tool calls)' },
@@ -267,6 +293,31 @@
     });
   }
 
+  function removeTurnImage(turnIndex: number, attachmentIndex: number, origin?: Element | null) {
+    playground.removeMessageAttachment(turnIndex, attachmentIndex);
+    void focusAfterRemoval({
+      index: attachmentIndex,
+      origin,
+      container: () => composerEl,
+      getItems: () => threadListEl?.querySelectorAll<HTMLButtonElement>(`[data-remove-turn-image="${turnIndex}"]`),
+      fallback: [
+        () => threadListEl?.querySelector<HTMLButtonElement>(`[data-attach-turn-image="${turnIndex}"]`),
+        promptTextarea
+      ]
+    });
+  }
+
+  function removePromptImage(attachmentIndex: number, origin?: Element | null) {
+    playground.removeInputAttachment(attachmentIndex);
+    void focusAfterRemoval({
+      index: attachmentIndex,
+      origin,
+      container: () => composerEl,
+      getItems: () => composerEl?.querySelectorAll<HTMLButtonElement>('[data-remove-prompt-image]'),
+      fallback: [() => composerEl?.querySelector<HTMLButtonElement>('[data-attach-prompt-image]'), promptTextarea]
+    });
+  }
+
   function saveNewTool() {
     newToolError = '';
     const name = newToolName.trim();
@@ -356,7 +407,12 @@
         value={playground.mode}
         items={modes}
         onChange={(value) => {
-          if (value === 'text' || value === 'tools' || value === 'structured') playground.mode = value;
+          if (value === 'text' || value === 'tools' || value === 'structured') {
+            playground.mode = value;
+            if (value === 'structured' && (!playground.responseFormat || playground.responseFormat === 'text')) {
+              playground.responseFormat = 'json_schema';
+            }
+          }
         }}
       />
     {/if}
@@ -553,35 +609,42 @@
       {#if playground.promptLibrary}
         <PlaygroundVariablesPanel promptLibrary={playground.promptLibrary} disabled={running} />
       {/if}
-      <div class="params-grid">
-        <InputField
-          label="Temperature"
-          bind:value={playground.temperature}
-          inputmode="decimal"
-          autocomplete="off"
-          placeholder="Provider default"
-          hint="0–2"
-          externalErrorId={errorIdFor('temperature')}
-        />
-        <InputField
-          label="Top P"
-          bind:value={playground.topP}
-          inputmode="decimal"
-          autocomplete="off"
-          placeholder="Provider default"
-          hint="0–1"
-          externalErrorId={errorIdFor('topP')}
-        />
-        <InputField
-          label="Max output tokens"
-          bind:value={playground.maxOutputTokens}
-          inputmode="numeric"
-          autocomplete="off"
-          placeholder="Provider default"
-          hint="1–1048576"
-          externalErrorId={errorIdFor('maxOutputTokens')}
-        />
-      </div>
+      <Advanced label="Model parameters" defer={false} open={modelParamsHasError}>
+        {#snippet badge()}
+          {#if activeModelParamCount > 0}
+            <StatusBadge label={`${activeModelParamCount} active`} />
+          {/if}
+        {/snippet}
+        <div class="params-grid">
+          <InputField
+            label="Temperature"
+            bind:value={playground.temperature}
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="Provider default"
+            hint="0–2"
+            externalErrorId={errorIdFor('temperature')}
+          />
+          <InputField
+            label="Top P"
+            bind:value={playground.topP}
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="Provider default"
+            hint="0–1"
+            externalErrorId={errorIdFor('topP')}
+          />
+          <InputField
+            label="Max output tokens"
+            bind:value={playground.maxOutputTokens}
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Provider default"
+            hint="1–1048576"
+            externalErrorId={errorIdFor('maxOutputTokens')}
+          />
+        </div>
+      </Advanced>
       {#if playground.messages.length > 0}
         <div class="thread-section">
           <div class="thread-head">
@@ -619,6 +682,7 @@
                       <Button
                         variant="quiet"
                         small
+                        data-attach-turn-image={index}
                         disabled={(msg.attachments?.length ?? 0) >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
                         aria-label={`Attach image to turn ${index + 1}`}
                         onclick={() => openTurnFilePicker(index)}
@@ -684,8 +748,9 @@
                           variant="quiet"
                           icon
                           small
+                          data-remove-turn-image={index}
                           aria-label={`Remove turn ${index + 1} image ${attIndex + 1}`}
-                          onclick={() => playground.removeMessageAttachment(index, attIndex)}
+                          onclick={(event) => removeTurnImage(index, attIndex, event.currentTarget)}
                         >
                           <NavIcon name="close" size={12} />
                         </Button>
@@ -740,6 +805,7 @@
           />
           <Button
             small
+            data-attach-prompt-image
             disabled={playground.inputAttachments.length >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
             onclick={() => promptFileInputEl?.click()}
           >
@@ -749,6 +815,9 @@
           <Button
             small
             variant="quiet"
+            data-add-image-url
+            aria-expanded={urlEntryOpen}
+            aria-controls={urlEntryOpen ? imageUrlEntryId : undefined}
             disabled={playground.inputAttachments.length >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}
             onclick={() => {
               urlEntryOpen = !urlEntryOpen;
@@ -763,7 +832,15 @@
           </small>
         </div>
         {#if urlEntryOpen}
-          <div class="url-entry-row" data-testid="image-url-entry">
+          <div
+            id={imageUrlEntryId}
+            class="url-entry-row"
+            data-testid="image-url-entry"
+            use:handoffFocusOnUnmount={{
+              container: () => composerEl,
+              target: ['[data-add-image-url]', promptTextarea]
+            }}
+          >
             <div class="url-input-wrap">
               <InputField
                 label="Image URL"
@@ -805,8 +882,9 @@
                   variant="quiet"
                   icon
                   small
+                  data-remove-prompt-image
                   aria-label={`Remove image ${attIndex + 1}`}
-                  onclick={() => playground.removeInputAttachment(attIndex)}
+                  onclick={(event) => removePromptImage(attIndex, event.currentTarget)}
                 >
                   <NavIcon name="close" size={12} />
                 </Button>
@@ -932,16 +1010,18 @@
                   </div>
                 </div>
               {/if}
-              <TextareaField
-                label="Tools JSON"
-                bind:value={playground.toolsJson}
-                rows={12}
-                class="mono"
-                onkeydown={submitShortcut}
-                spellcheck="false"
-                hint="Static inline tool schemas are sent to the model without server-side execution."
-                externalErrorId={errorIdFor('toolsJson')}
-              />
+              <Advanced label="Tools JSON" defer={false} open={toolsJsonHasError}>
+                <TextareaField
+                  label="Tools JSON"
+                  bind:value={playground.toolsJson}
+                  rows={12}
+                  class="mono"
+                  onkeydown={submitShortcut}
+                  spellcheck="false"
+                  hint="Static inline tool schemas are sent to the model without server-side execution."
+                  externalErrorId={errorIdFor('toolsJson')}
+                />
+              </Advanced>
             </div>
           {:else}
             <div class="mcp-controls stack">
@@ -956,9 +1036,9 @@
                     compact
                   >
                     {#if publishedToolsets.length === 0}
-                      <small class="policy-note">
-                        No published toolsets are available in your projects. Publish a toolset under Agents → Toolsets
-                        first.
+                      <small class="helper-note" data-testid="empty-toolsets-hint">
+                        No published toolsets are available in your projects. Publish a toolset under
+                        <a href={resolve('agents/toolsets')}>Agents → Toolsets</a> first.
                       </small>
                     {:else}
                       <div class="mcp-checklist" role="group" aria-label="Published toolsets">
@@ -989,9 +1069,9 @@
                     compact
                   >
                     {#if availableMcpServers.length === 0}
-                      <small class="policy-note">
+                      <small class="helper-note" data-testid="empty-mcp-servers-hint">
                         No enabled MCP servers are available in your projects. Register and certify a server under
-                        Agents → MCP servers first.
+                        <a href={resolve('mcp-servers')}>Agents → MCP servers</a> first.
                       </small>
                     {:else}
                       <div class="mcp-checklist" role="group" aria-label="Registered MCP servers">
@@ -1029,12 +1109,12 @@
                 }}
               />
               {#if playground.toolExecutionMode === 'validate'}
-                <small class="policy-note" data-testid="tool-mode-hint">
+                <small class="helper-note" data-testid="tool-mode-hint">
                   Validate mode checks model-generated arguments against certified JSON schemas without calling upstream
                   MCP servers.
                 </small>
               {:else}
-                <small class="policy-note" data-testid="tool-mode-hint">
+                <small class="helper-note" data-testid="tool-mode-hint">
                   Live mode requires project change permission, auto-executes read-only tools, and pauses for explicit
                   approval before running non-read-only tools.
                 </small>
@@ -1078,16 +1158,16 @@
           <SelectField
             label="Response format"
             bind:value={
-              () => playground.responseFormat ?? 'json_schema',
+              () => effectiveStructuredFormat,
               (value: string) => {
-                if (value === 'text' || value === 'json_object' || value === 'json_schema') {
+                if (value === 'json_object' || value === 'json_schema') {
                   playground.responseFormat = value;
                 }
               }
             }
             options={responseFormatOptions}
           />
-          {#if (playground.responseFormat ?? 'json_schema') === 'json_schema'}
+          {#if effectiveStructuredFormat === 'json_schema'}
             <TextareaField
               label="JSON Schema"
               bind:value={playground.schemaJson}
@@ -1561,6 +1641,14 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-item);
     font-family: var(--font-mono);
+  }
+  .helper-note {
+    color: var(--foreground-muted);
+  }
+  .helper-note a {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .policy-note {
     color: var(--warning);

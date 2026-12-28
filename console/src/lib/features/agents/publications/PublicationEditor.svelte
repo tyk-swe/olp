@@ -395,12 +395,14 @@
         disabled={busy || unsaved}
         onUpdated={(updated) => onPublicationUpdated?.(updated)}
       />
-      <PromptRevisionMetrics
-        publication={current}
-        canManage={canManage && !busy && !unsaved}
-        onUpdated={(updated) => onPublicationUpdated?.(updated)}
-      />
-      <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
+      {#key current.id}
+        <PromptRevisionMetrics
+          publication={current}
+          canManage={canManage && !busy && !unsaved}
+          onUpdated={(updated) => onPublicationUpdated?.(updated)}
+        />
+        <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
+      {/key}
     {/if}
     <div class="stack">
       <h3>Retire</h3>
