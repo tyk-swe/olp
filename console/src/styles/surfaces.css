@@ -309,6 +309,44 @@
   overflow-wrap: anywhere;
 }
 
+.fact-grid {
+  --fact-dd-gap: 0.25rem;
+  display: grid;
+  gap: var(--space);
+  margin-top: var(--space);
+}
+
+.fact-grid > div {
+  min-width: 0;
+}
+
+.fact-grid dt {
+  color: var(--foreground-muted);
+  font-size: var(--text-caption);
+}
+
+.fact-grid dd {
+  margin-top: var(--fact-dd-gap, 0.25rem);
+  overflow-wrap: anywhere;
+}
+
+.fact-grid-auto {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+}
+
+.fact-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.fact-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fact-grid-divided {
+  padding-top: var(--space);
+  border-top: 1px solid var(--border-hairline);
+}
+
 .code-block {
   max-height: 32rem;
   overflow: auto;
@@ -328,7 +366,8 @@
 }
 
 @media (max-width: 64rem) {
-  .metric-grid {
+  .metric-grid,
+  .fact-grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -348,7 +387,8 @@
 
   .form-card,
   .form-card fieldset,
-  .metric-grid {
+  .metric-grid,
+  .fact-grid-4 {
     grid-template-columns: 1fr;
   }
 

@@ -4,25 +4,16 @@
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EntityLink from '#lib/components/EntityLink.svelte';
   import { apiKeyKeys, getApiKey } from '#lib/domain/api-keys/api.js';
-  import { lookupRoute, routeKeys } from '#lib/domain/routes/api.js';
+  import { useRouteLookup } from '#lib/domain/routes/lookup.svelte.js';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
-  import { UUID } from '#lib/listing/filters.js';
   import type { RequestDetail } from '#lib/features/usage/history/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
 
   let { data }: { data: RequestDetail } = $props();
 
   const role = useRole();
-  const routeLookup = createQuery(() => {
-    const route = data.route?.trim() ?? '';
-    const canRead = UUID.test(route) ? role.allows('GET /api/v1/routes/{route_id}') : role.allows('GET /api/v1/routes');
-    return {
-      queryKey: routeKeys.lookup(route),
-      queryFn: ({ signal }) => lookupRoute(route, signal),
-      enabled: Boolean(route) && canRead
-    };
-  });
+  const routeLookup = useRouteLookup(() => data.route);
   const keyLookup = createQuery(() => {
     const keyId = data.api_key_id?.trim() ?? '';
     return {
@@ -98,7 +89,7 @@
 
 <section class="card request-facts" aria-labelledby="decision-title">
   <h2 id="decision-title">Route decision</h2>
-  <dl class="stack">
+  <dl class="fact-grid fact-grid-4">
     <div>
       <dt>Request ID</dt>
       <dd class="mono">{data.id}</dd>
@@ -314,21 +305,6 @@
     color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
-  dl {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin-top: var(--space);
-  }
-  dl div {
-    min-width: 0;
-  }
-  dt {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  dd {
-    overflow-wrap: anywhere;
-    margin-top: 0.25rem;
-  }
   dd a {
     text-decoration: underline;
     text-underline-offset: 0.15em;
@@ -350,15 +326,5 @@
     align-items: center;
     min-width: var(--target-min);
     min-height: var(--target-min);
-  }
-  @media (max-width: 64rem) {
-    dl {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 40rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
   }
 </style>
