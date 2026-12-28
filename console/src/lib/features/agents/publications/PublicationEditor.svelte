@@ -38,6 +38,7 @@
     type Revision,
     type RevisionSummary
   } from './publicationApi.js';
+  import { formatRevisionHeading } from './revisionFormat.js';
 
   let {
     kind,
@@ -100,11 +101,11 @@
   const revisionList = $derived(revisionsQuery.data ?? []);
   const projectSource = staticOptions(() => projects.map((project) => ({ value: project.id, label: project.name })));
   const revisionSource = staticOptions(() =>
-    revisionList.map((item) => {
-      const tags = [item.current ? 'current' : '', ...item.labels].filter(Boolean);
-      const label = tags.length ? `${item.id.slice(0, 8)} (${tags.join(', ')})` : item.id.slice(0, 8);
-      return { value: item.id, label, detail: `${item.digest.slice(0, 12)} · ${formatDate(item.created_at)}` };
-    })
+    revisionList.map((item) => ({
+      value: item.id,
+      label: formatRevisionHeading(item),
+      detail: `${item.digest.slice(0, 12)} · ${formatDate(item.created_at)}`
+    }))
   );
   const draftPrompt = $derived(kind === 'prompts' ? publicationInput('prompts', draft.form).prompt : undefined);
   const playgroundHref = $derived(
@@ -418,12 +419,14 @@
         disabled={busy || unsaved}
         onUpdated={(updated) => onPublicationUpdated?.(updated)}
       />
-      <PromptRevisionMetrics
-        publication={current}
-        canManage={canManage && !busy && !unsaved}
-        onUpdated={(updated) => onPublicationUpdated?.(updated)}
-      />
-      <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
+      {#key current.id}
+        <PromptRevisionMetrics
+          publication={current}
+          canManage={canManage && !busy && !unsaved}
+          onUpdated={(updated) => onPublicationUpdated?.(updated)}
+        />
+        <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
+      {/key}
     {/if}
     <div class="stack">
       <h3>Retire</h3>

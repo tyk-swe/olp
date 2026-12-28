@@ -73,4 +73,24 @@ describe('CopyButton', () => {
     expect(contextualButton.getAttribute('aria-label')).toBe('Copy ID for route route-1');
     expect(contextualButton.textContent?.trim()).toBe('');
   });
+
+  it('supports disabled while keeping its persistent status region mounted', () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    stubClipboard(writeText);
+    const { target } = mountWithState(CopyButton, {
+      value: 'https://gateway.example.test/usage',
+      label: 'Copy link',
+      copiedLabel: 'Link copied',
+      disabled: true
+    });
+
+    const button = findButton(target, 'Copy link')!;
+    expect(button.disabled).toBe(true);
+    const status = target.querySelector('[role=status]');
+    expect(status).not.toBeNull();
+    expect(status?.textContent?.trim()).toBe('');
+
+    button.click();
+    expect(writeText).not.toHaveBeenCalled();
+  });
 });

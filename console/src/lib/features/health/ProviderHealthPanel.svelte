@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
+  import { handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -46,6 +47,23 @@
   let busyById = $state<Record<string, ProviderCardBusy | undefined>>({});
   let feedbackById = $state<Record<string, ProviderCardFeedback | undefined>>({});
   let testingDegraded = $state(false);
+  const cardElements: Record<string, HTMLElement | undefined> = {};
+
+  function trackProviderCard(node: HTMLElement, providerId: string) {
+    let currentId = providerId;
+    cardElements[currentId] = node;
+    return {
+      update(nextId: string) {
+        if (nextId === currentId) return;
+        if (cardElements[currentId] === node) delete cardElements[currentId];
+        currentId = nextId;
+        cardElements[currentId] = node;
+      },
+      destroy() {
+        if (cardElements[currentId] === node) delete cardElements[currentId];
+      }
+    };
+  }
 
   $effect(() => {
     void access.user?.id;
@@ -449,7 +467,7 @@
         {@const busy = busyById[provider.provider_id]}
         {@const feedback = feedbackById[provider.provider_id]}
         {@const providerHref = resolve(`providers/${provider.provider_id}`)}
-        <article class="card provider-card">
+        <article class="card provider-card" use:trackProviderCard={provider.provider_id}>
           <div class="provider-body">
             <div class="provider-heading">
               <div class="provider-title">
@@ -491,7 +509,14 @@
               )}
             </dl>
             {#if feedback}
-              <div class="provider-feedback {feedback.tone}" role={feedback.tone === 'danger' ? 'alert' : 'status'}>
+              <div
+                class="provider-feedback {feedback.tone}"
+                role={feedback.tone === 'danger' ? 'alert' : 'status'}
+                use:handoffFocusOnUnmount={{
+                  container: () => cardElements[provider.provider_id],
+                  target: ['[data-provider-test-connection]', 'a.requests-link', 'h3 a.provider-link']
+                }}
+              >
                 <div class="provider-feedback-header">
                   <div class="provider-feedback-primary">
                     <p>{feedback.message}</p>
@@ -536,6 +561,7 @@
                 <Button
                   small
                   variant="secondary"
+                  data-provider-test-connection
                   busy={busy === 'probe'}
                   disabled={Boolean(busy)}
                   srContext={`for ${provider.provider_name}`}

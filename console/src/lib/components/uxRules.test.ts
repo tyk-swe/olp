@@ -22,7 +22,9 @@ const linter = new ESLint({
         'console-ux/no-noninteractive-title': 'error',
         'console-ux/require-unmount-focus-handoff': 'error',
         'console-ux/require-form-field-required': 'error',
-        'console-ux/no-backend-jargon': 'error'
+        'console-ux/no-backend-jargon': 'error',
+        'console-ux/require-filtered-table-status': 'error',
+        'console-ux/no-direct-clipboard-write': 'error'
       }
     }
   ]
@@ -548,6 +550,109 @@ describe('console-ux ESLint rules', () => {
         <small>Preserves raw native embedding vectors.</small>
         <Button>Inspect revision</Button>
       `)
+    ).toEqual([]);
+  });
+
+  it('flags QueryTable paired with a filter form when filtering and resultStatus are omitted', async () => {
+    expect(
+      await lintSvelte(`
+        <form class="filter-bar filters" aria-label="Job filters" onsubmit={apply}>
+          <InputField label="Route" bind:value={route} />
+          <FormActions submit="Apply filters" onCancel={clear} cancelLabel="Clear" />
+        </form>
+        <QueryTable {query} rows={items} emptyText="No matching jobs." />
+      `)
+    ).toContain('console-ux/require-filtered-table-status');
+
+    expect(
+      await lintSvelte(`
+        <form class="filter-bar" onsubmit={apply}>
+          <InputField label="Key" bind:value={key} />
+          <Button type="submit">Filter</Button>
+        </form>
+        <QueryTable {query} rows={items} emptyText="No matching rows." />
+      `)
+    ).toContain('console-ux/require-filtered-table-status');
+
+    expect(
+      await lintSvelte(`
+        <form class="filter-bar" onsubmit={apply}>
+          <InputField label="Search" type="search" bind:value={q} />
+        </form>
+        <QueryTable {query} rows={items} emptyText="No matching rows." />
+      `)
+    ).toContain('console-ux/require-filtered-table-status');
+
+    // Allowed when filtering or resultStatus is passed
+    expect(
+      await lintSvelte(`
+        <form class="filter-bar filters" aria-label="Job filters" onsubmit={apply}>
+          <InputField label="Route" bind:value={route} />
+          <FormActions submit="Apply filters" onCancel={clear} cancelLabel="Clear" />
+        </form>
+        <QueryTable {query} rows={items} filtering={Boolean(route)} emptyText="No matching jobs." />
+      `)
+    ).toEqual([]);
+
+    expect(
+      await lintSvelte(`
+        <form class="filter-bar" onsubmit={apply}>
+          <InputField label="Key" bind:value={key} />
+          <Button type="submit">Filter</Button>
+        </form>
+        <QueryTable {query} rows={items} resultStatus="2 items" emptyText="No matching rows." />
+      `)
+    ).toEqual([]);
+
+    // Allowed for static non-filtered tables and non-filter forms
+    expect(await lintSvelte(`<QueryTable {query} rows={items} emptyText="Create an item to get started." />`)).toEqual(
+      []
+    );
+
+    expect(
+      await lintSvelte(`
+        <QueryTable {query} rows={members} emptyText="Add team members below." />
+        <form class="filter-bar add" aria-label="Add a member" onsubmit={add}>
+          <SelectField label="Person" bind:value={userId} />
+          <Button type="submit">Add member</Button>
+        </form>
+      `)
+    ).toEqual([]);
+  });
+
+  it('flags direct navigator.clipboard.writeText calls outside CopyButton.svelte', async () => {
+    expect(
+      await lintSvelte(`
+        <script>
+          async function copyLink(url) {
+            await navigator.clipboard.writeText(url);
+          }
+        </script>
+      `)
+    ).toContain('console-ux/no-direct-clipboard-write');
+
+    expect(
+      await lintSvelte(`
+        <script>
+          async function copyLink(url) {
+            await window.navigator.clipboard?.writeText(url);
+          }
+        </script>
+      `)
+    ).toContain('console-ux/no-direct-clipboard-write');
+
+    // Allowed inside CopyButton.svelte
+    expect(
+      await lintSvelte(
+        `
+          <script>
+            async function copy(value) {
+              await navigator.clipboard.writeText(value);
+            }
+          </script>
+        `,
+        'src/lib/components/CopyButton.svelte'
+      )
     ).toEqual([]);
   });
 });

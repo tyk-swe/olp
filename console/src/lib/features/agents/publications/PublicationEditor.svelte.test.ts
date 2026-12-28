@@ -455,3 +455,132 @@ it('resolves revision creators via GET /api/v1/users when permitted and falls ba
   expect(nonAdminUserFetches).toBe(0);
   expect(unpermitted.target.querySelectorAll('tbody tr')[0].textContent).toContain('user-222');
 });
+
+it('remounts PromptRevisionMetrics and PromptEvalPanel, aborts in-flight queries, and clears eval state when current.id changes', async () => {
+  let pub1MetricsSignal: AbortSignal | undefined;
+  let pub1RunsSignal: AbortSignal | undefined;
+  const pub1MetricsGate = new Promise<object>(() => {});
+
+  const secondPublication: Publication = {
+    ...publication,
+    id: 'pub-2',
+    name: 'Billing Prompts',
+    revision_id: 'rev-30000000',
+    etag: '"pub-2"',
+    draft: { ...publication.draft, name: 'Billing Prompts' }
+  };
+
+  vi.mocked(listRevisions).mockImplementation(async (_kind, pubId) =>
+    pubId === 'pub-2'
+      ? [
+          {
+            id: 'rev-30000000',
+            publication_id: 'pub-2',
+            digest: 'c'.repeat(64),
+            created_by: 'user-3333',
+            created_at: '2026-12-27T09:00:00Z',
+            current: true,
+            labels: ['production']
+          }
+        ]
+      : revisionSummaries
+  );
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'proj-1' }] },
+      'GET /api/v1/prompts/pub-1/metrics': (request) => {
+        pub1MetricsSignal = request.signal;
+        return pub1MetricsGate;
+      },
+      'GET /api/v1/prompts/pub-2/metrics': { items: [] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'ds-1', name: 'Cases', item_count: 1 }] },
+      'GET /api/v1/evals/runs': (request) => {
+        const promptId = new URL(request.url).searchParams.get('prompt_id');
+        if (promptId === 'pub-1') {
+          pub1RunsSignal = request.signal;
+          return {
+            items: [
+              {
+                id: 'run-pub10000',
+                revision_id: 'rev-20000000',
+                route_slug: 'support',
+                status: 'completed',
+                total_items: 1,
+                passed_items: 1,
+                estimated_cost_usd: 0.01
+              }
+            ]
+          };
+        }
+        return { items: [] };
+      },
+      'GET /api/v1/evals/runs/run-pub10000': {
+        id: 'run-pub10000',
+        revision_id: 'rev-20000000',
+        route_slug: 'support',
+        status: 'completed',
+        total_items: 1,
+        passed_items: 1,
+        estimated_cost_usd: 0.01,
+        results: []
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const props = $state({
+    kind: 'prompts' as const,
+    current: publication,
+    busy: false,
+    canPrice: false,
+    canManage: true,
+    canTrust: false,
+    unsaved: false,
+    inspected: null,
+    status,
+    projects: [{ id: 'proj-1', name: 'Core' }],
+    servers: [],
+    draft: publicationDraft(publication),
+    onWrite: vi.fn(),
+    onAbandon: vi.fn(),
+    onChooseServer: vi.fn(),
+    onSavePricing: vi.fn(),
+    onAddTool: vi.fn(),
+    onInspect: vi.fn()
+  });
+
+  const { target } = mountWithState(PublicationEditor, props, { attach: true });
+
+  await eventually(() => {
+    expect(pub1MetricsSignal).toBeDefined();
+    expect(pub1RunsSignal).toBeDefined();
+    expect(target.textContent).toContain('run-pub1');
+  });
+
+  const evalPanel = target.querySelector('[data-testid="prompt-eval-panel"]')!;
+  clickButton(evalPanel, 'Inspect');
+  await eventually(() =>
+    expect(target.querySelector('[data-testid="eval-run-detail"]')?.textContent).toContain('Run run-pub1')
+  );
+
+  setFieldValue(findControl(evalPanel, 'Compare revision (optional)', HTMLSelectElement), 'rev-10000000');
+  expect(findControl(evalPanel, 'Compare revision (optional)', HTMLSelectElement).value).toBe('rev-10000000');
+
+  // Switch publication to pub-2.
+  props.current = secondPublication;
+  props.draft = publicationDraft(secondPublication);
+  flushSync();
+
+  await eventually(() => {
+    expect(pub1MetricsSignal?.aborted).toBe(true);
+    expect(target.querySelector('[data-testid="eval-run-detail"]')).toBeNull();
+  });
+
+  const nextEvalPanel = target.querySelector('[data-testid="prompt-eval-panel"]')!;
+  await eventually(() => {
+    expect(findControl(nextEvalPanel, 'Target revision', HTMLSelectElement).value).toBe('rev-30000000');
+    expect(findControl(nextEvalPanel, 'Compare revision (optional)', HTMLSelectElement).value).toBe('');
+  });
+});

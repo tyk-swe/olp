@@ -448,6 +448,10 @@ it('browses certified tools, validates arguments dry-run, and confirms live exec
   const toolListText = target.querySelector('.tool-list')?.textContent ?? '';
   expect(toolListText).toContain('search_docs');
   expect(toolListText).not.toContain('Check server health');
+  await eventually(() => {
+    const statuses = [...target.querySelectorAll('.tool-tester [role="status"]')].map((el) => el.textContent?.trim());
+    expect(statuses).toContain('1 matching certified tool');
+  });
 
   // Inspecting tool pre-fills required schema keys
   findButton(target, 'Inspect search_docs')!.click();
@@ -455,11 +459,15 @@ it('browses certified tools, validates arguments dry-run, and confirms live exec
   const argsEditor = findControl(target, 'Tool arguments (JSON)', HTMLTextAreaElement);
   expect(JSON.parse(argsEditor.value)).toEqual({ query: 'a' });
 
-  // Dry-run validation reports schema mismatches
+  // Dry-run validation reports schema mismatches politely without duplicating alert speech
   findButton(target, 'Validate arguments')!.click();
   flushSync();
   await eventually(() => expect(target.textContent).toContain('Schema mismatch'));
   expect(target.textContent).toContain('/query: minLength: got 0, want 1');
+  await eventually(() => {
+    const statuses = [...target.querySelectorAll('.tester-form [role="status"]')].map((el) => el.textContent?.trim());
+    expect(statuses).toContain('Schema validation failed with 1 error.');
+  });
 
   // Live test requires explicit confirmation and renders structured output
   setFieldValue(argsEditor, '{"query": "oauth"}');
@@ -474,8 +482,125 @@ it('browses certified tools, validates arguments dry-run, and confirms live exec
   expect(target.textContent).toContain('84 ms');
   expect(target.textContent).toContain('isError: false');
   expect(target.textContent).toContain('"count": 3');
+  await eventually(() => {
+    const statuses = [...target.querySelectorAll('.tester-form [role="status"]')].map((el) => el.textContent?.trim());
+    expect(statuses).toContain('Live test succeeded for search_docs in 84 ms.');
+  });
   expect(calls).toHaveBeenCalledTimes(2);
   expect(calls).toHaveBeenLastCalledWith({ tool_name: 'search_docs', arguments: { query: 'oauth' }, mode: 'live' });
+});
+
+it('announces validation pass and tool errors politely without duplicating Callout alert speech', async () => {
+  const testedServer: MCPServer = mcpServer({
+    name: 'Docs Server',
+    catalog: {
+      protocol_version: '2025-11-25',
+      digest: 'docs-digest',
+      tools: [
+        {
+          name: 'search_docs',
+          description: 'Search product documentation',
+          input_schema: { type: 'object', properties: { query: { type: 'string' } } }
+        }
+      ]
+    }
+  });
+  let outcome: 'valid' | 'tool_error' | 'upstream_error' = 'valid';
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': () => ({ items: [testedServer] }),
+      'GET /api/v1/mcp-servers/server': () => testedServer,
+      'POST /api/v1/mcp-servers/server/tool-tests': async (request) => {
+        const body = await request.json();
+        if (outcome === 'valid') {
+          return {
+            server_id: testedServer.id,
+            revision_id: testedServer.revision_id,
+            revision: testedServer.revision,
+            tool_name: body.tool_name,
+            mode: 'validate',
+            valid: true,
+            validation_errors: [],
+            executed: false,
+            status: 'valid',
+            latency_ms: 0,
+            is_error: false,
+            content: []
+          };
+        }
+        if (outcome === 'tool_error') {
+          return {
+            server_id: testedServer.id,
+            revision_id: testedServer.revision_id,
+            revision: testedServer.revision,
+            tool_name: body.tool_name,
+            mode: 'live',
+            valid: true,
+            validation_errors: [],
+            executed: true,
+            status: 'tool_error',
+            latency_ms: 42,
+            is_error: true,
+            content: [{ type: 'text', text: 'Document not found' }]
+          };
+        }
+        return {
+          server_id: testedServer.id,
+          revision_id: testedServer.revision_id,
+          revision: testedServer.revision,
+          tool_name: body.tool_name,
+          mode: 'live',
+          valid: true,
+          validation_errors: [],
+          executed: true,
+          status: 'upstream_error',
+          latency_ms: 15,
+          is_error: true,
+          error_code: 'upstream_timeout',
+          error_message: 'Remote MCP server timed out.',
+          content: []
+        };
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
+  findButton(target, 'Edit')!.click();
+  flushSync();
+
+  await eventually(() => expect(findButton(target, 'Inspect search_docs')).toBeDefined());
+  findButton(target, 'Inspect search_docs')!.click();
+  flushSync();
+
+  const statusRegion = target.querySelector('.tester-form p.sr-only[role="status"]');
+  expect(statusRegion).not.toBeNull();
+  expect(statusRegion?.textContent).toBe('');
+
+  findButton(target, 'Validate arguments')!.click();
+  flushSync();
+  await eventually(() => expect(statusRegion?.textContent).toBe('Arguments valid for search_docs.'));
+
+  outcome = 'tool_error';
+  findButton(target, 'Run live test')!.click();
+  flushSync();
+  await eventually(() => expect(findButton(target, 'Confirm live test')).toBeDefined());
+  findButton(target, 'Confirm live test')!.click();
+  flushSync();
+  await eventually(() => expect(statusRegion?.textContent).toBe('Tool search_docs returned an error in 42 ms.'));
+
+  outcome = 'upstream_error';
+  findButton(target, 'Run live test')!.click();
+  flushSync();
+  await eventually(() => expect(findButton(target, 'Confirm live test')).toBeDefined());
+  findButton(target, 'Confirm live test')!.click();
+  flushSync();
+  await eventually(() =>
+    expect(target.querySelector('.test-output [role="alert"]')?.textContent).toContain('Remote MCP server timed out.')
+  );
+  expect(statusRegion?.textContent).toBe('');
 });
 
 it('allows read-only users to browse certified tools without invoking tests', async () => {

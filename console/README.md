@@ -163,6 +163,8 @@ error-level rules in `eslint.config.mjs`:
   The `console-ux/require-unmount-focus-handoff` rule requires destructive row-removal buttons inside `{#each}` loops to wire `#lib/a11y/focusHandoff` so keyboard focus does not drop to `document.body` when the button unmounts.
   The `console-ux/require-form-field-required` rule requires `<FormField>` to set `required` whenever a nested control sets `required` so the visual required marker renders and forwards `required` via `controlAttributes`.
   The `console-ux/no-backend-jargon` rule disallows internal backend jargon (`runtime generation`, `read_payloads`, `raw-vector-storage/`, `immutable revision`) in Svelte template copy.
+  The `console-ux/require-filtered-table-status` rule requires `<QueryTable>` paired with a filter form to pass `filtering` or `resultStatus` so filter changes announce live status updates.
+  The `console-ux/no-direct-clipboard-write` rule disallows direct `navigator.clipboard.writeText` calls outside `CopyButton.svelte` so clipboard confirmations use a persistent `role="status"` live region.
 - Across feature and domain Svelte files (`src/lib/features/**/*.svelte` and
   `src/lib/domain/**/*.svelte`), `primitives` enforces `primitives/no-raw-table`
   (`QueryTable`), `primitives/no-raw-badge` (`StatusBadge`),
@@ -377,7 +379,9 @@ activation without dropping focus. Lists open create and edit forms in a
 nested editors register their dirty and busy state through
 `registerFormDialogGuard` so unsaved changes and in-flight writes block
 dismissal. `FilterStatus` renders a debounced screen-reader `role="status"` live
-region announcing filtered result counts. `LiveRefreshControl` renders polling
+region announcing filtered result counts, and `StatusAnnouncer` renders a
+pre-mounted `sr-only` `role="status"` live region (`aria-atomic="true"`) with
+repeat-message support for async action outcomes. `LiveRefreshControl` renders polling
 pause/resume toggles, interval and last-checked status, and a manual refresh
 button. `InfoPopover` renders a keyboard-, click-, and hover-accessible popover
 for contextual details, and `TruncatedValue` wraps truncated or line-clamped

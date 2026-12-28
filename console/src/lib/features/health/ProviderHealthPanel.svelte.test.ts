@@ -744,3 +744,110 @@ it('resets an open circuit breaker, shows feedback, refetches provider health, a
     expect(findButton(openCard, 'Reset circuit')).toBeUndefined();
   });
 });
+
+it('restores focus to Test connection when dismissing card feedback and falls back to View requests when disabled', async () => {
+  serve(
+    routes({
+      'GET /api/v1/health/ready': readyPayload(),
+      'GET /api/v1/provider-health': {
+        window_minutes: 15,
+        items: [providerItem({ provider_id: 'prov-1', provider_name: 'OpenAI Production', status: 'degraded' })]
+      },
+      'GET /api/v1/providers/*': (_req, [id]) => providerDetail(id, 'OpenAI Production', 'etag-1'),
+      'POST /api/v1/providers/*/probe': (_req, [id]) => probeReply(id, true, 'Upstream reachable', 'etag-2')
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('article.provider-card')).toHaveLength(1));
+
+  const card = findCard(target, 'OpenAI Production');
+  clickButton(card, 'Test connection');
+  await eventually(() => expect(card.querySelector('.provider-feedback')).not.toBeNull());
+
+  const dismissBtn = findButton(card, 'Dismiss')!;
+  dismissBtn.focus();
+  dismissBtn.click();
+
+  await eventually(() => {
+    expect(card.querySelector('.provider-feedback')).toBeNull();
+    expect(document.activeElement).toBe(findButton(card, 'Test connection'));
+  });
+
+  // When Test connection is disabled (or absent for read-only users), focus falls back to View requests
+  clickButton(card, 'Test connection');
+  await eventually(() => expect(card.querySelector('.provider-feedback')).not.toBeNull());
+
+  const testBtn = findButton(card, 'Test connection')!;
+  testBtn.disabled = true;
+  const dismissAgain = findButton(card, 'Dismiss')!;
+  dismissAgain.focus();
+  dismissAgain.click();
+
+  const requestsLink = card.querySelector<HTMLAnchorElement>('a.requests-link')!;
+  await eventually(() => {
+    expect(card.querySelector('.provider-feedback')).toBeNull();
+    expect(document.activeElement).toBe(requestsLink);
+  });
+});
+
+it('recovers focus when a background poll supersedes a focused probe banner without stealing focus from other controls', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  let probeTimestamp = '2026-12-23T10:39:00Z';
+
+  serve(
+    routes({
+      'GET /api/v1/health/ready': readyPayload(),
+      'GET /api/v1/provider-health': () => ({
+        window_minutes: 15,
+        items: [
+          providerItem({
+            provider_id: 'prov-1',
+            provider_name: 'OpenAI Primary',
+            status: 'degraded',
+            last_probe_at: probeTimestamp
+          })
+        ]
+      }),
+      'GET /api/v1/providers/*': (_req, [id]) => providerDetail(id, 'OpenAI Primary', 'etag-1'),
+      'POST /api/v1/providers/*/probe': (_req, [id]) => probeReply(id, true, 'Upstream reachable', 'etag-2')
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  await eventually(() => expect(target.querySelectorAll('article.provider-card')).toHaveLength(1));
+
+  const card = findCard(target, 'OpenAI Primary');
+
+  // Case 1: Focus is inside the banner when poll supersedes it -> focus recovers to Test connection
+  clickButton(card, 'Test connection');
+  await eventually(() => expect(card.querySelector('.provider-feedback')).not.toBeNull());
+  findButton(card, 'Dismiss')!.focus();
+
+  probeTimestamp = '2026-12-23T10:50:00Z';
+  await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL);
+
+  await eventually(() => {
+    expect(card.querySelector('.provider-feedback')).toBeNull();
+    expect(document.activeElement).toBe(findButton(card, 'Test connection'));
+  });
+
+  // Case 2: Focus is on an unrelated control when poll supersedes banner -> focus is not stolen
+  clickButton(card, 'Test connection');
+  await eventually(() => expect(card.querySelector('.provider-feedback')).not.toBeNull());
+  const windowSelect = target.querySelector<HTMLSelectElement>('select')!;
+  windowSelect.focus();
+  expect(document.activeElement).toBe(windowSelect);
+
+  probeTimestamp = '2026-12-23T11:00:00Z';
+  await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL);
+
+  await eventually(() => expect(card.querySelector('.provider-feedback')).toBeNull());
+  expect(document.activeElement).toBe(windowSelect);
+});
