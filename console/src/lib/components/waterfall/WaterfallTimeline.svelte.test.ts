@@ -300,4 +300,102 @@ describe('WaterfallTimeline', () => {
     const durationPanel = row.querySelector<HTMLDivElement>(`#${durationTrigger.getAttribute('aria-controls')}`)!;
     expect(durationPanel.textContent).toContain('Detached tool call: +<1 ms, duration 250 ms');
   });
+
+  it('exposes full long status text via InfoPopover while keeping short statuses non-interactive', () => {
+    const tree = buildWaterfallTree([
+      {
+        id: 'ok-req',
+        nodeKey: 'req:ok',
+        kind: 'request',
+        label: 'support-chat-prod',
+        sublabel: 'Generation · openai',
+        startMs: 0,
+        endMs: 42_500,
+        durationMs: 42_500,
+        status: 'ok',
+        statusText: 'HTTP 200'
+      },
+      {
+        id: 'rate-limit-req',
+        nodeKey: 'req:rate-limit',
+        parentKey: 'req:ok',
+        kind: 'request',
+        label: 'support-chat-prod',
+        sublabel: 'Generation · openai',
+        startMs: 55_000,
+        endMs: 110_000,
+        durationMs: 55_000,
+        status: 'error',
+        statusText: 'upstream_rate_limit'
+      }
+    ]);
+
+    const { target, value: component } = mountState(
+      ({ target }) =>
+        mount(WaterfallTimeline, { target, props: { nodes: tree.flatNodes, totalDurationMs: tree.totalDurationMs } }),
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    const okRow = target.querySelector('[data-node-id="ok-req"]')!;
+    expect(okRow.querySelector('.col-status .status-trigger')).toBeNull();
+    expect(okRow.querySelector('.col-status .status-badge-text')?.textContent).toBe('HTTP 200');
+
+    const errRow = target.querySelector('[data-node-id="rate-limit-req"]')!;
+    const statusTrigger = errRow.querySelector<HTMLButtonElement>('.col-status .status-trigger')!;
+    expect(statusTrigger).not.toBeNull();
+    expect(statusTrigger.querySelector('.status-badge-text')?.textContent).toBe('upstream_rate_limit');
+    flushSync(() => statusTrigger.click());
+    const statusPanel = errRow.querySelector<HTMLDivElement>(`#${statusTrigger.getAttribute('aria-controls')}`)!;
+    expect(statusPanel.textContent).toContain('upstream_rate_limit');
+  });
+
+  it('renders adaptive minor ruler ticks, matching decorative bar guides, and hidden mobile offset', () => {
+    const tree = buildWaterfallTree([
+      {
+        id: 'span-1',
+        nodeKey: 'span:1',
+        kind: 'span',
+        label: 'Agent workflow',
+        startMs: 0,
+        endMs: 185_400,
+        durationMs: 185_400,
+        status: 'ok',
+        statusText: 'OK'
+      },
+      {
+        id: 'span-2',
+        nodeKey: 'span:2',
+        parentKey: 'span:1',
+        kind: 'span',
+        label: 'Tool execution',
+        startMs: 42_500,
+        endMs: 97_500,
+        durationMs: 55_000,
+        status: 'error',
+        statusText: 'Error'
+      }
+    ]);
+
+    const { target, value: component } = mountState(({ target }) =>
+      mount(WaterfallTimeline, { target, props: { nodes: tree.flatNodes, totalDurationMs: tree.totalDurationMs } })
+    );
+    onTestFinished(() => unmount(component));
+
+    const ticks = Array.from(target.querySelectorAll<HTMLSpanElement>('.ruler .tick'));
+    expect(ticks.map((el) => el.textContent)).toEqual(['0 ms', '46.35 s', '1m 32.7s', '2m 19.1s', '3m 5.4s']);
+    expect(ticks.map((el) => el.classList.contains('tick-minor'))).toEqual([false, true, false, true, false]);
+
+    const childRow = target.querySelector('[data-node-id="span-2"]')!;
+    const guidesContainer = childRow.querySelector('.bar-guides');
+    expect(guidesContainer?.getAttribute('aria-hidden')).toBe('true');
+    const guides = Array.from(childRow.querySelectorAll<HTMLSpanElement>('.bar-guides .guide'));
+    expect(guides).toHaveLength(5);
+    expect(guides.map((el) => el.classList.contains('guide-minor'))).toEqual([false, true, false, true, false]);
+    expect(guides[4].classList.contains('guide-end')).toBe(true);
+
+    const mobileOffset = childRow.querySelector('.col-duration .mobile-offset');
+    expect(mobileOffset?.getAttribute('aria-hidden')).toBe('true');
+    expect(mobileOffset?.textContent).toBe('+42.50 s');
+  });
 });

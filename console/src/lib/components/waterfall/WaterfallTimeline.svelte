@@ -112,12 +112,14 @@
     }
   }
 
+  const STATUS_POPOVER_THRESHOLD = 10;
+
   const rulerTicks = $derived([
-    { pct: 0, label: '0 ms' },
-    { pct: 25, label: formatDurationMs(totalDurationMs * 0.25) },
-    { pct: 50, label: formatDurationMs(totalDurationMs * 0.5) },
-    { pct: 75, label: formatDurationMs(totalDurationMs * 0.75) },
-    { pct: 100, label: formatDurationMs(totalDurationMs) }
+    { pct: 0, label: '0 ms', minor: false },
+    { pct: 25, label: formatDurationMs(totalDurationMs * 0.25), minor: true },
+    { pct: 50, label: formatDurationMs(totalDurationMs * 0.5), minor: false },
+    { pct: 75, label: formatDurationMs(totalDurationMs * 0.75), minor: true },
+    { pct: 100, label: formatDurationMs(totalDurationMs), minor: false }
   ]);
 </script>
 
@@ -177,11 +179,33 @@
 
       <div class="col-status">
         <span class="sr-only">Status: </span>
-        <StatusBadge tone={badgeTone(node.status)} label={node.statusText} />
+        {#if node.statusText.length > STATUS_POPOVER_THRESHOLD}
+          <InfoPopover label={`Status for ${node.label}`} text={node.statusText} mono class="status-trigger">
+            {#snippet trigger()}
+              <StatusBadge tone={badgeTone(node.status)} class="status-badge">
+                <span class="status-badge-text">{node.statusText}</span>
+              </StatusBadge>
+            {/snippet}
+          </InfoPopover>
+        {:else}
+          <StatusBadge tone={badgeTone(node.status)} class="status-badge">
+            <span class="status-badge-text">{node.statusText}</span>
+          </StatusBadge>
+        {/if}
       </div>
 
       <div class="col-timeline">
         <span class="sr-only">Starts at +{formatDurationMs(node.offsetMs)}</span>
+        <div class="bar-guides" aria-hidden="true">
+          {#each rulerTicks as tick (tick.pct)}
+            <span
+              class="guide"
+              class:guide-minor={tick.minor}
+              class:guide-end={tick.pct === 100}
+              style={tick.pct === 100 ? undefined : `left: ${tick.pct}%`}
+            ></span>
+          {/each}
+        </div>
         <div class="bar-track" aria-hidden="true">
           <div
             class="bar-fill"
@@ -194,6 +218,7 @@
       </div>
 
       <div class="col-duration mono">
+        <span class="mobile-offset" aria-hidden="true">+{formatDurationMs(node.offsetMs)}</span>
         <InfoPopover
           label={`Timing for ${node.label}`}
           text={`${node.label}: +${formatDurationMs(node.offsetMs)}, duration ${formatDurationMs(node.durationMs)}`}
@@ -234,7 +259,7 @@
         <span class="sr-only">Timeline (0 ms to {formatDurationMs(totalDurationMs)})</span>
         <div class="ruler" aria-hidden="true">
           {#each rulerTicks as tick (tick.pct)}
-            <span class="tick" style={`left: ${tick.pct}%`}>{tick.label}</span>
+            <span class="tick" class:tick-minor={tick.minor} style={`left: ${tick.pct}%`}>{tick.label}</span>
           {/each}
         </div>
       </div>
@@ -254,6 +279,8 @@
     margin-bottom: var(--space-tight);
   }
   .waterfall {
+    --waterfall-col-status: 7rem;
+    --waterfall-col-duration: 5.5rem;
     overflow-x: auto;
     overscroll-behavior-inline: contain;
     padding: 0;
@@ -265,7 +292,9 @@
   .waterfall-header,
   .waterfall-row {
     display: grid;
-    grid-template-columns: minmax(15rem, 2fr) minmax(5.5rem, auto) minmax(14rem, 2.5fr) minmax(5rem, auto);
+    grid-template-columns: minmax(13rem, 2fr) var(--waterfall-col-status) minmax(12rem, 2.5fr) var(
+        --waterfall-col-duration
+      );
     align-items: center;
     gap: 0.75rem;
     padding: 0.5rem 0.875rem;
@@ -402,12 +431,34 @@
   .col-status {
     display: flex;
     align-items: center;
+    min-width: 0;
+  }
+  .col-status :global(.status-trigger) {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .col-status :global(.status-badge) {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .status-badge-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .col-timeline {
+    position: relative;
+    display: flex;
+    align-items: center;
+    align-self: stretch;
     min-width: 0;
+    container-type: inline-size;
+    container-name: waterfall-timeline;
   }
   .ruler {
     position: relative;
+    width: 100%;
     height: 1rem;
   }
   .tick {
@@ -415,6 +466,7 @@
     top: 0;
     transform: translateX(-50%);
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
   .tick:first-child {
     transform: none;
@@ -422,8 +474,31 @@
   .tick:last-child {
     transform: translateX(-100%);
   }
+  .bar-guides {
+    position: absolute;
+    inset: -0.5rem 0;
+    pointer-events: none;
+  }
+  .guide {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--border-hairline);
+  }
+  .guide-end {
+    right: 0;
+  }
+  @container waterfall-timeline (max-width: 22rem) {
+    .tick-minor,
+    .guide-minor {
+      display: none;
+    }
+  }
   .bar-track {
     position: relative;
+    z-index: 1;
+    width: 100%;
     height: 0.75rem;
     border-radius: var(--radius-item);
     background: var(--surface-subtle);
@@ -447,21 +522,45 @@
     background: var(--danger);
   }
   .col-duration {
+    min-width: 0;
     text-align: right;
     font-size: var(--text-control-sm);
     color: var(--foreground-muted);
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .mobile-offset {
+    display: none;
+    font-size: var(--text-caption);
+    color: var(--foreground-subtle);
   }
   @media (max-width: 48rem) {
     .waterfall-header {
       display: none;
     }
     .waterfall-row {
-      grid-template-columns: 1fr auto;
+      grid-template-columns: minmax(0, 1fr) auto;
       gap: 0.35rem 0.5rem;
+    }
+    .col-status {
+      max-width: 8.5rem;
+      justify-content: flex-end;
     }
     .col-timeline {
       grid-column: 1 / -1;
+    }
+    .bar-guides {
+      display: none;
+    }
+    .col-duration {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .mobile-offset {
+      display: inline;
     }
   }
 </style>
