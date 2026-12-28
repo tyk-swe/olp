@@ -97,6 +97,9 @@ func (p *SelfServiceKeysPolicy) Normalized() (*SelfServiceKeysPolicy, error) {
 	if p.MaxActiveKeysPerUser != nil && (*p.MaxActiveKeysPerUser < 1 || *p.MaxActiveKeysPerUser > 1000) {
 		return nil, problem.Invalid("max_active_keys_per_user", "Use a maximum active key cap between 1 and 1000, or null.")
 	}
+	if p.Enabled && !p.AllowAllRoutes && len(p.AllowedRoutes) == 0 && len(p.AllowedRouteGroups) == 0 {
+		return nil, problem.Invalid("allowed_routes", "Specify at least one allowed route or route group, or set allow_all_routes to true.")
+	}
 	return &SelfServiceKeysPolicy{
 		Enabled:                 p.Enabled,
 		DailyCostLimit:          maxLimits.DailyCostLimit,

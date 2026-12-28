@@ -167,6 +167,162 @@ func TestEnforcePersonalGuardrailsRejectsViolations(t *testing.T) {
 	}
 }
 
+func TestEnforcePersonalGuardrailsFailsClosedOnEmptyAllowlists(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	expiry := now.Add(7 * 24 * time.Hour)
+	projectID := "00000000-0000-4000-8000-000000000010"
+
+	emptyRestrictedPolicy := &authority.SelfServiceKeysPolicy{
+		Enabled:            true,
+		AllowAllRoutes:     false,
+		AllowedRoutes:      []string{},
+		AllowedRouteGroups: []string{},
+	}
+
+	cases := []struct {
+		name      string
+		input     keyInput
+		applyDefs bool
+		wantField string
+	}{
+		{
+			name: "create with unlisted route returns 422",
+			input: keyInput{
+				Name:           "probe-create-route",
+				ProjectID:      &projectID,
+				AllowAllRoutes: false,
+				KeyPolicy: authority.KeyPolicy{
+					Scopes:        []string{"inference", "models_read"},
+					AllowedRoutes: []string{"restricted-prod-route"},
+					ExpiresAt:     &expiry,
+				},
+			},
+			applyDefs: true,
+			wantField: "allowed_routes",
+		},
+		{
+			name: "update with unlisted route returns 422",
+			input: keyInput{
+				Name:           "probe-update-route",
+				ProjectID:      &projectID,
+				AllowAllRoutes: false,
+				KeyPolicy: authority.KeyPolicy{
+					Scopes:        []string{"inference", "models_read"},
+					AllowedRoutes: []string{"restricted-prod-route"},
+					ExpiresAt:     &expiry,
+				},
+			},
+			applyDefs: false,
+			wantField: "allowed_routes",
+		},
+		{
+			name: "create with unlisted route group returns 422",
+			input: keyInput{
+				Name:           "probe-create-group",
+				ProjectID:      &projectID,
+				AllowAllRoutes: false,
+				KeyPolicy: authority.KeyPolicy{
+					Scopes:             []string{"inference", "models_read"},
+					AllowedRouteGroups: []string{"restricted-prod-group"},
+					ExpiresAt:          &expiry,
+				},
+			},
+			applyDefs: true,
+			wantField: "allowed_route_groups",
+		},
+		{
+			name: "update with unlisted route group returns 422",
+			input: keyInput{
+				Name:           "probe-update-group",
+				ProjectID:      &projectID,
+				AllowAllRoutes: false,
+				KeyPolicy: authority.KeyPolicy{
+					Scopes:             []string{"inference", "models_read"},
+					AllowedRouteGroups: []string{"restricted-prod-group"},
+					ExpiresAt:          &expiry,
+				},
+			},
+			applyDefs: false,
+			wantField: "allowed_route_groups",
+		},
+		{
+			name: "create with allow_all_routes returns 422",
+			input: keyInput{
+				Name:           "probe-create-all",
+				ProjectID:      &projectID,
+				AllowAllRoutes: true,
+				KeyPolicy: authority.KeyPolicy{
+					Scopes:    []string{"inference", "models_read"},
+					ExpiresAt: &expiry,
+				},
+			},
+			applyDefs: true,
+			wantField: "allow_all_routes",
+		},
+		{
+			name: "create with empty routes returns 422",
+			input: keyInput{
+				Name:           "probe-create-empty",
+				ProjectID:      &projectID,
+				AllowAllRoutes: false,
+				KeyPolicy: authority.KeyPolicy{
+					Scopes:    []string{"inference", "models_read"},
+					ExpiresAt: &expiry,
+				},
+			},
+			applyDefs: true,
+			wantField: "allowed_routes",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := enforcePersonalGuardrails(tc.input, emptyRestrictedPolicy, now, tc.applyDefs)
+			if err == nil {
+				t.Fatalf("expected 422 error for %s, got nil", tc.name)
+			}
+			p, ok := errors.AsType[*problem.Problem](err)
+			if !ok {
+				t.Fatalf("expected *problem.Problem, got %T (%v)", err, err)
+			}
+			if p.Status != 422 || p.Field != tc.wantField {
+				t.Fatalf("problem = (status=%d, field=%q, detail=%q), want (422, %q)", p.Status, p.Field, p.Detail, tc.wantField)
+			}
+		})
+	}
+
+	// When policy.AllowAllRoutes is true and both allowlists are empty, users can still scope
+	// a personal key down to specific project routes or route groups.
+	allowAllPolicy := &authority.SelfServiceKeysPolicy{
+		Enabled:        true,
+		AllowAllRoutes: true,
+	}
+	scopedInput := keyInput{
+		Name:           "scoped-key",
+		ProjectID:      &projectID,
+		AllowAllRoutes: false,
+		KeyPolicy: authority.KeyPolicy{
+			Scopes:             []string{"inference", "models_read"},
+			AllowedRoutes:      []string{"chat-fast"},
+			AllowedRouteGroups: []string{"dev-group"},
+			ExpiresAt:          &expiry,
+		},
+	}
+	for _, applyDefs := range []bool{true, false} {
+		got, err := enforcePersonalGuardrails(scopedInput, allowAllPolicy, now, applyDefs)
+		if err != nil {
+			t.Fatalf("applyDefaults=%v: unexpected error scoping down under AllowAllRoutes policy: %v", applyDefs, err)
+		}
+		if len(got.AllowedRoutes) != 1 || got.AllowedRoutes[0] != "chat-fast" {
+			t.Fatalf("applyDefaults=%v: AllowedRoutes = %v, want [chat-fast]", applyDefs, got.AllowedRoutes)
+		}
+		if len(got.AllowedRouteGroups) != 1 || got.AllowedRouteGroups[0] != "dev-group" {
+			t.Fatalf("applyDefaults=%v: AllowedRouteGroups = %v, want [dev-group]", applyDefs, got.AllowedRouteGroups)
+		}
+	}
+}
+
 func TestDecodePersonalKeyPatchRejectsRestrictedFields(t *testing.T) {
 	t.Parallel()
 	req := httptest.NewRequest("PATCH", "/api/v1/personal-api-keys/id", strings.NewReader(`{"scopes":["inference"],"enforcement_mode":"soft"}`))
