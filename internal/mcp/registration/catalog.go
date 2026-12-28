@@ -213,11 +213,8 @@ func (s *Server) previewCatalog(r *http.Request, p authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	saved, err := Load(r.Context(), s.access.Pool, id, false)
+	saved, err := s.loadAuthorized(r.Context(), p, id, authz.Change)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(&saved.ProjectID, authz.Change); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if saved.RetiredAt != nil {
