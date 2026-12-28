@@ -288,3 +288,35 @@ it('clears quoteResult immediately when any Usage form field changes', async () 
   findControl(target, 'Batch discount applies').click();
   await eventually(() => expect(target.textContent).not.toContain('0.025 USD'));
 });
+
+it('announces resolved usage quotes and incomplete-rate warnings politely via StatusAnnouncer', async () => {
+  let complete = true;
+  serve(
+    routes({
+      'GET /api/v1/routes': activeRoutes,
+      'GET /api/v1/providers': providersList,
+      'GET /api/v1/project-memberships': projectsList,
+      'POST /api/v1/pricing/quote': () => json({ ...pricingQuote, complete })
+    }),
+    ['read', 'usage']
+  );
+
+  const { target } = mountWithState(CostCalculator, {}, { attach: true });
+  findControl(target, 'Usage').click();
+  await eventually(() => expect(findButton(target, 'Quote')?.disabled).toBe(false));
+
+  const status = target.querySelector('p.sr-only[role="status"]');
+  expect(status).not.toBeNull();
+  expect(status?.getAttribute('aria-atomic')).toBe('true');
+  expect(status?.textContent).toBe('');
+
+  setFieldValue(findControl(target, 'Model'), 'gpt-4o');
+  submitForm(target);
+  await eventually(() => expect(status?.textContent).toBe('Quote calculated: 0.025 USD.'));
+
+  complete = false;
+  submitForm(target);
+  await eventually(() =>
+    expect(status?.textContent).toBe('Quote calculated: 0.025 USD. Some dimensions have no rate.')
+  );
+});

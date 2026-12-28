@@ -1,10 +1,52 @@
 import { expect, it } from 'vitest';
-import { routes, serve } from '#lib/session/test/transport.js';
+import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import PromptEvalPanel from './PromptEvalPanel.svelte';
 import type { RevisionSummary } from './publicationApi.js';
 import { formatRevisionLabel } from './revisionFormat.js';
+
+const basePublication = {
+  id: 'prompt',
+  revision_id: 'revision',
+  project_id: 'project',
+  kind: 'prompt' as const,
+  name: 'Support',
+  retired: false,
+  etag: 'etag',
+  draft: { name: 'Support', project_id: 'project' }
+};
+
+const twoRevisions = [
+  {
+    id: 'revision-a',
+    publication_id: 'prompt',
+    digest: 'a'.repeat(64),
+    created_at: '2026-12-26T10:00:00Z',
+    created_by: 'author',
+    current: true,
+    labels: []
+  },
+  {
+    id: 'revision-b',
+    publication_id: 'prompt',
+    digest: 'b'.repeat(64),
+    created_at: '2026-12-25T10:00:00Z',
+    created_by: 'author',
+    current: false,
+    labels: []
+  }
+];
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 it('submits the JSON schema and positive cost cap only to a route in the prompt project', async () => {
   const requests: unknown[] = [];
@@ -35,16 +77,7 @@ it('submits the JSON schema and positive cost cap only to a route in the prompt 
   const { target } = mountWithState(
     PromptEvalPanel,
     {
-      publication: {
-        id: 'prompt',
-        revision_id: 'revision',
-        project_id: 'project',
-        kind: 'prompt',
-        name: 'Support',
-        retired: false,
-        etag: 'etag',
-        draft: { name: 'Support', project_id: 'project' }
-      },
+      publication: basePublication,
       revisions: [
         {
           id: 'revision',
@@ -82,9 +115,275 @@ it('submits the JSON schema and positive cost cap only to a route in the prompt 
       route_slug: 'support',
       dataset_id: 'cases',
       max_cost_usd: 0.25,
-      graders: [expect.objectContaining({ type: 'json_schema', schema: { type: 'object' } })]
+      graders: [{ name: 'expected_match', type: 'json_schema', schema: { type: 'object' } }]
     })
   ]);
+});
+
+it('renders QueryError with a working Retry button when the routes query fails', async () => {
+  let routeAttempts = 0;
+  serve(
+    routes({
+      'GET /api/v1/routes': () => {
+        routeAttempts += 1;
+        if (routeAttempts === 1) return problem(503, 'Route directory unavailable');
+        return { items: [{ slug: 'support', state: 'active', project_id: 'project' }] };
+      },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 1 }] }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => {
+    expect(target.textContent).toContain('Could not load routes');
+    expect(target.textContent).toContain('Route directory unavailable');
+    expect(findButton(target, 'Retry')).toBeTruthy();
+  });
+  expect(findButton(target, 'Run evaluation')?.disabled).toBe(true);
+
+  clickButton(target, 'Retry');
+  await eventually(() => expect(findButton(target, 'Run evaluation')?.disabled).toBe(false));
+  expect(target.textContent).not.toContain('Could not load routes');
+});
+
+it('updates datasetOptions item counts immediately when adding and deleting dataset items', async () => {
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 1 }] },
+      'GET /api/v1/evals/datasets/cases/items': {
+        items: [{ id: 'item-1', input: 'Hello', variables: {}, expected_output: 'Hi' }]
+      },
+      'POST /api/v1/evals/datasets/cases/items': {
+        id: 'item-2',
+        input: 'Bye',
+        variables: {},
+        expected_output: 'Goodbye'
+      },
+      'DELETE /api/v1/evals/datasets/cases/items/item-2': () => undefined
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  const datasetSelect = target.querySelector<HTMLSelectElement>('[aria-label="Evaluation dataset"]')!;
+  await eventually(() => expect(datasetSelect.options[1]?.textContent).toBe('Cases (1 items)'));
+
+  clickButton(target, 'Add test case');
+  setFieldValue(findControl(target, 'Input prompt / message', HTMLTextAreaElement), 'Bye');
+  setFieldValue(findControl(target, 'Expected output', HTMLTextAreaElement), 'Goodbye');
+  clickButton(target, 'Save test case');
+
+  await eventually(() => expect(datasetSelect.options[1]?.textContent).toBe('Cases (2 items)'));
+
+  const deleteButtons = target.querySelectorAll<HTMLButtonElement>('[data-item-delete]');
+  expect(deleteButtons).toHaveLength(2);
+  deleteButtons[1].click();
+
+  await eventually(() => expect(datasetSelect.options[1]?.textContent).toBe('Cases (1 items)'));
+});
+
+it('omits stale grader fields when switching from substring or regex to json_schema or llm_rubric', async () => {
+  const requests: Array<{ graders: Array<Record<string, unknown>> }> = [];
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 1 }] },
+      'POST /api/v1/evals/runs': async (request) => {
+        requests.push((await request.json()) as { graders: Array<Record<string, unknown>> });
+        return { id: 'run-1', revision_id: 'revision-a', status: 'queued', estimated_cost_usd: 0 };
+      },
+      'GET /api/v1/evals/runs/run-1': {
+        id: 'run-1',
+        revision_id: 'revision-a',
+        status: 'queued',
+        estimated_cost_usd: 0,
+        results: []
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(findButton(target, 'Run evaluation')?.disabled).toBe(false));
+
+  // Populate substring value, then switch to regex and populate pattern, then switch to llm_rubric.
+  setFieldValue(target.querySelector<HTMLInputElement>('[aria-label="Grader 1 substring"]')!, 'hello');
+  setFieldValue(target.querySelector<HTMLSelectElement>('[aria-label="Grader 1 type"]')!, 'regex');
+  setFieldValue(target.querySelector<HTMLInputElement>('[aria-label="Grader 1 pattern"]')!, '^hello');
+  setFieldValue(target.querySelector<HTMLSelectElement>('[aria-label="Grader 1 type"]')!, 'llm_rubric');
+  setFieldValue(target.querySelector<HTMLInputElement>('[aria-label="Grader 1 rubric"]')!, 'Polite and concise');
+
+  clickButton(target, 'Run evaluation');
+  await eventually(() => expect(requests).toHaveLength(1));
+
+  expect(requests[0].graders).toEqual([{ name: 'expected_match', type: 'llm_rubric', rubric: 'Polite and concise' }]);
+  expect(requests[0].graders[0]).not.toHaveProperty('value');
+  expect(requests[0].graders[0]).not.toHaveProperty('pattern');
+  expect(requests[0].graders[0]).not.toHaveProperty('case_sensitive');
+  expect(requests[0].graders[0]).not.toHaveProperty('trim_whitespace');
+});
+
+it('preserves and inspects the first created run when the second comparison run fails', async () => {
+  let createCalls = 0;
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 1 }] },
+      'POST /api/v1/evals/runs': () => {
+        createCalls += 1;
+        if (createCalls === 1) {
+          return {
+            id: 'run-first123',
+            revision_id: 'revision-a',
+            route_slug: 'support',
+            status: 'queued',
+            total_items: 1,
+            passed_items: 0,
+            estimated_cost_usd: 0
+          };
+        }
+        return problem(429, 'Quota exceeded');
+      },
+      'GET /api/v1/evals/runs/run-first123': {
+        id: 'run-first123',
+        revision_id: 'revision-a',
+        route_slug: 'support',
+        status: 'queued',
+        total_items: 1,
+        passed_items: 0,
+        estimated_cost_usd: 0,
+        results: []
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(findButton(target, 'Run evaluation')?.disabled).toBe(false));
+
+  setFieldValue(findControl(target, 'Compare revision (optional)', HTMLSelectElement), 'revision-b');
+  clickButton(target, 'Run side-by-side comparison');
+
+  await eventually(() => {
+    const alert = target.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('run-firs');
+    expect(alert?.textContent).toContain('revision');
+    expect(alert?.textContent).toContain('Quota exceeded');
+    expect(target.querySelector('[data-testid="eval-run-detail"]')?.textContent).toContain('Run run-firs');
+  });
+});
+
+it('shows loading state and aborts superseded getEvalRun requests when inspecting another run', async () => {
+  const firstRunGate = deferred<object>();
+  const secondRunGate = deferred<object>();
+  let firstSignal!: AbortSignal;
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 1 }] },
+      'GET /api/v1/evals/runs': {
+        items: [
+          {
+            id: 'run-11111111',
+            revision_id: 'revision-a',
+            route_slug: 'support',
+            status: 'completed',
+            total_items: 1,
+            passed_items: 1,
+            estimated_cost_usd: 0.01
+          },
+          {
+            id: 'run-22222222',
+            revision_id: 'revision-b',
+            route_slug: 'support',
+            status: 'completed',
+            total_items: 1,
+            passed_items: 0,
+            estimated_cost_usd: 0.02
+          }
+        ]
+      },
+      'GET /api/v1/evals/runs/run-11111111': (request) => {
+        firstSignal = request.signal;
+        return firstRunGate.promise;
+      },
+      'GET /api/v1/evals/runs/run-22222222': () => secondRunGate.promise
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.querySelectorAll('tbody tr')).toHaveLength(2));
+
+  const rows = target.querySelectorAll('tbody tr');
+  const inspectFirst = findButton(rows[0], 'Inspect')!;
+  const inspectSecond = findButton(rows[1], 'Inspect')!;
+
+  inspectFirst.click();
+  await eventually(() => expect(inspectFirst.getAttribute('aria-busy')).toBe('true'));
+
+  inspectSecond.click();
+  await eventually(() => {
+    expect(firstSignal.aborted).toBe(true);
+    expect(inspectSecond.getAttribute('aria-busy')).toBe('true');
+  });
+
+  secondRunGate.resolve({
+    id: 'run-22222222',
+    revision_id: 'revision-b',
+    route_slug: 'support',
+    status: 'completed',
+    total_items: 1,
+    passed_items: 0,
+    estimated_cost_usd: 0.02,
+    results: []
+  });
+
+  await eventually(() =>
+    expect(target.querySelector('[data-testid="eval-run-detail"]')?.textContent).toContain('Run run-2222')
+  );
+
+  // Resolving the superseded first run does not overwrite the second run's detail.
+  firstRunGate.resolve({
+    id: 'run-11111111',
+    revision_id: 'revision-a',
+    route_slug: 'support',
+    status: 'completed',
+    total_items: 1,
+    passed_items: 1,
+    estimated_cost_usd: 0.01,
+    results: []
+  });
+  await Promise.resolve();
+  expect(target.querySelector('[data-testid="eval-run-detail"]')?.textContent).toContain('Run run-2222');
 });
 
 it('formats target and compare revision dropdowns using the shared revision label helper', async () => {

@@ -42,9 +42,42 @@
   } = $props();
 
   type SecondaryTab = 'preview' | 'guardrails' | 'settlement';
+  const secondaryTabs: readonly { id: SecondaryTab; label: string }[] = [
+    { id: 'preview', label: 'Output & error preview' },
+    { id: 'guardrails', label: 'Guardrails' },
+    { id: 'settlement', label: 'Billing settlement' }
+  ];
+  const idPrefix = $props.id();
   let activeTab = $state<SecondaryTab>('preview');
   let previewStream = $state<BatchStreamKind>('output');
   const previewLimit = 20;
+
+  function tabId(tab: SecondaryTab): string {
+    return `${idPrefix}-tab-${tab}`;
+  }
+
+  function panelId(tab: SecondaryTab): string {
+    return `${idPrefix}-panel-${tab}`;
+  }
+
+  function handleTabKeydown(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, currentIndex: number) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % secondaryTabs.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + secondaryTabs.length) % secondaryTabs.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = secondaryTabs.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    activeTab = secondaryTabs[nextIndex].id;
+    const tabs = event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs?.[nextIndex]?.focus();
+  }
 
   $effect(() => {
     if (previewStream === 'output' && !job.output_file_id && job.error_file_id) {
@@ -265,41 +298,30 @@
 
   <section class="card stack secondary-panel" aria-label="Batch inspection panels">
     <div class="tab-bar" role="tablist" aria-label="Batch detail sections">
-      <button
-        type="button"
-        role="tab"
-        class="tab-btn"
-        aria-selected={activeTab === 'preview'}
-        onclick={() => (activeTab = 'preview')}
-      >
-        Output &amp; error preview
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tab-btn"
-        aria-selected={activeTab === 'guardrails'}
-        onclick={() => (activeTab = 'guardrails')}
-      >
-        Guardrails
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tab-btn"
-        aria-selected={activeTab === 'settlement'}
-        onclick={() => (activeTab = 'settlement')}
-      >
-        Billing settlement
-      </button>
+      {#each secondaryTabs as tab, index (tab.id)}
+        <button
+          id={tabId(tab.id)}
+          type="button"
+          role="tab"
+          class="tab-btn"
+          aria-selected={activeTab === tab.id}
+          aria-controls={activeTab === tab.id ? panelId(tab.id) : undefined}
+          tabindex={activeTab === tab.id ? 0 : -1}
+          onclick={() => (activeTab = tab.id)}
+          onkeydown={(event) => handleTabKeydown(event, index)}
+        >
+          {tab.label}
+        </button>
+      {/each}
     </div>
 
     {#if activeTab === 'preview'}
-      <div class="stack" role="tabpanel" aria-label="Output and error preview">
+      <div class="stack" role="tabpanel" id={panelId('preview')} aria-labelledby={tabId('preview')} tabindex="0">
         <div class="preview-toolbar">
           <div class="stream-toggle" role="group" aria-label="Preview stream">
             <Button
               variant={previewStream === 'output' ? 'primary' : 'secondary'}
+              aria-pressed={previewStream === 'output'}
               disabled={!job.output_file_id}
               onclick={() => (previewStream = 'output')}
             >
@@ -307,6 +329,7 @@
             </Button>
             <Button
               variant={previewStream === 'error' ? 'primary' : 'secondary'}
+              aria-pressed={previewStream === 'error'}
               disabled={!job.error_file_id}
               onclick={() => (previewStream = 'error')}
             >
@@ -368,7 +391,7 @@
         {/if}
       </div>
     {:else if activeTab === 'guardrails'}
-      <div class="stack" role="tabpanel" aria-label="Guardrail scan summary">
+      <div class="stack" role="tabpanel" id={panelId('guardrails')} aria-labelledby={tabId('guardrails')} tabindex="0">
         {#if !job.guardrail_summary}
           <EmptyState title="No guardrail scan recorded">
             No input or output guardrail violations were recorded for this batch job.
@@ -404,7 +427,7 @@
         {/if}
       </div>
     {:else}
-      <div role="tabpanel" aria-label="Billing settlement controls">
+      <div role="tabpanel" id={panelId('settlement')} aria-labelledby={tabId('settlement')} tabindex="0">
         <RetainedResourceControls resource={settlementResource} changed={onSettlementChanged} />
       </div>
     {/if}

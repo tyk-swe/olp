@@ -9,6 +9,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import StatusAnnouncer from '#lib/components/StatusAnnouncer.svelte';
   import { stateTitle } from '#lib/format.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem, wholeNumber } from '#lib/editing/validation.js';
@@ -38,7 +39,17 @@
 
   let form = $state(emptyCalculatorForm());
   let quoteResult = $state<PricingQuote | null>(null);
+  let quoteRevision = $state(0);
   const quoteAction = useAction();
+
+  const quoteAnnouncement = $derived.by(() => {
+    if (!quoteResult) return '';
+    const costSummary = quoteResult.cost
+      ? `${quoteResult.cost}${quoteResult.currency ? ` ${quoteResult.currency}` : ''}`
+      : 'Unpriced';
+    const base = `Quote calculated: ${costSummary}.`;
+    return quoteResult.complete ? base : `${base} Some dimensions have no rate.`;
+  });
 
   const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   const providers = createQuery(providerQueries.all);
@@ -118,6 +129,7 @@
       () => quoteUsage(request.value),
       (value) => {
         quoteResult = value;
+        quoteRevision += 1;
       }
     );
   }
@@ -208,6 +220,7 @@
       onSubmit={runQuote}
     />
     <FieldError id={`${id}-quote-error`} message={quoteAction.error} />
+    <StatusAnnouncer message={quoteAnnouncement} revision={quoteRevision} />
     {#if quoteResult}
       <dl class="detail-list" aria-label="Quote">
         <dt>Cost</dt>

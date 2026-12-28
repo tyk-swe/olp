@@ -2,10 +2,22 @@ import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { mountWithState } from '#test/mount.js';
+import { findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import BatchJobsPage from './BatchJobsPage.svelte';
 import { batchJobUrl } from './batchJobListState.js';
 import type { BatchJob } from './api.js';
+
+const gotoMock = vi.hoisted(() => vi.fn());
+let currentUrl = $state(new URL('http://console.test/batch-jobs'));
+
+vi.mock('$app/state', () => ({
+  page: {
+    get url() {
+      return currentUrl;
+    }
+  }
+}));
+vi.mock('$app/navigation', () => ({ goto: gotoMock }));
 
 const sampleJob: BatchJob = {
   id: '11111111-1111-1111-1111-111111111111',
@@ -130,15 +142,174 @@ it('renders batch job detail, bounded preview, and guardrails tab', async () => 
   });
   expect(previewCalled).toHaveBeenCalledWith('output');
 
-  const guardrailsTab = Array.from(target.querySelectorAll('button[role="tab"]')).find((btn) =>
-    btn.textContent?.includes('Guardrails')
-  ) as HTMLButtonElement | undefined;
-  expect(guardrailsTab).toBeDefined();
-  guardrailsTab?.click();
+  const streamButtons = Array.from(
+    target.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Preview stream"] button')
+  );
+  const outputButton = streamButtons.find((btn) => btn.textContent?.includes('Output stream'));
+  const errorButton = streamButtons.find((btn) => btn.textContent?.includes('Error stream'));
+  expect(outputButton?.getAttribute('aria-pressed')).toBe('true');
+  expect(errorButton?.getAttribute('aria-pressed')).toBe('false');
+
+  errorButton?.click();
   flushSync();
+  await eventually(() => {
+    expect(previewCalled).toHaveBeenCalledWith('error');
+  });
+  expect(outputButton?.getAttribute('aria-pressed')).toBe('false');
+  expect(errorButton?.getAttribute('aria-pressed')).toBe('true');
+
+  const tabs = Array.from(target.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+  expect(tabs).toHaveLength(3);
+  const [previewTab, guardrailsTab, settlementTab] = tabs;
+
+  const expectActiveTab = (active: HTMLButtonElement) => {
+    const panel = target.querySelector<HTMLElement>('[role="tabpanel"]');
+    expect(panel).not.toBeNull();
+    expect(panel?.id).toBeTruthy();
+    expect(panel?.getAttribute('aria-labelledby')).toBe(active.id);
+    expect(panel?.getAttribute('tabindex')).toBe('0');
+    for (const tab of tabs) {
+      expect(tab.id).toBeTruthy();
+      const isSelected = tab === active;
+      expect(tab.getAttribute('aria-selected')).toBe(String(isSelected));
+      expect(tab.getAttribute('tabindex')).toBe(isSelected ? '0' : '-1');
+      expect(tab.getAttribute('aria-controls')).toBe(isSelected ? panel?.id : null);
+    }
+  };
+
+  expectActiveTab(previewTab);
+
+  // ArrowRight moves from preview -> guardrails
+  previewTab.focus();
+  const arrowRight = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
+  previewTab.dispatchEvent(arrowRight);
+  flushSync();
+  expect(arrowRight.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(guardrailsTab);
+  expectActiveTab(guardrailsTab);
 
   await eventually(() => {
     expect(target.textContent).toContain('pii-check');
     expect(target.textContent).toContain('Drop line');
   });
+
+  // End jumps to settlement
+  const endKey = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+  guardrailsTab.dispatchEvent(endKey);
+  flushSync();
+  expect(endKey.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(settlementTab);
+  expectActiveTab(settlementTab);
+
+  // ArrowRight wraps from settlement -> preview
+  const wrapRight = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
+  settlementTab.dispatchEvent(wrapRight);
+  flushSync();
+  expect(wrapRight.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(previewTab);
+  expectActiveTab(previewTab);
+
+  // ArrowLeft wraps from preview -> settlement
+  const wrapLeft = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true });
+  previewTab.dispatchEvent(wrapLeft);
+  flushSync();
+  expect(wrapLeft.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(settlementTab);
+  expectActiveTab(settlementTab);
+
+  // Home jumps back to preview
+  const homeKey = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+  settlementTab.dispatchEvent(homeKey);
+  flushSync();
+  expect(homeKey.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(previewTab);
+  expectActiveTab(previewTab);
+});
+
+it('updates aria-pressed when preview stream falls back to error stream', async () => {
+  const errorOnlyJob: BatchJob = {
+    ...sampleJob,
+    id: '44444444-4444-4444-4444-444444444444',
+    output_file_id: null,
+    error_file_id: 'file-err-only'
+  };
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === `/api/v1/batch-jobs/${errorOnlyJob.id}`) {
+        return json(errorOnlyJob);
+      }
+      if (url.pathname === `/api/v1/batch-jobs/${errorOnlyJob.id}/preview`) {
+        return json({ stream: 'error', truncated: false, lines: [] });
+      }
+      return json({ title: 'not found' }, 404);
+    },
+    ['read']
+  );
+
+  const listState = $state(batchJobUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(BatchJobsPage, { jobId: errorOnlyJob.id, listState }, { attach: true });
+
+  await eventually(() => {
+    const streamButtons = Array.from(
+      target.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Preview stream"] button')
+    );
+    const outputButton = streamButtons.find((btn) => btn.textContent?.includes('Output stream'));
+    const errorButton = streamButtons.find((btn) => btn.textContent?.includes('Error stream'));
+    expect(outputButton?.disabled).toBe(true);
+    expect(outputButton?.getAttribute('aria-pressed')).toBe('false');
+    expect(errorButton?.disabled).toBe(false);
+    expect(errorButton?.getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+it('announces batch job filter counts and restored counts through the QueryTable live status region', async () => {
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/batch-jobs') {
+        const stateFilter = url.searchParams.get('state');
+        if (stateFilter === 'failed') {
+          return json({ items: [], next_cursor: null });
+        }
+        return json({ items: [sampleJob], next_cursor: null });
+      }
+      if (
+        url.pathname === '/api/v1/routes' ||
+        url.pathname === '/api/v1/api-keys' ||
+        url.pathname === '/api/v1/providers'
+      ) {
+        return json({ items: [] });
+      }
+      return json({ title: 'not found' }, 404);
+    },
+    ['read']
+  );
+
+  const listState = $state(batchJobUrl.state(new URLSearchParams()));
+  currentUrl = new URL('http://console.test/batch-jobs');
+  gotoMock.mockImplementation(async (href: string) => {
+    const nextUrl = new URL(href, 'http://console.test');
+    currentUrl = nextUrl;
+    Object.assign(listState, batchJobUrl.state(nextUrl.searchParams));
+  });
+  const { target } = mountWithState(BatchJobsPage, { listState }, { attach: true });
+
+  await eventually(() => expect(target.textContent).toContain('gpt-4o-batch'));
+  const status = target.querySelector('.job-results p.sr-only[role="status"]');
+  expect(status).not.toBeNull();
+  expect(status?.textContent).toBe('');
+
+  const stateSelect = findControl(target, 'State', HTMLSelectElement);
+  setFieldValue(stateSelect, 'completed');
+  submitForm(target);
+  await eventually(() => expect(status?.textContent).toBe('1 matching batch job'));
+
+  setFieldValue(stateSelect, 'failed');
+  submitForm(target);
+  await eventually(() => expect(status?.textContent).toBe('No matching batch jobs'));
+
+  findButton(target, 'Clear')?.click();
+  flushSync();
+  await eventually(() => expect(status?.textContent).toBe('1 batch job'));
 });

@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -19,10 +21,8 @@
     createEvalDatasetItem,
     createEvalRun,
     deleteEvalDatasetItem,
-    getEvalRun,
-    listEvalDatasetItems,
-    listEvalDatasets,
-    listEvalRuns,
+    evalKeys,
+    evalQueries,
     type EvalDataset,
     type EvalDatasetItem,
     type EvalGraderConfig,
@@ -32,26 +32,38 @@
   import type { Publication, RevisionSummary } from './publicationApi.js';
   import { formatRevisionLabel } from './revisionFormat.js';
 
+  type GraderDraft = EvalGraderConfig & { schemaText?: string };
+
   let {
     publication,
     revisions,
     canManage
   }: { publication: Publication; revisions: readonly RevisionSummary[]; canManage: boolean } = $props();
 
-  const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
+  const queryClient = useQueryClient();
 
-  let datasets = $state<EvalDataset[]>([]);
+  const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
+  const datasetsQuery = createQuery(() => evalQueries.datasets(publication.project_id));
+  const runsQuery = createQuery(() => evalQueries.runs(publication.id));
+
   let selectedDatasetId = $state('');
-  let datasetItems = $state<EvalDatasetItem[]>([]);
-  let runs = $state<EvalRun[]>([]);
-  let inspectedRun = $state<EvalRunDetail | null>(null);
-  let compareRun = $state<EvalRunDetail | null>(null);
+  let inspectedRunId = $state('');
+  let compareRunId = $state('');
   let itemsContainer = $state<HTMLDivElement | null>(null);
   let gradersContainer = $state<HTMLDivElement | null>(null);
 
-  let loading = $state(false);
   let busyAction = $state('');
   let error = $state('');
+
+  const datasetItemsQuery = createQuery(() => ({
+    ...evalQueries.datasetItems(selectedDatasetId),
+    enabled: Boolean(selectedDatasetId)
+  }));
+  const inspectedRunQuery = createQuery(() => ({
+    ...evalQueries.run(inspectedRunId),
+    enabled: Boolean(inspectedRunId)
+  }));
+  const compareRunQuery = createQuery(() => ({ ...evalQueries.run(compareRunId), enabled: Boolean(compareRunId) }));
 
   // New dataset form
   let showNewDataset = $state(false);
@@ -70,9 +82,21 @@
   let routeSlug = $state('');
   let maxItems = $state('50');
   let maxCostUsd = $state('1.00');
-  let graders = $state<(EvalGraderConfig & { schemaText?: string })[]>([
+  let graders = $state<GraderDraft[]>([
     { name: 'expected_match', type: 'substring', case_sensitive: false, trim_whitespace: true }
   ]);
+
+  const datasets = $derived(datasetsQuery.data?.items ?? []);
+  const datasetItems = $derived(selectedDatasetId ? (datasetItemsQuery.data?.items ?? []) : []);
+  const runs = $derived(runsQuery.data?.items ?? []);
+  const inspectedRun = $derived(inspectedRunId ? (inspectedRunQuery.data ?? null) : null);
+  const compareRun = $derived(compareRunId ? (compareRunQuery.data ?? null) : null);
+  const refreshing = $derived(
+    datasetsQuery.isFetching ||
+      runsQuery.isFetching ||
+      routes.isFetching ||
+      (Boolean(selectedDatasetId) && datasetItemsQuery.isFetching)
+  );
 
   const datasetOptions = $derived(
     datasets.map((ds) => ({ value: ds.id, label: `${ds.name} (${ds.item_count} items)` }))
@@ -92,8 +116,19 @@
   ];
 
   $effect(() => {
-    if (!primaryRevisionId && revisions.length > 0) {
-      primaryRevisionId = revisions[0].id;
+    if (datasets.length > 0 && !datasets.some((dataset) => dataset.id === selectedDatasetId)) {
+      selectedDatasetId = datasets[0].id;
+    } else if (datasetsQuery.isSuccess && datasets.length === 0) {
+      selectedDatasetId = '';
+    }
+  });
+
+  $effect(() => {
+    if (!revisions.some((rev) => rev.id === primaryRevisionId)) {
+      primaryRevisionId = revisions[0]?.id ?? '';
+    }
+    if (compareRevisionId && !revisions.some((rev) => rev.id === compareRevisionId)) {
+      compareRevisionId = '';
     }
   });
 
@@ -104,47 +139,16 @@
   });
 
   async function refreshAll() {
-    loading = true;
     error = '';
-    try {
-      const [dsResp, runsResp] = await Promise.all([
-        listEvalDatasets(publication.project_id),
-        listEvalRuns({ prompt_id: publication.id })
-      ]);
-      datasets = dsResp.items;
-      runs = runsResp.items;
-      if (!datasets.some((dataset) => dataset.id === selectedDatasetId)) {
-        selectedDatasetId = datasets[0]?.id ?? '';
-      }
-    } catch (cause) {
-      error = errorMessage(cause, 'Failed to load evaluation data.');
-    } finally {
-      loading = false;
-    }
+    await Promise.all([
+      datasetsQuery.refetch(),
+      runsQuery.refetch(),
+      routes.refetch(),
+      ...(selectedDatasetId ? [datasetItemsQuery.refetch()] : []),
+      ...(inspectedRunId ? [inspectedRunQuery.refetch()] : []),
+      ...(compareRunId ? [compareRunQuery.refetch()] : [])
+    ]);
   }
-
-  async function loadDatasetItems(datasetId: string) {
-    if (!datasetId) {
-      datasetItems = [];
-      return;
-    }
-    try {
-      const resp = await listEvalDatasetItems(datasetId);
-      if (selectedDatasetId === datasetId) datasetItems = resp.items;
-    } catch (cause) {
-      error = errorMessage(cause, 'Failed to load dataset items.');
-    }
-  }
-
-  $effect(() => {
-    void publication.id;
-    void refreshAll();
-  });
-
-  $effect(() => {
-    datasetItems = [];
-    void loadDatasetItems(selectedDatasetId);
-  });
 
   async function handleCreateDataset() {
     if (!newDatasetName.trim() || busyAction) return;
@@ -155,7 +159,9 @@
         { project_id: publication.project_id, name: newDatasetName.trim(), description: newDatasetDesc.trim() },
         crypto.randomUUID()
       );
-      datasets = [created, ...datasets];
+      queryClient.setQueryData<{ items: EvalDataset[] }>(evalKeys.datasets(publication.project_id), (prev) => ({
+        items: [created, ...(prev?.items ?? [])]
+      }));
       selectedDatasetId = created.id;
       newDatasetName = '';
       newDatasetDesc = '';
@@ -169,7 +175,8 @@
   }
 
   async function handleAddItem() {
-    if (!selectedDatasetId || busyAction) return;
+    const datasetId = selectedDatasetId;
+    if (!datasetId || busyAction) return;
     const parsedVars = parseJsonObject(newItemVariables.trim() || '{}');
     if (!parsedVars) {
       error = 'Variables must be a JSON object.';
@@ -179,11 +186,18 @@
     error = '';
     try {
       const created = await createEvalDatasetItem(
-        selectedDatasetId,
+        datasetId,
         { input: newItemInput, variables: parsedVars, expected_output: newItemExpected },
         crypto.randomUUID()
       );
-      datasetItems = [...datasetItems, created];
+      queryClient.setQueryData<{ items: EvalDatasetItem[] }>(evalKeys.datasetItems(datasetId), (prev) => ({
+        items: [...(prev?.items ?? []), created]
+      }));
+      queryClient.setQueryData<{ items: EvalDataset[] }>(evalKeys.datasets(publication.project_id), (prev) =>
+        prev
+          ? { items: prev.items.map((ds) => (ds.id === datasetId ? { ...ds, item_count: ds.item_count + 1 } : ds)) }
+          : prev
+      );
       newItemInput = '';
       newItemVariables = '{}';
       newItemExpected = '';
@@ -197,11 +211,24 @@
   }
 
   async function handleDeleteItem(itemId: string, idx: number) {
-    if (!selectedDatasetId || busyAction) return;
+    const datasetId = selectedDatasetId;
+    if (!datasetId || busyAction) return;
     busyAction = `delete-item:${itemId}`;
+    error = '';
     try {
-      await deleteEvalDatasetItem(selectedDatasetId, itemId, crypto.randomUUID());
-      datasetItems = datasetItems.filter((item) => item.id !== itemId);
+      await deleteEvalDatasetItem(datasetId, itemId, crypto.randomUUID());
+      queryClient.setQueryData<{ items: EvalDatasetItem[] }>(evalKeys.datasetItems(datasetId), (prev) =>
+        prev ? { items: prev.items.filter((item) => item.id !== itemId) } : prev
+      );
+      queryClient.setQueryData<{ items: EvalDataset[] }>(evalKeys.datasets(publication.project_id), (prev) =>
+        prev
+          ? {
+              items: prev.items.map((ds) =>
+                ds.id === datasetId ? { ...ds, item_count: Math.max(0, ds.item_count - 1) } : ds
+              )
+            }
+          : prev
+      );
       void focusAfterRemoval({
         index: idx,
         container: itemsContainer,
@@ -227,6 +254,66 @@
     });
   }
 
+  function resetGraderFields(index: number) {
+    const current = graders[index];
+    if (!current) return;
+    const next: GraderDraft = { name: current.name, type: current.type };
+    if (current.type === 'exact_match' || current.type === 'substring') {
+      next.case_sensitive = false;
+      next.trim_whitespace = true;
+    }
+    graders[index] = next;
+  }
+
+  function serializeGrader(grader: GraderDraft): { config: EvalGraderConfig } | { error: string } {
+    switch (grader.type) {
+      case 'exact_match':
+        return {
+          config: {
+            name: grader.name,
+            type: 'exact_match',
+            ...(grader.case_sensitive !== undefined ? { case_sensitive: grader.case_sensitive } : {}),
+            ...(grader.trim_whitespace !== undefined ? { trim_whitespace: grader.trim_whitespace } : {})
+          }
+        };
+      case 'substring':
+        return {
+          config: {
+            name: grader.name,
+            type: 'substring',
+            ...(grader.value ? { value: grader.value } : {}),
+            ...(grader.case_sensitive !== undefined ? { case_sensitive: grader.case_sensitive } : {}),
+            ...(grader.trim_whitespace !== undefined ? { trim_whitespace: grader.trim_whitespace } : {})
+          }
+        };
+      case 'regex':
+        return {
+          config: {
+            name: grader.name,
+            type: 'regex',
+            ...(grader.pattern ? { pattern: grader.pattern } : {}),
+            ...(grader.case_sensitive !== undefined ? { case_sensitive: grader.case_sensitive } : {})
+          }
+        };
+      case 'json_schema': {
+        const schema = parseJsonObject(grader.schemaText ?? '');
+        if (!schema) {
+          return { error: 'Enter a JSON schema object for ' + grader.name + '.' };
+        }
+        return { config: { name: grader.name, type: 'json_schema', schema } };
+      }
+      case 'llm_rubric':
+        return {
+          config: {
+            name: grader.name,
+            type: 'llm_rubric',
+            ...(grader.rubric ? { rubric: grader.rubric } : {}),
+            ...(grader.judge_route ? { judge_route: grader.judge_route } : {})
+          }
+        };
+    }
+  }
+
   async function handleLaunchRun() {
     if (!selectedDatasetId || !primaryRevisionId || !routeSlug || busyAction) return;
     const parsedMaxItems = Number(maxItems);
@@ -240,16 +327,13 @@
       return;
     }
     const configs: EvalGraderConfig[] = [];
-    for (const { schemaText, ...grader } of graders) {
-      if (grader.type === 'json_schema') {
-        const schema = parseJsonObject(schemaText ?? '');
-        if (!schema) {
-          error = 'Enter a JSON schema object for ' + grader.name + '.';
-          return;
-        }
-        grader.schema = schema;
+    for (const grader of graders) {
+      const result = serializeGrader(grader);
+      if ('error' in result) {
+        error = result.error;
+        return;
       }
-      configs.push(grader);
+      configs.push(result.config);
     }
     busyAction = 'launch-run';
     error = '';
@@ -259,61 +343,84 @@
         targets.push(compareRevisionId);
       }
       const createdRuns: EvalRun[] = [];
+      let failedRevisionId = '';
+      let launchCause: unknown = null;
       for (const revId of targets) {
-        const run = await createEvalRun(
-          {
-            dataset_id: selectedDatasetId,
-            prompt_id: publication.id,
-            revision_id: revId,
-            route_slug: routeSlug,
-            graders: configs,
-            max_items: parsedMaxItems,
-            max_cost_usd: parsedMaxCost
-          },
-          crypto.randomUUID()
+        try {
+          const run = await createEvalRun(
+            {
+              dataset_id: selectedDatasetId,
+              prompt_id: publication.id,
+              revision_id: revId,
+              route_slug: routeSlug,
+              graders: configs,
+              max_items: parsedMaxItems,
+              max_cost_usd: parsedMaxCost
+            },
+            crypto.randomUUID()
+          );
+          createdRuns.push(run);
+          queryClient.setQueryData<{ items: EvalRun[] }>(evalKeys.runs(publication.id), (prev) => ({
+            items: [run, ...(prev?.items ?? [])]
+          }));
+        } catch (cause) {
+          failedRevisionId = revId;
+          launchCause = cause;
+          break;
+        }
+      }
+      if (createdRuns.length > 0) {
+        inspectedRunId = createdRuns[0].id;
+        compareRunId = createdRuns[1]?.id ?? '';
+      }
+      if (launchCause) {
+        const detail = errorMessage(launchCause, 'Failed to start evaluation run.');
+        if (createdRuns.length > 0) {
+          const first = createdRuns[0];
+          error = `Started run ${first.id.slice(0, 8)} for revision ${first.revision_id.slice(0, 8)}, but failed to start comparison run for revision ${failedRevisionId.slice(0, 8)}: ${detail}`;
+        } else {
+          error = detail;
+        }
+      } else {
+        notify(
+          createdRuns.length > 1
+            ? `Started ${createdRuns.length} comparison evaluation runs.`
+            : 'Started evaluation run.'
         );
-        createdRuns.push(run);
-        runs = [run, ...runs];
       }
-      notify(
-        createdRuns.length > 1 ? `Started ${createdRuns.length} comparison evaluation runs.` : 'Started evaluation run.'
-      );
-      compareRun = null;
-      if (createdRuns[0]) {
-        await inspectRun(createdRuns[0].id, false);
-      }
-      if (createdRuns[1]) {
-        await inspectRun(createdRuns[1].id, true);
-      }
-    } catch (cause) {
-      error = errorMessage(cause, 'Failed to start evaluation run.');
     } finally {
       busyAction = '';
     }
   }
 
-  async function inspectRun(runId: string, asCompare: boolean) {
-    try {
-      const detail = await getEvalRun(runId);
-      if (asCompare) {
-        compareRun = detail;
+  function inspectRun(runId: string, asCompare: boolean) {
+    if (asCompare) {
+      if (compareRunId === runId) {
+        void compareRunQuery.refetch();
       } else {
-        inspectedRun = detail;
+        compareRunId = runId;
       }
-    } catch (cause) {
-      error = errorMessage(cause, 'Failed to load evaluation run details.');
+      return;
+    }
+    if (inspectedRunId === runId) {
+      void inspectedRunQuery.refetch();
+    } else {
+      inspectedRunId = runId;
     }
   }
 
   async function handleCancelRun(runId: string) {
     if (busyAction) return;
     busyAction = `cancel:${runId}`;
+    error = '';
     try {
       const updated = await cancelEvalRun(runId, crypto.randomUUID());
-      runs = runs.map((r) => (r.id === updated.id ? updated : r));
-      if (inspectedRun?.id === updated.id) {
-        inspectedRun = { ...inspectedRun, ...updated };
-      }
+      queryClient.setQueryData<{ items: EvalRun[] }>(evalKeys.runs(publication.id), (prev) =>
+        prev ? { items: prev.items.map((r) => (r.id === updated.id ? updated : r)) } : prev
+      );
+      queryClient.setQueryData<EvalRunDetail>(evalKeys.run(updated.id), (prev) =>
+        prev ? { ...prev, ...updated } : prev
+      );
       notify('Evaluation run cancelled.');
     } catch (cause) {
       error = errorMessage(cause, 'Failed to cancel run.');
@@ -338,7 +445,7 @@
 <div class="stack eval-panel" data-testid="prompt-eval-panel">
   <div class="eval-head">
     <h3>Evaluation runner</h3>
-    <Button variant="quiet" busy={loading} disabled={loading} onclick={() => void refreshAll()}>Refresh</Button>
+    <Button variant="quiet" busy={refreshing} disabled={refreshing} onclick={() => void refreshAll()}>Refresh</Button>
   </div>
   <p class="section-help">
     Run project evaluation datasets against any published prompt revision (or compare two revisions side-by-side) using
@@ -346,7 +453,12 @@
   </p>
 
   {#if error}
-    <Callout tone="danger">{error}</Callout>
+    <Callout tone="danger">
+      {error}
+      {#snippet actions()}
+        <Button small variant="quiet" onclick={() => (error = '')}>Dismiss</Button>
+      {/snippet}
+    </Callout>
   {/if}
 
   <div class="eval-section stack">
@@ -358,6 +470,10 @@
         </Button>
       {/if}
     </div>
+
+    {#if datasetsQuery.isError}
+      <QueryError query={datasetsQuery} title="Could not load datasets" />
+    {/if}
 
     {#if showNewDataset}
       <div class="subcard stack">
@@ -381,7 +497,8 @@
         <SelectField
           inline
           label="Evaluation dataset"
-          placeholder="Choose a dataset…"
+          placeholder={datasetsQuery.isPending ? 'Loading datasets…' : 'Choose a dataset…'}
+          disabled={datasetsQuery.isPending}
           options={datasetOptions}
           bind:value={selectedDatasetId}
         />
@@ -411,7 +528,11 @@
       </div>
     {/if}
 
-    {#if selectedDatasetId && datasetItems.length > 0}
+    {#if selectedDatasetId && datasetItemsQuery.isError}
+      <QueryError query={datasetItemsQuery} title="Could not load test cases" />
+    {:else if selectedDatasetId && datasetItemsQuery.isPending}
+      <Skeleton label="Loading test cases…" rows={1} />
+    {:else if selectedDatasetId && datasetItems.length > 0}
       <details>
         <summary>{datasetItems.length} test case{datasetItems.length === 1 ? '' : 's'} in selected dataset</summary>
         <div class="items-list" bind:this={itemsContainer}>
@@ -443,6 +564,11 @@
 
   <div class="eval-section stack">
     <h4>2. Launch run</h4>
+    {#if routes.isError}
+      <QueryError query={routes} title="Could not load routes" />
+    {:else if routes.isPending}
+      <Skeleton label="Loading active routes…" rows={1} />
+    {/if}
     <div class="grid-2">
       <SelectField
         label="Target revision"
@@ -456,7 +582,13 @@
         options={revisionOptions}
         bind:value={compareRevisionId}
       />
-      <SelectField label="Route" placeholder="Select route…" options={routeOptions} bind:value={routeSlug} />
+      <SelectField
+        label="Route"
+        placeholder={routes.isPending ? 'Loading routes…' : 'Select route…'}
+        disabled={routes.isPending || routes.isError}
+        options={routeOptions}
+        bind:value={routeSlug}
+      />
       <div class="row-inline">
         <InputField label="Max items" bind:value={maxItems} />
         <InputField label="Max cost (USD)" bind:value={maxCostUsd} />
@@ -471,7 +603,13 @@
       {#each graders as grader, idx (idx)}
         <div class="grader-row">
           <InputField inline label={`Grader ${idx + 1} name`} placeholder="Grader name" bind:value={grader.name} />
-          <SelectField inline label={`Grader ${idx + 1} type`} options={graderTypeOptions} bind:value={grader.type} />
+          <SelectField
+            inline
+            label={`Grader ${idx + 1} type`}
+            options={graderTypeOptions}
+            bind:value={grader.type}
+            onchange={() => resetGraderFields(idx)}
+          />
           {#if grader.type === 'substring'}
             <InputField
               inline
@@ -533,7 +671,11 @@
   <div class="eval-section stack">
     <h4>3. Runs &amp; results</h4>
     <QueryTable
+      query={runsQuery}
       label="Evaluation runs"
+      loading="Loading evaluation runs…"
+      errorTitle="Could not load evaluation runs"
+      keepOnRefreshError
       rows={runs}
       key={(run) => run.id}
       columns={['Run', 'Revision', 'Route', 'Status', 'Pass rate', 'Mean latency', 'Est. cost', 'Actions']}
@@ -557,11 +699,17 @@
           <Button
             variant="quiet"
             srContext={`run ${run.id.slice(0, 8)}`}
-            onclick={() => void inspectRun(run.id, false)}
+            busy={inspectedRunId === run.id && inspectedRunQuery.isFetching}
+            onclick={() => inspectRun(run.id, false)}
           >
             Inspect
           </Button>
-          <Button variant="quiet" srContext={`run ${run.id.slice(0, 8)}`} onclick={() => void inspectRun(run.id, true)}>
+          <Button
+            variant="quiet"
+            srContext={`run ${run.id.slice(0, 8)}`}
+            busy={compareRunId === run.id && compareRunQuery.isFetching}
+            onclick={() => inspectRun(run.id, true)}
+          >
             Compare
           </Button>
           {#if (run.status === 'queued' || run.status === 'running') && canManage}
@@ -578,7 +726,11 @@
       {/snippet}
     </QueryTable>
 
-    {#if inspectedRun && compareRun && inspectedRun.id !== compareRun.id}
+    {#if compareRunId && compareRunQuery.isPending}
+      <Skeleton label="Loading comparison run details…" rows={2} />
+    {:else if compareRunId && compareRunQuery.isError}
+      <QueryError query={compareRunQuery} title="Could not load comparison run details" />
+    {:else if inspectedRun && compareRun && inspectedRun.id !== compareRun.id}
       <div class="subcard stack" data-testid="eval-run-comparison">
         <strong>Side-by-side comparison</strong>
         <div class="grid-2">
@@ -596,11 +748,22 @@
       </div>
     {/if}
 
-    {#if inspectedRun}
+    {#if inspectedRunId && inspectedRunQuery.isPending}
+      <Skeleton label="Loading evaluation run details…" rows={2} />
+    {:else if inspectedRunId && inspectedRunQuery.isError}
+      <QueryError query={inspectedRunQuery} title="Could not load evaluation run details" />
+    {:else if inspectedRun}
       <div class="subcard stack" data-testid="eval-run-detail">
         <div class="section-bar">
           <strong>Run {inspectedRun.id.slice(0, 8)} — Revision {inspectedRun.revision_id.slice(0, 8)}</strong>
-          <Button variant="quiet" onclick={() => void inspectRun(inspectedRun!.id, false)}>Refresh run</Button>
+          <Button
+            variant="quiet"
+            busy={inspectedRunQuery.isFetching}
+            disabled={inspectedRunQuery.isFetching}
+            onclick={() => void inspectedRunQuery.refetch()}
+          >
+            Refresh run
+          </Button>
         </div>
         {#if inspectedRun.error_message}
           <Callout tone="warning">{inspectedRun.error_message}</Callout>
