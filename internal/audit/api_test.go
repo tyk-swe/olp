@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/platform/exportfmt"
 )
 
 func TestParseAuditFilters(t *testing.T) {
@@ -150,7 +151,7 @@ func TestEncodeAuditJSONLAndRowCap(t *testing.T) {
 func TestAuditExportStopsReadingAtByteLimit(t *testing.T) {
 	item := auditListItem{AfterValue: json.RawMessage(`"` + strings.Repeat("x", 64<<10-2) + `"`)}
 	for _, encode := range []auditEncoder{encodeAuditCSV, encodeAuditJSONL} {
-		const maxRead = exportMaxBytes/(64<<10) + 1
+		const maxRead = exportfmt.MaxBytes/(64<<10) + 1
 		_, err := encode(func(yield func(int, auditListItem) bool) {
 			for i := range maxRead {
 				if !yield(i, item) {

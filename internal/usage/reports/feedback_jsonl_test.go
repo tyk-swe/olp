@@ -270,7 +270,7 @@ func TestRequestJSONLFormatsAndBounds(t *testing.T) {
 }
 
 func encodeJSONLRows(items []RequestJSONLRow, format JSONLFormat) ([]byte, error) {
-	var buffer jsonlBuffer
+	buffer := newJSONLBuffer()
 	for _, item := range items {
 		if err := buffer.appendRow(item, format); err != nil {
 			return nil, err

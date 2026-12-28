@@ -1,40 +1,16 @@
 package reports
 
 import (
-	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/exportfmt"
 )
-
-const csvMaxBytes = 32 << 20
-
-type csvBuffer struct {
-	bytes.Buffer
-}
-
-func (b *csvBuffer) Write(data []byte) (int, error) {
-	if len(data) > csvMaxBytes-b.Len() {
-		return 0, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the filters to produce a CSV export of at most 32 MiB.")
-	}
-	return b.Buffer.Write(data)
-}
-
-func csvCell(value string) string {
-	start := strings.TrimLeftFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\uFEFF' })
-	if start != "" && strings.ContainsRune("=+-@", rune(start[0])) ||
-		strings.HasPrefix(value, "\t") || strings.HasPrefix(value, "\r") || strings.HasPrefix(value, "\n") {
-		return "'" + value
-	}
-	return value
-}
 
 func csvOptional[T string | bool | int32 | int64](value *T) string {
 	if value == nil {
@@ -47,7 +23,7 @@ func RequestCSV(items []RequestExportRow) ([]byte, error) {
 	if len(items) > 10000 {
 		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
 	}
-	var buffer csvBuffer
+	buffer := exportfmt.BoundedBuffer{Kind: "CSV"}
 	writer := csv.NewWriter(&buffer)
 	writer.UseCRLF = true
 	if err := writer.Write([]string{
@@ -78,7 +54,7 @@ func RequestCSV(items []RequestExportRow) ([]byte, error) {
 			csvOptional(item.Unpriced), csvOptional(item.UsageComplete), item.EndUserDigest, csvOptional(item.SessionID), strconv.FormatBool(item.PayloadCaptured),
 		}
 		for i, value := range row {
-			row[i] = csvCell(value)
+			row[i] = exportfmt.SanitizeCSVCell(value)
 		}
 		if err := writer.Write(row); err != nil {
 			return nil, err
@@ -92,7 +68,7 @@ func UsageCSV(filters Filters, dimension Dimension, summary Summary, breakdown B
 	if len(breakdown.Items) > 10000 {
 		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the usage filters to at most 10000 groups.")
 	}
-	var buffer csvBuffer
+	buffer := exportfmt.BoundedBuffer{Kind: "CSV"}
 	writer := csv.NewWriter(&buffer)
 	writer.UseCRLF = true
 	if err := writer.Write([]string{
@@ -126,7 +102,7 @@ func UsageCSV(filters Filters, dimension Dimension, summary Summary, breakdown B
 			csvOptional(totals.Charge), strconv.FormatInt(totals.UnchargedAttemptCount, 10),
 		}
 		for i, value := range row {
-			row[i] = csvCell(value)
+			row[i] = exportfmt.SanitizeCSVCell(value)
 		}
 		return writer.Write(row)
 	}

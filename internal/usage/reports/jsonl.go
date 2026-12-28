@@ -1,7 +1,6 @@
 package reports
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -10,9 +9,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/exportfmt"
 )
-
-const jsonlMaxBytes = 32 << 20
 
 // JSONLFormat selects the per-line JSON object structure emitted by the JSONL export.
 type JSONLFormat string
@@ -47,15 +45,12 @@ type RequestJSONLRow struct {
 }
 
 type jsonlBuffer struct {
-	bytes.Buffer
+	exportfmt.BoundedBuffer
 	count int
 }
 
-func (b *jsonlBuffer) Write(data []byte) (int, error) {
-	if len(data) > jsonlMaxBytes-b.Len() {
-		return 0, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the filters to produce a JSONL export of at most 32 MiB.")
-	}
-	return b.Buffer.Write(data)
+func newJSONLBuffer() jsonlBuffer {
+	return jsonlBuffer{BoundedBuffer: exportfmt.BoundedBuffer{Kind: "JSONL"}}
 }
 
 const requestJSONLExportColumns = `SELECT ` + requestListSelectColumns + `,
@@ -89,7 +84,7 @@ func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters Req
 		return nil, err
 	}
 	defer rows.Close()
-	var buffer jsonlBuffer
+	buffer := newJSONLBuffer()
 	for rows.Next() {
 		var item RequestJSONLRow
 		var feedbackRaw []byte
