@@ -2,11 +2,14 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { createQuery, type CreateQueryResult } from '@tanstack/svelte-query';
   import EntityLink from '#lib/components/EntityLink.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { errorMessage } from '#lib/management/http.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { providerQueries } from '#lib/domain/providers/api.js';
@@ -142,6 +145,9 @@
     Object.entries(applied.filters).some(([key, value]) => key !== 'start' && key !== 'end' && Boolean(value))
   );
   const showTelemetryColumns = $derived(Boolean(telemetryBreakdown));
+  const telemetryBreakdownPending = $derived(Boolean(telemetryBreakdown?.isPending && !telemetryBreakdown.data));
+  const telemetryBreakdownError = $derived(Boolean(telemetryBreakdown?.isError));
+  const telemetryBreakdownUnavailable = $derived(Boolean(telemetryBreakdown?.isError && !telemetryBreakdown.data));
   const telemetryByDimension = $derived(
     new Map((telemetryBreakdown?.data?.items ?? []).map((item) => [item.dimension, item]))
   );
@@ -217,35 +223,73 @@
 
 {#if telemetry}
   {@const telemetrySummary = telemetry.data?.summary}
-  <section class="metric-grid usage-metrics telemetry-metrics" aria-label="Latency and reliability summary">
-    <article class="card metric-card">
-      <p>p95 latency</p>
-      <strong>{telemetrySummary ? formatLatency(telemetrySummary.p95_latency_ms) : '—'}</strong>
-      {#if telemetrySummary}
-        <small>
-          p50 {formatLatency(telemetrySummary.p50_latency_ms)} · mean {formatLatency(telemetrySummary.mean_latency_ms)}
-        </small>
+  <section class="telemetry-summary-section" aria-label="Latency and reliability summary">
+    {#if telemetry.isPending && !telemetrySummary}
+      <div class="card telemetry-state">
+        <Skeleton label="Loading latency and reliability summary…" rows={3} />
+      </div>
+    {:else}
+      {#if telemetry.isError}
+        <div class="telemetry-callout">
+          <Callout tone="danger">
+            {#if telemetrySummary}
+              Latency and reliability summary could not be refreshed. {errorMessage(
+                telemetry.error,
+                'Showing previous values.'
+              )}
+            {:else}
+              {errorMessage(telemetry.error, 'Latency and reliability summary could not be loaded.')}
+            {/if}
+            {#snippet actions()}
+              <Button
+                small
+                busy={Boolean(telemetry.isFetching)}
+                onclick={() => telemetry.refetch()}
+                srContext="latency and reliability summary"
+              >
+                Try again
+              </Button>
+            {/snippet}
+          </Callout>
+        </div>
       {/if}
-    </article>
-    <article class="card metric-card">
-      <p>p95 TTFT</p>
-      <strong>{telemetrySummary ? formatLatency(telemetrySummary.p95_ttft_ms) : '—'}</strong>
-      {#if telemetrySummary}
-        <small>Time to first token across retained requests</small>
+      {#if telemetrySummary || !telemetry.isError}
+        <div class="metric-grid usage-metrics telemetry-metrics">
+          <article class="card metric-card">
+            <p>p95 latency</p>
+            <strong>{telemetrySummary ? formatLatency(telemetrySummary.p95_latency_ms) : '—'}</strong>
+            {#if telemetrySummary}
+              <small>
+                p50 {formatLatency(telemetrySummary.p50_latency_ms)} · mean {formatLatency(
+                  telemetrySummary.mean_latency_ms
+                )}
+              </small>
+            {/if}
+          </article>
+          <article class="card metric-card">
+            <p>p95 TTFT</p>
+            <strong>{telemetrySummary ? formatLatency(telemetrySummary.p95_ttft_ms) : '—'}</strong>
+            {#if telemetrySummary}
+              <small>Time to first token across retained requests</small>
+            {/if}
+          </article>
+          <article class="card metric-card">
+            <p>Error rate</p>
+            <strong>
+              {telemetrySummary && telemetrySummary.request_count > 0
+                ? formatPercent(telemetrySummary.error_rate)
+                : '—'}
+            </strong>
+            {#if telemetrySummary}
+              <small>
+                {formatCompact(telemetrySummary.error_count)} errors of {formatCompact(telemetrySummary.request_count)}
+                requests
+              </small>
+            {/if}
+          </article>
+        </div>
       {/if}
-    </article>
-    <article class="card metric-card">
-      <p>Error rate</p>
-      <strong>
-        {telemetrySummary && telemetrySummary.request_count > 0 ? formatPercent(telemetrySummary.error_rate) : '—'}
-      </strong>
-      {#if telemetrySummary}
-        <small>
-          {formatCompact(telemetrySummary.error_count)} errors of {formatCompact(telemetrySummary.request_count)}
-          requests
-        </small>
-      {/if}
-    </article>
+    {/if}
   </section>
 {/if}
 
@@ -328,11 +372,41 @@
     </h2>
     <div class="breakdown-badges">
       <StatusBadge label={`Top ${report.breakdown.length}`} />
+      {#if telemetryBreakdownPending}
+        <StatusBadge label="Loading telemetry…" />
+      {/if}
       {#if showTelemetryColumns && telemetryCoverage && !telemetryCoverage.range_complete}
         <StatusBadge tone="warning" label={`Telemetry: last ${telemetryCoverage.retention_days} days`} />
       {/if}
     </div>
   </div>
+  {#if showTelemetryColumns && telemetryBreakdownError}
+    <div class="breakdown-callout">
+      <Callout tone="danger">
+        {#if telemetryBreakdown?.data}
+          Per-{dimensionLabel.toLowerCase()} telemetry could not be refreshed. {errorMessage(
+            telemetryBreakdown.error,
+            'Showing previous values.'
+          )}
+        {:else}
+          {errorMessage(
+            telemetryBreakdown?.error,
+            `Per-${dimensionLabel.toLowerCase()} telemetry could not be loaded.`
+          )}
+        {/if}
+        {#snippet actions()}
+          <Button
+            small
+            busy={Boolean(telemetryBreakdown?.isFetching)}
+            onclick={() => telemetryBreakdown?.refetch()}
+            srContext="telemetry breakdown"
+          >
+            Try again
+          </Button>
+        {/snippet}
+      </Callout>
+    </div>
+  {/if}
   <QueryTable
     emptyText="Choose a wider time range or remove filters."
     rows={report.breakdown}
@@ -405,11 +479,33 @@
         {/if}
       </td>
       {#if showTelemetryColumns}
-        <td class="num">{rowTelemetry ? formatLatency(rowTelemetry.p95_latency_ms) : '—'}</td>
         <td class="num">
-          {rowTelemetry && rowTelemetry.request_count > 0 ? formatPercent(rowTelemetry.error_rate) : '—'}
+          {#if telemetryBreakdownPending}
+            <div class="telemetry-skeleton"><Skeleton inline label="Loading p95 latency…" /></div>
+          {:else if telemetryBreakdownUnavailable}
+            <span class="muted">Unavailable</span>
+          {:else}
+            {rowTelemetry ? formatLatency(rowTelemetry.p95_latency_ms) : '—'}
+          {/if}
         </td>
-        <td class="num">{rowTelemetry ? formatOutputTps(rowTelemetry.mean_output_tps) : '—'}</td>
+        <td class="num">
+          {#if telemetryBreakdownPending}
+            <div class="telemetry-skeleton"><Skeleton inline label="Loading error rate…" /></div>
+          {:else if telemetryBreakdownUnavailable}
+            <span class="muted">Unavailable</span>
+          {:else}
+            {rowTelemetry && rowTelemetry.request_count > 0 ? formatPercent(rowTelemetry.error_rate) : '—'}
+          {/if}
+        </td>
+        <td class="num">
+          {#if telemetryBreakdownPending}
+            <div class="telemetry-skeleton"><Skeleton inline label="Loading output TPS…" /></div>
+          {:else if telemetryBreakdownUnavailable}
+            <span class="muted">Unavailable</span>
+          {:else}
+            {rowTelemetry ? formatOutputTps(rowTelemetry.mean_output_tps) : '—'}
+          {/if}
+        </td>
       {/if}
       <td>
         {#if item.incomplete_count > 0}
@@ -442,15 +538,39 @@
               {#if showTelemetryColumns}
                 <div>
                   <dt>Mean latency</dt>
-                  <dd>{rowTelemetry ? formatLatency(rowTelemetry.mean_latency_ms) : '—'}</dd>
+                  <dd>
+                    {#if telemetryBreakdownPending}
+                      <div class="telemetry-skeleton"><Skeleton inline label="Loading mean latency…" /></div>
+                    {:else if telemetryBreakdownUnavailable}
+                      <span class="muted">Unavailable</span>
+                    {:else}
+                      {rowTelemetry ? formatLatency(rowTelemetry.mean_latency_ms) : '—'}
+                    {/if}
+                  </dd>
                 </div>
                 <div>
                   <dt>p50 latency</dt>
-                  <dd>{rowTelemetry ? formatLatency(rowTelemetry.p50_latency_ms) : '—'}</dd>
+                  <dd>
+                    {#if telemetryBreakdownPending}
+                      <div class="telemetry-skeleton"><Skeleton inline label="Loading p50 latency…" /></div>
+                    {:else if telemetryBreakdownUnavailable}
+                      <span class="muted">Unavailable</span>
+                    {:else}
+                      {rowTelemetry ? formatLatency(rowTelemetry.p50_latency_ms) : '—'}
+                    {/if}
+                  </dd>
                 </div>
                 <div>
                   <dt>p95 TTFT</dt>
-                  <dd>{rowTelemetry ? formatLatency(rowTelemetry.p95_ttft_ms) : '—'}</dd>
+                  <dd>
+                    {#if telemetryBreakdownPending}
+                      <div class="telemetry-skeleton"><Skeleton inline label="Loading p95 TTFT…" /></div>
+                    {:else if telemetryBreakdownUnavailable}
+                      <span class="muted">Unavailable</span>
+                    {:else}
+                      {rowTelemetry ? formatLatency(rowTelemetry.p95_ttft_ms) : '—'}
+                    {/if}
+                  </dd>
                 </div>
               {/if}
               <div>
@@ -501,12 +621,31 @@
     flex-wrap: wrap;
   }
 
-  .metric-grid.secondary-metrics {
-    margin-top: 0;
+  .telemetry-summary-section {
+    margin-top: 0.75rem;
   }
 
-  .metric-grid.telemetry-metrics {
+  .telemetry-state {
+    padding: var(--pad-card);
+  }
+
+  .telemetry-callout + .metric-grid.telemetry-metrics {
     margin-top: 0.75rem;
+  }
+
+  .breakdown-callout {
+    margin-bottom: 0.75rem;
+  }
+
+  .telemetry-skeleton {
+    display: inline-block;
+    width: 4rem;
+    vertical-align: middle;
+  }
+
+  .metric-grid.secondary-metrics,
+  .metric-grid.telemetry-metrics {
+    margin-top: 0;
   }
 
   @media (min-width: 64.0625rem) {
