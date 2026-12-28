@@ -68,11 +68,15 @@ type ExceededError struct {
 	Dimension  Dimension
 	Basis      Basis
 	RetryAfter time.Duration
+	NoRetry    bool
 	Estimate   bool
 	Rate       RateState
 }
 
 func (e *ExceededError) Error() string {
+	if e.NoRetry {
+		return string(e.Dimension) + " limit exceeded, no retry"
+	}
 	return string(e.Dimension) + " limit exceeded, retry after " + e.RetryAfter.String()
 }
 

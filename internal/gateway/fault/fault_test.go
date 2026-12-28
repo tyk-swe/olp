@@ -1533,3 +1533,70 @@ func TestStreamWriterSSEFrameEdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestWriteSurfaceErrorNonResettingAndSupplyRetryHeaders(t *testing.T) {
+	t.Parallel()
+	surfaces := []string{"openai", "anthropic", "gemini", "bedrock"}
+
+	for _, surface := range surfaces {
+		t.Run(surface+"/permanent lifetime exhaustion omits Retry-After and sets X-Should-Retry false", func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			WriteSurfaceError(rec, &Error{
+				Status:     http.StatusTooManyRequests,
+				Type:       "rate_limit_error",
+				Code:       "budget_exhausted",
+				Message:    "The API key cost budget was exhausted. Unpriced attempts accrue 0.",
+				NoRetry:    true,
+				RetryAfter: time.Hour, // must be suppressed whenever NoRetry is true
+			}, surface)
+			if rec.Code != http.StatusTooManyRequests {
+				t.Fatalf("status = %d, want 429", rec.Code)
+			}
+			if got := rec.Header().Get("X-Should-Retry"); got != "false" {
+				t.Fatalf("X-Should-Retry = %q, want %q", got, "false")
+			}
+			if got := rec.Header().Get("Retry-After"); got != "" {
+				t.Fatalf("Retry-After = %q, want empty when NoRetry is true", got)
+			}
+		})
+
+		t.Run(surface+"/pending-lease contention emits Retry-After without X-Should-Retry", func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			WriteSurfaceError(rec, &Error{
+				Status:     http.StatusTooManyRequests,
+				Type:       "rate_limit_error",
+				Code:       "budget_exhausted",
+				Message:    "The API key cost budget cannot cover this request's estimated cost.",
+				RetryAfter: time.Second,
+			}, surface)
+			if rec.Code != http.StatusTooManyRequests {
+				t.Fatalf("status = %d, want 429", rec.Code)
+			}
+			if got := rec.Header().Get("X-Should-Retry"); got != "" {
+				t.Fatalf("X-Should-Retry = %q, want empty", got)
+			}
+			if got := rec.Header().Get("Retry-After"); got != "1" {
+				t.Fatalf("Retry-After = %q, want %q", got, "1")
+			}
+		})
+
+		t.Run(surface+"/supply_budget_exhausted 503 emits Retry-After", func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			err := ServerError(http.StatusServiceUnavailable, "supply_budget_exhausted", "The spend cap of the route serving this request is exhausted.")
+			err.RetryAfter = 45 * time.Second
+			WriteSurfaceError(rec, err, surface)
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("status = %d, want 503", rec.Code)
+			}
+			if got := rec.Header().Get("X-Should-Retry"); got != "" {
+				t.Fatalf("X-Should-Retry = %q, want empty", got)
+			}
+			if got := rec.Header().Get("Retry-After"); got != "45" {
+				t.Fatalf("Retry-After = %q, want %q", got, "45")
+			}
+		})
+	}
+}

@@ -62,7 +62,7 @@ func (a *Admission) GrowCost(ctx context.Context, lease *admission.Lease, hold C
 	err := lease.GrowCost(decision, hold.Amount, hold.Charge, hold.RequestID, ttl)
 	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
 		a.RecordRejection(exceeded.Dimension)
-		return RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
+		return RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis, exceeded.NoRetry)
 	}
 	if err != nil {
 		return LimitsUnavailable()

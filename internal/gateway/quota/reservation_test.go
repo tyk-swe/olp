@@ -468,8 +468,33 @@ func TestAdmissionReadSupplyDeduplicatesProbesAndComputesHeadroom(t *testing.T) 
 	if state.Spend["route-1"] != routing.SpendAvailable {
 		t.Fatalf("route-1 spend = %v, want SpendAvailable", state.Spend["route-1"])
 	}
+	if state.SpendRetryAfter["route-1"] != 0 {
+		t.Fatalf("route-1 retry after = %v, want 0", state.SpendRetryAfter["route-1"])
+	}
 	if state.Spend["provider-1"] != routing.SpendExhausted {
 		t.Fatalf("provider-1 spend = %v, want SpendExhausted", state.Spend["provider-1"])
+	}
+	if state.SpendRetryAfter["provider-1"] != 2*time.Second {
+		t.Fatalf("provider-1 retry after = %v, want 2s", state.SpendRetryAfter["provider-1"])
+	}
+}
+
+func TestRateLimitedBasisNonResettingLifetimeBudget(t *testing.T) {
+	t.Parallel()
+
+	permanent := RateLimitedBasis(limits.DimensionTotalCost, 0, false, limits.BasisCost, true)
+	if permanent.Status != 429 || permanent.Code != "budget_exhausted" || !permanent.NoRetry || permanent.RetryAfter != 0 {
+		t.Fatalf("permanent lifetime fault = %+v, want 429 budget_exhausted NoRetry=true RetryAfter=0", permanent)
+	}
+
+	pending := RateLimitedBasis(limits.DimensionTotalCost, time.Second, true, limits.BasisCost, false)
+	if pending.Status != 429 || pending.Code != "budget_exhausted" || pending.NoRetry || pending.RetryAfter != time.Second {
+		t.Fatalf("pending-lease lifetime fault = %+v, want 429 budget_exhausted NoRetry=false RetryAfter=1s", pending)
+	}
+
+	resetting := RateLimitedBasis(limits.DimensionTotalCost, time.Hour, false, limits.BasisCost, false)
+	if resetting.Status != 429 || resetting.Code != "budget_exhausted" || resetting.NoRetry || resetting.RetryAfter != time.Hour {
+		t.Fatalf("resetting total_cost fault = %+v, want 429 budget_exhausted NoRetry=false RetryAfter=1h", resetting)
 	}
 }
 

@@ -34,7 +34,7 @@ func buildAggregateBoundaries(l *keyauthority.ApplicableLimits, ttl time.Duratio
 		basis := b.Owner.Basis
 		request := hold.On(admission.Request{Lookup: b.Lookup, LeaseTTL: ttl, Cost: b.Budget})
 		boundary := newCallerBoundary(request, b.Owner.ID, "", func(ex *limits.ExceededError) *fault.Error {
-			failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis)
+			failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry)
 			failure.Message = "The " + label + " " + budgetKind(basis) + " was exhausted. Unpriced attempts accrue 0."
 			failure.Param = &param
 			return failure

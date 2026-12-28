@@ -131,6 +131,7 @@ if weekly_hi ~= nil then
 end
 
 local total_state, total_spent_hi, total_spent_lo = "disabled", 0, 0
+local total_lifetime = total_hi ~= nil and string.sub(ARGV[9], 1, 6) == "until:"
 if total_hi ~= nil then
   total_state, total_spent_hi, total_spent_lo, total_ttl, total_window = read_state(
     KEYS[7], {"window", "accrued"}, now_ms, ARGV[9]
@@ -178,17 +179,34 @@ weekly_spent_hi,weekly_spent_lo=add_amount(weekly_spent_hi,weekly_spent_lo,durab
 monthly_spent_hi,monthly_spent_lo=add_amount(monthly_spent_hi,monthly_spent_lo,durable_hi,durable_lo)
 total_spent_hi,total_spent_lo=add_amount(total_spent_hi,total_spent_lo,durable_hi,durable_lo)
 
+-- Resetting a calendar window cannot make a permanent lifetime refusal
+-- retryable. Check that case even if a shorter window is already exhausted.
+local function accrued_refusal(window, ttl)
+  if total_lifetime and total_state == "current" then
+    if compare_amount(total_spent_hi, total_spent_lo, total_hi, total_lo) > (verify and 0 or -1) then
+      return {RESPONSE_VERSION, 0, "total_cost", 0, day_window, month_window}
+    end
+    if priced then
+      local alone_hi, alone_lo = add_amount(total_spent_hi, total_spent_lo, amount_hi, amount_lo)
+      if compare_amount(alone_hi, alone_lo, total_hi, total_lo) > 0 then
+        return {RESPONSE_VERSION, 0, "total_cost_estimate", 0, day_window, month_window}
+      end
+    end
+  end
+  return {RESPONSE_VERSION, 0, window, ttl, day_window, month_window}
+end
+
 if daily_state == "current" and compare_amount(daily_spent_hi, daily_spent_lo, daily_hi, daily_lo) > (verify and 0 or -1) then
-  return {RESPONSE_VERSION, 0, "daily_cost", day_ttl, day_window, month_window}
+  return accrued_refusal("daily_cost", day_ttl)
 end
 if monthly_state == "current" and compare_amount(monthly_spent_hi, monthly_spent_lo, monthly_hi, monthly_lo) > (verify and 0 or -1) then
-  return {RESPONSE_VERSION, 0, "monthly_cost", month_ttl, day_window, month_window}
+  return accrued_refusal("monthly_cost", month_ttl)
 end
 if weekly_state == "current" and compare_amount(weekly_spent_hi, weekly_spent_lo, weekly_hi, weekly_lo) > (verify and 0 or -1) then
-  return {RESPONSE_VERSION, 0, "weekly_cost", week_ttl, day_window, month_window}
+  return accrued_refusal("weekly_cost", week_ttl)
 end
 if total_state == "current" and compare_amount(total_spent_hi, total_spent_lo, total_hi, total_lo) > (verify and 0 or -1) then
-  return {RESPONSE_VERSION, 0, "total_cost", total_ttl, day_window, month_window}
+  return {RESPONSE_VERSION, 0, "total_cost", total_lifetime and 0 or total_ttl, day_window, month_window}
 end
 
 -- Only authoritative snapshots may initialize a window. Missing state can
@@ -257,7 +275,7 @@ if priced then
   -- How long to wait before a window that cannot hold the request may admit it,
   -- or nil when it can. Waiting only helps when in-flight reservations are what
   -- stands in the way: spent plus this request alone would still fit.
-  local function wait_for(limit_hi, limit_lo, spent_hi, spent_lo, window_ttl)
+  local function wait_for(limit_hi, limit_lo, spent_hi, spent_lo, window_ttl, permanent)
     local total_hi, total_lo = add_amount(spent_hi, spent_lo, held_hi, held_lo)
     if compare_amount(total_hi, total_lo, limit_hi, limit_lo) <= 0 then
       return nil
@@ -265,6 +283,9 @@ if priced then
     local alone_hi, alone_lo = add_amount(spent_hi, spent_lo, amount_hi, amount_lo)
     if compare_amount(alone_hi, alone_lo, limit_hi, limit_lo) <= 0 then
       return math.min(window_ttl, PENDING_RETRY_MS)
+    end
+    if permanent then
+      return 0
     end
     return window_ttl
   end
@@ -290,8 +311,8 @@ if priced then
     end
   end
   if total_hi ~= nil then
-    local wait = wait_for(total_hi, total_lo, total_spent_hi, total_spent_lo, total_ttl)
-    if wait ~= nil and (refused == nil or wait > retry) then
+    local wait = wait_for(total_hi, total_lo, total_spent_hi, total_spent_lo, total_ttl, total_lifetime)
+    if wait ~= nil and (refused == nil or wait == 0 or wait > retry) then
       refused, retry = "total_cost", wait
     end
   end

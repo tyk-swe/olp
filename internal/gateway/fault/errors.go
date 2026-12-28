@@ -53,11 +53,12 @@ func WriteSurfaceError(w http.ResponseWriter, e *Error, surface string) {
 	h.Set("Content-Type", "application/json")
 	if e.NoRetry {
 		h.Set("X-Should-Retry", "false")
+	} else {
+		SetRetryAfter(h, e.RetryAfter)
 	}
 	if surface == "bedrock" {
 		h.Set("X-Amzn-Errortype", bedrockErrorType(e))
 	}
-	SetRetryAfter(h, e.RetryAfter)
 	setRateLimitHeaders(h, surface, e.Rate)
 	w.WriteHeader(e.Status)
 	_, _ = w.Write(e.SurfaceBody(surface))

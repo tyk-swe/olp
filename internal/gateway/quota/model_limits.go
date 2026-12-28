@@ -30,7 +30,7 @@ func (req KeyRequest) modelBoundary(l *keyauthority.ApplicableLimits) (callerBou
 	request, owner := req.reservation(l, keyauthority.Model, false)
 	model := l.Model()
 	boundary := newCallerBoundary(request, owner, "This request exceeds the API key token limit for model "+model+".", func(ex *limits.ExceededError) *fault.Error {
-		failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis)
+		failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry)
 		param := "model_limits." + model
 		failure.Param = &param
 		failure.Message = "The API key limit for model " + model + " was exhausted."

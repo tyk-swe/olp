@@ -146,7 +146,7 @@ func (e *Engine) ReserveDebit(ctx context.Context, req DebitRequest) (*Debit, *f
 			if e.Admission != nil {
 				e.Admission.RecordRejection(exceeded.Dimension)
 			}
-			return nil, quota.RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
+			return nil, quota.RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis, exceeded.NoRetry)
 		}
 		return nil, quota.LimitsUnavailable()
 	}

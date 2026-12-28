@@ -61,7 +61,7 @@ func (req KeyRequest) callerBoundaries(applicable *keyauthority.ApplicableLimits
 	if applicable.Policy(keyauthority.Group).Limited() {
 		request, owner := req.reservation(applicable, keyauthority.Group, false)
 		boundary := newCallerBoundary(request, owner, "This request exceeds the budget group token limit.", func(ex *limits.ExceededError) *fault.Error {
-			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis), "budget group", "budget_group")
+			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry), "budget group", "budget_group")
 		})
 		boundary.softCost = applicable.Policy(keyauthority.Group).IsSoft()
 		boundary.tokenFirst = true
@@ -86,7 +86,7 @@ func (req KeyRequest) reservation(l *keyauthority.ApplicableLimits, scope keyaut
 func (req KeyRequest) keyBoundary(l *keyauthority.ApplicableLimits, scope keyauthority.Scope, report bool) callerBoundary {
 	request, owner := req.reservation(l, scope, report)
 	boundary := newCallerBoundary(request, owner, "This request needs more tokens than the API key tokens per minute limit allows.", func(ex *limits.ExceededError) *fault.Error {
-		failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis)
+		failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry)
 		failure.Rate = ex.Rate
 		return failure
 	})

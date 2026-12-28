@@ -277,7 +277,7 @@ func (route *RoutePlan) noEligibleTargets(plan routing.Plan, slug string) *fault
 	}
 	for _, decision := range plan.Decisions {
 		if !decision.Shadow && decision.Reason != nil && *decision.Reason == "route_budget_exhausted" {
-			return (&AttemptFailure{class: classBudget, quota: quota.Route}).Fault()
+			return (&AttemptFailure{class: classBudget, quota: quota.Route, retryAfter: decision.RetryAfter}).Fault()
 		}
 	}
 	return selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, slug)

@@ -3,6 +3,7 @@ package admission
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
@@ -31,12 +32,17 @@ const (
 	CapExhausted
 )
 
+type CapStatus struct {
+	State      CapState
+	RetryAfter time.Duration
+}
+
 type Headroom struct {
 	Fraction float64
 	Known    bool
 }
 
-func (l *Limiter) Supply(ctx context.Context, quotas []QuotaProbe, caps []CapProbe) ([]Headroom, []CapState) {
+func (l *Limiter) Supply(ctx context.Context, quotas []QuotaProbe, caps []CapProbe) ([]Headroom, []CapStatus) {
 	query := scripts.SupplyQuery{Lookups: make([]string, len(quotas)), Caps: make([]scripts.CostCaps, len(caps))}
 	for index, quota := range quotas {
 		query.Lookups[index] = quota.Lookup
@@ -54,23 +60,23 @@ func (l *Limiter) Supply(ctx context.Context, quotas []QuotaProbe, caps []CapPro
 			headroom[index] = Headroom{Fraction: quota.headroom(answer.Usage[index].Usage), Known: true}
 		}
 	}
-	states := make([]CapState, len(caps))
+	states := make([]CapStatus, len(caps))
 	for index, probe := range caps {
-		states[index] = capState(l.repaired(ctx, probe.OwnerID, answer.Caps[index], func() error {
+		states[index] = capStatus(l.repaired(ctx, probe.OwnerID, answer.Caps[index], func() error {
 			return l.scripts.CheckCost(ctx, query.Caps[index])
 		}))
 	}
 	return headroom, states
 }
 
-func capState(err error) CapState {
+func capStatus(err error) CapStatus {
 	if err == nil {
-		return CapAvailable
+		return CapStatus{State: CapAvailable}
 	}
-	if _, exhausted := errors.AsType[*limits.ExceededError](err); exhausted {
-		return CapExhausted
+	if exceeded, exhausted := errors.AsType[*limits.ExceededError](err); exhausted {
+		return CapStatus{State: CapExhausted, RetryAfter: exceeded.RetryAfter}
 	}
-	return CapUnknown
+	return CapStatus{State: CapUnknown}
 }
 
 func (q QuotaProbe) headroom(usage scripts.Usage) float64 {

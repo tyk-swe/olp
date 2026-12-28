@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/priority"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
@@ -156,6 +157,9 @@ type SupplyState struct {
 	Headroom map[SlotModel]float64
 	// Spend maps a capped owner ID to whether its caps still allow spending.
 	Spend map[string]Spend
+	// SpendRetryAfter maps an exhausted capped owner ID to the duration until
+	// its spend cap resets or clears.
+	SpendRetryAfter map[string]time.Duration
 }
 
 // SlotModel is a credential slot serving one upstream model.
@@ -191,6 +195,13 @@ func (s *SupplyState) spendReason(ownerID, kind string) string {
 		return kind + "_budget_exhausted"
 	}
 	return kind + "_budget_unavailable"
+}
+
+func (s *SupplyState) spendRetryAfter(ownerID string) time.Duration {
+	if s == nil {
+		return 0
+	}
+	return s.SpendRetryAfter[ownerID]
 }
 
 // BudgetReason reports whether a plan reason is a supply-side spend cap, which
@@ -266,8 +277,12 @@ func (p Provider) supply() Supply {
 // every candidate.
 func applySupply(route Route, rows []rankedCandidate, state *SupplyState) {
 	routeReason := ""
+	var routeRetryAfter time.Duration
 	if route.Budget != nil && !route.CallerCostExempt {
 		routeReason = state.spendReason(route.ID, "route")
+		if routeReason == "route_budget_exhausted" {
+			routeRetryAfter = state.spendRetryAfter(route.ID)
+		}
 	}
 	for i := range rows {
 		row := &rows[i]
@@ -275,24 +290,37 @@ func applySupply(route Route, rows []rankedCandidate, state *SupplyState) {
 			continue
 		}
 		reason := routeReason
+		retryAfter := routeRetryAfter
 		provider := row.provider
 		if !route.CallerCostExempt && reason == "" && provider.supply().Costs() != nil {
 			reason = state.spendReason(row.attempt.ProviderID, "connection")
+			if reason == "connection_budget_exhausted" {
+				retryAfter = state.spendRetryAfter(row.attempt.ProviderID)
+			}
 		}
 		if !route.CallerCostExempt && reason == "" && len(row.slots) > 0 {
 			skippedBeforeSpend := len(row.skipped)
+			var slotRetryAfter time.Duration
 			row.slots = slices.DeleteFunc(row.slots, func(slot Slot) bool {
 				if slot.Costs() == nil {
 					return false
 				}
 				if why := state.spendReason(slot.ID, "slot"); why != "" {
 					row.skipped = append(row.skipped, skippedSlot{id: slot.ID, reason: why})
+					if why == "slot_budget_exhausted" {
+						if d := state.spendRetryAfter(slot.ID); d > 0 && (slotRetryAfter == 0 || d < slotRetryAfter) {
+							slotRetryAfter = d
+						}
+					}
 					return true
 				}
 				return false
 			})
 			if len(row.slots) == 0 {
 				reason = row.skipped[skippedBeforeSpend].reason
+				if reason == "slot_budget_exhausted" {
+					retryAfter = slotRetryAfter
+				}
 			}
 		}
 		if row.allowed {
@@ -301,6 +329,7 @@ func applySupply(route Route, rows []rankedCandidate, state *SupplyState) {
 		}
 		if reason != "" {
 			row.decision.Eligible, row.decision.Reason = false, &reason
+			row.decision.RetryAfter = retryAfter
 			continue
 		}
 		for _, slot := range row.slots {

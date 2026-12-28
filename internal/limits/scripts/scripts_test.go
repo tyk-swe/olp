@@ -389,3 +389,59 @@ func TestScriptComposition(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeCostLifetimeNoRetryAndResettingTTL(t *testing.T) {
+	t.Parallel()
+
+	t.Run("permanent lifetime total_cost exhaustion sets NoRetry and zero RetryAfter", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			detail   string
+			estimate bool
+		}{
+			{detail: "total_cost", estimate: false},
+			{detail: "total_cost_estimate", estimate: true},
+		} {
+			err := decodeCost([]any{int64(1), int64(0), tc.detail, int64(0), int64(1), int64(2)}, limits.BasisCost)
+			exceeded, ok := errors.AsType[*limits.ExceededError](err)
+			if !ok {
+				t.Fatalf("decodeCost(%s, retry=0) = %v, want *limits.ExceededError", tc.detail, err)
+			}
+			if exceeded.Dimension != limits.DimensionTotalCost || !exceeded.NoRetry || exceeded.RetryAfter != 0 || exceeded.Estimate != tc.estimate {
+				t.Fatalf("decodeCost(%s, retry=0) = %+v, want DimensionTotalCost NoRetry=true RetryAfter=0 Estimate=%v", tc.detail, exceeded, tc.estimate)
+			}
+		}
+	})
+
+	t.Run("pending-lease contention and resetting total_cost keep positive RetryAfter without NoRetry", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			detail  string
+			retryMS int64
+			want    time.Duration
+		}{
+			{name: "pending-lease contention", detail: "total_cost_estimate", retryMS: 1000, want: time.Second},
+			{name: "resetting custom-duration window", detail: "total_cost", retryMS: 3_600_000, want: time.Hour},
+		} {
+			err := decodeCost([]any{int64(1), int64(0), tc.detail, tc.retryMS, int64(1), int64(2)}, limits.BasisCost)
+			exceeded, ok := errors.AsType[*limits.ExceededError](err)
+			if !ok {
+				t.Fatalf("%s: decodeCost = %v, want *limits.ExceededError", tc.name, err)
+			}
+			if exceeded.NoRetry || exceeded.RetryAfter != tc.want {
+				t.Fatalf("%s: exceeded = %+v, want NoRetry=false RetryAfter=%v", tc.name, exceeded, tc.want)
+			}
+		}
+	})
+
+	t.Run("zero retry on resetting cost windows is rejected as unexpected response", func(t *testing.T) {
+		t.Parallel()
+		for _, detail := range []string{"daily_cost", "daily_cost_estimate", "weekly_cost", "weekly_cost_estimate", "monthly_cost", "monthly_cost_estimate"} {
+			err := decodeCost([]any{int64(1), int64(0), detail, int64(0), int64(1), int64(2)}, limits.BasisCost)
+			if !errors.Is(err, limits.ErrUnexpectedResponse) {
+				t.Fatalf("decodeCost(%s, retry=0) = %v, want ErrUnexpectedResponse", detail, err)
+			}
+		}
+	})
+}
