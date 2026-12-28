@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -36,20 +37,26 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
+	source, parseErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
 	requestedRoute := strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))
-	if requestedRoute == "" {
-		requestedRoute, _ = commonModel(body)
+	if requestedRoute == "" && parseErr == nil {
+		requestedRoute, _ = commonModelFromDoc(source)
 	}
 	route, err := s.pinned.NativeStateRoute(x, authority, r, requestedRoute, stateRouteWording)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	if _, _, _, validationErr := validateBatchRequest(body, route.Slug, "", ""); validationErr != nil {
+	if parseErr != nil {
+		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "The request body must be a JSON object containing requests.", nil))
+		return
+	}
+	parsed, validationErr := parseBatchRequest(source, route.Slug)
+	if validationErr != nil {
 		s.kernel.Entry.Refuse(x, w, validationErr)
 		return
 	}
-	p, files, e := s.selectPinWithFiles(r.Context(), x, authority, route, body)
+	p, files, e := s.selectPinWithFiles(r.Context(), x, authority, route, parsed.fileIDs)
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
@@ -57,13 +64,12 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	if x.Plan.Leg.Route != nil {
 		route = x.Plan.Leg.Route
 	}
-	translated, fileIDs, customIDs, e := validateBatchRequest(body, route.Slug, p.Model, p.Provider.Connector().Model(p.Model))
-	if e != nil {
+	if e = parsed.verifyModels(route.Slug, p.Model); e != nil {
 		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	translated, e = bindFiles(translated, files)
+	translated, e := parsed.splice(cmp.Or(p.Provider.Connector().Model(p.Model), p.Model), files)
 	if e != nil {
 		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
 		s.kernel.Entry.Refuse(x, w, e)
@@ -84,24 +90,19 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	if len(fileIDs) > 0 {
+	if len(parsed.fileIDs) > 0 {
 		x.Bindings.PinnedHeaders = filesHeaders()
-	}
-	source, parseErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
-	if parseErr != nil {
-		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "The request body is invalid.", nil))
-		return
 	}
 	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "messages/batches", nil)
 	if urlErr != nil {
 		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
 		return
 	}
-	expected := int64(len(customIDs))
+	expected := int64(parsed.itemCount)
 	submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
 		Kind: resources.KindAnthropicBatch, Adapter: connectors.BatchAnthropic, Surface: batches.SurfaceAnthropic,
 		Operation: wire.LineGeneration, Window: 24 * time.Hour, Expected: &expected,
-		Submission: batches.AnthropicSubmission{}, Source: source, Body: source.Bytes(), Effective: translated,
+		Submission: batches.AnthropicSubmission{}, Source: source, Body: body, Effective: translated,
 	})
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
@@ -126,29 +127,9 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	s.kernel.Settle.WriteStateJSON(w, x, view.body, exchange)
 }
 
-func bindFiles(body []byte, files []*resources.Resource) ([]byte, *fault.Error) {
-	if len(files) == 0 {
-		return body, nil
-	}
-	rewrites := make(map[string]string, len(files))
-	for _, file := range files {
-		rewrites[file.ID] = file.UpstreamID
-	}
-	bound, err := replaceFileReferences(body, rewrites)
-	if err != nil {
-		return nil, fault.InvalidRequest("invalid_request", "A referenced file could not be bound.", nil)
-	}
-	return bound, nil
-}
-
-func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, body []byte) (*kernel.Pin, []*resources.Resource, *fault.Error) {
-	refs, refErr := batchFileReferences(body)
-	if refErr != nil {
-		return nil, nil, fault.InvalidRequest("invalid_request", "The request contains an invalid file source.", nil)
-	}
-	ids := uniqueStrings(refs)
-	files := make([]*resources.Resource, 0, len(ids))
-	for _, id := range ids {
+func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, fileIDs []string) (*kernel.Pin, []*resources.Resource, *fault.Error) {
+	files := make([]*resources.Resource, 0, len(fileIDs))
+	for _, id := range fileIDs {
 		file, err := s.store.Get(ctx, resources.KindAnthropicFile, authority.ID, id)
 		if err != nil || file.RouteSlug != route.Slug {
 			return nil, nil, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
