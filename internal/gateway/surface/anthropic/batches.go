@@ -88,6 +88,10 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
 	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if err := mergeProviderBeta(x, p); err != nil {
+		s.kernel.Entry.Refuse(x, w, err)
+		return
+	}
 	if e = s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
@@ -171,6 +175,9 @@ func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.Re
 		x.Bindings.PinnedHeaders = headers
 		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
 	}, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
+		if err := mergeProviderBeta(x, target.Pin); err != nil {
+			return err
+		}
 		return op(ctx, x, authority, target.Resource, target.Pin)
 	})
 }

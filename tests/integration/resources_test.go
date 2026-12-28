@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -595,5 +596,20 @@ func TestAnthropicFilesAndBatchesMergeBetaHeaders(t *testing.T) {
 	doRequest(t, http.MethodDelete, "/anthropic/v1/messages/batches/"+batchID, "", nil, []string{"batch-delete-beta"}, http.StatusOK)
 	if got, want := lastBeta(t, "DELETE /messages/batches/"+batch3), "batch-delete-beta"; got != want {
 		t.Fatalf("DELETE /messages/batches Anthropic-Beta = %q, want %q", got, want)
+	}
+
+	// A caller must not displace the beta tokens set by the published provider.
+	provider := g.snapshot.Providers[g.fixture.providerID]
+	provider.Options.SemanticHeaders = map[string]string{"Anthropic-Beta": "published-beta,shared-beta"}
+	g.snapshot.Providers[g.fixture.providerID] = provider
+	g.republish(t, func(*routing.Route) {})
+	doRequest(t, http.MethodPost, "/anthropic/v1/messages/batches", "application/json", filelessBody, []string{"caller-beta,shared-beta"}, http.StatusOK)
+	if got, want := lastBeta(t, "POST /messages/batches"), "published-beta,shared-beta,caller-beta"; got != want {
+		t.Fatalf("POST /messages/batches (configured) Anthropic-Beta = %q, want %q", got, want)
+	}
+	beforeOverflow = len(upstream.sent("POST /messages/batches"))
+	doRequest(t, http.MethodPost, "/anthropic/v1/messages/batches", "application/json", filelessBody, []string{strings.Repeat("x", 2040)}, http.StatusBadRequest)
+	if len(upstream.sent("POST /messages/batches")) != beforeOverflow {
+		t.Fatal("overflowing configured batch reached upstream")
 	}
 }

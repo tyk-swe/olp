@@ -57,6 +57,24 @@ func betaHeaders(header http.Header, required ...string) (http.Header, *fault.Er
 	return http.Header{"Anthropic-Beta": {merged}}, nil
 }
 
+// The pinned exchange applies PinnedHeaders after authentication, replacing
+// any semantic header from the provider. Preserve its tokens first.
+func mergeProviderBeta(x *kernel.Run, p *kernel.Pin) *fault.Error {
+	if x.Bindings.PinnedHeaders == nil {
+		return nil
+	}
+	configured, ok := p.Provider.Connector().SemanticHeader("Anthropic-Beta")
+	if !ok {
+		return nil
+	}
+	headers, err := betaHeaders(http.Header{"Anthropic-Beta": {configured}}, x.Bindings.PinnedHeaders.Get("Anthropic-Beta"))
+	if err != nil {
+		return err
+	}
+	x.Bindings.PinnedHeaders = headers
+	return nil
+}
+
 func filesQuery() url.Values {
 	return url.Values{"beta": []string{"true"}}
 }
@@ -103,6 +121,10 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
 	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if err := mergeProviderBeta(x, p); err != nil {
+		s.kernel.Entry.Refuse(x, w, err)
+		return
+	}
 	if e := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
@@ -164,6 +186,9 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.Ret
 		x.Bindings.PinnedHeaders = headers
 		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
 	}, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
+		if err := mergeProviderBeta(x, target.Pin); err != nil {
+			return err
+		}
 		return op(ctx, x, target.Resource, target.Pin)
 	})
 }
