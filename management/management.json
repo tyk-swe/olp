@@ -21003,6 +21003,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Optional provider UUID filter.",
+            "in": "query",
+            "name": "provider_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
