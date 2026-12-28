@@ -38,7 +38,14 @@ const BANNED_JARGON_PATTERNS = [
   { term: 'runtime generation', re: /\bruntime generations?\b/i },
   { term: 'read_payloads', re: /(?<![a-z0-9_])read_payloads(?![a-z0-9_])/i },
   { term: 'raw-vector-storage/', re: /raw-vector-storage\//i },
-  { term: 'immutable revision', re: /\bimmutable revisions?\b/i }
+  { term: 'immutable revision', re: /\bimmutable revisions?\b/i },
+  { term: 'authority update', re: /\bauthority updates?\b/i },
+  { term: 'reconciliation pass', re: /\breconciliation pass(?:es)?\b/i },
+  { term: 'reconciliation error', re: /\breconciliation errors?\b/i },
+  { term: 'execution debit', re: /\bexecution debits?\b/i },
+  { term: 'provisional exposure', re: /\bprovisional exposures?\b/i },
+  { term: 'bound violation', re: /\bbound violations?\b/i },
+  { term: 'OLP job', re: /\bolp jobs?\b/i }
 ];
 const COPY_BEARING_ATTRS = new Set([
   'label',
@@ -56,7 +63,8 @@ const COPY_BEARING_ATTRS = new Set([
   'submit',
   'confirmLabel',
   'body',
-  'help'
+  'help',
+  'note'
 ]);
 
 /** @param {string} text */
@@ -1405,10 +1413,7 @@ export const consoleUxPlugin = {
     'no-backend-jargon': {
       meta: {
         type: 'problem',
-        docs: {
-          description:
-            'Disallow internal backend jargon (runtime generation, read_payloads, raw-vector-storage/, immutable revision) in Svelte template copy.'
-        },
+        docs: { description: 'Disallow internal backend jargon in Svelte template copy and copy-bearing attributes.' },
         schema: [],
         messages: {
           bannedJargon:

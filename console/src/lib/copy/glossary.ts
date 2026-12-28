@@ -1,5 +1,24 @@
 export type FieldCopy = { readonly label: string; readonly placeholder?: string; readonly hint: string };
 
+export const ERROR_CLASS_LABELS = {
+  upstream_error: 'Upstream provider error',
+  upstream_unavailable: 'Upstream provider unavailable',
+  upstream_rate_limit: 'Upstream rate limit',
+  rate_limit_exceeded: 'Rate limit exceeded',
+  gateway_timeout: 'Gateway timeout',
+  request_timeout: 'Request timeout',
+  invalid_request: 'Invalid request',
+  invalid_api_key: 'Invalid API key',
+  permission_denied: 'Permission denied',
+  route_not_found: 'Route not found',
+  route_forbidden: 'Route forbidden',
+  budget_exhausted: 'Budget exhausted',
+  cost_limit_exceeded: 'Cost limit exceeded',
+  guardrail_blocked: 'Blocked by guardrail',
+  content_filter: 'Blocked by content filter',
+  client_cancelled: 'Cancelled by client'
+} as const satisfies Record<string, string>;
+
 export const SECTIONS = {
   agentToAgentTasks: 'Agent-to-agent tasks',
   pendingAgentSpend: 'Pending agent spend',
@@ -19,7 +38,13 @@ export const SECTION_COPY = {
   },
   pendingAgentSpend: {
     loading: 'Loading pending agent spend…',
+    itemSingular: 'pending spend record',
+    itemPlural: 'pending spend records',
     emptyTitle: 'No pending agent spend records',
+    emptyText: 'Estimated and settled agent spend records appear here once agent tool or model runs execute.',
+    runColumn: 'Run / API key',
+    estimatedSpendColumn: 'Estimated cost / charge',
+    settledSpendColumn: 'Settled cost / charge',
     limitExceededColumn: 'Limit exceeded',
     pagesLabel: 'Pending agent spend pages'
   },
@@ -108,6 +133,16 @@ export const FIELDS = {
     hint: 'URI identifying this gateway in CloudEvents envelopes.'
   },
   endUserHash: { label: 'End-user hash', hint: 'SHA-256 hash of the end-user ID; look it up in Usage or Requests.' },
+  codeAttemptId: {
+    label: 'Attempt ID',
+    placeholder: 'Paste an attempt ID',
+    hint: 'Unique attempt identifier shown on an attempt card or request record.'
+  },
+  codeBindingId: {
+    label: 'Binding ID',
+    placeholder: 'Paste a binding ID',
+    hint: 'Unique conversation binding identifier copied from the Bindings tab.'
+  },
   endUserHashes: {
     label: 'End-user hashes',
     placeholder: 'Optional comma-separated SHA-256 hashes',
@@ -150,9 +185,15 @@ export const FIELDS = {
 
 export const BANNED_COPY_TERMS = [
   'sealed',
+  'authority update',
+  'reconciliation pass',
+  'reconciliation error',
   'provisional exposure',
+  'execution debit',
+  'execution debits',
   'execution debit records',
   'bound violation',
+  'olp job',
   'gateway epoch',
   'gateway epochs',
   'process epoch',

@@ -1,4 +1,6 @@
+import { flushSync } from 'svelte';
 import { expect, it } from 'vitest';
+import { FIELDS } from '#lib/copy/glossary.js';
 import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState } from '#test/mount.js';
@@ -120,4 +122,34 @@ it('explains an upstream refusal even when usage settled', async () => {
   expect(target.textContent).toContain('Usage · Settled');
   expect(target.textContent).toContain('HTTP 429');
   expect(target.textContent).toContain('remaining allowance');
+});
+
+it('displays glossary guidance and placeholders for attempt, binding, and end-user ID filters', async () => {
+  serve(
+    routes({
+      'GET /api/v1/code/attempts': { items: [] },
+      'GET /api/v1/code/decisions': { items: [] },
+      'GET /api/v1/code/routes': { items: [] },
+      'GET /api/v1/code/accounts': { items: [] },
+      'GET /api/v1/api-keys': { items: [] }
+    })
+  );
+  const { target } = mountWithState(
+    CodeDiagnostics,
+    { projectId: 'project', kind: 'attempts', allowed: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.querySelector('details summary')?.textContent).toContain('Filter by ID'));
+  const details = target.querySelector<HTMLDetailsElement>('details')!;
+  details.open = true;
+  details.dispatchEvent(new Event('toggle'));
+  flushSync();
+
+  expect(target.textContent).toContain(FIELDS.codeAttemptId.hint);
+  expect(target.textContent).toContain(FIELDS.codeBindingId.hint);
+  expect(target.textContent).toContain(FIELDS.endUserHash.hint);
+  expect(target.querySelector(`input[placeholder="${FIELDS.codeAttemptId.placeholder}"]`)).not.toBeNull();
+  expect(target.querySelector(`input[placeholder="${FIELDS.codeBindingId.placeholder}"]`)).not.toBeNull();
+  expect(target.querySelector('input[placeholder="SHA-256 hash or unidentified"]')).not.toBeNull();
 });

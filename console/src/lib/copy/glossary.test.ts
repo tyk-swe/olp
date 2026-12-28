@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BANNED_COPY_TERMS, FIELDS, SECRETS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+import { BANNED_COPY_TERMS, ERROR_CLASS_LABELS, FIELDS, SECRETS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
 import { MANAGEMENT_RULES } from '#lib/management/requirements.js';
 import type { Grant } from '#lib/session/authorization.js';
 import { paletteEntries } from '#lib/shell/navigation.js';
@@ -103,7 +103,7 @@ export function extractUserVisibleCopy(source: string, isSvelte: boolean): strin
 
   // Extract quoted attribute values for copy-bearing HTML/component attributes.
   const attrPattern =
-    /\b(?:label|title|caption|emptyTitle|emptyText|loading|placeholder|hint|description|aria-label|errorTitle|failure|submit|confirmLabel|body)="([^"]*)"/g;
+    /\b(?:label|title|caption|emptyTitle|emptyText|loading|placeholder|hint|description|aria-label|errorTitle|failure|submit|confirmLabel|body|note)="([^"]*)"/g;
   for (const match of markup.matchAll(attrPattern)) {
     if (!isTechnicalLiteral(match[1])) snippets.push(match[1]);
   }
@@ -154,6 +154,7 @@ describe('copy glossary', () => {
 
   it('contains no empty strings or banned internal backend terms', () => {
     const entries = [
+      ...collectStrings(ERROR_CLASS_LABELS, 'ERROR_CLASS_LABELS'),
       ...collectStrings(SECTIONS, 'SECTIONS'),
       ...collectStrings(SECTION_COPY, 'SECTION_COPY'),
       ...collectStrings(SECRETS, 'SECRETS'),
@@ -326,13 +327,23 @@ describe('copy glossary', () => {
       </script>
       <section aria-label="Upload artifact">
         <h2>Configuration promotion</h2>
+        <BulkActionBar note="Bulk changes apply in one authority update." />
+        <dt>OLP job</dt>
       </section>
     `;
     const dirtySnippets = extractUserVisibleCopy(dirtySample, true);
     const matched = BANNED_COPY_TERMS.filter((banned) =>
       dirtySnippets.some((snippet) => bannedTermPattern(banned).test(snippet))
     );
-    expect(matched).toEqual(expect.arrayContaining(['gateway epochs', 'upload artifact', 'configuration promotion']));
+    expect(matched).toEqual(
+      expect.arrayContaining([
+        'gateway epochs',
+        'upload artifact',
+        'configuration promotion',
+        'authority update',
+        'olp job'
+      ])
+    );
   });
 
   it('keeps raw identifier prompts out of FormField labels and EntityPicker emptyLabel props', () => {

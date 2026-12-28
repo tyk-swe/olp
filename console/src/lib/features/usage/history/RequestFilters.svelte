@@ -8,6 +8,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { ERROR_CLASS_LABELS } from '#lib/copy/glossary.js';
   import { apiKeyOptions, projectOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { stateTitle } from '#lib/format.js';
   import { timeInputType, UUID } from '#lib/listing/filters.js';
@@ -40,28 +41,11 @@
   ] as const;
 
   const PAYLOAD_OPTIONS = [
-    { value: 'true', label: 'With local payload' },
-    { value: 'false', label: 'Without local payload' }
+    { value: 'true', label: 'With captured payload' },
+    { value: 'false', label: 'Without captured payload' }
   ] as const;
 
-  const COMMON_ERROR_CLASSES = [
-    'upstream_error',
-    'upstream_unavailable',
-    'upstream_rate_limit',
-    'rate_limit_exceeded',
-    'gateway_timeout',
-    'request_timeout',
-    'invalid_request',
-    'invalid_api_key',
-    'permission_denied',
-    'route_not_found',
-    'route_forbidden',
-    'budget_exhausted',
-    'cost_limit_exceeded',
-    'guardrail_blocked',
-    'content_filter',
-    'client_cancelled'
-  ] as const;
+  const ERROR_CLASS_OPTIONS = Object.entries(ERROR_CLASS_LABELS).map(([value, label]) => ({ value, label }));
 
   let {
     listState = $bindable(),
@@ -228,14 +212,14 @@
         label="Error class"
         name="error"
         class="mono"
-        placeholder="e.g. upstream_error"
+        placeholder="Any error class"
         list="request-error-classes"
         autocomplete="off"
         bind:value={listState.errorClass}
       />
       <datalist id="request-error-classes">
-        {#each COMMON_ERROR_CLASSES as errorClass (errorClass)}
-          <option value={errorClass}></option>
+        {#each ERROR_CLASS_OPTIONS as option (option.value)}
+          <option value={option.value}>{option.label}</option>
         {/each}
       </datalist>
       <FormField label="Provider">
@@ -300,9 +284,9 @@
         bind:value={listState.feedbackMax}
       />
       <SelectField
-        label="Local payload"
+        label="Captured payload"
         name="has_payload"
-        placeholder="Any payload state"
+        placeholder="Any capture state"
         options={PAYLOAD_OPTIONS}
         bind:value={listState.hasPayload}
       />

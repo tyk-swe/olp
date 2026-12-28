@@ -101,4 +101,15 @@ describe('agent list pages', () => {
     expect(target.textContent).toContain('Page 1');
     expect(findButton(target, 'Previous')?.disabled).toBe(true);
   });
+
+  it('renders pending agent spend headers in plain language without debit, provisional, or Dispatch jargon', async () => {
+    serve(routes({ 'GET /api/v1/execution-debits': { items: [] } }));
+    const { target } = mountWithState(ExposurePage);
+
+    await eventually(() => expect(target.textContent).toContain('No pending agent spend records'));
+    expect(target.textContent).toContain(
+      'Estimated and settled agent spend records appear here once agent tool or model runs execute.'
+    );
+    expect(target.textContent).not.toMatch(/debit|provisional|dispatch/i);
+  });
 });

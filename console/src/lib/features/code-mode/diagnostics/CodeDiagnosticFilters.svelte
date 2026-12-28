@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import type { CodeAccount, CodeRoute } from '#lib/features/code-mode/api.js';
   import { diagnosticSections, type CodeDiagnosticsKind } from '#lib/features/code-mode/sections.js';
@@ -79,16 +80,27 @@
       <Advanced label="Filter by ID" open={hasActiveIdFilter}>
         <div class="id-grid">
           {#if kind === 'attempts'}
-            <InputField label="Attempt ID" bind:value={filterForm.attempt} placeholder="UUID" />
+            <InputField
+              label={FIELDS.codeAttemptId.label}
+              bind:value={filterForm.attempt}
+              placeholder={FIELDS.codeAttemptId.placeholder}
+              hint={FIELDS.codeAttemptId.hint}
+            />
           {/if}
           {#if section.filters.binding}
-            <InputField label="Binding ID" bind:value={filterForm.binding} placeholder="UUID" />
+            <InputField
+              label={FIELDS.codeBindingId.label}
+              bind:value={filterForm.binding}
+              placeholder={FIELDS.codeBindingId.placeholder}
+              hint={FIELDS.codeBindingId.hint}
+            />
           {/if}
           {#if section.filters.endUser}
             <InputField
-              label="End-user hash"
+              label={FIELDS.endUserHash.label}
               bind:value={filterForm.endUser}
-              placeholder="64-char hex or unidentified"
+              placeholder="SHA-256 hash or unidentified"
+              hint={FIELDS.endUserHash.hint}
             />
           {/if}
         </div>

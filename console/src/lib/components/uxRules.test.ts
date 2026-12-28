@@ -538,6 +538,21 @@ describe('console-ux ESLint rules', () => {
       await lintSvelte(`<QueryTable {query} emptyTitle="None" emptyText="Publish the first immutable revision." />`)
     ).toContain('console-ux/no-backend-jargon');
     expect(await lintSvelte(`<p>{'Published in runtime generation'}</p>`)).toContain('console-ux/no-backend-jargon');
+    expect(
+      await lintSvelte(`<BulkActionBar label="Selected" note="Bulk changes apply in one authority update." />`)
+    ).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<p>The latest reconciliation pass failed.</p>`)).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<Callout title="Reconciliation error">Failed.</Callout>`)).toContain(
+      'console-ux/no-backend-jargon'
+    );
+    expect(
+      await lintSvelte(`<QueryTable {query} emptyTitle="None" emptyText="Execution debits appear here." />`)
+    ).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<p>Review provisional exposure before raising limits.</p>`)).toContain(
+      'console-ux/no-backend-jargon'
+    );
+    expect(await lintSvelte(`<th>Bound violation</th>`)).toContain('console-ux/no-backend-jargon');
+    expect(await lintSvelte(`<dt>OLP job</dt>`)).toContain('console-ux/no-backend-jargon');
 
     // Allowed: plain operator language and script-level identifiers/contracts
     expect(

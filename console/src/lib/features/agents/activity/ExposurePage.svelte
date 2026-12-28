@@ -47,15 +47,15 @@
   label={SECTIONS.pendingAgentSpend}
   loading={SECTION_COPY.pendingAgentSpend.loading}
   filtering={Boolean(filter)}
-  itemLabel={['pending debit', 'pending debits']}
+  itemLabel={[SECTION_COPY.pendingAgentSpend.itemSingular, SECTION_COPY.pendingAgentSpend.itemPlural]}
   emptyTitle={SECTION_COPY.pendingAgentSpend.emptyTitle}
-  emptyText="Provisional and observed execution debits appear here once agent tool or model runs execute."
+  emptyText={SECTION_COPY.pendingAgentSpend.emptyText}
   columns={[
-    'Dispatch / API key',
+    SECTION_COPY.pendingAgentSpend.runColumn,
     'State',
     'Currency',
-    'Provisional cost / charge',
-    'Observed cost / charge',
+    SECTION_COPY.pendingAgentSpend.estimatedSpendColumn,
+    SECTION_COPY.pendingAgentSpend.settledSpendColumn,
     SECTION_COPY.pendingAgentSpend.limitExceededColumn
   ]}
   pages={{

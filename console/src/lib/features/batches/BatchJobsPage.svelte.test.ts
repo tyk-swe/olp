@@ -313,3 +313,33 @@ it('announces batch job filter counts and restored counts through the QueryTable
   flushSync();
   await eventually(() => expect(status?.textContent).toBe('1 batch job'));
 });
+
+it('formats last_error_class in plain status-sync copy on batch job detail', async () => {
+  const erroredJob: BatchJob = {
+    ...sampleJob,
+    id: '55555555-5555-5555-5555-555555555555',
+    state: 'failed',
+    last_error_class: 'upstream_rate_limit',
+    output_file_id: null,
+    error_file_id: null
+  };
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === `/api/v1/batch-jobs/${erroredJob.id}`) {
+        return json(erroredJob);
+      }
+      return json({ title: 'not found' }, 404);
+    },
+    ['read']
+  );
+
+  const listState = $state(batchJobUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(BatchJobsPage, { jobId: erroredJob.id, listState }, { attach: true });
+
+  await eventually(() => {
+    expect(target.textContent).toContain('The latest status sync reported: Upstream rate limit.');
+  });
+  expect(target.textContent).not.toContain('reconciliation pass');
+  expect(target.textContent).not.toContain('upstream_rate_limit');
+});

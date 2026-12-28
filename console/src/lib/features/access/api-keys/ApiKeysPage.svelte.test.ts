@@ -886,7 +886,7 @@ describe('ApiKeysPage inventory', () => {
     selectAll!.click();
 
     await eventually(() => expect(target.textContent).toContain('2 selected'));
-    expect(target.textContent).toContain('Bulk changes apply in one authority update.');
+    expect(target.textContent).toContain('Bulk changes roll out together in one update.');
 
     const bulkRegion = target.querySelector<HTMLElement>('[aria-label="Selected API keys"]');
     expect(bulkRegion).not.toBeNull();

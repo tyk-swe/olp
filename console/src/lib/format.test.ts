@@ -7,6 +7,7 @@ import {
   formatCost,
   formatDate,
   formatDay,
+  formatErrorClass,
   formatInteger,
   formatTime,
   formatUTCDate,
@@ -131,5 +132,11 @@ describe('byte and status presentation', () => {
     expect(stateLabel()).toBe('unknown');
     expect(stateTitle('partially_ready')).toBe('Partially ready');
     expect(stateTitle(null)).toBe('Unknown');
+    expect(formatErrorClass('upstream_error')).toBe('Upstream provider error');
+    expect(formatErrorClass('guardrail_blocked')).toBe('Blocked by guardrail');
+    expect(formatErrorClass('  rate_limit_exceeded  ')).toBe('Rate limit exceeded');
+    expect(formatErrorClass('custom_upstream_failure')).toBe('Custom upstream failure');
+    expect(formatErrorClass(null)).toBe('Unknown');
+    expect(formatErrorClass('')).toBe('Unknown');
   });
 });

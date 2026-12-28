@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatDate, stateTitle } from '#lib/format.js';
+  import { formatDate, formatErrorClass, stateTitle } from '#lib/format.js';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -79,12 +79,12 @@
   <MediaTimeline {job} />
   {#if job.error_class || job.reconciliation_error}<Callout
       tone="danger"
-      title={job.error_class ? stateTitle(job.error_class) : 'Reconciliation error'}
+      title={job.error_class ? formatErrorClass(job.error_class) : 'Status sync error'}
     >
       {job.reconciliation_error ?? 'The upstream job failed.'}
     </Callout>{/if}
   <dl class="detail-list">
-    <dt>OLP job</dt>
+    <dt>Gateway job ID</dt>
     <dd><code>{job.id}</code></dd>
     <dt>Upstream job</dt>
     <dd><code>{job.upstream_job_id ?? 'not assigned'}</code></dd>

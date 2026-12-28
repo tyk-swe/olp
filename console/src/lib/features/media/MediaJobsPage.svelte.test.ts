@@ -194,4 +194,39 @@ describe('MediaJobsPage live refresh control', () => {
     await vi.advanceTimersByTimeAsync(MEDIA_JOB_POLL_INTERVAL);
     await eventually(() => expect(job2Handler).toHaveBeenCalledTimes(2));
   });
+
+  it('formats error classes and uses plain status-sync and Gateway job ID labels on the detail view', async () => {
+    serve(
+      routes({
+        'GET /api/v1/media-jobs/job-err': makeJob({
+          id: 'job-err',
+          state: 'failed',
+          error_class: 'upstream_unavailable',
+          reconciliation_error: 'Provider returned 503.'
+        }),
+        'GET /api/v1/media-jobs/job-sync': makeJob({
+          id: 'job-sync',
+          state: 'failed',
+          error_class: undefined,
+          reconciliation_error: 'Timed out polling upstream status.'
+        })
+      }),
+      ['read']
+    );
+
+    const props = $state({ jobId: 'job-err', listState: emptyListState() });
+    const { target } = mountWithState(MediaJobsPage, props, { attach: true });
+
+    await eventually(() => expect(target.textContent).toContain('Upstream provider unavailable'));
+    expect(target.textContent).toContain('Gateway job ID');
+    expect(target.textContent).toContain('job-err');
+    expect(target.textContent).not.toContain('OLP job');
+    expect(target.textContent).not.toContain('upstream_unavailable');
+
+    props.jobId = 'job-sync';
+    flushSync();
+
+    await eventually(() => expect(target.textContent).toContain('Status sync error'));
+    expect(target.textContent).not.toContain('Reconciliation error');
+  });
 });
