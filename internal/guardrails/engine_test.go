@@ -780,3 +780,116 @@ func TestZeroWidthStreamConflictAndPostStream(t *testing.T) {
 		}
 	}
 }
+
+func TestAnnotateNeverFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		action  guardrail.Action
+		monitor bool
+		onError guardrail.OnError
+		want    guardrail.Outcome
+	}{
+		{name: "annotate_fail_closed", action: guardrail.Annotate, onError: guardrail.FailClosed, want: guardrail.FailedOpen},
+		{name: "annotate_fail_open", action: guardrail.Annotate, onError: guardrail.FailOpen, want: guardrail.FailedOpen},
+		{name: "monitor_block_fail_closed", action: guardrail.Block, monitor: true, onError: guardrail.FailClosed, want: guardrail.FailedOpen},
+		{name: "block_fail_closed", action: guardrail.Block, onError: guardrail.FailClosed, want: guardrail.FailedClosed},
+		{name: "redact_fail_closed", action: guardrail.Redact, onError: guardrail.FailClosed, want: guardrail.FailedClosed},
+		{name: "mask_fail_closed", action: guardrail.Mask, onError: guardrail.FailClosed, want: guardrail.FailedClosed},
+		{name: "block_fail_open", action: guardrail.Block, onError: guardrail.FailOpen, want: guardrail.FailedOpen},
+	} {
+		t.Run("errorOutcome/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := errorOutcome(compiledEntry{
+				entry:      Entry{Action: tc.action, Monitor: tc.monitor},
+				definition: Revision{OnError: tc.onError},
+			})
+			if got != tc.want {
+				t.Fatalf("errorOutcome(%s) = %s, want %s", tc.name, got, tc.want)
+			}
+		})
+	}
+
+	makeAnnotateEngine := func(t *testing.T, phase guardrail.Phase, timeoutMS int64, eval Evaluator) *Engine {
+		t.Helper()
+		rev := Revision{
+			ID:            "rev-annotate",
+			GuardrailID:   "guard-annotate",
+			ProjectID:     "project",
+			Name:          "Annotate Guard",
+			Type:          "plugin",
+			Configuration: json.RawMessage(`{"plugin_id":"example","plugin_version":"` + strings.Repeat("a", 64) + `"}`),
+			TimeoutMS:     timeoutMS,
+			OnError:       guardrail.FailClosed,
+		}
+		engine, err := Compile([]Entry{{
+			GuardrailID: rev.GuardrailID,
+			RevisionID:  rev.ID,
+			Phase:       phase,
+			Action:      guardrail.Annotate,
+		}}, map[string]Revision{rev.ID: rev})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if eval != nil {
+			engine = engine.Bind(eval)
+		}
+		return engine
+	}
+
+	t.Run("EvaluatePostStream/detector_error", func(t *testing.T) {
+		t.Parallel()
+		for _, phase := range []guardrail.Phase{guardrail.Output, guardrail.OutputStream} {
+			engine := makeAnnotateEngine(t, phase, 1000, EvaluatorFunc(func(context.Context, Revision, Spec, Evaluation) (Verdict, error) {
+				return Verdict{}, errors.New("evaluator unavailable")
+			}))
+			if engine.HasBlockingPostStream() {
+				t.Fatalf("phase %s: annotate should not be blocking post-stream", phase)
+			}
+			res, err := engine.EvaluatePostStream(t.Context(), Evaluation{Segments: []Segment{{ID: "s", Text: "hello"}}}, nil)
+			if err != nil {
+				t.Fatalf("phase %s: EvaluatePostStream err = %v, want nil", phase, err)
+			}
+			if len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.FailedOpen {
+				t.Fatalf("phase %s: decisions = %+v, want 1 failed_open", phase, res.Decisions)
+			}
+		}
+	})
+
+	t.Run("EvaluatePostStream/timeout", func(t *testing.T) {
+		t.Parallel()
+		engine := makeAnnotateEngine(t, guardrail.Output, 10, EvaluatorFunc(func(ctx context.Context, _ Revision, _ Spec, _ Evaluation) (Verdict, error) {
+			<-ctx.Done()
+			return Verdict{}, ctx.Err()
+		}))
+		res, err := engine.EvaluatePostStream(t.Context(), Evaluation{Segments: []Segment{{ID: "s", Text: "hello"}}}, nil)
+		if err != nil {
+			t.Fatalf("EvaluatePostStream timeout err = %v, want nil", err)
+		}
+		if len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.FailedOpen {
+			t.Fatalf("decisions = %+v, want 1 failed_open", res.Decisions)
+		}
+	})
+
+	t.Run("PostStreamOverflow", func(t *testing.T) {
+		t.Parallel()
+		engine := makeAnnotateEngine(t, guardrail.Output, 1000, nil)
+		res, err := engine.PostStreamOverflow()
+		if err != nil {
+			t.Fatalf("PostStreamOverflow err = %v, want nil", err)
+		}
+		if len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.FailedOpen || !slices.Equal(res.Decisions[0].Categories, []string{"content.too_large"}) {
+			t.Fatalf("decisions = %+v, want 1 failed_open content.too_large", res.Decisions)
+		}
+	})
+
+	t.Run("AsyncOverflow", func(t *testing.T) {
+		t.Parallel()
+		engine := makeAnnotateEngine(t, guardrail.OutputAsync, 1000, nil)
+		res := engine.AsyncOverflow()
+		if len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.FailedOpen || !slices.Equal(res.Decisions[0].Categories, []string{"content.too_large"}) {
+			t.Fatalf("decisions = %+v, want 1 failed_open content.too_large", res.Decisions)
+		}
+	})
+}

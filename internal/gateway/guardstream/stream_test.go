@@ -407,3 +407,134 @@ func TestPostStreamAnnotateAndOverflow(t *testing.T) {
 		})
 	}
 }
+
+func TestPostStreamAnnotateFailClosedErrorsAndOverflowAcrossProtocols(t *testing.T) {
+	t.Parallel()
+	protocols := []struct {
+		name     string
+		family   wire.Format
+		content  [][]byte
+		terminal []byte
+	}{
+		{
+			name:     "chat",
+			family:   wire.Chat,
+			content:  [][]byte{sse(`{"choices":[{"index":0,"delta":{"content":"hello world overflow"}}]}`)},
+			terminal: []byte("data: [DONE]\n\n"),
+		},
+		{
+			name:     "completions",
+			family:   wire.Completions,
+			content:  [][]byte{sse(`{"choices":[{"index":0,"text":"hello world overflow"}]}`)},
+			terminal: []byte("data: [DONE]\n\n"),
+		},
+		{
+			name:     "responses",
+			family:   wire.Responses,
+			content:  [][]byte{sse(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"hello world overflow"}`)},
+			terminal: wire.SSEFrame("response.completed", `{"type":"response.completed","response":{}}`),
+		},
+		{
+			name:     "anthropic",
+			family:   wire.Anthropic,
+			content:  [][]byte{sse(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello world overflow"}}`)},
+			terminal: wire.SSEFrame("message_stop", `{"type":"message_stop"}`),
+		},
+		{
+			name:     "gemini",
+			family:   wire.Gemini,
+			content:  [][]byte{sse(`{"candidates":[{"content":{"parts":[{"text":"hello world overflow"}]}}]}`)},
+			terminal: sse(`{"candidates":[{"content":{"parts":[{"text":"!"}]},"finishReason":"STOP"}]}`),
+		},
+		{
+			name:     "bedrock",
+			family:   wire.Bedrock,
+			content:  [][]byte{bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"hello world overflow"}}`)},
+			terminal: bedrock(t, "messageStop", `{"stopReason":"end_turn"}`),
+		},
+	}
+
+	for _, proto := range protocols {
+		for _, mode := range []string{"error", "timeout", "overflow"} {
+			t.Run(proto.name+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				evalCalled := false
+				timeoutMS := int64(1000)
+				if mode == "timeout" {
+					timeoutMS = 10
+				}
+				rev := guardrails.Revision{
+					ID:            "rev-annotate",
+					GuardrailID:   "guard-annotate",
+					ProjectID:     "project",
+					Name:          "Annotate Guard",
+					Type:          "plugin",
+					Configuration: json.RawMessage(`{"plugin_id":"example","plugin_version":"` + strings.Repeat("a", 64) + `"}`),
+					TimeoutMS:     timeoutMS,
+					OnError:       guardrail.FailClosed,
+				}
+				engine, err := guardrails.Compile([]guardrails.Entry{{
+					GuardrailID: rev.GuardrailID,
+					RevisionID:  rev.ID,
+					Phase:       guardrail.Output,
+					Action:      guardrail.Annotate,
+				}}, map[string]guardrails.Revision{rev.ID: rev})
+				if err != nil {
+					t.Fatal(err)
+				}
+				engine = engine.Bind(guardrails.EvaluatorFunc(func(ctx context.Context, _ guardrails.Revision, _ guardrails.Spec, _ guardrails.Evaluation) (guardrails.Verdict, error) {
+					evalCalled = true
+					if mode == "timeout" {
+						<-ctx.Done()
+						return guardrails.Verdict{}, ctx.Err()
+					}
+					return guardrails.Verdict{}, errors.New("evaluator down")
+				}))
+				maxBytes := 0
+				if mode == "overflow" {
+					maxBytes = 10
+				}
+				s, err := New(Config{
+					Engine:          engine,
+					Family:          proto.family,
+					Window:          guardrails.DefaultWindowBytes,
+					MaxContentBytes: maxBytes,
+					ToolContext:     t.Context(),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, frame := range proto.content {
+					emitted, err := s.Push(t.Context(), frame)
+					if err != nil || len(emitted) != 1 || !bytes.Equal(emitted[0], frame) {
+						t.Fatalf("content push: emitted=%d err=%v", len(emitted), err)
+					}
+				}
+				emitted, err := s.Push(t.Context(), proto.terminal)
+				if err != nil || len(emitted) != 1 || !bytes.Equal(emitted[0], proto.terminal) {
+					t.Fatalf("annotate must flush terminal immediately: emitted=%d err=%v", len(emitted), err)
+				}
+				finalFrames, finishErr := s.Finish(t.Context())
+				if finishErr != nil {
+					t.Fatalf("Finish err = %v, want nil", finishErr)
+				}
+				if len(finalFrames) != 0 {
+					t.Fatalf("Finish emitted %d extra frames, want 0", len(finalFrames))
+				}
+				if mode == "overflow" && evalCalled {
+					t.Fatal("evaluator must not be called on MaxContentBytes overflow")
+				}
+				if mode != "overflow" && !evalCalled {
+					t.Fatal("evaluator was not called")
+				}
+				decs := s.Decisions()
+				if len(decs) != 1 || decs[0].Outcome != guardrail.FailedOpen {
+					t.Fatalf("decisions = %+v, want 1 failed_open", decs)
+				}
+				if mode == "overflow" && !slices.Equal(decs[0].Categories, []string{"content.too_large"}) {
+					t.Fatalf("overflow categories = %v, want [content.too_large]", decs[0].Categories)
+				}
+			})
+		}
+	}
+}

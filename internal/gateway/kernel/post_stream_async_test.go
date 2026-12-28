@@ -1,8 +1,10 @@
 package kernel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,13 +14,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/smithy-go/eventstream"
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/plugin/abi"
+	"github.com/tyk-swe/olp/tests/fixtures"
 )
 
 type funcPluginGuardrail struct {
@@ -405,5 +411,221 @@ func TestGuardrailSurfaceGateSkipsOutputAsync(t *testing.T) {
 	decisions := run.Accounting.guard.Evidence()
 	if len(decisions) != 1 || decisions[0].Phase != guardrail.OutputAsync || decisions[0].Outcome != guardrail.Skipped {
 		t.Fatalf("GuardrailSurfaceGate decisions = %+v, want 1 Skipped output_async", decisions)
+	}
+}
+
+func TestStreamingPostStreamAnnotateFailClosedAcrossWireFormats(t *testing.T) {
+	t.Parallel()
+	protocols := []struct {
+		name, kind, profile, surface, path, body, stream string
+		headers                                          map[string]string
+		wantTrailer                                      string
+	}{
+		{
+			name:        "chat",
+			kind:        "openai",
+			profile:     "openai-chat",
+			surface:     "openai",
+			path:        "/v1/chat/completions",
+			body:        `{"model":"` + routeSlug + `","stream":true,"messages":[{"role":"user","content":"hi"}]}`,
+			stream:      "openai-chat",
+			wantTrailer: "data: [DONE]",
+		},
+		{
+			name:        "completions",
+			kind:        "openai",
+			profile:     "openai-completions",
+			surface:     "openai",
+			path:        "/v1/completions",
+			body:        `{"model":"` + routeSlug + `","stream":true,"prompt":"hi"}`,
+			stream:      "completions",
+			wantTrailer: "data: [DONE]",
+		},
+		{
+			name:        "responses",
+			kind:        "openai",
+			profile:     "openai-responses",
+			surface:     "openai",
+			path:        "/v1/responses",
+			body:        `{"model":"` + routeSlug + `","stream":true,"input":"hi","store":false}`,
+			stream:      "responses",
+			wantTrailer: `"response.completed"`,
+		},
+		{
+			name:        "anthropic",
+			kind:        "anthropic",
+			profile:     "anthropic-messages",
+			surface:     "anthropic",
+			path:        "/anthropic/v1/messages",
+			body:        `{"model":"` + routeSlug + `","stream":true,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`,
+			stream:      "anthropic-messages",
+			headers:     map[string]string{"Anthropic-Version": "2023-06-01"},
+			wantTrailer: "message_stop",
+		},
+		{
+			name:        "gemini",
+			kind:        "gemini",
+			profile:     "gemini-generation",
+			surface:     "gemini",
+			path:        "/gemini/v1beta/models/" + routeSlug + ":streamGenerateContent?alt=sse",
+			body:        `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
+			stream:      "gemini-generate-content",
+			wantTrailer: `"finishReason"`,
+		},
+		{
+			name:    "bedrock",
+			kind:    "bedrock",
+			profile: "bedrock-converse",
+			surface: "bedrock",
+			path:    "/bedrock/model/" + routeSlug + "/converse-stream",
+			body:    `{"messages":[{"role":"user","content":[{"text":"hi"}]}],"inferenceConfig":{"maxTokens":16}}`,
+			stream:  "bedrock",
+		},
+	}
+
+	for _, tc := range protocols {
+		for _, mode := range []string{"error", "timeout"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				host := funcPluginGuardrail{fn: func(ctx context.Context, _ string, _ abi.GuardrailRequest) (abi.GuardrailVerdict, error) {
+					if mode == "timeout" {
+						<-ctx.Done()
+						return abi.GuardrailVerdict{}, ctx.Err()
+					}
+					return abi.GuardrailVerdict{}, errors.New("evaluator unavailable")
+				}}
+				h := strictRelease(t, newHarness(t, Config{}, Options{GuardrailPlugins: host}), func(snapshot *routing.Snapshot) {
+					for id, provider := range snapshot.Providers {
+						provider.Kind, provider.ProfileID = connectors.Kind(tc.kind), tc.profile
+						provider.ProfileRevision = connectors.ProfileRevision
+						provider.VendorID = ""
+						if tc.profile == "openai-completions" {
+							provider.VendorID = "openai"
+						}
+						if tc.kind == "bedrock" {
+							provider.CloudRegion = "us-east-1"
+							provider.AuthMode = "static"
+						}
+						provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "generation", Surface: tc.surface, Mode: "streaming"}}
+						snapshot.Providers[id] = provider
+					}
+				})
+				h.rt.mu.Lock()
+				auth := h.rt.keys[fullKey]
+				auth.Policy.ResponseMetadata = true
+				h.rt.keys[fullKey] = auth
+				h.rt.mu.Unlock()
+				installPluginGuardrail(t, h, guardrail.Output, guardrail.Annotate, false, guardrail.FailClosed)
+				if mode == "timeout" {
+					current := h.rt.release
+					snap := current.Snapshot().Clone()
+					def := snap.Guardrails.Definitions["rev-plugin"]
+					def.TimeoutMS = 20
+					snap.Guardrails.Definitions["rev-plugin"] = def
+					creds := map[string][]byte{}
+					for _, provider := range snap.Providers {
+						for _, slot := range provider.Slots {
+							if slot.CredentialID != nil {
+								creds[*slot.CredentialID], _ = current.Credential(*slot.CredentialID)
+							}
+						}
+					}
+					installed, err := release.NewRelease(current.ID, current.Sequence+1, snap, creds)
+					if err != nil {
+						t.Fatal(err)
+					}
+					h.rt.mu.Lock()
+					h.rt.release = installed
+					h.rt.mu.Unlock()
+				}
+				if tc.kind == "bedrock" {
+					serveBedrock(t, h)
+				}
+
+				contentType := "text/event-stream"
+				var reply []byte
+				switch tc.stream {
+				case "bedrock":
+					contentType = "application/vnd.amazon.eventstream"
+					reply = cacheBedrockStream(t)
+				case "completions":
+					reply = []byte("data: {\"id\":\"cmpl-1\",\"object\":\"text_completion\",\"choices\":[{\"index\":0,\"text\":\"hello\"}]}\n\ndata: [DONE]\n\n")
+				case "responses":
+					for _, event := range streamedEvents("hello") {
+						reply = append(reply, []byte("data: "+event+"\n\n")...)
+					}
+				default:
+					var err error
+					reply, err = fixtures.Files.ReadFile("streams/" + tc.stream + ".sse")
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", contentType)
+					_, _ = w.Write(reply)
+				})
+
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, h.server.URL+tc.path, strings.NewReader(tc.body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Authorization", "Bearer "+fullKey)
+				req.Header.Set("Content-Type", "application/json")
+				for k, v := range tc.headers {
+					req.Header.Set(k, v)
+				}
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = resp.Body.Close() }()
+				bodyBytes, err := io.ReadAll(resp.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status = %d, want 200 (body: %s)", resp.StatusCode, string(bodyBytes))
+				}
+
+				if tc.stream == "bedrock" {
+					dec := eventstream.NewDecoder()
+					r := bytes.NewReader(bodyBytes)
+					sawStop := false
+					for r.Len() > 0 {
+						msg, decErr := dec.Decode(r, nil)
+						if decErr != nil {
+							t.Fatalf("decode bedrock stream: %v", decErr)
+						}
+						if mt := msg.Headers.Get(":message-type"); mt != nil && mt.String() == "exception" {
+							t.Fatalf("unexpected bedrock exception frame after annotate failure: %+v %s", msg.Headers, string(msg.Payload))
+						}
+						if et := msg.Headers.Get(":event-type"); et != nil && et.String() == "messageStop" {
+							sawStop = true
+						}
+					}
+					if !sawStop {
+						t.Fatal("bedrock stream missing messageStop")
+					}
+				} else {
+					body := string(bodyBytes)
+					if !strings.Contains(body, tc.wantTrailer) {
+						t.Fatalf("stream missing completion marker %q: %s", tc.wantTrailer, body)
+					}
+					if strings.Contains(body, "guardrail_blocked") || strings.Contains(body, "event: error") {
+						t.Fatalf("stream emitted synthetic error frame after completion marker: %s", body)
+					}
+				}
+
+				trailer := resp.Trailer.Get("X-OLP-Guardrails")
+				if !strings.Contains(trailer, "ext-guard@rev-plugin:failed_open") {
+					t.Fatalf("X-OLP-Guardrails trailer = %q, want ext-guard@rev-plugin:failed_open", trailer)
+				}
+				envs := h.sink.await(t, 1)
+				if len(envs[0].GuardrailDecisions) != 1 || envs[0].GuardrailDecisions[0].Outcome != guardrail.FailedOpen {
+					t.Fatalf("terminal envelope decisions = %+v, want 1 failed_open", envs[0].GuardrailDecisions)
+				}
+			})
+		}
 	}
 }
