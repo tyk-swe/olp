@@ -194,7 +194,16 @@
 
 <style>
   :global(.data-table.model-inventory-table) {
-    min-width: 72rem;
+    width: 100%;
+    min-width: 56rem;
+  }
+  :global(.data-table.model-inventory-table :is(th, td)) {
+    padding-inline: 0.625rem;
+  }
+  :global(.data-table.model-inventory-table thead th) {
+    height: auto;
+    line-height: 1.25;
+    white-space: normal;
   }
   :global(.data-table.model-inventory-table.scoped-provider-table) {
     min-width: 60rem;
@@ -204,19 +213,19 @@
     text-align: center;
   }
   :global(.data-table.model-inventory-table .model-col) {
-    min-width: 15rem;
+    min-width: 10.5rem;
   }
   :global(.data-table.model-inventory-table .provider-col) {
-    min-width: 10rem;
+    min-width: 7.5rem;
   }
-  :global(.data-table.model-inventory-table .num-col) {
+  :global(.data-table.model-inventory-table td.num-col) {
     white-space: nowrap;
   }
   :global(.data-table.model-inventory-table .capabilities-col) {
-    min-width: 17rem;
+    min-width: 11rem;
   }
-  :global(.data-table.model-inventory-table .eligibility-col),
-  :global(.data-table.model-inventory-table .route-col) {
+  :global(.data-table.model-inventory-table td.eligibility-col),
+  :global(.data-table.model-inventory-table td.route-col) {
     white-space: nowrap;
   }
   .eligibility-col .check-field,
@@ -274,7 +283,10 @@
     gap: 0.35rem;
   }
   .capabilities :global(.badge) {
+    max-width: 100%;
+    flex-wrap: wrap;
     gap: 0.25rem;
+    white-space: normal;
   }
   .capabilities + :global(.button) {
     margin-top: 0.35rem;

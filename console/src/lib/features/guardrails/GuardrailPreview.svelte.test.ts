@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -65,10 +65,79 @@ it('renders resolved policy and check names by default and hides raw UUIDs until
   expect(region.textContent).toContain('chk-rev-3');
 });
 
+it('announces preview completion through a persistent status element, ignores Show IDs toggles, and re-announces on refetch', async () => {
+  const repeat = Promise.withResolvers<void>();
+  onTestFinished(() => repeat.resolve());
+  const view = await mountPreview(
+    {
+      partial_visibility: false,
+      static_compatible: true,
+      entries: [
+        {
+          policy_id: 'pol-1',
+          policy_revision_id: 'pol-rev-4',
+          guardrail_id: 'chk-1',
+          revision_id: 'chk-rev-3',
+          scope: 'route',
+          phase: 'input',
+          mode: 'enforce',
+          notes: []
+        }
+      ]
+    },
+    undefined,
+    repeat.promise
+  );
+
+  const initialStatus = view.status();
+  expect(initialStatus).not.toBeNull();
+  expect(initialStatus!.getAttribute('aria-atomic')).toBe('true');
+  expect(initialStatus!.textContent).toBe('');
+
+  await view.inspect('zero-hidden');
+  const region = view.result();
+  expect(region.getAttribute('aria-live')).toBeNull();
+  expect(region.getAttribute('role')).toBeNull();
+  expect(view.status()).toBe(initialStatus);
+  expect(initialStatus!.textContent).toBe('Preview complete. Serving release 41 with 1 guardrail.');
+
+  const showIdsCheckbox = region.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  expect(showIdsCheckbox).not.toBeNull();
+  showIdsCheckbox!.click();
+  flushSync();
+  expect(region.textContent).toContain('release-id');
+  expect(initialStatus!.textContent).toBe('Preview complete. Serving release 41 with 1 guardrail.');
+
+  view.submit();
+  await eventually(() => expect(initialStatus!.textContent).toBe(''));
+  repeat.resolve();
+  await eventually(() =>
+    expect(initialStatus!.textContent).toBe('Preview complete. Serving release 41 with 1 guardrail.')
+  );
+});
+
+it('keeps the persistent status element empty when the preview request fails', async () => {
+  const view = await mountPreview(
+    { partial_visibility: false, static_compatible: true, entries: [] },
+    undefined,
+    Promise.resolve(),
+    true
+  );
+  const status = view.status();
+  expect(status).not.toBeNull();
+  expect(status!.textContent).toBe('');
+
+  view.selectRoute('zero-hidden');
+  view.submit();
+  await eventually(() => expect(view.result().querySelector('[role="alert"]')).not.toBeNull());
+  expect(status!.textContent).toBe('');
+});
+
 async function mountPreview(
   payload: { partial_visibility: boolean; static_compatible?: boolean; entries: PreviewEntry[] },
   selection = { operation: 'generation', surface: 'openai-chat', mode: 'streaming' },
-  repeatResponse = Promise.resolve()
+  repeatResponse = Promise.resolve(),
+  failPreview = false
 ) {
   const fixtures = ['zero-hidden', 'one-hidden', 'several-hidden'];
   const requested = vi.fn<(route: string) => void>();
@@ -131,6 +200,7 @@ async function mountPreview(
             retains_output: 'false'
           });
           requested(url.searchParams.get('route_id') ?? '');
+          if (failPreview) return json({ title: 'Preview failed', status: 500 }, 500);
           return (requested.mock.calls.length > 1 ? repeatResponse : Promise.resolve()).then(() =>
             json({ release_id: 'release-id', release_sequence: 41, stale: true, ...payload })
           );
@@ -146,6 +216,7 @@ async function mountPreview(
     if (!region) throw new Error('Missing preview result');
     return region;
   };
+  const status = () => target.querySelector<HTMLParagraphElement>('p.sr-only[role="status"]');
   await eventually(() => expect(target.querySelector('form')).not.toBeNull());
   function select(index: number, value: string) {
     const field = target.querySelectorAll('select')[index];
@@ -155,6 +226,14 @@ async function mountPreview(
     field.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
   }
+  function selectRoute(route: string) {
+    select(0, route);
+    expect(target.querySelector('option[value="other-key"]')).toBeNull();
+    select(1, 'key');
+    select(2, selection.operation);
+    select(3, selection.surface);
+    if (selection.mode === 'streaming') select(4, 'streaming');
+  }
   function submit() {
     const button = target.querySelector('button');
     expect(button?.disabled).toBe(false);
@@ -163,15 +242,12 @@ async function mountPreview(
   }
   return {
     result,
+    status,
     requested,
+    selectRoute,
     submit,
     inspect: async (route: string) => {
-      select(0, route);
-      expect(target.querySelector('option[value="other-key"]')).toBeNull();
-      select(1, 'key');
-      select(2, selection.operation);
-      select(3, selection.surface);
-      if (selection.mode === 'streaming') select(4, 'streaming');
+      selectRoute(route);
       submit();
       await eventually(() => {
         expect(requested).toHaveBeenLastCalledWith(route);
