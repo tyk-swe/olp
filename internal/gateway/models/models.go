@@ -183,6 +183,17 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	fault.WriteJSON(w, openAIModelList{Object: "list", Data: data})
 }
 
+func resolveCatalogRoute(snapshot *routing.View, slug string) (routing.Route, string, bool) {
+	if ids.IsWildcardRouteSlug(slug) {
+		rv, ok := snapshot.LookupRoute(slug)
+		if !ok {
+			return routing.Route{}, "", false
+		}
+		return rv.Clone(), "", true
+	}
+	return snapshot.ResolveRoute(slug)
+}
+
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	rel := h.begin(w, r)
 	authority, e := h.gate.Authenticate(r, "models_read")
@@ -191,7 +202,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug := r.PathValue("model")
-	route, suffix, ok := rel.Snapshot().ResolveRoute(slug)
+	route, suffix, ok := resolveCatalogRoute(rel.Snapshot(), slug)
 	if !ok || !authority.Allows("models_read", route.Slug, route.ProjectID, h.now()) {
 		fault.WriteError(w, fault.ModelNotFound(slug))
 		return
@@ -309,7 +320,7 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if slug := r.PathValue("model"); slug != "" {
-		route, suffix, ok := rel.Snapshot().ResolveRoute(slug)
+		route, suffix, ok := resolveCatalogRoute(rel.Snapshot(), slug)
 		if !ok || !authority.Allows("models_read", route.Slug, route.ProjectID, h.now()) {
 			fault.WriteSurfaceError(w, fault.ModelNotFound(slug), surface)
 			return
