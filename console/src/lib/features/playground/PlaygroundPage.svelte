@@ -195,6 +195,13 @@
     gap: var(--space);
     align-items: start;
   }
+  @media (min-width: 64.001rem) {
+    .playground-grid > :global(.composer) {
+      position: sticky;
+      top: 1.5rem;
+      max-height: max(20rem, calc(100dvh - 10.5rem));
+    }
+  }
   @media (max-width: 64rem) {
     .playground-grid {
       grid-template-columns: minmax(0, 1fr);
