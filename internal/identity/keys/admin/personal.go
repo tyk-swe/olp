@@ -121,7 +121,7 @@ func enforcePersonalGuardrails(input keyInput, policy *authority.SelfServiceKeys
 	if input.AllowAllRoutes && !policy.AllowAllRoutes {
 		return keyInput{}, problem.Invalid("allow_all_routes", "Personal keys in this project cannot enable access to all routes.")
 	}
-	if len(policy.AllowedRoutes) > 0 || len(policy.AllowedRouteGroups) > 0 {
+	if !policy.AllowAllRoutes || len(policy.AllowedRoutes) > 0 || len(policy.AllowedRouteGroups) > 0 {
 		for _, route := range input.AllowedRoutes {
 			if !slices.Contains(policy.AllowedRoutes, route) {
 				return keyInput{}, problem.Invalid("allowed_routes", fmt.Sprintf("Route %q is not allowed by this project's self-service guardrails.", route))

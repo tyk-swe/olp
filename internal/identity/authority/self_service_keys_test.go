@@ -41,6 +41,22 @@ func TestSelfServiceKeysPolicyNormalization(t *testing.T) {
 	if *got.MaxExpiryDays != 30 || *got.MaxActiveKeysPerUser != 3 {
 		t.Fatalf("unexpected bounds: %+v", got)
 	}
+
+	disabled, err := (&SelfServiceKeysPolicy{Enabled: false, AllowAllRoutes: false}).Normalized()
+	if err != nil {
+		t.Fatalf("disabled policy with empty allowlists should normalize: %v", err)
+	}
+	if disabled.Enabled {
+		t.Fatalf("expected disabled policy, got enabled")
+	}
+
+	allowAll, err := (&SelfServiceKeysPolicy{Enabled: true, AllowAllRoutes: true}).Normalized()
+	if err != nil {
+		t.Fatalf("enabled policy with allow_all_routes=true should normalize: %v", err)
+	}
+	if !allowAll.AllowAllRoutes {
+		t.Fatalf("expected allow_all_routes=true")
+	}
 }
 
 func TestSelfServiceKeysPolicyRejectsInvalidInputs(t *testing.T) {
@@ -58,6 +74,10 @@ func TestSelfServiceKeysPolicyRejectsInvalidInputs(t *testing.T) {
 		name   string
 		policy SelfServiceKeysPolicy
 	}{
+		{
+			name:   "enabled with allow_all_routes false and empty allowlists",
+			policy: SelfServiceKeysPolicy{Enabled: true, AllowAllRoutes: false},
+		},
 		{
 			name:   "default exceeds max daily",
 			policy: SelfServiceKeysPolicy{Enabled: true, DailyCostLimit: &capLow, DefaultDailyCostLimit: &defHigh},
