@@ -148,13 +148,8 @@ func mergedSessionMeta(upstreamMeta json.RawMessage, resolved resolvedToolset, a
 	return meta
 }
 
-func writeSessionToolResult(w http.ResponseWriter, id json.RawMessage, resolved resolvedToolset, result upstream.ToolResult, attemptID, dispatchID string) {
-	content := func() []upstream.ToolContent {
-		if result.Content == nil {
-			return []upstream.ToolContent{}
-		}
-		return result.Content
-	}()
+func writeSessionToolResult(w http.ResponseWriter, id json.RawMessage, resolved resolvedToolset, serverID string, namespaceResources bool, result upstream.ToolResult, attemptID, dispatchID string) {
+	content := namespaceToolContentResources(result.Content, serverID, namespaceResources)
 	writeRPCResult(w, http.StatusOK, id, sessionCallResult{
 		Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError,
 		Meta: mergedSessionMeta(result.Meta, resolved, attemptID, dispatchID),
@@ -229,12 +224,12 @@ func writeExecution(w http.ResponseWriter, resolved resolvedToolset, tool routin
 	}
 }
 
-func writeSessionExecution(w http.ResponseWriter, id json.RawMessage, resolved resolvedToolset, execution Execution) {
+func writeSessionExecution(w http.ResponseWriter, id json.RawMessage, resolved resolvedToolset, serverID string, namespaceResources bool, execution Execution) {
 	switch outcome := execution.Outcome.(type) {
 	case Completed:
-		writeSessionToolResult(w, id, resolved, outcome.Result, outcome.Receipt.AttemptID, outcome.Receipt.DispatchID)
+		writeSessionToolResult(w, id, resolved, serverID, namespaceResources, outcome.Result, outcome.Receipt.AttemptID, outcome.Receipt.DispatchID)
 	case Replayed:
-		writeSessionToolResult(w, id, resolved, outcome.Result, outcome.Receipt.AttemptID, outcome.Receipt.DispatchID)
+		writeSessionToolResult(w, id, resolved, serverID, namespaceResources, outcome.Result, outcome.Receipt.AttemptID, outcome.Receipt.DispatchID)
 	case ReplayUnavailable:
 		writeSessionRepeat(w, id, outcome)
 	case Refused:

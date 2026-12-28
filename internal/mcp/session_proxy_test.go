@@ -444,3 +444,149 @@ func TestProxySessionListPaginationAndBounds(t *testing.T) {
 		t.Fatalf("client cursor error = (%d, %+v), want (%d, invalid_cursor)", badCursorEnv.Error.Code, badCursorErr, rpcInvalidParams)
 	}
 }
+
+func TestNeedsResourceNamespacing(t *testing.T) {
+	t.Parallel()
+
+	singleToolset := []sessions.PinnedToolset{{ID: "ts-1", RevisionID: "rev-1"}}
+	federatedToolsets := []sessions.PinnedToolset{
+		{ID: "ts-1", RevisionID: "rev-1"},
+		{ID: "ts-2", RevisionID: "rev-2"},
+	}
+
+	cases := []struct {
+		name   string
+		record sessions.Record
+		want   bool
+	}{
+		{
+			name:   "single toolset with no capabilities",
+			record: sessions.Record{Toolsets: singleToolset},
+			want:   false,
+		},
+		{
+			name: "single toolset with one resource server",
+			record: sessions.Record{
+				Toolsets: singleToolset,
+				Capabilities: map[string]sessions.ServerCapabilities{
+					"srv-1": {Resources: true},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "single toolset with two resource servers",
+			record: sessions.Record{
+				Toolsets: singleToolset,
+				Capabilities: map[string]sessions.ServerCapabilities{
+					"srv-1": {Resources: true},
+					"srv-2": {Resources: true},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "single toolset asymmetric two prompt servers and one resource server",
+			record: sessions.Record{
+				Toolsets: singleToolset,
+				Capabilities: map[string]sessions.ServerCapabilities{
+					"srv-1": {Resources: true, Prompts: true},
+					"srv-2": {Resources: false, Prompts: true},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "single toolset asymmetric one prompt server and two resource servers",
+			record: sessions.Record{
+				Toolsets: singleToolset,
+				Capabilities: map[string]sessions.ServerCapabilities{
+					"srv-1": {Resources: true, Prompts: true},
+					"srv-2": {Resources: true, Prompts: false},
+				},
+			},
+			want: true,
+		},
+		{
+			name:   "federated session with zero resource servers",
+			record: sessions.Record{Toolsets: federatedToolsets},
+			want:   true,
+		},
+		{
+			name: "federated session with one resource server",
+			record: sessions.Record{
+				Toolsets: federatedToolsets,
+				Capabilities: map[string]sessions.ServerCapabilities{
+					"srv-1": {Resources: true},
+					"srv-2": {Prompts: true},
+				},
+			},
+			want: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := needsResourceNamespacing(tc.record); got != tc.want {
+				t.Fatalf("needsResourceNamespacing() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNamespaceToolContentResources(t *testing.T) {
+	t.Parallel()
+
+	const serverID = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50921"
+
+	if got := namespaceToolContentResources(nil, serverID, false); got == nil || len(got) != 0 {
+		t.Fatalf("nil content with namespace=false got %#v, want empty non-nil slice", got)
+	}
+	if got := namespaceToolContentResources(nil, serverID, true); got == nil || len(got) != 0 {
+		t.Fatalf("nil content with namespace=true got %#v, want empty non-nil slice", got)
+	}
+
+	text := "hello"
+	original := []upstream.ToolContent{
+		{Type: "text", Text: "plain", URI: "file:///ignored.txt"},
+		{Type: "resource", Resource: &upstream.ResourceContents{URI: "file:///docs/a.md", Text: &text}},
+		{Type: "resource", Resource: &upstream.ResourceContents{URI: "", Text: &text}},
+		{Type: "resource", Resource: nil},
+		{Type: "resource_link", URI: "file:///docs/b.md", Name: "b.md"},
+		{Type: "resource_link", URI: "", Name: "empty"},
+	}
+
+	unchanged := namespaceToolContentResources(original, serverID, false)
+	if unchanged[1].Resource.URI != "file:///docs/a.md" || unchanged[4].URI != "file:///docs/b.md" {
+		t.Fatalf("namespace=false unexpectedly rewrote URIs: %+v", unchanged)
+	}
+
+	rewritten := namespaceToolContentResources(original, serverID, true)
+	if rewritten[0].URI != "file:///ignored.txt" {
+		t.Fatalf("non-resource_link URI should not be rewritten: got %q", rewritten[0].URI)
+	}
+	if want := federatedResourceURI(serverID, "file:///docs/a.md"); rewritten[1].Resource.URI != want {
+		t.Fatalf("embedded resource URI = %q, want %q", rewritten[1].Resource.URI, want)
+	}
+	if rewritten[2].Resource.URI != "" {
+		t.Fatalf("empty embedded resource URI should stay empty: got %q", rewritten[2].Resource.URI)
+	}
+	if rewritten[3].Resource != nil {
+		t.Fatalf("nil embedded resource should stay nil: got %+v", rewritten[3].Resource)
+	}
+	if want := federatedResourceURI(serverID, "file:///docs/b.md"); rewritten[4].URI != want {
+		t.Fatalf("resource_link URI = %q, want %q", rewritten[4].URI, want)
+	}
+	if rewritten[5].URI != "" {
+		t.Fatalf("empty resource_link URI should stay empty: got %q", rewritten[5].URI)
+	}
+
+	// Verify original slice and embedded ResourceContents were not mutated.
+	if original[1].Resource.URI != "file:///docs/a.md" {
+		t.Fatalf("original embedded resource URI was mutated to %q", original[1].Resource.URI)
+	}
+	if original[4].URI != "file:///docs/b.md" {
+		t.Fatalf("original resource_link URI was mutated to %q", original[4].URI)
+	}
+}

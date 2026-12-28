@@ -902,3 +902,494 @@ func TestMCPSessionCapabilityGating(t *testing.T) {
 		}
 	})
 }
+
+type testReplayLedger struct {
+	mu      sync.Mutex
+	nextID  int
+	settled map[string]accounting.RetainedCall
+	byAtt   map[string]string
+}
+
+func newTestReplayLedger() *testReplayLedger {
+	return &testReplayLedger{
+		settled: map[string]accounting.RetainedCall{},
+		byAtt:   map[string]string{},
+	}
+}
+
+func (l *testReplayLedger) Reserve(_ context.Context, in accounting.ReserveInput) (accounting.ReserveResult, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if prior, ok := l.settled[in.CallDigest]; ok {
+		return accounting.ReserveResult{Repeat: &prior}, nil
+	}
+	l.nextID++
+	attID := "att-" + string(rune('0'+l.nextID))
+	dispID := "disp-" + string(rune('0'+l.nextID))
+	l.byAtt[attID] = in.CallDigest
+	return accounting.ReserveResult{Reservation: &accounting.Reservation{AttemptID: attID, DispatchID: dispID}}, nil
+}
+
+func (l *testReplayLedger) MarkDispatched(context.Context, *accounting.Reservation, accounting.AttemptEvidence) error {
+	return nil
+}
+
+func (l *testReplayLedger) ReleaseUndispatched(context.Context, *accounting.Reservation) error {
+	return nil
+}
+
+func (l *testReplayLedger) RefuseUndispatched(context.Context, *accounting.Reservation, accounting.AttemptEvidence) error {
+	return nil
+}
+
+func (l *testReplayLedger) MarkUnknown(context.Context, *accounting.Reservation, accounting.AttemptEvidence) error {
+	return nil
+}
+
+func (l *testReplayLedger) Settle(_ context.Context, res *accounting.Reservation, ev accounting.AttemptEvidence) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if callDigest, ok := l.byAtt[res.AttemptID]; ok {
+		l.settled[callDigest] = accounting.RetainedCall{
+			AttemptID:  res.AttemptID,
+			DispatchID: res.DispatchID,
+			Status:     ev.Status,
+		}
+	}
+	return nil
+}
+
+func TestUnifiedResourceURINamespacing(t *testing.T) {
+	t.Parallel()
+
+	const (
+		server1ID  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a01"
+		server1Rev = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a02"
+		server2ID  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a03"
+		server2Rev = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a04"
+		toolset1ID = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a05"
+		toolset1Rv = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a06"
+		toolset2ID = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a07"
+		toolset2Rv = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a08"
+		credIDVal  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a09"
+	)
+
+	schema := json.RawMessage(`{"additionalProperties":false,"properties":{"query":{"type":"string"}},"required":["query"],"type":"object"}`)
+	server1Tools := []routing.MCPTool{{Name: "fetch", Description: "Fetch doc", InputSchema: schema}}
+	server2Tools := []routing.MCPTool{{Name: "inspect", Description: "Inspect code", InputSchema: schema}}
+	digest1 := catalogDigestFor(server1Tools)
+	digest2 := catalogDigestFor(server2Tools)
+	alias1 := ids.ToolAlias(server1ID, "fetch")
+	alias2 := ids.ToolAlias(server2ID, "inspect")
+	credID := credIDVal
+
+	newHarness := func(t *testing.T, server1Caps, server2Caps upstream.Capabilities, singleToolsetBothServers bool) (
+		mux *http.ServeMux,
+		toolCalls *int,
+		postMCP func(path, body, sessionID string) *httptest.ResponseRecorder,
+		initSession func(path string) string,
+	) {
+		t.Helper()
+
+		var revisions []agent.Revision
+		var allowedToolsets []string
+		if singleToolsetBothServers {
+			draft := agent.Draft{
+				ProjectID: testMCPProjectID,
+				Name:      "combined-toolset",
+				Toolset: &agent.Toolset{Tools: []agent.Tool{
+					{ServerID: server1ID, RevisionID: server1Rev, CatalogDigest: digest1, Name: "fetch", Alias: alias1},
+					{ServerID: server2ID, RevisionID: server2Rev, CatalogDigest: digest2, Name: "inspect", Alias: alias2},
+				}},
+			}
+			revisions = []agent.Revision{{
+				ID: toolset1Rv, PublicationID: toolset1ID, ProjectID: testMCPProjectID, Kind: "toolset",
+				Digest: agent.DraftDigest(draft), Definition: draft, Current: true,
+			}}
+			allowedToolsets = []string{toolset1ID}
+		} else {
+			draft1 := agent.Draft{
+				ProjectID: testMCPProjectID,
+				Name:      "docs-toolset",
+				Toolset:   &agent.Toolset{Tools: []agent.Tool{{ServerID: server1ID, RevisionID: server1Rev, CatalogDigest: digest1, Name: "fetch", Alias: alias1}}},
+			}
+			draft2 := agent.Draft{
+				ProjectID: testMCPProjectID,
+				Name:      "code-toolset",
+				Toolset:   &agent.Toolset{Tools: []agent.Tool{{ServerID: server2ID, RevisionID: server2Rev, CatalogDigest: digest2, Name: "inspect", Alias: alias2}}},
+			}
+			revisions = []agent.Revision{
+				{
+					ID: toolset1Rv, PublicationID: toolset1ID, ProjectID: testMCPProjectID, Kind: "toolset",
+					Digest: agent.DraftDigest(draft1), Definition: draft1, Current: true,
+				},
+				{
+					ID: toolset2Rv, PublicationID: toolset2ID, ProjectID: testMCPProjectID, Kind: "toolset",
+					Digest: agent.DraftDigest(draft2), Definition: draft2, Current: true,
+				},
+			}
+			allowedToolsets = []string{toolset1ID, toolset2ID}
+		}
+
+		rel := newTestMCPRelease(t, []routing.MCPServer{
+			{
+				ID: server1ID, ProjectID: testMCPProjectID, RevisionID: server1Rev,
+				Endpoint: "https://server1.example.test/mcp", Protocol: messages.SupportedProtocols()[0],
+				Digest: digest1, CredentialID: &credID, Tools: server1Tools,
+			},
+			{
+				ID: server2ID, ProjectID: testMCPProjectID, RevisionID: server2Rev,
+				Endpoint: "https://server2.example.test/mcp", Protocol: messages.SupportedProtocols()[0],
+				Digest: digest2, CredentialID: &credID, Tools: server2Tools,
+			},
+		}, revisions)
+
+		var calls int
+		resText := "embedded-body"
+		peer1 := &federatedTestPeer{
+			protocol: messages.SupportedProtocols()[0],
+			caps:     server1Caps,
+			tools:    []upstream.ListedTool{{Name: "fetch", Description: "Fetch doc", InputSchema: schema}},
+			resources: []upstream.Resource{
+				{URI: "file:///docs/a.md", Name: "a.md"},
+				{URI: "file:///docs/b.md", Name: "b.md"},
+			},
+			prompts: []upstream.Prompt{{Name: "review", Description: "Review"}},
+			getPromptFn: func(string, map[string]string) (upstream.GetPromptResult, error) {
+				text := "prompt-embedded"
+				return upstream.GetPromptResult{
+					Description: "Review prompt",
+					Messages: []upstream.PromptMessage{
+						{Role: "user", Content: upstream.ToolContent{
+							Type:     "resource",
+							Resource: &upstream.ResourceContents{URI: "file:///docs/a.md", MimeType: "text/markdown", Text: &text},
+						}},
+						{Role: "user", Content: upstream.ToolContent{
+							Type: "resource_link",
+							URI:  "file:///docs/b.md",
+							Name: "b.md",
+						}},
+					},
+				}, nil
+			},
+			callToolFn: func(string, json.RawMessage) (upstream.ToolResult, error) {
+				calls++
+				return upstream.ToolResult{
+					Content: []upstream.ToolContent{
+						{Type: "text", Text: "summary"},
+						{Type: "resource", Resource: &upstream.ResourceContents{URI: "file:///docs/a.md", MimeType: "text/markdown", Text: &resText}},
+						{Type: "resource_link", URI: "file:///docs/b.md", Name: "b.md"},
+					},
+				}, nil
+			},
+		}
+		peer2 := &federatedTestPeer{
+			protocol:  messages.SupportedProtocols()[0],
+			caps:      server2Caps,
+			tools:     []upstream.ListedTool{{Name: "inspect", Description: "Inspect code", InputSchema: schema}},
+			resources: []upstream.Resource{{URI: "file:///code/main.go", Name: "main.go"}},
+			prompts:   []upstream.Prompt{{Name: "review", Description: "Code review"}},
+		}
+
+		auth := testMCPAuthority()
+		auth.Policy = authority.KeyPolicy{
+			Scopes:          []string{"tools"},
+			AllowedToolsets: allowedToolsets,
+		}
+		rt := &stubStreamableRuntime{auth: &auth, rel: rel}
+		exec := NewExecutor(ExecutorOptions{
+			Authority: federatedTestToolAuthority{rt},
+			Ledger:    newTestReplayLedger(),
+			Limiter:   &testNoopLimiter{},
+			Auth:      secrets.NewAuthKey(make([]byte, 32), "inst-1"),
+			Credentials: func(context.Context, string) ([]byte, error) {
+				return []byte("secret-token"), nil
+			},
+			Connect: func(_ context.Context, endpoint string, _ []byte, _ upstream.TransportOptions) (upstream.Upstream, error) {
+				if strings.Contains(endpoint, "server1.example.test") {
+					return peer1, nil
+				}
+				return peer2, nil
+			},
+		})
+		store, err := sessions.New(newInMemorySessionCommander(), "test:unified-uri")
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := New(ServerOptions{Runtime: rt, Executor: exec, Sessions: store})
+		mux = http.NewServeMux()
+		srv.Register(mux)
+
+		postMCP = func(path, body, sessionID string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Authorization", "Bearer test-secret")
+			if sessionID != "" {
+				req.Header.Set("Mcp-Session-Id", sessionID)
+			}
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			return rec
+		}
+
+		initSession = func(path string) string {
+			rec := postMCP(path, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`, "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("initialize(%s) status = %d, body = %s", path, rec.Code, rec.Body.String())
+			}
+			sid := rec.Header().Get("Mcp-Session-Id")
+			_ = postMCP("/mcp", `{"jsonrpc":"2.0","method":"notifications/initialized"}`, sid)
+			return sid
+		}
+
+		return mux, &calls, postMCP, initSession
+	}
+
+	assertReadResolves := func(t *testing.T, postMCP func(string, string, string) *httptest.ResponseRecorder, sessionID, uri, wantUpstreamURI string) {
+		t.Helper()
+		rec := postMCP("/mcp", `{"jsonrpc":"2.0","id":99,"method":"resources/read","params":{"uri":"`+uri+`"}}`, sessionID)
+		var env struct {
+			Result upstream.ReadResourceResult `json:"result"`
+			Error  *messages.Error             `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+			t.Fatalf("decode resources/read(%s): %v", uri, err)
+		}
+		if env.Error != nil {
+			t.Fatalf("resources/read(%s) failed: %+v", uri, env.Error)
+		}
+		if len(env.Result.Contents) != 1 || env.Result.Contents[0].URI != uri || *env.Result.Contents[0].Text != "content:"+wantUpstreamURI {
+			t.Fatalf("resources/read(%s) = %+v, want URI %q and text %q", uri, env.Result.Contents, uri, "content:"+wantUpstreamURI)
+		}
+	}
+
+	t.Run("federated session tools/call completed and replayed plus REST replay returns raw URIs", func(t *testing.T) {
+		t.Parallel()
+		_, calls, postMCP, initSession := newHarness(
+			t,
+			upstream.Capabilities{Tools: true, Resources: true, Prompts: false},
+			upstream.Capabilities{Tools: true, Resources: false, Prompts: true},
+			false,
+		)
+		sid := initSession("/mcp")
+		toolName := federatedIdentifier(server1ID, alias1)
+		wantA := federatedResourceURI(server1ID, "file:///docs/a.md")
+		wantB := federatedResourceURI(server1ID, "file:///docs/b.md")
+
+		callBody := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"` + toolName + `","arguments":{"query":"q"},"_meta":{"olp.call_id":"fed-call-1"}}}`
+		for _, label := range []string{"completed", "replayed"} {
+			rec := postMCP("/mcp", callBody, sid)
+			var env struct {
+				Result sessionCallResult `json:"result"`
+				Error  *messages.Error   `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Error != nil {
+				t.Fatalf("%s tools/call failed: err=%v rpc=%+v body=%s", label, err, env.Error, rec.Body.String())
+			}
+			if len(env.Result.Content) != 3 ||
+				env.Result.Content[1].Resource == nil || env.Result.Content[1].Resource.URI != wantA ||
+				env.Result.Content[2].URI != wantB {
+				t.Fatalf("%s tools/call content = %+v, want URIs (%q, %q)", label, env.Result.Content, wantA, wantB)
+			}
+			assertReadResolves(t, postMCP, sid, env.Result.Content[1].Resource.URI, "file:///docs/a.md")
+			assertReadResolves(t, postMCP, sid, env.Result.Content[2].URI, "file:///docs/b.md")
+		}
+		if *calls != 1 {
+			t.Fatalf("upstream call count = %d, want 1 (second call should replay)", *calls)
+		}
+
+		// Non-session REST endpoint replaying the same CallID must receive raw upstream URIs.
+		restBody := `{"toolset_id":"` + toolset1ID + `","name":"` + alias1 + `","call_id":"fed-call-1","arguments":{"query":"q"}}`
+		restRec := postMCP("/v1/mcp/tools/call", restBody, "")
+		if restRec.Code != http.StatusOK {
+			t.Fatalf("REST replay status = %d, body = %s", restRec.Code, restRec.Body.String())
+		}
+		var restResp toolCallResponse
+		if err := json.Unmarshal(restRec.Body.Bytes(), &restResp); err != nil {
+			t.Fatalf("decode REST response: %v", err)
+		}
+		if len(restResp.Content) != 3 ||
+			restResp.Content[1].Resource == nil || restResp.Content[1].Resource.URI != "file:///docs/a.md" ||
+			restResp.Content[2].URI != "file:///docs/b.md" {
+			t.Fatalf("REST replay content = %+v, want raw upstream URIs", restResp.Content)
+		}
+		if *calls != 1 {
+			t.Fatalf("upstream call count after REST replay = %d, want 1", *calls)
+		}
+	})
+
+	t.Run("federated links from a server without resources stay raw", func(t *testing.T) {
+		t.Parallel()
+		_, _, postMCP, initSession := newHarness(t,
+			upstream.Capabilities{Tools: true, Prompts: true},
+			upstream.Capabilities{Tools: true, Resources: true}, false)
+		sid := initSession("/mcp")
+		tool := federatedIdentifier(server1ID, alias1)
+		prompt := federatedIdentifier(server1ID, "review")
+		for _, body := range []string{
+			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"` + tool + `","arguments":{"query":"q"},"_meta":{"olp.call_id":"raw-call"}}}`,
+			`{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"` + prompt + `"}}`,
+		} {
+			rec := postMCP("/mcp", body, sid)
+			var env struct {
+				Result struct {
+					Content  []upstream.ToolContent   `json:"content"`
+					Messages []upstream.PromptMessage `json:"messages"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+				t.Fatal(err)
+			}
+			blocks := env.Result.Content
+			for _, msg := range env.Result.Messages {
+				blocks = append(blocks, msg.Content)
+			}
+			if len(blocks) < 2 {
+				t.Fatalf("missing resource blocks in %s", rec.Body.String())
+			}
+			resource, link := blocks[len(blocks)-2].Resource, blocks[len(blocks)-1]
+			if resource == nil || resource.URI != "file:///docs/a.md" || link.URI != "file:///docs/b.md" {
+				t.Errorf("expected raw URIs from server without resources, got %s", rec.Body.String())
+			}
+		}
+	})
+
+	t.Run("single-toolset single-resource-server session preserves raw URIs", func(t *testing.T) {
+		t.Parallel()
+		_, calls, postMCP, initSession := newHarness(
+			t,
+			upstream.Capabilities{Tools: true, Resources: true, Prompts: false},
+			upstream.Capabilities{Tools: true, Resources: false, Prompts: false},
+			false,
+		)
+		sid := initSession("/mcp?toolset_id=" + toolset1ID)
+		callBody := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"` + alias1 + `","arguments":{"query":"q"},"_meta":{"olp.call_id":"single-call-1"}}}`
+		for _, label := range []string{"completed", "replayed"} {
+			rec := postMCP("/mcp", callBody, sid)
+			var env struct {
+				Result sessionCallResult `json:"result"`
+				Error  *messages.Error   `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Error != nil {
+				t.Fatalf("%s tools/call failed: err=%v rpc=%+v body=%s", label, err, env.Error, rec.Body.String())
+			}
+			if len(env.Result.Content) != 3 ||
+				env.Result.Content[1].Resource == nil || env.Result.Content[1].Resource.URI != "file:///docs/a.md" ||
+				env.Result.Content[2].URI != "file:///docs/b.md" {
+				t.Fatalf("%s tools/call content = %+v, want raw URIs", label, env.Result.Content)
+			}
+			assertReadResolves(t, postMCP, sid, env.Result.Content[1].Resource.URI, "file:///docs/a.md")
+			assertReadResolves(t, postMCP, sid, env.Result.Content[2].URI, "file:///docs/b.md")
+		}
+		if *calls != 1 {
+			t.Fatalf("upstream call count = %d, want 1", *calls)
+		}
+	})
+
+	t.Run("asymmetric single-toolset with 1 prompt server and 2 resource servers", func(t *testing.T) {
+		t.Parallel()
+		_, calls, postMCP, initSession := newHarness(
+			t,
+			upstream.Capabilities{Tools: true, Resources: true, Prompts: true},
+			upstream.Capabilities{Tools: true, Resources: true, Prompts: false},
+			true,
+		)
+		sid := initSession("/mcp?toolset_id=" + toolset1ID)
+		wantA := federatedResourceURI(server1ID, "file:///docs/a.md")
+		wantB := federatedResourceURI(server1ID, "file:///docs/b.md")
+
+		// prompts/list keeps prompt name un-namespaced (only 1 prompt server).
+		plistRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":2,"method":"prompts/list"}`, sid)
+		var plistEnv struct {
+			Result upstream.PromptList `json:"result"`
+		}
+		if err := json.Unmarshal(plistRec.Body.Bytes(), &plistEnv); err != nil {
+			t.Fatalf("decode prompts/list: %v", err)
+		}
+		if len(plistEnv.Result.Prompts) != 1 || plistEnv.Result.Prompts[0].Name != "review" {
+			t.Fatalf("prompts/list = %+v, want un-namespaced [review]", plistEnv.Result.Prompts)
+		}
+
+		// prompts/get with un-namespaced name returns namespaced resource URIs (2 resource servers).
+		pgetRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"review"}}`, sid)
+		var pgetEnv struct {
+			Result upstream.GetPromptResult `json:"result"`
+			Error  *messages.Error          `json:"error"`
+		}
+		if err := json.Unmarshal(pgetRec.Body.Bytes(), &pgetEnv); err != nil || pgetEnv.Error != nil {
+			t.Fatalf("prompts/get failed: err=%v rpc=%+v body=%s", err, pgetEnv.Error, pgetRec.Body.String())
+		}
+		if len(pgetEnv.Result.Messages) != 2 ||
+			pgetEnv.Result.Messages[0].Content.Resource == nil || pgetEnv.Result.Messages[0].Content.Resource.URI != wantA ||
+			pgetEnv.Result.Messages[1].Content.URI != wantB {
+			t.Fatalf("prompts/get messages = %+v, want namespaced (%q, %q)", pgetEnv.Result.Messages, wantA, wantB)
+		}
+		assertReadResolves(t, postMCP, sid, pgetEnv.Result.Messages[0].Content.Resource.URI, "file:///docs/a.md")
+		assertReadResolves(t, postMCP, sid, pgetEnv.Result.Messages[1].Content.URI, "file:///docs/b.md")
+
+		// tools/call also namespaces resource URIs in this multi-resource-server session (Completed & Replayed).
+		callBody := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"` + alias1 + `","arguments":{"query":"q"},"_meta":{"olp.call_id":"asym-res-call-1"}}}`
+		for _, label := range []string{"completed", "replayed"} {
+			rec := postMCP("/mcp", callBody, sid)
+			var env struct {
+				Result sessionCallResult `json:"result"`
+				Error  *messages.Error   `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Error != nil {
+				t.Fatalf("%s tools/call failed: err=%v rpc=%+v", label, err, env.Error)
+			}
+			if len(env.Result.Content) != 3 ||
+				env.Result.Content[1].Resource == nil || env.Result.Content[1].Resource.URI != wantA ||
+				env.Result.Content[2].URI != wantB {
+				t.Fatalf("%s tools/call content = %+v, want namespaced (%q, %q)", label, env.Result.Content, wantA, wantB)
+			}
+			assertReadResolves(t, postMCP, sid, env.Result.Content[1].Resource.URI, "file:///docs/a.md")
+			assertReadResolves(t, postMCP, sid, env.Result.Content[2].URI, "file:///docs/b.md")
+		}
+		if *calls != 1 {
+			t.Fatalf("upstream call count = %d, want 1", *calls)
+		}
+	})
+
+	t.Run("asymmetric single-toolset with 2 prompt servers and 1 resource server", func(t *testing.T) {
+		t.Parallel()
+		_, _, postMCP, initSession := newHarness(
+			t,
+			upstream.Capabilities{Tools: true, Resources: true, Prompts: true},
+			upstream.Capabilities{Tools: true, Resources: false, Prompts: true},
+			true,
+		)
+		sid := initSession("/mcp?toolset_id=" + toolset1ID)
+		wantPrompt1 := federatedIdentifier(server1ID, "review")
+
+		// prompts/list namespaces prompt names (2 prompt servers).
+		plistRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":2,"method":"prompts/list"}`, sid)
+		var plistEnv struct {
+			Result upstream.PromptList `json:"result"`
+		}
+		if err := json.Unmarshal(plistRec.Body.Bytes(), &plistEnv); err != nil {
+			t.Fatalf("decode prompts/list: %v", err)
+		}
+		if len(plistEnv.Result.Prompts) != 2 || plistEnv.Result.Prompts[0].Name != wantPrompt1 {
+			t.Fatalf("prompts/list = %+v, want namespaced starting with %q", plistEnv.Result.Prompts, wantPrompt1)
+		}
+
+		// prompts/get with namespaced prompt name leaves embedded resource URIs un-namespaced (1 resource server).
+		pgetRec := postMCP("/mcp", `{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"`+wantPrompt1+`"}}`, sid)
+		var pgetEnv struct {
+			Result upstream.GetPromptResult `json:"result"`
+			Error  *messages.Error          `json:"error"`
+		}
+		if err := json.Unmarshal(pgetRec.Body.Bytes(), &pgetEnv); err != nil || pgetEnv.Error != nil {
+			t.Fatalf("prompts/get failed: err=%v rpc=%+v body=%s", err, pgetEnv.Error, pgetRec.Body.String())
+		}
+		if len(pgetEnv.Result.Messages) != 2 ||
+			pgetEnv.Result.Messages[0].Content.Resource == nil || pgetEnv.Result.Messages[0].Content.Resource.URI != "file:///docs/a.md" ||
+			pgetEnv.Result.Messages[1].Content.URI != "file:///docs/b.md" {
+			t.Fatalf("prompts/get messages = %+v, want raw upstream URIs", pgetEnv.Result.Messages)
+		}
+		assertReadResolves(t, postMCP, sid, pgetEnv.Result.Messages[0].Content.Resource.URI, "file:///docs/a.md")
+		assertReadResolves(t, postMCP, sid, pgetEnv.Result.Messages[1].Content.URI, "file:///docs/b.md")
+	})
+}

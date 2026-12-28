@@ -173,8 +173,8 @@ func TestToolResultResponses(t *testing.T) {
 				t.Fatalf("unexpected REST response: %s", fresh.Body)
 			}
 			rpcFresh, rpcRepeated := httptest.NewRecorder(), httptest.NewRecorder()
-			writeSessionToolResult(rpcFresh, json.RawMessage(`7`), resolved, tc.result, "attempt", "dispatch")
-			writeSessionExecution(rpcRepeated, json.RawMessage(`7`), resolved, outcome)
+			writeSessionToolResult(rpcFresh, json.RawMessage(`7`), resolved, "", false, tc.result, "attempt", "dispatch")
+			writeSessionExecution(rpcRepeated, json.RawMessage(`7`), resolved, "", false, outcome)
 			if rpcFresh.Code != http.StatusOK || rpcRepeated.Code != rpcFresh.Code || rpcRepeated.Body.String() != rpcFresh.Body.String() {
 				t.Fatalf("RPC replay differs from fresh result: %s / %s", rpcFresh.Body, rpcRepeated.Body)
 			}
@@ -246,8 +246,8 @@ func TestSessionToolResultMergesUpstreamMetaAndPreservesBlockMetadata(t *testing
 
 	outcome := Execution{Outcome: Replayed{Receipt: Receipt{AttemptID: "attempt", DispatchID: "dispatch"}, Result: result}}
 	rpcFresh, rpcRepeated := httptest.NewRecorder(), httptest.NewRecorder()
-	writeSessionToolResult(rpcFresh, json.RawMessage(`9`), resolved, result, "attempt", "dispatch")
-	writeSessionExecution(rpcRepeated, json.RawMessage(`9`), resolved, outcome)
+	writeSessionToolResult(rpcFresh, json.RawMessage(`9`), resolved, "", false, result, "attempt", "dispatch")
+	writeSessionExecution(rpcRepeated, json.RawMessage(`9`), resolved, "", false, outcome)
 	if rpcFresh.Code != http.StatusOK || rpcRepeated.Code != rpcFresh.Code || rpcRepeated.Body.String() != rpcFresh.Body.String() {
 		t.Fatalf("RPC replay differs from fresh result: %s / %s", rpcFresh.Body, rpcRepeated.Body)
 	}
@@ -299,7 +299,7 @@ func TestSessionToolResultMergesUpstreamMetaAndPreservesBlockMetadata(t *testing
 	}
 
 	nullMetaRec := httptest.NewRecorder()
-	writeSessionToolResult(nullMetaRec, json.RawMessage(`10`), resolved, upstream.ToolResult{Meta: json.RawMessage(`null`)}, "attempt", "dispatch")
+	writeSessionToolResult(nullMetaRec, json.RawMessage(`10`), resolved, "", false, upstream.ToolResult{Meta: json.RawMessage(`null`)}, "attempt", "dispatch")
 	var nullRPC struct {
 		Result struct {
 			Meta map[string]string `json:"_meta"`
@@ -345,7 +345,7 @@ func TestUpstreamFailedResponses(t *testing.T) {
 	}
 
 	rpcRecorder := httptest.NewRecorder()
-	writeSessionExecution(rpcRecorder, json.RawMessage(`9`), resolved, execution)
+	writeSessionExecution(rpcRecorder, json.RawMessage(`9`), resolved, "", false, execution)
 	if rpcRecorder.Code != http.StatusOK {
 		t.Fatalf("MCP session status = %d, want 200", rpcRecorder.Code)
 	}
