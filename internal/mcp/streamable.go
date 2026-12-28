@@ -510,6 +510,15 @@ func unsupportedCapability(method string) (string, bool) {
 	return "", false
 }
 
+func writeUnsupportedCapability(w http.ResponseWriter, id json.RawMessage, capability string) {
+	writeRPCFailure(w, id, rpcFailure{
+		status:  http.StatusOK,
+		code:    rpcMethodNotFound,
+		message: "The " + capability + " capability is not supported at this endpoint.",
+		data:    rpcErrorData{Code: "unsupported_capability", Capability: capability},
+	})
+}
+
 type pingResult struct{}
 
 func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
@@ -534,18 +543,38 @@ func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, aut
 	case "tools/call":
 		s.sessionCallTool(w, r, authority, current, message)
 	case "resources/list":
+		if !current.SupportsResources() {
+			writeUnsupportedCapability(w, message.ID, "resources")
+			return
+		}
 		s.sessionListResources(w, r, authority, current, message)
 	case "resources/templates/list":
+		if !current.SupportsResources() {
+			writeUnsupportedCapability(w, message.ID, "resources")
+			return
+		}
 		s.sessionListResourceTemplates(w, r, authority, current, message)
 	case "resources/read":
+		if !current.SupportsResources() {
+			writeUnsupportedCapability(w, message.ID, "resources")
+			return
+		}
 		s.sessionReadResource(w, r, authority, current, message)
 	case "prompts/list":
+		if !current.SupportsPrompts() {
+			writeUnsupportedCapability(w, message.ID, "prompts")
+			return
+		}
 		s.sessionListPrompts(w, r, authority, current, message)
 	case "prompts/get":
+		if !current.SupportsPrompts() {
+			writeUnsupportedCapability(w, message.ID, "prompts")
+			return
+		}
 		s.sessionGetPrompt(w, r, authority, current, message)
 	default:
 		if capability, ok := unsupportedCapability(message.Method); ok {
-			writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcMethodNotFound, message: "The " + capability + " capability is not supported at this endpoint.", data: rpcErrorData{Code: "unsupported_capability", Capability: capability}})
+			writeUnsupportedCapability(w, message.ID, capability)
 			return
 		}
 		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcMethodNotFound, message: "Method not found.", data: rpcErrorData{Code: "method_not_found"}})
