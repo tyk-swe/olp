@@ -290,7 +290,7 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 		{
 			name:            "drop_line",
 			snapshotMode:    routing.FidelityStrict,
-			guardrailAction: guardrail.Block,
+			guardrailAction: guardrail.Annotate,
 			headerAction:    batch.GuardrailActionDropLine,
 			wantDropped:     1,
 			wantItems:       1,
@@ -432,7 +432,7 @@ func TestBatchUploadDropLineRejectsAllLinesDropped(t *testing.T) {
 	for _, fidelity := range []string{routing.FidelityTransformed, routing.FidelityStrict} {
 		t.Run(fidelity, func(t *testing.T) {
 			t.Parallel()
-			h := newBatchUploadHarness(t, fidelity, guardrail.Block)
+			h := newBatchUploadHarness(t, fidelity, guardrail.Annotate)
 			form, fields := stageBatchForm(t, h.spool, input)
 
 			req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
@@ -474,7 +474,7 @@ func TestBatchUploadDropLineRejectsAllLinesDropped(t *testing.T) {
 func TestBatchUploadEmptyInputWithZeroDroppedLinesBypassesGuardrailBlock(t *testing.T) {
 	t.Parallel()
 
-	h := newBatchUploadHarness(t, routing.FidelityStrict, guardrail.Block)
+	h := newBatchUploadHarness(t, routing.FidelityStrict, guardrail.Annotate)
 	_, fields := stageBatchForm(t, h.spool, "")
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
@@ -500,4 +500,133 @@ func TestBatchUploadEmptyInputWithZeroDroppedLinesBypassesGuardrailBlock(t *test
 	if remaining := countSpoolFiles(t, h.spoolDir); remaining != 0 {
 		t.Errorf("remaining spool files = %d, want 0", remaining)
 	}
+}
+
+func TestBatchUploadGuardrailPolicyFloorEnforcement(t *testing.T) {
+	t.Parallel()
+
+	input := strings.Join([]string{
+		`{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"hello world"}]}}`,
+		`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"contains secret token"}]}}`,
+	}, "\n") + "\n"
+
+	downgradeCases := []struct {
+		name         string
+		policyAction guardrail.Action
+		headerAction batch.GuardrailAction
+	}{
+		{"monitor against block", guardrail.Block, batch.GuardrailActionMonitor},
+		{"redact_line against block", guardrail.Block, batch.GuardrailActionRedactLine},
+		{"drop_line against block", guardrail.Block, batch.GuardrailActionDropLine},
+		{"monitor against redact", guardrail.Redact, batch.GuardrailActionMonitor},
+	}
+
+	for _, tc := range downgradeCases {
+		t.Run("rejects "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newBatchUploadHarness(t, routing.FidelityTransformed, tc.policyAction)
+			form, fields := stageBatchForm(t, h.spool, input)
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+			req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+			req.Header.Set(batch.HeaderBatchGuardrailAction, string(tc.headerAction))
+			rec := httptest.NewRecorder()
+
+			x := h.entry.SessionCall(rec, req, wire.File, "unary")
+			h.entry.BindAuthority(x, h.auth)
+			route := h.route
+			x.Plan.Leg.BindRoute(&route, "")
+
+			h.surface.uploadBatchFile(rec, req, x, h.auth, &route, form, fields)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+			var payload struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("unmarshal error body failed: %v (body=%s)", err, rec.Body.String())
+			}
+			if payload.Error.Code != "guardrail_action_downgrade_forbidden" {
+				t.Errorf("error.code = %q, want %q (body=%s)", payload.Error.Code, "guardrail_action_downgrade_forbidden", rec.Body.String())
+			}
+			if got := h.upstream.Load(); got != 0 {
+				t.Errorf("upstream upload calls = %d, want 0", got)
+			}
+			if remaining := countSpoolFiles(t, h.spoolDir); remaining != 0 {
+				t.Errorf("remaining spool files = %d, want 0", remaining)
+			}
+		})
+	}
+
+	t.Run("allows block_batch stricter override against redact policy", func(t *testing.T) {
+		t.Parallel()
+		h := newBatchUploadHarness(t, routing.FidelityTransformed, guardrail.Redact)
+		form, fields := stageBatchForm(t, h.spool, input)
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+		req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+		req.Header.Set(batch.HeaderBatchGuardrailAction, string(batch.GuardrailActionBlockBatch))
+		rec := httptest.NewRecorder()
+
+		x := h.entry.SessionCall(rec, req, wire.File, "unary")
+		h.entry.BindAuthority(x, h.auth)
+		route := h.route
+		x.Plan.Leg.BindRoute(&route, "")
+
+		h.surface.uploadBatchFile(rec, req, x, h.auth, &route, form, fields)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+		}
+		var payload struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("unmarshal error body failed: %v (body=%s)", err, rec.Body.String())
+		}
+		if payload.Error.Code != "guardrail_blocked" {
+			t.Errorf("error.code = %q, want %q (body=%s)", payload.Error.Code, "guardrail_blocked", rec.Body.String())
+		}
+		if got := h.upstream.Load(); got != 0 {
+			t.Errorf("upstream upload calls = %d, want 0", got)
+		}
+		if remaining := countSpoolFiles(t, h.spoolDir); remaining != 0 {
+			t.Errorf("remaining spool files = %d, want 0", remaining)
+		}
+	})
+
+	t.Run("allows block_batch and monitor against annotate policy", func(t *testing.T) {
+		t.Parallel()
+		for _, hdr := range []batch.GuardrailAction{batch.GuardrailActionMonitor, batch.GuardrailActionBlockBatch} {
+			h := newBatchUploadHarness(t, routing.FidelityTransformed, guardrail.Annotate)
+			_, fields := stageBatchForm(t, h.spool, input)
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+			req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+			req.Header.Set(batch.HeaderBatchGuardrailAction, string(hdr))
+
+			x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
+			h.entry.BindAuthority(x, h.auth)
+			route := h.route
+			x.Plan.Leg.BindRoute(&route, "")
+
+			scanned, summary, e := h.surface.scanBatchUploadGuardrails(t.Context(), req, x, h.auth, &route, fields.file)
+			if e != nil {
+				t.Fatalf("header=%q scanBatchUploadGuardrails failed: %+v", hdr, e)
+			}
+			if scanned != fields.file {
+				t.Fatalf("header=%q expected original file part to be preserved", hdr)
+			}
+			if summary == nil || summary.Action != hdr || summary.FlaggedLines != 1 {
+				t.Fatalf("header=%q unexpected summary: %+v", hdr, summary)
+			}
+			h.surface.unstage(fields.file, "cleanup failed")
+		}
+	})
 }

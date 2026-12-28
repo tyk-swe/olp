@@ -545,9 +545,9 @@ func TestGeminiManagedBatchOutputGuardrails(t *testing.T) {
 		}
 	})
 
-	t.Run("drop_line omits violating Gemini managed line", func(t *testing.T) {
+	t.Run("drop_line omits violating Gemini managed line when policy floor allows", func(t *testing.T) {
 		t.Parallel()
-		f := newGuardrailDownloadFixture(t, "gemini", "gemini-generation", guardrail.Block, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		f := newGuardrailDownloadFixture(t, "gemini", "gemini-generation", guardrail.Redact, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(geminiResults))
 		}))
 		w := newDeadlineRecorder()
@@ -580,9 +580,9 @@ func TestGeminiManagedBatchOutputGuardrails(t *testing.T) {
 		}
 	})
 
-	t.Run("monitor delivers translated Gemini managed output unchanged", func(t *testing.T) {
+	t.Run("monitor delivers translated Gemini managed output unchanged when policy floor is monitor", func(t *testing.T) {
 		t.Parallel()
-		f := newGuardrailDownloadFixture(t, "gemini", "gemini-generation", guardrail.Block, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		f := newGuardrailDownloadFixture(t, "gemini", "gemini-generation", guardrail.Annotate, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(geminiResults))
 		}))
 		w := newDeadlineRecorder()
@@ -595,6 +595,135 @@ func TestGeminiManagedBatchOutputGuardrails(t *testing.T) {
 		body := w.Body.String()
 		if !strings.Contains(body, `"req-1"`) || !strings.Contains(body, `"req-2"`) || !strings.Contains(body, "secret") {
 			t.Fatalf("unexpected monitor output: %s", body)
+		}
+	})
+
+	t.Run("policy floor rejects downgrades before upstream fetch and allows stricter overrides on OpenAI and Gemini", func(t *testing.T) {
+		t.Parallel()
+
+		openaiResults := strings.Join([]string{
+			`{"custom_id":"req-1","response":{"status_code":200,"body":{"choices":[{"message":{"role":"assistant","content":"safe response"}}]}}}`,
+			`{"custom_id":"req-2","response":{"status_code":200,"body":{"choices":[{"message":{"role":"assistant","content":"leaked secret value"}}]}}}`,
+		}, "\n") + "\n"
+
+		providers := []struct {
+			name         string
+			providerKind string
+			profileID    string
+			body         string
+			res          func() *resources.Resource
+		}{
+			{
+				name:         "openai",
+				providerKind: "openai_compatible",
+				profileID:    "compatible-chat",
+				body:         openaiResults,
+				res: func() *resources.Resource {
+					return &resources.Resource{
+						Kind:       resources.KindFile,
+						RouteSlug:  "batch-route",
+						UpstreamID: "file_out",
+						Metadata:   json.RawMessage(`{"upstream_model":"test-model","role":"output"}`),
+					}
+				},
+			},
+			{
+				name:         "gemini",
+				providerKind: "gemini",
+				profileID:    "gemini-generation",
+				body:         geminiResults,
+				res:          geminiOutputRes,
+			},
+		}
+
+		downgradeCases := []struct {
+			name         string
+			policyAction guardrail.Action
+			headerAction batch.GuardrailAction
+		}{
+			{"monitor against block", guardrail.Block, batch.GuardrailActionMonitor},
+			{"redact_line against block", guardrail.Block, batch.GuardrailActionRedactLine},
+			{"drop_line against block", guardrail.Block, batch.GuardrailActionDropLine},
+			{"monitor against redact", guardrail.Redact, batch.GuardrailActionMonitor},
+		}
+
+		for _, prov := range providers {
+			for _, tc := range downgradeCases {
+				t.Run(prov.name+"/"+tc.name, func(t *testing.T) {
+					t.Parallel()
+					f := newGuardrailDownloadFixture(t, prov.providerKind, prov.profileID, tc.policyAction, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						_, _ = w.Write([]byte(prov.body))
+					}))
+					w := newDeadlineRecorder()
+					req := httptest.NewRequest(http.MethodGet, "/v1/files/file_out/content", nil)
+					req.Header.Set(batch.HeaderBatchGuardrailAction, string(tc.headerAction))
+					x := f.surface.kernel.Entry.SessionCall(w, req, wire.File, "unary")
+					err := f.surface.serveFileContent(t.Context(), w, req, x, f.authority, prov.res(), f.pin, f.route)
+					if err == nil || err.Status != http.StatusBadRequest || err.Code != "guardrail_action_downgrade_forbidden" {
+						t.Fatalf("err = %+v, want 400 guardrail_action_downgrade_forbidden", err)
+					}
+					if hits := f.hits.Load(); hits != 0 {
+						t.Fatalf("upstream hit %d times, want 0", hits)
+					}
+					if strings.Contains(w.Body.String(), "secret") {
+						t.Fatalf("blocked token leaked in response body: %s", w.Body.String())
+					}
+				})
+			}
+
+			t.Run(prov.name+"/block_batch stricter override against redact blocks output", func(t *testing.T) {
+				t.Parallel()
+				f := newGuardrailDownloadFixture(t, prov.providerKind, prov.profileID, guardrail.Redact, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = w.Write([]byte(prov.body))
+				}))
+				w := newDeadlineRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/v1/files/file_out/content", nil)
+				req.Header.Set(batch.HeaderBatchGuardrailAction, string(batch.GuardrailActionBlockBatch))
+				x := f.surface.kernel.Entry.SessionCall(w, req, wire.File, "unary")
+				err := f.surface.serveFileContent(t.Context(), w, req, x, f.authority, prov.res(), f.pin, f.route)
+				if err == nil || err.Code != "guardrail_blocked" {
+					t.Fatalf("err = %+v, want guardrail_blocked", err)
+				}
+				if strings.Contains(w.Body.String(), "secret") {
+					t.Fatalf("secret leaked in response body: %s", w.Body.String())
+				}
+			})
+
+			t.Run(prov.name+"/block_batch stricter override against annotate succeeds", func(t *testing.T) {
+				t.Parallel()
+				f := newGuardrailDownloadFixture(t, prov.providerKind, prov.profileID, guardrail.Annotate, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = w.Write([]byte(prov.body))
+				}))
+				w := newDeadlineRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/v1/files/file_out/content", nil)
+				req.Header.Set(batch.HeaderBatchGuardrailAction, string(batch.GuardrailActionBlockBatch))
+				x := f.surface.kernel.Entry.SessionCall(w, req, wire.File, "unary")
+				if err := f.surface.serveFileContent(t.Context(), w, req, x, f.authority, prov.res(), f.pin, f.route); err != nil {
+					t.Fatalf("serveFileContent failed: %+v", err)
+				}
+				if w.Code != http.StatusOK {
+					t.Fatalf("status = %d, want 200", w.Code)
+				}
+			})
+
+			t.Run(prov.name+"/no guardrail engine allows monitor and block_batch", func(t *testing.T) {
+				t.Parallel()
+				for _, hdr := range []batch.GuardrailAction{batch.GuardrailActionMonitor, batch.GuardrailActionBlockBatch} {
+					f := newGuardrailDownloadFixture(t, prov.providerKind, prov.profileID, "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						_, _ = w.Write([]byte(prov.body))
+					}))
+					w := newDeadlineRecorder()
+					req := httptest.NewRequest(http.MethodGet, "/v1/files/file_out/content", nil)
+					req.Header.Set(batch.HeaderBatchGuardrailAction, string(hdr))
+					x := f.surface.kernel.Entry.SessionCall(w, req, wire.File, "unary")
+					if err := f.surface.serveFileContent(t.Context(), w, req, x, f.authority, prov.res(), f.pin, f.route); err != nil {
+						t.Fatalf("header=%q serveFileContent failed: %+v", hdr, err)
+					}
+					if w.Code != http.StatusOK {
+						t.Fatalf("header=%q status = %d, want 200", hdr, w.Code)
+					}
+				}
+			})
 		}
 	})
 

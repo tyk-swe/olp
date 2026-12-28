@@ -239,12 +239,12 @@ func (s surface) applyBatchUploadGuardrails(ctx context.Context, r *http.Request
 
 func (s surface) scanBatchUploadGuardrails(ctx context.Context, r *http.Request, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, file *staging.Part) (*staging.Part, *batch.GuardrailSummary, *fault.Error) {
 	engine := x.Snapshot().GuardrailEngine(route.Slug, authority.ID)
-	if engine == nil || !engine.HasPhase(guardrail.Input) {
-		return file, nil, nil
-	}
 	action, e := resolveBatchGuardrailAction(r, engine, guardrail.Input)
 	if e != nil {
 		return nil, nil, e
+	}
+	if engine == nil || !engine.HasPhase(guardrail.Input) {
+		return file, nil, nil
 	}
 	var summary batch.GuardrailSummary
 	panicFault := fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch file could not be scanned by guardrails.")
