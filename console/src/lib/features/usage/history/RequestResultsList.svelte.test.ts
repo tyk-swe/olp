@@ -503,4 +503,61 @@ describe('RequestResultsList accessible names', () => {
 
     expect(labelContentNameMismatches(target)).toEqual([]);
   });
+
+  it('renders LiveRefreshControl with Off/10s/30s cadences, Last checked timestamp, pauseReason on older pages, and refresh announcements', async () => {
+    serve(() => json({ items: sampleRequests, next_cursor: null }), ['read', 'usage']);
+    const listState = $state(requestUrl.state(new URLSearchParams()));
+    const onPollChange = vi.fn();
+
+    const { target, value: component } = mountState(
+      ({ target }) => {
+        const requests = createQuery(() => ({
+          queryKey: ['requests', 'live-refresh-control'],
+          queryFn: ({ signal }) => listRequests({ limit: 50 }, signal)
+        }));
+        return mount(RequestResultsList, {
+          target,
+          props: {
+            requests,
+            listState,
+            queryProblem: null,
+            exporting: false,
+            exportError: '',
+            pollInterval: 10_000,
+            onPollChange,
+            onExport: () => {}
+          },
+          context: getAllContexts()
+        });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      const status = target.querySelector('.live-refresh-status');
+      expect(status?.textContent).toContain('Refreshes every 10 seconds.');
+      expect(status?.textContent).toContain('Last checked');
+    });
+
+    const radios = [...target.querySelectorAll<HTMLInputElement>('.live-refresh input[type="radio"]')];
+    expect(radios.map((input) => input.closest('label')?.textContent?.trim())).toEqual(['Off', '10s', '30s']);
+    expect(radios[1].checked).toBe(true);
+
+    radios[2].click();
+    expect(onPollChange).toHaveBeenLastCalledWith(30_000);
+
+    listState.cursor = 'older-page-cursor';
+    await eventually(() => {
+      const status = target.querySelector('.live-refresh-status');
+      expect(status?.textContent).toContain('Live paused on older page.');
+      expect(status?.textContent).toContain('Last checked');
+    });
+
+    clickButton(target, 'Refresh');
+    await eventually(() => {
+      const liveRegion = target.querySelector('.live-refresh [role="status"]');
+      expect(liveRegion?.textContent).toContain('Refreshed. Last checked');
+    });
+  });
 });

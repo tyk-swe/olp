@@ -342,6 +342,14 @@ describe('sticky header and bulk bar scroll-padding tokens and rules', () => {
     new URL('../lib/features/identity/users/MembersPanel.svelte', import.meta.url),
     'utf8'
   );
+  const modelInventoryWorkspaceSvelte = readFileSync(
+    new URL('../lib/features/providers/provider-models/ModelInventoryWorkspace.svelte', import.meta.url),
+    'utf8'
+  );
+  const requestResultsListSvelte = readFileSync(
+    new URL('../lib/features/usage/history/RequestResultsList.svelte', import.meta.url),
+    'utf8'
+  );
   const bulkRoutePublishPanelSvelte = readFileSync(
     new URL('../lib/features/routes/BulkRoutePublishPanel.svelte', import.meta.url),
     'utf8'
@@ -368,6 +376,15 @@ describe('sticky header and bulk bar scroll-padding tokens and rules', () => {
     expect(apiKeyInventorySvelte).not.toMatch(/\.bulk-bar-wrapper\s*\{/);
     expect(membersPanelSvelte).toContain('<BulkActionBar');
     expect(membersPanelSvelte).not.toMatch(/\.bulk-actions\s*\{/);
+    expect(modelInventoryWorkspaceSvelte).toContain('<BulkActionBar');
+    expect(modelInventoryWorkspaceSvelte).not.toMatch(/\.bulk-action-bar\s*\{/);
+    expect(modelInventoryWorkspaceSvelte).not.toMatch(/\.bulk-actions\s*\{/);
+  });
+
+  it('standardizes request log live refresh controls through LiveRefreshControl', () => {
+    expect(requestResultsListSvelte).toContain('<LiveRefreshControl');
+    expect(requestResultsListSvelte).not.toContain('<SegmentedRadioGroup');
+    expect(requestResultsListSvelte).not.toMatch(/\.poll-paused\s*\{/);
   });
 
   it('applies sticky table header scroll-padding-top to BulkRoutePublishPanel preview container', () => {

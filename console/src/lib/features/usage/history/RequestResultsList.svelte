@@ -3,8 +3,8 @@
   import Callout from '#lib/components/Callout.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import InfoPopover from '#lib/components/InfoPopover.svelte';
+  import LiveRefreshControl, { type LiveRefreshIntervalOption } from '#lib/components/LiveRefreshControl.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
-  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
   import SessionTimeline from './SessionTimeline.svelte';
   import { resolve } from '$app/paths';
@@ -17,11 +17,11 @@
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
 
-  const POLL_OPTIONS = [
-    { value: 'off', label: 'Off' },
-    { value: '10000', label: 'Live: 10s' },
-    { value: '30000', label: 'Live: 30s' }
-  ] as const;
+  const POLL_OPTIONS: readonly LiveRefreshIntervalOption[] = [
+    { value: false, label: 'Off' },
+    { value: 10_000, label: '10s' },
+    { value: 30_000, label: '30s' }
+  ];
 
   let {
     requests,
@@ -51,7 +51,6 @@
 
   const empty = $derived(requests.data?.items.length === 0 && listState.history.length === 0);
   const resultsShown = $derived(!requests.isPending && !requests.isError && !empty);
-  const pollValue = $derived(pollInterval === false ? 'off' : String(pollInterval));
   const pollPaused = $derived(pollInterval !== false && Boolean(listState.cursor));
   const sessionActive = $derived(Boolean(!queryProblem && listState.applied.session_id));
   let timeline = $state<ReturnType<typeof SessionTimeline>>();
@@ -72,14 +71,13 @@
     return Boolean(item.error_class) || (item.status_code != null && item.status_code >= 400);
   }
 
-  function refresh() {
-    void requests.refetch();
+  async function refresh() {
     timeline?.refresh();
+    await requests.refetch();
   }
 
-  function handlePollChange(value: string) {
-    if (value === '10000') onPollChange(10_000);
-    else if (value === '30000') onPollChange(30_000);
+  function handlePollChange(interval: number | false) {
+    if (interval === 10_000 || interval === 30_000) onPollChange(interval);
     else onPollChange(false);
   }
 
@@ -234,16 +232,15 @@
       {/if}
     </p>
     <div class="page-actions">
-      {#if pollPaused}
-        <span class="poll-paused muted" role="status">Live paused on older page</span>
-      {/if}
-      <SegmentedRadioGroup
-        label="Live refresh"
-        name="request_poll_interval"
-        hideLabel
-        value={pollValue}
-        items={POLL_OPTIONS}
-        onChange={handlePollChange}
+      <LiveRefreshControl
+        small
+        intervalOptions={POLL_OPTIONS}
+        selectedInterval={pollInterval}
+        onIntervalChange={handlePollChange}
+        pauseReason={pollPaused ? 'Live paused on older page' : undefined}
+        refreshing={requests.isFetching}
+        lastUpdatedAt={requests.dataUpdatedAt}
+        onRefresh={refresh}
       />
       <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
       {#if onExportJsonl}
@@ -251,7 +248,6 @@
           {exportingJsonl ? 'Exporting JSONL…' : 'Export JSONL'}
         </Button>
       {/if}
-      <Button small onclick={refresh} busy={requests.isFetching}>Refresh</Button>
     </div>
   </div>
   {#if exportError}<div class="export-problem">
@@ -393,9 +389,6 @@
 <style>
   .export-problem {
     margin-bottom: 0.75rem;
-  }
-  .poll-paused {
-    font-size: var(--text-caption);
   }
   .capture-note.capture-note {
     display: inline-flex;
