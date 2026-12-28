@@ -20,7 +20,11 @@
   import { applyModelChange } from '../models/providerModelActions';
   import { refreshProviderChange } from '../providerChanges';
 
-  let { entry, onClose }: { entry: ProviderModelInventory; onClose: () => void } = $props();
+  let {
+    entry,
+    onClose,
+    onSaved
+  }: { entry: ProviderModelInventory; onClose: () => void; onSaved?: () => void | Promise<void> } = $props();
   const client = useQueryClient();
   const action = useAction();
   const intent = useMutationIntent();
@@ -73,6 +77,7 @@
       async (receipt) => {
         if (!receipt) return;
         const refreshed = await refreshProviderChange(client, receipt.change);
+        await onSaved?.();
         if (!current()) return;
         baseline = [...selected].sort();
         notify(refreshed.kind === 'refreshed' ? receipt.notice : refreshed.message);

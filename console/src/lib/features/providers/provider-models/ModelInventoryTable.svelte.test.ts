@@ -225,3 +225,51 @@ it('keeps column layout classes aligned when row selection is disabled', () => {
   expect(target.querySelectorAll('tbody td.select-col')).toHaveLength(0);
   expect(target.querySelectorAll('tbody td.model-col')).toHaveLength(2);
 });
+
+it('links listed prices to /pricing/sources and unlisted rows to /pricing/rate-cards', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: false,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  const priceCells = [...target.querySelectorAll<HTMLTableCellElement>('td.price-cell')];
+  const listedLink = priceCells[0].querySelector<HTMLAnchorElement>('a.table-link');
+  const unlistedLink = priceCells[1].querySelector<HTMLAnchorElement>('a.table-link');
+
+  expect(listedLink?.getAttribute('href')).toBe('/pricing/sources');
+  expect(listedLink?.textContent?.trim()).toBe('$2.50 / $10.00');
+  expect(unlistedLink?.getAttribute('href')).toBe('/pricing/rate-cards');
+  expect(unlistedLink?.textContent?.trim()).toBe('Unlisted');
+});
+
+it('hides the Provider column when showProvider is false', () => {
+  const { target } = mountWithState(ModelInventoryTable, {
+    inventory,
+    canManage: true,
+    canPublish: true,
+    showProvider: false,
+    busy: false,
+    updating: false,
+    eligibilityVersion: 0,
+    onEdit: vi.fn(),
+    onToggle: vi.fn()
+  });
+
+  const headerClasses = [...target.querySelectorAll<HTMLTableCellElement>('thead th')].map((th) => th.className.trim());
+  expect(headerClasses).toEqual([
+    'select-col',
+    'model-col',
+    'num-col',
+    'num-col',
+    'price-cell',
+    'capabilities-col',
+    'eligibility-col',
+    'route-col'
+  ]);
+  expect(target.querySelectorAll('tbody td.provider-col')).toHaveLength(0);
+});
