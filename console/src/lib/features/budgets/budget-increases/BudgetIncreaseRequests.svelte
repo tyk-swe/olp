@@ -1,5 +1,7 @@
 <script lang="ts">
+  import EntityName from '#lib/components/EntityName.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import { projectLookup } from '#lib/domain/entityLookup.svelte.js';
   import { projectOptions } from '#lib/domain/projects/api.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
@@ -21,6 +23,13 @@
     type IncreaseRequestInput
   } from './api';
   import { amountError, budgetWindowLabels } from './increaseDraft';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
+  import { notify } from '#lib/components/toasts.svelte.js';
 
   type IncreaseRequestField = keyof IncreaseRequestInput;
   const increaseRequestServerFields: Readonly<Record<string, IncreaseRequestField>> = {
@@ -48,15 +57,12 @@
       () => body
     );
   }
-  import Button from '#lib/components/Button.svelte';
-  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import FormDialog from '#lib/components/FormDialog.svelte';
-  import QueryTable from '#lib/components/QueryTable.svelte';
-  import StatusBadge from '#lib/components/StatusBadge.svelte';
-  import { emptyCursorHistory } from '#lib/listing/pagination.js';
-  import { notify } from '#lib/components/toasts.svelte.js';
+
+  let { embedded = false, creating = $bindable(false) }: { embedded?: boolean; creating?: boolean } = $props();
+
   const access = useRole();
   const client = useQueryClient();
+  const projects = projectLookup();
   const pagination = $state(emptyCursorHistory());
   const query = createQuery(() => ({
     queryKey: budgetIncreaseKeys.requestPage(pagination.cursor),
@@ -67,10 +73,16 @@
   const canRequest = $derived(access.allows('POST /api/v1/budget-increase-requests'));
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
   const canReview = $derived(access.allows('POST /api/v1/budget-increase-requests/{request_id}/approve'));
-  let creating = $state(false);
   const draft = $state(increaseRequestDraft());
   let baseline = $state.raw(increaseRequestDraft());
   const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
+
+  $effect(() => {
+    if (creating) {
+      baseline = $state.snapshot(draft);
+    }
+  });
+
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: budgetIncreaseKeys.requestsRoot });
     await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root });
@@ -115,21 +127,7 @@
     status === 'approved' ? 'success' : status === 'pending' ? 'warning' : 'neutral';
 </script>
 
-<section class="section">
-  <div class="section-heading">
-    <h2>Increase requests</h2>
-    {#if canRequest}<div class="page-actions">
-        <Button
-          variant={canCreate ? 'secondary' : 'primary'}
-          onclick={() => {
-            baseline = $state.snapshot(draft);
-            creating = true;
-          }}
-        >
-          Request increase
-        </Button>
-      </div>{/if}
-  </div>
+{#snippet content()}
   {#if !creating}<FormErrorSummary message={decide.error} />{/if}
   {#if canRequest && creating}
     <FormDialog
@@ -187,7 +185,9 @@
   {/if}
   {#snippet emptyAction()}
     {#if canRequest}
-      <Button variant={canCreate ? 'secondary' : 'primary'} onclick={() => (creating = true)}>Request increase</Button>
+      <Button variant={embedded || !canCreate ? 'primary' : 'secondary'} onclick={() => (creating = true)}>
+        Request increase
+      </Button>
     {/if}
   {/snippet}
   <QueryTable
@@ -208,7 +208,8 @@
     busy={query.isPlaceholderData}
   >
     {#snippet row(item)}
-      <td><code class="mono">{item.project_id}</code></td>
+      {@const projectLabel = projects.name(item.project_id) ?? item.project_id}
+      <td><EntityName id={item.project_id} lookup={projects} /></td>
       <td>
         +${item.amount}<span class="muted">
           {budgetWindowLabels[item.window_kind]} window on a ${item.base_cap}
@@ -231,7 +232,7 @@
               variant="quiet"
               small
               disabled={decide.busy || query.isPlaceholderData}
-              srContext={`budget increase for ${item.project_id}`}
+              srContext={`budget increase for ${projectLabel}`}
               onclick={() => decideRequest(item, 'approve')}
             >
               Approve
@@ -241,7 +242,7 @@
             variant="danger"
             small
             disabled={decide.busy || query.isPlaceholderData}
-            srContext={`budget increase for ${item.project_id}`}
+            srContext={`budget increase for ${projectLabel}`}
             onclick={() => decideRequest(item, 'decline')}
           >
             Decline
@@ -250,10 +251,31 @@
       </td>
     {/snippet}
   </QueryTable>
-</section>
+{/snippet}
+
+{#if embedded}
+  {@render content()}
+{:else}
+  <section class="section">
+    <div class="section-heading">
+      <h2>Increase requests</h2>
+      {#if canRequest}<div class="page-actions">
+          <Button
+            variant={canCreate ? 'secondary' : 'primary'}
+            onclick={() => {
+              baseline = $state.snapshot(draft);
+              creating = true;
+            }}
+          >
+            Request increase
+          </Button>
+        </div>{/if}
+    </div>
+    {@render content()}
+  </section>
+{/if}
 
 <style>
-  td code,
   .muted {
     display: block;
     overflow-wrap: anywhere;

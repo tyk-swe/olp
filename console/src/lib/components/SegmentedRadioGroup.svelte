@@ -1,7 +1,15 @@
 <script lang="ts">
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
   import type { IconName } from '#lib/components/icons.js';
-  type Item = { value: string; label: string; icon?: IconName };
+  type Item = {
+    value: string;
+    label: string;
+    icon?: IconName;
+    badge?: string | number;
+    badgeTone?: StatusTone;
+    badgeSrLabel?: string;
+  };
   let {
     label,
     name,
@@ -39,6 +47,14 @@
         <span class={['segment', { 'icon-only': iconsOnly && item.icon }]}>
           {#if item.icon}<NavIcon name={item.icon} size={16} />{/if}
           <span class:sr-only={iconsOnly && item.icon}>{item.label}</span>
+          {#if item.badge !== undefined && !iconsOnly}
+            <StatusBadge
+              label={String(item.badge)}
+              tone={item.badgeTone ?? 'warning'}
+              srLabel={item.badgeSrLabel}
+              class="segment-badge"
+            />
+          {/if}
         </span>
       </label>
     {/each}
