@@ -644,10 +644,7 @@ func nanosRange(startedNanos, endedNanos int64, fallback time.Time) (uint64, uin
 	if start < 0 {
 		start = 0
 	}
-	end := endedNanos
-	if end < start {
-		end = start
-	}
+	end := max(endedNanos, start)
 	return uint64(start), uint64(end)
 }
 
