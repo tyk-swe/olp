@@ -71,6 +71,7 @@ jobs:
             operations_docs:
               - 'docs/operate/operations.md'
             api_docs:
+              - 'docs/develop/gateway.md'
               - 'docs/develop/security.md'
               - 'docs/operate/automation.md'
               - 'docs/use/access.md'
