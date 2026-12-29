@@ -742,6 +742,187 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
       expect(resetBodies).toEqual([{ model: 'claude-sonnet-4-20250514' }, { model: 'gpt-4o' }, {}])
     );
   });
+
+  it('folds optional limit controls into collapsed disclosures on create and auto-opens disclosures with validation errors', async () => {
+    serve(routes({ '/api/v1/auth/capabilities': capabilities, 'GET /api/v1/routes': { items: [] } }), ['read', 'keys']);
+
+    navigation.currentPath = '/keys/new';
+    const { target } = mountWithState(ApiKeyEditorPage, { RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Create and show key')).toBeDefined());
+
+    const limitsSection = target.querySelector('section[aria-labelledby="limits-heading"]')!;
+    const expandedBudgetControls = [...limitsSection.querySelectorAll('input, select')].filter(
+      (el) => !el.closest('details')
+    );
+    expect(expandedBudgetControls).toHaveLength(3);
+
+    const budgetDisclosures = [...limitsSection.querySelectorAll('details')];
+    expect(budgetDisclosures.map((d) => d.querySelector('summary')?.textContent?.trim())).toEqual([
+      'Additional rate & budget limits',
+      'Workflow run limits',
+      'Templates, scoped limits & alerts'
+    ]);
+    expect(budgetDisclosures.every((d) => !d.open)).toBe(true);
+
+    // Fill required basics, enter an invalid value inside the collapsed disclosure, and submit
+    setFieldValue(findControl(target, 'Key name'), 'basic-key');
+    findControl(target, 'All routes in scope', HTMLInputElement).click();
+    const dailyBudget = findControl(target, 'Daily cost budget', HTMLInputElement);
+    setFieldValue(dailyBudget, '-10');
+
+    submitForm(target);
+    await eventually(() => {
+      expect(dailyBudget.closest('details')?.open).toBe(true);
+      expect(dailyBudget.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(dailyBudget);
+    });
+  });
+
+  it('embeds routing policy override inside the edit form and saves key and routing policy sequentially with the refreshed ETag', async () => {
+    const patchHeaders: string[] = [];
+    const putHeaders: string[] = [];
+    const putBodies: unknown[] = [];
+    let currentEtag = 'etag-1';
+    const richKey = apiKey({
+      ...baseKey,
+      etag: currentEtag,
+      tokens_per_minute: 50000,
+      budget: {
+        ...baseKey.budget,
+        daily: { ...baseKey.budget.daily, limit: '25.00' },
+        monthly: { ...baseKey.budget.monthly, limit: '100.00' }
+      },
+      run_limits: { max_iterations: 8 },
+      route_limits: { 'openai/gpt-4o': { daily_cost_limit: '10.00' } }
+    });
+
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${richKey.id}`]: () => ({ ...richKey, etag: currentEtag }),
+        [`PATCH /api/v1/api-keys/${richKey.id}`]: async (request) => {
+          patchHeaders.push(request.headers.get('if-match') ?? '');
+          currentEtag = 'etag-2';
+          return { etag: currentEtag, runtime_generation: runtimeGeneration };
+        },
+        [`GET /api/v1/routing-policies/api-key/${richKey.id}`]: () => ({
+          etag: currentEtag,
+          policy: { allowed_strategies: ['weighted'], constraints: {}, defaults: {} }
+        }),
+        [`PUT /api/v1/routing-policies/api-key/${richKey.id}`]: async (request) => {
+          const ifMatch = request.headers.get('if-match') ?? '';
+          putHeaders.push(ifMatch);
+          if (ifMatch !== `"${currentEtag}"`) return problem(412, 'ETag mismatch');
+          const body = await request.json();
+          putBodies.push(body);
+          currentEtag = 'etag-3';
+          return { etag: currentEtag, policy: body };
+        }
+      }),
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeyEditorPage, { keyId: richKey.id, RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Save and publish')).toBeDefined());
+
+    // Configured-count badges appear on collapsed disclosures
+    const summaryText = (label: string) =>
+      [...target.querySelectorAll('details > summary')]
+        .find((s) => s.textContent?.includes(label))
+        ?.querySelector('.badge')
+        ?.textContent?.trim();
+    expect(summaryText('Additional rate & budget limits')).toBe('2 configured');
+    expect(summaryText('Workflow run limits')).toBe('1 configured');
+    expect(summaryText('Templates, scoped limits & alerts')).toBe('1 configured');
+
+    // Routing policy override is inside the main form without nested <form> or standalone save button
+    const mainForm = target.querySelector('form.key-form')!;
+    const routingSummary = [...mainForm.querySelectorAll<HTMLElement>('details > summary')].find((s) =>
+      s.textContent?.includes('Routing policy override')
+    )!;
+    expect(routingSummary).toBeDefined();
+    routingSummary.click();
+
+    const latencyCheckbox = await eventually(() => findControl(target, 'Latency', HTMLInputElement));
+    expect(mainForm.querySelectorAll('form')).toHaveLength(0);
+    expect(findButton(target, 'Save routing policy')).toBeUndefined();
+
+    // Edit both a key field and a routing override; Save and publish stays enabled
+    setFieldValue(findControl(target, 'Monthly cost budget', HTMLInputElement), '250.00');
+    latencyCheckbox.click();
+
+    await eventually(() => expect(summaryText('Routing policy override')).toBe('Unsaved edits'));
+    const saveButton = findButton(target, 'Save and publish')!;
+    expect(saveButton.disabled).toBe(false);
+    expect(target.textContent).not.toContain('Save the routing policy before publishing this key.');
+
+    submitForm(target);
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys'));
+    expect(patchHeaders).toEqual(['"etag-1"']);
+    expect(putHeaders).toEqual(['"etag-2"']);
+    expect(putBodies).toEqual([{ allowed_strategies: ['weighted', 'latency'], constraints: {}, defaults: {} }]);
+  });
+
+  it('preserves routing edits, shows a partial-failure banner, and retries cleanly with the refreshed ETag when routing save fails', async () => {
+    const patchHeaders: string[] = [];
+    const putHeaders: string[] = [];
+    let currentEtag = 'etag-1';
+    let routingAttempts = 0;
+
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        [`GET /api/v1/api-keys/${baseKey.id}`]: () => ({ ...baseKey, etag: currentEtag }),
+        [`PATCH /api/v1/api-keys/${baseKey.id}`]: async (request) => {
+          patchHeaders.push(request.headers.get('if-match') ?? '');
+          currentEtag = `etag-${patchHeaders.length + 1}`;
+          return { etag: currentEtag, runtime_generation: runtimeGeneration };
+        },
+        [`GET /api/v1/routing-policies/api-key/${baseKey.id}`]: () => ({
+          etag: currentEtag,
+          policy: { allowed_strategies: ['weighted'], constraints: {}, defaults: {} }
+        }),
+        [`PUT /api/v1/routing-policies/api-key/${baseKey.id}`]: async (request) => {
+          routingAttempts += 1;
+          const ifMatch = request.headers.get('if-match') ?? '';
+          putHeaders.push(ifMatch);
+          if (routingAttempts === 1) return problem(400, 'Routing strategy conflict');
+          if (ifMatch !== `"${currentEtag}"`) return problem(412, 'ETag mismatch');
+          const body = await request.json();
+          currentEtag = 'etag-final';
+          return { etag: currentEtag, policy: body };
+        }
+      }),
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Save and publish')).toBeDefined());
+
+    const routingSummary = [...target.querySelectorAll<HTMLElement>('details > summary')].find((s) =>
+      s.textContent?.includes('Routing policy override')
+    )!;
+    routingSummary.click();
+    const latencyCheckbox = await eventually(() => findControl(target, 'Latency', HTMLInputElement));
+
+    setFieldValue(findControl(target, 'Monthly cost budget', HTMLInputElement), '300.00');
+    latencyCheckbox.click();
+    await eventually(() => expect(latencyCheckbox.checked).toBe(true));
+
+    submitForm(target);
+    await eventually(() =>
+      expect(target.textContent).toContain('API key saved, but routing policy override could not be updated.')
+    );
+    expect(navigation.navigated).toEqual([]);
+    expect(findControl(target, 'Latency', HTMLInputElement).checked).toBe(true);
+    expect(findButton(target, 'Save and publish')?.disabled).toBe(false);
+
+    // Retry Save and publish -> uses refreshed ETag from first PATCH and succeeds
+    submitForm(target);
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys'));
+    expect(patchHeaders).toEqual(['"etag-1"', '"etag-2"']);
+    expect(putHeaders).toEqual(['"etag-2"', '"etag-3"']);
+  });
 });
 
 it('opens one key without reading the key list', async () => {

@@ -72,6 +72,8 @@
     id,
     resourceEtag = '',
     canManage,
+    disabled = false,
+    embedded = false,
     dirty = $bindable(false),
     busy = $bindable(false),
     onSaved = () => {}
@@ -80,6 +82,8 @@
     id: string;
     resourceEtag?: string;
     canManage: boolean;
+    disabled?: boolean;
+    embedded?: boolean;
     dirty?: boolean;
     busy?: boolean;
     onSaved?: (etag: string, previousEtag: string) => void | Promise<void>;
@@ -91,7 +95,7 @@
   let loadedResource = $state('');
   let sections = $state({ constraints: '{}', defaults: '{}' });
   let constraintsOpen = $state(false);
-  let form = $state<HTMLFormElement>();
+  let form = $state<HTMLElement>();
   const saveMutation = useMutation();
   let actionSerial = 0;
   let editSerial = 0;
@@ -219,14 +223,39 @@
       saveMutation.check(formProblem('Correct the policy JSON before changing fields.'));
     }
   }
-  export async function save(event?: SubmitEvent) {
-    event?.preventDefault();
-    if (!canManage || !policy.data || conflict || busy || policy.isFetching || invalidSections) return;
+  export function validate(): boolean {
+    if (conflict) {
+      saveMutation.check(formProblem('Reload the latest saved routing policy before saving.'));
+      return false;
+    }
+    if (invalidSections) {
+      saveMutation.check(formProblem('Enter valid JSON objects in both preference sections before saving.'));
+      return false;
+    }
+    if (parseJsonObject(text) === null) {
+      saveMutation.check(formProblem('Enter a valid routing policy.'));
+      return false;
+    }
+    return true;
+  }
+
+  export async function save(options?: {
+    etag?: string;
+    silent?: boolean;
+  }): Promise<{ ok: boolean; etag?: string; error?: string }> {
+    if (!canManage || !policy.data || conflict || busy || policy.isFetching || invalidSections) {
+      const error = conflict
+        ? 'Reload the latest saved routing policy before saving.'
+        : invalidSections
+          ? 'Enter valid JSON objects in both preference sections before saving.'
+          : 'Routing policy is not ready to save.';
+      return { ok: false, error };
+    }
     const parsed = parseJsonObject(text);
     if (!parsed) {
       saveMutation.check(formProblem('Enter a valid routing policy.'));
       if (form) await focusFormError(form);
-      return;
+      return { ok: false, error: 'Enter a valid routing policy.' };
     }
     const body = parsed as Policy;
     const actionScope = scope;
@@ -238,30 +267,41 @@
     const isCurrent = () => alive() && action === actionSerial && resource === `${scope}:${id}`;
     busy = true;
     staged = false;
-    const previousEtag = policy.data.etag;
+    const previousEtag = options?.etag ?? policy.data.etag;
+    let savedEtag: string | undefined;
     const accepted = await saveMutation.submit(
       [actionScope, actionId, previousEtag, body] as const,
       (input, requestId) => replaceRoutingPolicy(...input, requestId),
       async (saved, current) => {
         if (!isCurrent() || !current()) return;
+        savedEtag = saved.etag;
         dirty = editSerial !== submittedEdit;
         baseline = JSON.stringify(saved.policy, null, 2);
         await onSaved(saved.etag, previousEtag);
         if (!isCurrent()) return;
-        await policy.refetch();
-        if (!isCurrent()) return;
-        if (actionScope === 'route-draft') staged = true;
-        else notify('Routing policy published.');
+        if (!options?.silent) {
+          await policy.refetch();
+          if (!isCurrent()) return;
+          if (actionScope === 'route-draft') staged = true;
+          else notify('Routing policy published.');
+        }
       },
       { failure: (e) => errorMessage(e, 'Enter a valid routing policy.') }
     );
     if (isCurrent()) busy = false;
-    return accepted && isCurrent() && !dirty;
+    if (accepted && isCurrent() && !dirty) {
+      return { ok: true, etag: savedEtag };
+    }
+    return { ok: false, error: saveMutation.error || 'Routing policy could not be saved.' };
+  }
+
+  function handleSubmit(event: SubmitEvent) {
+    event.preventDefault();
+    void save();
   }
 </script>
 
-<section class="card stack-card">
-  <h2>Provider routing policy</h2>
+{#snippet editorBody()}
   <QueryError query={policy} message="Policy could not be loaded." />
   <FormErrorSummary message={saveMutation.error} />
   {#if invalidSections}
@@ -270,19 +310,19 @@
   {#if conflict || saveMutation.error || invalidSections}<Callout tone="warning">
       Your input is preserved. Reload to use the latest saved policy.
       {#snippet actions()}
-        <Button small busy={policy.isFetching} disabled={busy} onclick={reload}>Reload policy</Button>
+        <Button small busy={policy.isFetching} disabled={busy || disabled} onclick={reload}>Reload policy</Button>
       {/snippet}
     </Callout>{/if}
   {#if staged}<Callout tone="success">Routing policy staged. Activate the route to apply it.</Callout>{/if}
   {#if policy.data}
-    <form novalidate bind:this={form} onsubmit={save}>
-      <fieldset disabled={!canManage || busy || policy.isFetching}>
+    {#snippet policyFieldset()}
+      <fieldset disabled={!canManage || disabled || busy || policy.isFetching}>
         <legend class="sr-only">Policy</legend>
         <RoutingPreferencesForm
           bind:value={sections.defaults}
           id="policy-defaults-{scope}-{id}"
           showJsonEditor={false}
-          disabled={!canManage || busy}
+          disabled={!canManage || disabled || busy}
           onChange={(value) => section('defaults', value)}
         />
         <Advanced label="Required constraints" open={constraintsOpen}>
@@ -298,11 +338,11 @@
             id="policy-constraints-{scope}-{id}"
             constraintsOnly
             showJsonEditor={false}
-            disabled={!canManage || busy}
+            disabled={!canManage || disabled || busy}
             onChange={(value) => section('constraints', value)}
           />
         </Advanced>
-        <fieldset class="permitted-strategies" disabled={!canManage || busy || policy.isFetching}>
+        <fieldset class="permitted-strategies" disabled={!canManage || disabled || busy || policy.isFetching}>
           <legend>Permitted strategies</legend>
           <p class="section-help">Leave all unchecked to allow every routing strategy.</p>
           {#if policyInvalid}
@@ -325,7 +365,7 @@
             rootType="object"
             rows={16}
             template={POLICY_TEMPLATE}
-            disabled={!canManage || busy || policy.isFetching}
+            disabled={!canManage || disabled || busy || policy.isFetching}
             bind:value={text}
             onValueChange={(next) => {
               text = next;
@@ -340,21 +380,41 @@
           />
         </Advanced>
       </fieldset>
-      {#if canManage}<div class="form-actions is-sticky">
-          <Button
-            type="submit"
-            variant={scope === 'route-draft' ? 'secondary' : 'primary'}
-            {busy}
-            disabled={policy.isFetching || conflict || invalidSections}
-          >
-            {busy ? 'Saving…' : 'Save routing policy'}
-          </Button>
-        </div>{/if}
-    </form>
+    {/snippet}
+    {#if embedded}
+      <div class="routing-fields" bind:this={form}>
+        {@render policyFieldset()}
+      </div>
+    {:else}
+      <form novalidate bind:this={form} onsubmit={handleSubmit}>
+        {@render policyFieldset()}
+        {#if canManage}<div class="form-actions is-sticky">
+            <Button
+              type="submit"
+              variant={scope === 'route-draft' ? 'secondary' : 'primary'}
+              {busy}
+              disabled={disabled || policy.isFetching || conflict || invalidSections}
+            >
+              {busy ? 'Saving…' : 'Save routing policy'}
+            </Button>
+          </div>{/if}
+      </form>
+    {/if}
   {:else if policy.isPending}
     <Skeleton label="Loading routing policy…" />
   {/if}
-</section>
+{/snippet}
+
+{#if embedded}
+  <div class="routing-embedded" data-routing-policy-editor>
+    {@render editorBody()}
+  </div>
+{:else}
+  <section class="card stack-card">
+    <h2>Provider routing policy</h2>
+    {@render editorBody()}
+  </section>
+{/if}
 
 <style>
   fieldset {
