@@ -303,7 +303,7 @@ func TestStrictBatchContractRetention(t *testing.T) {
 		return claimed[0].ResourceID
 	}
 
-	if added := submit(http.StatusBadRequest, http.StatusBadGateway); added != 0 {
+	if added := submit(http.StatusBadRequest, http.StatusBadRequest); added != 0 {
 		t.Fatalf("a refused submission left %d staged contracts, want none", added)
 	}
 	if added := submit(http.StatusInternalServerError, http.StatusBadGateway); added != 1 {
@@ -635,9 +635,9 @@ func TestBatchUploadValidationAndRetention(t *testing.T) {
 	}
 
 	provider.answers("POST /files", http.StatusInternalServerError, `{"error":{"message":"The provider broke.","type":"server_error"}}`)
-	upload("an upload the provider fails", "owner", slug, batch, http.StatusInternalServerError, "", "ambiguous")
+	upload("an upload the provider fails", "owner", slug, batch, http.StatusBadGateway, "ambiguous_upstream_result", "ambiguous")
 	provider.answers("POST /files", http.StatusBadRequest, `{"error":{"message":"The provider refused.","type":"invalid_request_error"}}`)
-	upload("an upload the provider refuses", "owner", slug, batch, http.StatusBadRequest, "", "upstream_client")
+	upload("an upload the provider refuses", "owner", slug, batch, http.StatusBadRequest, "upstream_rejected", "upstream_client")
 	provider.answers("POST /files", http.StatusOK, `{"object":"file"}`)
 	upload("an upload the provider does not name", "owner", slug, batch, http.StatusBadGateway, "upstream_error", "protocol")
 	provider.answers("POST /files", http.StatusOK, `not json`)
@@ -843,7 +843,7 @@ func TestStoredResponseStreamResumeAndSettlement(t *testing.T) {
 		{name: "an empty stream", key: "owner", query: stream, provider: 200, kind: sse, status: 502, code: "response_stream_incomplete", attempt: "streaming protocol committed=false"},
 		{name: "a reply that is no stream", key: "owner", query: stream, provider: 200, kind: "application/json", events: []string{`{"id":"` + provider(1) + `"}`},
 			status: 502, code: "fidelity_protocol_violation", attempt: "streaming protocol committed=false"},
-		{name: "a provider outage", key: "owner", query: stream, provider: 500, kind: "application/json", events: []string{`{"error":{"message":"down"}}`}, status: 500, attempt: "streaming upstream_server committed=false"},
+		{name: "a provider outage", key: "owner", query: stream, provider: 500, kind: "application/json", events: []string{`{"error":{"message":"down"}}`}, status: 502, code: "upstream_unavailable", attempt: "streaming upstream_server committed=false"},
 		{name: "another key", key: "stranger", query: stream, status: 404, code: "not_found"},
 		{name: "a stream flag that is no boolean", key: "owner", query: "?stream=maybe", status: 400, code: "invalid_request"},
 		{name: "a cursor without a stream", key: "owner", query: "?starting_after=1", status: 400, code: "invalid_request"},
