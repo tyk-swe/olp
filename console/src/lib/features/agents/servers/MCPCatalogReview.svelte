@@ -64,7 +64,7 @@
     {#if mapping}
       <code>{mapping.method} {mapping.path}</code>
       {#if mapping.operation_id}<span>Operation <code>{mapping.operation_id}</code></span>{/if}
-      {#each mapping.parameters ?? [] as parameter}
+      {#each mapping.parameters ?? [] as parameter (parameter.property_name)}
         <span>
           <code>{parameter.property_name}</code> → {parameter.in} <code>{parameter.name}</code>{parameter.required
             ? ' (required)'
