@@ -202,6 +202,13 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	if err != nil || telemetry.Summary.RequestCount != 1 || len(telemetry.Items) != 1 {
 		t.Fatalf("session telemetry = %+v, %v", telemetry, err)
 	}
+	byProject, err := reports.ReadTelemetryBreakdown(ctx, pool, reports.Filters{
+		Start: f.observedAt.Add(-time.Minute), End: f.observedAt.Add(time.Minute),
+		Projects: filters.Projects,
+	}, reports.DimensionProject, 10, time.Now())
+	if err != nil || len(byProject.Items) != 1 || byProject.Items[0].Dimension != f.projectID || byProject.Items[0].RequestCount != 2 {
+		t.Fatalf("project telemetry = %+v, %v", byProject, err)
+	}
 	target, err := reports.LookupRequestByID(ctx, pool, firstID)
 	if err != nil {
 		t.Fatal(err)

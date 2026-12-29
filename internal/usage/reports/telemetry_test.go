@@ -12,7 +12,6 @@ import (
 type telemetryStubQueryer struct {
 	retentionDays *string
 	retentionErr  error
-	summaryRow    []any
 	seriesRows    [][]any
 	queries       []string
 	args          [][]any
@@ -36,7 +35,7 @@ func (s *telemetryStubQueryer) QueryRow(_ context.Context, sql string, args ...a
 		}
 		return valueRow{values: []any{*s.retentionDays}}
 	}
-	return valueRow{values: s.summaryRow}
+	panic("unexpected QueryRow: " + sql)
 }
 
 type valueRow struct{ values []any }
@@ -54,6 +53,10 @@ func (r valueRow) Scan(dest ...any) error {
 			} else {
 				v := r.values[i].(float64)
 				*d = &v
+			}
+		case **time.Time:
+			if r.values[i] != nil {
+				*d = new(r.values[i].(time.Time))
 			}
 		case *time.Time:
 			*d = r.values[i].(time.Time)
@@ -93,10 +96,10 @@ func TestReadTelemetrySQLAndAggregates(t *testing.T) {
 	bucket2 := time.Date(2026, 6, 15, 11, 0, 0, 0, time.UTC)
 
 	stub := &telemetryStubQueryer{
-		summaryRow: []any{int64(10), int64(2), 180.5, 120.0, 420.0, 85.0, 64.25},
 		seriesRows: [][]any{
 			{bucket1, int64(4), int64(1), 150.0, 100.0, 300.0, 60.0, 72.5},
 			{bucket2, int64(6), int64(1), nil, nil, nil, nil, nil},
+			{nil, int64(10), int64(2), 180.5, 120.0, 420.0, 85.0, 64.25},
 		},
 	}
 
@@ -158,8 +161,8 @@ func TestReadTelemetrySQLAndAggregates(t *testing.T) {
 		t.Errorf("Items[1] latency/TPS fields should be nil, got %+v", report.Items[1])
 	}
 
-	if len(stub.queries) != 3 {
-		t.Fatalf("recorded %d queries, want 3 (retention, summary, series)", len(stub.queries))
+	if len(stub.queries) != 2 {
+		t.Fatalf("recorded %d queries, want 2 (retention, grouped telemetry)", len(stub.queries))
 	}
 	summarySQL := stub.queries[1]
 	for _, wantFragment := range []string{
@@ -183,8 +186,11 @@ func TestReadTelemetrySQLAndAggregates(t *testing.T) {
 			t.Errorf("summary SQL missing %q:\n%s", wantFragment, summarySQL)
 		}
 	}
-	seriesSQL := stub.queries[2]
-	if !strings.Contains(seriesSQL, "date_trunc('hour', started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'") {
+	seriesSQL := stub.queries[1]
+	if strings.Contains(seriesSQL, "LATERAL") || !strings.Contains(seriesSQL, "GROUP BY GROUPING SETS ((bucket), ())") {
+		t.Errorf("expected a single set-based aggregation: %s", seriesSQL)
+	}
+	if !strings.Contains(seriesSQL, ", started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'") || stub.args[1][len(stub.args[1])-1] != "hour" {
 		t.Errorf("series SQL missing UTC hour bucket truncation:\n%s", seriesSQL)
 	}
 }
@@ -194,8 +200,7 @@ func TestReadTelemetryRetentionCoverageAndDayGranularity(t *testing.T) {
 	customDays := "14"
 	stub := &telemetryStubQueryer{
 		retentionDays: &customDays,
-		summaryRow:    []any{int64(0), int64(0), nil, nil, nil, nil, nil},
-		seriesRows:    nil,
+		seriesRows:    [][]any{{nil, int64(0), int64(0), nil, nil, nil, nil, nil}},
 	}
 
 	filters := Filters{
@@ -222,8 +227,8 @@ func TestReadTelemetryRetentionCoverageAndDayGranularity(t *testing.T) {
 	if len(report.Items) != 0 || report.Items == nil {
 		t.Errorf("Items = %#v, want non-nil empty slice", report.Items)
 	}
-	if !strings.Contains(stub.queries[2], "date_trunc('day', started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'") {
-		t.Errorf("series SQL missing UTC day bucket truncation:\n%s", stub.queries[2])
+	if stub.args[1][len(stub.args[1])-1] != "day" {
+		t.Errorf("series SQL missing UTC day bucket truncation:\n%s", stub.queries[1])
 	}
 	if strings.Contains(stub.queries[1], "olp.api_keys") {
 		t.Errorf("AllProjects query should not filter by api_keys:\n%s", stub.queries[1])
@@ -292,7 +297,7 @@ func TestReadTelemetryBreakdownDimensionsAndLimits(t *testing.T) {
 			name:        "project groups at request level",
 			dimension:   DimensionProject,
 			wantAttempt: false,
-			wantDimExpr: "FROM olp.routes rt WHERE rt.slug=r.route_slug),'unassigned') AS dimension",
+			wantDimExpr: "COALESCE(k.project_id::text, rt.project_id::text, 'unassigned') AS dimension",
 		},
 		{
 			name:        "session groups at request level",
