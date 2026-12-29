@@ -21,9 +21,13 @@ For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview
 
 ### Discovering, simulating, and calling MCP tools
 
-Callers holding the `tools` scope and a toolset allowlist can list tools (`GET /v1/mcp/tools`), dry-run validation (`POST /v1/mcp/tools/simulate`, checking authority, schema, and pricing without upstream I/O), invoke tools via JSON (`POST /v1/mcp/tools/call`), or open Streamable HTTP sessions at `POST /mcp` (MCP `2025-03-26`, `2025-06-18`, or `2025-11-25`; select `toolset_id` when multiple are allowed; send `Mcp-Session-Id` and `MCP-Protocol-Version`; close with `DELETE /mcp`). Sessions store binding metadata in shared Valkey (15-minute idle TTL, up to 64 per key, refused without Valkey). Sampling, elicitation, roots, and standalone `GET /mcp` streams are refused.
+Callers holding the `tools` scope and a toolset allowlist can list tools (`GET /v1/mcp/tools`), dry-run validation (`POST /v1/mcp/tools/simulate`, checking authority, schema, and pricing without upstream I/O), invoke tools via JSON (`POST /v1/mcp/tools/call`), or open Streamable HTTP sessions at `POST /mcp` (MCP `2025-03-26`, `2025-06-18`, or `2025-11-25`; use `?toolset_id={id}` to pin a single toolset; send `Mcp-Session-Id` and `MCP-Protocol-Version`; close with `DELETE /mcp`). Sessions store binding metadata in shared Valkey (15-minute idle TTL, up to 64 per key, refused without Valkey). Sampling, elicitation, roots, and standalone `GET /mcp` streams are refused.
 
-`POST /mcp` requires a single `Content-Type: application/json` header and an `Accept` header permitting `application/json` under RFC 9110 media-range specificity (`application/json` > `application/*` > `*/*`) and quality (`q`) rules (an omitted `Accept` header is permitted). `notifications/initialized` activates the session and returns HTTP 202 on success, or fails if the session is missing or the session store is unavailable:
+Omit `toolset_id` to pin the accessible published toolsets on the key. A session with more than one pinned toolset is federated. Use names and URIs exactly as returned by the gateway. In federated sessions, tool names are `{server UUID without hyphens}-{tool alias}`. The session binds the selected revisions and rechecks authorization on subsequent requests.
+
+Check the capabilities returned by `initialize` before using `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` or `prompts/get`. These methods contact live upstream servers. An unavailable capability returns `unsupported_capability`. In federated sessions or when several servers supply a capability, OLP prefixes prompt names with the server identifier and a hyphen, and wraps resource URIs as `olp://{server UUID without hyphens}/{upstream URI}`. Pass the full identifier back when reading a resource or fetching a prompt.
+
+`POST /mcp` requires a single `Content-Type: application/json` header and an `Accept` header permitting `application/json` under RFC 9110 media-range specificity (`application/json` > `application/*` > `*/*`) and quality (`q`) rules (an omitted `Accept` header is permitted). If present, JSON-RPC `params` must be an object or array. After `initialize` creates a session, `ping` can run before `notifications/initialized`. Other session requests must wait for initialization. The notification `notifications/initialized` activates the session and returns HTTP 202 on success, or fails if the session is missing or the session store is unavailable:
 
 | HTTP status | Error code | Condition |
 | --- | --- | --- |
@@ -52,6 +56,12 @@ When tool guardrails are active or the upstream error message or decoded JSON `d
 Tool pricing (`unit_price` and per-tool `tool_prices`) pins in the certified server revision (`0` means free, omitted means unpriced and refuses with `tool_unpriced` when any monetary budget applies; tool calls settle the same unit price under both `cost` and `charge` bases). Mutable server limits (`calls_per_minute`, `max_concurrency`, `per_key_calls_per_minute`, `per_key_max_concurrency`, defaulting to 60/min and 8 concurrent, capped at 60,000/min and 1,024 concurrent) update in place without certifying a new revision or drifting toolsets.
 
 In **Activity**, the **Tool calls** table shows **Unknown (unpriced)** when an automatic settlement has no price. An explicitly free call shows `0 / 0` for cost and charge. A reviewed settlement can supply observed amounts. Check the call detail and [pending agent spend](#runs-spans-investigations-and-pending-agent-spend) before resolving an unknown outcome.
+
+### Test a certified tool
+
+Open **MCP servers**, select an enabled server and choose **Certified tools**. Select a tool, review its schema, edit the sample JSON and choose **Validate arguments**. With configuration access you can also use `POST /api/v1/mcp-servers/{server_id}/tool-tests` with `tool_name`, an `arguments` object and `mode`. The default mode, `validate`, checks the arguments locally.
+
+**Run live test** requires confirmation. The API equivalent, `mode: "live"`, invokes the upstream tool and can change remote data or incur charges. The timeout is 20 seconds. Servers requiring personal OAuth or delegated identity return `409 mcp_user_grant_required` for static-credential live tests. Use the [personal grant flow](#personal-grants) to invoke those tools.
 
 ### Personal grants
 
@@ -99,6 +109,17 @@ To assign a prompt label, send either one `revision_id` or a `targets` array wit
 ```
 
 OLP compares each candidate with the first revision. Different required variables or conflicting types for shared properties return `422 incompatible_variable_schema` unless you explicitly set `allow_incompatible_variables: true`.
+
+### Compare prompt revisions
+
+Open **Agents and tools → Prompts** and select the prompt. Use **Inspect revision** to review the published definition, then check the label split before changing traffic. **Per-revision live metrics** shows requests, errors, latency, tokens and estimated cost. The corresponding `GET /api/v1/prompts/{publication_id}/metrics` request defaults to the last seven days and accepts RFC 3339 `start` and `end` timestamps.
+
+Use **Evaluation runner** to compare a target revision with another revision on the same dataset before changing a label. The management API supports the same workflow.
+
+1. Create a dataset with `POST /api/v1/evals/datasets` using `project_id` and `name`. Add examples with `POST /api/v1/evals/datasets/{dataset_id}/items`. Each item can include `input`, `variables`, `expected_output` and `metadata`.
+2. Send `POST /api/v1/evals/runs` with `dataset_id`, `prompt_id`, `revision_id` and `route_slug`. Starting a run requires Playground access and project change permission. Use a non-retired prompt in the dataset's project. Runs dispatch requests and can incur charges. Use `max_items` (default 100, maximum 500) and an optional positive `max_cost_usd` to bound a run.
+3. Choose named graders in `graders`. Supported types are `exact_match`, `substring`, `regex`, `json_schema` and `llm_rubric`. A model-based grader also uses a judge route. Review results with `GET /api/v1/evals/runs/{run_id}` or request cancellation with `POST /api/v1/evals/runs/{run_id}/cancel`.
+4. Repeat with a second revision to compare outcomes. Assign a label separately after reviewing the results. [Configuration export](../operate/automation.md#configuration-promotion) requires one revision per label.
 
 ## Expanding published prompts on inference routes
 

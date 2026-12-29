@@ -4,6 +4,10 @@ Guardrails inspect requests, responses, and tool content under project-owned pol
 
 In the console, **Guardrails** has tabs for definitions (**Checks**), policies (**Policies**), attachments (**Where they apply**) and **Analytics**. Choose **Test guardrails → Try a policy** (`/guardrails/policies?test=try`) to evaluate sample text in memory without storing it. External evaluators still receive the submitted text.
 
+To start from a policy template, open **Policies → Use template** and select the project. Review the checks and actions in the draft before publishing and attaching the policy.
+
+Use **Test guardrails** to compare up to eight active checks or policies on the same sample. With `playground` permission, send `POST /api/v1/guardrails/compare` with a `phase`, an array of `segments` and one to eight `targets`. Each target names either a `policy_revision_id` or a `guardrail_revision_id`. Only a standalone check accepts an `action`, which defaults to `block`. Inspect each target's result separately because one evaluation can fail while others succeed.
+
 ## Review guardrail outcomes
 
 Open **Analytics** (`/guardrails/analytics`) to compare checks over the selected time range. The trigger rate counts distinct evaluated requests with at least one blocked, redacted, masked, annotated or monitored decision. A request with several matches counts once toward that rate. Decision counts and latency percentiles describe individual evaluations. A monitored match alone does not establish a false positive.
