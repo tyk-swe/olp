@@ -135,7 +135,7 @@
     {#if draft.enforcement_mode === 'soft'}
       <StatusBadge label="Soft cap" tone="warning" />
     {:else if draft.enforcement_mode === 'throttle'}
-      <StatusBadge label="Throttle" tone="warning" />
+      <StatusBadge label="Throttle configured" />
     {/if}
   {/snippet}
   {#snippet children(close)}
