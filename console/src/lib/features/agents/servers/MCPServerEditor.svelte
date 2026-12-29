@@ -1,6 +1,10 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -12,11 +16,23 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import { createServer, saveServer, type MCPServer } from './serverApi.js';
+  import { createServer, previewOpenAPISpec, saveServer, type MCPServer } from './serverApi.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
   import MCPServerAuthorizationFields from './MCPServerAuthorizationFields.svelte';
   import MCPServerPricingFields from './MCPServerPricingFields.svelte';
-  import { serverDraft, serverFields, transportLabels, validateServer, type ServerField } from './serverDraft.js';
+  import {
+    operationKey,
+    serverDraft,
+    serverFields,
+    transportLabels,
+    validateServer,
+    type ServerField
+  } from './serverDraft.js';
+  const MAX_OPENAPI_TOOLS = 128;
+  const specSourceItems = [
+    { value: 'url', label: 'Spec URL' },
+    { value: 'file', label: 'Upload file' }
+  ] as const;
   let {
     current,
     projects,
@@ -31,8 +47,59 @@
   const initial = untrack(() => current);
   let baseline = $state.raw(initial);
   let draft = $state(serverDraft(initial));
+  let fetchingSpec = $state(false);
+  let fetchError = $state<string | null>(null);
+  let discoveredBaseURL = $state(initial?.openapi?.base_url ?? '');
   const client = useQueryClient();
   const action = useMutation<ServerField>(() => client.invalidateQueries({ queryKey: agentKeys.servers() }));
+
+  async function runSpecPreview(body: { spec?: string; spec_url?: string }) {
+    fetchingSpec = true;
+    fetchError = null;
+    try {
+      const result = await previewOpenAPISpec({
+        ...body,
+        base_url: draft.baseURL.trim() || undefined,
+        credential: draft.credential || undefined
+      });
+      discoveredBaseURL = result.base_url;
+      draft.discoveredTools = result.operations;
+      draft.selectedTools = result.operations.map(operationKey);
+    } catch (error) {
+      fetchError = error instanceof Error ? error.message : 'Unable to parse the OpenAPI specification.';
+    } finally {
+      fetchingSpec = false;
+    }
+  }
+
+  async function fetchSpec() {
+    const specURL = draft.specURL.trim();
+    if (!URL.canParse(specURL)) {
+      fetchError = 'Enter a full URL before fetching the OpenAPI specification.';
+      return;
+    }
+    await runSpecPreview({ spec_url: specURL });
+  }
+
+  async function handleFileChange(event: Event & { currentTarget: HTMLInputElement }) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    draft.specContent = text;
+    draft.specFileName = file.name;
+    await runSpecPreview({ spec: text });
+  }
+
+  function toggleOperation(key: string, checked: boolean) {
+    if (checked) {
+      if (!draft.selectedTools.includes(key)) {
+        draft.selectedTools = [...draft.selectedTools, key];
+      }
+      return;
+    }
+    draft.selectedTools = draft.selectedTools.filter((item) => item !== key);
+  }
+
   async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -45,6 +112,8 @@
       async (server) => {
         baseline = server;
         draft = serverDraft(server);
+        discoveredBaseURL = server.openapi?.base_url ?? '';
+        fetchError = null;
         await onsaved(server);
       },
       { serverFields }
@@ -74,6 +143,7 @@
     label="Transport"
     error={action.fieldErrors.transport}
     disabled={Boolean(current)}
+    full
     options={transportLabels}
     bind:value={draft.transport}
   />
@@ -92,6 +162,88 @@
       disabled={Boolean(current)}
       bind:value={draft.digest}
     />
+  {:else if draft.transport === 'openapi'}
+    <div class="openapi-section full">
+      <div class="openapi-source-header">
+        <span class="field-label">Spec source</span>
+        <SegmentedRadioGroup
+          label="Spec source"
+          hideLabel
+          name="openapi-spec-source"
+          value={draft.specSource}
+          items={specSourceItems}
+          onChange={(value) => {
+            draft.specSource = value === 'file' ? 'file' : 'url';
+            fetchError = null;
+          }}
+        />
+      </div>
+      {#if draft.specSource === 'url'}
+        <div class="openapi-url-row">
+          <div class="openapi-url-input">
+            <InputField
+              label="OpenAPI spec URL"
+              error={action.fieldErrors.specURL}
+              type="url"
+              required={!current}
+              placeholder="https://api.internal.example/openapi.yaml"
+              bind:value={draft.specURL}
+            />
+          </div>
+          <Button variant="secondary" busy={fetchingSpec} onclick={fetchSpec}>Fetch spec</Button>
+        </div>
+      {:else}
+        <FormField
+          label="OpenAPI spec file"
+          error={action.fieldErrors.specContent}
+          required={!current}
+          hint={draft.specFileName
+            ? `Loaded ${draft.specFileName}`
+            : 'Supports OpenAPI 3.0, OpenAPI 3.1, and Swagger 2.0 (JSON or YAML).'}
+        >
+          {#snippet control(attrs)}
+            <input
+              {...attrs}
+              type="file"
+              accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
+              onchange={handleFileChange}
+            />
+          {/snippet}
+        </FormField>
+      {/if}
+      <FormErrorSummary message={fetchError} />
+      <InputField
+        label="Base URL override"
+        error={action.fieldErrors.baseURL}
+        type="url"
+        placeholder={discoveredBaseURL || 'https://api.internal.example/v2'}
+        hint="Optional"
+        bind:value={draft.baseURL}
+      />
+      {#if draft.discoveredTools.length > 0}
+        <div class="discovered-tools">
+          <div class="discovered-tools-header">
+            <span class="discovered-tools-title">
+              Discovered tools ({draft.discoveredTools.length} of {MAX_OPENAPI_TOOLS})
+            </span>
+            <span class="discovered-tools-count">{draft.selectedTools.length} selected</span>
+          </div>
+          <div class="discovered-tools-list">
+            {#each draft.discoveredTools as operation (operationKey(operation))}
+              {@const key = operationKey(operation)}
+              <div class="discovered-tool-row">
+                <CheckField
+                  label={`${operation.method} ${operation.path} \u2192 ${operation.tool_name}`}
+                  checked={draft.selectedTools.includes(key)}
+                  onchange={(event) => toggleOperation(key, event.currentTarget.checked)}
+                />
+              </div>
+            {/each}
+          </div>
+          <FieldError id="openapi-selected-tools-error" message={action.fieldErrors.selectedTools} />
+        </div>
+      {/if}
+    </div>
   {:else}
     <InputField label="Endpoint" error={action.fieldErrors.endpoint} type="url" required bind:value={draft.endpoint} />
   {/if}
@@ -125,3 +277,66 @@
   <FormErrorSummary message={action.error} />
   <FormActions sticky submit="Save and certify" busy={action.busy} />
 </form>
+
+<style>
+  .openapi-section {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space);
+  }
+  .openapi-source-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-tight);
+  }
+  .openapi-url-row {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-tight);
+  }
+  .openapi-url-input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .discovered-tools {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .discovered-tools-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-tight);
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-subtle);
+  }
+  .discovered-tools-title {
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+    color: var(--foreground);
+  }
+  .discovered-tools-count {
+    font-size: var(--text-caption);
+    color: var(--foreground-muted);
+  }
+  .discovered-tools-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+  .discovered-tool-row {
+    padding: 0.5rem 0.875rem;
+    border-bottom: 1px solid var(--border-hairline);
+    font-family: var(--font-mono);
+    font-size: var(--text-control-sm);
+  }
+  .discovered-tool-row:last-child {
+    border-bottom: none;
+  }
+</style>

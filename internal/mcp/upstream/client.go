@@ -31,7 +31,7 @@ type Catalog struct {
 func CertifyOptions(ctx context.Context, policy *egress.Policy, endpoint string, credential []byte, opts TransportOptions) (*Catalog, error) {
 	certifyContext, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := dialTransport(certifyContext, policy, endpoint, credential, opts.Executables, TransportOptions{ClientName: "openllmproxy-certifier", Timeout: 10 * time.Second, Transport: opts.Transport, Stdio: opts.Stdio})
+	c, err := dialTransport(certifyContext, policy, endpoint, credential, opts.Executables, TransportOptions{ClientName: "openllmproxy-certifier", Timeout: 10 * time.Second, Transport: opts.Transport, Stdio: opts.Stdio, OpenAPI: opts.OpenAPI})
 	if err != nil {
 		return nil, ErrCertification
 	}

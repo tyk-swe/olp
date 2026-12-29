@@ -53,6 +53,7 @@ type ExecutableStarter interface {
 
 type TransportOptions struct {
 	Stdio       *routing.MCPStdioBinding
+	OpenAPI     *routing.MCPOpenAPIBinding
 	Executables ExecutableStarter
 	ClientName  string
 	Timeout     time.Duration
@@ -319,12 +320,15 @@ type transport struct {
 func (c *transport) ListChanged() bool         { return c.wire.changed() }
 func (c *transport) Close(ctx context.Context) { c.wire.close(ctx, c.protocol) }
 
-func dialTransport(ctx context.Context, policy *egress.Policy, endpoint string, credential []byte, executables ExecutableStarter, opts TransportOptions) (*transport, error) {
+func dialTransport(ctx context.Context, policy *egress.Policy, endpoint string, credential []byte, executables ExecutableStarter, opts TransportOptions) (Upstream, error) {
 	if opts.ClientName == "" || opts.Timeout <= 0 {
 		return nil, ErrTransport
 	}
 	if opts.Transport == routing.MCPStdio {
 		return dialStdio(ctx, executables, opts)
+	}
+	if opts.Transport == routing.MCPOpenAPI {
+		return dialOpenAPI(policy, endpoint, credential, opts)
 	}
 	if policy == nil {
 		return nil, ErrTransport

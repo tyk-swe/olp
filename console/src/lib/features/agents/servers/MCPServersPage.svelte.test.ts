@@ -672,3 +672,101 @@ it('explains personal grant requirements for OAuth servers and hides live static
   expect(findButton(target, 'Validate arguments')).toBeDefined();
   expect(findButton(target, 'Run live test')).toBeUndefined();
 });
+
+it('fetches an OpenAPI spec preview, filters operations, and registers an openapi server', async () => {
+  const writes = vi.fn<(request: Request) => void>();
+  const previews = vi.fn<(request: Request) => void>();
+  serve(
+    routes({
+      'POST /api/v1/mcp-servers/openapi-preview': (request) => {
+        previews(request);
+        return {
+          base_url: 'https://api.internal.example/v2',
+          operations: [
+            {
+              tool_name: 'list_invoices',
+              operation_id: 'listInvoices',
+              method: 'GET',
+              path: '/invoices',
+              description: 'List invoices',
+              input_schema: { type: 'object', properties: {} }
+            },
+            {
+              tool_name: 'create_refund',
+              operation_id: 'createRefund',
+              method: 'POST',
+              path: '/refunds',
+              description: 'Create refund',
+              input_schema: { type: 'object', properties: {} }
+            }
+          ]
+        };
+      },
+      'POST /api/v1/mcp-servers': (request) => {
+        writes(request);
+        return mcpServer({
+          id: 'billing-api',
+          name: 'Billing REST API',
+          transport: 'openapi',
+          endpoint: 'https://api.internal.example/v2',
+          openapi: {
+            spec_url: 'https://api.internal.example/openapi.yaml',
+            base_url: 'https://api.internal.example/v2',
+            allow_operations: ['GET /invoices'],
+            operations: [
+              {
+                tool_name: 'list_invoices',
+                operation_id: 'listInvoices',
+                method: 'GET',
+                path: '/invoices',
+                description: 'List invoices',
+                input_schema: { type: 'object', properties: {} }
+              }
+            ]
+          }
+        });
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target, saved } = mountEditor(null, { projects: [{ id: 'proj-1', name: 'Core Platform' }], attach: true });
+  setFieldValue(findControl(target, 'Name'), 'Billing REST API');
+  setFieldValue(findControl(target, 'Project', HTMLSelectElement), 'proj-1');
+  setFieldValue(findControl(target, 'Transport', HTMLSelectElement), 'openapi');
+  setFieldValue(findControl(target, 'OpenAPI spec URL'), 'https://api.internal.example/openapi.yaml');
+  setFieldValue(findControl(target, 'Base URL override'), 'https://api.internal.example/v2');
+
+  findButton(target, 'Fetch spec')!.click();
+  flushSync();
+
+  await eventually(() => expect(previews).toHaveBeenCalledOnce());
+  await eventually(() => expect(target.textContent).toContain('Discovered tools (2 of 128)'));
+  expect(target.textContent).toContain('2 selected');
+
+  const refundCheckbox = findControl(target, 'POST /refunds \u2192 create_refund');
+  setChecked(refundCheckbox, false);
+  expect(target.textContent).toContain('1 selected');
+
+  submitForm(target);
+  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  const body = await writes.mock.calls[0][0].json();
+  expect(body.transport).toBe('openapi');
+  expect(body.openapi).toEqual({
+    spec_url: 'https://api.internal.example/openapi.yaml',
+    base_url: 'https://api.internal.example/v2',
+    allow_operations: ['GET /invoices']
+  });
+});
+
+it('validates required OpenAPI spec URL on create', () => {
+  const { target } = mountEditor(null, { projects: [{ id: 'proj-1', name: 'Core Platform' }], attach: true });
+  setFieldValue(findControl(target, 'Name'), 'Billing REST API');
+  setFieldValue(findControl(target, 'Project', HTMLSelectElement), 'proj-1');
+  setFieldValue(findControl(target, 'Transport', HTMLSelectElement), 'openapi');
+
+  target.querySelector('form')?.requestSubmit();
+  flushSync();
+
+  expect(reportedError(findControl(target, 'OpenAPI spec URL'))).toBe('Enter a full URL.');
+});
