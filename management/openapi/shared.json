@@ -279,6 +279,16 @@
               "window_ends_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "effective_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
+              },
+              "rollover_adjustment": {
+                "$ref": "#/components/schemas/BudgetRolloverAdjustment"
               }
             }
           },
@@ -295,6 +305,16 @@
               "window_ends_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "effective_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
+              },
+              "rollover_adjustment": {
+                "$ref": "#/components/schemas/BudgetRolloverAdjustment"
               }
             }
           },
@@ -315,8 +335,68 @@
               "window_ends_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "effective_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
+              },
+              "rollover_adjustment": {
+                "$ref": "#/components/schemas/BudgetRolloverAdjustment"
               }
             }
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "accrued",
+                  "window_ends_at"
+                ],
+                "properties": {
+                  "accrued": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "window_ends_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "budget_duration": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+                  },
+                  "effective_limit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
+                  },
+                  "rollover_adjustment": {
+                    "$ref": "#/components/schemas/BudgetRolloverAdjustment"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime or custom-duration total spend window when total_cost_limit is configured."
           },
           "cost_basis": {
             "type": "string",
@@ -331,6 +411,21 @@
             "format": "int64",
             "minimum": 0,
             "description": "Billable attempts in the month whose charge could not be computed."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft",
+              "throttle"
+            ],
+            "description": "Effective budget mode after applying templates."
+          },
+          "enforcement_state": {
+            "$ref": "#/components/schemas/BudgetEnforcementState"
+          },
+          "applied_throttle_percent": {
+            "$ref": "#/components/schemas/AppliedThrottlePercent"
           }
         }
       },
@@ -351,7 +446,7 @@
             "$ref": "#/components/schemas/BudgetPolicy"
           }
         },
-        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
+        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
       },
       "AttributionPolicy": {
         "type": "object",
@@ -486,6 +581,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -498,9 +608,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         }
       },
@@ -887,6 +1013,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -899,37 +1040,33 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         }
       },
       "KeyScopedLimits": {
-        "description": "Per-route or per-model limits on one API key. Total budgets apply only to key-scoped accounts.",
+        "description": "Per-route or per-model limits on one API key.",
         "allOf": [
           {
             "$ref": "#/components/schemas/EndUserLimits"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "total_cost_limit": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
-              },
-              "budget_duration": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "pattern": "^[1-9][0-9]*(m|h|d|w)$",
-                "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
-              }
-            }
           }
         ]
       },
@@ -4822,6 +4959,71 @@
             "pattern": "^[0-9]{1,12}(\\.[0-9]{1,12})?$"
           }
         }
+      },
+      "BudgetThrottlePercent": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 99,
+        "description": "Required in throttle mode. After budget exhaustion each configured request and token rate is reduced to this percentage of its base value, with a minimum of one."
+      },
+      "BudgetThrottleRequestsPerMinute": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 2147483647,
+        "description": "Fallback requests per minute after budget exhaustion if no base request rate is configured. Only valid in throttle mode."
+      },
+      "BudgetThrottleTokensPerMinute": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "int64",
+        "minimum": 1,
+        "maximum": 9007199254740991,
+        "description": "Fallback tokens per minute after budget exhaustion if no base token rate is configured. Only valid in throttle mode."
+      },
+      "BudgetRolloverOverspend": {
+        "type": "boolean",
+        "default": false,
+        "description": "Carry overspend forward as opening spend in the next budget window. Requires a recurring budget."
+      },
+      "BudgetRolloverUnusedCap": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[0-9]{1,12}(?:\\.[0-9]{1,12})?$",
+        "description": "Maximum unused budget amount carried into the next window. Requires a daily, weekly, monthly or custom-duration budget. Null disables unused carryover."
+      },
+      "BudgetEnforcementState": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "throttled",
+          "soft_exceeded",
+          "exhausted"
+        ],
+        "description": "Current budget state using the effective allowance and accrued spend. When enforcement is disabled this indicates policy status only."
+      },
+      "AppliedThrottlePercent": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 99,
+        "description": "Percentage of configured base rates applied while throttled. Null in other states."
+      },
+      "BudgetRolloverAdjustment": {
+        "type": "string",
+        "description": "Signed decimal for this window. Positive credit increases the effective limit. Negative debt is already included in accrued spend."
       }
     },
     "securitySchemes": {

@@ -13,6 +13,9 @@ export type ProjectMember = Schemas['ProjectMemberResponse'];
 export type ProjectMembership = Schemas['ProjectMembershipItem'];
 export type ProjectRouteGroups = Schemas['ProjectRouteGroups'];
 export type ProjectLimitTemplates = Schemas['ProjectLimitTemplates'];
+export type ProjectEndUser = Schemas['ProjectEndUser'];
+export type ProjectEndUserUpsertRequest = Schemas['ProjectEndUserUpsertRequest'];
+export type ProjectEndUserPutRequest = Schemas['ProjectEndUserPutRequest'];
 export type SelfServiceKeysPolicy = Schemas['SelfServiceKeysPolicy'];
 export type ProjectSelfServiceKeysPolicy = Schemas['ProjectSelfServiceKeysPolicy'];
 
@@ -70,6 +73,36 @@ export async function listProjectMemberPage(
   );
 }
 
+export type ProjectEndUserFilter = {
+  cursor?: string;
+  limit?: number;
+  q?: string;
+  limitTemplate?: string;
+  blocked?: boolean;
+};
+
+export async function listProjectEndUserPage(
+  projectId: string,
+  filter: ProjectEndUserFilter = {},
+  signal?: AbortSignal
+): Promise<CursorPage<ProjectEndUser>> {
+  return unwrapPage(
+    await apiClient.GET('/api/v1/projects/{project_id}/end-users', {
+      params: {
+        path: { project_id: projectId },
+        query: {
+          limit: filter.limit ?? 50,
+          cursor: filter.cursor || undefined,
+          q: filter.q?.trim() || undefined,
+          limit_template: filter.limitTemplate?.trim() || undefined,
+          blocked: filter.blocked
+        }
+      },
+      signal
+    })
+  );
+}
+
 export const listAllProjectMembers = (projectId: string, signal?: AbortSignal): Promise<ProjectMember[]> =>
   collectAll((query) =>
     apiClient.GET('/api/v1/projects/{project_id}/members', {
@@ -80,6 +113,7 @@ export const listAllProjectMembers = (projectId: string, signal?: AbortSignal): 
 
 const root = ['projects'] as const;
 const membersRoot = [...root, 'members'] as const;
+const endUsersRoot = [...root, 'end-users'] as const;
 
 export const projectKeys = {
   root,
@@ -89,6 +123,8 @@ export const projectKeys = {
   members: (projectId: string, cursor?: string) => [...membersRoot, projectId, cursor ?? ''] as const,
   allMembers: (projectId: string) => [...membersRoot, projectId, 'all'] as const,
   memberships: [...root, 'memberships'] as const,
+  endUsersRoot,
+  endUsers: (projectId: string, filterKey = '') => [...endUsersRoot, projectId, filterKey] as const,
   attributionPolicy: (projectId: string) => [...root, 'attribution-policy', projectId] as const,
   attributionBudgets: (projectId: string) => [...root, 'attribution-budgets', projectId] as const,
   endUserPolicy: (projectId: string) => [...root, 'end-user-policy', projectId] as const,

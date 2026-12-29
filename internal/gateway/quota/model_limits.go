@@ -36,7 +36,7 @@ func (req KeyRequest) modelBoundary(l *keyauthority.ApplicableLimits) (callerBou
 		failure.Message = "The API key limit for model " + model + " was exhausted."
 		return failure
 	})
-	boundary.softCost = policy.IsSoft()
+	boundary.setEnforcement(policy)
 	boundary.tokenFirst = true
 	return boundary, true
 }

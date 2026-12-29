@@ -77,16 +77,94 @@ func TestLimitsForModelAndCostBoundaries(t *testing.T) {
 func TestTotalBudgetScope(t *testing.T) {
 	t.Parallel()
 	total := AdmissionLimits{TotalCostLimit: new("20"), BudgetDuration: new("7d")}
-	if _, err := (LimitTemplates{"project": total}).Normalized(); err == nil {
-		t.Fatal("accepted a total budget on a template shared by non-key accounts")
+	if got, err := (LimitTemplates{"project": total}).Normalized(); err != nil || got["project"].TotalCostLimit == nil || *got["project"].TotalCostLimit != "20" || got["project"].BudgetDuration == nil || *got["project"].BudgetDuration != "7d" {
+		t.Fatalf("expected template total budget to be accepted: %+v, %v", got, err)
 	}
-	if _, err := (&EndUserPolicy{Defaults: total}).Normalized(); err == nil {
-		t.Fatal("accepted a total budget without an end-user ledger window")
+	if got, err := (&EndUserPolicy{Defaults: total}).Normalized(); err != nil || got.Defaults.TotalCostLimit == nil || *got.Defaults.TotalCostLimit != "20" || got.Defaults.BudgetDuration == nil || *got.Defaults.BudgetDuration != "7d" {
+		t.Fatalf("expected end-user policy total budget to be accepted: %+v, %v", got, err)
 	}
+
+	// Template daily + local total preserves local total.
 	templates := LimitTemplates{"project": {DailyCostLimit: new("5")}}
 	got, err := templates.Resolve(new("project"), total)
 	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "20" || got.BudgetDuration == nil || *got.BudgetDuration != "7d" || got.DailyCostLimit == nil || *got.DailyCostLimit != "5" {
 		t.Fatalf("binding a daily template changed the key's total budget: %+v, %v", got, err)
+	}
+
+	// Template total + local total: the tighter cap cannot reset faster than the template.
+	tplWithTotal := LimitTemplates{"shared": {TotalCostLimit: new("15"), BudgetDuration: new("30d")}}
+	got, err = tplWithTotal.Resolve(new("shared"), AdmissionLimits{TotalCostLimit: new("20"), BudgetDuration: new("7d")})
+	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "15" || got.BudgetDuration == nil || *got.BudgetDuration != "30d" {
+		t.Fatalf("expected tighter total=15 and duration=30d, got %+v, %v", got, err)
+	}
+
+	// Template total + no local total inherits template total and duration.
+	got, err = tplWithTotal.Resolve(new("shared"), AdmissionLimits{})
+	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "15" || got.BudgetDuration == nil || *got.BudgetDuration != "30d" {
+		t.Fatalf("expected inherited template total=15 duration=30d, got %+v, %v", got, err)
+	}
+
+	// BudgetPolicy validation for total_cost_limit and budget_duration.
+	bp, err := (&BudgetPolicy{TotalCostLimit: new("100"), BudgetDuration: new("14d")}).Normalized()
+	if err != nil || !bp.Limited() || bp.TotalCostLimit == nil || *bp.TotalCostLimit != "100" || bp.BudgetDuration == nil || *bp.BudgetDuration != "14d" {
+		t.Fatalf("expected valid BudgetPolicy with total+duration, got %+v, %v", bp, err)
+	}
+	if bp, err := (&BudgetPolicy{TotalCostLimit: new("50")}).Normalized(); err != nil || !bp.Limited() || bp.BudgetDuration != nil {
+		t.Fatalf("expected valid lifetime BudgetPolicy, got %+v, %v", bp, err)
+	}
+	if _, err := (&BudgetPolicy{BudgetDuration: new("7d")}).Normalized(); err == nil {
+		t.Fatal("expected BudgetPolicy with budget_duration but no total_cost_limit to fail")
+	}
+	if _, err := (&BudgetPolicy{TotalCostLimit: new("10"), BudgetDuration: new("30s")}).Normalized(); err == nil {
+		t.Fatal("expected BudgetPolicy with invalid budget_duration to fail")
+	}
+
+	// Aggregate boundaries propagate Total and BudgetDuration into CostBoundaries.
+	instID := uuid.NewString()
+	orgID := uuid.NewString()
+	projID := uuid.NewString()
+	groupID := uuid.NewString()
+	keyID := uuid.NewString()
+	auth := Authority{
+		ID:                 keyID,
+		InstallationID:     instID,
+		OrganizationID:     &orgID,
+		ProjectID:          &projID,
+		InstallationBudget: &BudgetPolicy{TotalCostLimit: new("1000"), BudgetDuration: new("30d")},
+		OrganizationBudget: &BudgetPolicy{TotalCostLimit: new("500")},
+		ProjectBudget:      &BudgetPolicy{TotalCostLimit: new("250"), BudgetDuration: new("10d")},
+		BudgetGroup: BudgetGroupPolicy{
+			ID:     &groupID,
+			Limits: AdmissionLimits{TotalCostLimit: new("75"), BudgetDuration: new("7d")},
+		},
+	}
+	cb := auth.LimitsForModel("default", "").CostBoundaries()
+	wantByID := map[string]struct{ total, dur string }{
+		limits.AggregateBudgetID("installation", instID): {"1000", "30d"},
+		limits.AggregateBudgetID("organization", orgID):  {"500", ""},
+		limits.AggregateBudgetID("project", projID):      {"250", "10d"},
+		groupID: {"75", "7d"},
+	}
+	seen := map[string]bool{}
+	for _, b := range cb.Boundaries {
+		want, ok := wantByID[b.Owner.ID]
+		if !ok {
+			continue
+		}
+		if b.Budget == nil || b.Budget.Total == nil || *b.Budget.Total != want.total {
+			t.Fatalf("boundary %s total = %+v, want %q", b.Owner.ID, b.Budget, want.total)
+		}
+		gotDur := ""
+		if b.Budget.BudgetDuration != nil {
+			gotDur = *b.Budget.BudgetDuration
+		}
+		if gotDur != want.dur {
+			t.Fatalf("boundary %s duration = %q, want %q", b.Owner.ID, gotDur, want.dur)
+		}
+		seen[b.Owner.ID] = true
+	}
+	if len(seen) != len(wantByID) {
+		t.Fatalf("missing expected total boundaries: got %v, want %v", seen, wantByID)
 	}
 }
 

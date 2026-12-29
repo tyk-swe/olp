@@ -92,7 +92,6 @@
         />
       {/if}
       <LimitFields
-        keyScoped={kind === 'route' || kind === 'model'}
         prefix={`route-limit-${row.id}`}
         errors={rowError?.limits}
         bind:form={row.limits}

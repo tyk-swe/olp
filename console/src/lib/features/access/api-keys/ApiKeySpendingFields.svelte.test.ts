@@ -79,3 +79,49 @@ it('submits the selected model when confirming a per-model spend reset', () => {
   expect(onResetSpend).toHaveBeenCalledTimes(1);
   expect(onResetSpend).toHaveBeenCalledWith('claude-sonnet-4-20250514');
 });
+
+it('shows current throttling and signed rollover without adding credit or debt twice', () => {
+  const { target } = mountWithState(ApiKeySpendingFields, {
+    budget: {
+      ...apiKey().budget,
+      enforcement_mode: 'throttle',
+      enforcement_state: 'throttled',
+      applied_throttle_percent: 20,
+      daily: {
+        accrued: '12',
+        limit: '10',
+        effective_limit: '12',
+        rollover_adjustment: '2.00',
+        window_ends_at: '2026-01-02T00:00:00Z'
+      },
+      total: {
+        accrued: '9',
+        limit: '30',
+        effective_limit: '30',
+        rollover_adjustment: '-4.25',
+        budget_duration: '10d',
+        window_ends_at: '2026-01-10T00:00:00Z'
+      }
+    }
+  });
+  expect(target.textContent).toContain('Throttled · 20%');
+  expect(target.textContent).not.toContain('refused');
+  expect(target.textContent).toContain('12.00 / 12.00');
+  expect(target.textContent).toContain('Rollover credit 2.00');
+  expect(target.textContent).toContain('Rollover debt 4.25');
+  expect(target.textContent).toContain('Total (10d)');
+});
+
+it('labels a lifetime soft cap without a sentinel expiry or a refusal message', () => {
+  const { target } = mountWithState(ApiKeySpendingFields, {
+    budget: {
+      ...apiKey().budget,
+      enforcement_mode: 'soft',
+      enforcement_state: 'soft_exceeded',
+      total: { accrued: '51', limit: '50', budget_duration: null, window_ends_at: '2100-01-01T00:00:00Z' }
+    }
+  });
+  expect(target.textContent).toContain('Lifetime accrued / limit');
+  expect(target.textContent).toContain('Soft cap exceeded');
+  expect(target.textContent).not.toMatch(/refused|2099|2100/);
+});

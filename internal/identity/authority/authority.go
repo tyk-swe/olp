@@ -46,11 +46,18 @@ type Authority struct {
 	ProjectAttributionBudgets AttributionBudgets
 	ProjectAttributionPolicy  attribution.Policy
 	ProjectEndUserPolicy      *EndUserPolicy
+	ProjectEndUsers           *ProjectEndUsers
 
 	// Attribution is resolved request-local metadata, never cached key authority.
 	Attribution map[string]string
 	// EndUserDigest is request-local, never part of the cached key authority.
 	EndUserDigest string
+}
+
+// HasEndUserPolicy reports whether any key-level or project-level end-user
+// policy or registry entry is active for this authority.
+func (a *Authority) HasEndUserPolicy() bool {
+	return a.Policy.EndUserPolicy != nil || a.ProjectEndUserPolicy != nil || a.ProjectEndUsers.Active()
 }
 
 type SecretOverlap struct {

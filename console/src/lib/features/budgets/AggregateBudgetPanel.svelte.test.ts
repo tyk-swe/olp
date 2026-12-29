@@ -57,6 +57,8 @@ it('reports each refused budget limit at the input that holds it', async () => {
       daily_cost_limit: '10',
       weekly_cost_limit: null,
       monthly_cost_limit: '20',
+      total_cost_limit: null,
+      budget_duration: null,
       cost_basis: 'cost',
       enforcement_mode: 'hard'
     }
@@ -135,7 +137,8 @@ it('saves soft enforcement mode and syncs inline threshold alerts on save', asyn
   const { target } = mountWithState(AggregateBudgetPanel, { projectId: 'project' }, { attach: true });
   const modeSelect = await eventually(() => findControl(target, 'Enforcement mode', HTMLSelectElement));
   setFieldValue(modeSelect, 'soft', 'change');
-  await eventually(() => expect(target.textContent).toContain('Soft cap active'));
+  expect(modeSelect.value).toBe('soft');
+  expect(target.querySelector('.budget-header')?.textContent).not.toContain('Soft cap');
 
   // Wait for existing inline threshold alert to render, then add a second alert.
   await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(1));
@@ -390,4 +393,34 @@ it('shows alert query load error details and retries failed alert queries', asyn
   await eventually(() => expect(target.querySelectorAll('[data-alert-row]')).toHaveLength(1));
   expect(target.textContent).not.toContain('Notification store offline.');
   expect(rulesFetches).toBeGreaterThanOrEqual(2);
+});
+
+it('reports actual aggregate enforcement independently from unsaved mode and lifetime cap edits', async () => {
+  serve(
+    (request) =>
+      new URL(request.url).pathname.endsWith('/budget')
+        ? json({
+            ...budget,
+            policy: { enforcement_mode: 'throttle', total_cost_limit: '20' },
+            usage: {
+              ...budget.usage,
+              enforcement_mode: 'throttle',
+              enforcement_state: 'throttled',
+              applied_throttle_percent: 15,
+              daily: { accrued: '4', rollover_adjustment: '-1.125' },
+              weekly: { accrued: '3', rollover_adjustment: '0.00' },
+              total: { limit: '20', accrued: '20', budget_duration: null, window_ends_at: '2100-01-01T00:00:00Z' }
+            }
+          })
+        : json({ items: [], local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true }),
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(AggregateBudgetPanel, { projectId: 'project' }, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('Throttled · 15%'));
+  setFieldValue(findControl(target, 'Enforcement mode', HTMLSelectElement), 'soft', 'change');
+  expect(target.querySelector('.budget-header')?.textContent).toContain('Throttled · 15%');
+  expect(target.textContent).toContain('Rollover debt $1.125');
+  expect(target.textContent).not.toContain('Rollover credit');
+  expect(target.textContent).toContain('20 USD accrued (lifetime)');
+  expect(target.textContent).not.toMatch(/2099|2100/);
 });

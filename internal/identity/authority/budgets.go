@@ -18,11 +18,15 @@ type BudgetGroupPolicy struct {
 type AggregateAccount struct{ Level, Key, Value string }
 
 type CostBoundary struct {
-	Owner     limits.Owner
-	Lookup    string
-	Budget    *limits.CostBudget
-	Aggregate *AggregateAccount
-	Soft      bool
+	Owner                     limits.Owner
+	Lookup                    string
+	Budget                    *limits.CostBudget
+	Aggregate                 *AggregateAccount
+	Soft                      bool
+	EnforcementMode           string
+	ThrottlePercent           int
+	ThrottleRequestsPerMinute *int64
+	ThrottleTokensPerMinute   *int64
 }
 
 type CostBoundaries struct {
@@ -111,11 +115,31 @@ func (l *ApplicableLimits) aggregateBoundary(b aggregateLimit) CostBoundary {
 		id = limits.AggregateBudgetID(account.Level, account.Key)
 	}
 	owner := limits.Owner{ID: id, Kind: limits.OwnerAggregate, Basis: p.Basis()}
-	budget := limits.Budget(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, l.increases[id])
+	budget := limits.BudgetWithTotal(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, p.TotalCostLimit, p.BudgetDuration, l.increases[id])
+	mode := p.EnforcementMode
+	if mode == "" {
+		mode = "hard"
+	}
 	if budget != nil {
 		budget.Soft = p.IsSoft()
+		budget.EnforcementMode = mode
+		budget.ThrottlePercent = ptr.Value(p.ThrottlePercent)
+		budget.ThrottleRequestsPerMinute = p.ThrottleRequestsPerMinute
+		budget.ThrottleTokensPerMinute = p.ThrottleTokensPerMinute
+		budget.RolloverOverspend = p.RolloverOverspend
+		budget.RolloverUnusedCap = p.RolloverUnusedCap
 	}
-	return CostBoundary{Owner: owner, Lookup: limits.AggregateBudgetLookup(id), Aggregate: &account, Budget: budget, Soft: p.IsSoft()}
+	return CostBoundary{
+		Owner:                     owner,
+		Lookup:                    limits.AggregateBudgetLookup(id),
+		Aggregate:                 &account,
+		Budget:                    budget,
+		Soft:                      p.IsSoft(),
+		EnforcementMode:           mode,
+		ThrottlePercent:           ptr.Value(p.ThrottlePercent),
+		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
+		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
+	}
 }
 
 func (l *ApplicableLimits) Aggregates(yield func(CostBoundary) bool) {
