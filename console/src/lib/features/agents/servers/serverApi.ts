@@ -9,6 +9,9 @@ export type MCPServerUpdate = components['schemas']['UpdateMCPServerRequest'];
 export type MCPServerToolTestRequest = components['schemas']['TestMCPServerToolRequest'];
 export type MCPServerToolTestResponse = components['schemas']['MCPServerToolTestResponse'];
 export type MCPCertifiedTool = MCPServer['catalog']['tools'][number];
+export type MCPOpenAPIOperation = components['schemas']['MCPOpenAPIOperation'];
+export type PreviewOpenAPISpecRequest = components['schemas']['PreviewOpenAPISpecRequest'];
+export type PreviewOpenAPISpecResponse = components['schemas']['PreviewOpenAPISpecResponse'];
 
 export const listServers = (signal?: AbortSignal) =>
   collectAll((query) => apiClient.GET('/api/v1/mcp-servers', { params: { query }, signal }));
@@ -29,6 +32,8 @@ export const previewServerCatalog = async (id: string) =>
   unwrap(
     await apiClient.POST('/api/v1/mcp-servers/{server_id}/catalog-preview', { params: { path: { server_id: id } } })
   );
+export const previewOpenAPISpec = async (body: PreviewOpenAPISpecRequest) =>
+  unwrap(await apiClient.POST('/api/v1/mcp-servers/openapi-preview', { body }));
 export const testServerTool = async (id: string, body: MCPServerToolTestRequest) =>
   unwrap(
     await apiClient.POST('/api/v1/mcp-servers/{server_id}/tool-tests', { params: { path: { server_id: id } }, body })

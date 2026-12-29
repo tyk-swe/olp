@@ -1671,6 +1671,27 @@ func (e MCPCatalogPreviewResponseSavedProtocolVersion) Valid() bool {
 	}
 }
 
+// Defines values for MCPOpenAPIParameterIn.
+const (
+	MCPOpenAPIParameterInHeader MCPOpenAPIParameterIn = "header"
+	MCPOpenAPIParameterInPath   MCPOpenAPIParameterIn = "path"
+	MCPOpenAPIParameterInQuery  MCPOpenAPIParameterIn = "query"
+)
+
+// Valid indicates whether the value is a known member of the MCPOpenAPIParameterIn enum.
+func (e MCPOpenAPIParameterIn) Valid() bool {
+	switch e {
+	case MCPOpenAPIParameterInHeader:
+		return true
+	case MCPOpenAPIParameterInPath:
+		return true
+	case MCPOpenAPIParameterInQuery:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MCPRegisteredCatalogProtocolVersion.
 const (
 	MCPRegisteredCatalogProtocolVersionN20250326 MCPRegisteredCatalogProtocolVersion = "2025-03-26"
@@ -1694,6 +1715,7 @@ func (e MCPRegisteredCatalogProtocolVersion) Valid() bool {
 
 // Defines values for MCPServerResponseTransport.
 const (
+	MCPServerResponseTransportOpenapi        MCPServerResponseTransport = "openapi"
 	MCPServerResponseTransportStdio          MCPServerResponseTransport = "stdio"
 	MCPServerResponseTransportStreamableHttp MCPServerResponseTransport = "streamable_http"
 )
@@ -1701,6 +1723,8 @@ const (
 // Valid indicates whether the value is a known member of the MCPServerResponseTransport enum.
 func (e MCPServerResponseTransport) Valid() bool {
 	switch e {
+	case MCPServerResponseTransportOpenapi:
+		return true
 	case MCPServerResponseTransportStdio:
 		return true
 	case MCPServerResponseTransportStreamableHttp:
@@ -4251,6 +4275,47 @@ type MCPOAuthConfiguration struct {
 	TokenEndpoint               string       `json:"token_endpoint"`
 }
 
+// MCPOpenAPIBinding defines model for MCPOpenAPIBinding.
+type MCPOpenAPIBinding struct {
+	AllowOperations *[]string                      `json:"allow_operations,omitempty"`
+	BaseUrl         *string                        `json:"base_url,omitempty"`
+	BlockOperations *[]string                      `json:"block_operations,omitempty"`
+	Operations      []MCPOpenAPIOperation          `json:"operations"`
+	SpecUrl         *string                        `json:"spec_url,omitempty"`
+	ToolOverrides   *map[string]MCPOpenAPIOverride `json:"tool_overrides,omitempty"`
+}
+
+// MCPOpenAPIOperation defines model for MCPOpenAPIOperation.
+type MCPOpenAPIOperation struct {
+	BodyIsRoot    *bool                  `json:"body_is_root,omitempty"`
+	BodyMediaType *string                `json:"body_media_type,omitempty"`
+	BodyProperty  *string                `json:"body_property,omitempty"`
+	Description   *string                `json:"description,omitempty"`
+	InputSchema   map[string]any         `json:"input_schema"`
+	Method        string                 `json:"method"`
+	OperationId   *string                `json:"operation_id,omitempty"`
+	Parameters    *[]MCPOpenAPIParameter `json:"parameters,omitempty"`
+	Path          string                 `json:"path"`
+	ToolName      string                 `json:"tool_name"`
+}
+
+// MCPOpenAPIOverride defines model for MCPOpenAPIOverride.
+type MCPOpenAPIOverride struct {
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+}
+
+// MCPOpenAPIParameter defines model for MCPOpenAPIParameter.
+type MCPOpenAPIParameter struct {
+	In           MCPOpenAPIParameterIn `json:"in"`
+	Name         string                `json:"name"`
+	PropertyName string                `json:"property_name"`
+	Required     *bool                 `json:"required,omitempty"`
+}
+
+// MCPOpenAPIParameterIn defines model for MCPOpenAPIParameter.In.
+type MCPOpenAPIParameterIn string
+
 // MCPRegisteredCatalog defines model for MCPRegisteredCatalog.
 type MCPRegisteredCatalog struct {
 	Digest          string                              `json:"digest"`
@@ -4286,7 +4351,8 @@ type MCPServerResponse struct {
 	Name           string `json:"name"`
 
 	// Oauth Required personal OAuth. Every destination is operator-declared and egress-validated. A matching individual grant replaces static credentials. Omission preserves the configuration on update; null disables personal OAuth.
-	Oauth nullable.Nullable[MCPOAuthConfiguration] `json:"oauth"`
+	Oauth   nullable.Nullable[MCPOAuthConfiguration] `json:"oauth"`
+	Openapi nullable.Nullable[MCPOpenAPIBinding]     `json:"openapi,omitempty"`
 
 	// PerKeyCallsPerMinute Dispatched calls per minute allowed for one API key against this server. Defaults to 60 and stays inside installation limits.
 	PerKeyCallsPerMinute int `json:"per_key_calls_per_minute"`

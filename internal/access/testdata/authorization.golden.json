@@ -397,6 +397,7 @@
     "POST /api/v1/mcp-grant-enrollments/{enrollment_id}/complete": "YYYYYYYY------",
     "POST /api/v1/mcp-grant-enrollments/{enrollment_id}/poll": "YYYYYYYY------",
     "POST /api/v1/mcp-servers": "YYYY----YYYY--",
+    "POST /api/v1/mcp-servers/openapi-preview": "YYYY----YYYY--",
     "POST /api/v1/mcp-servers/{server_id}/catalog-approval": "YYYY----YYYY--",
     "POST /api/v1/mcp-servers/{server_id}/catalog-preview": "YYYY----YYYY--",
     "POST /api/v1/mcp-servers/{server_id}/grant-enrollments": "YYYYYY--------",

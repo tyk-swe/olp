@@ -12039,6 +12039,60 @@
         }
       }
     },
+    "/api/v1/mcp-servers/openapi-preview": {
+      "post": {
+        "operationId": "preview_openapi_mcp_spec",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "preview openapi mcp spec",
+        "description": "Fetch or parse an OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 specification without persisting state and return the discovered operations.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewOpenAPISpecRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compiled OpenAPI operations preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOpenAPISpecResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid OpenAPI specification or blocked URL"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          }
+        }
+      }
+    },
     "/api/v1/mcp-servers/{server_id}": {
       "get": {
         "operationId": "get_mcp_server",
@@ -48067,7 +48121,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "unit_price": {
@@ -48118,6 +48173,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MCPStdioBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOpenAPIInput"
               },
               {
                 "type": "null"
@@ -54152,6 +54217,172 @@
         ],
         "description": "Required personal OAuth. Every destination is operator-declared and egress-validated. A matching individual grant replaces static credentials. Omission preserves the configuration on update; null disables personal OAuth."
       },
+      "MCPOpenAPIBinding": {
+        "type": "object",
+        "required": [
+          "operations"
+        ],
+        "properties": {
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "allow_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "block_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tool_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPOpenAPIOverride"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIOperation"
+            }
+          }
+        }
+      },
+      "MCPOpenAPIInput": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string",
+            "description": "Inline OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 document in JSON or YAML format."
+          },
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Egress-checked URL returning an OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 JSON or YAML specification."
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Optional base URL override for upstream REST calls."
+          },
+          "allow_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional allowlist of operationIds, METHOD /path pairs, or tool names to expose."
+          },
+          "block_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional blocklist of operationIds, METHOD /path pairs, or tool names to exclude."
+          },
+          "tool_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPOpenAPIOverride"
+            },
+            "description": "Optional per-operation tool name and description overrides."
+          }
+        }
+      },
+      "MCPOpenAPIOperation": {
+        "type": "object",
+        "required": [
+          "tool_name",
+          "method",
+          "path",
+          "input_schema"
+        ],
+        "properties": {
+          "tool_name": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIParameter"
+            }
+          },
+          "body_media_type": {
+            "type": "string"
+          },
+          "body_property": {
+            "type": "string"
+          },
+          "body_is_root": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MCPOpenAPIOverride": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "MCPOpenAPIParameter": {
+        "type": "object",
+        "required": [
+          "property_name",
+          "name",
+          "in"
+        ],
+        "properties": {
+          "property_name": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "in": {
+            "type": "string",
+            "enum": [
+              "path",
+              "query",
+              "header"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
       "MCPRegisteredCatalog": {
         "type": "object",
         "properties": {
@@ -54243,7 +54474,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {
@@ -54330,6 +54562,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MCPStdioBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOpenAPIBinding"
               },
               {
                 "type": "null"
@@ -54483,7 +54725,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {
@@ -54567,6 +54810,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MCPStdioBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOpenAPIBinding"
               },
               {
                 "type": "null"
@@ -59379,6 +59632,48 @@
           "message"
         ],
         "type": "object"
+      },
+      "PreviewOpenAPISpecRequest": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string"
+          },
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "credential": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "maxLength": 4096
+          }
+        }
+      },
+      "PreviewOpenAPISpecResponse": {
+        "type": "object",
+        "required": [
+          "base_url",
+          "operations"
+        ],
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIOperation"
+            }
+          }
+        }
       },
       "PriceCeiling": {
         "properties": {
@@ -72042,6 +72337,16 @@
           },
           "oauth": {
             "$ref": "#/components/schemas/MCPOAuthConfiguration"
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOpenAPIInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "delegation": {
             "$ref": "#/components/schemas/MCPDelegationConfiguration"

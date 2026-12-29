@@ -240,6 +240,7 @@ func (s *Server) executeToolTest(ctx context.Context, saved *Definition, in tool
 		Timeout:     toolTestTimeout,
 		Transport:   transport,
 		Stdio:       saved.Stdio.Clone(),
+		OpenAPI:     saved.OpenAPI.Clone(),
 		Executables: s.executables,
 	})
 	if err != nil {

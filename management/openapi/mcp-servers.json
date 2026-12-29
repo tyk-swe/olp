@@ -136,6 +136,60 @@
         }
       }
     },
+    "/api/v1/mcp-servers/openapi-preview": {
+      "post": {
+        "operationId": "preview_openapi_mcp_spec",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "preview openapi mcp spec",
+        "description": "Fetch or parse an OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 specification without persisting state and return the discovered operations.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewOpenAPISpecRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compiled OpenAPI operations preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOpenAPISpecResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid OpenAPI specification or blocked URL"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          }
+        }
+      }
+    },
     "/api/v1/mcp-servers/{server_id}": {
       "get": {
         "operationId": "get_mcp_server",
@@ -1790,7 +1844,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "unit_price": {
@@ -1841,6 +1896,16 @@
             "anyOf": [
               {
                 "$ref": "./shared.json#/components/schemas/MCPStdioBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "./shared.json#/components/schemas/MCPOpenAPIInput"
               },
               {
                 "type": "null"
@@ -1943,6 +2008,16 @@
           "oauth": {
             "$ref": "./shared.json#/components/schemas/MCPOAuthConfiguration"
           },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "./shared.json#/components/schemas/MCPOpenAPIInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "delegation": {
             "$ref": "./shared.json#/components/schemas/MCPDelegationConfiguration"
           },
@@ -1968,6 +2043,48 @@
           "enabled"
         ]
       },
+      "PreviewOpenAPISpecRequest": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string"
+          },
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "credential": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "maxLength": 4096
+          }
+        }
+      },
+      "PreviewOpenAPISpecResponse": {
+        "type": "object",
+        "required": [
+          "base_url",
+          "operations"
+        ],
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "./shared.json#/components/schemas/MCPOpenAPIOperation"
+            }
+          }
+        }
+      },
       "MCPServerResponse": {
         "type": "object",
         "properties": {
@@ -1986,7 +2103,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {
@@ -2079,6 +2197,16 @@
               }
             ]
           },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "./shared.json#/components/schemas/MCPOpenAPIBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "delegation": {
             "$ref": "./shared.json#/components/schemas/MCPDelegationConfiguration"
           }
@@ -2125,7 +2253,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {
@@ -2209,6 +2338,16 @@
             "anyOf": [
               {
                 "$ref": "./shared.json#/components/schemas/MCPStdioBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "./shared.json#/components/schemas/MCPOpenAPIBinding"
               },
               {
                 "type": "null"
