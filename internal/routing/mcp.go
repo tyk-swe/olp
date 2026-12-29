@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -134,9 +135,7 @@ func (b *MCPOpenAPIBinding) Clone() *MCPOpenAPIBinding {
 	}
 	if len(b.ToolOverrides) > 0 {
 		copied.ToolOverrides = make(map[string]MCPOpenAPIOverride, len(b.ToolOverrides))
-		for k, v := range b.ToolOverrides {
-			copied.ToolOverrides[k] = v
-		}
+		maps.Copy(copied.ToolOverrides, b.ToolOverrides)
 	}
 	if b.Operations != nil {
 		copied.Operations = make([]MCPOpenAPIOperation, len(b.Operations))
