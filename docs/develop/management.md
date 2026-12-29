@@ -34,9 +34,12 @@ persistence commands with promotion.
 Each promotion section parses its part of the generated contract document once
 at the request boundary, reads and renders destination state, and contributes a
 planner and ordered appliers. Plan, apply and export run the same section code,
-and the document digest is computed over the rendered canonical document. Every
-credential binding must be claimed by a section reference, and unclaimed
-bindings are refused before any planner runs. The
+and the document digest is computed over the rendered canonical document.
+The destination digest also includes the versions of open route drafts that
+apply can replace. Before planning, [credential validation](../../internal/promotion/credential.go)
+checks each binding against every section that uses it. Unclaimed external
+references are rejected. Unused plaintext bindings are skipped during validation
+but still contribute to the apply request's replay fingerprint. The
 [route comparison](../../internal/promotion/route/state.go) folds provider
 names, sorts targets and tags, and compares distinct operations with
 `generation` as the implicit default. Keep the upstream model identifier
@@ -225,10 +228,16 @@ with callers whose roles they can change. `Authority()` and `Publish()`
 reserve the corresponding runtime generations. They are independent.
 
 On writes that support [replay](../../internal/access/replay.go), supply
-`Idempotency-Key` so the actor can retry the same method, path, `If-Match`
-value and input for 24 hours. The server skips replay storage without a key.
+an `Idempotency-Key` of at most 200 bytes so the actor can retry the same method, path, `If-Match`
+value and input for 24 hours. Without a key the server skips replay storage.
+[Bulk API key updates](../../internal/identity/keys/admin/bulk.go) require a key.
+[Failed batch line retries](../../internal/resources/batches/admin/actions.go)
+require a key of 1 to 256 bytes after trimming whitespace and look up the
+linked job by parent and key.
 For edits checked with [httpkit.Match](../../internal/access/httpkit/httpkit.go),
 send the last observed ETag. An empty `If-Match` or `*` skips that check.
+[Code plugin permission changes](../../internal/code/runner/admin/builds.go)
+reject a missing `If-Match` with HTTP 428 before calling `Match`.
 
 `database.Acquire` sorts scopes and combines duplicates at the stronger mode
 before acquiring any of them. Existing rows follow in table and ID order.
@@ -266,9 +275,9 @@ feature needs one.
    `p.ProjectIDs()`, as the reference endpoint does, and a list that takes an
    optional `project_id` query parameter resolves it with `p.ProjectFilter`.
 4. A write handler decodes and validates the body, builds a [write plan](#write-coordination), then uses the applicable
-   helper in `internal/access/mutation.go` below. Use `httpkit.DecodeUnique`
-   for configuration that must reject duplicate JSON keys before typed decoding.
-   It uses the route's body limit.
+   helper in `internal/access/mutation.go` below. [`httpkit.DecodeUnique`](../../internal/access/httpkit/httpkit.go)
+   reads up to the route's body limit and calls [`json.Unmarshal`](../../internal/platform/httpwire/unique.go).
+   It does not check for duplicate JSON keys or reject unknown fields on its own.
 5. For `Mutate`, `Remove`, `Transact`, `Prepare` and `Preflight`, provide a `lock` step
    that loads the locked row and authorizes the caller against it,
    or calls `RequireProject` for a create (use `access.Unlocked` when there is

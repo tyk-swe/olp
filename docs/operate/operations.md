@@ -39,7 +39,7 @@ Worker mode exposes only the private observability listener. Production deployme
 | `maintenance` | 180s | 60-second advisory-lock pass that rolls up usage before purging and bounds resource expiry with savepoints. Also runs without Valkey. |
 | `cost_reconciliation` | 180s | Regional. 60-second region-scoped leader pass publishing authoritative budget snapshots to Valkey. |
 | `execution_debits` | 180s | 60-second pass (40-second budget) reconciling prepared and in-flight execution debits, recovering orphaned MCP tool dispatches, and draining up to 256 expired call identities. Also runs without Valkey. |
-| `notification_delivery` | 180s | 60-second claims with durable attempt evidence and up to five retries using exponential minute backoff. Also runs without Valkey. |
+| `notification_delivery` | 180s | 60-second scan of up to 200 deliveries per pass, with 16 concurrent workers and 30-second leases. Each delivery gets at most five attempts, with retries eligible after 1, 2, 4 and 8 minutes. Also runs without Valkey. |
 | `managed_export_delivery` | 180s | Five-second idle ticker (drains backlogs continuously) expiring rows past seven days in batches of 1,000 and claiming up to 16 `/api/v1/sinks` deliveries per pass with 1-minute leases and 5-second HTTP timeouts. Independent of Valkey. |
 | `health_probes` | 180s | Regional. 15-second scan using fleet claims per configured interval and model for low-priority accounted probes. |
 | `billing_import` | 180s | 60-second scan running hourly imports after success (Google backfill eligible after one minute) with five-minute geometric backoff on failures. Independent of Valkey. |
@@ -131,7 +131,7 @@ Every key carries the installation namespace prefix `olp:<installation>:`, isola
 | `<prefix>limits:{<cost owner>}:charge:pending`, `:charge:expiry` | Equivalent in-flight reservation state for charge-basis budgets. |
 | `<prefix>limits:provider-cooldown:<scope>` | Credential-version and credential-slot cooldown markers whose expiry durations come from the resolved health policy (`health.*` installation defaults and per-provider `options.health_policy` overrides; see [health policy and failover thresholds](../use/routing.md#health-policy-and-failover-thresholds)). |
 | `<prefix>limits:health:cooldowns` | Sorted set tracking active cooldown keys and expiry timestamps across the fleet, sized by the resolved rate-limit and credential cooldown thresholds. |
-| `<prefix>limits:health:circuits` | Providers whose circuit the fleet holds open and their expiry timestamps (derived from the resolved `circuit_open_seconds` policy), refreshed by gateways every two seconds. |
+| `<prefix>limits:health:circuits` | Provider circuit expiry timestamps (derived from the resolved `circuit_open_seconds` policy) and manual reset timestamps. Gateways poll every two seconds. |
 | `<prefix>limits:health:probes`, `:health:probe:<provider>/<model>` | Latest active probe result per provider and the coordination claim keeping one probe per model and interval. |
 | `<prefix>request-metadata` | Request metadata stream read by consumer group `olp:persistence`. |
 
@@ -200,7 +200,7 @@ If you use a separate runtime login, keep the replacement stopped after restore 
 
 ```sh
 OLP_DATABASE_URL="${OLP_RESTORE_DATABASE_URL:?}" OLP_DATABASE_URL_FILE= \
-  "${OLP_MAINTENANCE_BIN:-olp}" migrate --runtime-role "${runtime_role:?}"
+  "${OLP_MAINTENANCE_BIN:-.local/bin/olp}" migrate --runtime-role "${runtime_role:?}"
 ```
 
 This grants schema usage, table and sequence access, and read-only migration history. Never grant ownership, `CREATE` privileges, or migration-owner membership to the runtime login. Once the grant command succeeds, configure all application processes to use the runtime login's connection to the replacement database.
@@ -227,7 +227,7 @@ Run the same version across every process mode. If the new release supports the 
 
 ## Database deadlines and privileges
 
-Pool connections enforce a 10-second statement timeout, a 10-second lock wait timeout, and a 15-second idle-in-transaction timeout, while commands also obey the startup and dependency timeouts from the configuration reference. Backups should use a dedicated read role with access to migration history and backed-up tables rather than reusing the runtime login. Large maintenance or export tasks should run under their own role with explicit deadlines rather than an unlimited interactive account. Management transactions limit each lock wait to two seconds or the shorter session limit. A busy write returns `503 management_write_busy`. Retry with the original idempotency key, request body and preconditions. PostgreSQL reports statement cancellations as `57014` and lock timeouts as `55P03`, and a timeout never proves whether a mutation committed.
+Pool connections default to a 10-second statement timeout, a 10-second lock wait timeout and a 15-second idle-in-transaction timeout. Explicit URL parameters take precedence. Setting `OLP_DATABASE_DISABLE_SESSION_PARAMS=true` skips these defaults and still sets the session time zone to UTC. See the [configuration reference](configuration.md#runtime-variables) for startup and dependency deadlines. Backups should use a dedicated read role with access to migration history and backed-up tables rather than reusing the runtime login. Large maintenance or export tasks should run under their own role with explicit deadlines rather than an unlimited interactive account. Management transactions limit each lock wait to five seconds or the shorter session limit. A busy write returns `503 management_write_busy`. Retry with the original request body and any preconditions and idempotency key you supplied. PostgreSQL reports statement cancellations as `57014` and lock timeouts as `55P03`, and a timeout never proves whether a mutation committed.
 
 Provision separate migration-owner and runtime logins and reapply runtime grants after migrations as described in [database roles](deployment.md#database-roles).
 
@@ -240,6 +240,10 @@ Database-derived request counts, provider samples, worker counters, and metadata
 Compare `olp_runtime_desired_generation` against `olp_runtime_generation` on every gateway to spot pending or rejected generations. Monitor `olp_api_key_authority_age_seconds` independently so a provider activation failure never masks fresh key authority. At 60 seconds, new requests that present an API key, a workload identity token, a delegated token or a task capability token fail closed. Restore database reachability and confirm that authority age drops and the desired generation converges before restoring traffic.
 
 For metadata or worker alerts, inspect database and Valkey reachability, consumer heartbeat age, and pending or lag counts first. Preserve the queue, restart any failed worker, wait through the 30-second reclaim and five-second scan window, and verify progress and cost attribution. For provider alerts, distinguish zero samples, failed probes, provider rate limits, and open circuits. Group Alertmanager notifications by installation and incident cause, inhibit secondary backlog alerts during a confirmed dependency outage, and test alert routing directly because repository tests cannot verify delivery to an on-call responder.
+
+Use `GET /api/v1/provider-health` to inspect `circuit_open_until` and `active_probe` alongside recent attempts (`window_minutes` defaults to 15 and accepts 1 to 1,440). Check `shared_state` before interpreting missing circuit or probe data. A value of `unavailable` or `unconfigured` means the listing lacks shared fleet evidence.
+
+After fixing the upstream failure, use **Reset circuit** in **Health** or `POST /api/v1/provider-health/{provider_id}/reset-circuit` with `configure` and project-change authority. This clears the shared circuit and provider credential cooldowns. Slot rate-limit cooldowns remain in effect. Gateways apply the reset on their next fleet poll, preserving later failures and in-flight half-open probes. If shared state is missing or unavailable, the reset returns HTTP 503 (`fleet_health_unavailable`).
 
 Success SLIs must state their denominator explicitly. `olp_request_success_ratio_5m` measures persisted user requests having no terminal error and a 2xx or 3xx status, whereas provider success ratios measure individual attempts so a retried request can produce both a failed attempt and a successful request. First byte marks a latency milestone rather than completion. A stream failing after headers counts as a terminal failure, and client cancellations should be tracked separately with a clear inclusion policy. Local refusals and missing usage need distinct operational indicators. Cost totals are estimates derived from recorded priced usage and must always be read alongside unpriced, incomplete, pending, and loss indicators.
 

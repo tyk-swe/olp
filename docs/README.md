@@ -33,7 +33,7 @@ The guides describe this checkout. For an existing installation, check `olp vers
 | Understand list prices, commitments, discounts, and consumer charges | [Pricing](operate/pricing.md) |
 | Export FOCUS and metering data and reconcile provider invoices | [FinOps](operate/finops.md) |
 | Bind external secret versions, configure [Azure Key Vault](operate/external-secrets.md#azure-key-vault-urls) or wrap master keys | [External secrets](operate/external-secrets.md) |
-| Automate with the CLI, configuration promotion, management MCP or CI, and check Terraform provider status | [Management automation](operate/automation.md) |
+| Automate with the CLI, configuration promotion, management MCP or CI, and check Terraform integration guidance | [Management automation](operate/automation.md) |
 
 ## Develop and qualify changes
 

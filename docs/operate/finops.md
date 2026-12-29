@@ -40,7 +40,10 @@ The record payload is one JSON object per attempt:
 | `commitment_weight` | Commitment allocation weight, when present. |
 | `attribution`, `end_user_digest` | Attribution labels and end-user identity. |
 
-Every sink type carries the stream. A `stripe_meter` sink enqueues only when
+`metering` supports `https` sinks with `json` or `cloudevents`, `otlp_logs`
+with `otlp`, object storage with `jsonl` and `stripe_meter` with `stripe`.
+`otlp_traces` and `csv_gzip` sinks reject this stream.
+A `stripe_meter` sink enqueues only when
 the consumer project maps to a Stripe customer and the configured value is
 positive, as detailed below. Queue records age out at `retention.requests_days`
 (default 30 days), and a record a sink never delivered becomes an
@@ -243,9 +246,10 @@ unsettled commitments can also make a dataset incomplete.
 
 ### Eligibility, restatement and revisioning
 
-A day becomes eligible two hours after it ends. The worker (`focus_export`,
-a 60-second pass on PostgreSQL leases, independent of Valkey) processes at
-most four days per sink per pass, oldest first. A late fact marks its delivered
+A day becomes eligible two hours after it ends. The `focus_export` worker
+waits 60 seconds between passes, with a five-minute budget per pass and five-minute
+PostgreSQL leases, independent of Valkey. It processes at most four days per
+sink per pass, oldest first. A late fact marks its delivered
 day dirty, as does every day in a committed fact's bucket. A dirty day
 regenerates no sooner than one hour after the previous delivery, writes the
 next `revision=NNNN` keys and bumps the manifest revision. Restatement applies
@@ -381,10 +385,16 @@ billing import at `PUT /api/v1/providers/{provider_id}/billing-import` with
 `{enabled, scope, credential}`. The billing credential is sealed under purpose
 `billing_credential` and is separate from the inference credential. It is
 required on create, omitting it keeps the stored credential, and `null` is
-rejected. `GET` returns the import and its status, including the latest
+rejected. Omitting `scope` on update retains the existing scope. Omitting
+`enabled` defaults to true even on update, so send `false` to keep a disabled
+import disabled. For a conditional `PUT`, send the provider's ETag on creation
+and the import's ETag on update.
+
+`GET` returns the import and its status, including the latest
 contiguous covered date range, last error and applied source revision. Older
-covered days may remain outside that range. `POST .../run` reschedules it
-immediately. `DELETE` removes the import and sealed credential while keeping
+covered days may remain outside that range. `POST .../run` schedules an enabled
+import immediately and returns HTTP 202. A disabled import returns
+`409 billing_import_disabled`. `DELETE` removes the import and sealed credential while keeping
 imported costs and coverage available for historical reconciliation. Changing
 the source or scope clears the current import's coverage status, while
 previously imported days remain available for reconciliation until a later
@@ -537,8 +547,9 @@ not guaranteeing that the export contained every historical cost.
 
 ### Importer
 
-The `billing_import` worker scans every 60 seconds for imports due, claims up
-to ten, one at a time under a ten-minute lease, and fetches through the
+The `billing_import` worker waits 60 seconds between passes. Each pass has a
+two-minute budget and claims up to ten due imports, one at a time under a
+ten-minute lease. The worker fetches through the
 connection's egress-validated client with a 30-second
 request timeout. OpenAI and Anthropic imports cover closed UTC days only. The
 first covers the 30 days before today, and later imports refresh the last 7 so
@@ -585,14 +596,21 @@ authentication destination without provider address or HTTP exceptions in
 [strict mode](configuration.md#provider-egress-policy). Workload credentials
 are used only when ADC is explicitly selected.
 
+For both invoiced costs and reconciliation, supply `start` and `end` as UTC
+dates in `YYYY-MM-DD` format. The interval includes `start`, excludes `end`
+and must span 1 to 93 days.
+
 `GET /api/v1/providers/{provider_id}/invoiced-costs?start=...&end=...` lists
 stored line items (`day`, `line_item`, `currency`, `amount`, `source`,
-`fetched_at`), end-exclusive and spanning at most 93 days.
+`fetched_at`) with `read` authority and access to the provider.
 
 ### Reconciliation report
 
-`GET /api/v1/usage/reconciliation?start=...&end=...[&provider_id=]` reports
-per `(provider, UTC day)`:
+`GET /api/v1/usage/reconciliation?start=...&end=...[&provider_id=]` requires
+`usage` authority. It reports visible providers with current or retained
+billing import data. Each row covers a UTC day with import coverage, invoice
+lines or usage records. A provider filter with no matching visible import
+history returns HTTP 404.
 
 | Field | Meaning |
 | --- | --- |
@@ -621,8 +639,11 @@ marker and its spend in different hourly buckets. Reconciliation uses positive
 cost or commitment weight as additional pricing evidence for the provider's
 UTC day, without adding the same evidence twice.
 
-The exporter exposes process-local `olp_billing_imports_total{provider,outcome}`
-and `olp_billing_capture_rate{provider}` (for the last 7 closed covered days).
+The exporter exposes the process-local `olp_billing_imports_total{provider,outcome}`
+counter. The `olp_billing_capture_rate{provider}` gauge covers the seven UTC
+days immediately before today. It appears only when an enabled import covers
+that entire window and its invoice total is nonzero in the installation
+currency, with no other currencies present.
 
 ### Promotion and fixtures
 
