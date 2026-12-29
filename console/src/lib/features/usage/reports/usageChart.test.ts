@@ -74,4 +74,30 @@ describe('buildMetricChart scaling and null handling', () => {
     expect(usagePointCost({ estimated_cost: '0.0045' })).toBeCloseTo(0.0045, 6);
     expect(usagePointCost({ estimated_cost: null })).toBeNull();
   });
+
+  it('plots signed -10 to +10 scores with a zero reference line and splits segments on unrated buckets', () => {
+    const chart = buildMetricChart(
+      [
+        { bucket: '2026-06-01T00:00:00Z', value: 10 },
+        { bucket: '2026-06-01T01:00:00Z', value: 0 },
+        { bucket: '2026-06-01T02:00:00Z', value: null },
+        { bucket: '2026-06-01T03:00:00Z', value: -5 },
+        { bucket: '2026-06-01T04:00:00Z', value: -10 }
+      ],
+      bounds,
+      'score'
+    );
+
+    const innerHeight = bounds.height - bounds.top - bounds.bottom;
+    expect(chart.ticks.map((tick) => tick.value)).toEqual([10, 5, 0, -5, -10]);
+    expect(chart.zeroY).toBeCloseTo(bounds.top + innerHeight / 2, 6);
+    expect(chart.coordinates[0].y).toBeCloseTo(bounds.top, 6);
+    expect(chart.coordinates[1].y).toBeCloseTo(chart.zeroY!, 6);
+    expect(chart.coordinates[2].y).toBeNull();
+    expect(chart.coordinates[3].y).toBeCloseTo(bounds.top + innerHeight * 0.75, 6);
+    expect(chart.coordinates[4].y).toBeCloseTo(bounds.top + innerHeight, 6);
+    expect(chart.segments).toHaveLength(2);
+    expect(chart.segments[0].area).toContain(`,${chart.zeroY}`);
+    expect(chart.segments[1].area).toContain(`,${chart.zeroY}`);
+  });
 });

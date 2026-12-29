@@ -809,6 +809,200 @@
         ]
       }
     },
+    "/api/v1/usage/feedback": {
+      "get": {
+        "description": "Compute weighted feedback summary, fixed score distribution (-10 to +10), and time-series buckets from retained request history.",
+        "operationId": "usage_feedback",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
+          },
+          {
+            "description": "Bucket size: hour or day",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "default": "hour"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageFeedbackResponse"
+                }
+              }
+            },
+            "description": "Aggregated usage feedback summary, distribution, and time series"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/feedback/breakdown": {
+      "get": {
+        "description": "Compute weighted feedback scores and rated request counts grouped by a usage breakdown dimension from retained request history.",
+        "operationId": "usage_feedback_breakdown",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
+          },
+          {
+            "description": "Break down feedback by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, attribution (requires attribution_key), project, or session.",
+            "in": "query",
+            "name": "dimension",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "route",
+                "provider",
+                "model",
+                "model_family",
+                "estimate_provenance",
+                "api_key",
+                "end_user",
+                "operation",
+                "attribution",
+                "project",
+                "session"
+              ],
+              "default": "route"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/AttributionMatchQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageFeedbackBreakdownResponse"
+                }
+              }
+            },
+            "description": "Grouped usage feedback scores and rated request counts"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "usage"
+        ]
+      }
+    },
     "/api/v1/usage/export.csv": {
       "get": {
         "summary": "Export breakdown as CSV",
@@ -2964,6 +3158,174 @@
         ],
         "type": "object"
       },
+      "FeedbackMetrics": {
+        "properties": {
+          "feedback_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rated_request_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "weighted_score": {
+            "description": "Weighted average feedback score on the -10 to +10 scale, or null when no feedback has been recorded.",
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "feedback_count",
+          "rated_request_count",
+          "weighted_score"
+        ],
+        "type": "object"
+      },
+      "FeedbackDistributionBucket": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "min": {
+            "format": "double",
+            "type": "number"
+          },
+          "max": {
+            "format": "double",
+            "type": "number"
+          },
+          "count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "min",
+          "max",
+          "count"
+        ],
+        "type": "object"
+      },
+      "FeedbackDistribution": {
+        "properties": {
+          "negative_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "neutral_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "positive_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackDistributionBucket"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "negative_count",
+          "neutral_count",
+          "positive_count",
+          "buckets"
+        ],
+        "type": "object"
+      },
+      "FeedbackPointResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FeedbackMetrics"
+          },
+          {
+            "properties": {
+              "bucket": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "bucket"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "UsageFeedbackResponse": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/FeedbackMetrics"
+          },
+          "distribution": {
+            "$ref": "#/components/schemas/FeedbackDistribution"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackPointResponse"
+            },
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/TelemetryCoverageResponse"
+          }
+        },
+        "required": [
+          "summary",
+          "distribution",
+          "items",
+          "coverage"
+        ],
+        "type": "object"
+      },
+      "FeedbackBreakdownItemResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FeedbackMetrics"
+          },
+          {
+            "properties": {
+              "dimension": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dimension"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "UsageFeedbackBreakdownResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackBreakdownItemResponse"
+            },
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/TelemetryCoverageResponse"
+          }
+        },
+        "required": [
+          "items",
+          "coverage"
+        ],
+        "type": "object"
+      },
       "SavedViewAttributionTag": {
         "type": "object",
         "additionalProperties": false,
@@ -3113,7 +3475,8 @@
               "cost",
               "tokens",
               "latency",
-              "error_rate"
+              "error_rate",
+              "feedback"
             ]
           },
           "has_feedback": {

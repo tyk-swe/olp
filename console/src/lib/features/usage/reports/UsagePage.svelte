@@ -10,7 +10,13 @@
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { usageActivity, usageTelemetry, usageTelemetryBreakdown } from '#lib/domain/usage/api.js';
+  import {
+    usageActivity,
+    usageFeedback,
+    usageFeedbackBreakdown,
+    usageTelemetry,
+    usageTelemetryBreakdown
+  } from '#lib/domain/usage/api.js';
   import {
     cacheStatistics,
     cacheStatisticsFilters,
@@ -68,6 +74,7 @@
   const role = useRole();
   const canViewCacheStats = $derived(role.allows('GET /api/v1/cache/statistics'));
   const canViewTelemetry = $derived(role.allows('GET /api/v1/usage/telemetry'));
+  const canViewFeedback = $derived(role.allows('GET /api/v1/usage/feedback'));
 
   const queryClient = useQueryClient();
   const usage = createQuery(() => {
@@ -110,6 +117,26 @@
     };
   });
 
+  const feedback = createQuery(() => {
+    const snapshot = { filters: applied.filters, granularity: applied.granularity };
+    return {
+      queryKey: usageKeys.feedback(JSON.stringify(snapshot)),
+      enabled: !urlProblem && canViewFeedback,
+      notifyOnChangeProps: 'all',
+      queryFn: ({ signal }) => usageFeedback(snapshot.filters, snapshot.granularity, signal)
+    };
+  });
+
+  const feedbackBreakdown = createQuery(() => {
+    const snapshot = { filters: applied.filters, dimension: applied.dimension };
+    return {
+      queryKey: usageKeys.feedbackBreakdown(JSON.stringify(snapshot)),
+      enabled: !urlProblem && canViewFeedback,
+      notifyOnChangeProps: 'all',
+      queryFn: ({ signal }) => usageFeedbackBreakdown(snapshot.filters, snapshot.dimension, signal)
+    };
+  });
+
   const cacheStats = createQuery(() => {
     const filters = cacheStatisticsFilters(applied.filters);
     return {
@@ -123,6 +150,7 @@
   const refreshing = $derived(
     usage.isFetching ||
       (canViewTelemetry && (telemetry.isFetching || telemetryBreakdown.isFetching)) ||
+      (canViewFeedback && (feedback.isFetching || feedbackBreakdown.isFetching)) ||
       (canViewCacheStats && cacheStats.isFetching)
   );
 
@@ -131,6 +159,10 @@
     if (canViewTelemetry) {
       void telemetry.refetch();
       void telemetryBreakdown.refetch();
+    }
+    if (canViewFeedback) {
+      void feedback.refetch();
+      void feedbackBreakdown.refetch();
     }
     if (canViewCacheStats) void cacheStats.refetch();
     void queryClient.invalidateQueries({ queryKey: usageKeys.unpriced(applied.filters) });
@@ -217,6 +249,8 @@
           cacheStats={canViewCacheStats ? cacheStats : undefined}
           telemetry={canViewTelemetry ? telemetry : undefined}
           telemetryBreakdown={canViewTelemetry ? telemetryBreakdown : undefined}
+          feedback={canViewFeedback ? feedback : undefined}
+          feedbackBreakdown={canViewFeedback ? feedbackBreakdown : undefined}
           onMetricChange={changeMetric}
         />
       {/if}

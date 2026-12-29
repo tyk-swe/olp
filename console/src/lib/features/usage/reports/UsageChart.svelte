@@ -4,7 +4,14 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import type { UsagePoint, UsageTelemetry, UsageTelemetryPoint } from '#lib/domain/usage/api.js';
+  import type {
+    UsageFeedback,
+    UsageFeedbackPoint,
+    UsagePoint,
+    UsageTelemetry,
+    UsageTelemetryPoint
+  } from '#lib/domain/usage/api.js';
+  import { formatFeedbackScore, mergeFeedbackBuckets } from './feedbackPresentation.js';
   import {
     buildMetricChart,
     nearestCoordinateIndex,
@@ -27,12 +34,14 @@
     { value: 'cost', label: 'Estimated cost' },
     { value: 'tokens', label: 'Tokens' },
     { value: 'latency', label: 'Latency' },
-    { value: 'error_rate', label: 'Error rate' }
+    { value: 'error_rate', label: 'Error rate' },
+    { value: 'feedback', label: 'Feedback' }
   ] as const;
 
   let {
     points,
     telemetry,
+    feedback,
     metric = 'requests',
     granularity = 'hour',
     title,
@@ -41,6 +50,7 @@
   }: {
     points: UsagePoint[];
     telemetry?: CreateQueryResult<UsageTelemetry>;
+    feedback?: CreateQueryResult<UsageFeedback>;
     metric?: UsageChartMetric;
     granularity?: 'hour' | 'day';
     title?: string;
@@ -55,7 +65,10 @@
 
   const activeMetric = $derived(onMetricChange ? metric : localMetric);
   const isTelemetryMetric = $derived(activeMetric === 'latency' || activeMetric === 'error_rate');
+  const isFeedbackMetric = $derived(activeMetric === 'feedback');
   const telemetryPoints = $derived<UsageTelemetryPoint[]>(telemetry?.data?.items ?? []);
+  const rawFeedbackPoints = $derived<UsageFeedbackPoint[]>(feedback?.data?.items ?? []);
+  const feedbackPoints = $derived(mergeFeedbackBuckets(points, rawFeedbackPoints));
   const currency = $derived(points.find((point) => point.currency)?.currency ?? undefined);
 
   const chartTitle = $derived.by(() => {
@@ -70,6 +83,8 @@
         return `p95 latency per ${period}`;
       case 'error_rate':
         return `Error rate per ${period}`;
+      case 'feedback':
+        return `Weighted feedback per ${period}`;
       default:
         return `Requests per ${period}`;
     }
@@ -82,10 +97,18 @@
         ? 'latency'
         : activeMetric === 'error_rate'
           ? 'rate'
-          : 'count'
+          : activeMetric === 'feedback'
+            ? 'score'
+            : 'count'
   );
 
   const seriesPoints = $derived.by<MetricChartPoint[]>(() => {
+    if (isFeedbackMetric) {
+      return feedbackPoints.map((point) => ({
+        bucket: point.bucket,
+        value: point.rated_request_count > 0 ? (point.weighted_score ?? null) : null
+      }));
+    }
     if (isTelemetryMetric) {
       return telemetryPoints.map((point) => ({
         bucket: point.bucket,
@@ -144,13 +167,18 @@
   const chart = $derived(buildMetricChart(seriesPoints, bounds, chartScale));
 
   const activeUsagePoint = $derived(
-    !isTelemetryMetric && activeIndex !== null && activeIndex >= 0 && activeIndex < points.length
+    !isTelemetryMetric && !isFeedbackMetric && activeIndex !== null && activeIndex >= 0 && activeIndex < points.length
       ? points[activeIndex]
       : null
   );
   const activeTelemetryPoint = $derived(
     isTelemetryMetric && activeIndex !== null && activeIndex >= 0 && activeIndex < telemetryPoints.length
       ? telemetryPoints[activeIndex]
+      : null
+  );
+  const activeFeedbackPoint = $derived(
+    isFeedbackMetric && activeIndex !== null && activeIndex >= 0 && activeIndex < feedbackPoints.length
+      ? feedbackPoints[activeIndex]
       : null
   );
   const activeCoord = $derived(
@@ -167,12 +195,21 @@
         return formatLatency(value);
       case 'error_rate':
         return formatPercent(value);
+      case 'feedback':
+        return formatFeedbackScore(value);
       default:
         return formatCompact(value);
     }
   }
 
   const scrubberValueText = $derived.by(() => {
+    if (activeFeedbackPoint) {
+      const when = bucketLabel(activeFeedbackPoint.bucket);
+      if (activeFeedbackPoint.rated_request_count === 0 || activeFeedbackPoint.weighted_score == null) {
+        return `${when}, no feedback recorded`;
+      }
+      return `${when}, weighted feedback ${formatFeedbackScore(activeFeedbackPoint.weighted_score)} across ${activeFeedbackPoint.rated_request_count} rated ${activeFeedbackPoint.rated_request_count === 1 ? 'request' : 'requests'} (${activeFeedbackPoint.feedback_count} ${activeFeedbackPoint.feedback_count === 1 ? 'entry' : 'entries'})`;
+    }
     if (activeTelemetryPoint) {
       const when = bucketLabel(activeTelemetryPoint.bucket);
       if (activeMetric === 'latency') {
@@ -196,6 +233,9 @@
 
   const showRetentionNotice = $derived(
     isTelemetryMetric && Boolean(telemetry?.data) && telemetry?.data?.coverage.range_complete === false
+  );
+  const showFeedbackRetentionNotice = $derived(
+    isFeedbackMetric && Boolean(feedback?.data) && feedback?.data?.coverage.range_complete === false
   );
 
   function handleMetricSelect(value: string) {
@@ -275,6 +315,13 @@
         switch to Requests, Estimated cost, or Tokens for the full billing window.
       </Callout>
     </div>
+  {:else if showFeedbackRetentionNotice && feedback?.data}
+    <div class="coverage-notice">
+      <Callout tone="info">
+        Feedback covers the last {feedback.data.coverage.retention_days} days of retained raw request history (since
+        {formatDate(feedback.data.coverage.retained_since)}). Earlier buckets in this range may be incomplete or empty.
+      </Callout>
+    </div>
   {/if}
 
   {#if isTelemetryMetric && telemetry?.isPending}
@@ -286,14 +333,35 @@
       <Callout tone="danger">
         {errorMessage(telemetry.error, 'Telemetry could not be loaded.')}
         {#snippet actions()}
-          <Button small onclick={() => telemetry.refetch()}>Try again</Button>
+          <Button small onclick={() => telemetry.refetch()} srContext="telemetry chart">Try again</Button>
+        {/snippet}
+      </Callout>
+    </div>
+  {:else if isFeedbackMetric && feedback?.isPending}
+    <div class="chart-empty">
+      <Skeleton label="Loading weighted feedback trends…" />
+    </div>
+  {:else if isFeedbackMetric && feedback?.isError}
+    <div class="chart-empty">
+      <Callout tone="danger">
+        {errorMessage(feedback.error, 'Feedback trends could not be loaded.')}
+        {#snippet actions()}
+          <Button small onclick={() => feedback.refetch()} srContext="feedback chart">Try again</Button>
         {/snippet}
       </Callout>
     </div>
   {:else if seriesPoints.length === 0}
     <div class="chart-empty">
-      <EmptyState title={isTelemetryMetric ? 'No telemetry recorded' : 'No usage recorded'}>
-        {#if isTelemetryMetric}
+      <EmptyState
+        title={isFeedbackMetric
+          ? 'No feedback recorded'
+          : isTelemetryMetric
+            ? 'No telemetry recorded'
+            : 'No usage recorded'}
+      >
+        {#if isFeedbackMetric}
+          Adjust the time range or filters, or submit request feedback to track quality over time.
+        {:else if isTelemetryMetric}
           Adjust the time range or filters to inspect latency and error-rate trends.
         {:else}
           Adjust the time range or filters to inspect request volume and spend.
@@ -331,6 +399,15 @@
               {formatTick(tick.value)}
             </text>
           {/each}
+          {#if chart.zeroY !== null}
+            <line
+              class="zero-line"
+              x1={bounds.left}
+              x2={bounds.width - bounds.right}
+              y1={chart.zeroY}
+              y2={chart.zeroY}
+            />
+          {/if}
           {#if activeCoord}
             <line
               class="crosshair"
@@ -370,7 +447,24 @@
         </svg>
       </div>
       <div class="readout" aria-live="polite">
-        {#if activeTelemetryPoint}
+        {#if activeFeedbackPoint}
+          <span class="readout-time">{bucketLabel(activeFeedbackPoint.bucket)}</span>
+          {#if activeFeedbackPoint.rated_request_count > 0 && activeFeedbackPoint.weighted_score != null}
+            <span>score {formatFeedbackScore(activeFeedbackPoint.weighted_score)}</span>
+            <span>{formatCompact(activeFeedbackPoint.rated_request_count)} rated req</span>
+            <span>{formatCompact(activeFeedbackPoint.feedback_count)} feedback entries</span>
+          {:else}
+            <span class="muted">No feedback in this bucket</span>
+          {/if}
+          {#if applied && canViewRequests && activeFeedbackPoint.rated_request_count > 0}
+            <a
+              class="readout-link"
+              href={usageBucketRequestsHref(activeFeedbackPoint.bucket, granularity, applied, { ratedOnly: true })}
+            >
+              View rated requests
+            </a>
+          {/if}
+        {:else if activeTelemetryPoint}
           <span class="readout-time">{bucketLabel(activeTelemetryPoint.bucket)}</span>
           <span>p95 {formatLatency(activeTelemetryPoint.p95_latency_ms)}</span>
           <span>p50 {formatLatency(activeTelemetryPoint.p50_latency_ms)}</span>
@@ -415,6 +509,7 @@
     <UsageChartTable
       {points}
       {telemetryPoints}
+      {feedbackPoints}
       metric={activeMetric}
       {granularity}
       {applied}
@@ -506,6 +601,11 @@
   .grid {
     stroke: var(--border-hairline);
     stroke-width: 1;
+  }
+  .zero-line {
+    stroke: var(--border-strong);
+    stroke-width: 1.25;
+    stroke-dasharray: 4 3;
   }
   .crosshair {
     stroke: var(--border-strong);

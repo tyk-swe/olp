@@ -32,6 +32,8 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/usage/time-series", s.usageTimeSeries)
 	s.Access.Route(mux, "GET /api/v1/usage/telemetry", s.usageTelemetry)
 	s.Access.Route(mux, "GET /api/v1/usage/telemetry/breakdown", s.usageTelemetryBreakdown)
+	s.Access.Route(mux, "GET /api/v1/usage/feedback", s.usageFeedback)
+	s.Access.Route(mux, "GET /api/v1/usage/feedback/breakdown", s.usageFeedbackBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/completeness", s.usageCompleteness)
 	s.Access.Route(mux, "GET /api/v1/usage/comparison", s.usageComparison)
 	s.Access.Route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
@@ -119,6 +121,30 @@ func (s *API) usageTelemetryBreakdown(r *http.Request, p authz.Principal) (httpk
 		return httpkit.Reply{}, err
 	}
 	report, err := reports.ReadTelemetryBreakdown(r.Context(), s.Access.Pool, filters, dimension, limit, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) usageFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, granularity, err := parseGranularityQuery(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadFeedback(r.Context(), s.Access.Pool, filters, granularity, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) usageFeedbackBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, dimension, limit, err := parseBreakdownQuery(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadFeedbackBreakdown(r.Context(), s.Access.Pool, filters, dimension, limit, time.Now())
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
