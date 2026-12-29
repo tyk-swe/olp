@@ -288,3 +288,66 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 		t.Fatalf("expired capture in export: %s, %v", data, err)
 	}
 }
+
+func TestRetainedGuardrailAndFeedbackAnalytics(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	event := f.event(f.attempt(1))
+	event.GuardrailDecisions = []guardrail.Evidence{
+		{GuardrailID: "pii", Revision: "v1", Phase: guardrail.Input, Action: guardrail.Block, Outcome: guardrail.Monitored, Categories: []string{"email"}, LatencyMS: 7},
+		{GuardrailID: "other", Revision: "v1", Phase: guardrail.Output, Action: guardrail.Block, Outcome: guardrail.Passed, LatencyMS: 3},
+	}
+	record, err := usage.NewAccountingEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ingest.PersistEvent(ctx, pool, record); err != nil {
+		t.Fatal(err)
+	}
+	target, err := reports.LookupRequestByID(ctx, pool, event.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []reports.ValidatedFeedback{{Value: 4, Weight: 1, Source: "test"}, {Value: -2, Weight: 0.5, Source: "test"}} {
+		value.Metadata = json.RawMessage("{}")
+		if _, err := reports.InsertFeedback(ctx, pool, target, value, &f.ownerID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filters := reports.Filters{Projects: reports.OnlyProjects(f.projectID), Start: f.observedAt.Add(-time.Minute), End: f.observedAt.Add(time.Minute)}
+	now := time.Now()
+	fb, err := reports.ReadFeedback(ctx, pool, filters, reports.GranularityHour, now)
+	if err != nil || fb.Summary.RatedRequestCount != 1 || fb.Summary.FeedbackCount != 2 || fb.Summary.WeightedScore == nil || *fb.Summary.WeightedScore != 2 || len(fb.Items) != 1 || fb.Distribution.NegativeCount != 1 || fb.Distribution.PositiveCount != 1 {
+		t.Fatalf("feedback = %+v, %v", fb, err)
+	}
+	for _, dimension := range []reports.Dimension{reports.DimensionProject, reports.DimensionModel} {
+		result, err := reports.ReadFeedbackBreakdown(ctx, pool, filters, dimension, 10, now)
+		if err != nil || len(result.Items) != 1 || result.Items[0].RatedRequestCount != 1 || result.Items[0].FeedbackCount != 2 {
+			t.Fatalf("feedback by %s = %+v, %v", dimension, result, err)
+		}
+	}
+	g := reports.GuardrailAnalyticsFilters{Filters: filters}
+	report, err := reports.ReadGuardrailAnalytics(ctx, pool, g, reports.GranularityDay, now)
+	if err != nil || len(report.Items) != 1 || report.Summary.EvaluatedRequestCount != 1 || report.Summary.DecisionCount != 2 || report.Summary.TriggerRate != 1 || report.Summary.MeanLatencyMS == nil || *report.Summary.MeanLatencyMS != 5 {
+		t.Fatalf("decisions = %+v, %v", report, err)
+	}
+	g.Outcome = new("monitored")
+	categories, err := reports.ReadGuardrailAnalyticsBreakdown(ctx, pool, g, reports.GuardrailDimensionCategory, 10, now)
+	if err != nil || len(categories.Items) != 1 || categories.Items[0].Dimension != "email" || categories.Items[0].DecisionCount != 1 {
+		t.Fatalf("filtered categories = %+v, %v", categories, err)
+	}
+	// Both predicates must be true of the same decision.
+	for id, want := range map[string]int{"pii": 1, "other": 0} {
+		rows, _, err := reports.ListRequests(ctx, pool, reports.RequestFilters{Projects: filters.Projects, GuardrailID: &id, GuardrailOutcome: g.Outcome}, nil, 10)
+		if err != nil || len(rows) != want {
+			t.Fatalf("monitored %s = %+v, %v", id, rows, err)
+		}
+	}
+	g.Projects = reports.OnlyProjects()
+	empty, err := reports.ReadGuardrailAnalytics(ctx, pool, g, reports.GranularityHour, now)
+	if err != nil || len(empty.Items) != 0 || empty.Summary.DecisionCount != 0 {
+		t.Fatalf("empty scope = %+v, %v", empty, err)
+	}
+}

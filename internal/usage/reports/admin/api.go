@@ -32,6 +32,10 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/usage/time-series", s.usageTimeSeries)
 	s.Access.Route(mux, "GET /api/v1/usage/telemetry", s.usageTelemetry)
 	s.Access.Route(mux, "GET /api/v1/usage/telemetry/breakdown", s.usageTelemetryBreakdown)
+	s.Access.Route(mux, "GET /api/v1/usage/feedback", s.usageFeedback)
+	s.Access.Route(mux, "GET /api/v1/usage/feedback/breakdown", s.usageFeedbackBreakdown)
+	s.Access.Route(mux, "GET /api/v1/usage/guardrails", s.usageGuardrailAnalytics)
+	s.Access.Route(mux, "GET /api/v1/usage/guardrails/breakdown", s.usageGuardrailAnalyticsBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/completeness", s.usageCompleteness)
 	s.Access.Route(mux, "GET /api/v1/usage/comparison", s.usageComparison)
 	s.Access.Route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
@@ -119,6 +123,90 @@ func (s *API) usageTelemetryBreakdown(r *http.Request, p authz.Principal) (httpk
 		return httpkit.Reply{}, err
 	}
 	report, err := reports.ReadTelemetryBreakdown(r.Context(), s.Access.Pool, filters, dimension, limit, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) usageFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, granularity, err := parseGranularityQuery(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadFeedback(r.Context(), s.Access.Pool, filters, granularity, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) usageFeedbackBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, dimension, limit, err := parseBreakdownQuery(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadFeedbackBreakdown(r.Context(), s.Access.Pool, filters, dimension, limit, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func guardrailAnalyticsFilters(r *http.Request, p authz.Principal) (reports.GuardrailAnalyticsFilters, error) {
+	base, err := usageFilters(r, p)
+	if err != nil {
+		return reports.GuardrailAnalyticsFilters{}, err
+	}
+	query := r.URL.Query()
+	filters := reports.GuardrailAnalyticsFilters{
+		Filters:     base,
+		GuardrailID: param.Text(query, "guardrail_id"),
+		Outcome:     param.Text(query, "outcome"),
+		Phase:       param.Text(query, "phase"),
+		Action:      param.Text(query, "action"),
+	}
+	if err = filters.Validate(); err != nil {
+		return reports.GuardrailAnalyticsFilters{}, err
+	}
+	return filters, nil
+}
+
+func (s *API) usageGuardrailAnalytics(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := guardrailAnalyticsFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("granularity"))
+	if raw == "" {
+		raw = string(reports.GranularityHour)
+	}
+	granularity, err := reports.ParseGranularity(raw)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadGuardrailAnalytics(r.Context(), s.Access.Pool, filters, granularity, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) usageGuardrailAnalyticsBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := guardrailAnalyticsFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	query := r.URL.Query()
+	limit, err := param.Limit(query)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	dimension, err := reports.ParseGuardrailBreakdownDimension(query.Get("dimension"))
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadGuardrailAnalyticsBreakdown(r.Context(), s.Access.Pool, filters, dimension, limit, time.Now())
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -266,6 +354,8 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		ProviderID:       common.providerID,
 		APIKey:           common.apiKey,
 		ProjectID:        common.projectID,
+		GuardrailID:      param.Text(query, "guardrail_id"),
+		GuardrailOutcome: param.Text(query, "guardrail_outcome"),
 		Projects:         visibleProjects(p),
 	}
 	if filters.Search != nil {
