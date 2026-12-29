@@ -295,7 +295,7 @@ it('prompts before switching or clearing servers when dirty and restores dropdow
   });
 });
 
-it('updates baseline on save, clears unchanged write-only secrets, and preserves in-flight secret edits', async () => {
+it('updates baseline on save, clears unchanged write-only secrets, and preserves all in-flight edits', async () => {
   const savedServerA: MCPServer = {
     ...serverA,
     etag: 'etag-a-2',
@@ -360,14 +360,22 @@ it('updates baseline on save, clears unchanged write-only secrets, and preserves
 
   // Operator types a newer secret while save is still in flight
   setFieldValue(findControl(section, 'Middle-tier client secret'), 'newer-in-flight-secret');
+  setFieldValue(findControl(section, 'Client ID'), 'edited-during-save');
+  setFieldValue(findControl(section, 'Audience'), 'new-audience');
   const thirdRevision: MCPServer = { ...savedServerA, etag: 'etag-a-3' };
   currentServerA = thirdRevision;
   pendingSave.resolve(json(thirdRevision));
 
   await eventually(() => {
-    // Newer secret is preserved and form remains dirty
+    expect(toasts.items.filter((item) => item.message === 'Personal authorization configuration saved')).toHaveLength(
+      2
+    );
     expect(findControl(section, 'Middle-tier client secret').value).toBe('newer-in-flight-secret');
+    expect(findControl(section, 'Client ID').value).toBe('edited-during-save');
+    expect(findControl(section, 'Audience').value).toBe('new-audience');
   });
+  // Even after clearing the secret, the new ordinary fields are unsaved.
+  setFieldValue(findControl(section, 'Middle-tier client secret'), '');
   expect(attemptNavigation('/providers')).toHaveBeenCalledOnce();
   unsavedChangesPrompt.current!.finish(false);
 });
