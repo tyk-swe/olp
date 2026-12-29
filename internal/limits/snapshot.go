@@ -50,16 +50,20 @@ func (w Windows) validate() error {
 }
 
 type Snapshot struct {
-	OwnerID          string
-	Basis            Basis
-	Windows          Windows
-	DailyAccrued     string
-	WeeklyAccrued    string
-	MonthlyAccrued   string
-	TotalAccrued     string
-	UnpricedAttempts int64
-	RequestID        string
-	ForceReset       bool
+	OwnerID               string
+	Basis                 Basis
+	Windows               Windows
+	DailyAccrued          string
+	WeeklyAccrued         string
+	MonthlyAccrued        string
+	TotalAccrued          string
+	DailyRolloverCredit   string
+	WeeklyRolloverCredit  string
+	MonthlyRolloverCredit string
+	TotalRolloverCredit   string
+	UnpricedAttempts      int64
+	RequestID             string
+	ForceReset            bool
 }
 
 func (s Snapshot) Validate() error {
@@ -83,6 +87,18 @@ func (s Snapshot) Validate() error {
 	}
 	if s.Windows.HasTotal && !ValidDecimal(s.TotalAccrued) {
 		return fmt.Errorf("total accrued cost %q is not a non-negative decimal with at most 12 fractional digits", s.TotalAccrued)
+	}
+	for _, credit := range [...]struct {
+		name, value string
+	}{
+		{"daily", s.DailyRolloverCredit},
+		{"weekly", s.WeeklyRolloverCredit},
+		{"monthly", s.MonthlyRolloverCredit},
+		{"total", s.TotalRolloverCredit},
+	} {
+		if credit.value != "" && !ValidDecimal(credit.value) {
+			return fmt.Errorf("%s rollover credit %q is not a non-negative decimal with at most 12 fractional digits", credit.name, credit.value)
+		}
 	}
 	if s.UnpricedAttempts < 0 || s.UnpricedAttempts > MaxCounter {
 		return fmt.Errorf("unpriced attempt count %d exceeds the Valkey Lua integer range", s.UnpricedAttempts)

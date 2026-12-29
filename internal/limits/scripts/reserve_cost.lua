@@ -42,9 +42,20 @@ local function read_state(key, expected_fields, now_ms, calendar)
     return "stale", 0, 0, 0, stored_window
   end
   if now_ms < first or now_ms >= last then
-    return "stale", 0, 0, 0, stored_window
+    return "stale", 0, 0, 0, stored_window, 0, 0
   end
-  return "current", accrued_hi, accrued_lo, last - now_ms, stored_window
+  local credit_hi, credit_lo = 0, 0
+  local raw_credit = redis.pcall("HGET", key, "rollover_credit")
+  if raw_credit ~= false then
+    if type(raw_credit) ~= "string" then
+      return nil, 0, 0, 0, 0, 0, 0
+    end
+    credit_hi, credit_lo = parse_amount(raw_credit)
+    if credit_hi == nil then
+      return nil, 0, 0, 0, 0, 0, 0
+    end
+  end
+  return "current", accrued_hi, accrued_lo, last - now_ms, stored_window, credit_hi, credit_lo
 end
 
 -- KEYS: day balance, month balance, pending reservations, reservation expiries, week balance,
@@ -104,40 +115,56 @@ local day_window, month_window, week_window, total_window = 0, 0, 0, 0
 local day_ttl, month_ttl, week_ttl, total_ttl = 0, 0, 0, 0
 
 local daily_state, daily_spent_hi, daily_spent_lo = "disabled", 0, 0
+local daily_credit_hi, daily_credit_lo = 0, 0
 if daily_hi ~= nil then
-  daily_state, daily_spent_hi, daily_spent_lo, day_ttl, day_window = read_state(KEYS[1], {"window", "accrued"}, now_ms)
+  daily_state, daily_spent_hi, daily_spent_lo, day_ttl, day_window, daily_credit_hi, daily_credit_lo = read_state(KEYS[1], {"window", "accrued"}, now_ms)
   if daily_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_daily_cost_state", 0, day_window, month_window}
   end
+  if daily_state == "current" and (daily_credit_hi > 0 or daily_credit_lo > 0) then
+    daily_hi, daily_lo = add_amount(daily_hi, daily_lo, daily_credit_hi, daily_credit_lo)
+  end
 end
 local monthly_state, monthly_spent_hi, monthly_spent_lo = "disabled", 0, 0
+local monthly_credit_hi, monthly_credit_lo = 0, 0
 if monthly_hi ~= nil then
-  monthly_state, monthly_spent_hi, monthly_spent_lo, month_ttl, month_window = read_state(
+  monthly_state, monthly_spent_hi, monthly_spent_lo, month_ttl, month_window, monthly_credit_hi, monthly_credit_lo = read_state(
     KEYS[2], {"window", "accrued", "unpriced"}, now_ms
   )
   if monthly_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_monthly_cost_state", 0, day_window, month_window}
   end
+  if monthly_state == "current" and (monthly_credit_hi > 0 or monthly_credit_lo > 0) then
+    monthly_hi, monthly_lo = add_amount(monthly_hi, monthly_lo, monthly_credit_hi, monthly_credit_lo)
+  end
 end
 
 local weekly_state, weekly_spent_hi, weekly_spent_lo = "disabled", 0, 0
+local weekly_credit_hi, weekly_credit_lo = 0, 0
 if weekly_hi ~= nil then
-  weekly_state, weekly_spent_hi, weekly_spent_lo, week_ttl, week_window = read_state(
+  weekly_state, weekly_spent_hi, weekly_spent_lo, week_ttl, week_window, weekly_credit_hi, weekly_credit_lo = read_state(
     KEYS[5], {"window", "accrued"}, now_ms
   )
   if weekly_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_weekly_cost_state", 0, day_window, month_window}
   end
+  if weekly_state == "current" and (weekly_credit_hi > 0 or weekly_credit_lo > 0) then
+    weekly_hi, weekly_lo = add_amount(weekly_hi, weekly_lo, weekly_credit_hi, weekly_credit_lo)
+  end
 end
 
 local total_state, total_spent_hi, total_spent_lo = "disabled", 0, 0
+local total_credit_hi, total_credit_lo = 0, 0
 local total_lifetime = total_hi ~= nil and string.sub(ARGV[9], 1, 6) == "until:"
 if total_hi ~= nil then
-  total_state, total_spent_hi, total_spent_lo, total_ttl, total_window = read_state(
+  total_state, total_spent_hi, total_spent_lo, total_ttl, total_window, total_credit_hi, total_credit_lo = read_state(
     KEYS[7], {"window", "accrued"}, now_ms, ARGV[9]
   )
   if total_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_total_cost_state", 0, day_window, month_window}
+  end
+  if total_state == "current" and (total_credit_hi > 0 or total_credit_lo > 0) then
+    total_hi, total_lo = add_amount(total_hi, total_lo, total_credit_hi, total_credit_lo)
   end
 end
 

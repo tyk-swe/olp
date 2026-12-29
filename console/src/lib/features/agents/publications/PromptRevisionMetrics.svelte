@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -17,6 +18,7 @@
     onUpdated
   }: { publication: Publication; canManage: boolean; onUpdated: (updated: Publication) => void } = $props();
 
+  let panel = $state<HTMLDivElement>();
   let labelFilter = $state<'' | PublicationLabel>('');
   let windowDays = $state('7');
   let promoting = $state('');
@@ -91,7 +93,7 @@
   ]);
 </script>
 
-<div class="stack metrics-panel" data-testid="prompt-revision-metrics">
+<div class="stack metrics-panel" data-testid="prompt-revision-metrics" bind:this={panel}>
   <div class="metrics-head">
     <h3>Per-revision live metrics</h3>
     <div class="metrics-controls">
@@ -99,6 +101,7 @@
       <SelectField inline label="Metrics time window" options={windowOptions} bind:value={windowDays} />
       <Button
         variant="quiet"
+        data-metrics-refresh
         busy={metricsQuery.isFetching}
         disabled={metricsQuery.isFetching}
         onclick={() => void metricsQuery.refetch()}
@@ -109,16 +112,20 @@
   </div>
 
   {#if promoteError}
-    <Callout tone="danger">
-      {promoteError}
-      {#snippet actions()}
-        <Button small variant="quiet" onclick={() => (promoteError = '')}>Dismiss</Button>
-      {/snippet}
-    </Callout>
+    <div use:handoffFocusOnUnmount={{ target: '[data-metrics-refresh]' }}>
+      <Callout tone="danger">
+        {promoteError}
+        {#snippet actions()}
+          <Button small variant="quiet" onclick={() => (promoteError = '')}>Dismiss</Button>
+        {/snippet}
+      </Callout>
+    </div>
   {/if}
 
   <QueryTable
     query={metricsQuery}
+    filtering={Boolean(labelFilter) || windowDays !== '7'}
+    itemLabel={['revision metric', 'revision metrics']}
     label="Per-revision live metrics"
     loading="Loading revision metrics…"
     errorTitle="Could not load revision metrics"
@@ -154,15 +161,23 @@
       {#if canManage}
         <td>
           {#if item.revision_id && (item.label === 'production' || item.label === 'staging') && weight !== 100}
-            <Button
-              variant="quiet"
-              srContext={`revision ${item.revision_id.slice(0, 8)} on ${item.label}`}
-              busy={promoting === `${item.revision_id}:${item.label}`}
-              disabled={!!promoting}
-              onclick={() => void promote(item.revision_id, item.label as PublicationLabel)}
+            <span
+              use:handoffFocusOnUnmount={{
+                container: () => panel,
+                target: ['[data-promote]', '[data-metrics-refresh]', 'select']
+              }}
             >
-              Promote 100%
-            </Button>
+              <Button
+                data-promote
+                variant="quiet"
+                srContext={`revision ${item.revision_id.slice(0, 8)} on ${item.label}`}
+                busy={promoting === `${item.revision_id}:${item.label}`}
+                disabled={!!promoting}
+                onclick={() => void promote(item.revision_id, item.label as PublicationLabel)}
+              >
+                Promote 100%
+              </Button>
+            </span>
           {:else if weight === 100}
             <span class="section-help">100% active</span>
           {/if}

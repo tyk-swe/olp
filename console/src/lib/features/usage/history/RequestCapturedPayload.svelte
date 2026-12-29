@@ -2,6 +2,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
@@ -180,7 +181,7 @@
             </div>
 
             {#if viewMode === 'raw'}
-              <pre class="code-block payload-pre" role="region" aria-label="Captured payload JSON">{rawJson}</pre>
+              <CodeBlock maxHeight="24rem" label="Captured payload JSON" code={rawJson} />
             {:else}
               <div class="structured-view">
                 {#if structured.messages.length > 0}
@@ -204,7 +205,11 @@
                               context={`${message.role} message ${idx + 1}`}
                             />
                           </div>
-                          <pre class="code-block message-content">{message.content || '—'}</pre>
+                          <CodeBlock
+                            maxHeight="24rem"
+                            label={`${message.role} message ${idx + 1}`}
+                            code={message.content || '—'}
+                          />
                         </li>
                       {/each}
                     </ul>
@@ -215,7 +220,7 @@
                       <h3>Input</h3>
                       <CopyButton value={structured.fallbackInput} label="Copy input" context="captured input" />
                     </div>
-                    <pre class="code-block payload-pre">{structured.fallbackInput}</pre>
+                    <CodeBlock maxHeight="24rem" label="Captured input" code={structured.fallbackInput} />
                   </div>
                 {/if}
 
@@ -225,7 +230,7 @@
                       <h3>Output</h3>
                       <CopyButton value={payload.output} label="Copy output" context="captured output" />
                     </div>
-                    <pre class="code-block payload-pre">{payload.output || '—'}</pre>
+                    <CodeBlock maxHeight="24rem" label="Captured output" code={payload.output || '—'} />
                   </div>
                 {/if}
 
@@ -236,7 +241,7 @@
                       <h3>Tool calls ({payload.tool_calls.length})</h3>
                       <CopyButton value={toolCallsJson} label="Copy tool calls" context="captured tool calls" />
                     </div>
-                    <pre class="code-block payload-pre">{toolCallsJson}</pre>
+                    <CodeBlock maxHeight="24rem" label="Captured tool calls" code={toolCallsJson} />
                   </div>
                 {/if}
 
@@ -314,12 +319,7 @@
     border-radius: var(--radius-field);
     background: var(--surface-subtle, var(--surface));
   }
-  .payload-pre,
-  .message-content {
+  .captured-payload :global(.code-block) {
     margin: 0;
-    max-height: 24rem;
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
 </style>

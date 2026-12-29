@@ -30,7 +30,15 @@ func (d Dimensions) apply(p AdmissionLimits) AdmissionLimits {
 	if d == 0 {
 		return p
 	}
-	selected := AdmissionLimits{CostBasis: p.CostBasis, EnforcementMode: p.EnforcementMode}
+	selected := AdmissionLimits{
+		CostBasis:                 p.CostBasis,
+		EnforcementMode:           p.EnforcementMode,
+		ThrottlePercent:           p.ThrottlePercent,
+		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
+		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
+		RolloverOverspend:         p.RolloverOverspend,
+		RolloverUnusedCap:         p.RolloverUnusedCap,
+	}
 	if d&Requests == 0 {
 		selected.RequestsPerMinute = p.RequestsPerMinute
 	}
@@ -93,7 +101,11 @@ func (a *Authority) LimitsFor(route string) ApplicableLimits {
 	if route != "" {
 		l.policies[Route] = a.excluded.apply(a.Policy.RouteLimits[route])
 	}
-	l.policies[ProjectUser] = shared.apply(a.ProjectEndUserPolicy.Limits(a.EndUserDigest))
+	projectUserLimits := a.ProjectEndUserPolicy.Limits(a.EndUserDigest)
+	if resolved, ok := a.ProjectEndUsers.Lookup(a.EndUserDigest); ok {
+		projectUserLimits = resolved
+	}
+	l.policies[ProjectUser] = shared.apply(projectUserLimits)
 	l.policies[KeyUser] = shared.apply(a.Policy.EndUserPolicy.Limits(a.EndUserDigest))
 	l.endUser = a.endUserStatus(a.EndUserDigest)
 	l.aggregates = a.aggregateLimits()
@@ -107,6 +119,17 @@ func (a *Authority) LimitsForModel(route, model string) ApplicableLimits {
 		policy := a.excluded.apply(a.Policy.ModelLimits[model])
 		if policy.EnforcementMode == "" {
 			policy.EnforcementMode = a.Policy.EnforcementMode
+			if policy.EnforcementMode == "throttle" {
+				if policy.ThrottlePercent == nil {
+					policy.ThrottlePercent = a.Policy.ThrottlePercent
+				}
+				if policy.ThrottleRequestsPerMinute == nil {
+					policy.ThrottleRequestsPerMinute = a.Policy.ThrottleRequestsPerMinute
+				}
+				if policy.ThrottleTokensPerMinute == nil {
+					policy.ThrottleTokensPerMinute = a.Policy.ThrottleTokensPerMinute
+				}
+			}
 		}
 		l.policies[Model] = policy
 	}
@@ -197,6 +220,21 @@ func (l ApplicableLimits) Boundary(s Scope) CostBoundary {
 	budget := limits.BudgetWithTotal(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, p.TotalCostLimit, p.BudgetDuration, l.increases[owner.ID])
 	if budget != nil {
 		budget.Soft = p.IsSoft()
+		budget.EnforcementMode = p.EffectiveEnforcementMode()
+		budget.ThrottlePercent = ptr.Value(p.ThrottlePercent)
+		budget.ThrottleRequestsPerMinute = p.ThrottleRequestsPerMinute
+		budget.ThrottleTokensPerMinute = p.ThrottleTokensPerMinute
+		budget.RolloverOverspend = p.RolloverOverspend
+		budget.RolloverUnusedCap = p.RolloverUnusedCap
 	}
-	return CostBoundary{Owner: owner, Lookup: lookup, Budget: budget, Soft: p.IsSoft()}
+	return CostBoundary{
+		Owner:                     owner,
+		Lookup:                    lookup,
+		Budget:                    budget,
+		Soft:                      p.IsSoft(),
+		EnforcementMode:           p.EffectiveEnforcementMode(),
+		ThrottlePercent:           ptr.Value(p.ThrottlePercent),
+		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
+		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
+	}
 }

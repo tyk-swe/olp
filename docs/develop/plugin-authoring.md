@@ -83,8 +83,8 @@ GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath 
 ```
 
 A module built without `-buildmode=c-shared` is a WASI command, which OLP
-refuses. In **Plugins**, select `plugin.wasm` under **Upload a plugin module**
-and choose **Install plugin**. Review the declared origins before
+refuses. In **Plugins**, open **Custom +**, choose **Upload .wasm**, select
+`plugin.wasm` and choose **Install plugin**. Review the declared origins before
 [approving a build](../use/plugins.md#reviewing-and-approving).
 
 ### Verify an indexed plugin
@@ -416,26 +416,39 @@ Grant: &plugin.GrantAuthentication{Facts: []string{"account", "api_base"}},
 Hosting: plugin.Hosting{Address: "{grant.api_base}/v1", Headers: headers},
 ```
 
-Every dispatch rechecks origin, network and egress, and wrong destinations fail
-credentials. For masked pasted-key enrollment, set `Input: plugin.GrantInputSecret`,
-return the key-page URL from `StartGrant` (never a device flow), and return the
-key as `AccessToken` with no expiry or refresh. Without an observed account ID,
-use a profile-scoped stable key fingerprint as `Principal`, as the coding-plan
-plugins do.
+Every dispatch rechecks origin, network and egress. For masked pasted-key
+enrollment, set `Input: plugin.GrantInputSecret` and return the key-page URL
+from `StartGrant`. This input mode cannot use a device flow. The coding-plan
+plugins return the key as `AccessToken` with no expiry or refresh and use a
+profile-scoped stable key fingerprint as `Principal`. The [token exchange
+template](../../plugin/templates/token-exchange) instead exchanges the key
+for a short-lived access token.
 
 ```go
 func (acme) StartGrant(ctx context.Context, start plugin.GrantStart) (plugin.GrantAuthorization, error)
 func (acme) ExchangeGrant(ctx context.Context, exchange plugin.GrantExchange) (plugin.Grant, error)
+func (acme) PollGrant(ctx context.Context, poll plugin.GrantPoll) (plugin.Grant, error)
 func (acme) RefreshGrant(ctx context.Context, refresh plugin.GrantRefresh) (plugin.Grant, error)
 ```
 
-`StartGrant` returns an approved URL, state and PKCE challenge plus an encrypted
-`Session` of at most 16 KiB. `ExchangeGrant` checks the pasted callback or code
-state (`plugin.CodeStateMismatch`) and uses `plugin.Fetch` to return a header-safe
-`AccessToken` of at most 16 KiB, optional `RefreshToken` and `ExpiresIn`, a
-stable account `Principal` of 1 to 256 bytes and every declared fact. Each
-grant request carries the provider's option values in its `Options` field, and
-the session and input are one-use.
+`StartGrant` returns either an authorization `URL` or a `Device` challenge.
+The URL or device verification URL must use an approved origin. OLP encrypts
+the plugin’s `Session` (up to 16 KiB) for use during enrollment. Each grant
+request carries the provider’s option values in `Options`.
+
+- For URL enrollment, the operator has 10 minutes to submit up to 8 KiB
+  of input. OLP consumes the session once for `ExchangeGrant`. For a PKCE
+  flow, check the callback state and return `plugin.CodeStateMismatch` on
+  mismatch.
+- For device enrollment, return a user code of 1 to 64 bytes and a positive
+  lifetime in seconds. OLP caps the lifetime at 30 minutes. Implement
+  `PollGrant` to check progress. The polling interval defaults to 5 seconds,
+  increases by 5 seconds on `slow_down` and cannot exceed 300 seconds.
+
+A completed grant needs a header-safe `AccessToken` of at most 16 KiB, a
+stable account `Principal` of 1 to 256 bytes and every declared fact (up to
+2,048 bytes each). The optional `RefreshToken` also has a 16 KiB limit.
+`ExpiresIn` is in seconds, up to ten years.
 
 Principal stability determines rotation versus a changed serving identity.
 Grants belong to an exact installed digest and profile, so changing either

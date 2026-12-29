@@ -25,7 +25,7 @@
 
 <fieldset {disabled}>
   <legend class:sr-only={iconsOnly || hideLabel}>{label}</legend>
-  <div class="segmented-root">
+  <div class="segmented-root" class:icons-only={iconsOnly}>
     {#each items as item (item.value)}
       <label class="segmented-item" class:disabled title={iconsOnly ? item.label : undefined}>
         <input
@@ -119,6 +119,23 @@
   }
   input:disabled + .segment {
     opacity: 0.6;
+  }
+  @media (max-width: 40rem) {
+    .segmented-root:where(:not(.icons-only)) {
+      display: flex;
+      width: 100%;
+      flex-wrap: wrap;
+      overflow-x: visible;
+    }
+    .segmented-root:where(:not(.icons-only)) .segmented-item {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .segmented-root:where(:not(.icons-only)) .segment {
+      white-space: normal;
+      text-align: center;
+    }
   }
   @media (pointer: coarse) {
     .segment {

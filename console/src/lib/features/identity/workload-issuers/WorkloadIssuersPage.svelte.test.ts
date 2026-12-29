@@ -215,6 +215,7 @@ it('loads project limit templates for workload mapping rules when a project ID i
   serve(
     routes({
       'GET /api/v1/workload-issuers': { items: [existingIssuer], next_cursor: null },
+      'GET /api/v1/project-memberships': { items: [{ id: projectId, name: 'Production Support' }], next_cursor: null },
       [`GET /api/v1/projects/${projectId}/limit-templates`]: () => {
         fetchedTemplates();
         return { templates: { worker: {}, 'ci-burst': {} }, etag: 'tmpl-1' };
@@ -252,10 +253,193 @@ it('loads project limit templates for workload mapping rules when a project ID i
   await eventually(() => expect(JSON.parse(jsonTextarea.value)[0].limit_template).toBe('ci-burst'));
 
   // Clearing project_id falls back to a plain manual text input.
-  const projectInput = findControl(document.body, 'Project ID', HTMLInputElement);
+  const projectInput = findControl(document.body, 'Project', HTMLInputElement);
   setFieldValue(projectInput, '');
   await eventually(() => {
     const fallback = findControl(document.body, 'Limit template', HTMLInputElement);
     expect(fallback.getAttribute('role')).toBeNull();
   });
+});
+
+it('selects a project, populates limit template and multi-select route groups pickers, and serializes route groups', async () => {
+  const projectId = '22222222-2222-2222-2222-222222222222';
+  const saved = vi.fn();
+  serve(
+    routes({
+      'GET /api/v1/workload-issuers': { items: [], next_cursor: null },
+      'GET /api/v1/project-memberships': {
+        items: [{ id: projectId, name: 'Production Customer Support' }],
+        next_cursor: null
+      },
+      [`GET /api/v1/projects/${projectId}/limit-templates`]: {
+        templates: { worker: {}, 'ci-burst': {} },
+        etag: 'tmpl-1'
+      },
+      [`GET /api/v1/projects/${projectId}/route-groups`]: {
+        groups: { generation: {}, embeddings: {}, rerank: {} },
+        etag: 'rg-1'
+      },
+      'POST /api/v1/workload-issuers': async (request) => {
+        const body = await request.json();
+        saved(body);
+        return { id: 'issuer-new', ...body, etag: 'etag-1' };
+      }
+    }),
+    ['read', 'access']
+  );
+
+  const { target } = mountWithState(WorkloadIssuersPage, {}, { attach: true });
+  const open = await eventually(() => {
+    const button = findButton(target, 'New issuer');
+    expect(button).toBeDefined();
+    return button!;
+  });
+  open.click();
+
+  const nameInput = await eventually(() => findControl(document.body, 'Name', HTMLInputElement));
+  setFieldValue(nameInput, 'GitHub Actions');
+  setFieldValue(
+    findControl(document.body, 'Issuer URL', HTMLInputElement),
+    'https://token.actions.githubusercontent.com'
+  );
+  setFieldValue(
+    findControl(document.body, 'JWKS URL', HTMLInputElement),
+    'https://token.actions.githubusercontent.com/.well-known/jwks'
+  );
+  setFieldValue(findControl(document.body, 'Accepted audiences', HTMLTextAreaElement), 'https://olp.example.test');
+
+  // Before picking a project, Limit template and Route groups are plain text inputs
+  expect(findControl(document.body, 'Limit template', HTMLInputElement).getAttribute('role')).toBeNull();
+  expect(findControl(document.body, 'Route groups', HTMLInputElement).getAttribute('role')).toBeNull();
+
+  // Select a project via the searchable Project EntityPicker
+  const projectPicker = findControl(document.body, 'Project', HTMLInputElement);
+  expect(projectPicker.getAttribute('role')).toBe('combobox');
+  projectPicker.focus();
+
+  const projectOption = await eventually(() => {
+    const option = [...document.body.querySelectorAll<HTMLLIElement>('[role="option"]')].find((el) =>
+      el.textContent?.includes('Production Customer Support')
+    );
+    expect(option).toBeDefined();
+    return option!;
+  });
+  projectOption.click();
+
+  // Limit template and Route groups immediately switch to searchable EntityPickers for that project
+  const limitPicker = await eventually(() => {
+    const input = findControl(document.body, 'Limit template', HTMLInputElement);
+    expect(input.getAttribute('role')).toBe('combobox');
+    return input;
+  });
+  limitPicker.focus();
+  const burstOption = await eventually(() => {
+    const option = [...document.body.querySelectorAll<HTMLLIElement>('[role="option"]')].find(
+      (el) => el.textContent?.trim() === 'ci-burst'
+    );
+    expect(option).toBeDefined();
+    return option!;
+  });
+  burstOption.click();
+
+  const routeGroupsPicker = await eventually(() => {
+    const input = findControl(document.body, 'Route groups', HTMLInputElement);
+    expect(input.getAttribute('role')).toBe('combobox');
+    return input;
+  });
+  routeGroupsPicker.focus();
+  const embeddingsOption = await eventually(() => {
+    const option = [...document.body.querySelectorAll<HTMLLIElement>('[role="option"]')].find(
+      (el) => el.textContent?.trim() === 'embeddings'
+    );
+    expect(option).toBeDefined();
+    return option!;
+  });
+  embeddingsOption.click();
+
+  submitForm(document.body);
+  await eventually(() => expect(saved).toHaveBeenCalledTimes(1));
+  expect(saved).toHaveBeenCalledWith(
+    expect.objectContaining({
+      mappings: [
+        expect.objectContaining({
+          project_id: projectId,
+          limit_template: 'ci-burst',
+          route_groups: ['generation', 'embeddings']
+        })
+      ]
+    })
+  );
+});
+
+it('allows retrying with the same idempotency key or unlocking fields via Edit configuration after a failed save', async () => {
+  const attempts: { requestId: string | null; body: { name: string } }[] = [];
+  let shouldFail = true;
+  serve(
+    routes({
+      'GET /api/v1/workload-issuers': { items: [], next_cursor: null },
+      'POST /api/v1/workload-issuers': async (request) => {
+        const body = (await request.json()) as { name: string };
+        attempts.push({ requestId: request.headers.get('Idempotency-Key'), body });
+        if (shouldFail) {
+          return invalidRequest({ issuer: 'Gateway timeout.' }, 'Gateway timeout.');
+        }
+        return { id: 'issuer-saved', ...body, etag: 'etag-1' };
+      }
+    }),
+    ['access']
+  );
+
+  const { target } = mountWithState(WorkloadIssuersPage, {}, { attach: true });
+  const open = await eventually(() => {
+    const button = findButton(target, 'New issuer');
+    expect(button).toBeDefined();
+    return button!;
+  });
+  open.click();
+
+  const nameInput = await eventually(() => findControl(document.body, 'Name', HTMLInputElement));
+  setFieldValue(nameInput, 'GitHub Actions');
+  setFieldValue(
+    findControl(document.body, 'Issuer URL', HTMLInputElement),
+    'https://token.actions.githubusercontent.com'
+  );
+  setFieldValue(
+    findControl(document.body, 'JWKS URL', HTMLInputElement),
+    'https://token.actions.githubusercontent.com/.well-known/jwks'
+  );
+  setFieldValue(findControl(document.body, 'Accepted audiences', HTMLTextAreaElement), 'https://olp.example.test');
+
+  submitForm(document.body);
+
+  // Save failure locks fields and offers both Retry save and Edit configuration
+  await eventually(() => expect(findButton(document.body, 'Retry save')).toBeDefined());
+  const editConfigButton = findButton(document.body, 'Edit configuration');
+  expect(editConfigButton).toBeDefined();
+  expect(findControl(document.body, 'Name', HTMLInputElement).matches(':disabled')).toBe(true);
+  expect(attempts).toHaveLength(1);
+
+  // Immediate Retry save reuses the same Idempotency-Key
+  submitForm(document.body);
+  await eventually(() => expect(attempts).toHaveLength(2));
+  expect(attempts[1]!.requestId).toBe(attempts[0]!.requestId);
+
+  // Clicking Edit configuration unlocks fields with draft values intact and resets the request ID
+  findButton(document.body, 'Edit configuration')!.click();
+  await eventually(() => {
+    const unlockedName = findControl(document.body, 'Name', HTMLInputElement);
+    expect(unlockedName.matches(':disabled')).toBe(false);
+    expect(unlockedName.value).toBe('GitHub Actions');
+  });
+  expect(findButton(document.body, 'Edit configuration')).toBeUndefined();
+  expect(findButton(document.body, 'Save workload issuer')).toBeDefined();
+
+  // Edit a field and save successfully with a new Idempotency-Key
+  shouldFail = false;
+  setFieldValue(findControl(document.body, 'Name', HTMLInputElement), 'GitHub Actions Prod');
+  submitForm(document.body);
+
+  await eventually(() => expect(attempts).toHaveLength(3));
+  expect(attempts[2]!.requestId).not.toBe(attempts[0]!.requestId);
+  expect(attempts[2]!.body.name).toBe('GitHub Actions Prod');
 });

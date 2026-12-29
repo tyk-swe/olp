@@ -122,25 +122,47 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, fileIDs []string) (*kernel.Pin, []*resources.Resource, *fault.Error) {
-	files := make([]*resources.Resource, 0, len(fileIDs))
-	for _, id := range fileIDs {
-		file, err := s.store.Get(ctx, resources.KindAnthropicFile, authority.ID, id)
-		if err != nil || file.RouteSlug != route.Slug {
-			return nil, nil, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+type batchFileLookup func(context.Context, string, []resources.LocalLookup) ([]*resources.Resource, []error, error)
+
+func resolveBatchFiles(ctx context.Context, getMany batchFileLookup, keyID, route string, ids []string) ([]*resources.Resource, *fault.Error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	lookups := make([]resources.LocalLookup, len(ids))
+	for i, id := range ids {
+		lookups[i] = resources.LocalLookup{Kind: resources.KindAnthropicFile, LocalID: id}
+	}
+	files, itemErrors, err := getMany(ctx, keyID, lookups)
+	if err != nil || len(files) != len(ids) || len(itemErrors) != len(ids) {
+		return nil, missingBatchFile()
+	}
+	for i, file := range files {
+		if itemErrors[i] != nil || file == nil || file.RouteSlug != route {
+			return nil, missingBatchFile()
 		}
-		files = append(files, file)
+	}
+	if !sameAffinity(files) {
+		return nil, fault.InvalidRequest("invalid_request", "Referenced files must share the same provider affinity.", nil)
+	}
+	return files, nil
+}
+
+func missingBatchFile() *fault.Error {
+	return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+}
+
+func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, fileIDs []string) (*kernel.Pin, []*resources.Resource, *fault.Error) {
+	files, err := resolveBatchFiles(ctx, s.store.GetMany, authority.ID, route.Slug, fileIDs)
+	if err != nil {
+		return nil, nil, err
 	}
 	if len(files) == 0 {
 		p, err := s.pinned.NativeStatePin(ctx, x, route, "anthropic")
 		return p, files, err
 	}
-	if !sameAffinity(files) {
-		return nil, nil, fault.InvalidRequest("invalid_request", "Referenced files must share the same provider affinity.", nil)
-	}
 	p, pinnedRoute, err := s.kernel.Retained.ResolveResource(ctx, x, authority, files[0], "batch", pinned.RetainedNewWork)
 	if err != nil || pinnedRoute.Slug != route.Slug {
-		return nil, nil, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+		return nil, nil, missingBatchFile()
 	}
 	x.Plan.Leg.Route = pinnedRoute
 	return p, files, nil

@@ -179,8 +179,9 @@ func (e BudgetPolicyCostBasis) Valid() bool {
 
 // Defines values for BudgetPolicyEnforcementMode.
 const (
-	BudgetPolicyEnforcementModeHard BudgetPolicyEnforcementMode = "hard"
-	BudgetPolicyEnforcementModeSoft BudgetPolicyEnforcementMode = "soft"
+	BudgetPolicyEnforcementModeHard     BudgetPolicyEnforcementMode = "hard"
+	BudgetPolicyEnforcementModeSoft     BudgetPolicyEnforcementMode = "soft"
+	BudgetPolicyEnforcementModeThrottle BudgetPolicyEnforcementMode = "throttle"
 )
 
 // Valid indicates whether the value is a known member of the BudgetPolicyEnforcementMode enum.
@@ -189,6 +190,8 @@ func (e BudgetPolicyEnforcementMode) Valid() bool {
 	case BudgetPolicyEnforcementModeHard:
 		return true
 	case BudgetPolicyEnforcementModeSoft:
+		return true
+	case BudgetPolicyEnforcementModeThrottle:
 		return true
 	default:
 		return false
@@ -1055,8 +1058,9 @@ func (e EndUserLimitsCostBasis) Valid() bool {
 
 // Defines values for EndUserLimitsEnforcementMode.
 const (
-	EndUserLimitsEnforcementModeHard EndUserLimitsEnforcementMode = "hard"
-	EndUserLimitsEnforcementModeSoft EndUserLimitsEnforcementMode = "soft"
+	EndUserLimitsEnforcementModeHard     EndUserLimitsEnforcementMode = "hard"
+	EndUserLimitsEnforcementModeSoft     EndUserLimitsEnforcementMode = "soft"
+	EndUserLimitsEnforcementModeThrottle EndUserLimitsEnforcementMode = "throttle"
 )
 
 // Valid indicates whether the value is a known member of the EndUserLimitsEnforcementMode enum.
@@ -1065,6 +1069,8 @@ func (e EndUserLimitsEnforcementMode) Valid() bool {
 	case EndUserLimitsEnforcementModeHard:
 		return true
 	case EndUserLimitsEnforcementModeSoft:
+		return true
+	case EndUserLimitsEnforcementModeThrottle:
 		return true
 	default:
 		return false
@@ -1097,11 +1103,12 @@ func (e ExternalCredentialReferenceStore) Valid() bool {
 
 // Defines values for FallbackCondition.
 const (
-	FallbackConditionBudget        FallbackCondition = "budget"
-	FallbackConditionContentFilter FallbackCondition = "content_filter"
-	FallbackConditionContextWindow FallbackCondition = "context_window"
-	FallbackConditionExhausted     FallbackCondition = "exhausted"
-	FallbackConditionRateLimit     FallbackCondition = "rate_limit"
+	FallbackConditionBudget           FallbackCondition = "budget"
+	FallbackConditionContentFilter    FallbackCondition = "content_filter"
+	FallbackConditionContextWindow    FallbackCondition = "context_window"
+	FallbackConditionExhausted        FallbackCondition = "exhausted"
+	FallbackConditionGuardrailBlocked FallbackCondition = "guardrail_blocked"
+	FallbackConditionRateLimit        FallbackCondition = "rate_limit"
 )
 
 // Valid indicates whether the value is a known member of the FallbackCondition enum.
@@ -1114,6 +1121,8 @@ func (e FallbackCondition) Valid() bool {
 	case FallbackConditionContextWindow:
 		return true
 	case FallbackConditionExhausted:
+		return true
+	case FallbackConditionGuardrailBlocked:
 		return true
 	case FallbackConditionRateLimit:
 		return true
@@ -2806,7 +2815,7 @@ type AlertFinding struct {
 // AlertFindingStatus Triage state of an in-app alert finding.
 type AlertFindingStatus string
 
-// AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
+// AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
 type AttributionBudgets map[string]map[string]BudgetPolicy
 
 // AttributionPolicy Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. Use at most 32 distinct required or pinned keys.
@@ -2959,13 +2968,34 @@ type BillingScope struct {
 
 // BudgetPolicy Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.
 type BudgetPolicy struct {
+	// BudgetDuration Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit.
+	BudgetDuration nullable.Nullable[string] `json:"budget_duration,omitempty"`
+
 	// CostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 	CostBasis      *BudgetPolicyCostBasis    `json:"cost_basis,omitempty"`
 	DailyCostLimit nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
 
-	// EnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
+	// EnforcementMode Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one fallback rate.
 	EnforcementMode  *BudgetPolicyEnforcementMode `json:"enforcement_mode,omitempty"`
 	MonthlyCostLimit nullable.Nullable[string]    `json:"monthly_cost_limit,omitempty"`
+
+	// RolloverOverspend Carry overspend forward as opening spend in the next budget window. Requires a recurring budget.
+	RolloverOverspend *BudgetRolloverOverspend `json:"rollover_overspend,omitempty"`
+
+	// RolloverUnusedCap Maximum unused budget amount carried into the next window. Requires a daily, weekly, monthly or custom-duration budget. Null disables unused carryover.
+	RolloverUnusedCap nullable.Nullable[BudgetRolloverUnusedCap] `json:"rollover_unused_cap,omitempty"`
+
+	// ThrottlePercent Required in throttle mode. After budget exhaustion each configured request and token rate is reduced to this percentage of its base value, with a minimum of one.
+	ThrottlePercent nullable.Nullable[BudgetThrottlePercent] `json:"throttle_percent,omitempty"`
+
+	// ThrottleRequestsPerMinute Fallback requests per minute after budget exhaustion if no base request rate is configured. Only valid in throttle mode.
+	ThrottleRequestsPerMinute nullable.Nullable[BudgetThrottleRequestsPerMinute] `json:"throttle_requests_per_minute,omitempty"`
+
+	// ThrottleTokensPerMinute Fallback tokens per minute after budget exhaustion if no base token rate is configured. Only valid in throttle mode.
+	ThrottleTokensPerMinute nullable.Nullable[BudgetThrottleTokensPerMinute] `json:"throttle_tokens_per_minute,omitempty"`
+
+	// TotalCostLimit Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset.
+	TotalCostLimit nullable.Nullable[string] `json:"total_cost_limit,omitempty"`
 
 	// WeeklyCostLimit Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed.
 	WeeklyCostLimit nullable.Nullable[string] `json:"weekly_cost_limit,omitempty"`
@@ -2974,11 +3004,26 @@ type BudgetPolicy struct {
 // BudgetPolicyCostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 type BudgetPolicyCostBasis string
 
-// BudgetPolicyEnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
+// BudgetPolicyEnforcementMode Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one fallback rate.
 type BudgetPolicyEnforcementMode string
+
+// BudgetRolloverOverspend Carry overspend forward as opening spend in the next budget window. Requires a recurring budget.
+type BudgetRolloverOverspend = bool
+
+// BudgetRolloverUnusedCap Maximum unused budget amount carried into the next window. Requires a daily, weekly, monthly or custom-duration budget. Null disables unused carryover.
+type BudgetRolloverUnusedCap = string
 
 // BudgetSubjectKind Whose spend a budget.threshold rule watches.
 type BudgetSubjectKind string
+
+// BudgetThrottlePercent Required in throttle mode. After budget exhaustion each configured request and token rate is reduced to this percentage of its base value, with a minimum of one.
+type BudgetThrottlePercent = int
+
+// BudgetThrottleRequestsPerMinute Fallback requests per minute after budget exhaustion if no base request rate is configured. Only valid in throttle mode.
+type BudgetThrottleRequestsPerMinute = int32
+
+// BudgetThrottleTokensPerMinute Fallback tokens per minute after budget exhaustion if no base token rate is configured. Only valid in throttle mode.
+type BudgetThrottleTokensPerMinute = int64
 
 // BudgetWindowKind The UTC window a budget.threshold rule watches.
 type BudgetWindowKind string
@@ -3891,8 +3936,10 @@ type CreateExportSinkRequest struct {
 
 	// Settings Format-specific sink settings; csv_gzip accepts cost_basis (cost|charge) and start_date (YYYY-MM-DD).
 	Settings nullable.Nullable[map[string]any] `json:"settings,omitempty"`
-	Streams  []CreateExportSinkRequestStreams  `json:"streams"`
-	Type     CreateExportSinkRequestType       `json:"type"`
+
+	// Streams OTLP traces accept only requests, attempts, guardrail_decisions and trace_spans. CloudEvents and Stripe require metering alone. The focus stream and csv_gzip format require each other and cannot be combined with other streams.
+	Streams []CreateExportSinkRequestStreams `json:"streams"`
+	Type    CreateExportSinkRequestType      `json:"type"`
 }
 
 // CreateExportSinkRequestFilterOutcome defines model for CreateExportSinkRequest.Filter.Outcome.
@@ -3922,16 +3969,37 @@ type CreateGuardrailRequestOnError string
 
 // EndUserLimits A complete limit set. Null or omitted dimensions are unlimited.
 type EndUserLimits struct {
+	// BudgetDuration Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit.
+	BudgetDuration nullable.Nullable[string] `json:"budget_duration,omitempty"`
+
 	// CostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 	CostBasis      *EndUserLimitsCostBasis   `json:"cost_basis,omitempty"`
 	DailyCostLimit nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
 
-	// EnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
+	// EnforcementMode Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate.
 	EnforcementMode   *EndUserLimitsEnforcementMode `json:"enforcement_mode,omitempty"`
 	MaxConcurrency    nullable.Nullable[int32]      `json:"max_concurrency,omitempty"`
 	MonthlyCostLimit  nullable.Nullable[string]     `json:"monthly_cost_limit,omitempty"`
 	RequestsPerMinute nullable.Nullable[int32]      `json:"requests_per_minute,omitempty"`
-	TokensPerMinute   nullable.Nullable[int64]      `json:"tokens_per_minute,omitempty"`
+
+	// RolloverOverspend Carry overspend forward as opening spend in the next budget window. Requires a recurring budget.
+	RolloverOverspend *BudgetRolloverOverspend `json:"rollover_overspend,omitempty"`
+
+	// RolloverUnusedCap Maximum unused budget amount carried into the next window. Requires a daily, weekly, monthly or custom-duration budget. Null disables unused carryover.
+	RolloverUnusedCap nullable.Nullable[BudgetRolloverUnusedCap] `json:"rollover_unused_cap,omitempty"`
+
+	// ThrottlePercent Required in throttle mode. After budget exhaustion each configured request and token rate is reduced to this percentage of its base value, with a minimum of one.
+	ThrottlePercent nullable.Nullable[BudgetThrottlePercent] `json:"throttle_percent,omitempty"`
+
+	// ThrottleRequestsPerMinute Fallback requests per minute after budget exhaustion if no base request rate is configured. Only valid in throttle mode.
+	ThrottleRequestsPerMinute nullable.Nullable[BudgetThrottleRequestsPerMinute] `json:"throttle_requests_per_minute,omitempty"`
+
+	// ThrottleTokensPerMinute Fallback tokens per minute after budget exhaustion if no base token rate is configured. Only valid in throttle mode.
+	ThrottleTokensPerMinute nullable.Nullable[BudgetThrottleTokensPerMinute] `json:"throttle_tokens_per_minute,omitempty"`
+	TokensPerMinute         nullable.Nullable[int64]                         `json:"tokens_per_minute,omitempty"`
+
+	// TotalCostLimit Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset.
+	TotalCostLimit nullable.Nullable[string] `json:"total_cost_limit,omitempty"`
 
 	// WeeklyCostLimit Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed.
 	WeeklyCostLimit nullable.Nullable[string] `json:"weekly_cost_limit,omitempty"`
@@ -3940,10 +4008,10 @@ type EndUserLimits struct {
 // EndUserLimitsCostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 type EndUserLimitsCostBasis string
 
-// EndUserLimitsEnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
+// EndUserLimitsEnforcementMode Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate.
 type EndUserLimitsEnforcementMode string
 
-// ExternalCredentialReference Use a version ID to pin the secret. The aliases latest and AWSCURRENT resolve to the current version when the secret is fetched. Authentication uses process workload identity. References contain no credential values.
+// ExternalCredentialReference Use a version ID to pin the secret. An omitted or empty version, latest or AWSCURRENT selects the current version when the secret is fetched. AWS requires region. Vault KV v2 requires field. Authentication uses process workload identity. References contain no credential values.
 type ExternalCredentialReference struct {
 	Field    *string                          `json:"field,omitempty"`
 	Region   *string                          `json:"region,omitempty"`
@@ -3955,7 +4023,7 @@ type ExternalCredentialReference struct {
 // ExternalCredentialReferenceStore defines model for ExternalCredentialReference.Store.
 type ExternalCredentialReferenceStore string
 
-// FallbackCondition exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.
+// FallbackCondition exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit, guardrail_blocked: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.
 type FallbackCondition string
 
 // FocusDataset defines model for FocusDataset.

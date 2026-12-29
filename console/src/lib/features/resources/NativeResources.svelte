@@ -5,11 +5,10 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import InputField from '#lib/components/InputField.svelte';
+  import { confirmAction } from '#lib/components/confirm.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { routeQueries } from '#lib/domain/routes/api.js';
   import { formatInteger, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -25,15 +24,21 @@
   } from './nativeLifecycle';
   import { resourceKeys } from './api';
 
+  import { changeResourceSelection } from './requestSelection.js';
+  import ResourceCredential from './ResourceCredential.svelte';
+  import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
+  import { useResourceSessionKey } from './sessionKey.svelte.js';
+
   const contracts = createQuery(() => ({
     queryKey: resourceKeys.contracts(),
     queryFn: ({ signal }) => listNativeEndpoints(signal)
   }));
   const routes = createQuery(routeQueries.all);
+  let { onChanged = () => {} }: { onChanged?: () => void } = $props();
   const action = useMutation();
   let operation = $state('');
   let endpointKey = $state('');
-  let apiKey = $state('');
   let route = $state('');
   let id = $state('');
   let parents = $state<string[]>(['', '']);
@@ -46,9 +51,15 @@
   let downloadUrl = $state('');
   let downloadName = $state('');
   let downloadBytes = $state(0);
+  const emptyRequest = JSON.stringify(['{}', '{}', []]);
+  let savedRequest = $state(emptyRequest);
+  const requestDraft = $derived(
+    JSON.stringify([body, query, files.map((file) => [file.name, file.size, file.lastModified])])
+  );
+  const dirty = $derived(requestDraft !== savedRequest);
   let controller: AbortController | undefined;
-
-  const apiKeyMissing = $derived(!apiKey.trim());
+  registerFormDialogGuard({ dirty: () => dirty, busy: () => action.busy });
+  guardUnsavedChanges(() => dirty || action.busy);
 
   function clearDownload() {
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -56,16 +67,19 @@
     downloadBytes = 0;
   }
 
-  usePrincipalLifetime(() => {
+  const sessionKey = useResourceSessionKey(() => {
     controller?.abort();
     controller = undefined;
     clearDownload();
-    apiKey = route = id = result = '';
+    route = id = result = '';
+    savedRequest = emptyRequest;
     parents = ['', ''];
     body = query = '{}';
     files = [];
     filePickerKey += 1;
   });
+
+  const apiKeyMissing = $derived(!sessionKey.value.trim());
 
   const operations = $derived([...new Set((contracts.data ?? []).map((item) => item.operation))]);
   const available = $derived((contracts.data ?? []).filter((item) => item.operation === operation));
@@ -87,21 +101,30 @@
   const key = (item: NativeEndpoint) => `${item.method} ${item.pattern}`;
 
   $effect(() => {
-    if (!operations.includes(operation)) operation = operations[0] ?? '';
-    if (!available.some((item) => key(item) === endpointKey)) endpointKey = available[0] ? key(available[0]) : '';
+    if (!operations.includes(operation))
+      operation = contracts.data?.find((item) => item.action === 'list')?.operation ?? operations[0] ?? '';
+    if (!available.some((item) => key(item) === endpointKey)) {
+      const preferred = available.find((item) => item.action === 'list') ?? available[0];
+      endpointKey = preferred ? key(preferred) : '';
+    }
   });
   $effect(() => {
     if (route && !eligibleRoutes.some((item) => item.slug === route)) route = '';
   });
 
+  function clearResponse() {
+    result = '';
+    action.dismiss();
+    clearDownload();
+  }
+
   function selectEndpoint() {
+    savedRequest = emptyRequest;
     files = [];
     filePickerKey += 1;
     upload = false;
     body = query = '{}';
-    result = '';
-    action.dismiss();
-    clearDownload();
+    clearResponse();
   }
 
   function captureId(value: string | null | undefined, kind: string) {
@@ -115,8 +138,8 @@
     const requestedId = id.trim();
     const prepared = prepareNativeResourceRequest({
       endpoint: selected,
-      apiKey,
-      route,
+      apiKey: sessionKey.value,
+      route: requiresRoute || selected.action === 'list' ? route : '',
       id,
       parents: [...parents],
       body,
@@ -125,11 +148,25 @@
       files: [...files]
     });
     if (!action.check(prepared)) return;
+    if (selected.action === 'delete' || selected.action === 'cancel') {
+      const verb = stateTitle(selected.action);
+      if (
+        !(await confirmAction({
+          title: `${verb} ${requestedId}?`,
+          body: `This asks the provider to ${selected.action} the resource.`,
+          confirmLabel: `${verb} resource`,
+          danger: true
+        }))
+      )
+        return;
+    }
     const owner = new AbortController();
     controller = owner;
     result = '';
     clearDownload();
     const accept = (response: NativeResourceResult) => {
+      savedRequest = requestDraft;
+      if (selected.method !== 'GET') onChanged();
       captureId(response.resourceId, selected.kind);
       if (response.download) {
         downloadUrl = URL.createObjectURL(response.download);
@@ -200,8 +237,13 @@
           <SelectField
             label="Resource family"
             options={operations.map((value) => ({ value, label: stateTitle(value) }))}
-            bind:value={operation}
-            onchange={selectEndpoint}
+            value={operation}
+            data-resource-selector
+            onchange={(event) =>
+              void changeResourceSelection(event.currentTarget, operation, dirty, (next) => {
+                operation = next;
+                selectEndpoint();
+              })}
           />
           <SelectField
             label="Action"
@@ -209,10 +251,15 @@
               value: key(item),
               label: `${stateTitle(item.action)} · ${item.kind.replaceAll('_', ' ')} (${item.surface})`
             }))}
-            bind:value={endpointKey}
-            onchange={selectEndpoint}
+            value={endpointKey}
+            data-resource-selector
+            onchange={(event) =>
+              void changeResourceSelection(event.currentTarget, endpointKey, dirty, (next) => {
+                endpointKey = next;
+                selectEndpoint();
+              })}
           />
-          <InputField label="Inference API key" type="password" autocomplete="off" bind:value={apiKey} required />
+          <ResourceCredential busy={action.busy} onChange={clearResponse} />
         </div>
         {#if endpoint}
           <NativeResourceFields

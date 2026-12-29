@@ -22,15 +22,23 @@ export async function listAudit(filters: AuditFilters = {}, signal?: AbortSignal
   );
 }
 
-export async function exportAuditCsv(filters: AuditExportFilters): Promise<string> {
+export async function exportAuditCsv(filters: AuditExportFilters, signal?: AbortSignal): Promise<string> {
   return unwrap(
-    await apiClient.GET('/api/v1/audit/export.csv', { params: { query: compactQuery(filters) }, parseAs: 'text' })
+    await apiClient.GET('/api/v1/audit/export.csv', {
+      params: { query: compactQuery(filters) },
+      parseAs: 'text',
+      signal
+    })
   ) as string;
 }
 
-export async function exportAuditJsonl(filters: AuditExportFilters): Promise<string> {
+export async function exportAuditJsonl(filters: AuditExportFilters, signal?: AbortSignal): Promise<string> {
   return unwrap(
-    await apiClient.GET('/api/v1/audit/export.jsonl', { params: { query: compactQuery(filters) }, parseAs: 'text' })
+    await apiClient.GET('/api/v1/audit/export.jsonl', {
+      params: { query: compactQuery(filters) },
+      parseAs: 'text',
+      signal
+    })
   ) as string;
 }
 

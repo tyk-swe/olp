@@ -6,6 +6,7 @@ import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import { publicationDraft } from './form.js';
 import { getRevision, listRevisions, type Publication, type Revision, type RevisionSummary } from './publicationApi.js';
+import PublicationsPage from './PublicationsPage.svelte';
 import PublicationEditor from './PublicationEditor.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
@@ -343,7 +344,12 @@ it('opens PromptRevisionDiff to compare draft against production and two immutab
   );
 
   await eventually(() => expect(findButton(target, 'Compare revisions')).toBeTruthy());
+  const compare = findButton(target, 'Compare revisions')!;
+  expect(compare.getAttribute('aria-expanded')).toBe('false');
+  expect(compare.hasAttribute('aria-controls')).toBe(false);
   clickButton(target, 'Compare revisions');
+  expect(compare.getAttribute('aria-expanded')).toBe('true');
+  expect(compare.getAttribute('aria-controls')).toBe(target.querySelector('.diff-panel')?.id);
 
   await eventually(() => {
     expect(target.textContent).toContain('Compare prompt versions');
@@ -353,6 +359,15 @@ it('opens PromptRevisionDiff to compare draft against production and two immutab
     expect(target.textContent).toContain('0.1');
     expect(target.textContent).toContain('0.4');
   });
+
+  const prod = findButton(target, 'Draft vs production')!;
+  const staging = findButton(target, 'Draft vs staging')!;
+  expect(prod.getAttribute('aria-pressed')).toBe('true');
+  expect(staging.getAttribute('aria-pressed')).toBe('false');
+  clickButton(target, 'Draft vs staging');
+  expect(staging.getAttribute('aria-pressed')).toBe('true');
+  expect(prod.getAttribute('aria-pressed')).toBe('false');
+  clickButton(target, 'Draft vs production');
 
   const targetSelect = findControl(target, 'Target version', HTMLSelectElement);
   setFieldValue(targetSelect, 'rev-20000000');
@@ -583,4 +598,27 @@ it('remounts PromptRevisionMetrics and PromptEvalPanel, aborts in-flight queries
     expect(findControl(nextEvalPanel, 'Target revision', HTMLSelectElement).value).toBe('rev-30000000');
     expect(findControl(nextEvalPanel, 'Compare revision (optional)', HTMLSelectElement).value).toBe('');
   });
+});
+
+it('returns focus to the publication trigger when the editor closes', async () => {
+  serve(
+    routes({
+      'GET /api/v1/prompts': { items: [publication] },
+      'GET /api/v1/prompts/pub-1': publication,
+      'GET /api/v1/projects': { items: [{ id: 'proj-1', name: 'Core' }] }
+    }),
+    ['configure', 'read']
+  );
+  const { target } = mountWithState(PublicationsPage, { kind: 'prompts' }, { attach: true });
+  for (const label of ['Open', 'New prompt']) {
+    await eventually(() => expect(findButton(target, label)).toBeDefined());
+    const trigger = findButton(target, label)!;
+    trigger.focus();
+    trigger.click();
+    await eventually(() => expect(findButton(target, 'Close')).toBeDefined());
+    const close = findButton(target, 'Close')!;
+    close.focus();
+    close.click();
+    await eventually(() => expect(document.activeElement).toBe(trigger));
+  }
 });

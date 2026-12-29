@@ -1,4 +1,82 @@
+import { stateTitle } from '#lib/format.js';
 import type { ExportSink, FocusDataset, MeteringDelivery } from './api';
+
+export type ExportErrorInfo = { label: string; testTitle?: string; testGuidance?: string };
+
+export type SinkTestFailureCopy = { title: string; guidance: string };
+
+export const exportErrorCatalog: Readonly<Record<string, ExportErrorInfo>> = {
+  endpoint: {
+    label: 'Destination URL rejected',
+    testTitle: 'Destination URL was rejected',
+    testGuidance: 'Verify the destination URL and confirm it is permitted by the installation egress policy.'
+  },
+  credential: {
+    label: 'Invalid credentials',
+    testTitle: 'Sink credentials are invalid or incomplete',
+    testGuidance: 'Check that the configured credential fields or signing secret are valid and complete.'
+  },
+  timeout: {
+    label: 'Destination timed out',
+    testTitle: 'Destination timed out',
+    testGuidance: 'The destination did not respond within 15 seconds. Check network latency or firewall rules.'
+  },
+  network: {
+    label: 'Network unreachable',
+    testTitle: 'Could not reach the destination',
+    testGuidance: 'Could not connect to the destination. Verify DNS resolution, TLS certificates, and reachability.'
+  },
+  status: {
+    label: 'HTTP error response',
+    testTitle: 'Destination returned an error response',
+    testGuidance:
+      'The destination returned a non-2xx HTTP status. Check authentication headers, path, and intake quotas.'
+  },
+  otlp_response: {
+    label: 'Unreadable OTLP response',
+    testTitle: 'OTLP endpoint returned an unreadable response',
+    testGuidance: 'The OTLP endpoint returned an unreadable protobuf response. Verify the /v1/logs OTLP URL.'
+  },
+  otlp_rejected: {
+    label: 'OTLP payload rejected',
+    testTitle: 'OTLP collector rejected the test event',
+    testGuidance: 'The OTLP collector rejected the test log record. Check collector schema and ingestion rules.'
+  },
+  authentication: {
+    label: 'Authentication failed',
+    testTitle: 'Cloud storage authentication failed',
+    testGuidance: 'Cloud storage authentication failed. Verify the configured credentials or workload identity.'
+  },
+  unmapped: {
+    label: 'Record mapping failed',
+    testTitle: 'Test event could not be formatted for this sink',
+    testGuidance: 'The sink could not map the synthetic test record. Check sink settings and project mappings.'
+  },
+  generation: { label: 'Dataset generation failed' },
+  evidence_unavailable: { label: 'Evidence unavailable' }
+};
+
+const fallbackTestFailure: SinkTestFailureCopy = {
+  title: 'Test delivery failed',
+  guidance: 'Check the destination URL, credentials, and sink settings, then try again.'
+};
+
+export function exportErrorLabel(code: string): string {
+  const normalized = code.trim();
+  if (!normalized) return 'Unknown error';
+  return (
+    (Object.hasOwn(exportErrorCatalog, normalized) ? exportErrorCatalog[normalized].label : undefined) ??
+    stateTitle(normalized)
+  );
+}
+
+export function sinkTestFailureCopy(errorCode?: string | null): SinkTestFailureCopy {
+  const normalized = errorCode?.trim();
+  if (!normalized || !Object.hasOwn(exportErrorCatalog, normalized)) return fallbackTestFailure;
+  const entry = exportErrorCatalog[normalized];
+  if (!entry.testTitle || !entry.testGuidance) return fallbackTestFailure;
+  return { title: entry.testTitle, guidance: entry.testGuidance };
+}
 
 const meteringDeliveryLabels: Record<MeteringDelivery['outcome'], string> = {
   pending: 'Pending',
@@ -42,7 +120,7 @@ export function streamState(status: SinkStreamStatus): string {
 }
 
 export function focusDatasetStatus(dataset: FocusDataset): string {
-  if (dataset.last_error_code) return dataset.last_error_code;
+  if (dataset.last_error_code) return exportErrorLabel(dataset.last_error_code);
   return dataset.current ? 'Current' : 'Restatement pending';
 }
 
@@ -92,6 +170,9 @@ export const sinkTypeLabels: Record<string, string> = {
   azure_blob: 'Azure Blob',
   stripe_meter: 'Stripe meter'
 } satisfies Record<ExportSink['type'], string>;
+export function sinkTypeLabel(type: string): string {
+  return (Object.hasOwn(sinkTypeLabels, type) ? sinkTypeLabels[type] : undefined) ?? stateTitle(type);
+}
 export const sinkStreamLabels: Record<string, string> = {
   requests: 'Requests',
   attempts: 'Attempts',
@@ -107,8 +188,17 @@ export const sinkStreamOptions = (Object.keys(sinkStreamLabels) as ExportSink['s
   value,
   label: sinkStreamLabels[value]
 }));
-export function sinkFormatLabel(sink: ExportSink): string {
+export function sinkFormatLabel(sink: Pick<ExportSink, 'type' | 'format'>): string {
   return sinkTypeFormats[sink.type]?.find((option) => option.value === sink.format)?.label ?? sink.format;
+}
+export function sinkTypeAndFormatLabel(sink: Pick<ExportSink, 'type' | 'format'>): string {
+  const typeLabel = sinkTypeLabel(sink.type);
+  const formatLabel = sinkFormatLabel(sink);
+  if (!formatLabel || formatLabel === typeLabel) return typeLabel;
+  return `${typeLabel} · ${formatLabel}`;
+}
+export function captureSinkOptionLabel(option: { name: string; type: string }): string {
+  return `${option.name} (${sinkTypeLabel(option.type)})`;
 }
 export type SinkOutcome = NonNullable<NonNullable<ExportSink['filter']>['outcome']>;
 export const sinkOutcomeLabels: Record<SinkOutcome, string> = { success: 'Success', failure: 'Failure' };

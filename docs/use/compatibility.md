@@ -25,6 +25,21 @@ Specialized provider kinds not given separate columns below: `sagemaker` serves 
 
 ## Surfaces and operations
 
+### Unary timeouts and conflicts
+
+For gateway-generated unary errors, read the status and the surface's error field together.
+
+| HTTP status | OpenAI `error.type` | Anthropic `error.type` | Gemini `error.status` |
+| --- | --- | --- | --- |
+| 408 | `invalid_request_error` | `invalid_request_error` | `DEADLINE_EXCEEDED` |
+| 409 | `invalid_request_error` | `invalid_request_error` | `ABORTED` |
+
+An explicit upstream error type can survive a normalized OpenAI rejection.
+Anthropic wraps the error in a top-level `{"type":"error"}` response. Gemini
+includes the gateway reason in `error.details`. For Bedrock, check the
+[unary error contract](#unary-error-contract). Follow the
+[retry guidance](../develop/gateway.md#retry-guidance) before repeating a write.
+
 ### OpenAI surface
 
 Use a base URL ending in `/v1` for OpenAI SDK clients. A Chat Completions
@@ -98,11 +113,16 @@ Chat target can represent. The [quickstart](../getting-started.md#make-the-first
 | `/anthropic/v1/files*`, `/anthropic/v1/messages/batches*`, `/anthropic/v1/skills*` | file / batch / skill | refused | qualified | refused | refused | refused | refused | refused |
 | `GET /anthropic/v1/models*` | model list / get | gateway | gateway | gateway | gateway | gateway | gateway | gateway |
 
-`vertex-anthropic` (`vertex-2023-10-16`) and `bedrock-anthropic-invoke` (`bedrock-2023-05-31`) host Messages natively (neither serves `token_count`). `Anthropic-Beta` headers forward on strict `anthropic-messages` routes and transformed routes whose profile declares `Anthropic-Beta` (`anthropic-messages`, `vertex-anthropic`), merging profile and caller betas up to 2,048 bytes (`semantic_header_conflict` on strict mismatch; `?beta=true` consumed on strict routes). Anthropic files, batches, and skills require `allow_provider_state` (files require `Anthropic-Beta: files-api-2025-04-14` when supplied).
+`GET /anthropic/v1/models` returns 20 visible models by default. Use `limit`
+from 1 to 1,000. When `has_more` is true, pass `last_id` as `after_id` for
+the next page. To page backward, use `first_id` as `before_id`. Supply only
+one cursor and choose an ID visible to the same key.
+
+`vertex-anthropic` (`vertex-2023-10-16`) and `bedrock-anthropic-invoke` (`bedrock-2023-05-31`) host Messages natively (neither serves `token_count`). `Anthropic-Beta` headers forward on strict `anthropic-messages` routes and transformed routes whose profile declares `Anthropic-Beta` (`anthropic-messages`, `vertex-anthropic`), merging profile and caller betas up to 2,048 bytes (`semantic_header_conflict` on strict mismatch; `?beta=true` consumed on strict routes). Anthropic files, batches, and skills require `allow_provider_state`. On files and Messages batches, OLP merges and deduplicates caller and configured `Anthropic-Beta` tokens. For files, it adds `files-api-2025-04-14` automatically. The merged value is limited to 2,048 bytes.
 
 ### Gemini surface
 
-Replace `{version}` with `v1` or `v1beta`; Decisions, Interactions, Live, managed agents, context caches, and files use `v1beta`.
+Replace `{version}` with `v1` or `v1beta`; Decisions, Live, managed agents, context caches, and files use `v1beta`.
 
 | Endpoint | Operation | openai | anthropic | gemini | vertex_ai | bedrock | azure_openai | openai_compatible |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -116,6 +136,14 @@ Replace `{version}` with `v1` or `v1beta`; Decisions, Interactions, Live, manage
 | `GET /gemini/ws/...BidiGenerateContent`, `GET /ws/...BidiGenerateContent` | realtime | refused | refused | qualified | refused | refused | refused | refused |
 | `/gemini/v1beta/agents*` (create, list, get, delete) | agent_resource | refused | refused | qualified | refused | refused | refused | refused |
 | `/gemini/v1beta/cachedContents*` | context_cache | refused | refused | qualified | refused | refused | refused | refused |
+
+For `:streamGenerateContent`, omit `alt` or send `?alt=json` for a streamed JSON array of chunks. Send `?alt=sse` for server-sent events. An empty, repeated or unsupported `alt` returns HTTP 400. A failure after the array starts can appear as a final error object. [Workflow approval pauses](agents.md#gateway-executed-tool-workflows-and-human-approval) always use SSE on streaming requests.
+
+`GET /gemini/{version}/models` returns 50 visible models by default. Set
+`pageSize` from 1 to 1,000 and pass `nextPageToken` back as `pageToken`
+until the response omits it. When known, `version` identifies the route
+revision, `inputTokenLimit` reports the effective context length and
+`outputTokenLimit` reports the effective output cap.
 
 For **native Gemini embeddings**, inspect `supportedGenerationMethods` on the route returned by `GET /gemini/{version}/models`. A strict route advertises `embedContent` or `batchEmbedContents` only if an enabled, certified, non-shadow target supports that method. The methods can appear independently. Use [the matching profiles](providers.md#embeddings-rerank-classification-scoring-and-tokenization) for native requests or `POST /v1/embeddings` on transformed routes for cross-provider embeddings.
 
@@ -206,14 +234,54 @@ Top-level retained resource list endpoints paginate locally over owned resources
 | Gemini (`/gemini/upload/v1beta/files`, `/gemini/{version}/batches`, `:batchGenerateContent`) | Native | Native resumable uploads and `batchGenerateContent` on transformed routes (JSONL requires single-chunk `upload, finalize`) |
 | Vertex AI and Bedrock (`/native/{dialect}/batch-jobs`) | Cloud batch | Transformed-only with operator `batch_storage` |
 
-Batch creation refuses caller-supplied credentials, refuses unbounded token/cost budgets (`400 unbounded_work_budget`), and refuses managed OpenAI batches for Anthropic, Vertex AI, and Bedrock (`422 target_capability`). OpenAI-shaped JSONL requires unique `custom_id` values and route/model alignment. Pagination uses `nextPageToken` -> `pageToken` (Gemini), `last_id` -> `after` (cloud batches) or `after_id` (Anthropic), and `first_id` -> `before_id` (Anthropic reverse). Ambiguous creates stay `submission_unknown` (`502` on create, `409` on replay) until provider-correlated reconciliation adopts them; batch output/error files stay protected (`409 batch_settlement_pending`) until settlement completes. See [batch settlement recovery](../operate/operations.md#batch-settlement-recovery).
+Batch creation refuses caller-supplied credentials, refuses unbounded token/cost budgets (`400 unbounded_work_budget`), and refuses managed OpenAI batches for Anthropic, Vertex AI, and Bedrock (`422 target_capability`). OpenAI-shaped JSONL requires unique `custom_id` values and route/model alignment. See [batch guardrails](guardrails.md#batch-files) for upload and output checks. Pagination uses `nextPageToken` -> `pageToken` (Gemini), `last_id` -> `after` (cloud batches) or `after_id` (Anthropic), and `first_id` -> `before_id` (Anthropic reverse). Ambiguous creates stay `submission_unknown` (`502` on create, `409` on replay) until provider-correlated reconciliation adopts them; batch output/error files stay protected (`409 batch_settlement_pending`) until settlement completes. See [batch settlement recovery](../operate/operations.md#batch-settlement-recovery).
+
+OpenAI-compatible `purpose=batch` uploads and batch output downloads support
+`X-OLP-Batch-Guardrail-Action`. Strict uploads bind the checked bytes, including
+any permitted edits, to the retained file contract. See [batch file checks](guardrails.md#batch-files)
+and [batch jobs management](../operate/automation.md#batch-jobs-management)
+for preview, cancellation and failed-line retry support.
 
 ### Realtime sessions
 
 - **WebSocket (`GET /v1/realtime` on OpenAI/Azure; `GET /gemini/ws/...` on `gemini-live`; `GET /native/{dialect}/sessions/{route}` on `xai-realtime`, `vertex-realtime`, `bedrock-realtime`)**: Pins one target and slot before upgrade, enforces a 1-hour session bound and 5-second authority rechecks (closing the client with `1008` on revocation/expiry), refuses unbounded token/cost budgets, and records sessions without terminal usage as billing-uncertain.
-- **`GET /v1/realtime` handshake and `Sec-WebSocket-Protocol`**: Authenticate with a bearer API key in the `Authorization` header. OLP dials the upstream WebSocket before upgrading the client connection, so upstream dial failures return HTTP error responses instead of HTTP `101 Switching Protocols` followed by close frames. Omitting `Sec-WebSocket-Protocol` is valid; when sent, it must contain non-empty, unique RFC 6455 tokens and must not carry credentials (`openai-insecure-api-key`, `openai-insecure-api-key.*`, `bearer.*`, `authorization.*`, and `api-key.*` are refused case-insensitively). Validated subprotocols are forwarded to upstream, and if upstream selects a subprotocol, OLP echoes that negotiated subprotocol on client upgrade. Invalid or credential-bearing values return HTTP 400 with `invalid_websocket_subprotocol` and parameter `Sec-WebSocket-Protocol`. Strict `GET /v1/realtime` routes run handshake admission first, enforcing single-header admission and returning HTTP 400 `realtime_control_unavailable` for repeated handshake headers (including repeated `Sec-WebSocket-Protocol` headers) or invalid/credential-bearing subprotocols.
+- **OpenAI/Azure handshake** (`GET /v1/realtime`). Authenticate with a bearer key in `Authorization`. OLP dials the provider before upgrading the client connection, so a failed dial returns an HTTP error before `101 Switching Protocols`. See [handshake headers](#realtime-handshake-headers).
 - **WebSocket close handling**: Across OpenAI/Azure `GET /v1/realtime`, Gemini Live, and native duplex routes, OLP normalizes resolved close codes to preserve valid RFC 6455 wire codes (`1000`-`1003`, `1007`-`1014`, `3000`-`4999`) and maps non-wire or reserved codes (`< 1000`, `1004`, `1005`, `1006`, `1015`, `1016`-`2999`, `>= 5000`) to `1011` (`StatusInternalError`). OLP sends a client close frame only when the client did not fail first, and forwards provider close-reason text only for upstream `websocket.CloseError` disconnects. Before sending, close reasons have sensitive credentials redacted, invalid UTF-8 replaced with `\uFFFD`, and payloads truncated to at most 123 bytes on a valid UTF-8 rune boundary. Peer close handshakes are bounded to 1 second before OLP forces an immediate close (`CloseNow`). Failed 5-second authority rechecks close upstream immediately and send a bounded `1008` (`StatusPolicyViolation`) close frame with a sanitized reason: `authority revoked` or `provider credential <eligibility>` on `GET /v1/realtime`, and `consumption budget changed` or `authority revoked` on Gemini Live and native duplex sessions. When `1000` or `1001` arrives while work is incomplete, OLP overrides the close code to `1011` for pending responses on strict `GET /v1/realtime` and `bedrock-realtime` (when the client did not fail first) and for provider closes with an in-flight turn on strict Gemini Live; provider error frames also trigger `1011` on strict Gemini Live and native duplex (`xai-realtime`, `vertex-realtime`, `bedrock-realtime`) sessions.
 - **WebRTC (`POST /v1/realtime/calls` on OpenAI only)**: Requires certified `realtime`/`openai`/`webrtc`, opens a server control channel before returning the SDP answer with a gateway session `Location`, reserves bounded session cost durably before creation, and never logs SDP or media payloads. Azure WebRTC is unsupported.
+
+A strict OpenAI Realtime session can close normally after a `response.done`
+event with status `cancelled` or `failed` and no usage. OLP records any usage
+that is present. Missing usage on completed turns, malformed usage and
+unmatched pending responses still prevent a clean close.
+
+#### Realtime handshake headers
+
+For `GET /v1/realtime`, strict routes require exactly one `Authorization`
+header and accept only the following header groups.
+
+| Admission rule | Headers |
+| --- | --- |
+| One value per supplied header | `Authorization`, `Upgrade`, `Sec-WebSocket-Key`, `Sec-WebSocket-Version`, `Origin`, `User-Agent`, `X-OLP-Attribution`, `X-OLP-End-User`, `X-OLP-Provider-Credential`, `X-OLP-Agent-Identity`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Traceparent` |
+| One or more values per supplied list header | `Sec-WebSocket-Extensions`, `Connection`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Pragma`, `Forwarded`, `X-Forwarded-For`, `Via`, `Tracestate` |
+| Optional, repeated values validated together | `Sec-WebSocket-Protocol`, `OpenAI-Beta` |
+
+`Sec-WebSocket-Protocol` must contain unique, nonempty RFC 6455 tokens
+across all values. The gateway rejects credential-bearing tokens
+case-insensitively, including `openai-insecure-api-key`,
+`openai-insecure-api-key.*`, `bearer.*`, `authorization.*` and `api-key.*`.
+OLP offers the validated protocols upstream and echoes the selected one
+on the client upgrade if the provider negotiates one.
+
+OLP checks `OpenAI-Beta` for valid RFC 9110 header characters, trims spaces
+and tabs from each value and rejects empty values. It joins the values
+with commas and limits the result to 2,048 bytes. The upstream dial forwards
+that single value unless the provider credential already set the header.
+
+Strict handshake admission runs first. An unknown header, repeated single-value
+header, invalid subprotocol or invalid beta value returns HTTP 400
+`realtime_control_unavailable`. On transformed routes, HTTP 400
+`invalid_websocket_subprotocol` identifies parameter `Sec-WebSocket-Protocol`,
+and `invalid_openai_beta` identifies parameter `OpenAI-Beta`.
 
 ## Explicit client defaults
 
@@ -311,4 +379,4 @@ A pass-through route (`/native/{dialect}/routes/{route}/...`) is a separate unce
 
 ## Product boundaries
 
-OLP is a gateway for official vendor SDKs (no embeddable Python SDK; Assistants and application `/memory` KV APIs are out of scope). Callers cannot pick arbitrary upstream base URLs or uncertified wildcard models. Extensions use confined WebAssembly plugins (never new dialects) or signed webhooks. Durable request history is content-free by default, while external capture and sealed response caching have separate explicit storage contracts. See [gateway architecture](../develop/gateway.md) and [qualification](../develop/qualification.md) for implementation and test scope.
+OLP is a gateway for official vendor SDKs (no embeddable Python SDK; Assistants and application `/memory` KV APIs are out of scope). Callers cannot pick arbitrary upstream base URLs. [Wildcard routes](routing.md#wildcard-routes) require explicit operator opt-in to serve uncataloged models. Extensions use confined WebAssembly plugins (never new dialects) or signed webhooks. Durable request history is content-free by default, while external capture and sealed response caching have separate explicit storage contracts. See [gateway architecture](../develop/gateway.md) and [qualification](../develop/qualification.md) for implementation and test scope.

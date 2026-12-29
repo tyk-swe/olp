@@ -2,7 +2,7 @@
 
 This reference covers configuration for the OLP server processes. Remote administration clients use `OLP_MANAGEMENT_URL` and `OLP_MANAGEMENT_TOKEN_FILE` instead, as described in [management automation](automation.md).
 
-Server settings come from environment variables or command-line flags, with flags taking precedence. Run `olp <subcommand> --help` to inspect the flags accepted by the installed binary. [`cmd/olp/config_flags.go`](../../cmd/olp/config_flags.go) registers the command-line flags, generated environment variable names, and defaults, while [`cmd/olp/config.go`](../../cmd/olp/config.go) resolves file-backed values and validates the full configuration.
+Server settings come from environment variables or command-line flags, with flags taking precedence. Run `olp <subcommand> --help` to inspect the flags accepted by the installed binary. [`cmd/olp/config_flags.go`](../../cmd/olp/config_flags.go) registers the flags and defaults and resolves file-backed values. [`cmd/olp/config.go`](../../cmd/olp/config.go) maps each flag to its environment variable (for example, `--log-level` to `OLP_LOG_LEVEL`), ignores empty environment values and validates the full configuration.
 
 The tables show binary defaults. Compose and Helm override several of them. For database and Valkey URLs, the authentication key, the master key and the setup token, a configured `_FILE` path takes precedence over the inline value. Use mounted files for production secrets.
 
@@ -17,9 +17,9 @@ The tables show binary defaults. Compose and Helm override several of them. For 
 | `OLP_DATABASE_READ_URL` | unset | Optional regional PostgreSQL read replica for runtime release and key or credential authority reads. Writes and historical secret reads stay on the primary, and replica delay consumes the 60-second authority budget. See [regional deployment](deployment.md#regional-read-replicas). |
 | `OLP_DATABASE_READ_URL_FILE` | unset | Mounted file holding the read-replica URL. |
 | `OLP_RUNTIME_ROLE` | unset | Existing PostgreSQL runtime login granted schema, table, and sequence access by `olp migrate` (same as `--runtime-role`). |
-| `OLP_REGION` | unset | Deployment region name for regional rate and concurrency overrides, regional cost-reconciliation leadership, and provider locality. Use the same name across gateways and workers sharing a Valkey. See [regional fleets](deployment.md#regional-fleets). |
+| `OLP_REGION` | unset | Deployment region name for regional rate and concurrency overrides, regional cost-reconciliation leadership, and provider locality. Use 1 to 100 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit. Use the same name across gateways and workers sharing a Valkey. See [regional fleets](deployment.md#regional-fleets). |
 | `OLP_DATABASE_MAX_CONNECTIONS` | `20` | Pool size from 1 to 10000, excluding detached worker sessions. See [connection budget](deployment.md#production-example-and-connection-budget). |
-| `OLP_DATABASE_DISABLE_SESSION_PARAMS` | `false` | Set to `true` to skip default PostgreSQL session timeout startup parameters (`statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`), for example when connecting through a pooler that rejects them. |
+| `OLP_DATABASE_DISABLE_SESSION_PARAMS` | `false` | Environment only. Set to `true` to skip default PostgreSQL session timeout startup parameters (`statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`), for example when connecting through a pooler that rejects them. |
 | `OLP_VALKEY_URL` | optional for `all`, `gateway`, `control`, required for `worker` | Coordination URL (`redis://`, `rediss://`, `valkey://` or `valkeys://`) for installation-scoped limits, hints, and streams. |
 | `OLP_VALKEY_URL_FILE` | unset | Mounted file holding the coordination Valkey URL. |
 | `OLP_VALKEY_TLS_CA_FILE` | unset | PEM trust roots for coordination Valkey TLS. Requires `OLP_VALKEY_URL` with a `rediss://` or `valkeys://` URL. |
@@ -44,7 +44,7 @@ The tables show binary defaults. Compose and Helm override several of them. For 
 | `OLP_HTTP_CONNECTION_MAX_AGE_SECONDS` | `0` | Connection lifetime in seconds from 1 to 86400. Zero disables age-based draining. Compose and Helm set 300. |
 | `OLP_HTTP_CONNECTION_DRAIN_TIMEOUT_SECONDS` | `30` | Grace period in seconds from 1 to 600 for draining connections. |
 | `OLP_PUBLIC_ORIGIN` | `http://127.0.0.1:8080` | Trusted browser origin for OIDC redirects, SAML, WebAuthn, and generated links. |
-| `OLP_LOCAL_LOGIN_ENABLED` | `true` | Keeps local password sign-in available after first-owner setup. |
+| `OLP_LOCAL_LOGIN_ENABLED` | `true` | Password sign-in requires both this flag and the `auth.local_login_enabled` installation setting. |
 | `OLP_PRICING_AUTO_SEED_CATALOG` | `true` | Automatically seeds the bundled signed reference catalog as a system-attributed pricing source, snapshot, and Revision 1 at startup in `all`, `control`, or `worker` mode when pricing is empty. Set to `false` to disable automatic Revision 1 catalog seeding. |
 | `OLP_TRUSTED_PROXY_CIDRS` | empty | Comma-separated proxy addresses or CIDRs permitted to supply `X-Forwarded-For`. |
 | `OLP_MANAGEMENT_ALLOWED_CIDRS` | empty | Comma-separated client addresses or CIDRs allowed to reach management endpoints and the console, resolved through trusted proxies. Empty allows all clients. See [Management network restrictions](../use/access.md#management-network-restrictions). |
@@ -67,14 +67,14 @@ The tables show binary defaults. Compose and Helm override several of them. For 
 | `OLP_LOG_LEVEL` | `info` | JSON log severity (`debug`, `info`, `warn`, or `error`). |
 | `OLP_SHUTDOWN_TIMEOUT` | `30s` | Shared HTTP, metadata, delivery, and worker shutdown budget from `1ms` to `10m`. |
 | `OLP_DEPENDENCY_REQUEST_TIMEOUT` | `2s` | Per-request dependency deadline from `1ms` to `10m`. |
-| `OLP_STARTUP_TIMEOUT` | `10s` | Startup and ordinary maintenance deadline from `1ms` to `10m`. Includes the first synchronous runtime refresh. Background refresh continues through request drain. |
+| `OLP_STARTUP_TIMEOUT` | `10s` | Startup and ordinary maintenance deadline from `1ms` to `10m`. Includes the first synchronous runtime refresh. `olp migrate` and `olp master-key reencrypt` use a separate 30-minute deadline. Background refresh continues through request drain. |
 | `OLP_METRICS_TENANT_LABELS` | empty | Optional comma-separated business-metric tenant labels chosen from `project`, `key`, and `end_user`. Empty keeps only the default labels for each metric. Request, attempt and overhead duration histograms omit tenant labels. |
 | `OLP_METRICS_SERIES_CAP` | `20000` | Per-process cap on active business-metric series from 64 to 1000000. Overflow increments `olp_metrics_series_overflow_total`. |
 
 ### External secret and ambient variables
 
 For Azure Key Vault, use the [vault URL for your cloud](external-secrets.md#azure-key-vault-urls).
-Secret reads and key unwraps use the provider egress policy and refuse redirects.
+Azure Key Vault and HashiCorp Vault data requests use the provider egress policy and refuse redirects. AWS and Google Cloud requests and Azure identity requests use the default HTTP transport.
 The `OLP_VAULT_*` settings below apply only to HashiCorp Vault.
 
 When resolving external secrets or workload-identity wrapped master keys from HashiCorp Vault (`internal/platform/secrets/store/vault.go`), OLP reads four dedicated environment variables rather than storing Vault access tokens in database references.
@@ -82,9 +82,9 @@ When resolving external secrets or workload-identity wrapped master keys from Ha
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OLP_VAULT_ADDR` | unset | Trusted HashiCorp Vault `http://` or `https://` origin without userinfo, path, query, or fragment. Must match the scheme and host of any Vault secret reference before OLP opens the JWT file. |
-| `OLP_VAULT_ROLE` | unset | Vault JWT or Kubernetes authentication role name (up to 128 characters). |
+| `OLP_VAULT_ROLE` | unset | Vault JWT or Kubernetes authentication role name (up to 128 bytes). |
 | `OLP_VAULT_JWT_FILE` | unset | Regular file holding the projected workload identity JWT (up to 32 KiB). |
-| `OLP_VAULT_AUTH_MOUNT` | `jwt` | Vault authentication mount segment used at `/v1/auth/<mount>/login`. |
+| `OLP_VAULT_AUTH_MOUNT` | `jwt` | Vault authentication mount used at `/v1/auth/<mount>/login`. Each slash-separated segment accepts ASCII letters, digits, underscores and hyphens. |
 
 OLP and its integrated cloud SDKs also observe a small set of standard ambient environment variables.
 
@@ -168,6 +168,11 @@ Only variables referenced in the selected Compose files reach the containers. Wi
 Compose supplies the generated password for its bundled database URL, while a custom `OLP_DATABASE_URL` provides its own credentials such as a `passfile` query parameter referencing a mounted PostgreSQL password file. The tracing overlay `deploy/compose.tracing.yaml` reads `OLP_TRACE_SAMPLE_RATIO`, `OLP_TRACE_KEEP_ERRORS`, `OLP_TRACE_KEEP_SLOWER_THAN`, `OLP_TRACE_PROPAGATE_UPSTREAM`, and `OLP_TRACE_ACCEPT_INBOUND` from `.env`, and leaving them empty preserves the binary defaults.
 
 ## OpenAI-compatible provider presets
+
+Provider error decoding follows the [reviewed vendor contracts](../use/routing.md#reviewed-vendor-contracts).
+The catalog declares `ErrorFormat` as `aws_smithy` for `amazon-bedrock` and
+`amazon-sagemaker`, `cohere` for `cohere` and `cohere-native-v2`, `mistral` for
+`mistral`, and `voyage` for `voyage`. An empty value selects the OpenAI default.
 
 The release-owned wizard catalog resolves a reviewed HTTPS endpoint and `api_key` authentication into ordinary `openai_compatible` fields. Self-hosted runtimes (`tgi`, `vllm`, `ollama`, `lmstudio`, `llamacpp`, `infinity`, and `docker-model-runner`) are the exception and start unauthenticated at a placeholder endpoint that the operator replaces with their server address. Account-scoped platforms (`azure-document-intelligence`, `databricks`, `snowflake-cortex`, and `cloudflare-workers-ai`) also start with a placeholder endpoint whose host or path identifies the operator's account. The saved provider record keeps the vendor ID separately from its editable connection fields.
 
@@ -279,7 +284,7 @@ Without `OLP_MASTER_KEY_FILE`, each mounted connector serves the published defau
 
 ## Installation settings
 
-Runtime installation policies stored in PostgreSQL are managed through `GET /api/v1/settings`, `GET /api/v1/settings/{key}`, and `PUT /api/v1/settings/{key}` (`internal/projects/settings/settings.go`). Updates require `If-Match` with the current `ETag`, an `Idempotency-Key`, and `settings` authority (plus extra authority for authentication controls noted below), and record a `setting.update` audit event.
+Runtime installation policies stored in PostgreSQL are managed through `GET /api/v1/settings`, `GET /api/v1/settings/{key}`, and `PUT /api/v1/settings/{key}` (`internal/projects/settings/settings.go`). Updates require installation-wide `settings` authority (plus extra authority for authentication controls noted below) and record a `setting.update` audit event. Send `value` as a string, for example `{"value":"30"}`. To detect concurrent edits, send the current `ETag` in `If-Match`. A mismatch returns HTTP 412. Omitting the header or sending `*` skips the check. Setting updates do not replay responses by `Idempotency-Key`.
 
 | Key | Default | Allowed values and behavior |
 | --- | --- | --- |
@@ -287,10 +292,18 @@ Runtime installation policies stored in PostgreSQL are managed through `GET /api
 | `retention.usage_days` | `90` | Integer from `1` to `3650`. Controls how many days OLP retains hourly usage rollups, batch settlement evidence, and imported provider billing totals. |
 | `retention.audit_days` | `365` | Integer from `1` to `3650`. Controls how many days OLP retains management audit log entries. |
 | `guardrails.stream_window_bytes` | `65536` | Integer from `256` to `1048576` (1 MiB). Sets the streaming guardrail inspection window and immediately publishes a new runtime release. Rejected if incompatible with published guardrails. |
+| `health.failure_threshold` | `5` | Integer from `1` to `1000`. Counted failures within the sliding window that open a provider circuit. |
+| `health.failure_window_seconds` | `30` | Integer from `1` to `3600`. Sliding window for counting failures. |
+| `health.circuit_open_seconds` | `30` | Integer from `1` to `3600`. Time an open circuit waits before allowing a half-open probe. |
+| `health.rate_limit_cooldown_seconds` | `10` | Integer from `1` to `3600`. Slot cooldown when a rate limit lacks a positive `Retry-After` delay. |
+| `health.max_cooldown_seconds` | `60` | Integer from `1` to `3600`. Upper bound on positive `Retry-After` delays for slot cooldowns. |
+| `health.credential_cooldown_seconds` | `60` | Integer from `1` to `3600`. Cooldown for a rejected credential version. |
 | `budgets.time_zone` | `UTC` | Valid IANA time zone name. Schedules day, week, and month calendar boundary transitions without resetting in-progress windows. Reads include a computed `calendar` status object. |
 | `limits.valkey_unavailable` | `fail_closed` | `fail_closed` or `fail_open`. `fail_closed` rejects requests when configured Valkey limits cannot be enforced, while `fail_open` lets rate-limited and concurrency-limited keys proceed without a Valkey lease during an outage. Key and group cost budgets always fail closed. See [limit enforcement](../develop/accounting.md#limits-and-budgets). |
 | `auth.local_login_enabled` | `true` | `true` or `false`. Additionally requires `local_login` authority and verifies that at least one usable installation owner remains able to sign in. |
 | `auth.mfa_required` | `false` | `true` or `false`. Additionally requires `access` authority. Requires enrolled local MFA factors for password sign-in. |
 | `trace_url_template` | `""` | Empty string or an HTTP(S) URL template containing `{trace_id}` with no userinfo, backslashes or whitespace. Use HTTPS for production trace viewers. |
+
+Changing a `health.*` setting publishes a new runtime generation. Provider connections inherit these defaults unless they specify [health policy overrides](../use/routing.md#health-policy-and-failover-thresholds).
 
 Portable desired-state export, plan, and apply artifacts (`openllmproxy.dev/config/v2`) and credential bindings are documented in [Configuration promotion](automation.md#configuration-promotion).

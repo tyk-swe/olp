@@ -320,6 +320,14 @@ it('resolves revision authors and provider links across cards without duplicate 
     expect(target.querySelector('a[href="/providers/prov-1"]')?.textContent?.trim()).toBe('OpenAI Primary');
     expect(target.textContent).toContain('prov-deleted');
   });
+  const summary = details.querySelector('summary')!;
+  expect(summary.textContent).toContain('Clara Finance');
+  expect(summary.querySelector('button, a[href], input, select, textarea, [tabindex]')).toBeNull();
+  const creator = details.querySelector<HTMLButtonElement>('.revision-body .entity-name button')!;
+  creator.click();
+  await eventually(() => expect(creator.getAttribute('aria-expanded')).toBe('true'));
+  expect(details.open).toBe(true);
+  expect(document.getElementById(creator.getAttribute('aria-controls')!)?.textContent).toContain('user-1');
   expect(target.querySelector('a[href="/providers/prov-deleted"]')?.classList.contains('mono')).toBe(true);
 });
 

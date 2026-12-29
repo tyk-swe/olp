@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -46,13 +47,13 @@
     busy,
     submitError,
     canManage: permissionToManage,
-    publicationBlocked = false,
     onSubmit,
     onSaved,
     onCancel,
     onResetSpend,
     canResetSpend = false,
-    errors
+    errors,
+    routingOverride
   }: {
     editing: ApiKey | null;
     overlaps: ApiKey['active_overlaps'];
@@ -61,13 +62,13 @@
     busy: string;
     submitError: string;
     canManage: boolean;
-    publicationBlocked?: boolean;
     onSubmit: (result: ApiKeyPolicyResult, alerts: InlineAlertsPlan | null) => boolean | Promise<boolean>;
     onSaved: () => void;
     onCancel: () => void;
     onResetSpend?: (model?: string) => void | Promise<void>;
     canResetSpend?: boolean;
     errors: FieldErrors<PolicyField>;
+    routingOverride?: Snippet;
   } = $props();
 
   const canManage = $derived(permissionToManage && !editing?.workload_issuer_id);
@@ -94,6 +95,9 @@
     canManage: () => canManage,
     isCreate: () => !editing
   });
+  const scopedAndAlertsCount = $derived(
+    (form.limitTemplate.trim() ? 1 : 0) + form.routeLimits.length + form.modelLimits.length + alerts.rows.length
+  );
 
   $effect(() => {
     if (!formProject) form.allowedRouteGroups = '';
@@ -111,9 +115,24 @@
   guardUnsavedChanges(() => dirty || alerts.dirty);
 
   function touch(event?: Event) {
-    if (event?.target instanceof Element && event.target.closest('.spend-reset')) return;
+    if (
+      event?.target instanceof Element &&
+      (event.target.closest('.spend-reset') || event.target.closest('[data-routing-policy-editor]'))
+    ) {
+      return;
+    }
     editRevision++;
     dirty = true;
+  }
+
+  function openDisclosuresWithErrors(container: ParentNode) {
+    for (const el of container.querySelectorAll('details [aria-invalid="true"], details [data-error-summary]')) {
+      let details = el.closest('details');
+      while (details) {
+        details.open = true;
+        details = details.parentElement?.closest('details') ?? null;
+      }
+    }
   }
 
   function toggle(list: string[], value: string, checked: boolean) {
@@ -126,7 +145,7 @@
     const formElement = event.currentTarget as HTMLFormElement;
     const root = formElement.closest('main') ?? formElement;
 
-    if (!canManage || busy || publicationBlocked) return;
+    if (!canManage || busy) return;
 
     alerts.clearErrors();
     routeLimitRowErrors = namedLimitRowErrors(form.routeLimits, 'route');
@@ -140,8 +159,7 @@
     if (!alerts.validate()) {
       if (!result.ok) await onSubmit(result, null);
       await tick();
-      const advancedError = formElement.querySelector('details [aria-invalid="true"], details [data-error-summary]');
-      advancedError?.closest('details')?.toggleAttribute('open', true);
+      openDisclosuresWithErrors(formElement);
       await focusFormError(root);
       return;
     }
@@ -154,8 +172,7 @@
       onSaved();
     } else if (!saved) {
       await tick();
-      const advancedError = formElement.querySelector('details [aria-invalid="true"], details [data-error-summary]');
-      advancedError?.closest('details')?.toggleAttribute('open', true);
+      openDisclosuresWithErrors(formElement);
       await focusFormError(root);
     }
   }
@@ -268,60 +285,70 @@
         {/if}
       </div>
       <ApiKeyRateFields bind:form {errors} {canManage} {groups} {matchingGroups} />
-      {#if formProject}
-        <FormField
-          label="Limit template"
-          full
-          error={errors.limitTemplate}
-          hint="Stricter of template or inline limit applies."
-        >
-          {#snippet control(attributes)}
-            {#key formProject}
-              <EntityPicker
-                {...attributes}
-                source={limitTemplateOptions(formProject)}
-                emptyLabel="Choose a limit template"
-                allowCustom
-                disabled={!canManage}
-                manualLabel="Enter template name"
-                manualPlaceholder="Template name"
-                bind:value={form.limitTemplate}
-                onchange={() => touch()}
-              />
-            {/key}
-          {/snippet}
-        </FormField>
-      {:else}
-        <InputField
-          label="Limit template"
-          full
-          bind:value={form.limitTemplate}
-          error={errors.limitTemplate}
-          maxlength={100}
+      <Advanced label="Templates, scoped limits & alerts" defer={false}>
+        {#snippet badge()}
+          {#if scopedAndAlertsCount > 0}
+            <StatusBadge label={`${scopedAndAlertsCount} configured`} />
+          {/if}
+        {/snippet}
+        {#if formProject}
+          <FormField
+            label="Limit template"
+            full
+            error={errors.limitTemplate}
+            hint="Stricter of template or inline limit applies."
+          >
+            {#snippet control(attributes)}
+              {#key formProject}
+                <EntityPicker
+                  {...attributes}
+                  source={limitTemplateOptions(formProject)}
+                  emptyLabel="Choose a limit template"
+                  allowCustom
+                  disabled={!canManage}
+                  manualLabel="Enter template name"
+                  manualPlaceholder="Template name"
+                  bind:value={form.limitTemplate}
+                  onchange={() => touch()}
+                />
+              {/key}
+            {/snippet}
+          </FormField>
+        {:else}
+          <InputField
+            label="Limit template"
+            full
+            bind:value={form.limitTemplate}
+            error={errors.limitTemplate}
+            maxlength={100}
+            disabled={!canManage}
+            hint="Stricter of template or inline limit applies."
+          />
+        {/if}
+        <NamedLimitFields
+          kind="route"
+          bind:form={form.routeLimits}
+          rowErrors={routeLimitRowErrors}
           disabled={!canManage}
-          hint="Stricter of template or inline limit applies."
+          onchange={() => {
+            routeLimitRowErrors = {};
+            touch();
+          }}
         />
-      {/if}
-      <NamedLimitFields
-        kind="route"
-        bind:form={form.routeLimits}
-        rowErrors={routeLimitRowErrors}
-        disabled={!canManage}
-        onchange={() => {
-          routeLimitRowErrors = {};
-          touch();
-        }}
-      />
-      <NamedLimitFields
-        kind="model"
-        bind:form={form.modelLimits}
-        rowErrors={modelLimitRowErrors}
-        disabled={!canManage}
-        onchange={() => {
-          modelLimitRowErrors = {};
-          touch();
-        }}
-      />
+        <NamedLimitFields
+          kind="model"
+          bind:form={form.modelLimits}
+          rowErrors={modelLimitRowErrors}
+          disabled={!canManage}
+          onchange={() => {
+            modelLimitRowErrors = {};
+            touch();
+          }}
+        />
+        {#if alerts.canRead}
+          <InlineThresholdAlerts controller={alerts} busy={Boolean(busy)} />
+        {/if}
+      </Advanced>
       {#if budget && services.limitsEnforced}
         <ApiKeySpendingFields
           {budget}
@@ -333,25 +360,22 @@
           {onResetSpend}
         />
       {/if}
-      {#if alerts.canRead}
-        <InlineThresholdAlerts controller={alerts} busy={Boolean(busy)} />
-      {/if}
     </section>
     {#if errors.advanced}
       <FormErrorSummary message={errors.advanced} />
     {/if}
     <ApiKeyScopeFields bind:form {errors} {canManage} projectId={formProject ?? ''} {toggle} {touch} />
+    {#if routingOverride}
+      {@render routingOverride()}
+    {/if}
   </fieldset>
   <ApiKeyOverlaps overlaps={overlaps ?? []} />
-  {#if publicationBlocked}<p class="section-help" role="status">
-      Save the routing policy before publishing this key.
-    </p>{/if}
   {#if canManage || !editing}<div class="form-actions is-sticky">
       <Button disabled={Boolean(busy)} onclick={onCancel}>Cancel</Button>
       <Button
         variant="primary"
         type="submit"
-        disabled={!canManage || Boolean(busy) || publicationBlocked}
+        disabled={!canManage || Boolean(busy)}
         aria-busy={busy === 'create' || busy === 'update'}
       >
         {busy === 'create'

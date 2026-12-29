@@ -82,3 +82,32 @@ it('disables Budget duration with helper text when Total / lifetime cost budget 
   expect(durationInput.disabled).toBe(true);
   expect(props.form.budgetDuration).toBe('');
 });
+
+it('keeps only the 3 core budget/limit controls outside disclosures and shows configured-count badges', () => {
+  const form = createApiKeyFormState();
+  form.tokensPerMinute = '50000';
+  form.dailyCostLimit = '25.00';
+  form.runLimits = { max_iterations: 8, max_run_cost: '2.50' };
+
+  const props = $state({
+    form,
+    errors: {},
+    canManage: true,
+    groups: { isPending: false, data: [] },
+    matchingGroups: [] as Array<{ id: string; name: string }>
+  });
+
+  const { target } = mountWithState(ApiKeyRateFields, props as never);
+
+  const topLevelControls = [...target.querySelectorAll('input, select')].filter((el) => !el.closest('details'));
+  expect(topLevelControls).toHaveLength(3);
+
+  const disclosures = [...target.querySelectorAll('details')];
+  expect(disclosures).toHaveLength(3);
+  expect(disclosures.every((field) => !field.open)).toBe(true);
+  expect(disclosures[0]?.querySelector('summary')?.textContent).toContain('Budget rollover');
+  for (const title of ['Additional rate & budget limits', 'Workflow run limits']) {
+    const field = disclosures.find((item) => item.querySelector('summary')?.textContent?.includes(title));
+    expect(field?.querySelector('summary .badge')?.textContent?.trim()).toBe('2 configured');
+  }
+});

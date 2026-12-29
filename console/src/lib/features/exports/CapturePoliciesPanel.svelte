@@ -1,13 +1,19 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { lookupFrom } from '#lib/domain/entityLookup.svelte.js';
+  import type { ProjectMembership } from '#lib/domain/projects/api.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { guardrailQueries } from '#lib/domain/guardrails/api.js';
   import CapturePolicyDialog from './CapturePolicyDialog.svelte';
@@ -22,20 +28,30 @@
   } from './api';
   import type { CapturePolicyField } from './capturePolicyDraft';
   import { observabilityKeys } from './api';
+  import { captureSinkOptionLabel } from './presentation';
 
   let {
     canManageInstallation,
     canManageProjects,
     canMutate,
-    ownerOnly
+    ownerOnly,
+    memberships = []
   }: {
     canManageInstallation: boolean;
     canManageProjects: boolean;
     canMutate: (project: string | null | undefined) => boolean;
     ownerOnly: boolean;
+    memberships?: ProjectMembership[];
   } = $props();
 
   const queryClient = useQueryClient();
+  const projects = lookupFrom({
+    get data() {
+      return memberships;
+    },
+    isPending: false,
+    isError: false
+  });
   const rowAction = useAction();
   const masterAction = useAction();
   const saveAction = useMutation<CapturePolicyField>(() =>
@@ -139,7 +155,7 @@
 
   function sinkOptionLabel(id: string) {
     const option = (sinkOptions.data ?? []).find((sink) => sink.export_sink_id === id);
-    return option ? `${option.name} (${option.type})` : id;
+    return option ? captureSinkOptionLabel(option) : id;
   }
 </script>
 
@@ -202,19 +218,31 @@
   emptyTitle="No capture policies yet"
   emptyText="Create a capture policy to sample and export prompts or responses to a telemetry sink."
   {emptyAction}
-  columns={[
-    'Scope',
-    'Sink',
-    'Ratio',
-    'Includes',
-    'Redactors',
-    'Enabled',
-    'Expires',
-    { label: 'Actions', hidden: true }
-  ]}
+  columns={['Scope', 'Sink', 'Ratio', 'Includes', 'Redactors', 'State', 'Expires', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(policy)}
-    <td>{policy.project_id ? 'Project' : 'Installation'}{policy.route_slug ? ` · ${policy.route_slug}` : ''}</td>
+    {@const projectName = projects.name(policy.project_id)}
+    <td>
+      <span class="scope-cell">
+        {#if !policy.project_id}
+          Installation-wide
+        {:else if projectName}
+          <EntityLink
+            kind="project"
+            id={policy.project_id}
+            label={projectName}
+            copy
+            copyAriaLabel={`Copy project ID ${policy.project_id}`}
+          />
+        {:else}
+          <EntityName id={policy.project_id} lookup={projects} inline />
+        {/if}
+        {#if policy.route_slug}
+          <span aria-hidden="true">·</span>
+          <EntityLink kind="route" id={policy.route_slug} label={policy.route_slug} mono />
+        {/if}
+      </span>
+    </td>
     <td>{sinkOptionLabel(policy.sink)}</td>
     <td><span class="mono">{policy.sample_ratio}</span></td>
     <td>{stateTitle(policy.include.join(', '))}</td>
@@ -222,12 +250,22 @@
       {#if policy.redact.length}
         <ol>
           {#each policy.redactor_revisions ?? [] as pin (pin.revision_id)}
-            <li>{pin.name} · revision {pin.revision} <span class="mono">{pin.revision_id}</span></li>
+            <li>
+              <TruncatedValue
+                value={pin.revision_id}
+                display={`${pin.name} · revision ${pin.revision}`}
+                label={`${pin.name} revision ${pin.revision} ID`}
+                valueMono
+              />
+            </li>
           {/each}
         </ol>
       {:else}Unredacted{/if}
     </td>
-    <td>{policy.enabled ? 'Yes' : 'No'}</td>
+    <td>
+      {#if policy.enabled}<StatusBadge tone="success" label="Enabled" />
+      {:else}<StatusBadge label="Disabled" />{/if}
+    </td>
     <td>
       {#if policy.expires_at}<time datetime={policy.expires_at}>{formatDate(policy.expires_at)}</time>
       {:else}Never{/if}
@@ -274,6 +312,13 @@
 <style>
   .warning {
     margin-top: 1.5rem;
+  }
+
+  .scope-cell {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
   }
 
   ol {

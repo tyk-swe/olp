@@ -424,7 +424,7 @@ func (t callTurn) launchCall(bg context.Context, cancel context.CancelFunc, sess
 	if buildErr != nil {
 		e := fault.ServerError(http.StatusInternalServerError, "internal_error", "The realtime call could not be encoded.")
 		t.surface.settleWebRTC(sess, e)
-		fault.WriteSurfaceError(t.w, e, "openai")
+		t.x.WriteSurfaceError(t.w, e, "openai")
 		return
 	}
 	created, e := t.surface.createWebRTCCall(bg, t.x, sess.p, body, contentType, webrtcCloseTimeout, maxWebRTCSDPBytes)
@@ -434,7 +434,7 @@ func (t callTurn) launchCall(bg context.Context, cancel context.CancelFunc, sess
 	}
 	if e != nil {
 		t.surface.settleWebRTC(sess, e)
-		fault.WriteSurfaceError(t.w, e, "openai")
+		t.x.WriteSurfaceError(t.w, e, "openai")
 		return
 	}
 	t.deliverCall(bg, cancel, sess, created.Answer, created.Status, controller)

@@ -580,7 +580,7 @@
         "operationId": "bulk_api_keys",
         "parameters": [
           {
-            "description": "Unique mutation key",
+            "description": "Unique mutation key of 1 to 200 bytes. A missing or blank key returns HTTP 400.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -1156,6 +1156,21 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft",
+              "throttle"
+            ],
+            "description": "Effective budget mode after applying templates."
+          },
+          "enforcement_state": {
+            "$ref": "./shared.json#/components/schemas/BudgetEnforcementState"
+          },
+          "applied_throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/AppliedThrottlePercent"
           }
         },
         "required": [
@@ -1185,7 +1200,7 @@
               "string",
               "null"
             ],
-            "description": "Effective template/inline cap plus active temporary increases. Permanent editable limit remains separate."
+            "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
           },
           "temporary_increase": {
             "type": "string",
@@ -1198,6 +1213,16 @@
             ],
             "format": "date-time",
             "description": "Earliest expiration among active increases."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Effective interval for a total window. Null means lifetime even when window_ends_at contains a sentinel date."
+          },
+          "rollover_adjustment": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverAdjustment"
           }
         },
         "required": [
@@ -1223,9 +1248,13 @@
           },
           "allowed_routes": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
             },
-            "type": "array"
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true
           },
           "budget": {
             "$ref": "#/components/schemas/ApiKeyBudgetResponse"
@@ -1304,7 +1333,7 @@
             ]
           },
           "response_metadata": {
-            "description": "Opts this key into the X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost response headers on inference responses (X-OLP-Cost on unary responses only). The gateway names the serving provider in a header only with this opt-in; the message of an upstream rejection is relayed after credential redaction whatever the policy. Defaults to false.",
+            "description": "Defaults to false. Enable to include X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Upstream-Model when known, plus X-OLP-Cost on priced unary successes. Attempts, retries and fallbacks are reported after an attempt or fallback regardless of this setting. Upstream errors can identify the vendor after credential redaction.",
             "type": "boolean"
           },
           "revoked_at": {
@@ -1430,7 +1459,7 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
               "maxLength": 256
             },
             "maxItems": 64,
@@ -1556,8 +1585,9 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference.",
+            "maxLength": 256
           },
           "workload_issuer_id": {
             "type": [
@@ -1604,9 +1634,10 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
           },
           "forbid_response_cache": {
             "type": "boolean",
@@ -1644,6 +1675,21 @@
               "string",
               "null"
             ]
+          },
+          "throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "required": [
@@ -1805,9 +1851,13 @@
           },
           "allowed_routes": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
             },
-            "type": "array"
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true
           },
           "budget_group_id": {
             "description": "Shared budget group; must belong to the same project as the key (both may be null).",
@@ -1897,7 +1947,7 @@
             ]
           },
           "response_metadata": {
-            "description": "Opts this key into the X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost response headers on inference responses (X-OLP-Cost on unary responses only). The gateway names the serving provider in a header only with this opt-in; the message of an upstream rejection is relayed after credential redaction whatever the policy. Defaults to false.",
+            "description": "Defaults to false. Enable to include X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Upstream-Model when known, plus X-OLP-Cost on priced unary successes. Attempts, retries and fallbacks are reported after an attempt or fallback regardless of this setting. Upstream errors can identify the vendor after credential redaction.",
             "type": "boolean"
           },
           "scopes": {
@@ -2011,7 +2061,7 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
               "maxLength": 256
             },
             "maxItems": 64,
@@ -2042,8 +2092,9 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference.",
+            "maxLength": 256
           },
           "weekly_cost_limit": {
             "type": [
@@ -2075,9 +2126,10 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
           },
           "forbid_response_cache": {
             "type": "boolean",
@@ -2108,6 +2160,21 @@
                 "type": "null"
               }
             ]
+          },
+          "throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "required": [
@@ -2201,9 +2268,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "type": "object"
@@ -2265,11 +2348,15 @@
             "description": "Set true to explicitly grant all current and future routes in scope. Required when creating or editing route grants with both lists empty. Cannot be combined with named routes or groups."
           },
           "allowed_routes": {
-            "description": "Omit to keep the stored allowlist. Send `[]` to clear it; an empty\nallowlist places no route restriction on the key.",
+            "description": "Omit to keep the stored route list. Send [] to clear it. If both route lists will be empty, also set allow_all_routes to true.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
             },
-            "type": "array"
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true
           },
           "budget_group_id": {
             "description": "Omit to keep the stored group; send null to clear it.",
@@ -2351,7 +2438,7 @@
             ]
           },
           "response_metadata": {
-            "description": "Opts this key into the X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost response headers on inference responses (X-OLP-Cost on unary responses only). The gateway names the serving provider in a header only with this opt-in; the message of an upstream rejection is relayed after credential redaction whatever the policy. Defaults to false.",
+            "description": "Defaults to false. Enable to include X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Upstream-Model when known, plus X-OLP-Cost on priced unary successes. Attempts, retries and fallbacks are reported after an attempt or fallback regardless of this setting. Upstream errors can identify the vendor after credential redaction.",
             "type": "boolean"
           },
           "scopes": {
@@ -2464,7 +2551,7 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
               "maxLength": 256
             },
             "maxItems": 64,
@@ -2495,8 +2582,9 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference.",
+            "maxLength": 256
           },
           "weekly_cost_limit": {
             "type": [
@@ -2528,9 +2616,10 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
           },
           "forbid_response_cache": {
             "type": "boolean",
@@ -2561,6 +2650,21 @@
                 "type": "null"
               }
             ]
+          },
+          "throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "type": "object"
@@ -2858,15 +2962,21 @@
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allowed_route_groups": {
             "type": "array",
             "maxItems": 64,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allow_all_routes": {
             "type": "boolean"
@@ -2878,7 +2988,8 @@
             ],
             "format": "date-time"
           }
-        }
+        },
+        "description": "Requires an enabled project self-service policy. With no route selection, the key inherits the policy’s route lists or, when both are empty, its permission to use all project routes. Personal keys start with inference and models_read scopes."
       },
       "UpdatePersonalApiKeyRequest": {
         "type": "object",
@@ -2910,15 +3021,21 @@
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allowed_route_groups": {
             "type": "array",
             "maxItems": 64,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allow_all_routes": {
             "type": "boolean"
@@ -2930,7 +3047,8 @@
             ],
             "format": "date-time"
           }
-        }
+        },
+        "description": "Project self-service limits apply on edits. Clearing both route lists requires explicit allow_all_routes and permission under the project policy."
       },
       "RotatePersonalApiKeyRequest": {
         "type": "object",

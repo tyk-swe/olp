@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/projects/settings"
@@ -154,17 +155,33 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 func aggregateReportSQL(level string) string {
 	switch level {
 	case "organization":
-		return ledger.OrganizationBudgetSQL("p")
+		return `olp.budget_allowances((SELECT id FROM olp.aggregate_budget_accounts WHERE organization_id=p.id),COALESCE(p.budget_policy,'{}'::jsonb),` + ledger.OrganizationBudgetSQL("p") + `)`
 	case "project":
-		return ledger.ProjectBudgetSQL("p")
+		return `olp.budget_allowances((SELECT id FROM olp.aggregate_budget_accounts WHERE project_id=p.id AND attribution_key IS NULL),COALESCE(p.budget_policy,'{}'::jsonb),` + ledger.ProjectBudgetSQL("p") + `)`
 	default:
-		return ledger.InstallationBudgetSQL("p")
+		return `olp.budget_allowances((SELECT id FROM olp.aggregate_budget_accounts WHERE installation_id=p.id),COALESCE(p.budget_policy,'{}'::jsonb),` + ledger.InstallationBudgetSQL("p") + `)`
 	}
 }
 
 func SetOrganizationBudget(ctx context.Context, tx pgx.Tx, id string, policy *authority.BudgetPolicy) (string, error) {
+	var current *authority.BudgetPolicy
+	if err := tx.QueryRow(ctx, "SELECT budget_policy FROM olp.organizations WHERE id=$1", id).Scan(&current); err != nil {
+		return "", err
+	}
 	if policy.Limited() {
 		if err := ledger.EnsureAggregateBudget(ctx, tx, "organization", id); err != nil {
+			return "", err
+		}
+	}
+	accountID := limits.AggregateBudgetID("organization", id)
+	hadTotal := current != nil && current.TotalCostLimit != nil
+	hasTotal := policy != nil && policy.TotalCostLimit != nil
+	if !hadTotal && hasTotal {
+		if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, true); err != nil {
+			return "", err
+		}
+	} else if hadTotal && !hasTotal {
+		if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, false); err != nil {
 			return "", err
 		}
 	}

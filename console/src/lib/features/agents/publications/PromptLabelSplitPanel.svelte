@@ -158,7 +158,7 @@
     resetAcknowledgement();
   }
 
-  function removeTarget(index: number) {
+  function removeTarget(index: number, origin: HTMLButtonElement) {
     const next = targets.filter((_, i) => i !== index);
     if (next.length === 1) {
       next[0] = { ...next[0], weightText: '100' };
@@ -168,6 +168,8 @@
     void focusAfterRemoval({
       index,
       container: targetsContainer,
+      origin,
+      fallback: ['.target-select select', '.weight-input input'],
       getItems: () => targetsContainer?.querySelectorAll<HTMLElement>('[data-split-remove]') ?? null
     });
   }
@@ -311,7 +313,7 @@
                 srContext={`revision ${target.revision_id.slice(0, 8)}`}
                 busy={false}
                 disabled={!canManage || saving || disabled}
-                onclick={() => removeTarget(idx)}
+                onclick={(event) => removeTarget(idx, event.currentTarget)}
               >
                 Remove
               </Button>
@@ -369,7 +371,7 @@
     <FieldError id={`${panelId}-validation`} message={panelValidationError || undefined} />
 
     {#if incompatibleWarning}
-      <Callout tone="warning" title="Incompatible variable schemas detected">
+      <Callout tone="warning" live="assertive" title="Incompatible variable schemas detected">
         <p>{incompatibleWarning}</p>
         <label class="ack-checkbox">
           <input type="checkbox" bind:checked={allowIncompatible} />

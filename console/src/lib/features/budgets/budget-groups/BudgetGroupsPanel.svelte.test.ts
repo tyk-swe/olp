@@ -228,11 +228,11 @@ it('creates a budget group with threshold alerts in the unified side drawer', as
   findButton(dialog, 'Create group')!.click();
   await eventually(() => expect(document.querySelector('dialog')).toBeNull());
   expect(groupCreates).toHaveBeenCalledOnce();
-  expect(groupCreates.mock.calls[0][0]).not.toHaveProperty('total_cost_limit');
-  expect(groupCreates.mock.calls[0][0]).not.toHaveProperty('budget_duration');
   expect(groupCreates.mock.calls[0][0]).toMatchObject({
     name: 'Support Tier-1',
     monthly_cost_limit: '5000',
+    total_cost_limit: null,
+    budget_duration: null,
     enforcement_mode: 'soft'
   });
   expect(ruleCreates).toHaveBeenCalledExactlyOnceWith(
@@ -671,4 +671,38 @@ it('gives per-row Edit buttons unique accessible names starting with Edit', asyn
   const editButtons = [...target.querySelectorAll('tbody button')].filter((el) => visibleLabel(el) === 'Edit');
   expect(editButtons.map(accessibleName)).toEqual(['Edit Platform Core', 'Edit Support Tier-1']);
   expect(labelContentNameMismatches(target)).toEqual([]);
+});
+
+it('uses reported group state, rollover and duration instead of displaying the lifetime sentinel', async () => {
+  const base = budgetGroup().budget;
+  const group = budgetGroup({
+    enforcement_mode: 'throttle',
+    budget: {
+      ...base,
+      enforcement_mode: 'throttle',
+      enforcement_state: 'throttled',
+      applied_throttle_percent: 40,
+      daily: { ...base.daily, accrued: '10', rollover_adjustment: '-1.25' },
+      total: {
+        accrued: '12',
+        limit: '30',
+        remaining: '18',
+        budget_duration: null,
+        window_ends_at: '2100-01-01T00:00:00Z',
+        reset_at: '2100-01-01T00:00:00Z'
+      }
+    }
+  });
+  serve(
+    (request) =>
+      new URL(request.url).pathname === '/api/v1/budget-groups'
+        ? json({ items: [group] })
+        : json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true }),
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('Throttled · 40%'));
+  expect(target.textContent).toContain('Rollover debt 1.25');
+  expect(target.textContent).toContain('Lifetime');
+  expect(target.textContent).not.toMatch(/2099|2100/);
 });

@@ -244,11 +244,12 @@ func (s surface) scanBatchUploadGuardrails(ctx context.Context, r *http.Request,
 	}
 	var summary batch.GuardrailSummary
 	panicFault := fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch file could not be scanned by guardrails.")
-	artifact, openFailed, spoolErr, scanErr := s.transformSpool(ctx, file, file.Limit, file.ContentType, "batch input guardrail scan", panicFault, func(in io.Reader, out *io.PipeWriter) error {
+	artifact, openFailed, spoolErr, scanErr := s.transformSpool(ctx, file, file.Limit, file.ContentType, "batch input guardrail scan", panicFault, func(in io.Reader, start startSpool) error {
 		var err error
-		summary, err = batch.ScanJSONLInput(ctx, in, out, engine, batch.ScanOptions{
-			Route:  route.Slug,
-			Action: action,
+		summary, err = batch.ScanJSONLInput(ctx, in, nil, engine, batch.ScanOptions{
+			StartRewrite: func(n int64) io.Writer { return start(n) },
+			Route:        route.Slug,
+			Action:       action,
 		})
 		return err
 	})
@@ -265,7 +266,6 @@ func (s surface) scanBatchUploadGuardrails(ctx context.Context, r *http.Request,
 		return nil, nil, fault.InvalidRequest("invalid_request", "The batch file could not be scanned by guardrails.", new("file"))
 	}
 	if summary.DroppedLines == 0 && summary.RedactedLines == 0 {
-		_ = s.spool.Remove(artifact.Handle)
 		return file, &summary, nil
 	}
 	if summary.DroppedLines > 0 && (summary.ScannedLines <= summary.DroppedLines || artifact.ContentLength == 0) {

@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 )
 
@@ -58,6 +59,10 @@ func LockPolicies(r *http.Request, id string) func(pgx.Tx, authz.Principal) (Loc
 }
 
 func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) (string, error) {
+	current, _, err := ReadPolicies(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
 	endUser, err := json.Marshal(desired.EndUser)
 	if err != nil {
 		return "", err
@@ -75,7 +80,19 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 			return "", err
 		}
 	}
-	if err := ensureAttributionBudgetAccounts(ctx, tx, id, desired.AttributionBudgets); err != nil {
+	projAccountID := limits.AggregateBudgetID("project", id)
+	hadProjTotal := current.Budget != nil && current.Budget.TotalCostLimit != nil
+	hasProjTotal := desired.Budget != nil && desired.Budget.TotalCostLimit != nil
+	if !hadProjTotal && hasProjTotal {
+		if err := ledger.AnchorAggregateTotal(ctx, tx, projAccountID, true); err != nil {
+			return "", err
+		}
+	} else if hadProjTotal && !hasProjTotal {
+		if err := ledger.AnchorAggregateTotal(ctx, tx, projAccountID, false); err != nil {
+			return "", err
+		}
+	}
+	if err := ensureAttributionBudgetAccounts(ctx, tx, id, current.AttributionBudgets, desired.AttributionBudgets); err != nil {
 		return "", err
 	}
 	routeGroups, err := desired.RouteGroups.JSON()
@@ -85,6 +102,11 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 	templates, err := desired.Templates.JSON()
 	if err != nil {
 		return "", err
+	}
+	if !reflect.DeepEqual(current.EndUser, desired.EndUser) || !reflect.DeepEqual(current.Templates, desired.Templates) {
+		if err := anchorProjectTotalPolicies(ctx, tx, id, endUser, templates); err != nil {
+			return "", err
+		}
 	}
 	attributionBudgets, err := desired.AttributionBudgets.JSON()
 	if err != nil {
@@ -169,13 +191,65 @@ func equalAttributionPolicy(current, desired *attribution.Policy) bool {
 	return slices.Equal(current.Required, desired.Required) && maps.Equal(current.Defaults, desired.Defaults)
 }
 
-func ensureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project string, b authority.AttributionBudgets) error {
-	for key, values := range b {
-		for value := range values {
+func ensureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project string, current, desired authority.AttributionBudgets) error {
+	for key, values := range desired {
+		for value, policy := range values {
 			if err := ledger.EnsureAttributionBudget(ctx, tx, project, key, value); err != nil {
 				return err
+			}
+			prev := current[key][value]
+			accountID := limits.AttributionBudgetID(project, key, value)
+			if prev.TotalCostLimit == nil && policy.TotalCostLimit != nil {
+				if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, true); err != nil {
+					return err
+				}
+			} else if prev.TotalCostLimit != nil && policy.TotalCostLimit == nil {
+				if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, false); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for key, values := range current {
+		for value, prev := range values {
+			if prev.TotalCostLimit != nil {
+				if _, ok := desired[key][value]; !ok {
+					if err := ledger.AnchorAggregateTotal(ctx, tx, limits.AttributionBudgetID(project, key, value), false); err != nil {
+						return err
+					}
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// An individual tier or override may activate a total while other members
+// already have one. Retain each continuing member's window and calendar spend.
+func anchorProjectTotalPolicies(ctx context.Context, tx pgx.Tx, projectID string, endUser, templates []byte) error {
+	_, err := tx.Exec(ctx, `WITH changed AS (
+        SELECT a.id,
+          olp.end_user_limits(CASE WHEN k.id IS NULL THEN p.end_user_policy ELSE k.policy->'end_user_policy' END,
+            a.end_user_digest,p.limit_templates,u.limit_template,u.limits)->>'total_cost_limit' IS NOT NULL AS had_total,
+          olp.end_user_limits(CASE WHEN k.id IS NULL THEN $2::jsonb ELSE k.policy->'end_user_policy' END,
+            a.end_user_digest,$3::jsonb,u.limit_template,u.limits)->>'total_cost_limit' IS NOT NULL AS has_total
+        FROM olp.end_user_accounts a
+        LEFT JOIN olp.api_keys k ON k.id=a.api_key_id
+        JOIN olp.projects p ON p.id=COALESCE(a.project_id,k.project_id)
+        LEFT JOIN olp.project_end_users u ON u.project_id=a.project_id AND u.end_user_digest=a.end_user_digest
+        WHERE p.id=$1
+    )
+    UPDATE olp.end_user_accounts a SET total_anchor_at=CASE WHEN c.has_total THEN now() END
+    FROM changed c WHERE c.id=a.id AND c.had_total<>c.has_total`, projectID, endUser, templates)
+	if err != nil {
+		return err
+	}
+	// An inline total remains active regardless of template changes.
+	_, err = tx.Exec(ctx, `UPDATE olp.budget_groups g
+      SET total_anchor_at=CASE WHEN $2::jsonb->g.limit_template->>'total_cost_limit' IS NOT NULL THEN now() END
+      FROM olp.projects p WHERE p.id=$1 AND g.project_id=p.id AND g.retired_at IS NULL
+      AND g.limit_template IS NOT NULL AND g.total_cost_limit IS NULL
+      AND (p.limit_templates->g.limit_template->>'total_cost_limit' IS NULL)
+        <> ($2::jsonb->g.limit_template->>'total_cost_limit' IS NULL)`, projectID, templates)
+	return err
 }

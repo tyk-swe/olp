@@ -95,7 +95,7 @@
         "operationId": "put_configuration",
         "parameters": [
           {
-            "description": "Required UUID ETag when updating",
+            "description": "Send the observed ETag to detect concurrent updates.",
             "in": "header",
             "name": "If-Match",
             "required": false,

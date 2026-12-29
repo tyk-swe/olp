@@ -933,7 +933,7 @@
             "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "description": "Required when setting or canceling a silence",
+            "description": "Enables replay only when the patch includes silence, including null to cancel a silence.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -2275,7 +2275,7 @@
             "type": "string"
           },
           "silence": {
-            "description": "Set or replace a project-scoped route.latency webhook rule's silence. The end must be in the future. Send null to cancel or omit to leave unchanged unless switching to a non-webhook destination. Including this field requires Idempotency-Key.",
+            "description": "Set or replace a project-scoped route.latency webhook rule's silence. The end must be in the future. Send null to cancel or omit to leave unchanged unless switching to a non-webhook destination.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NotificationSilence"

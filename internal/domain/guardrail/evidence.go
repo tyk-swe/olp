@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/tyk-swe/olp/internal/domain/jsonstr"
 )
 
 // Evidence deliberately has no content, offsets, patterns, or replacements.
@@ -44,16 +46,6 @@ func ValidateEvidence(values []Evidence) error {
 	return nil
 }
 
-func plainJSONString(s string) bool {
-	for i := range len(s) {
-		b := s[i]
-		if b < 0x20 || b >= 0x80 || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
-			return false
-		}
-	}
-	return true
-}
-
 func int64DecimalLen(n int64) int {
 	if n == 0 {
 		return 1
@@ -75,9 +67,9 @@ func int64DecimalLen(n int64) int {
 
 // evidenceSize gives the conservative JSON size, including an array separator.
 func evidenceSize(value Evidence) int {
-	if !plainJSONString(value.GuardrailID) || !plainJSONString(value.Revision) ||
-		!plainJSONString(string(value.Phase)) || !plainJSONString(string(value.Action)) ||
-		!plainJSONString(string(value.Outcome)) {
+	if !jsonstr.IsPlain(value.GuardrailID) || !jsonstr.IsPlain(value.Revision) ||
+		!jsonstr.IsPlain(string(value.Phase)) || !jsonstr.IsPlain(string(value.Action)) ||
+		!jsonstr.IsPlain(string(value.Outcome)) {
 		raw, _ := json.Marshal(value)
 		return len(raw) + 1
 	}
@@ -88,7 +80,7 @@ func evidenceSize(value Evidence) int {
 		// ,"categories":[...] with quotes around each element and commas between them.
 		size += 16 + len(value.Categories)*2 + (len(value.Categories) - 1)
 		for _, c := range value.Categories {
-			if !plainJSONString(c) {
+			if !jsonstr.IsPlain(c) {
 				raw, _ := json.Marshal(value)
 				return len(raw) + 1
 			}

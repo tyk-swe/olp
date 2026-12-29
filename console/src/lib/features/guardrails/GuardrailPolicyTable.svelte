@@ -12,6 +12,7 @@
     canRetire,
     canTry = false,
     onEdit,
+    onUseTemplate,
     onTry,
     onRetire,
     onRetired
@@ -21,6 +22,7 @@
     canRetire: boolean;
     canTry?: boolean;
     onEdit: (value: Policy | null) => void;
+    onUseTemplate?: () => void;
     onTry?: (value: Policy) => void;
     onRetire: (value: Policy, requestId: string) => Promise<unknown>;
     onRetired: (value: Policy) => Promise<void>;
@@ -30,6 +32,9 @@
 {#snippet emptyAction()}
   {#if canEdit}
     <Button variant="primary" onclick={() => onEdit(null)}>New policy</Button>
+    {#if onUseTemplate}
+      <Button onclick={onUseTemplate}>Use template</Button>
+    {/if}
   {/if}
 {/snippet}
 

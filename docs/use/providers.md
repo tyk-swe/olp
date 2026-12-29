@@ -210,13 +210,19 @@ Optional `options.health_policy` (`HealthPolicyOverride`) overrides any subset o
 | `idle_conn_timeout_ms` | 1 to 3600000 ms |
 | `max_idle_conns`, `max_idle_conns_per_host`, `max_conns_per_host` | 1 to 4096 (defaults when unset: 256, 128, 512) |
 
-When a slot's `max_conns_per_host` pool fills over HTTP/1.1, extra requests wait inside the transport without emitting an admission error or opening a circuit. Raise `max_conns_per_host` and `max_idle_conns_per_host` or add slots/providers for high concurrency (see [provider connection capacity](../operate/deployment.md#provider-connection-capacity)).
+If set together, `max_idle_conns_per_host` cannot exceed either `max_idle_conns` or `max_conns_per_host`. When a slot's `max_conns_per_host` pool fills over HTTP/1.1, extra requests wait inside the transport without emitting an admission error or opening a circuit. Raise `max_conns_per_host` and `max_idle_conns_per_host` or add slots/providers for high concurrency (see [provider connection capacity](../operate/deployment.md#provider-connection-capacity)).
 
 Use `socks5` to resolve the target locally, or `socks5h` to let the proxy resolve the hostname when `OLP_EGRESS_STRICT=false`. With [strict egress](../operate/configuration.md#provider-egress-policy) (`OLP_EGRESS_STRICT=true`), OLP rejects `socks5h://` proxy URLs (use `socks5://` instead), checks both the proxy and destination locally, and sends resolved IP literals to HTTP CONNECT and SOCKS5 tunnels (while TLS still verifies the original hostname via SNI). Without strict egress, the standard HTTP transport can use environment proxy settings when there is no explicit proxy or client certificate.
 
 The standard transport requires TLS 1.2 or newer for HTTPS. Custom trust roots augment system roots for both proxy and target TLS. Only the target receives the client certificate. Connection pools are isolated by provider, revision and credential scope.
 
-Create network credentials with `POST /api/v1/providers/{provider_id}/network-credentials` (`If-Match` + `Idempotency-Key`), supplying JSON with `proxy_username`/`proxy_password`, `client_certificate_pem`/`client_key_pem`, or both, then reference the returned UUID in `options.network.credential_id`. In [configuration promotion](../operate/automation.md#configuration-promotion), network credentials export as `network_credential_ref` (`<provider>/network`) bound via `secret_bindings`. Gateways using `OLP_CONNECTOR_CONFIG_FILE` can mount `network_credential_file` beside `credential_file` (see [mounted connectors](../operate/configuration.md#mounted-connectors)).
+Create network credentials with `POST /api/v1/providers/{provider_id}/network-credentials`. Use the optional `If-Match` and `Idempotency-Key` headers to check the provider ETag and protect retries. The `credential` field is a **JSON-encoded string** containing proxy credentials, a matching `client_certificate_pem` and `client_key_pem` pair, or both. For example, a proxy credential request body looks like this.
+
+```json
+{"credential":"{\"proxy_username\":\"proxy-user\",\"proxy_password\":\"REPLACE_ME\"}"}
+```
+
+Set `options.network.credential_id` to the returned `credential_id`. In [configuration promotion](../operate/automation.md#configuration-promotion), network credentials export as `network_credential_ref` (`<provider>/network`) bound via `secret_bindings`. Gateways using `OLP_CONNECTOR_CONFIG_FILE` can mount `network_credential_file` beside `credential_file` (see [mounted connectors](../operate/configuration.md#mounted-connectors)).
 
 ## External provider credentials
 

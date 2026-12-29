@@ -1,7 +1,14 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { ensureOk, unwrap, createHeaders, ifMatch, mutationHeaders } from '#lib/management/http.js';
-import type { Project, ProjectMember, ProjectMembership } from '#lib/domain/projects/api.js';
+import type {
+  Project,
+  ProjectEndUser,
+  ProjectEndUserPutRequest,
+  ProjectEndUserUpsertRequest,
+  ProjectMember,
+  ProjectMembership
+} from '#lib/domain/projects/api.js';
 
 type Schemas = components['schemas'];
 
@@ -114,3 +121,44 @@ export const deleteProject = async (value: { id: string; etag: string }, request
       params: { path: { project_id: value.id }, header: mutationHeaders(value.etag, requestId) }
     })
   );
+
+export async function upsertProjectEndUser(
+  projectId: string,
+  body: ProjectEndUserUpsertRequest,
+  requestId: string
+): Promise<ProjectEndUser> {
+  return unwrap(
+    await apiClient.POST('/api/v1/projects/{project_id}/end-users', {
+      params: { path: { project_id: projectId }, header: createHeaders(requestId) },
+      body
+    })
+  );
+}
+
+export async function putProjectEndUser(
+  projectId: string,
+  digest: string,
+  etag: string,
+  body: ProjectEndUserPutRequest,
+  requestId: string
+): Promise<ProjectEndUser> {
+  return unwrap(
+    await apiClient.PUT('/api/v1/projects/{project_id}/end-users/{end_user_digest}', {
+      params: { path: { project_id: projectId, end_user_digest: digest }, header: mutationHeaders(etag, requestId) },
+      body
+    })
+  );
+}
+
+export async function deleteProjectEndUser(
+  projectId: string,
+  digest: string,
+  etag: string,
+  requestId: string
+): Promise<void> {
+  ensureOk(
+    await apiClient.DELETE('/api/v1/projects/{project_id}/end-users/{end_user_digest}', {
+      params: { path: { project_id: projectId, end_user_digest: digest }, header: mutationHeaders(etag, requestId) }
+    })
+  );
+}

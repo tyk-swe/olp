@@ -17,6 +17,7 @@ const (
 	defaultSimilarity    = .95
 	defaultMaxCandidates = 5
 	maxCandidateCount    = 32
+	maxNamespaceLength   = 128
 )
 
 type Policy struct {
@@ -144,6 +145,7 @@ func (p *PromptPolicy) Validate() error {
 type Controls struct {
 	NoCache, NoStore bool
 	MaxAge, TTL      *int
+	Namespace        string
 }
 
 func ParseControls(raw string) (Controls, error) {
@@ -183,9 +185,33 @@ func ParseControls(raw string) (Controls, error) {
 			} else {
 				c.TTL = &n
 			}
+		case "namespace":
+			if !hasValue || !validNamespace(value) {
+				return c, errors.New("cache namespace must be 1–128 characters using A–Z, a–z, 0–9, ., _, :, /, or -")
+			}
+			c.Namespace = value
 		default:
 			return c, errors.New("unsupported X-OLP-Cache directive")
 		}
 	}
 	return c, nil
+}
+
+func validNamespace(s string) bool {
+	if len(s) == 0 || len(s) > maxNamespaceLength {
+		return false
+	}
+	for i := range len(s) {
+		b := s[i]
+		if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+			continue
+		}
+		switch b {
+		case '.', '_', ':', '/', '-':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
 }

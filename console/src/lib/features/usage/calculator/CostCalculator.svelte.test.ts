@@ -1,8 +1,19 @@
 import { expect, it, vi } from 'vitest';
+import { authLifecycle } from '#lib/session/lifecycle.js';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import CostCalculator from './CostCalculator.svelte';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 const activeRoutes = {
   items: [
@@ -319,4 +330,171 @@ it('announces resolved usage quotes and incomplete-rate warnings politely via St
   await eventually(() =>
     expect(status?.textContent).toBe('Quote calculated: 0.025 USD. Some dimensions have no rate.')
   );
+});
+
+it('aborts pending route simulation on input edit, re-enables Simulate immediately, and discards stale responses', async () => {
+  const requests: Array<{ signal: AbortSignal; reply: ReturnType<typeof deferred<Response>> }> = [];
+  serve(
+    routes({
+      'GET /api/v1/routes': activeRoutes,
+      'GET /api/v1/providers': providersList,
+      'GET /api/v1/project-memberships': projectsList,
+      'POST /api/v1/routing/simulate': (request: Request) => {
+        const reply = deferred<Response>();
+        requests.push({ signal: request.signal, reply });
+        return reply.promise;
+      }
+    }),
+    ['read', 'usage']
+  );
+
+  const { target } = mountWithState(CostCalculator, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Simulate')?.disabled).toBe(false));
+
+  submitForm(target);
+  await eventually(() => expect(requests).toHaveLength(1));
+  expect(requests[0].signal.aborted).toBe(false);
+  const busySimulate = findButton(target, 'Simulating…');
+  expect(busySimulate?.getAttribute('aria-busy')).toBe('true');
+  expect(busySimulate?.getAttribute('aria-disabled')).toBe('true');
+
+  setFieldValue(findControl(target, 'Input tokens'), '250');
+
+  expect(requests[0].signal.aborted).toBe(true);
+  const readySimulate = findButton(target, 'Simulate');
+  expect(readySimulate?.getAttribute('aria-busy')).toBeNull();
+  expect(readySimulate?.getAttribute('aria-disabled')).toBeNull();
+  expect(readySimulate?.disabled).toBe(false);
+
+  // Even if the superseded request resolves late, it must not populate routeResult or an error.
+  requests[0].reply.resolve(json(simulationDecision));
+  await Promise.resolve();
+  expect(target.textContent).not.toContain('0.01 USD');
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+
+  // Submitting immediately after the edit runs a new request and shows only the latest result.
+  submitForm(target);
+  await eventually(() => expect(requests).toHaveLength(2));
+  expect(requests[1].signal.aborted).toBe(false);
+
+  requests[1].reply.resolve(
+    json([{ ...simulationDecision[0], estimated_cost: { minimum: '0.42', maximum: '0.84', currency: 'USD' } }])
+  );
+  await eventually(() => expect(target.textContent).toContain('0.42 USD'));
+  expect(target.textContent).not.toContain('0.01 USD');
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('aborts pending usage quote on field edit, re-enables Quote immediately, and suppresses stale announcements', async () => {
+  const requests: Array<{ signal: AbortSignal; reply: ReturnType<typeof deferred<Response>> }> = [];
+  serve(
+    routes({
+      'GET /api/v1/routes': activeRoutes,
+      'GET /api/v1/providers': providersList,
+      'GET /api/v1/project-memberships': projectsList,
+      'POST /api/v1/pricing/quote': (request: Request) => {
+        const reply = deferred<Response>();
+        requests.push({ signal: request.signal, reply });
+        return reply.promise;
+      }
+    }),
+    ['read', 'usage']
+  );
+
+  const { target } = mountWithState(CostCalculator, {}, { attach: true });
+  findControl(target, 'Usage').click();
+  await eventually(() => expect(findButton(target, 'Quote')?.disabled).toBe(false));
+
+  const status = target.querySelector('p.sr-only[role="status"]');
+  setFieldValue(findControl(target, 'Model'), 'gpt-4o');
+  submitForm(target);
+  await eventually(() => expect(requests).toHaveLength(1));
+  expect(requests[0].signal.aborted).toBe(false);
+  const busyQuote = findButton(target, 'Pricing…');
+  expect(busyQuote?.getAttribute('aria-busy')).toBe('true');
+  expect(busyQuote?.getAttribute('aria-disabled')).toBe('true');
+
+  setFieldValue(findControl(target, 'Model'), 'gpt-4.1');
+
+  expect(requests[0].signal.aborted).toBe(true);
+  const readyQuote = findButton(target, 'Quote');
+  expect(readyQuote?.getAttribute('aria-busy')).toBeNull();
+  expect(readyQuote?.getAttribute('aria-disabled')).toBeNull();
+  expect(readyQuote?.disabled).toBe(false);
+
+  // Late response from the aborted request must not render or announce a stale quote.
+  requests[0].reply.resolve(json(pricingQuote));
+  await Promise.resolve();
+  expect(target.textContent).not.toContain('0.025 USD');
+  expect(status?.textContent).toBe('');
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+
+  // Submitting immediately after the edit succeeds and displays/announces only the latest quote.
+  submitForm(target);
+  await eventually(() => expect(requests).toHaveLength(2));
+  expect(requests[1].signal.aborted).toBe(false);
+
+  requests[1].reply.resolve(json({ ...pricingQuote, cost: '0.125', charge: '0.125' }));
+  await eventually(() => expect(target.textContent).toContain('0.125 USD'));
+  expect(status?.textContent).toBe('Quote calculated: 0.125 USD.');
+  expect(target.textContent).not.toContain('0.025 USD');
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('aborts active calculator requests on unmount and principal change', async () => {
+  const simulateSignals: AbortSignal[] = [];
+  const quoteSignals: AbortSignal[] = [];
+  serve(
+    routes({
+      'GET /api/v1/routes': activeRoutes,
+      'GET /api/v1/providers': providersList,
+      'GET /api/v1/project-memberships': projectsList,
+      'POST /api/v1/routing/simulate': (request: Request) => {
+        simulateSignals.push(request.signal);
+        return new Promise<Response>((_resolve, reject) => {
+          request.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      },
+      'POST /api/v1/pricing/quote': (request: Request) => {
+        quoteSignals.push(request.signal);
+        return new Promise<Response>((_resolve, reject) => {
+          request.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      }
+    }),
+    ['read', 'usage']
+  );
+
+  // Unmount aborts active simulation request.
+  const firstMount = mountWithState(CostCalculator, {}, { attach: true });
+  await eventually(() => expect(findButton(firstMount.target, 'Simulate')?.disabled).toBe(false));
+  submitForm(firstMount.target);
+  await eventually(() => expect(simulateSignals).toHaveLength(1));
+  expect(simulateSignals[0].aborted).toBe(false);
+  await firstMount.unmount();
+  expect(simulateSignals[0].aborted).toBe(true);
+
+  // Principal change aborts active quote request.
+  const secondMount = mountWithState(CostCalculator, {}, { attach: true });
+  findControl(secondMount.target, 'Usage').click();
+  await eventually(() => expect(findButton(secondMount.target, 'Quote')?.disabled).toBe(false));
+  setFieldValue(findControl(secondMount.target, 'Model'), 'gpt-4o');
+  submitForm(secondMount.target);
+  await eventually(() => expect(quoteSignals).toHaveLength(1));
+  expect(quoteSignals[0].aborted).toBe(false);
+
+  authLifecycle.establishSession({
+    user: {
+      id: 'other-user',
+      email: 'other@example.test',
+      display_name: 'Other',
+      role: 'owner',
+      access_scope: 'global',
+      operations: ['read', 'usage']
+    },
+    csrf_token: 'other-csrf'
+  });
+
+  expect(quoteSignals[0].aborted).toBe(true);
+  expect(secondMount.target.querySelector('[role="alert"]')).toBeNull();
 });

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -53,14 +54,15 @@ func (l *RouteLeg) BindRoute(route *routing.Route, suffix string) {
 }
 
 type attemptBudget struct {
-	fixed      bool
-	spent      int
-	allowance  int
-	seed       []byte
-	walk       routing.RouteWalk
-	fallbacks  []routing.FallbackStep
-	classified map[string]classification
-	mirrors    bool
+	requiredGuards *guardrails.Engine
+	fixed          bool
+	spent          int
+	allowance      int
+	seed           []byte
+	walk           routing.RouteWalk
+	fallbacks      []routing.FallbackStep
+	classified     map[string]classification
+	mirrors        bool
 }
 
 type Planner struct {

@@ -57,7 +57,7 @@ func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 	defer func() { s.kernel.Settle.Finish(x, end.out, end.status) }()
 	fail := func(e *fault.Error) {
 		x.Accounting.Failure, end.status = e, e.Status
-		fault.WriteSurfaceError(w, e, fault.RequestSurface(r))
+		x.WriteSurfaceError(w, e, fault.RequestSurface(r))
 	}
 	descriptor, known := duplex.Lookup(dialect)
 	if !known {

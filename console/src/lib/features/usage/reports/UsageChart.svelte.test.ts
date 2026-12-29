@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import type { CreateQueryResult } from '@tanstack/svelte-query';
-import type { UsagePoint, UsageTelemetry } from '#lib/domain/usage/api.js';
+import type { UsageFeedback, UsagePoint, UsageTelemetry } from '#lib/domain/usage/api.js';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { mountWithState } from '#test/mount.js';
 import UsageChart from './UsageChart.svelte';
@@ -376,5 +376,79 @@ describe('UsageChart', () => {
 
     expect(target.querySelector('.readout')?.textContent).toContain('100 req');
     expect(target.querySelector('.readout-link')).toBeNull();
+  });
+
+  it('plots signed feedback scores with a zero reference line, gaps for unrated buckets, retention notice, and keyboard scrubber drill-down', () => {
+    serve(routes({}), ['read', 'usage']);
+    const points = [
+      makePoint({ bucket: '2026-06-01T10:00:00Z', request_count: 100 }),
+      makePoint({ bucket: '2026-06-01T11:00:00Z', request_count: 120 }),
+      makePoint({ bucket: '2026-06-01T12:00:00Z', request_count: 90 })
+    ];
+    const feedback = {
+      data: {
+        summary: { feedback_count: 5, rated_request_count: 4, weighted_score: 2.5 },
+        distribution: {
+          negative_count: 1,
+          neutral_count: 0,
+          positive_count: 4,
+          buckets: [
+            { label: '-10 to -5', min: -10, max: -5, count: 1 },
+            { label: '-5 to 0', min: -5, max: 0, count: 0 },
+            { label: '0', min: 0, max: 0, count: 0 },
+            { label: '0 to +5', min: 0, max: 5, count: 2 },
+            { label: '+5 to +10', min: 5, max: 10, count: 2 }
+          ]
+        },
+        items: [
+          { bucket: '2026-06-01T10:00:00Z', feedback_count: 3, rated_request_count: 2, weighted_score: 6.5 },
+          // 11:00 is intentionally omitted to verify unrated bucket gap rendering
+          { bucket: '2026-06-01T12:00:00Z', feedback_count: 2, rated_request_count: 2, weighted_score: -4.0 }
+        ],
+        coverage: { range_complete: false, retention_days: 30, retained_since: '2026-05-02T00:00:00Z' }
+      },
+      error: null,
+      isPending: false,
+      isError: false,
+      isSuccess: true,
+      isFetching: false,
+      refetch: vi.fn()
+    } as unknown as CreateQueryResult<UsageFeedback>;
+
+    const { target } = mountWithState(
+      UsageChart,
+      { points, feedback, metric: 'feedback', granularity: 'hour', applied: sampleApplied },
+      { attach: true }
+    );
+
+    expect(target.querySelector('#usage-chart-title')?.textContent).toBe('Weighted feedback per hour');
+    expect(target.querySelector('.zero-line')).not.toBeNull();
+    expect(target.querySelectorAll('polyline.series')).toHaveLength(2);
+    expect(target.querySelectorAll('circle.point')).toHaveLength(2);
+    expect(target.textContent).toContain('Feedback covers the last 30 days');
+
+    const axisLabels = [...target.querySelectorAll('text.axis-label')].map((el) => el.textContent?.trim());
+    expect(axisLabels.slice(0, 5)).toEqual(['+10', '+5', '0', '-5', '-10']);
+
+    const scrubber = target.querySelector('.chart-scrubber') as HTMLInputElement;
+    scrubber.focus();
+    // Bucket 0: rated (+6.5)
+    scrubber.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+    expect(target.querySelector('.readout')?.textContent).toContain('score +6.5');
+    const link = target.querySelector('.readout-link') as HTMLAnchorElement;
+    expect(link?.textContent?.trim()).toBe('View rated requests');
+    expect(link?.getAttribute('href')).toContain('has_feedback=true');
+
+    // Bucket 1: unrated gap
+    scrubber.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+    expect(target.querySelector('.readout')?.textContent).toContain('No feedback in this bucket');
+    expect(target.querySelector('.readout-link')).toBeNull();
+
+    // Bucket 2: negative score (-4)
+    scrubber.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+    expect(target.querySelector('.readout')?.textContent).toContain('score -4');
   });
 });

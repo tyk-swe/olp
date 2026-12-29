@@ -71,9 +71,12 @@ jobs:
             operations_docs:
               - 'docs/operate/operations.md'
             api_docs:
+              - 'docs/develop/security.md'
               - 'docs/operate/automation.md'
               - 'docs/use/access.md'
               - 'docs/use/agents.md'
+              - 'docs/use/caching.md'
+              - 'docs/use/compatibility.md'
               - 'docs/use/routing.md'
             helm:
               - 'LICENSE'

@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -61,17 +62,46 @@ func (x *Run) inspection() guardeval.Inspection {
 	}
 }
 
-func (x *Run) guardrailHeaders(h http.Header, streamed, trailers bool) {
-	if x.Accounting.guard.Engine == nil {
-		return
+// ErrBlocked can also mean unavailable enforcement or an input refusal.
+// Only a positive output decision on a replayable request can be retried.
+func (x *Run) canRecoverOutputBlock() bool {
+	if x == nil || x.Plan.Budget.fixed || x.Plan.Leg.Route == nil || x.model.workflow != nil || x.model.unary != nil || x.OperationName() != operationGeneration {
+		return false
 	}
+	route := x.Plan.Leg.Route
+	if _, retry := route.Retry.Retries(classGuardrailBlocked); !retry && !slices.ContainsFunc(route.Fallbacks, func(f routing.Fallback) bool { return slices.Contains(f.On, classGuardrailBlocked) }) {
+		return false
+	}
+	decisions, active := x.Accounting.guard.DuringAttempt()
+	if !active {
+		return false
+	}
+	blocked := false
+	for _, decision := range decisions {
+		if decision.Outcome == guardrail.FailedClosed {
+			return false
+		}
+		if decision.Outcome == guardrail.Blocked {
+			if decision.Phase != guardrail.Output && decision.Phase != guardrail.OutputStream {
+				return false
+			}
+			blocked = true
+		}
+	}
+	return blocked
+}
+
+func (x *Run) guardrailHeaders(h http.Header, streamed, trailers bool) {
 	if !x.Identity.guardrailMetadata && !x.Accounting.responseMetadata {
 		return
 	}
-	if streamed && !trailers {
+	decisions := x.Accounting.guard.Evidence()
+	if x.Accounting.guard.Engine == nil && len(decisions) == 0 {
+		return
+	}
+	if streamed && !trailers && x.Accounting.guard.Engine != nil {
 		h.Add("Trailer", "X-OLP-Guardrails")
 	}
-	decisions := x.Accounting.guard.Evidence()
 	values := []string{}
 	for _, d := range decisions {
 		if d.Outcome != guardrail.Passed && d.Outcome != guardrail.Skipped {

@@ -96,6 +96,10 @@
   }
 
   .entity-link {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     color: inherit;
     text-decoration: underline;
     text-decoration-color: var(--border-strong);

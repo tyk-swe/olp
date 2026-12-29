@@ -85,9 +85,11 @@ increase. With complete usage, separate input and output quotas and the
 reservations within the minute. Settlement releases concurrency even after
 the client disconnects. See [credential pools and limits](../use/routing.md#credential-pools-and-limits).
 
-Every applicable exact-decimal cost boundary checks calendar spend plus holds.
-Known exhaustion returns 429, while unknown, malformed or wrong-window balances
-return 503 until
+Each cost boundary checks spend and holds for its applicable window.
+Known exhaustion of a hard consumer cap returns 429. For a soft cap,
+[admission](../../internal/gateway/quota/batch_reserve.go) records the
+exhaustion and still enforces the boundary's rate and concurrency limits.
+Unknown, malformed or wrong-window balances return 503 until
 [reconciliation](../operate/operations.md#spend-budget-reconciliation). No
 synthetic zero initializes a budget.
 
@@ -137,8 +139,11 @@ enabled budgets.
 These controls are admission checks rather than invoice caps. Heuristic counts,
 multiple billed attempts, lag, unpriced work and unreserved operations can still
 overspend. Known pending native work can return `503 cost_accounting_incomplete`
-even at zero displayed spend. A hold-based refusal uses `Retry-After: 1`, while
-a request too large even alone needs a smaller reply bound or larger budget.
+even at zero displayed spend. A resetting cost or charge budget can return `Retry-After` with the
+seconds until its next window. A hold-based refusal uses `Retry-After: 1`.
+If a non-resetting lifetime cap (`total_cost` or `total_cost_estimate`) would still refuse the request without those
+holds, the gateway sends `X-Should-Retry: false` and omits `Retry-After`.
+A request too large even alone needs a smaller reply bound or larger budget.
 
 `limits.valkey_unavailable=fail_open` bypasses only configured rate and
 concurrency limits when Valkey is unreachable, incrementing

@@ -89,15 +89,8 @@ func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 }
 
 func (a *API) get(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := parseJobID(r)
+	rec, err := a.loadJobFromRequest(r, p, authz.View)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	rec, err := a.loadJob(r.Context(), id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := checkJobProjectScope(rec, p, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(toBatchJobItem(rec)), nil

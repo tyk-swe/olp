@@ -342,7 +342,7 @@
     "tolerations": { "type": "array", "items": { "type": "object" } },
     "affinity": { "type": "object" },
     "topologySpreadConstraints": { "type": "array", "items": { "type": "object" } },
-    "preStopDelaySeconds": { "type": "integer", "minimum": 0 },
+    "preStopDelaySeconds": { "type": "integer", "minimum": 0, "maximum": 3600 },
     "terminationGracePeriodSeconds": { "type": "integer", "minimum": 1 },
     "revisionHistoryLimit": { "type": "integer", "minimum": 0 },
     "mediaSpool": {
@@ -484,7 +484,11 @@
         "httpMaxInFlightInferenceRequests": { "type": "integer", "minimum": 1, "maximum": 100000 },
         "httpMaxInFlightManagementRequests": { "type": "integer", "minimum": 1, "maximum": 100000 },
         "httpAdmissionQueueDepth": { "type": "integer", "minimum": 0, "maximum": 100000 },
-        "httpAdmissionQueueTimeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" },
+        "httpAdmissionQueueTimeout": {
+          "type": "string",
+          "description": "Admission queue timeout from 1ms to 1m, in whole milliseconds, seconds or minutes.",
+          "pattern": "^0*(([1-9][0-9]{0,3}|[1-5][0-9]{4}|60000)ms|([1-9]|[1-5][0-9]|60)s|1m)$"
+        },
         "httpMaxInFlightShadowRequests": { "type": "integer", "minimum": 1, "maximum": 100000 },
         "resources": { "type": "object" },
         "topologySpread": {
