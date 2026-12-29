@@ -77,7 +77,7 @@ func NewExecutor(options ExecutorOptions) *Executor {
 		authority: options.Authority, grants: options.Grants, connect: options.Connect,
 		ledger: options.Ledger, limiter: options.Limiter, auth: options.Auth, log: options.Log,
 		credentials: options.Credentials, guardrails: options.Guardrails, now: now,
-		results: &resultCache{entries: make(map[string]retainedResult)},
+		results: &resultCache{},
 	}
 }
 
