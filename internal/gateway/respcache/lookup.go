@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/cache"
+	"github.com/tyk-swe/olp/internal/domain/jsonstr"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -193,19 +194,6 @@ var fingerprintHeaderNames = [...]string{
 	"X-OLP-Client-Contract",
 }
 
-func appendJSONString(dst []byte, s string) []byte {
-	for i := range len(s) {
-		b := s[i]
-		if b < 0x20 || b >= 0x80 || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
-			encoded, _ := json.Marshal(s)
-			return append(dst, encoded...)
-		}
-	}
-	dst = append(dst, '"')
-	dst = append(dst, s...)
-	return append(dst, '"')
-}
-
 func appendProviderHeadersJSON(dst []byte, h http.Header) []byte {
 	if len(h) == 0 {
 		return append(dst, '{', '}')
@@ -221,13 +209,13 @@ func appendProviderHeadersJSON(dst []byte, h http.Header) []byte {
 			dst = append(dst, ',')
 		}
 		first = false
-		dst = appendJSONString(dst, name)
+		dst = jsonstr.Append(dst, name)
 		dst = append(dst, ':', '[')
 		for i, v := range vals {
 			if i > 0 {
 				dst = append(dst, ',')
 			}
-			dst = appendJSONString(dst, v)
+			dst = jsonstr.Append(dst, v)
 		}
 		dst = append(dst, ']')
 	}
@@ -254,7 +242,7 @@ func (s *Service) fingerprint(c *State, x *Request, candidate subject, project s
 	}
 	buf := make([]byte, 0, len(routeRaw)+len(entries)+len(embeddingSuffix)+256)
 	buf = append(buf, '[')
-	buf = appendJSONString(buf, x.Route.RevisionID)
+	buf = jsonstr.Append(buf, x.Route.RevisionID)
 	buf = append(buf, ',')
 	if len(routeRaw) > 0 {
 		buf = append(buf, routeRaw...)
@@ -268,28 +256,28 @@ func (s *Service) fingerprint(c *State, x *Request, candidate subject, project s
 		buf = append(buf, "null"...)
 	}
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, candidate.provider.RevisionID)
+	buf = jsonstr.Append(buf, candidate.provider.RevisionID)
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, candidate.attempt.TargetID)
+	buf = jsonstr.Append(buf, candidate.attempt.TargetID)
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, x.Surface)
+	buf = jsonstr.Append(buf, x.Surface)
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, string(x.Family))
+	buf = jsonstr.Append(buf, string(x.Family))
 	buf = append(buf, ',')
 	buf = append(buf, `{"ID":`...)
-	buf = appendJSONString(buf, dialect.ID)
+	buf = jsonstr.Append(buf, dialect.ID)
 	buf = append(buf, `,"Revision":`...)
-	buf = appendJSONString(buf, dialect.Revision)
+	buf = jsonstr.Append(buf, dialect.Revision)
 	buf = append(buf, '}', ',')
-	buf = appendJSONString(buf, x.Named.ID)
+	buf = jsonstr.Append(buf, x.Named.ID)
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, x.Named.RevisionID)
+	buf = jsonstr.Append(buf, x.Named.RevisionID)
 	buf = append(buf, ',')
 	// Multiple concrete names on one wildcard route may use the same
 	// upstream model. The cached response carries the caller's model name.
-	buf = appendJSONString(buf, cmp.Or(x.RequestedModel, x.Named.Slug))
+	buf = jsonstr.Append(buf, cmp.Or(x.RequestedModel, x.Named.Slug))
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, x.Mode)
+	buf = jsonstr.Append(buf, x.Mode)
 	buf = append(buf, ',')
 	buf = appendProviderHeadersJSON(buf, x.Headers)
 	buf = append(buf, ',')
@@ -302,7 +290,7 @@ func (s *Service) fingerprint(c *State, x *Request, candidate subject, project s
 		buf = append(buf, q...)
 	}
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, x.embeddingEncoding())
+	buf = jsonstr.Append(buf, x.embeddingEncoding())
 	buf = append(buf, ',')
 	if includeUsage {
 		buf = append(buf, "true"...)
@@ -316,7 +304,7 @@ func (s *Service) fingerprint(c *State, x *Request, candidate subject, project s
 		buf = append(buf, "false"...)
 	}
 	buf = append(buf, ',')
-	buf = appendJSONString(buf, protocols.ReplayPrefix)
+	buf = jsonstr.Append(buf, protocols.ReplayPrefix)
 	buf = append(buf, ']')
 	if len(embeddingSuffix) > 0 {
 		buf = append(buf, embeddingSuffix...)
