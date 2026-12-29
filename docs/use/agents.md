@@ -65,6 +65,12 @@ Open **MCP servers**, select an enabled server and choose **Certified tools**. S
 
 **Run live test** requires confirmation. The API equivalent, `mode: "live"`, invokes the upstream tool and can change remote data or incur charges. The timeout is 20 seconds. Servers requiring personal OAuth or delegated identity return `409 mcp_user_grant_required` for static-credential live tests. Use the [personal grant flow](#personal-grants) to invoke those tools.
 
+### Investigate slow or failing tool calls
+
+In **Activity → Tool calls**, filter by server, tool alias, status, error flag or time range. The chart and breakdown show volume, error rate and latency percentiles. With **All time** selected, the table shows all matching calls and the chart covers the last 24 hours. Only completed calls contribute to latency.
+
+For API access, send `start` and `end` as RFC 3339 timestamps up to 30 days apart to `GET /api/v1/mcp-tool-calls/analytics`. Choose `granularity=hour` or `day`. Append `/breakdown` to group results by `dimension` (`server`, `tool_alias`, `status`, `project` or `api_key`). To inspect individual calls over the same interval, use `GET /api/v1/mcp-tool-calls` with `started_after` and `started_before`. The start is inclusive and the end is exclusive.
+
 ### Personal grants
 
 MCP servers and A2A agents configured with personal OAuth require an unexpired, unrevoked grant matching the exact server/agent, endpoint, client, audience, scopes, project, and individual (`user_grant_required` when missing; static credentials never act as fallback).
@@ -122,6 +128,16 @@ Use **Evaluation runner** to compare a target revision with another revision on 
 2. Send `POST /api/v1/evals/runs` with `dataset_id`, `prompt_id`, `revision_id` and `route_slug`. Starting a run requires Playground access and project change permission. Use a non-retired prompt in the dataset's project. Runs dispatch requests and can incur charges. Use `max_items` (default 100, maximum 500) and an optional positive `max_cost_usd` to bound a run.
 3. Choose named graders in `graders`. Supported types are `exact_match`, `substring`, `regex`, `json_schema` and `llm_rubric`. A model-based grader also uses a judge route. Review results with `GET /api/v1/evals/runs/{run_id}` or request cancellation with `POST /api/v1/evals/runs/{run_id}/cancel`.
 4. Repeat with a second revision to compare outcomes. Assign a label separately after reviewing the results. [Configuration export](../operate/automation.md#configuration-promotion) requires one revision per label.
+
+### Curate evaluation datasets
+
+Use **Save to dataset** on a request or trace with a locally retained redacted payload. Review the extracted input and expected output before saving. To collect several examples, filter Request Explorer and use **Save to dataset** on the results. Bulk curation reads only the target project's requests. It requires `configure`, `read_payloads` and project change authority. Each captured payload read is audited. **Dataset readers can see saved cases after the original captures expire.**
+
+- Send `POST /api/v1/evals/datasets/{dataset_id}/items/from-logs` with a body such as `{"filters":{"status_class":"errors"},"max_items":25}`. Check `created_count` and `skipped_count` for the requests examined.
+- In the evaluation panel, choose **Import items** or send JSONL or CSV to `POST /api/v1/evals/datasets/{dataset_id}/items/import` as `application/x-ndjson` or `text/csv`. The request limit is 16 MiB and a dataset can hold 500 items. Invalid rows fail the whole import. Native JSONL fields and CSV column names are `input`, `variables`, `expected_output` and `metadata`. Use JSON objects for variables and metadata. The importer also reads Request Explorer's `eval_record` and `openai_messages` JSONL formats.
+- Choose **Export JSONL** or use `GET /api/v1/evals/datasets/{dataset_id}/export.jsonl` to download the cases in native JSONL format.
+
+For a `json_schema` grader, supply a self-contained schema of at most 64 KiB. Internal references such as `#/$defs/answer` work. External files and network references are disabled.
 
 ## Expanding published prompts on inference routes
 
