@@ -99,7 +99,12 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
       }),
       item('Batch jobs', 'batch-jobs', 'box', { route: 'GET /api/v1/batch-jobs' }),
       item('Media jobs', 'media-jobs', 'media', { route: 'GET /api/v1/media-jobs' }),
-      item('Provider resources', 'provider-resources', 'box', { route: 'GET /api/v1/provider-resources' })
+      item('Provider resources', 'provider-resources', 'box', {
+        tabs: [
+          tab('Inventory', 'provider-resources', 'GET /api/v1/provider-resources'),
+          tab('Retrieval bindings', 'provider-resources/retrieval-bindings', 'GET /api/v1/retrieval-bindings')
+        ]
+      })
     ]
   },
   {
