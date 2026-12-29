@@ -242,10 +242,61 @@ func (q pinQuery) qualifiesSlot(provider *routing.Provider, slot *routing.Slot, 
 }
 
 func UpstreamError(f *AttemptFailure) *fault.Error {
-	if f.upstream != nil && f.upstream.Message != "" {
-		return &fault.Error{Status: f.Status, Type: f.upstream.Type, Code: f.upstream.Code, Message: f.upstream.Message}
+	if f == nil {
+		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
 	}
-	return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
+	err := f.Fault()
+	if err == nil {
+		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
+	}
+	out := *err
+	if out.Status == 0 {
+		out.Status = http.StatusBadGateway
+		if out.Type == "" {
+			out.Type = "server_error"
+		}
+	}
+	if f.upstream != nil && f.faultErr == nil && f.contractCode == "" && f.policyCode == "" && !f.aggregateTooLarge && f.quota == "" {
+		if (f.class == ClassUpstreamClient || f.class == classContentFilter || f.class == classContextWindow) && forwardable(f.Status) {
+			if f.upstream.Type != "" {
+				out.Type = f.upstream.Type
+			}
+			if f.upstream.Code != "" {
+				out.Code = f.upstream.Code
+			}
+			if f.upstream.Message != "" {
+				out.Message = f.upstream.Message
+			}
+			if f.upstream.Param != "" {
+				param := f.upstream.Param
+				out.Param = &param
+			}
+		} else if f.class != ClassCredential && isCanonicalBedrockException(f.upstream.Code) {
+			out.Code = f.upstream.Code
+			if f.upstream.Message != "" {
+				out.Message = f.upstream.Message
+			}
+		}
+	}
+	return &out
+}
+
+func isCanonicalBedrockException(code string) bool {
+	if code == "" || code[0] < 'A' || code[0] > 'Z' {
+		return false
+	}
+	hasLower := false
+	for i := 1; i < len(code); i++ {
+		c := code[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+			hasLower = true
+		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'):
+		default:
+			return false
+		}
+	}
+	return hasLower
 }
 
 func (s *Retained) StateDeadline(ctx context.Context, route *routing.Route) (context.Context, context.CancelFunc) {

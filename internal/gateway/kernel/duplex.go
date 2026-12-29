@@ -160,7 +160,7 @@ func (s *Sessions) RealtimeDialWithOptions(ctx context.Context, x *Run, p *Pin, 
 		if fact.Interaction != nil {
 			fact.Interaction.UpstreamState = outcome.Acceptance
 		}
-		return nil, finish(string(outcome.Class), UpstreamError(&AttemptFailure{Status: fact.Status}))
+		return nil, finish(string(outcome.Class), UpstreamError(&AttemptFailure{class: string(outcome.Class), Status: fact.Status}))
 	}
 	fact.Class = "success"
 	fact.Status = http.StatusOK
