@@ -24,6 +24,24 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
+// requestMapping contains the REST dispatch fields covered by the catalog
+// digest. Keep the schemas in the tool diff and never include credentials.
+type requestMapping struct {
+	OperationID   string                        `json:"operation_id,omitempty"`
+	Method        string                        `json:"method"`
+	Path          string                        `json:"path"`
+	Parameters    []routing.MCPOpenAPIParameter `json:"parameters,omitempty"`
+	BodyMediaType string                        `json:"body_media_type,omitempty"`
+	BodyProperty  string                        `json:"body_property,omitempty"`
+	BodyIsRoot    bool                          `json:"body_is_root,omitempty"`
+}
+
+type mappingChange struct {
+	ToolName   string          `json:"tool_name"`
+	Saved      *requestMapping `json:"saved,omitempty"`
+	Discovered *requestMapping `json:"discovered,omitempty"`
+}
+
 type modifiedTool struct {
 	Name                  string          `json:"name"`
 	ChangedFields         []string        `json:"changed_fields"`
@@ -41,6 +59,7 @@ type toolsetReference struct {
 }
 
 type catalogPreview struct {
+	MappingChanges     []mappingChange    `json:"mapping_changes,omitempty"`
 	ServerID           string             `json:"server_id"`
 	ETag               string             `json:"etag"`
 	RevisionID         string             `json:"revision_id"`
@@ -114,7 +133,42 @@ func changedFields(saved, discovered routing.MCPTool) []string {
 	return fields
 }
 
-func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPTool) []modifiedTool {
+func requestMappings(binding *routing.MCPOpenAPIBinding) map[string]*requestMapping {
+	if binding == nil {
+		return nil
+	}
+	mappings := make(map[string]*requestMapping, len(binding.Operations))
+	for _, op := range binding.Operations {
+		mappings[op.ToolName] = &requestMapping{
+			OperationID: op.OperationID, Method: op.Method, Path: op.Path,
+			Parameters:    append([]routing.MCPOpenAPIParameter(nil), op.Parameters...),
+			BodyMediaType: op.BodyMediaType, BodyProperty: op.BodyProperty, BodyIsRoot: op.BodyIsRoot,
+		}
+	}
+	return mappings
+}
+
+func diffMappings(saved, discovered *routing.MCPOpenAPIBinding) []mappingChange {
+	if saved == nil && discovered == nil {
+		return nil
+	}
+	before, after := requestMappings(saved), requestMappings(discovered)
+	names := slices.AppendSeq(slices.Collect(maps.Keys(before)), maps.Keys(after))
+	slices.Sort(names)
+	var changes []mappingChange
+	for _, name := range slices.Compact(names) {
+		if !reflect.DeepEqual(before[name], after[name]) {
+			changes = append(changes, mappingChange{ToolName: name, Saved: before[name], Discovered: after[name]})
+		}
+	}
+	return changes
+}
+
+func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPTool, mappings []mappingChange) []modifiedTool {
+	remapped := make(map[string]bool, len(mappings))
+	for _, change := range mappings {
+		remapped[change.ToolName] = true
+	}
 	return slices.AppendSeq([]modifiedTool{}, func(yield func(modifiedTool) bool) {
 		for _, tool := range discovered {
 			previous, found := saved[tool.Name]
@@ -122,6 +176,9 @@ func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPToo
 				continue
 			}
 			fields := changedFields(previous, tool)
+			if remapped[tool.Name] {
+				fields = append(fields, "request_mapping")
+			}
 			if len(fields) != 0 && !yield(modifiedTool{
 				Name: tool.Name, ChangedFields: fields,
 				SavedDescription: previous.Description, DiscoveredDescription: tool.Description,
@@ -133,9 +190,9 @@ func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPToo
 	})
 }
 
-func diffCatalogs(saved, discovered []routing.MCPTool) ([]routing.MCPTool, []routing.MCPTool, []modifiedTool) {
+func diffCatalogs(saved, discovered []routing.MCPTool, mappings []mappingChange) ([]routing.MCPTool, []routing.MCPTool, []modifiedTool) {
 	savedByName := toolsByName(saved)
-	return missingTools(discovered, savedByName), missingTools(saved, toolsByName(discovered)), modifiedTools(savedByName, discovered)
+	return missingTools(discovered, savedByName), missingTools(saved, toolsByName(discovered)), modifiedTools(savedByName, discovered, mappings)
 }
 
 func (s *Server) storedCredential(ctx context.Context, saved *Definition) ([]byte, error) {
@@ -245,11 +302,12 @@ func (s *Server) previewCatalog(r *http.Request, p authz.Principal) (httpkit.Rep
 	if saved.RetiredAt != nil {
 		return httpkit.Reply{}, retired()
 	}
-	catalog, _, _, err := s.discoverSaved(r.Context(), saved)
+	catalog, discovered, _, err := s.discoverSaved(r.Context(), saved)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	added, removed, modified := diffCatalogs(saved.Catalog.Tools, catalog.Tools)
+	mappings := diffMappings(saved.OpenAPI, discovered)
+	added, removed, modified := diffCatalogs(saved.Catalog.Tools, catalog.Tools, mappings)
 	toolsets, err := s.referencingToolsets(r.Context(), p, saved)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -258,7 +316,7 @@ func (s *Server) previewCatalog(r *http.Request, p authz.Principal) (httpkit.Rep
 		ServerID: saved.ID, ETag: saved.ETag, RevisionID: saved.RevisionID, Revision: saved.Revision,
 		SavedProtocol: saved.Catalog.Protocol, SavedDigest: saved.Catalog.Digest,
 		DiscoveredProtocol: catalog.Protocol, DiscoveredDigest: catalog.Digest,
-		Added: added, Removed: removed, Modified: modified, Toolsets: toolsets,
+		Added: added, Removed: removed, Modified: modified, MappingChanges: mappings, Toolsets: toolsets,
 	}, saved.ETag), nil
 }
 

@@ -54894,6 +54894,24 @@
         ],
         "type": "object"
       },
+      "MCPCatalogMappingChange": {
+        "type": "object",
+        "description": "The certified and proposed HTTP request for a REST tool. An added tool omits saved. A removed tool omits discovered.",
+        "required": [
+          "tool_name"
+        ],
+        "properties": {
+          "tool_name": {
+            "type": "string"
+          },
+          "saved": {
+            "$ref": "#/components/schemas/MCPCatalogRequestMapping"
+          },
+          "discovered": {
+            "$ref": "#/components/schemas/MCPCatalogRequestMapping"
+          }
+        }
+      },
       "MCPCatalogModifiedTool": {
         "type": "object",
         "properties": {
@@ -54908,11 +54926,12 @@
               "type": "string",
               "enum": [
                 "description",
-                "input_schema"
+                "input_schema",
+                "request_mapping"
               ]
             },
             "minItems": 1,
-            "maxItems": 2,
+            "maxItems": 3,
             "uniqueItems": true
           },
           "saved_description": {
@@ -55013,6 +55032,14 @@
               "$ref": "#/components/schemas/MCPCatalogToolsetReference"
             },
             "description": "Visible published toolsets whose current revision pins any tool on this server. Approval creates a new server revision, so each one serves these tools again only after it is republished."
+          },
+          "mapping_changes": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/MCPCatalogMappingChange"
+            },
+            "description": "REST dispatch changes, including method, path, parameter and body bindings. A mapping change can occur without a schema change."
           }
         },
         "required": [
@@ -55029,6 +55056,39 @@
           "modified",
           "toolsets"
         ]
+      },
+      "MCPCatalogRequestMapping": {
+        "type": "object",
+        "required": [
+          "method",
+          "path"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIParameter"
+            }
+          },
+          "body_media_type": {
+            "type": "string"
+          },
+          "body_property": {
+            "type": "string"
+          },
+          "body_is_root": {
+            "type": "boolean"
+          }
+        }
       },
       "MCPCatalogToolsetReference": {
         "type": "object",

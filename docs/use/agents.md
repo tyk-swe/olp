@@ -19,7 +19,22 @@ Use `GET /api/v1/mcp-servers/{server_id}/revisions/{revision_id}` to read
 a retained revision. `DELETE` retires the registration and deletes its bearer
 while retaining history.
 
-For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview` rediscovers the live catalog and lists added, removed, and modified tools plus affected published toolsets without modifying state. `POST /api/v1/mcp-servers/{server_id}/catalog-approval` (reviewed `protocol_version` and `digest`, with optional `If-Match` and `Idempotency-Key` headers) certifies one reviewed discovery into a new immutable revision (returning `409 mcp_catalog_changed` on drift or `409 mcp_catalog_current` if unchanged).
+For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview` lists added, removed and modified tools and the published toolsets that pin them. Preview leaves the certified revision active.
+
+For OpenAPI servers, review **REST request changes** before approving. The
+`mapping_changes` list compares the certified and proposed HTTP method,
+path, operation ID, parameter locations and request body binding for each
+affected tool. A tool's `changed_fields` includes `request_mapping` even if its
+description and input schema are identical. For a new tool the preview
+omits `saved`. For a removed tool it omits `discovered`.
+
+Send the reviewed `protocol_version` and `digest` to
+`POST /api/v1/mcp-servers/{server_id}/catalog-approval`. Use the preview's
+ETag as `If-Match` and optionally supply an `Idempotency-Key`. If discovery
+changes again, the gateway returns `409 mcp_catalog_changed` and keeps the
+previous mapping. Approval of an unchanged catalog returns the current
+registration. A successful change creates a new immutable revision. Republish
+affected toolsets to use it.
 
 ### Discovering, simulating, and calling MCP tools
 
