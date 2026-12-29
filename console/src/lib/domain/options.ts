@@ -1,4 +1,4 @@
-import type { EntitySource, EntitySourceParams } from '#lib/components/entityOptions.js';
+import type { EntityOption, EntitySource, EntitySourceParams } from '#lib/components/entityOptions.js';
 import { apiKeyKeys, listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/api.js';
 import { budgetGroupOptions } from '#lib/domain/budget-groups/api.js';
 import { entityOptions, namedOptions, paginatedEntityOptions } from '#lib/domain/entityQuery.js';
@@ -13,7 +13,9 @@ import {
   listProviderModelInventoryPage,
   providerKeys,
   providerOptions,
-  type ProviderModelInventory
+  providerQueries,
+  type ProviderModelInventory,
+  type ProviderVendor
 } from '#lib/domain/providers/api.js';
 import {
   listPublicationPage,
@@ -207,6 +209,66 @@ export const upstreamModelOptions: EntitySource = (params?: EntitySourceParams) 
     },
     params
   );
+
+export const routingTargetOptions: EntitySource = (params?: EntitySourceParams) => {
+  const vendors = entityOptions(
+    providerQueries.vendors,
+    'GET /api/v1/provider-vendors',
+    (vendor: ProviderVendor): EntityOption => ({ value: `vendor:${vendor.id}`, label: vendor.name, detail: 'Vendor' }),
+    params
+  );
+  const providers = providerOptions(params);
+  return {
+    get data() {
+      if (vendors.data === undefined && providers.data === undefined) return undefined;
+      const query = params?.search?.().trim().toLowerCase() ?? '';
+      const vendorItems = (vendors.data ?? []).filter(
+        (option) =>
+          !query ||
+          option.label.toLowerCase().includes(query) ||
+          (option.detail?.toLowerCase().includes(query) ?? false) ||
+          option.value.toLowerCase().includes(query)
+      );
+      const providerItems: EntityOption[] = (providers.data ?? []).map((option) => ({
+        value: `provider:${option.value}`,
+        label: option.label,
+        detail: 'Provider connection'
+      }));
+      return [...vendorItems, ...providerItems];
+    },
+    get isError() {
+      return vendors.isError || providers.isError;
+    },
+    get error() {
+      return providers.error ?? vendors.error;
+    },
+    get isEnabled() {
+      return vendors.isEnabled || providers.isEnabled;
+    },
+    get isAllowed() {
+      return Boolean(vendors.isAllowed) || Boolean(providers.isAllowed);
+    },
+    get isPending() {
+      return (Boolean(vendors.isAllowed) && vendors.isPending) || (Boolean(providers.isAllowed) && providers.isPending);
+    },
+    get isFetching() {
+      return Boolean(vendors.isFetching) || Boolean(providers.isFetching);
+    },
+    get isFetchingNextPage() {
+      return providers.isFetchingNextPage;
+    },
+    get hasNextPage() {
+      return providers.hasNextPage;
+    },
+    fetchNextPage: () => providers.fetchNextPage?.() ?? Promise.resolve(undefined),
+    serverFiltered: true,
+    refetch: () =>
+      Promise.all([
+        vendors.isAllowed ? vendors.refetch() : Promise.resolve(undefined),
+        providers.isAllowed ? providers.refetch() : Promise.resolve(undefined)
+      ])
+  };
+};
 
 export function limitTemplateOptions(projectId: string | (() => string)): EntitySource {
   return (params?: EntitySourceParams) => {

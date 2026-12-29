@@ -90,6 +90,7 @@
   let conflict = $state(false);
   let loadedResource = $state('');
   let sections = $state({ constraints: '{}', defaults: '{}' });
+  let constraintsOpen = $state(false);
   let form = $state<HTMLFormElement>();
   const saveMutation = useMutation();
   let actionSerial = 0;
@@ -101,6 +102,11 @@
   });
   const policyInvalid = $derived(parseJsonObject(text) === null);
   const invalidSections = $derived(Object.values(sections).some((value) => parseJsonObject(value) === null));
+  const constraintCount = $derived.by(() => {
+    const parsed = parseJsonObject(sections.constraints);
+    return parsed ? Object.keys(parsed).length : 0;
+  });
+  const hasConstraints = $derived(constraintCount > 0);
   guardUnsavedChanges(() => dirty);
   const policy = createQuery(() => ({
     queryKey: routeKeys.policy(scope, id, resourceEtag),
@@ -121,6 +127,7 @@
       text = '{}';
       baseline = '';
       sections = { constraints: '{}', defaults: '{}' };
+      constraintsOpen = false;
       dirty = false;
       saveMutation.reset();
       staged = false;
@@ -159,6 +166,11 @@
     conflict = false;
     saveMutation.dismiss();
   }
+  $effect(() => {
+    if (hasConstraints) {
+      constraintsOpen = true;
+    }
+  });
   const current = $derived((parseJsonObject(text) ?? {}) as Partial<Policy>);
   const allowedStrategies = $derived(
     Array.isArray(current.allowed_strategies)
@@ -267,25 +279,34 @@
       <fieldset disabled={!canManage || busy || policy.isFetching}>
         <legend class="sr-only">Policy</legend>
         <RoutingPreferencesForm
-          bind:value={sections.constraints}
-          id="policy-constraints-{scope}-{id}"
-          constraintsOnly
-          disabled={!canManage || busy}
-          onChange={(value) => section('constraints', value)}
-        />
-        <RoutingPreferencesForm
           bind:value={sections.defaults}
           id="policy-defaults-{scope}-{id}"
+          showJsonEditor={false}
           disabled={!canManage || busy}
           onChange={(value) => section('defaults', value)}
         />
+        <Advanced label="Required constraints" open={constraintsOpen}>
+          {#snippet badge()}
+            <span class="disclosure-meta">
+              {hasConstraints
+                ? `(${constraintCount} ${constraintCount === 1 ? 'rule' : 'rules'} configured)`
+                : '(No rules configured)'}
+            </span>
+          {/snippet}
+          <RoutingPreferencesForm
+            bind:value={sections.constraints}
+            id="policy-constraints-{scope}-{id}"
+            constraintsOnly
+            showJsonEditor={false}
+            disabled={!canManage || busy}
+            onChange={(value) => section('constraints', value)}
+          />
+        </Advanced>
         <fieldset class="permitted-strategies" disabled={!canManage || busy || policy.isFetching}>
           <legend>Permitted strategies</legend>
           <p class="section-help">Leave all unchecked to allow every routing strategy.</p>
           {#if policyInvalid}
-            <p class="section-help">
-              Fix the JSON in Advanced policy and permitted strategies to resume editing fields here.
-            </p>
+            <p class="section-help">Fix the JSON in Edit policy as JSON to resume editing fields here.</p>
           {:else}
             <div class="strategy-checks">
               {#each ROUTING_STRATEGIES as strategy (strategy.value)}
@@ -298,7 +319,7 @@
             </div>
           {/if}
         </fieldset>
-        <Advanced defer={false} label="Advanced policy and permitted strategies" open={policyInvalid}>
+        <Advanced defer={false} label="Edit policy as JSON" open={policyInvalid}>
           <JsonField
             label="Policy configuration"
             rootType="object"
@@ -354,5 +375,11 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 1.25rem;
+  }
+
+  .disclosure-meta {
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
+    font-weight: 400;
   }
 </style>
