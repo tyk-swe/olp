@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -193,6 +194,35 @@ func CreateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in Data
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}, nil
+}
+
+// CreateDatasetItemsBulk atomically inserts multiple dataset items inside tx,
+// locking the dataset row to enforce HardMaxItems without partial writes.
+func CreateDatasetItemsBulk(ctx context.Context, tx pgx.Tx, datasetID string, items []DatasetItemWrite) ([]DatasetItem, int, error) {
+	var lockedID string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM olp.eval_datasets WHERE id = $1 FOR UPDATE`, datasetID).Scan(&lockedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, 0, problem.Fail(404, "not_found", "The requested dataset was not found.")
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	var existing int
+	if err := tx.QueryRow(ctx, `SELECT count(*)::int FROM olp.eval_dataset_items WHERE dataset_id = $1`, datasetID).Scan(&existing); err != nil {
+		return nil, 0, err
+	}
+	if existing+len(items) > HardMaxItems {
+		return nil, existing, problem.Invalid("items", fmt.Sprintf("Adding %d item(s) would bring the dataset to %d items, exceeding the limit of %d.", len(items), existing+len(items), HardMaxItems))
+	}
+	created := make([]DatasetItem, 0, len(items))
+	for _, in := range items {
+		item, err := CreateDatasetItem(ctx, tx, datasetID, in)
+		if err != nil {
+			return nil, existing, err
+		}
+		created = append(created, item)
+	}
+	return created, existing + len(created), nil
 }
 
 func UpdateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID, itemID string, in DatasetItemWrite) (DatasetItem, error) {

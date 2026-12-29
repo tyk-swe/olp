@@ -6,10 +6,12 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { requestKeys } from '#lib/domain/requests/api.js';
   import { useRouteLookup } from '#lib/domain/routes/lookup.svelte.js';
+  import SaveToDatasetDialog from '#lib/features/agents/publications/SaveToDatasetDialog.svelte';
+  import { extractDatasetCaseFromPayload } from '#lib/features/agents/publications/payloadExtract.js';
   import { buildPlaygroundReplayHref } from '#lib/features/playground/playgroundParams.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { createRequestFeedback, type RequestDetail } from './api.js';
+  import { createRequestFeedback, getRequestPayload, type RequestDetail } from './api.js';
   import RequestCodeExportDialog from './RequestCodeExportDialog.svelte';
 
   let { data }: { data: RequestDetail } = $props();
@@ -17,6 +19,12 @@
   const role = useRole();
   const queryClient = useQueryClient();
   let exportOpen = $state(false);
+  let saveDatasetOpen = $state(false);
+  let loadingSavePayload = $state(false);
+  let savePayloadError = $state('');
+  let saveInitialInput = $state('');
+  let saveInitialExpected = $state('');
+  let saveLoadEpoch = 0;
   let scoreFormOpen = $state(false);
   let customScore = $state('1');
   let customWeight = $state('1');
@@ -25,7 +33,13 @@
 
   $effect(() => {
     void data.id;
+    saveLoadEpoch++;
     exportOpen = false;
+    saveDatasetOpen = false;
+    loadingSavePayload = false;
+    savePayloadError = '';
+    saveInitialInput = '';
+    saveInitialExpected = '';
     scoreFormOpen = false;
     feedbackError = '';
     feedbackNotice = '';
@@ -54,7 +68,33 @@
   const canOpenPlayground = $derived(role.allows('POST /api/v1/playground'));
   const canReadPayload = $derived(role.allows('GET /api/v1/requests/{request_id}/payload'));
   const canSubmitFeedback = $derived(role.allows('POST /api/v1/requests/{request_id}/feedback'));
+  const canWriteDataset = $derived(role.allows('POST /api/v1/evals/datasets/{dataset_id}/items'));
+  const canSaveToDataset = $derived(Boolean(data.local_payload_available) && canReadPayload && canWriteDataset);
   const resolvedRouteSlug = $derived(routeLookup.data?.slug?.trim() || data.route?.trim() || '');
+
+  async function openSaveDataset() {
+    const epoch = ++saveLoadEpoch;
+    saveDatasetOpen = true;
+    loadingSavePayload = true;
+    savePayloadError = '';
+    saveInitialInput = '';
+    saveInitialExpected = '';
+    try {
+      const payload = await getRequestPayload(data.id);
+      if (epoch !== saveLoadEpoch) return;
+      const extracted = extractDatasetCaseFromPayload(payload);
+      saveInitialInput = extracted.input;
+      saveInitialExpected = extracted.expectedOutput;
+    } catch (cause) {
+      if (epoch === saveLoadEpoch) {
+        savePayloadError = errorMessage(cause, 'Could not load the captured payload for this request.');
+      }
+    } finally {
+      if (epoch === saveLoadEpoch) {
+        loadingSavePayload = false;
+      }
+    }
+  }
   const playgroundHref = $derived(
     buildPlaygroundReplayHref(resolve('playground'), {
       route: resolvedRouteSlug,
@@ -130,6 +170,10 @@
   </a>
 {/if}
 
+{#if canSaveToDataset}
+  <Button small onclick={() => void openSaveDataset()}>Save to dataset</Button>
+{/if}
+
 <Button small onclick={() => (exportOpen = true)}>
   <NavIcon name="code" size={14} />
   Export code
@@ -173,6 +217,23 @@
     routeSlug={resolvedRouteSlug}
     playgroundHref={canOpenPlayground ? playgroundHref : null}
     onClose={() => (exportOpen = false)}
+  />
+{/if}
+
+{#if saveDatasetOpen}
+  <SaveToDatasetDialog
+    projectId={routeLookup.data?.project_id ?? ''}
+    initialInput={saveInitialInput}
+    initialExpectedOutput={saveInitialExpected}
+    metadata={{
+      source: 'request_log',
+      request_id: data.id,
+      ...(data.trace_id ? { trace_id: data.trace_id } : {}),
+      route: resolvedRouteSlug || data.route
+    }}
+    loadingPayload={loadingSavePayload}
+    payloadError={savePayloadError}
+    onClose={() => (saveDatasetOpen = false)}
   />
 {/if}
 

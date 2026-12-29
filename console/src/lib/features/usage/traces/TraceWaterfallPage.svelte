@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -13,17 +14,32 @@
     traceToWaterfallItems,
     type WaterfallNode
   } from '#lib/components/waterfall/waterfallTree.js';
-  import type { RequestListItem } from '#lib/domain/requests/api.js';
+  import { requestKeys, type RequestListItem } from '#lib/domain/requests/api.js';
+  import SaveToDatasetDialog from '#lib/features/agents/publications/SaveToDatasetDialog.svelte';
+  import { extractDatasetCaseFromPayload } from '#lib/features/agents/publications/payloadExtract.js';
+  import { getRequest, getRequestPayload } from '#lib/features/usage/history/api.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { traceQueries, type TraceSpanItem } from './api.js';
 
   let { traceId, projectId }: { traceId: string; projectId?: string } = $props();
 
+  const role = useRole();
+  const canReadPayload = $derived(role.allows('GET /api/v1/requests/{request_id}/payload'));
+  const canWriteDataset = $derived(role.allows('POST /api/v1/evals/datasets/{dataset_id}/items'));
+
   const trace = createQuery(() => ({ ...traceQueries.detail(traceId, projectId), enabled: Boolean(traceId) }));
 
   let selectedNodeId = $state<string | null>(null);
+  let saveDatasetOpen = $state(false);
+  let saveTargetRequest = $state<RequestListItem | null>(null);
+  let loadingSavePayload = $state(false);
+  let savePayloadError = $state('');
+  let saveInitialInput = $state('');
+  let saveInitialExpected = $state('');
+  let saveLoadEpoch = 0;
 
   const tree = $derived.by(() => {
     if (!trace.data) return buildWaterfallTree([]);
@@ -60,6 +76,47 @@
   function selectedSpan(node: WaterfallNode | null): TraceSpanItem | null {
     if (!node || node.kind !== 'span') return null;
     return (node.meta?.span as TraceSpanItem | undefined) ?? null;
+  }
+
+  const activeRequest = $derived(selectedRequest(selectedNode));
+
+  const selectedRequestDetail = createQuery(() => ({
+    queryKey: requestKeys.detail(activeRequest?.id ?? ''),
+    queryFn: ({ signal }) => getRequest(activeRequest!.id, signal),
+    enabled: Boolean(activeRequest?.id) && canReadPayload && canWriteDataset,
+    notifyOnChangeProps: 'all'
+  }));
+
+  const canSaveSelectedRequest = $derived(
+    Boolean(activeRequest) &&
+      canReadPayload &&
+      canWriteDataset &&
+      Boolean(selectedRequestDetail.data?.local_payload_available)
+  );
+
+  async function openSaveDataset(req: RequestListItem) {
+    const epoch = ++saveLoadEpoch;
+    saveTargetRequest = req;
+    saveDatasetOpen = true;
+    loadingSavePayload = true;
+    savePayloadError = '';
+    saveInitialInput = '';
+    saveInitialExpected = '';
+    try {
+      const payload = await getRequestPayload(req.id);
+      if (epoch !== saveLoadEpoch) return;
+      const extracted = extractDatasetCaseFromPayload(payload);
+      saveInitialInput = extracted.input;
+      saveInitialExpected = extracted.expectedOutput;
+    } catch (cause) {
+      if (epoch === saveLoadEpoch) {
+        savePayloadError = errorMessage(cause, 'Could not load the captured payload for this request.');
+      }
+    } finally {
+      if (epoch === saveLoadEpoch) {
+        loadingSavePayload = false;
+      }
+    }
   }
 
   function formatNanosTimestamp(nanos: string): string {
@@ -162,6 +219,9 @@
           </div>
           <div class="inspector-actions">
             {#if req}
+              {#if canSaveSelectedRequest}
+                <Button variant="quiet" onclick={() => void openSaveDataset(req)}>Save to dataset</Button>
+              {/if}
               <a class="button button-secondary" href={resolve(`requests/${req.id}`)}>Open request detail</a>
             {:else if span?.run_id}
               <a class="button button-secondary" href={resolve(`activity/runs/${span.run_id}?span_id=${span.id}`)}>
@@ -249,6 +309,26 @@
     {/if}
   {/if}
 </QueryView>
+
+{#if saveDatasetOpen && saveTargetRequest}
+  <SaveToDatasetDialog
+    projectId={projectId ?? ''}
+    initialInput={saveInitialInput}
+    initialExpectedOutput={saveInitialExpected}
+    metadata={{
+      source: 'trace',
+      request_id: saveTargetRequest.id,
+      trace_id: saveTargetRequest.trace_id ?? traceId,
+      route: saveTargetRequest.route
+    }}
+    loadingPayload={loadingSavePayload}
+    payloadError={savePayloadError}
+    onClose={() => {
+      saveDatasetOpen = false;
+      saveTargetRequest = null;
+    }}
+  />
+{/if}
 
 <style>
   .section {

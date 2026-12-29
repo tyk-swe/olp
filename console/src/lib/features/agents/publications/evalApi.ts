@@ -7,6 +7,11 @@ export type EvalDataset = components['schemas']['EvalDataset'];
 export type EvalDatasetWrite = components['schemas']['EvalDatasetWrite'];
 export type EvalDatasetItem = components['schemas']['EvalDatasetItem'];
 export type EvalDatasetItemWrite = components['schemas']['EvalDatasetItemWrite'];
+export type EvalDatasetBulkImportRequest = components['schemas']['EvalDatasetBulkImportRequest'];
+export type EvalDatasetBulkImportResponse = components['schemas']['EvalDatasetBulkImportResponse'];
+export type EvalDatasetLogFilters = components['schemas']['EvalDatasetLogFilters'];
+export type EvalDatasetImportFromLogsRequest = components['schemas']['EvalDatasetImportFromLogsRequest'];
+export type EvalDatasetImportFromLogsResponse = components['schemas']['EvalDatasetImportFromLogsResponse'];
 export type EvalGraderConfig = components['schemas']['EvalGraderConfig'];
 export type EvalGraderResult = components['schemas']['EvalGraderResult'];
 export type EvalRun = components['schemas']['EvalRun'];
@@ -36,6 +41,38 @@ export const listEvalDatasetItems = async (datasetId: string, signal?: AbortSign
 export const createEvalDatasetItem = async (datasetId: string, input: EvalDatasetItemWrite, requestId: string) =>
   unwrap(
     await apiClient.POST('/api/v1/evals/datasets/{dataset_id}/items', {
+      params: { path: { dataset_id: datasetId }, header: createHeaders(requestId) },
+      body: input
+    })
+  );
+
+export const importEvalDatasetItems = async (
+  datasetId: string,
+  input: EvalDatasetBulkImportRequest,
+  requestId: string
+): Promise<EvalDatasetBulkImportResponse> =>
+  unwrap(
+    await apiClient.POST('/api/v1/evals/datasets/{dataset_id}/items/import', {
+      params: { path: { dataset_id: datasetId }, header: createHeaders(requestId) },
+      body: input
+    })
+  );
+
+export const exportEvalDatasetJsonl = async (datasetId: string): Promise<string> =>
+  unwrap(
+    await apiClient.GET('/api/v1/evals/datasets/{dataset_id}/export.jsonl', {
+      params: { path: { dataset_id: datasetId } },
+      parseAs: 'text'
+    })
+  ) as string;
+
+export const importEvalDatasetItemsFromLogs = async (
+  datasetId: string,
+  input: EvalDatasetImportFromLogsRequest,
+  requestId: string
+): Promise<EvalDatasetImportFromLogsResponse> =>
+  unwrap(
+    await apiClient.POST('/api/v1/evals/datasets/{dataset_id}/items/from-logs', {
       params: { path: { dataset_id: datasetId }, header: createHeaders(requestId) },
       body: input
     })
