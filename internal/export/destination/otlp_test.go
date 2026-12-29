@@ -299,8 +299,11 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 	if reqAttrs["gen_ai.usage.input_tokens"].GetIntValue() != 120 || reqAttrs["gen_ai.usage.output_tokens"].GetIntValue() != 45 {
 		t.Errorf("request token attrs = (%v, %v)", reqAttrs["gen_ai.usage.input_tokens"], reqAttrs["gen_ai.usage.output_tokens"])
 	}
-	if reqSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_OK {
-		t.Errorf("request status = %v", reqSpan.Status)
+	if reqSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_UNSET {
+		t.Errorf("request status = %v, want UNSET", reqSpan.Status)
+	}
+	if attSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_UNSET {
+		t.Errorf("attempt status = %v, want UNSET", attSpan.Status)
 	}
 
 	attAttrs := attrMap(attSpan.Attributes)
@@ -358,6 +361,182 @@ func TestOTLPTracesRejectedAndMalformedResponses(t *testing.T) {
 		err = sender.Send(t.Context(), target, rec)
 		if DeliveryErrorCode(err) != "otlp_response" || DeliveryRejected(err) {
 			t.Fatalf("expected non-rejected otlp_response SendError, got %v", err)
+		}
+	})
+}
+
+func TestOTLPHTTPStatusClassification(t *testing.T) {
+	sinkTypes := []struct {
+		name     string
+		sinkType Type
+		path     string
+	}{
+		{name: "otlp_traces", sinkType: contract.CreateExportSinkRequestTypeOtlpTraces, path: "/v1/traces"},
+		{name: "otlp_logs", sinkType: contract.CreateExportSinkRequestTypeOtlpLogs, path: "/v1/logs"},
+	}
+
+	cases := []struct {
+		name           string
+		status         int
+		retryAfter     string
+		wantRejected   bool
+		wantRetryAfter time.Duration
+	}{
+		{name: "429 without retry-after is retryable", status: http.StatusTooManyRequests, wantRejected: false},
+		{name: "429 with delta-seconds retry-after", status: http.StatusTooManyRequests, retryAfter: "120", wantRejected: false, wantRetryAfter: 120 * time.Second},
+		{name: "429 caps retry-after at 3600s", status: http.StatusTooManyRequests, retryAfter: "7200", wantRejected: false, wantRetryAfter: 3600 * time.Second},
+		{name: "429 ignores negative retry-after", status: http.StatusTooManyRequests, retryAfter: "-10", wantRejected: false, wantRetryAfter: 0},
+		{name: "429 ignores malformed retry-after", status: http.StatusTooManyRequests, retryAfter: "soon", wantRejected: false, wantRetryAfter: 0},
+		{name: "502 is retryable and ignores retry-after", status: http.StatusBadGateway, retryAfter: "120", wantRejected: false, wantRetryAfter: 0},
+		{name: "503 without retry-after is retryable", status: http.StatusServiceUnavailable, wantRejected: false},
+		{name: "503 with delta-seconds retry-after", status: http.StatusServiceUnavailable, retryAfter: "90", wantRejected: false, wantRetryAfter: 90 * time.Second},
+		{name: "504 is retryable and ignores retry-after", status: http.StatusGatewayTimeout, retryAfter: "120", wantRejected: false, wantRetryAfter: 0},
+		{name: "400 is rejected", status: http.StatusBadRequest, retryAfter: "120", wantRejected: true, wantRetryAfter: 0},
+		{name: "401 is rejected", status: http.StatusUnauthorized, wantRejected: true},
+		{name: "403 is rejected", status: http.StatusForbidden, wantRejected: true},
+		{name: "404 is rejected", status: http.StatusNotFound, wantRejected: true},
+		{name: "413 is rejected", status: http.StatusRequestEntityTooLarge, wantRejected: true},
+		{name: "415 is rejected", status: http.StatusUnsupportedMediaType, wantRejected: true},
+		{name: "500 is rejected", status: http.StatusInternalServerError, wantRejected: true},
+		{name: "501 is rejected", status: http.StatusNotImplemented, wantRejected: true},
+	}
+
+	sender := NewSender(loopbackTestPolicy(), func(string) string { return "" }, "inst-1")
+	rec := Record{ID: "evt-1", Stream: "requests", At: time.Now().UTC(), Data: json.RawMessage(`{"data":{"id":"req-1"}}`)}
+
+	for _, st := range sinkTypes {
+		t.Run(st.name, func(t *testing.T) {
+			spec, err := ParseSpec(st.sinkType, contract.CreateExportSinkRequestFormatOtlp, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						if tc.retryAfter != "" {
+							w.Header().Set("Retry-After", tc.retryAfter)
+						}
+						w.WriteHeader(tc.status)
+						_, _ = w.Write([]byte("collector error body"))
+					}))
+					defer server.Close()
+
+					target, err := Load("sink-1", server.URL+st.path, spec, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					err = sender.Send(t.Context(), target, rec)
+					if err == nil {
+						t.Fatalf("expected error for HTTP %d, got nil", tc.status)
+					}
+					if got := DeliveryErrorCode(err); got != "status" {
+						t.Errorf("DeliveryErrorCode = %q, want %q", got, "status")
+					}
+					if got := DeliveryRejected(err); got != tc.wantRejected {
+						t.Errorf("DeliveryRejected = %v, want %v", got, tc.wantRejected)
+					}
+					if got := DeliveryRetryAfter(err); got != tc.wantRetryAfter {
+						t.Errorf("DeliveryRetryAfter = %v, want %v", got, tc.wantRetryAfter)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestParseOTLPRetryAfter(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+
+	cases := []struct {
+		name  string
+		value string
+		want  time.Duration
+	}{
+		{name: "empty", value: "", want: 0},
+		{name: "zero seconds", value: "0", want: 0},
+		{name: "positive delta-seconds", value: "180", want: 180 * time.Second},
+		{name: "delta-seconds capped at 3600", value: "9000", want: 3600 * time.Second},
+		{name: "negative delta-seconds ignored", value: "-30", want: 0},
+		{name: "http-date in future", value: now.Add(5 * time.Minute).Format(http.TimeFormat), want: 5 * time.Minute},
+		{name: "http-date beyond cap clamped to 3600s", value: now.Add(3 * time.Hour).Format(http.TimeFormat), want: 3600 * time.Second},
+		{name: "http-date in past ignored", value: now.Add(-1 * time.Minute).Format(http.TimeFormat), want: 0},
+		{name: "malformed header ignored", value: "not-a-valid-header", want: 0},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseOTLPRetryAfter(tc.value, now); got != tc.want {
+				t.Errorf("parseOTLPRetryAfter(%q) = %v, want %v", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHTTPSpanStatusByKind(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+
+	cases := []struct {
+		name        string
+		kind        tracepb.Span_SpanKind
+		statusCode  *int
+		errorClass  string
+		outcome     string
+		wantCode    tracepb.Status_StatusCode
+		wantMessage string
+	}{
+		{name: "server 1xx unset", kind: tracepb.Span_SPAN_KIND_SERVER, statusCode: intPtr(101), outcome: "success", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "server 2xx unset", kind: tracepb.Span_SPAN_KIND_SERVER, statusCode: intPtr(200), outcome: "success", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "server 3xx unset", kind: tracepb.Span_SPAN_KIND_SERVER, statusCode: intPtr(302), outcome: "success", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "server 2xx with mid-stream errorClass is error", kind: tracepb.Span_SPAN_KIND_SERVER, statusCode: intPtr(200), errorClass: "stream_interrupted", outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR, wantMessage: "stream_interrupted"},
+		{name: "server 4xx unset", kind: tracepb.Span_SPAN_KIND_SERVER, statusCode: intPtr(400), outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "server 4xx with client errorClass stays unset", kind: tracepb.Span_SPAN_KIND_SERVER, statusCode: intPtr(429), errorClass: "rate_limited", outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "server 5xx is error", kind: tracepb.Span_SPAN_KIND_SERVER, statusCode: intPtr(500), outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR},
+		{name: "server 5xx with errorClass preserves message", kind: tracepb.Span_SPAN_KIND_SERVER, statusCode: intPtr(503), errorClass: "upstream_unavailable", outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR, wantMessage: "upstream_unavailable"},
+		{name: "client 1xx unset", kind: tracepb.Span_SPAN_KIND_CLIENT, statusCode: intPtr(100), outcome: "success", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "client 2xx unset", kind: tracepb.Span_SPAN_KIND_CLIENT, statusCode: intPtr(200), outcome: "success", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "client 3xx unset", kind: tracepb.Span_SPAN_KIND_CLIENT, statusCode: intPtr(304), outcome: "success", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "client 2xx with errorClass is error", kind: tracepb.Span_SPAN_KIND_CLIENT, statusCode: intPtr(200), errorClass: "stream_interrupted", outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR, wantMessage: "stream_interrupted"},
+		{name: "client 4xx is error", kind: tracepb.Span_SPAN_KIND_CLIENT, statusCode: intPtr(404), outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR},
+		{name: "client 4xx with errorClass preserves message", kind: tracepb.Span_SPAN_KIND_CLIENT, statusCode: intPtr(429), errorClass: "rate_limited", outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR, wantMessage: "rate_limited"},
+		{name: "client 5xx is error", kind: tracepb.Span_SPAN_KIND_CLIENT, statusCode: intPtr(502), errorClass: "bad_gateway", outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR, wantMessage: "bad_gateway"},
+		{name: "nil status with errorClass is error", kind: tracepb.Span_SPAN_KIND_SERVER, errorClass: "timeout", outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR, wantMessage: "timeout"},
+		{name: "nil status with failure outcome is error", kind: tracepb.Span_SPAN_KIND_CLIENT, outcome: "failure", wantCode: tracepb.Status_STATUS_CODE_ERROR},
+		{name: "nil status with success outcome is unset", kind: tracepb.Span_SPAN_KIND_SERVER, outcome: "success", wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "nil status with empty outcome is unset", kind: tracepb.Span_SPAN_KIND_CLIENT, wantCode: tracepb.Status_STATUS_CODE_UNSET},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := httpSpanStatus(tc.kind, tc.statusCode, tc.errorClass, tc.outcome)
+			if got.GetCode() != tc.wantCode {
+				t.Errorf("Code = %v, want %v", got.GetCode(), tc.wantCode)
+			}
+			if got.GetMessage() != tc.wantMessage {
+				t.Errorf("Message = %q, want %q", got.GetMessage(), tc.wantMessage)
+			}
+		})
+	}
+
+	t.Run("buildTraceSpan wires span kind for request and attempt 4xx spans", func(t *testing.T) {
+		now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+		reqSpan := buildTraceSpan("inst-1", Record{
+			ID:     "evt-req-400",
+			Stream: "requests",
+			At:     now,
+			Data:   json.RawMessage(`{"outcome":"failure","data":{"id":"req-1","status_code":400,"error_class":"invalid_request"}}`),
+		})
+		if reqSpan.Kind != tracepb.Span_SPAN_KIND_SERVER || reqSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_UNSET {
+			t.Errorf("request 400 span = (kind=%v, status=%v), want (SERVER, UNSET)", reqSpan.Kind, reqSpan.Status)
+		}
+
+		attSpan := buildTraceSpan("inst-1", Record{
+			ID:     "evt-att-400",
+			Stream: "attempts",
+			At:     now,
+			Data:   json.RawMessage(`{"outcome":"failure","data":{"id":"att-1","request_id":"req-1","status_code":400,"error_class":"invalid_request"}}`),
+		})
+		if attSpan.Kind != tracepb.Span_SPAN_KIND_CLIENT || attSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_ERROR {
+			t.Errorf("attempt 400 span = (kind=%v, status=%v), want (CLIENT, ERROR)", attSpan.Kind, attSpan.Status)
 		}
 	})
 }
