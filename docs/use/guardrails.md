@@ -2,7 +2,13 @@
 
 Guardrails inspect requests, responses, and tool content under project-owned policy. A guardrail definition supplies typed evaluator configuration, a timeout, and an `on_error` policy; an ordered guardrail policy pins immutable definition revisions and sets actions (`block`, `redact`, `mask`, `annotate`, or `monitor: true`). Definitions and policies move through drafts and explicit activation so draft edits never affect serving traffic.
 
-In the console, **Guardrails** has three tabs for definitions (**Checks**), policies (**Policies**) and attachments (**Where they apply**). Choose **Test guardrails → Try a policy** (`/guardrails/policies?test=try`) to evaluate sample text in memory without storing it. External evaluators still receive the submitted text.
+In the console, **Guardrails** has tabs for definitions (**Checks**), policies (**Policies**), attachments (**Where they apply**) and **Analytics**. Choose **Test guardrails → Try a policy** (`/guardrails/policies?test=try`) to evaluate sample text in memory without storing it. External evaluators still receive the submitted text.
+
+## Review guardrail outcomes
+
+Open **Analytics** (`/guardrails/analytics`) to compare checks over the selected time range. The trigger rate counts distinct evaluated requests with at least one blocked, redacted, masked, annotated or monitored decision. A request with several matches counts once toward that rate. Decision counts and latency percentiles describe individual evaluations. A monitored match alone does not establish a false positive.
+
+Use `GET /api/v1/usage/guardrails` for the summary and time series. The `/api/v1/usage/guardrails/breakdown` endpoint groups results by check, outcome, phase, action or category. Both read retained request evidence within the caller's project scope. In **Requests**, combine `guardrail_id` and `guardrail_outcome` to find requests where a single decision matches both filters.
 
 ## Preview before dispatch
 

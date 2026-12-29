@@ -93,5 +93,9 @@ describe('usage report filters', () => {
     const updated = applyUsageDraft({ ...usageDraft(appliedLatency), route: 'chat-prod' }, appliedLatency);
     expect(updated.metric).toBe('latency');
     expect(updated.filters.route).toBe('chat-prod');
+
+    const feedbackSearch = usageSearch({ ...defaultState, metric: 'feedback' });
+    expect(new URLSearchParams(feedbackSearch).get('metric')).toBe('feedback');
+    expect(readUsageState(new URLSearchParams(feedbackSearch), defaultState).metric).toBe('feedback');
   });
 });

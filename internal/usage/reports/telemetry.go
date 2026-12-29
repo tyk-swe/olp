@@ -134,15 +134,24 @@ func (f Filters) requestTelemetryRows(q *filterQuery, dimension Dimension) {
 		" LEFT JOIN olp.attempts a ON a.request_id = r.id AND a.request_started_at = r.started_at" +
 		" AND a.request_started_at >= " + start + " AND a.request_started_at < " + end +
 		" LEFT JOIN olp.attempt_usage_facts auf ON auf.attempt_id = a.id")
-	if dimension == DimensionProject {
-		q.push(" LEFT JOIN olp.api_keys k ON k.id = r.api_key_id" +
-			" LEFT JOIN olp.routes rt ON k.project_id IS NULL AND rt.slug = r.route_slug")
-	}
+	q.projectJoins(dimension)
 	q.push(" WHERE r.started_at >= " + start + " AND r.started_at < " + end)
 	f.telemetryDimensions(q)
 	// Keep requests with no attempts and count each request once, including
 	// retries. The first column can also reference the joined project tables.
 	q.push(" GROUP BY r.id, r.started_at, 1)")
+}
+
+func (q *filterQuery) projectJoins(dimension Dimension) {
+	if dimension == DimensionProject {
+		q.push(" LEFT JOIN olp.api_keys k ON k.id = r.api_key_id" +
+			" LEFT JOIN olp.routes rt ON k.project_id IS NULL AND rt.slug = r.route_slug")
+	}
+}
+
+func (q *filterQuery) groupedSeries(granularity Granularity, columns, source string) {
+	q.push(" SELECT date_trunc(" + q.bind(string(granularity)) + ", started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'" +
+		" AS bucket, " + columns + " FROM " + source + " GROUP BY GROUPING SETS ((bucket), ()) ORDER BY bucket")
 }
 
 func (f Filters) telemetryDimensions(q *filterQuery) {
@@ -302,8 +311,7 @@ func ReadTelemetry(ctx context.Context, q database.Queryer, f Filters, granulari
 	f.requestTelemetryRows(&query, "")
 	// GROUPING SETS computes the exact range percentiles from the same
 	// request rows as the buckets. Only the summary has a NULL bucket.
-	query.push(" SELECT date_trunc(" + query.bind(string(granularity)) + ", started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'" +
-		" AS bucket, " + telemetryColumns + " FROM telemetry_rows GROUP BY GROUPING SETS ((bucket), ()) ORDER BY bucket")
+	query.groupedSeries(granularity, telemetryColumns, "telemetry_rows")
 	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
 		return TelemetryReport{}, fmt.Errorf("read usage telemetry: %w", err)

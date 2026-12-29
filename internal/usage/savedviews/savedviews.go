@@ -221,7 +221,7 @@ func (f Filters) NormalizeAndValidate(scope Scope) (Filters, error) {
 		}
 		if out.Metric != nil {
 			switch *out.Metric {
-			case "requests", "cost", "tokens", "latency", "error_rate":
+			case "requests", "cost", "tokens", "latency", "error_rate", "feedback":
 			default:
 				return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "The usage chart metric is invalid.")
 			}
