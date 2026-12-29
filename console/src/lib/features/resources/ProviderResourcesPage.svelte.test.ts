@@ -239,3 +239,45 @@ it('forgets the key between sessions even when no drawer is mounted and the user
   serve(() => json({ items: [] }), ['read']);
   expect(resourceSessionKey.value).toBe('');
 });
+
+it('keeps provider listing and managed-agent pagination available from the inventory menu', async () => {
+  const pages: string[] = [];
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-resource-contracts')
+        return json({
+          endpoints: [nativeEndpoint(), nativeEndpoint({ action: 'list', method: 'GET', metered: false })]
+        });
+      if (url.pathname.startsWith('/api/')) return json({ items: [] });
+      expect(request.headers.get('authorization')).toBe('Bearer olp_listing');
+      expect(request.method).toBe('GET');
+      pages.push(url.pathname + url.search);
+      if (url.pathname === '/gemini/v1beta/agents')
+        return json({ agents: [], next_page_token: url.search ? '' : 'page+2' });
+      return json({ data: [{ id: 'fine_tuning_job_1' }] });
+    },
+    ['read']
+  );
+  const { target } = mountWithState(ProviderResourcesPage, undefined, { attach: true });
+  clickButton(target, 'List and manage agents');
+  const dialog = target.querySelector('dialog')!;
+  expect(dialog.querySelectorAll('input[type=password]')).toHaveLength(1);
+  setFieldValue(findControl(dialog, 'Inference API key'), 'olp_listing');
+  clickButton(dialog, 'List my agents');
+  await eventually(() => expect(findButton(dialog, 'Next page')).toBeDefined());
+  clickButton(dialog, 'Next page');
+  await eventually(() => expect(findButton(dialog, 'Next page')).toBeUndefined());
+  dialog.querySelector<HTMLButtonElement>('button[aria-label=Close]')!.click();
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+  clickButton(target, 'List and manage native resources');
+  const native = target.querySelector('dialog')!;
+  await eventually(() => expect(findButton(native, 'List resource')).toBeDefined());
+  expect(findControl(native, 'Inference API key').value).toBe('olp_listing');
+  clickButton(native, 'List resource');
+  await eventually(() => expect(native.textContent).toContain('fine_tuning_job_1'));
+  expect(pages).toEqual(['/gemini/v1beta/agents', '/gemini/v1beta/agents?page_token=page%2B2', '/v1/fine_tuning/jobs']);
+  clickButton(native, 'Clear');
+  expect(findControl(native, 'Inference API key').value).toBe('');
+  expect(native.textContent).not.toContain('fine_tuning_job_1');
+});

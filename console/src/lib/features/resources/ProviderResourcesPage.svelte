@@ -2,6 +2,9 @@
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
+  import AgentResources from './AgentResources.svelte';
+  import NativeResources from './NativeResources.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -22,6 +25,7 @@
   type ResourceKind = NonNullable<ProviderResourceFilters['kind']>;
   type ResourceState = NonNullable<ProviderResourceFilters['state']>;
 
+  let providerRequest = $state<'agents' | 'native' | null>(null);
   let drawer = $state<{ resourceId: string | null; mode: ResourceDrawerMode } | null>(null);
   let kind = $state<ResourceKind | ''>('');
   let route = $state('');
@@ -85,6 +89,10 @@
 {#snippet headerActions()}
   <Button busy={resources.isFetching} onclick={() => resources.refetch()}>Refresh</Button>
   <Button variant="primary" onclick={openCreate}>Create resource</Button>
+  <Menu label="More provider resource actions">
+    <button type="button" onclick={() => (providerRequest = 'agents')}>List and manage agents</button>
+    <button type="button" onclick={() => (providerRequest = 'native')}>List and manage native resources</button>
+  </Menu>
 {/snippet}
 
 {#if !inSectionLayout}
@@ -202,7 +210,23 @@
   {/snippet}
 </QueryTable>
 
-{#if drawerOpen && drawer}
+{#if providerRequest}
+  <FormDialog
+    title="Provider API requests"
+    placement="side"
+    size="wide"
+    busy={false}
+    dirty={false}
+    description="List resources available to your inference key or work with an ID outside the inventory."
+    onClose={() => (providerRequest = null)}
+  >
+    {#if providerRequest === 'agents'}
+      <AgentResources onChanged={() => void resources.refetch()} />
+    {:else}
+      <NativeResources onChanged={() => void resources.refetch()} />
+    {/if}
+  </FormDialog>
+{:else if drawerOpen && drawer}
   {#key `${drawer.mode}:${drawer.resourceId ?? 'create'}`}
     <ResourceDrawer
       resource={selected}
