@@ -175,6 +175,9 @@
     }
   }
 
+  // Requests can filter by check and outcome, but not phase, action or category.
+  const canDrillDown = $derived(!appliedFilters.phase && !appliedFilters.action);
+
   function drilldownHref(overrides: { guardrailId?: string; guardrailOutcome?: string } = {}): string {
     return buildRequestExplorerHref({
       start: appliedFilters.start,
@@ -199,6 +202,7 @@
   }
 
   function rowDrilldownHref(dimValue: string): string | null {
+    if (!canDrillDown) return null;
     if (dimension === 'guardrail_id') {
       return drilldownHref({ guardrailId: dimValue });
     }
@@ -372,22 +376,25 @@
     <section class="card outcome-section" aria-label="Outcome breakdown">
       <div class="section-header">
         <h2>Outcome breakdown</h2>
-        <span class="muted">Select any outcome to inspect matching requests</span>
+        {#if canDrillDown}<span class="muted">Select an outcome to inspect matching requests</span>{/if}
       </div>
       <div class="outcome-grid">
         {#each GUARDRAIL_OUTCOME_META as meta (meta.key)}
           {@const count = summary.outcomes[meta.key]}
-          <a
-            class="outcome-tile"
-            class:outcome-empty={count === 0}
-            href={drilldownHref({ guardrailOutcome: meta.key })}
-          >
+          {#snippet outcomeTile()}
             <StatusBadge tone={meta.tone} label={meta.label} />
             <strong class="outcome-count">{formatInteger(count)}</strong>
             <span class="outcome-share">
               {summary.decision_count > 0 ? formatPercent(count / summary.decision_count) : '0%'}
             </span>
-          </a>
+          {/snippet}
+          {#if canDrillDown && count > 0}
+            <a class="outcome-tile" href={drilldownHref({ guardrailOutcome: meta.key })}>
+              {@render outcomeTile()}
+            </a>
+          {:else}
+            <div class="outcome-tile" class:outcome-empty={count === 0}>{@render outcomeTile()}</div>
+          {/if}
         {/each}
       </div>
     </section>
@@ -502,15 +509,19 @@
             {#each GUARDRAIL_OUTCOME_META as meta (meta.key)}
               {@const count = item.outcomes[meta.key]}
               {#if count > 0}
-                <a
-                  class="outcome-pill-link"
-                  href={drilldownHref({
-                    guardrailId: dimension === 'guardrail_id' ? item.dimension : undefined,
-                    guardrailOutcome: meta.key
-                  })}
-                >
+                {#if href}
+                  <a
+                    class="outcome-pill-link"
+                    href={drilldownHref({
+                      guardrailId: dimension === 'guardrail_id' ? item.dimension : undefined,
+                      guardrailOutcome: meta.key
+                    })}
+                  >
+                    <StatusBadge tone={meta.tone} label={`${meta.label}: ${formatCompact(count)}`} />
+                  </a>
+                {:else}
                   <StatusBadge tone={meta.tone} label={`${meta.label}: ${formatCompact(count)}`} />
-                </a>
+                {/if}
               {/if}
             {/each}
           </div>
@@ -588,7 +599,7 @@
     color: inherit;
     transition: border-color 0.15s ease;
   }
-  .outcome-tile:hover {
+  a.outcome-tile:hover {
     border-color: var(--border-strong);
   }
   .outcome-empty {

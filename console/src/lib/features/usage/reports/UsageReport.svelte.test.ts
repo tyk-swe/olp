@@ -559,7 +559,8 @@ describe('UsageReport', () => {
     const { target } = mountWithState(UsageReport, {
       report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem({ dimension: 'chat-primary' })] },
       applied: appliedState,
-      telemetryBreakdown
+      telemetryBreakdown,
+      feedbackBreakdown: telemetryBreakdown as unknown as Parameters<typeof UsageReport>[1]['feedbackBreakdown']
     });
 
     const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
@@ -591,11 +592,11 @@ describe('UsageReport', () => {
     expect(detailValues[1]!.querySelector('.skeleton.inline')).not.toBeNull();
     expect(detailValues[2]!.querySelector('.skeleton.inline')).not.toBeNull();
     expect(detailRow!.textContent).toContain('16.2M');
-    expect(breakdownSection!.querySelectorAll('.skeleton[aria-hidden="true"]')).toHaveLength(6);
+    expect(breakdownSection!.querySelectorAll('.skeleton[aria-hidden="true"]')).toHaveLength(9);
     expect(breakdownSection!.querySelector('.skeleton[role="status"]')).toBeNull();
     await eventually(() =>
       expect(breakdownSection!.querySelector('.breakdown-badges [role="status"]')?.textContent).toBe(
-        'Loading telemetry…'
+        'Loading telemetry and feedback…'
       )
     );
   });

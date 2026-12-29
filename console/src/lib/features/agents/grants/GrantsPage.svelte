@@ -148,17 +148,13 @@
       async (saved, current) => {
         if (!active() || !current()) return;
         client.setQueryData(agentKeys.server(saved.id), saved);
-        const nextDraft = authorizationDraft(saved);
-        patch({
-          server: saved,
-          fields: {
-            ...nextDraft,
-            entraClientSecret:
-              pageState.fields.entraClientSecret === fields.entraClientSecret ? '' : pageState.fields.entraClientSecret,
-            signingKey: pageState.fields.signingKey === fields.signingKey ? '' : pageState.fields.signingKey,
-            keyID: pageState.fields.keyID
-          }
-        });
+        // Accept canonical server values only for fields the operator has not
+        // edited since submitting. This also clears unchanged write-only secrets.
+        const next: Fields = { ...authorizationDraft(saved), keyID: pageState.fields.keyID };
+        for (const key of Object.keys(fields) as (keyof Fields)[]) {
+          if (pageState.fields[key] !== fields[key]) next[key] = pageState.fields[key];
+        }
+        patch({ server: saved, fields: next });
         notify('Personal authorization configuration saved');
         await client.invalidateQueries({ queryKey: agentKeys.servers() }, { throwOnError: true });
       },
