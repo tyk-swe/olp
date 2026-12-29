@@ -2,7 +2,6 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import BudgetStatus from '#lib/features/budgets/BudgetStatus.svelte';
