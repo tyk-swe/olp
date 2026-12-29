@@ -909,3 +909,14 @@ it('requires confirmation before revoking a permitted native MCP executable', as
   await eventually(() => expect(revocations).toHaveBeenCalledOnce());
   await eventually(() => expect(findButton(target, 'Permit MCP executable')).toBeDefined());
 });
+
+it('announces catalog preview and restores focus after approval finishes', async () => {
+  const page = renderCatalogApproval(() => json(reviewedServer));
+  await page.click('Preview live catalog');
+  await eventually(() =>
+    expect(page.target.querySelector('.inline-status[role=status]')?.textContent).toContain('Certified revision')
+  );
+  findButton(page.target, 'Approve and certify')!.focus();
+  await page.click('Approve and certify');
+  await eventually(() => expect(document.activeElement).toBe(findButton(page.target, 'Preview live catalog')));
+});

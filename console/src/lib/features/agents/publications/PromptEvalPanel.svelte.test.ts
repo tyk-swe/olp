@@ -266,7 +266,9 @@ it('updates datasetOptions item counts immediately when adding and deleting data
         variables: {},
         expected_output: 'Goodbye'
       },
-      'DELETE /api/v1/evals/datasets/cases/items/item-2': () => undefined
+      'DELETE /api/v1/evals/datasets/cases/items/item-1': () => undefined,
+      'DELETE /api/v1/evals/datasets/cases/items/item-2': () => undefined,
+      'POST /api/v1/evals/datasets': { id: 'new', name: 'New cases', item_count: 0 }
     }),
     ['read', 'configure']
   );
@@ -280,18 +282,43 @@ it('updates datasetOptions item counts immediately when adding and deleting data
   const datasetSelect = target.querySelector<HTMLSelectElement>('[aria-label="Evaluation dataset"]')!;
   await eventually(() => expect(datasetSelect.options[1]?.textContent).toBe('Cases (1 items)'));
 
+  const add = findButton(target, 'Add test case')!;
+  expect(add.getAttribute('aria-expanded')).toBe('false');
   clickButton(target, 'Add test case');
+  expect(add.getAttribute('aria-expanded')).toBe('true');
+  expect(document.getElementById(add.getAttribute('aria-controls')!)?.textContent).toContain('Save test case');
+  findButton(target, 'Save test case')!.focus();
   setFieldValue(findControl(target, 'Input prompt / message', HTMLTextAreaElement), 'Bye');
   setFieldValue(findControl(target, 'Expected output', HTMLTextAreaElement), 'Goodbye');
   clickButton(target, 'Save test case');
 
   await eventually(() => expect(datasetSelect.options[1]?.textContent).toBe('Cases (2 items)'));
 
+  await eventually(() => expect(document.activeElement).toBe(add));
+  expect(add.hasAttribute('aria-controls')).toBe(false);
   const deleteButtons = target.querySelectorAll<HTMLButtonElement>('[data-item-delete]');
   expect(deleteButtons).toHaveLength(2);
+  deleteButtons[1].focus();
   deleteButtons[1].click();
-
   await eventually(() => expect(datasetSelect.options[1]?.textContent).toBe('Cases (1 items)'));
+  await eventually(() => expect(document.activeElement).toBe(deleteButtons[0]));
+  deleteButtons[0].click();
+  await eventually(() => expect(document.activeElement).toBe(add));
+
+  const create = findButton(target, 'New dataset')!;
+  clickButton(target, 'New dataset');
+  expect(create.getAttribute('aria-expanded')).toBe('true');
+  expect(document.getElementById(create.getAttribute('aria-controls')!)?.textContent).toContain('Create dataset');
+  setFieldValue(findControl(target, 'Dataset name', HTMLInputElement), 'New cases');
+  findButton(target, 'Create dataset')!.focus();
+  clickButton(target, 'Create dataset');
+  await eventually(() => expect(document.activeElement).toBe(create));
+  expect(create.hasAttribute('aria-controls')).toBe(false);
+  clickButton(target, 'Add grader');
+  const remove = target.querySelector<HTMLButtonElement>('[data-grader-remove]')!;
+  remove.focus();
+  remove.click();
+  await eventually(() => expect(document.activeElement).toBe(findButton(target, 'Add grader')));
 });
 
 it('omits stale grader fields when switching from substring or regex to json_schema or llm_rubric', async () => {
@@ -453,6 +480,8 @@ it('shows loading state and aborts superseded getEvalRun requests when inspectin
   inspectSecond.click();
   await eventually(() => {
     expect(firstSignal.aborted).toBe(true);
+    expect(inspectFirst.getAttribute('aria-pressed')).toBe('false');
+    expect(inspectSecond.getAttribute('aria-pressed')).toBe('true');
     expect(inspectSecond.getAttribute('aria-busy')).toBe('true');
   });
 

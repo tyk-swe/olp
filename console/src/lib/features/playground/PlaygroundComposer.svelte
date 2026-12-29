@@ -39,6 +39,7 @@
   let { playground }: { playground: PlaygroundState } = $props();
   const id = $props.id();
   const validationErrorId = `${id}-validation-error`;
+  const toolBuilderId = `${id}-tool-builder`;
   const imageUrlEntryId = `${id}-image-url-entry`;
 
   function errorIdFor(field: PlaygroundValidationField): string | undefined {
@@ -931,6 +932,8 @@
                   <Button
                     small
                     data-add-tool
+                    aria-expanded={toolBuilderOpen}
+                    aria-controls={toolBuilderOpen ? toolBuilderId : undefined}
                     onclick={() => {
                       toolBuilderOpen = !toolBuilderOpen;
                       newToolError = '';
@@ -966,7 +969,15 @@
                 </div>
               {/if}
               {#if toolBuilderOpen}
-                <div class="tool-builder-form stack" data-testid="add-tool-form">
+                <div
+                  class="tool-builder-form stack"
+                  data-testid="add-tool-form"
+                  id={toolBuilderId}
+                  use:handoffFocusOnUnmount={{
+                    container: () => composerEl,
+                    target: ['[data-add-tool]', promptTextarea]
+                  }}
+                >
                   <div class="route-grid">
                     <InputField label="Tool name" bind:value={newToolName} placeholder="lookup_order" class="mono" />
                     <InputField
@@ -1220,9 +1231,23 @@
       busy={running}
       disabled={Boolean(playground.plan.submissionError)}
     >
-      {#if playground.canCancel}<Button onclick={playground.cancel}>Cancel</Button>{/if}
+      {#if playground.canCancel}<span
+          use:handoffFocusOnUnmount={{
+            container: () => composerEl,
+            target: ['.composer-footer button[type="submit"]', promptTextarea]
+          }}
+        >
+          <Button onclick={playground.cancel}>Cancel</Button>
+        </span>{/if}
       {#if playground.hasOutput}
-        <Button onclick={playground.clearResult}>Clear</Button>
+        <span
+          use:handoffFocusOnUnmount={{
+            container: () => composerEl,
+            target: ['.composer-footer button[type="submit"]', promptTextarea]
+          }}
+        >
+          <Button onclick={playground.clearResult}>Clear</Button>
+        </span>
       {/if}
       <span class="shortcut-hint" aria-hidden="true">
         <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>↵</kbd>
