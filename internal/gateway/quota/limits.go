@@ -35,6 +35,10 @@ type Admission struct {
 	monthlyBudgetRejections     atomic.Int64
 	weeklyBudgetRejections      atomic.Int64
 	totalBudgetRejections       atomic.Int64
+	dailyBudgetThrottles        atomic.Int64
+	weeklyBudgetThrottles       atomic.Int64
+	monthlyBudgetThrottles      atomic.Int64
+	totalBudgetThrottles        atomic.Int64
 }
 
 func NewAdmission(limiter *admission.Limiter, shared *fleet.State, policy func() admission.OutagePolicy, log *slog.Logger) *Admission {
@@ -80,6 +84,37 @@ func (a *Admission) RecordRejection(dimension limits.Dimension) {
 
 func isCostDimension(dimension limits.Dimension) bool {
 	return dimension == limits.DimensionDailyCost || dimension == limits.DimensionWeeklyCost || dimension == limits.DimensionMonthlyCost || dimension == limits.DimensionTotalCost
+}
+
+func (a *Admission) BudgetThrottles(dimension limits.Dimension) int64 {
+	if a == nil {
+		return 0
+	}
+	switch dimension {
+	case limits.DimensionDailyCost:
+		return a.dailyBudgetThrottles.Load()
+	case limits.DimensionWeeklyCost:
+		return a.weeklyBudgetThrottles.Load()
+	case limits.DimensionMonthlyCost:
+		return a.monthlyBudgetThrottles.Load()
+	case limits.DimensionTotalCost:
+		return a.totalBudgetThrottles.Load()
+	}
+	return 0
+}
+
+func (a *Admission) recordThrottledAdmission(dimension limits.Dimension, owner string, percent int) {
+	switch dimension {
+	case limits.DimensionDailyCost:
+		a.dailyBudgetThrottles.Add(1)
+	case limits.DimensionWeeklyCost:
+		a.weeklyBudgetThrottles.Add(1)
+	case limits.DimensionMonthlyCost:
+		a.monthlyBudgetThrottles.Add(1)
+	case limits.DimensionTotalCost:
+		a.totalBudgetThrottles.Add(1)
+	}
+	a.Logger().Warn("budget exhausted; admitting request under throttled rate limits", "dimension", string(dimension), "owner", owner, "throttle_percent", percent)
 }
 
 func (a *Admission) recordSoftExhaustion(dimension limits.Dimension, owner string) {

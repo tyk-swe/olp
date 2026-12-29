@@ -13,7 +13,7 @@ import (
 )
 
 func (a *Admission) ReserveAggregateBudgets(ctx context.Context, applicable keyauthority.ApplicableLimits, ttl time.Duration, hold CostReservation, costChecked bool) (*admission.Lease, *fault.Error) {
-	boundaries := buildAggregateBoundaries(&applicable, ttl, hold)
+	boundaries := buildAggregateBoundaries(&applicable, ttl, hold, 0)
 	tracker := &pendingTracker{costChecked: costChecked}
 	if a.Ready() {
 		if failure := a.precheckCallerOwners(ctx, boundaries, tracker); failure != nil {
@@ -23,7 +23,7 @@ func (a *Admission) ReserveAggregateBudgets(ctx context.Context, applicable keya
 	return a.reserveCallerSequential(ctx, applicable.KeyID(), boundaries, tracker)
 }
 
-func buildAggregateBoundaries(l *keyauthority.ApplicableLimits, ttl time.Duration, hold CostReservation) []callerBoundary {
+func buildAggregateBoundaries(l *keyauthority.ApplicableLimits, ttl time.Duration, hold CostReservation, tokens int64) []callerBoundary {
 	var boundaries []callerBoundary
 	for b := range l.Aggregates {
 		account := b.Aggregate
@@ -32,14 +32,27 @@ func buildAggregateBoundaries(l *keyauthority.ApplicableLimits, ttl time.Duratio
 			label, param = "project attribution", "attribution_budgets."+account.Key+"."+account.Value
 		}
 		basis := b.Owner.Basis
-		request := hold.On(admission.Request{Lookup: b.Lookup, LeaseTTL: ttl, Cost: b.Budget})
+		request := hold.On(admission.Request{
+			Lookup:   b.Lookup,
+			LeaseTTL: ttl,
+			Cost:     b.Budget,
+			Rate:     admission.RateLimits{Tokens: tokens},
+		})
 		boundary := newCallerBoundary(request, b.Owner.ID, "", func(ex *limits.ExceededError) *fault.Error {
 			failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry)
-			failure.Message = "The " + label + " " + budgetKind(basis) + " was exhausted. Unpriced attempts accrue 0."
+			if isCostDimension(ex.Dimension) {
+				failure.Message = "The " + label + " " + budgetKind(basis) + " was exhausted. Unpriced attempts accrue 0."
+			} else {
+				failure.Message = "The " + label + " throttled rate limit was exceeded."
+			}
 			failure.Param = &param
 			return failure
 		})
 		boundary.softCost = b.Soft
+		boundary.throttleCost = b.EnforcementMode == "throttle"
+		boundary.throttlePercent = b.ThrottlePercent
+		boundary.throttleRPM = b.ThrottleRequestsPerMinute
+		boundary.throttleTPM = b.ThrottleTokensPerMinute
 		boundary.missingOwner = b.Owner.ID == ""
 		if account.Level == "attribution" {
 			boundary.missingOwner = l.ProjectID() == nil

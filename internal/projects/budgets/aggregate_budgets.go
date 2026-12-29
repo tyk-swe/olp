@@ -155,11 +155,11 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 func aggregateReportSQL(level string) string {
 	switch level {
 	case "organization":
-		return ledger.OrganizationBudgetSQL("p")
+		return `olp.budget_allowances((SELECT id FROM olp.aggregate_budget_accounts WHERE organization_id=p.id),COALESCE(p.budget_policy,'{}'::jsonb),` + ledger.OrganizationBudgetSQL("p") + `)`
 	case "project":
-		return ledger.ProjectBudgetSQL("p")
+		return `olp.budget_allowances((SELECT id FROM olp.aggregate_budget_accounts WHERE project_id=p.id AND attribution_key IS NULL),COALESCE(p.budget_policy,'{}'::jsonb),` + ledger.ProjectBudgetSQL("p") + `)`
 	default:
-		return ledger.InstallationBudgetSQL("p")
+		return `olp.budget_allowances((SELECT id FROM olp.aggregate_budget_accounts WHERE installation_id=p.id),COALESCE(p.budget_policy,'{}'::jsonb),` + ledger.InstallationBudgetSQL("p") + `)`
 	}
 }
 

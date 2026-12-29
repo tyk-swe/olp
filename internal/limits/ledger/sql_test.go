@@ -217,19 +217,24 @@ func TestReconcileCostWindowsSQLParity(t *testing.T) {
 
 			cols := finalSelectColumns(t, tc.query)
 			if tc.withTotal {
-				if len(cols) != 24 {
-					t.Fatalf("SELECT column count = %d, want 24", len(cols))
+				if len(cols) != 29 {
+					t.Fatalf("SELECT column count = %d, want 29", len(cols))
 				}
 				if cols[23] != "statement_timestamp()" {
 					t.Errorf("column 24 = %q, want statement_timestamp()", cols[23])
 				}
 				for _, want := range []string{
+					"prev_calendar AS MATERIALIZED (",
+					"rollover_calc AS (",
+					"rollover_saved AS (",
+					"pruned_rollovers AS (",
 					"GREATEST((SELECT daily_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
 					"GREATEST((SELECT monthly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
 					"GREATEST((SELECT weekly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
 					"a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end",
-					"UNION ALL SELECT id,'total',total_id,total_accrued,0,total_charged,0 FROM totals WHERE has_total",
-					fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%s GROUP BY r.%s, a.total_start, a.total_end ORDER BY r.%s", tc.storage.column, tc.storage.column, tc.storage.column),
+					"SELECT t.id,'total',t.total_id,",
+					"FROM totals t LEFT JOIN rollover_calc rc ON rc.id=t.id WHERE t.has_total",
+					fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%s LEFT JOIN rollover_calc rc ON rc.id=r.%s GROUP BY r.%s, a.total_start, a.total_end, a.rollover_cfg, rc.daily_credit, rc.monthly_credit, rc.weekly_credit, rc.total_credit ORDER BY r.%s", tc.storage.column, tc.storage.column, tc.storage.column, tc.storage.column),
 					"olp.custom_budget_window(",
 				} {
 					if !strings.Contains(tc.query, want) {
@@ -240,14 +245,13 @@ func TestReconcileCostWindowsSQLParity(t *testing.T) {
 					t.Error("reconciliation query must not use NULL::timestamptz for column 24")
 				}
 			} else {
-				if len(cols) != 18 {
-					t.Fatalf("SELECT column count = %d, want 18", len(cols))
+				if len(cols) != 22 {
+					t.Fatalf("SELECT column count = %d, want 22", len(cols))
 				}
 				for _, forbid := range []string{
 					"spend_reset_at",
 					"window_kind='total'",
 					"statement_timestamp()",
-					"JOIN accounts a ON a.id=r.",
 					"total_accrued",
 					"total_charged",
 				} {
@@ -255,7 +259,7 @@ func TestReconcileCostWindowsSQLParity(t *testing.T) {
 						t.Errorf("standard reconciliation query must not contain %q", forbid)
 					}
 				}
-				wantFrom := fmt.Sprintf("FROM reconciled r GROUP BY r.%s ORDER BY r.%s", tc.storage.column, tc.storage.column)
+				wantFrom := fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%s LEFT JOIN rollover_calc rc ON rc.id=r.%s GROUP BY r.%s, a.rollover_cfg, rc.daily_credit, rc.monthly_credit, rc.weekly_credit ORDER BY r.%s", tc.storage.column, tc.storage.column, tc.storage.column, tc.storage.column)
 				if !strings.Contains(tc.query, wantFrom) {
 					t.Errorf("standard reconciliation query missing %q", wantFrom)
 				}
@@ -300,9 +304,9 @@ func TestReconcileBuilderBranchMatrix(t *testing.T) {
 					}
 
 					cols := finalSelectColumns(t, query)
-					wantCols := 18
+					wantCols := 22
 					if withTotal {
-						wantCols = 24
+						wantCols = 29
 					}
 					if len(cols) != wantCols {
 						t.Errorf("SELECT column count = %d, want %d", len(cols), wantCols)

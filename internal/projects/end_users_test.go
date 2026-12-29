@@ -87,12 +87,12 @@ func TestNormalizeEndUserUpsertAndDigestOnlyInvariant(t *testing.T) {
 		t.Fatalf("unexpected canonical payload: %+v", canonical)
 	}
 
-	// Reject total_cost_limit and budget_duration consistent with normalizedShared.
+	// A duration always needs a total cap.
 	_, err = normalizeEndUserUpsert(digest, nil, &authority.AdmissionLimits{
-		TotalCostLimit: new("100.00"),
+		BudgetDuration: new("1h"),
 	}, false)
 	if err == nil {
-		t.Fatal("expected error for total_cost_limit")
+		t.Fatal("expected error for duration without a total limit")
 	}
 }
 

@@ -181,11 +181,11 @@ func TestProjectEndUsersBackwardCompatibilityWithLegacyPolicy(t *testing.T) {
 	}
 }
 
-func TestProjectEndUsersRejectsTotalCostLimit(t *testing.T) {
-	_, err := authority.CompileProjectEndUserEntry(nil, nil, authority.AdmissionLimits{
-		TotalCostLimit: new("100.00"),
+func TestProjectEndUsersSupportTotalCostLimit(t *testing.T) {
+	entry, err := authority.CompileProjectEndUserEntry(nil, nil, authority.AdmissionLimits{
+		TotalCostLimit: new("100.00"), BudgetDuration: new("24h"),
 	}, false)
-	if err == nil {
-		t.Fatal("expected error for total_cost_limit on project end-user entry")
+	if err != nil || !entry.HasLimits || entry.Limits.TotalCostLimit == nil || entry.Limits.BudgetDuration == nil {
+		t.Fatalf("custom end-user budget: %+v, %v", entry, err)
 	}
 }

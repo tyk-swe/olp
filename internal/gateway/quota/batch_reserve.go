@@ -28,7 +28,7 @@ func (a *Admission) reserveCallerBatch(ctx context.Context, keyID string, bounda
 		return joinBoundaryLeases(boundaries, leases), nil, true
 	}
 	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-		if boundaries[failIdx].softCost && isCostDimension(exceeded.Dimension) {
+		if (boundaries[failIdx].softCost || boundaries[failIdx].throttleCost) && isCostDimension(exceeded.Dimension) {
 			return nil, nil, false
 		}
 		a.RecordRejection(exceeded.Dimension)
@@ -100,6 +100,23 @@ func (a *Admission) reserveCallerBoundary(ctx context.Context, keyID string, bou
 		return lease, nil
 	}
 	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
+		if boundary.throttleCost && isCostDimension(exceeded.Dimension) {
+			throttled := boundary.throttledRateRequest()
+			if throttled.Rate.RequestsPerMinute == nil && throttled.Rate.TokensPerMinute == nil && throttled.Rate.MaxConcurrency == nil {
+				a.RecordRejection(exceeded.Dimension)
+				return nil, boundary.onExceeded(exceeded)
+			}
+			rateLease, rateErr := a.limiter.Reserve(decision, throttled)
+			if rateErr == nil {
+				a.recordThrottledAdmission(exceeded.Dimension, boundary.costOwner, boundary.throttlePercent)
+				return rateLease, nil
+			}
+			if rateExceeded, ok := errors.AsType[*limits.ExceededError](rateErr); ok {
+				a.RecordRejection(rateExceeded.Dimension)
+				return nil, boundary.onExceeded(rateExceeded)
+			}
+			return nil, a.Outage(cmp.Or(boundary.outageKeyID, keyID), false, rateErr)
+		}
 		if boundary.softCost && isCostDimension(exceeded.Dimension) {
 			a.recordSoftExhaustion(exceeded.Dimension, boundary.costOwner)
 			rate := boundary.request.Rate
@@ -122,4 +139,27 @@ func (a *Admission) reserveCallerBoundary(ctx context.Context, keyID string, bou
 		return nil, boundary.onExceeded(exceeded)
 	}
 	return nil, a.Outage(cmp.Or(boundary.outageKeyID, keyID), boundary.costBudgeted, err)
+}
+
+func scaleRateLimit(limit int64, percent int) *int64 {
+	scaled := max((limit*int64(percent))/100, 1)
+	return &scaled
+}
+
+func (b callerBoundary) throttledRateRequest() admission.Request {
+	rateOnly := b.request
+	rateOnly.Cost = nil
+	if rateOnly.Rate.RequestsPerMinute != nil {
+		rateOnly.Rate.RequestsPerMinute = scaleRateLimit(*rateOnly.Rate.RequestsPerMinute, b.throttlePercent)
+	} else if b.throttleRPM != nil {
+		rpm := *b.throttleRPM
+		rateOnly.Rate.RequestsPerMinute = &rpm
+	}
+	if rateOnly.Rate.TokensPerMinute != nil {
+		rateOnly.Rate.TokensPerMinute = scaleRateLimit(*rateOnly.Rate.TokensPerMinute, b.throttlePercent)
+	} else if b.throttleTPM != nil {
+		tpm := *b.throttleTPM
+		rateOnly.Rate.TokensPerMinute = &tpm
+	}
+	return rateOnly
 }

@@ -13,6 +13,10 @@ type callerBoundary struct {
 	tokenOwner             string
 	costBudgeted           bool
 	softCost               bool
+	throttleCost           bool
+	throttlePercent        int
+	throttleRPM            *int64
+	throttleTPM            *int64
 	isKey                  bool
 	tokenLimitMessage      string
 	onExceeded             func(*limits.ExceededError) *fault.Error
@@ -21,6 +25,16 @@ type callerBoundary struct {
 	missingOwner           bool
 	missingSequentialOwner bool
 	endUserFailure         *fault.Error
+}
+
+func (b *callerBoundary) setEnforcement(p keyauthority.AdmissionLimits) {
+	b.softCost = p.IsSoft()
+	b.throttleCost = p.IsThrottle()
+	if p.ThrottlePercent != nil {
+		b.throttlePercent = *p.ThrottlePercent
+	}
+	b.throttleRPM = p.ThrottleRequestsPerMinute
+	b.throttleTPM = p.ThrottleTokensPerMinute
 }
 
 func newCallerBoundary(request admission.Request, owner, tokenLimitMessage string, onExceeded func(*limits.ExceededError) *fault.Error) callerBoundary {
@@ -53,7 +67,7 @@ func (req KeyRequest) callerBoundaries(applicable *keyauthority.ApplicableLimits
 	if applicable.Policy(keyauthority.Agent).Limited() {
 		boundaries = append(boundaries, req.keyBoundary(applicable, keyauthority.Agent, false))
 	}
-	boundaries = append(boundaries, buildAggregateBoundaries(applicable, req.TTL, req.Cost)...)
+	boundaries = append(boundaries, buildAggregateBoundaries(applicable, req.TTL, req.Cost, req.Tokens)...)
 	boundaries = append(boundaries, req.endUserBoundaries(applicable)...)
 	if boundary, ok := req.routeBoundary(applicable); ok {
 		boundaries = append(boundaries, boundary)
@@ -63,7 +77,7 @@ func (req KeyRequest) callerBoundaries(applicable *keyauthority.ApplicableLimits
 		boundary := newCallerBoundary(request, owner, "This request exceeds the budget group token limit.", func(ex *limits.ExceededError) *fault.Error {
 			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry), "budget group", "budget_group")
 		})
-		boundary.softCost = applicable.Policy(keyauthority.Group).IsSoft()
+		boundary.setEnforcement(applicable.Policy(keyauthority.Group))
 		boundary.tokenFirst = true
 		boundaries = append(boundaries, boundary)
 	}
@@ -90,7 +104,7 @@ func (req KeyRequest) keyBoundary(l *keyauthority.ApplicableLimits, scope keyaut
 		failure.Rate = ex.Rate
 		return failure
 	})
-	boundary.softCost = l.Policy(scope).IsSoft()
+	boundary.setEnforcement(l.Policy(scope))
 	boundary.outageKeyID = owner
 	boundary.tokenFirst = true
 	return boundary

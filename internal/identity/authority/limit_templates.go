@@ -64,6 +64,9 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 	if a.EnforcementMode == "" {
 		a.EnforcementMode = b.EnforcementMode
 	}
+	if a.ThrottlePercent == nil {
+		a.ThrottlePercent = b.ThrottlePercent
+	}
 	minimum := func(a, b *int64) *int64 {
 		if a == nil || (b != nil && *b < *a) {
 			return b
@@ -93,31 +96,41 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		budgetDuration = nil
 	}
 	return AdmissionLimits{
-		RequestsPerMinute: minimum(a.RequestsPerMinute, b.RequestsPerMinute),
-		TokensPerMinute:   minimum(a.TokensPerMinute, b.TokensPerMinute),
-		MaxConcurrency:    minimum(a.MaxConcurrency, b.MaxConcurrency),
-		DailyCostLimit:    money(a.DailyCostLimit, b.DailyCostLimit),
-		MonthlyCostLimit:  money(a.MonthlyCostLimit, b.MonthlyCostLimit),
-		WeeklyCostLimit:   money(a.WeeklyCostLimit, b.WeeklyCostLimit),
-		TotalCostLimit:    totalLimit,
-		BudgetDuration:    budgetDuration,
-		CostBasis:         a.CostBasis,
-		EnforcementMode:   a.EnforcementMode,
+		RequestsPerMinute:         minimum(a.RequestsPerMinute, b.RequestsPerMinute),
+		TokensPerMinute:           minimum(a.TokensPerMinute, b.TokensPerMinute),
+		MaxConcurrency:            minimum(a.MaxConcurrency, b.MaxConcurrency),
+		DailyCostLimit:            money(a.DailyCostLimit, b.DailyCostLimit),
+		MonthlyCostLimit:          money(a.MonthlyCostLimit, b.MonthlyCostLimit),
+		WeeklyCostLimit:           money(a.WeeklyCostLimit, b.WeeklyCostLimit),
+		TotalCostLimit:            totalLimit,
+		BudgetDuration:            budgetDuration,
+		CostBasis:                 a.CostBasis,
+		EnforcementMode:           a.EnforcementMode,
+		ThrottlePercent:           a.ThrottlePercent,
+		ThrottleRequestsPerMinute: minimum(a.ThrottleRequestsPerMinute, b.ThrottleRequestsPerMinute),
+		ThrottleTokensPerMinute:   minimum(a.ThrottleTokensPerMinute, b.ThrottleTokensPerMinute),
+		RolloverOverspend:         a.RolloverOverspend || b.RolloverOverspend,
+		RolloverUnusedCap:         money(a.RolloverUnusedCap, b.RolloverUnusedCap),
 	}
 }
 
 func (p KeyPolicy) AdmissionLimits() AdmissionLimits {
 	return AdmissionLimits{
-		RequestsPerMinute: p.RequestsPerMinute,
-		TokensPerMinute:   p.TokensPerMinute,
-		MaxConcurrency:    p.MaxConcurrency,
-		DailyCostLimit:    p.DailyCostLimit,
-		MonthlyCostLimit:  p.MonthlyCostLimit,
-		WeeklyCostLimit:   p.WeeklyCostLimit,
-		TotalCostLimit:    p.TotalCostLimit,
-		BudgetDuration:    p.BudgetDuration,
-		CostBasis:         p.CostBasis,
-		EnforcementMode:   p.EnforcementMode,
+		RequestsPerMinute:         p.RequestsPerMinute,
+		TokensPerMinute:           p.TokensPerMinute,
+		MaxConcurrency:            p.MaxConcurrency,
+		DailyCostLimit:            p.DailyCostLimit,
+		MonthlyCostLimit:          p.MonthlyCostLimit,
+		WeeklyCostLimit:           p.WeeklyCostLimit,
+		TotalCostLimit:            p.TotalCostLimit,
+		BudgetDuration:            p.BudgetDuration,
+		CostBasis:                 p.CostBasis,
+		EnforcementMode:           p.EnforcementMode,
+		ThrottlePercent:           p.ThrottlePercent,
+		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
+		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
+		RolloverOverspend:         p.RolloverOverspend,
+		RolloverUnusedCap:         p.RolloverUnusedCap,
 	}
 }
 
@@ -161,6 +174,12 @@ func (a *Authority) BindLimitTemplates(t LimitTemplates) error {
 	a.Policy.WeeklyCostLimit = local.WeeklyCostLimit
 	a.Policy.TotalCostLimit, a.Policy.BudgetDuration = local.TotalCostLimit, local.BudgetDuration
 	a.Policy.CostBasis = local.CostBasis
+	a.Policy.EnforcementMode = local.EnforcementMode
+	a.Policy.ThrottlePercent = local.ThrottlePercent
+	a.Policy.ThrottleRequestsPerMinute = local.ThrottleRequestsPerMinute
+	a.Policy.ThrottleTokensPerMinute = local.ThrottleTokensPerMinute
+	a.Policy.RolloverOverspend = local.RolloverOverspend
+	a.Policy.RolloverUnusedCap = local.RolloverUnusedCap
 	if a.Policy.EndUserPolicy, err = t.EndUser(a.Policy.EndUserPolicy); err != nil {
 		return err
 	}
