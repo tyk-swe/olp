@@ -7,7 +7,7 @@ import type { MCPServer } from '#lib/features/agents/servers/serverApi.js';
 import { mcpServer } from '#lib/features/agents/test/fixtures.js';
 import GrantsPage from './GrantsPage.svelte';
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 
 const configuredServer: MCPServer = mcpServer({
   oauth: {
