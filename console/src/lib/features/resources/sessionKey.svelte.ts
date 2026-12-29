@@ -19,7 +19,10 @@ export const resourceSessionKey = {
     return credential;
   },
   set value(next: string) {
-    if (!next) return clear();
+    if (!next) {
+      clear();
+      return;
+    }
     unsubscribe ??= authLifecycle.onPrincipalChange(clear);
     credential = next;
   },
