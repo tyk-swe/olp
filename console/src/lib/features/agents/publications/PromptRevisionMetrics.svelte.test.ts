@@ -181,7 +181,9 @@ it('scopes Promote 100% busy state to revision:label and shows a dismissible dan
   expect(target.textContent).toContain('rev-1111');
 
   // Error callout is dismissible.
+  findButton(target, 'Dismiss')!.focus();
   clickButton(target, 'Dismiss');
+  await eventually(() => expect(document.activeElement).toBe(findButton(target, 'Refresh')));
   expect(target.querySelector('[role="alert"]')).toBeNull();
   expect(target.querySelectorAll('tbody tr')).toHaveLength(2);
 });

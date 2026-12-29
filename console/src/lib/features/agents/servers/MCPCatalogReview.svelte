@@ -1,22 +1,17 @@
 <script lang="ts">
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { stateLabel } from '#lib/format.js';
   import { approveServerCatalog, previewServerCatalog, type MCPCatalogPreview, type MCPServer } from './serverApi.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
 
-  let {
-    current,
-    canApprove,
-    onsaved
-  }: {
-    current: MCPServer;
-    canApprove: () => boolean | Promise<boolean>;
-    onsaved: (server: MCPServer) => Promise<void>;
-  } = $props();
+  let { current, onsaved }: { current: MCPServer; onsaved: (server: MCPServer) => Promise<void> } = $props();
+  let panel = $state<HTMLElement>();
   let review = $state<MCPCatalogPreview | null>(null);
   const client = useQueryClient();
   const preview = useAction();
@@ -31,6 +26,17 @@
       review.discovered_protocol_version === review.saved_protocol_version
   );
 
+  export function isBusy() {
+    return busy;
+  }
+
+  guardUnsavedChanges(() => busy, {
+    includeSearch: true,
+    title: 'Leave while catalog request is running?',
+    body: 'A live catalog request is still in progress. Leave this tab anyway?',
+    confirmLabel: 'Leave anyway'
+  });
+
   function runPreview() {
     return preview.run(
       () => previewServerCatalog(current.id),
@@ -40,23 +46,26 @@
       }
     );
   }
-  async function runApproval() {
-    if (!review || !(await canApprove())) return;
-    return approval.submit(
+  async function runApproval(origin: HTMLButtonElement) {
+    if (!review) return;
+    await approval.submit(
       review,
       (input, requestId) => approveServerCatalog(input, requestId),
       async (server) => {
+        review = null;
         await onsaved(server);
       }
     );
+    // Preview remains disabled until the saved server and its queries have refreshed.
+    if (!review) void restoreFocusAfterUnmount('[data-preview-catalog]', { origin, container: panel });
   }
   const schema = (value: unknown) => JSON.stringify(value, null, 2);
 </script>
 
-<section class="stack-card">
+<section class="stack-card" bind:this={panel}>
   <h3>Live catalog review</h3>
   <div class="page-actions">
-    <Button disabled={busy} aria-busy={preview.busy} onclick={runPreview}>
+    <Button data-preview-catalog disabled={busy} aria-busy={preview.busy} onclick={runPreview}>
       {review ? 'Preview again' : 'Preview live catalog'}
     </Button>
   </div>
@@ -65,7 +74,7 @@
   {/if}
   <FormErrorSummary message={preview.error} />
   {#if review}
-    <p class="inline-status">
+    <p class="inline-status" role="status">
       Certified revision {review.revision} uses protocol
       {review.saved_protocol_version} with digest
       <code>{review.saved_digest}</code>. The live server uses protocol
@@ -73,7 +82,7 @@
       <code>{review.discovered_digest}</code>.
     </p>
     {#if unchanged}
-      <p>The live catalog matches the certified catalog.</p>
+      <p role="status">The live catalog matches the certified catalog.</p>
     {/if}
     {#if review.added.length}
       <h4>Added tools</h4>
@@ -126,7 +135,12 @@
     {/if}
     {#if !unchanged}
       <div class="page-actions">
-        <Button variant="primary" disabled={busy} aria-busy={approval.busy} onclick={runApproval}>
+        <Button
+          variant="primary"
+          disabled={busy}
+          aria-busy={approval.busy}
+          onclick={(event) => void runApproval(event.currentTarget)}
+        >
           Approve and certify
         </Button>
       </div>

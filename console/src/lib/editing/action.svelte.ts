@@ -46,15 +46,19 @@ export function useAction<Field extends string = never>(
   let fieldErrors = $state.raw<FieldErrors<Field>>({});
   let conflict = $state(false);
   let epoch = 0;
+  let controller: AbortController | null = null;
   function dismiss() {
     error = '';
     fieldErrors = {};
   }
   function cancel() {
+    const active = controller;
+    controller = null;
     epoch += 1;
     activeKey = null;
     dismiss();
     conflict = false;
+    active?.abort();
   }
   const capture = lifetime === 'authentication' ? useAuthenticationLifetime() : usePrincipalLifetime(cancel);
   return {
@@ -85,7 +89,7 @@ export function useAction<Field extends string = never>(
       return validation.ok;
     },
     async run<T>(
-      send: () => Promise<T>,
+      send: (signal: AbortSignal) => Promise<T>,
       accept?: (value: T, current: () => boolean) => void | Promise<void>,
       feedback: ActionFeedback<Field> = {}
     ): Promise<boolean> {
@@ -93,13 +97,15 @@ export function useAction<Field extends string = never>(
       const alive = capture();
       const runEpoch = epoch;
       const current = () => alive() && epoch === runEpoch;
+      const runController = new AbortController();
+      controller = runController;
       activeKey = feedback.key ?? 'submit';
       error = '';
       fieldErrors = {};
       conflict = false;
       let stage: Stage = 'send';
       try {
-        const value = await send();
+        const value = await send(runController.signal);
         if (current()) {
           stage = 'accept';
           await accept?.(value, current);
@@ -119,6 +125,7 @@ export function useAction<Field extends string = never>(
         }
         return false;
       } finally {
+        if (controller === runController) controller = null;
         if (current()) activeKey = null;
       }
     }

@@ -770,16 +770,9 @@
     display: inline-flex;
     min-height: var(--control-height-sm);
     align-items: center;
-    color: var(--foreground-muted);
-    font-size: var(--text-control-sm);
-    font-weight: 500;
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 4px;
   }
   @media (hover: hover) {
-    .provider-link:hover,
-    .requests-link:hover {
+    .provider-link:hover {
       color: var(--foreground);
       text-decoration-color: currentColor;
     }

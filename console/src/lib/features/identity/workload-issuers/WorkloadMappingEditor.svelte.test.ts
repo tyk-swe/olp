@@ -1,4 +1,4 @@
-import { flushSync } from 'svelte';
+import { flushSync, tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { mountWithState } from '#test/mount.js';
 import WorkloadMappingEditor from './WorkloadMappingEditor.svelte';
@@ -73,5 +73,70 @@ describe('WorkloadMappingEditor focus handoff', () => {
 
     expect(ruleRemoveButtons()).toHaveLength(0);
     expect(document.activeElement).toBe(target.querySelector<HTMLButtonElement>('[data-add-rule]'));
+  });
+
+  it('inserts claim pointer presets, shows visible column labels, and avoids duplicating existing pointers', async () => {
+    const initialValue = JSON.stringify([
+      {
+        name: 'build',
+        match: { '/repository': 'tyk-swe/olp' },
+        project_id: 'custom-project-uuid',
+        limit_template: 'custom-template',
+        route_groups: ['generation', 'custom-group'],
+        scopes: ['inference'],
+        allow_provider_state: false
+      }
+    ]);
+
+    const { target } = mountWithState(WorkloadMappingEditor, { value: initialValue }, { attach: true });
+    flushSync();
+
+    const card = target.querySelector<HTMLElement>('.rule-card')!;
+    const headers = card.querySelector('.match-headers');
+    expect(headers?.textContent).toContain('Claim pointer');
+    expect(headers?.textContent).toContain('Expected value');
+
+    // Clicking an unused preset appends a new match row and focuses its expected value input
+    const refChip = card.querySelector<HTMLButtonElement>('[data-claim-preset="/ref"]')!;
+    refChip.click();
+    flushSync();
+    await tick();
+
+    const jsonTextarea = target.querySelector<HTMLTextAreaElement>('textarea[rows="17"]')!;
+    expect(JSON.parse(jsonTextarea.value)[0].match).toEqual({ '/repository': 'tyk-swe/olp', '/ref': '' });
+    expect((document.activeElement as HTMLInputElement).placeholder).toBe('example/repository');
+
+    // Adding an empty match row and clicking a preset populates that empty row instead of creating a third empty one
+    card.querySelector<HTMLButtonElement>('[data-add-match]')!.click();
+    flushSync();
+    const k8sChip = card.querySelector<HTMLButtonElement>('[data-claim-preset="/kubernetes.io/namespace"]')!;
+    k8sChip.click();
+    flushSync();
+    await tick();
+
+    expect(card.querySelectorAll('.match-row')).toHaveLength(3);
+    expect(JSON.parse(jsonTextarea.value)[0].match).toEqual({
+      '/repository': 'tyk-swe/olp',
+      '/ref': '',
+      '/kubernetes.io/namespace': ''
+    });
+
+    // Clicking an already-present preset focuses its expected value without duplicating the row
+    const repoChip = card.querySelector<HTMLButtonElement>('[data-claim-preset="/repository"]')!;
+    repoChip.click();
+    flushSync();
+    await tick();
+
+    expect(card.querySelectorAll('.match-row')).toHaveLength(3);
+    expect((document.activeElement as HTMLInputElement).value).toBe('tyk-swe/olp');
+
+    // Preserves custom/unknown project_id, limit_template, and route_groups in serialized JSON
+    expect(JSON.parse(jsonTextarea.value)[0]).toEqual(
+      expect.objectContaining({
+        project_id: 'custom-project-uuid',
+        limit_template: 'custom-template',
+        route_groups: ['generation', 'custom-group']
+      })
+    );
   });
 });

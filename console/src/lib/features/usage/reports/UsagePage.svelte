@@ -10,7 +10,13 @@
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { usageActivity, usageTelemetry, usageTelemetryBreakdown } from '#lib/domain/usage/api.js';
+  import {
+    usageActivity,
+    usageFeedback,
+    usageFeedbackBreakdown,
+    usageTelemetry,
+    usageTelemetryBreakdown
+  } from '#lib/domain/usage/api.js';
   import {
     cacheStatistics,
     cacheStatisticsFilters,
@@ -25,8 +31,7 @@
   import { completenessFromSummary } from './completenessPresentation.js';
   import UsageCompletenessStatus from './UsageCompletenessStatus.svelte';
   import { errorMessage } from '#lib/management/http.js';
-  import { downloadBlob } from '#lib/download.js';
-  import { readResult } from '#lib/editing/result.js';
+  import { useExportController } from '#lib/editing/exportController.svelte.js';
 
   import {
     applyUsageDraft,
@@ -55,9 +60,12 @@
   let draft = $state(usageDraft(defaultUsageState()));
   let validation = $state<string | null>(null);
 
+  const exports = useExportController({ csv: { label: 'CSV', fallback: 'The export could not be created.' } });
+
   $effect(() => {
     draft = usageDraft(applied);
     validation = null;
+    exports.reset();
   });
   $effect(() => {
     if (!urlProblem && page.url.search !== `?${usageSearch(applied)}`) {
@@ -68,6 +76,7 @@
   const role = useRole();
   const canViewCacheStats = $derived(role.allows('GET /api/v1/cache/statistics'));
   const canViewTelemetry = $derived(role.allows('GET /api/v1/usage/telemetry'));
+  const canViewFeedback = $derived(role.allows('GET /api/v1/usage/feedback'));
 
   const queryClient = useQueryClient();
   const usage = createQuery(() => {
@@ -110,6 +119,26 @@
     };
   });
 
+  const feedback = createQuery(() => {
+    const snapshot = { filters: applied.filters, granularity: applied.granularity };
+    return {
+      queryKey: usageKeys.feedback(JSON.stringify(snapshot)),
+      enabled: !urlProblem && canViewFeedback,
+      notifyOnChangeProps: 'all',
+      queryFn: ({ signal }) => usageFeedback(snapshot.filters, snapshot.granularity, signal)
+    };
+  });
+
+  const feedbackBreakdown = createQuery(() => {
+    const snapshot = { filters: applied.filters, dimension: applied.dimension };
+    return {
+      queryKey: usageKeys.feedbackBreakdown(JSON.stringify(snapshot)),
+      enabled: !urlProblem && canViewFeedback,
+      notifyOnChangeProps: 'all',
+      queryFn: ({ signal }) => usageFeedbackBreakdown(snapshot.filters, snapshot.dimension, signal)
+    };
+  });
+
   const cacheStats = createQuery(() => {
     const filters = cacheStatisticsFilters(applied.filters);
     return {
@@ -123,6 +152,7 @@
   const refreshing = $derived(
     usage.isFetching ||
       (canViewTelemetry && (telemetry.isFetching || telemetryBreakdown.isFetching)) ||
+      (canViewFeedback && (feedback.isFetching || feedbackBreakdown.isFetching)) ||
       (canViewCacheStats && cacheStats.isFetching)
   );
 
@@ -131,6 +161,10 @@
     if (canViewTelemetry) {
       void telemetry.refetch();
       void telemetryBreakdown.refetch();
+    }
+    if (canViewFeedback) {
+      void feedback.refetch();
+      void feedbackBreakdown.refetch();
     }
     if (canViewCacheStats) void cacheStats.refetch();
     void queryClient.invalidateQueries({ queryKey: usageKeys.unpriced(applied.filters) });
@@ -148,27 +182,23 @@
   function apply(range?: Pick<UsageState['filters'], 'start' | 'end'>) {
     const state = range ? readUsageState(draftToSearchParams(draft, range), applied) : applyUsageDraft(draft, applied);
     validation = usageProblem(state);
-    if (!validation) void showUsage(state);
+    if (!validation) {
+      exports.reset();
+      void showUsage(state);
+    }
   }
 
   function clear() {
+    exports.reset();
     void showUsage(clearedUsageState(draft, new Date(), applied.metric ?? 'requests'));
   }
 
-  let exporting = $state(false);
-  let exportError = $state('');
-
-  async function exportCsv() {
-    if (exporting) return;
-    exporting = true;
-    exportError = '';
-    const result = await readResult(() => exportUsageCsv(applied.filters, applied.dimension));
-    exporting = false;
-    if (!result.ok) {
-      exportError = errorMessage(result.error, 'The export could not be created.');
-      return;
-    }
-    downloadBlob(new Blob([result.value], { type: 'text/csv' }), 'olp-usage.csv');
+  function exportCsv() {
+    void exports.run('csv', {
+      fetch: (signal) => exportUsageCsv(applied.filters, applied.dimension, signal),
+      filename: 'olp-usage.csv',
+      type: 'text/csv'
+    });
   }
 </script>
 
@@ -183,13 +213,15 @@
   <div class="page-actions">
     {@render children?.()}
     <Button onclick={refreshUsage} busy={refreshing} disabled={Boolean(urlProblem)}>Refresh</Button>
-    <Button onclick={exportCsv} busy={exporting} disabled={Boolean(urlProblem)}>
-      {exporting ? 'Exporting…' : 'Download CSV'}
+    <Button onclick={exportCsv} busy={exports.busy('csv')} disabled={Boolean(urlProblem)}>
+      {exports.busy('csv') ? 'Exporting…' : 'Download CSV'}
     </Button>
   </div>
 </div>
-{#if exportError}<div class="problem-row">
-    <Callout tone="danger">{exportError}</Callout>
+{#if exports.hasErrors}<div class="problem-row stack">
+    {#each exports.errors as problem (problem.slot)}
+      <Callout tone="danger" title={`${problem.label} export failed`}>{problem.message}</Callout>
+    {/each}
   </div>{/if}
 <UsageFilterForm bind:draft {hasNarrowingFilters} onApply={apply} onReset={clear} />
 
@@ -217,6 +249,8 @@
           cacheStats={canViewCacheStats ? cacheStats : undefined}
           telemetry={canViewTelemetry ? telemetry : undefined}
           telemetryBreakdown={canViewTelemetry ? telemetryBreakdown : undefined}
+          feedback={canViewFeedback ? feedback : undefined}
+          feedbackBreakdown={canViewFeedback ? feedbackBreakdown : undefined}
           onMetricChange={changeMetric}
         />
       {/if}

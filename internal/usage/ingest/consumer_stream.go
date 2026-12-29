@@ -101,13 +101,13 @@ func (r *consumerRun) autoClaim(ctx context.Context, start string) (*autoClaimPa
 	return parseAutoClaimReply(reply, r.policy.batchSize)
 }
 
-// acknowledge retires one delivery after its transaction committed. It runs on
+// acknowledge retires deliveries after their transactions committed. It runs on
 // a context that outlives shutdown: the work is already durable, and leaving
 // the entry pending would only earn a duplicate delivery later.
-func (r *consumerRun) acknowledge(ctx context.Context, id string) error {
+func (r *consumerRun) acknowledge(ctx context.Context, ids []string) error {
 	command, cancel := context.WithTimeout(context.WithoutCancel(ctx), consumerCommandTimeout)
 	defer cancel()
-	reply, err := r.evalScript(command, ackDeleteScript, "1", r.stream, consumerGroup, id)
+	reply, err := r.evalScript(command, ackDeleteScript, "1", append([]string{r.stream, consumerGroup}, ids...)...)
 	if err != nil {
 		return fmt.Errorf("acknowledge request metadata delivery: %w", err)
 	}
@@ -117,7 +117,7 @@ func (r *consumerRun) acknowledge(ctx context.Context, id string) error {
 	}
 	for _, count := range counts {
 		value, ok := count.(int64)
-		if !ok || value < 0 || value > 1 {
+		if !ok || value < 0 || value > int64(len(ids)) {
 			return protocolError("invalid stream acknowledgement reply")
 		}
 	}

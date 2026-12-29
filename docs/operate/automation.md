@@ -283,6 +283,8 @@ fails and lists the failed fixture IDs in the error. See
 
 ## Configuration promotion
 
+Before exporting prompts, check the [revision labels](../use/agents.md#toolsets-agents-and-prompts). A label split across multiple revisions stops export with `422 non_portable_reference`. Plan the rollout before assigning a single revision for export. Changing a live label also changes which revision serves traffic.
+
 Export, plan, and apply operate on nonsecret desired state (`openllmproxy.dev/config/v2`) rather than database backups. Resources match by natural names (case-insensitive for projects and providers, exact-case for routes, models, and credential references). The canonical SHA-256 digest excludes `exported_at`. The destination digest also includes the versions of open route drafts that apply can replace. Export writes active providers (or drafts when inactive), latest published route revisions including retired ones, and effective prices.
 
 | Section | Contents promoted |

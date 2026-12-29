@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
@@ -8,7 +9,7 @@
   import JsonField from '#lib/components/JsonField.svelte';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { FIELDS } from '#lib/copy/glossary.js';
-  import { limitTemplateOptions } from '#lib/domain/options.js';
+  import { limitTemplateOptions, projectOptions, routeGroupOptions } from '#lib/domain/options.js';
   import { isJsonObject, parseJson } from '#lib/editing/json.js';
   import type { components } from '#lib/management/schema.js';
   import { defaultIssuerMappings } from './api';
@@ -24,6 +25,8 @@
     { value: 'traces_write', label: 'Traces write' },
     { value: 'delegate', label: 'Delegate' }
   ];
+
+  const CLAIM_PRESETS = ['/repository', '/ref', '/sub', '/kubernetes.io/namespace'] as const;
 
   const STRUCTURED_KEYS = new Set([
     'name',
@@ -223,6 +226,33 @@
     );
   }
 
+  async function insertClaimPreset(cardId: number, pointer: string) {
+    const card = cards.find((item) => item.id === cardId);
+    if (!card) return;
+    const existing = card.matches.find((row) => row.key.trim() === pointer);
+    let targetMatchId: number;
+    if (existing) {
+      targetMatchId = existing.id;
+    } else {
+      const emptyRow = card.matches.find((row) => row.key.trim() === '');
+      if (emptyRow) {
+        targetMatchId = emptyRow.id;
+        updateCard(cardId, (current) => ({
+          ...current,
+          matches: current.matches.map((row) => (row.id === emptyRow.id ? { ...row, key: pointer } : row))
+        }));
+      } else {
+        targetMatchId = nextMatchId++;
+        updateCard(cardId, (current) => ({
+          ...current,
+          matches: [...current.matches, { id: targetMatchId, key: pointer, value: '' }]
+        }));
+      }
+    }
+    await tick();
+    document.getElementById(`${uid}-val-${targetMatchId}`)?.focus();
+  }
+
   function updateMatchRow(cardId: number, matchId: number, patch: Partial<Pick<MatchRow, 'key' | 'value'>>) {
     updateCard(cardId, (card) => ({
       ...card,
@@ -296,14 +326,22 @@
                   placeholder="build"
                   oninput={(event) => updateCard(card.id, (c) => ({ ...c, name: event.currentTarget.value }))}
                 />
-                <InputField
-                  label="Project ID"
-                  class="mono"
-                  value={card.projectId}
-                  {disabled}
-                  placeholder="00000000-0000-0000-0000-000000000000"
-                  oninput={(event) => updateCard(card.id, (c) => ({ ...c, projectId: event.currentTarget.value }))}
-                />
+                <FormField label="Project">
+                  {#snippet control(attributes)}
+                    <EntityPicker
+                      {...attributes}
+                      source={projectOptions}
+                      emptyLabel="Choose a project"
+                      placeholder="Search projects…"
+                      allowCustom
+                      {disabled}
+                      manualLabel="Enter project ID"
+                      manualPlaceholder="00000000-0000-0000-0000-000000000000"
+                      value={card.projectId}
+                      onchange={(next) => updateCard(card.id, (c) => ({ ...c, projectId: next }))}
+                    />
+                  {/snippet}
+                </FormField>
                 {#if cardProjectId}
                   <FormField label="Limit template">
                     {#snippet control(attributes)}
@@ -333,20 +371,60 @@
                       updateCard(card.id, (c) => ({ ...c, limitTemplate: event.currentTarget.value }))}
                   />
                 {/if}
-                <InputField
-                  label="Route groups"
-                  value={card.routeGroupsText}
-                  {disabled}
-                  placeholder="generation, embeddings"
-                  oninput={(event) =>
-                    updateCard(card.id, (c) => ({ ...c, routeGroupsText: event.currentTarget.value }))}
-                />
+                {#if cardProjectId}
+                  <FormField label="Route groups">
+                    {#snippet control(attributes)}
+                      {#key cardProjectId}
+                        <EntityPicker
+                          {...attributes}
+                          multiple
+                          allowCustom
+                          source={routeGroupOptions(cardProjectId)}
+                          emptyLabel="Search route groups…"
+                          placeholder="Search route groups…"
+                          manualLabel="Enter route group names"
+                          manualPlaceholder="generation, embeddings"
+                          {disabled}
+                          value={card.routeGroupsText}
+                          onchange={(next) => updateCard(card.id, (c) => ({ ...c, routeGroupsText: next }))}
+                        />
+                      {/key}
+                    {/snippet}
+                  </FormField>
+                {:else}
+                  <InputField
+                    label="Route groups"
+                    value={card.routeGroupsText}
+                    {disabled}
+                    placeholder="generation, embeddings"
+                    oninput={(event) =>
+                      updateCard(card.id, (c) => ({ ...c, routeGroupsText: event.currentTarget.value }))}
+                  />
+                {/if}
               </div>
 
               <div class="matches-section" role="group" aria-labelledby="{uid}-matches-{card.id}">
                 <p class="group-heading" id="{uid}-matches-{card.id}">Claim matches</p>
+                <div class="claim-presets" role="group" aria-label="Common claim pointers for rule {index + 1}">
+                  {#each CLAIM_PRESETS as preset (preset)}
+                    <button
+                      type="button"
+                      class="claim-preset-chip"
+                      data-claim-preset={preset}
+                      {disabled}
+                      onclick={() => void insertClaimPreset(card.id, preset)}
+                    >
+                      + {preset}<span class="sr-only">{` for rule ${index + 1}`}</span>
+                    </button>
+                  {/each}
+                </div>
                 {#if card.matches.length > 0}
                   <div class="match-rows">
+                    <div class="match-headers" aria-hidden="true">
+                      <span>Claim pointer</span>
+                      <span>Expected value</span>
+                      <span class="match-header-spacer"></span>
+                    </div>
                     {#each card.matches as row, matchIndex (row.id)}
                       <div class="match-row">
                         <div class="match-input">
@@ -512,7 +590,7 @@
 
   .rule-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
     gap: 0.75rem;
   }
 
@@ -527,9 +605,66 @@
     font-weight: 500;
   }
 
+  .claim-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .claim-preset-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    color: var(--foreground-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    line-height: 1.35;
+    cursor: pointer;
+    transition:
+      background-color var(--duration-press) var(--ease-out),
+      border-color var(--duration-press) var(--ease-out),
+      color var(--duration-press) var(--ease-out);
+  }
+
+  .claim-preset-chip:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
+
+  .claim-preset-chip:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .claim-preset-chip:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
   .match-rows {
     display: grid;
     gap: 0.5rem;
+  }
+
+  .match-headers {
+    display: grid;
+    grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 1.4fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .match-header-spacer {
+    min-width: 4rem;
   }
 
   .match-row {
@@ -571,6 +706,10 @@
   }
 
   @media (max-width: 36rem) {
+    .match-headers {
+      display: none;
+    }
+
     .match-row {
       grid-template-columns: minmax(0, 1fr);
     }

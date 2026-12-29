@@ -154,6 +154,35 @@
           },
           {
             "$ref": "#/components/parameters/RequestHasPayload"
+          },
+          {
+            "description": "Filter requests that evaluated the specified guardrail check identifier.",
+            "in": "query",
+            "name": "guardrail_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter requests by guardrail decision outcome.",
+            "in": "query",
+            "name": "guardrail_outcome",
+            "required": false,
+            "schema": {
+              "enum": [
+                "passed",
+                "blocked",
+                "redacted",
+                "masked",
+                "annotated",
+                "monitored",
+                "failed_open",
+                "failed_closed",
+                "skipped"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {

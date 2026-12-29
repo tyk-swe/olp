@@ -4,6 +4,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import Callout from '#lib/components/Callout.svelte';
+  import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -135,22 +136,6 @@
       { key: 'refresh' }
     );
   }
-
-  async function revoke() {
-    const selected = review;
-    if (!selected) return;
-    refreshAction.dismiss();
-    const ok = await mcpAction.run(
-      () => revokeMCPExecutable(selected),
-      () => {
-        review = { ...selected, permitted: false };
-        acknowledged = false;
-        notify('MCP permission was revoked');
-      },
-      { key: 'revoke' }
-    );
-    if (ok) await refreshReview(selected.name);
-  }
 </script>
 
 {#if canManage}
@@ -219,9 +204,26 @@
         <p><code>{review.digest}</code></p>
         {#if review.permitted}<p role="status">This digest is permitted for MCP execution</p>
           <div class="form-actions">
-            <Button variant="danger" disabled={busy} busy={mcpAction.key === 'revoke'} onclick={revoke}>
-              Revoke MCP permission
-            </Button>
+            <ConfirmAction
+              danger
+              label="Revoke MCP permission"
+              description={`Revoke native execution permission for ${review.name} (${shortDigest(review.digest)}). Servers using this digest will no longer be permitted to run.`}
+              identity={`${review.name}:${review.digest}`}
+              disabled={busy}
+              run={async () => {
+                if (!review) return;
+                refreshAction.dismiss();
+                await revokeMCPExecutable(review);
+              }}
+              done={async () => {
+                if (!review) return;
+                const name = review.name;
+                review = { ...review, permitted: false };
+                acknowledged = false;
+                notify('MCP permission was revoked');
+                await refreshReview(name);
+              }}
+            />
           </div>
         {:else}
           <label class="check-field">
