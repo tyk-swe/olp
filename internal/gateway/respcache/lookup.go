@@ -161,7 +161,7 @@ func (s *Service) address(c *State, x *Request, candidate subject) (address, boo
 	if !ok {
 		return address{}, false
 	}
-	space := cache.Space{Project: project, Route: x.Route.ID, NamedRoute: x.Named.ID, Scope: c.scope(x, project), Fingerprint: hexDigest(fingerprint)}
+	space := cache.Space{Project: project, Route: x.Route.ID, NamedRoute: x.Named.ID, Scope: c.scope(x, project), Namespace: c.controls.Namespace, Fingerprint: hexDigest(fingerprint)}
 	if c.policy.Mode != "semantic" {
 		return address{space: space, encoded: canonical.Encode(candidate.document.Root())}, true
 	}

@@ -52,6 +52,7 @@ type Space struct {
 	Route       string `json:"route"`
 	NamedRoute  string `json:"named_route,omitempty"`
 	Scope       string `json:"scope"`
+	Namespace   string `json:"namespace,omitempty"`
 	Fingerprint string `json:"fingerprint"`
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -204,5 +205,127 @@ func TestStoreCachesVectorIndexAndUsesEvalSHA(t *testing.T) {
 	}
 	if client.ftCreateCalls != 2 {
 		t.Fatalf("ftCreateCalls=%d after timeout, want 2", client.ftCreateCalls)
+	}
+}
+
+func TestStoreNamespaceIsolationAndPurge(t *testing.T) {
+	ring, err := secrets.ParseRingWithUnwrapper(context.Background(), fmt.Appendf(nil, `{"active_version":1,"keys":[{"version":1,"key":%q}]}`, strings.Repeat("01", 32)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &fakeCommander{values: map[string]string{}, hashes: map[string]map[string]string{}}
+	store := &Store{
+		Client:       client,
+		Keys:         ring,
+		Auth:         secrets.NewAuthKey([]byte(strings.Repeat("k", 32)), "installation"),
+		Installation: "installation",
+	}
+
+	// Empty namespace omits "namespace" in JSON so existing entries remain reachable.
+	base := Space{Project: "project", Route: "route", Scope: "key", Fingerprint: "caller"}
+	encodedSpace, err := json.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encodedSpace), `"namespace"`) {
+		t.Fatalf("empty Namespace should be omitted from JSON: %s", encodedSpace)
+	}
+
+	nsA := base
+	nsA.Namespace = "tenant-a"
+	nsUpperA := base
+	nsUpperA.Namespace = "Tenant-A"
+	nsB := base
+	nsB.Namespace = "tenant-b"
+
+	policy := cache.Policy{Mode: "semantic", EmbeddingRoute: "embeddings", AllowUnsealedVectors: true, TTLSeconds: 60}
+	vector := []float32{1, 0}
+
+	put := func(space Space, body string) {
+		t.Helper()
+		ticket, err := store.Begin(t.Context(), space, []byte("prompt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ticket.VectorSpace = "embed"
+		if err := store.Put(t.Context(), ticket, Entry{Body: []byte(body)}, policy, cache.Controls{}, vector); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put(base, "default-answer")
+	put(nsA, "tenant-a-answer")
+	put(nsUpperA, "Tenant-A-answer")
+
+	// Exact lookup isolates default, tenant-a, Tenant-A, and tenant-b.
+	for _, tc := range []struct {
+		name  string
+		space Space
+		want  string
+	}{
+		{"default", base, "default-answer"},
+		{"tenant-a", nsA, "tenant-a-answer"},
+		{"Tenant-A", nsUpperA, "Tenant-A-answer"},
+		{"tenant-b", nsB, ""},
+	} {
+		ticket, entry, err := store.Lookup(t.Context(), tc.space, []byte("prompt"), cache.Controls{})
+		if err != nil {
+			t.Fatalf("%s exact Lookup error: %v", tc.name, err)
+		}
+		if tc.want == "" {
+			if entry != nil {
+				t.Fatalf("%s exact Lookup hit unexpectedly: %s", tc.name, entry.Body)
+			}
+		} else if entry == nil || string(entry.Body) != tc.want {
+			t.Fatalf("%s exact Lookup got %v, want %q", tc.name, entry, tc.want)
+		}
+
+		// Semantic lookup isolates buckets by namespace too.
+		ticket.VectorSpace = "embed"
+		semEntry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{})
+		if err != nil {
+			t.Fatalf("%s semantic Nearest error: %v", tc.name, err)
+		}
+		if tc.want == "" {
+			if semEntry != nil {
+				t.Fatalf("%s semantic Nearest hit unexpectedly: %s", tc.name, semEntry.Body)
+			}
+		} else if semEntry == nil || string(semEntry.Body) != tc.want {
+			t.Fatalf("%s semantic Nearest got %v, want %q", tc.name, semEntry, tc.want)
+		}
+	}
+
+	// Route purge invalidates all namespaces (default and named) for exact and semantic lookups.
+	if err := store.Purge(t.Context(), "route", "route"); err != nil {
+		t.Fatal(err)
+	}
+	for _, space := range []Space{base, nsA, nsUpperA} {
+		ticket, entry, err := store.Lookup(t.Context(), space, []byte("prompt"), cache.Controls{})
+		if err != nil || entry != nil {
+			t.Fatalf("after route purge, exact Lookup(%q) = %v, %v; want miss", space.Namespace, entry, err)
+		}
+		ticket.VectorSpace = "embed"
+		semEntry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{})
+		if err != nil || semEntry != nil {
+			t.Fatalf("after route purge, semantic Nearest(%q) = %v, %v; want miss", space.Namespace, semEntry, err)
+		}
+	}
+
+	// Re-store and verify project purge also invalidates all namespaces.
+	put(base, "default-answer-2")
+	put(nsA, "tenant-a-answer-2")
+	if err := store.Purge(t.Context(), "project", "project"); err != nil {
+		t.Fatal(err)
+	}
+	for _, space := range []Space{base, nsA} {
+		ticket, entry, err := store.Lookup(t.Context(), space, []byte("prompt"), cache.Controls{})
+		if err != nil || entry != nil {
+			t.Fatalf("after project purge, exact Lookup(%q) = %v, %v; want miss", space.Namespace, entry, err)
+		}
+		ticket.VectorSpace = "embed"
+		semEntry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{})
+		if err != nil || semEntry != nil {
+			t.Fatalf("after project purge, semantic Nearest(%q) = %v, %v; want miss", space.Namespace, semEntry, err)
+		}
 	}
 }
