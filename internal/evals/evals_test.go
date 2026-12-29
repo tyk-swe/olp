@@ -256,6 +256,129 @@ func TestProjectFilterParam(t *testing.T) {
 	})
 }
 
+func TestParseListQuery(t *testing.T) {
+	t.Parallel()
+	allowedProject := ids.New()
+	otherProject := ids.New()
+	member := authz.Principal{Projects: map[string]string{allowedProject: "viewer"}}
+
+	t.Run("valid pagination and authorized project", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/datasets?limit=25&project_id="+allowedProject, nil)
+		page, projectFilter, err := parseListQuery(req, member)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if page.Limit != 25 || projectFilter != allowedProject {
+			t.Fatalf("got (limit=%d, project=%q), want (25, %q)", page.Limit, projectFilter, allowedProject)
+		}
+	})
+
+	t.Run("pagination errors take precedence over project_id errors", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/datasets?limit=0&project_id=not-a-uuid", nil)
+		_, _, err := parseListQuery(req, member)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "limit" {
+			t.Fatalf("got err %v, want 422 problem on field limit", err)
+		}
+	})
+
+	t.Run("invalid cursor takes precedence over unauthorized project", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/runs?cursor=!!!&project_id="+otherProject, nil)
+		_, _, err := parseListQuery(req, member)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "cursor" {
+			t.Fatalf("got err %v, want 422 problem on field cursor", err)
+		}
+	})
+
+	t.Run("valid pagination with invalid project_id", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/runs?limit=10&project_id=not-a-uuid", nil)
+		_, _, err := parseListQuery(req, member)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "project_id" {
+			t.Fatalf("got err %v, want 422 problem on field project_id", err)
+		}
+	})
+
+	t.Run("valid pagination with unauthorized project_id", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/evals/datasets?limit=10&project_id="+otherProject, nil)
+		_, _, err := parseListQuery(req, member)
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusNotFound {
+			t.Fatalf("got err %v, want 404 problem", err)
+		}
+	})
+}
+
+func TestDecodeDatasetWrite(t *testing.T) {
+	t.Parallel()
+	projectID := ids.New()
+	fallbackProjectID := ids.New()
+
+	t.Run("valid payload with explicit project_id", func(t *testing.T) {
+		t.Parallel()
+		body := `{"project_id":"` + projectID + `","name":"Smoke suite","description":"Core cases"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/evals/datasets", strings.NewReader(body))
+		got, err := decodeDatasetWrite(req, fallbackProjectID)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got.ProjectID != projectID || got.Name != "Smoke suite" || got.Description != "Core cases" {
+			t.Fatalf("unexpected decoded dataset: %+v", got)
+		}
+	})
+
+	t.Run("empty project_id falls back to defaultProjectID", func(t *testing.T) {
+		t.Parallel()
+		body := `{"name":"Updated suite","description":"Refreshed"}`
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/evals/datasets/id", strings.NewReader(body))
+		got, err := decodeDatasetWrite(req, fallbackProjectID)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got.ProjectID != fallbackProjectID || got.Name != "Updated suite" {
+			t.Fatalf("unexpected decoded dataset: %+v", got)
+		}
+	})
+
+	t.Run("empty project_id without fallback fails validation", func(t *testing.T) {
+		t.Parallel()
+		body := `{"name":"Missing project"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/evals/datasets", strings.NewReader(body))
+		_, err := decodeDatasetWrite(req, "")
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "dataset" {
+			t.Fatalf("got err %v, want 422 problem on field dataset", err)
+		}
+	})
+
+	t.Run("invalid json rejected", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/evals/datasets", strings.NewReader(`{"name":`))
+		_, err := decodeDatasetWrite(req, "")
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusBadRequest || prob.Code != "invalid_json" {
+			t.Fatalf("got err %v, want 400 invalid_json problem", err)
+		}
+	})
+
+	t.Run("validation failure maps to dataset problem", func(t *testing.T) {
+		t.Parallel()
+		body := `{"project_id":"` + projectID + `","name":"   "}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/evals/datasets", strings.NewReader(body))
+		_, err := decodeDatasetWrite(req, "")
+		prob, ok := errors.AsType[*problem.Problem](err)
+		if !ok || prob.Status != http.StatusUnprocessableEntity || prob.Field != "dataset" {
+			t.Fatalf("got err %v, want 422 problem on field dataset", err)
+		}
+	})
+}
+
 func TestDecodeDatasetItemWrite(t *testing.T) {
 	t.Parallel()
 

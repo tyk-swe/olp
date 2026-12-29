@@ -60,6 +60,32 @@ func projectFilterParam(r *http.Request, p authz.Principal) (string, error) {
 	return projectFilter, nil
 }
 
+func parseListQuery(r *http.Request, p authz.Principal) (database.Pagination, string, error) {
+	page, err := httpkit.Page(r)
+	if err != nil {
+		return database.Pagination{}, "", err
+	}
+	projectFilter, err := projectFilterParam(r, p)
+	if err != nil {
+		return database.Pagination{}, "", err
+	}
+	return page, projectFilter, nil
+}
+
+func decodeDatasetWrite(r *http.Request, defaultProjectID string) (DatasetWrite, error) {
+	var in DatasetWrite
+	if err := httpwire.DecodeUnique(r, &in, 64<<10); err != nil {
+		return DatasetWrite{}, err
+	}
+	if in.ProjectID == "" {
+		in.ProjectID = defaultProjectID
+	}
+	if err := in.Validate(); err != nil {
+		return DatasetWrite{}, problem.Invalid("dataset", err.Error())
+	}
+	return in, nil
+}
+
 func decodeDatasetItemWrite(r *http.Request) (DatasetItemWrite, error) {
 	var in DatasetItemWrite
 	if err := httpwire.DecodeUnique(r, &in, 256<<10); err != nil {
@@ -72,11 +98,7 @@ func decodeDatasetItemWrite(r *http.Request) (DatasetItemWrite, error) {
 }
 
 func (s *Server) listDatasets(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	page, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	projectFilter, err := projectFilterParam(r, p)
+	page, projectFilter, err := parseListQuery(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -88,12 +110,9 @@ func (s *Server) listDatasets(r *http.Request, p authz.Principal) (httpkit.Reply
 }
 
 func (s *Server) createDataset(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	var in DatasetWrite
-	if err := httpwire.DecodeUnique(r, &in, 64<<10); err != nil {
+	in, err := decodeDatasetWrite(r, "")
+	if err != nil {
 		return httpkit.Reply{}, err
-	}
-	if err := in.Validate(); err != nil {
-		return httpkit.Reply{}, problem.Invalid("dataset", err.Error())
 	}
 	if err := p.Project(&in.ProjectID, authz.Change); err != nil {
 		return httpkit.Reply{}, err
@@ -147,15 +166,9 @@ func (s *Server) updateDataset(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	var in DatasetWrite
-	if err := httpwire.DecodeUnique(r, &in, 64<<10); err != nil {
+	in, err := decodeDatasetWrite(r, current.ProjectID)
+	if err != nil {
 		return httpkit.Reply{}, err
-	}
-	if in.ProjectID == "" {
-		in.ProjectID = current.ProjectID
-	}
-	if err := in.Validate(); err != nil {
-		return httpkit.Reply{}, problem.Invalid("dataset", err.Error())
 	}
 	updated, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (Dataset, error) {
 		return UpdateDataset(r.Context(), tx, current, in)
@@ -191,16 +204,34 @@ func (s *Server) listItems(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	return httpkit.OK(map[string]any{"items": items}), nil
 }
 
+func (s *Server) visibleDatasetItemTarget(r *http.Request, p authz.Principal) (Dataset, string, error) {
+	d, err := s.visibleDataset(r, p, true)
+	if err != nil {
+		return Dataset{}, "", err
+	}
+	itemID, err := httpkit.IDParam(r, "item_id")
+	if err != nil {
+		return Dataset{}, "", err
+	}
+	return d, itemID, nil
+}
+
+func (s *Server) writeDatasetItem(r *http.Request, fn func(pgx.Tx, DatasetItemWrite) (DatasetItem, error)) (DatasetItem, error) {
+	in, err := decodeDatasetItemWrite(r)
+	if err != nil {
+		return DatasetItem{}, err
+	}
+	return database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (DatasetItem, error) {
+		return fn(tx, in)
+	})
+}
+
 func (s *Server) createItem(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	d, err := s.visibleDataset(r, p, true)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	in, err := decodeDatasetItemWrite(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	item, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (DatasetItem, error) {
+	item, err := s.writeDatasetItem(r, func(tx pgx.Tx, in DatasetItemWrite) (DatasetItem, error) {
 		return CreateDatasetItem(r.Context(), tx, d.ID, in)
 	})
 	if err != nil {
@@ -210,19 +241,11 @@ func (s *Server) createItem(r *http.Request, p authz.Principal) (httpkit.Reply, 
 }
 
 func (s *Server) updateItem(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	d, err := s.visibleDataset(r, p, true)
+	d, itemID, err := s.visibleDatasetItemTarget(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	itemID, err := httpkit.IDParam(r, "item_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	in, err := decodeDatasetItemWrite(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	item, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (DatasetItem, error) {
+	item, err := s.writeDatasetItem(r, func(tx pgx.Tx, in DatasetItemWrite) (DatasetItem, error) {
 		return UpdateDatasetItem(r.Context(), tx, d.ID, itemID, in)
 	})
 	if err != nil {
@@ -232,11 +255,7 @@ func (s *Server) updateItem(r *http.Request, p authz.Principal) (httpkit.Reply, 
 }
 
 func (s *Server) deleteItem(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	d, err := s.visibleDataset(r, p, true)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	itemID, err := httpkit.IDParam(r, "item_id")
+	d, itemID, err := s.visibleDatasetItemTarget(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -249,11 +268,7 @@ func (s *Server) deleteItem(r *http.Request, p authz.Principal) (httpkit.Reply, 
 }
 
 func (s *Server) listRuns(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	page, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	projectFilter, err := projectFilterParam(r, p)
+	page, projectFilter, err := parseListQuery(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
