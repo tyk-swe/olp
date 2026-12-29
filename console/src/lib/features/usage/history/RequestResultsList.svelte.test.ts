@@ -547,16 +547,19 @@ describe('RequestResultsList accessible names', () => {
     radios[2].click();
     expect(onPollChange).toHaveBeenLastCalledWith(30_000);
 
+    const liveRegion = target.querySelector('.live-refresh [role="status"]');
     listState.cursor = 'older-page-cursor';
     await eventually(() => {
       const status = target.querySelector('.live-refresh-status');
       expect(status?.textContent).toContain('Live paused on older page.');
+      expect(liveRegion?.textContent).toBe('Live paused on older page.');
       expect(status?.textContent).toContain('Last checked');
     });
 
+    listState.cursor = '';
+    await eventually(() => expect(liveRegion?.textContent).toBe('Refreshes every 10 seconds.'));
     clickButton(target, 'Refresh');
     await eventually(() => {
-      const liveRegion = target.querySelector('.live-refresh [role="status"]');
       expect(liveRegion?.textContent).toContain('Refreshed. Last checked');
     });
   });

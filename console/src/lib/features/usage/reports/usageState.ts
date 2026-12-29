@@ -28,7 +28,7 @@ const scalarResources = [
   'attribution_value'
 ] as const;
 
-export const USAGE_CHART_METRICS = ['requests', 'cost', 'tokens', 'latency', 'error_rate'] as const;
+export const USAGE_CHART_METRICS = ['requests', 'cost', 'tokens', 'latency', 'error_rate', 'feedback'] as const;
 export type UsageChartMetric = (typeof USAGE_CHART_METRICS)[number];
 
 export type UsageState = {

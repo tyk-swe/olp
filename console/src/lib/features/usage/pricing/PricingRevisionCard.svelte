@@ -62,7 +62,7 @@
       </small><small>
         Created {formatDate(revision.created_at)} by
         {#if revision.created_by}
-          <EntityName id={revision.created_by} lookup={users} inline />
+          <EntityName id={revision.created_by} lookup={users} inline interactive={false} />
         {:else}
           <span>System (automatic)</span>
         {/if}
@@ -74,6 +74,9 @@
   </summary>
   {#if open}
     <div class="revision-body">
+      {#if revision.created_by}
+        <div>Created by <EntityName id={revision.created_by} lookup={users} inline /></div>
+      {/if}
       <QueryView query={detail} loading="Loading prices…" retryLabel="Try again">
         <QueryTable
           emptyText="Add prices to this revision to calculate usage costs."

@@ -213,6 +213,8 @@
     align-items: center;
     gap: 0.25rem;
     max-width: 100%;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     padding: 0;
     border: 0;
     border-radius: var(--radius-item);
@@ -233,8 +235,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1.25rem;
-    height: 1.25rem;
+    width: var(--target-min);
+    height: var(--target-min);
     flex-shrink: 0;
     color: var(--foreground-muted);
     vertical-align: middle;

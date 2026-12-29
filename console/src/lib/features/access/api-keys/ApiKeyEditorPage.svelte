@@ -21,6 +21,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ApiKeySecretDialog, {
     type SecretDialogDestination
@@ -45,6 +46,18 @@
 
   const write = useMutation<PolicyField>();
 
+  class RoutingPolicySyncError extends Error {
+    constructor(message: string) {
+      super(message);
+      this.name = 'RoutingPolicySyncError';
+    }
+  }
+
+  type RoutingPolicyEditorExports = {
+    validate: () => boolean;
+    save: (options?: { etag?: string; silent?: boolean }) => Promise<{ ok: boolean; etag?: string; error?: string }>;
+  };
+
   let {
     keyId,
     RoutingPolicyEditor
@@ -56,11 +69,13 @@
         id: string;
         resourceEtag: string;
         canManage: boolean;
+        disabled?: boolean;
+        embedded?: boolean;
         dirty: boolean;
         busy: boolean;
         onSaved: (etag: string, previousEtag: string) => void;
       },
-      object,
+      RoutingPolicyEditorExports,
       'dirty' | 'busy'
     >;
   } = $props();
@@ -72,6 +87,7 @@
   let editing = $state<ApiKey | null>(null);
   let policyDirty = $state(false);
   let policyBusy = $state(false);
+  let routingEditor = $state<RoutingPolicyEditorExports | null>(null);
   let issued = $state.raw<{ secret: ApiKeySecret; policy: ConnectionPolicy } | null>(null);
   const overview = createQuery(() => ({
     queryKey: overviewKeys.summary(),
@@ -125,22 +141,41 @@
   }
 
   function submit(result: ApiKeyPolicyResult, alertsPlan: InlineAlertsPlan | null = null) {
-    if (!canManage || write.busy || policyDirty || policyBusy) return Promise.resolve(false);
+    if (!canManage || write.busy || policyBusy) return Promise.resolve(false);
     if (!write.check(result)) return Promise.resolve(false);
     const command = result.value;
     if (command.kind === 'update') {
+      if (policyDirty && routingEditor && !routingEditor.validate()) {
+        return Promise.resolve(false);
+      }
       const keyName = command.key.name;
       return write.run(
         async () => {
           const updated = await updateApiKey(command.key, command.input);
-          if (editing?.id === command.key.id) {
-            editing = {
-              ...editing,
-              etag: updated.etag,
-              enforcement_mode: command.input.enforcement_mode ?? editing.enforcement_mode,
-              ...(command.input.expires_at !== undefined ? { expires_at: command.input.expires_at } : {})
-            };
+          let latestEtag = updated.etag;
+          const applyEditingUpdate = (etag: string) => {
+            if (editing?.id === command.key.id) {
+              editing = {
+                ...editing,
+                etag,
+                enforcement_mode: command.input.enforcement_mode ?? editing.enforcement_mode,
+                ...(command.input.expires_at !== undefined ? { expires_at: command.input.expires_at } : {})
+              };
+            }
+          };
+          if (policyDirty && routingEditor) {
+            const routingResult = await routingEditor.save({ etag: updated.etag, silent: true });
+            if (!routingResult.ok) {
+              applyEditingUpdate(updated.etag);
+              await Promise.allSettled([
+                queryClient.invalidateQueries({ queryKey: apiKeyKeys.root }),
+                queryClient.invalidateQueries({ queryKey: overviewKeys.root })
+              ]);
+              throw new RoutingPolicySyncError(routingResult.error ?? 'Routing policy could not be saved.');
+            }
+            if (routingResult.etag) latestEtag = routingResult.etag;
           }
+          applyEditingUpdate(latestEtag);
           if (alertsPlan) {
             await saveInlineAlertsAndInvalidate(
               alertsPlan,
@@ -163,9 +198,11 @@
           key: 'update',
           serverFields,
           failure: (cause) =>
-            cause instanceof InlineAlertSyncError
-              ? `API key saved, but threshold alerts could not be updated. ${errorMessage(cause)}`
-              : errorMessage(cause)
+            cause instanceof RoutingPolicySyncError
+              ? `API key saved, but routing policy override could not be updated. ${errorMessage(cause)}`
+              : cause instanceof InlineAlertSyncError
+                ? `API key saved, but threshold alerts could not be updated. ${errorMessage(cause)}`
+                : errorMessage(cause)
         }
       );
     }
@@ -254,7 +291,6 @@
     budget={loaded.data?.budget}
     {modelLimitNames}
     busy={write.key || (policyBusy ? 'routing' : '')}
-    publicationBlocked={policyDirty || policyBusy}
     submitError={write.error}
     canManage={canChangeForm}
     onSubmit={submit}
@@ -265,7 +301,37 @@
     onResetSpend={resetSpend}
     {canResetSpend}
     errors={write.fieldErrors}
-  />
+  >
+    {#snippet routingOverride()}
+      {#if editing}
+        {#key editing.id}
+          <Advanced label="Routing policy override" defer>
+            {#snippet badge()}
+              {#if policyDirty}
+                <StatusBadge label="Unsaved edits" tone="accent" />
+              {/if}
+            {/snippet}
+            <RoutingPolicyEditor
+              bind:this={routingEditor}
+              embedded
+              scope="api-key"
+              id={editing.id}
+              resourceEtag={editing.etag}
+              canManage={canChangeForm}
+              disabled={Boolean(write.busy)}
+              bind:dirty={policyDirty}
+              bind:busy={policyBusy}
+              onSaved={(etag, previousEtag) => {
+                if (editing?.etag === previousEtag) {
+                  editing = { ...editing, etag };
+                }
+              }}
+            />
+          </Advanced>
+        {/key}
+      {/if}
+    {/snippet}
+  </ApiKeyPolicyForm>
 {/if}
 
 {#if editing}
@@ -273,23 +339,6 @@
     <div class="card routing">
       <Advanced label="Connect with this key" defer>
         <ApiKeyConnectSection policy={editing} />
-      </Advanced>
-    </div>
-    <div class="card routing">
-      <Advanced label="Routing policy override" defer>
-        <RoutingPolicyEditor
-          scope="api-key"
-          id={editing.id}
-          resourceEtag={editing.etag}
-          canManage={canManage && !write.busy}
-          bind:dirty={policyDirty}
-          bind:busy={policyBusy}
-          onSaved={(etag, previousEtag) => {
-            if (editing?.etag === previousEtag) {
-              editing = { ...editing, etag };
-            }
-          }}
-        />
       </Advanced>
     </div>
   {/key}

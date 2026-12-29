@@ -1,6 +1,8 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
@@ -9,6 +11,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { lookupFrom } from '#lib/domain/entityLookup.svelte.js';
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import ExportSinkDialog from './ExportSinkDialog.svelte';
@@ -19,11 +22,11 @@
   import type { ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './api';
   import {
+    exportErrorLabel,
     lagSeconds,
-    sinkFormatLabel,
     sinkSettingsSummary,
     sinkStreamLabels,
-    sinkTypeLabels,
+    sinkTypeAndFormatLabel,
     streamState,
     streamStatuses
   } from './presentation';
@@ -41,6 +44,13 @@
   } = $props();
 
   const queryClient = useQueryClient();
+  const projects = lookupFrom({
+    get data() {
+      return memberships;
+    },
+    isPending: false,
+    isError: false
+  });
   const rowAction = useAction();
   const saveAction = useMutation<ExportSinkField>(() =>
     queryClient.invalidateQueries({ queryKey: observabilityKeys.root })
@@ -158,7 +168,7 @@
   keepOnRefreshError
   emptyWhen={!sinks.data?.length}
   emptyTitle={SECTION_COPY.telemetryExports.emptyTitle}
-  columns={['Name', 'Type', 'Project', 'Streams', 'Delivery', 'Enabled', { label: 'Actions', hidden: true }]}
+  columns={['Name', 'Type', 'Project', 'Streams', 'Delivery', 'State', { label: 'Actions', hidden: true }]}
 >
   {#snippet emptyAction()}
     {#if canManageInstallation || canManageProjects}
@@ -166,12 +176,27 @@
     {/if}
   {/snippet}
   {#snippet row(sink)}
+    {@const projectName = projects.name(sink.project_id)}
     <td>
       <strong>{sink.name}</strong><small class="mono">{sink.destination}</small>
       {#if sinkSettingsSummary(sink)}<small>{sinkSettingsSummary(sink)}</small>{/if}
     </td>
-    <td>{sinkTypeLabels[sink.type] ?? sink.type} · {sinkFormatLabel(sink)}</td>
-    <td>{sink.project_id ? 'Project' : 'Installation-wide'}</td>
+    <td>{sinkTypeAndFormatLabel(sink)}</td>
+    <td>
+      {#if !sink.project_id}
+        Installation-wide
+      {:else if projectName}
+        <EntityLink
+          kind="project"
+          id={sink.project_id}
+          label={projectName}
+          copy
+          copyAriaLabel={`Copy project ID ${sink.project_id}`}
+        />
+      {:else}
+        <EntityName id={sink.project_id} lookup={projects} inline />
+      {/if}
+    </td>
     <td>{sink.streams.map(streamName).join(', ')}</td>
     <td>
       {#each streamStatuses(sink) as status (status.stream)}
@@ -184,7 +209,7 @@
             {status.pending ?? 0} pending, {status.delivered_total ?? 0} delivered,
             {status.failures_total ?? 0} failed, {status.gaps_total ?? 0} gaps
           </small>
-          {#if errorCodes.length}<small>Errors: {errorCodes.join(', ')}</small>{/if}
+          {#if errorCodes.length}<small>Errors: {errorCodes.map(exportErrorLabel).join(', ')}</small>{/if}
           {#if (status.pending ?? 0) > 0}<small>
               {status.oldest_pending_at && Number.isFinite(Date.parse(status.oldest_pending_at))
                 ? `Lag about ${Math.round(lagSeconds(status))}s`
@@ -195,7 +220,10 @@
         </div>
       {/each}
     </td>
-    <td>{sink.enabled ? 'Yes' : 'No'}</td>
+    <td>
+      {#if sink.enabled}<StatusBadge tone="success" label="Enabled" />
+      {:else}<StatusBadge label="Disabled" />{/if}
+    </td>
     <td>
       <div class="page-actions">
         <Button

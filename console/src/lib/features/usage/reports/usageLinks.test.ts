@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultUsageState } from './usageState.js';
-import { usageBucketRequestsHref, usageRowRequestsHref } from './usageLinks.js';
+import { usageBucketRequestsHref, usageFeedbackRequestsHref, usageRowRequestsHref } from './usageLinks.js';
 
 describe('usageRowRequestsHref multi-tag drill-down', () => {
   const base = defaultUsageState(new Date('2026-04-02T12:00:00Z'));
@@ -54,5 +54,25 @@ describe('usageRowRequestsHref multi-tag drill-down', () => {
     const params = new URLSearchParams(href.split('?')[1]);
     expect(params.get('session_id')).toBe('sess-9');
     expect(params.getAll('attribution')).toEqual(['env=prod', 'team=finops']);
+  });
+
+  it('adds has_feedback=true for feedback summary, breakdown row, and bucket drill-downs', () => {
+    const applied = { ...base, filters: { ...base.filters, route: 'chat-prod', model: 'gpt-4o' } };
+
+    const summaryHref = usageFeedbackRequestsHref(applied);
+    const summaryParams = new URLSearchParams(summaryHref.split('?')[1]);
+    expect(summaryParams.get('has_feedback')).toBe('true');
+    expect(summaryParams.get('route')).toBe('chat-prod');
+    expect(summaryParams.get('model')).toBe('gpt-4o');
+
+    const rowHref = usageRowRequestsHref('model', 'claude-sonnet-4', applied, { ratedOnly: true });
+    const rowParams = new URLSearchParams(rowHref.split('?')[1]);
+    expect(rowParams.get('has_feedback')).toBe('true');
+    expect(rowParams.get('model')).toBe('claude-sonnet-4');
+
+    const bucketHref = usageBucketRequestsHref(base.filters.start, 'hour', applied, { ratedOnly: true });
+    const bucketParams = new URLSearchParams(bucketHref.split('?')[1]);
+    expect(bucketParams.get('has_feedback')).toBe('true');
+    expect(bucketParams.get('route')).toBe('chat-prod');
   });
 });

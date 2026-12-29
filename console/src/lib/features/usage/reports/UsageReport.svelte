@@ -7,6 +7,7 @@
   import { createQuery, type CreateQueryResult } from '@tanstack/svelte-query';
   import EntityLink from '#lib/components/EntityLink.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusAnnouncer from '#lib/components/StatusAnnouncer.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { errorMessage } from '#lib/management/http.js';
@@ -18,9 +19,17 @@
   import UsageChart from './UsageChart.svelte';
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
-  import { isUsageDimensionSentinel, usageRowRequestsHref } from './usageLinks.js';
+  import { feedbackBucketTone, feedbackScoreTone, formatFeedbackScore } from './feedbackPresentation.js';
+  import { isUsageDimensionSentinel, usageFeedbackRequestsHref, usageRowRequestsHref } from './usageLinks.js';
   import { formatCompact, formatCost, formatLatency, formatOutputTps, formatPercent } from '#lib/format.js';
-  import type { UsagePoint, UsageSummary, UsageTelemetry, UsageTelemetryBreakdown } from '#lib/domain/usage/api.js';
+  import type {
+    UsageFeedback,
+    UsageFeedbackBreakdown,
+    UsagePoint,
+    UsageSummary,
+    UsageTelemetry,
+    UsageTelemetryBreakdown
+  } from '#lib/domain/usage/api.js';
   import type { CacheStatistics, usageBreakdown } from '#lib/features/usage/usage.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
@@ -42,6 +51,8 @@
     cacheStats,
     telemetry,
     telemetryBreakdown,
+    feedback,
+    feedbackBreakdown,
     onMetricChange
   }: {
     report: Pick<Report, 'summary' | 'points' | 'breakdown'>;
@@ -49,6 +60,8 @@
     cacheStats?: CreateQueryResult<CacheStatistics>;
     telemetry?: CreateQueryResult<UsageTelemetry>;
     telemetryBreakdown?: CreateQueryResult<UsageTelemetryBreakdown>;
+    feedback?: CreateQueryResult<UsageFeedback>;
+    feedbackBreakdown?: CreateQueryResult<UsageFeedbackBreakdown>;
     onMetricChange?: (metric: UsageChartMetric) => void;
   } = $props();
 
@@ -152,7 +165,20 @@
     new Map((telemetryBreakdown?.data?.items ?? []).map((item) => [item.dimension, item]))
   );
   const telemetryCoverage = $derived(telemetryBreakdown?.data?.coverage ?? telemetry?.data?.coverage);
-  const breakdownColspan = $derived(6 + (showTelemetryColumns ? 3 : 0) + (canViewRequests ? 1 : 0));
+  const showFeedbackColumns = $derived(Boolean(feedbackBreakdown));
+  const feedbackBreakdownPending = $derived(Boolean(feedbackBreakdown?.isPending && !feedbackBreakdown.data));
+  const feedbackBreakdownError = $derived(Boolean(feedbackBreakdown?.isError));
+  const feedbackBreakdownUnavailable = $derived(Boolean(feedbackBreakdown?.isError && !feedbackBreakdown.data));
+  const feedbackByDimension = $derived(
+    new Map((feedbackBreakdown?.data?.items ?? []).map((item) => [item.dimension, item]))
+  );
+  const feedbackCoverage = $derived(feedbackBreakdown?.data?.coverage ?? feedback?.data?.coverage);
+  const feedbackDistributionMax = $derived(
+    Math.max(1, ...(feedback?.data?.distribution.buckets.map((bucket) => bucket.count) ?? [0]))
+  );
+  const breakdownColspan = $derived(
+    6 + (showTelemetryColumns ? 3 : 0) + (showFeedbackColumns ? 2 : 0) + (canViewRequests ? 1 : 0)
+  );
 
   function hasNonZeroValue(value: string | null | undefined): boolean {
     if (value == null || value.trim() === '') return false;
@@ -293,6 +319,117 @@
   </section>
 {/if}
 
+{#if feedback}
+  {@const feedbackSummary = feedback.data?.summary}
+  {@const feedbackDistribution = feedback.data?.distribution}
+  {@const summaryCoverage = feedback.data?.coverage}
+  <section class="feedback-summary-section" aria-label="Feedback summary">
+    {#if feedback.isPending && !feedbackSummary}
+      <div class="card telemetry-state">
+        <Skeleton label="Loading feedback summary…" rows={3} />
+      </div>
+    {:else}
+      {#if feedback.isError}
+        <div class="telemetry-callout">
+          <Callout tone="danger">
+            {#if feedbackSummary}
+              Feedback summary could not be refreshed. {errorMessage(feedback.error, 'Showing previous values.')}
+            {:else}
+              {errorMessage(feedback.error, 'Feedback summary could not be loaded.')}
+            {/if}
+            {#snippet actions()}
+              <Button
+                small
+                busy={Boolean(feedback.isFetching)}
+                onclick={() => feedback.refetch()}
+                srContext="feedback summary"
+              >
+                Try again
+              </Button>
+            {/snippet}
+          </Callout>
+        </div>
+      {/if}
+      {#if feedbackSummary || !feedback.isError}
+        <div class="metric-grid usage-metrics feedback-metrics">
+          <article class="card metric-card">
+            <div class="metric-card-header">
+              <p>Weighted feedback</p>
+              {#if summaryCoverage && !summaryCoverage.range_complete}
+                <StatusBadge tone="warning" label={`Last ${summaryCoverage.retention_days} days`} />
+              {/if}
+            </div>
+            <div class="feedback-score-row">
+              <strong>
+                {feedbackSummary && feedbackSummary.rated_request_count > 0
+                  ? formatFeedbackScore(feedbackSummary.weighted_score)
+                  : '—'}
+              </strong>
+              {#if feedbackSummary && feedbackSummary.rated_request_count > 0 && feedbackSummary.weighted_score != null}
+                <StatusBadge
+                  tone={feedbackScoreTone(feedbackSummary.weighted_score)}
+                  label={feedbackSummary.weighted_score > 0
+                    ? 'Positive'
+                    : feedbackSummary.weighted_score < 0
+                      ? 'Negative'
+                      : 'Neutral'}
+                />
+              {/if}
+            </div>
+            {#if feedbackSummary}
+              <small>
+                {#if feedbackSummary.rated_request_count > 0}
+                  {formatCompact(feedbackSummary.rated_request_count)} rated
+                  {feedbackSummary.rated_request_count === 1 ? 'request' : 'requests'} ·
+                  {formatCompact(feedbackSummary.feedback_count)}
+                  {feedbackSummary.feedback_count === 1 ? 'entry' : 'entries'}
+                {:else}
+                  No feedback recorded in this window
+                {/if}
+              </small>
+            {/if}
+            {#if canViewRequests && feedbackSummary && feedbackSummary.rated_request_count > 0}
+              <div class="feedback-card-action">
+                <a class="requests-link" href={usageFeedbackRequestsHref(applied)}>View rated requests</a>
+              </div>
+            {/if}
+          </article>
+          <article class="card metric-card feedback-distribution-card">
+            <div class="metric-card-header">
+              <p>Score distribution (-10 to +10)</p>
+              {#if feedbackDistribution}
+                <span class="distribution-polarity">
+                  {formatCompact(feedbackDistribution.negative_count)} neg ·
+                  {formatCompact(feedbackDistribution.neutral_count)} neutral ·
+                  {formatCompact(feedbackDistribution.positive_count)} pos
+                </span>
+              {/if}
+            </div>
+            {#if feedbackDistribution}
+              <ul class="distribution-list">
+                {#each feedbackDistribution.buckets as bucket (bucket.label)}
+                  {@const tone = feedbackBucketTone(bucket.min, bucket.max)}
+                  {@const pct =
+                    bucket.count > 0 ? Math.max(4, Math.round((bucket.count / feedbackDistributionMax) * 100)) : 0}
+                  <li class="distribution-row">
+                    <span class="distribution-label">{bucket.label}</span>
+                    <span class="distribution-track" aria-hidden="true">
+                      <span class={['distribution-bar', `distribution-bar-${tone}`]} style={`width: ${pct}%`}></span>
+                    </span>
+                    <span class="distribution-count">{formatCompact(bucket.count)}</span>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <small>No score distribution available</small>
+            {/if}
+          </article>
+        </div>
+      {/if}
+    {/if}
+  </section>
+{/if}
+
 <div class="secondary-disclosure">
   <Advanced label="Additional metrics and diagnostics">
     {#snippet badge()}
@@ -355,6 +492,7 @@
 <UsageChart
   points={report.points}
   {telemetry}
+  {feedback}
   metric={applied.metric ?? 'requests'}
   granularity={applied.granularity}
   {applied}
@@ -372,11 +510,18 @@
     </h2>
     <div class="breakdown-badges">
       <StatusBadge label={`Top ${report.breakdown.length}`} />
+      <StatusAnnouncer message={telemetryBreakdownPending ? 'Loading telemetry…' : ''} />
       {#if telemetryBreakdownPending}
-        <StatusBadge label="Loading telemetry…" />
+        <span aria-hidden="true"><StatusBadge label="Loading telemetry…" /></span>
+      {/if}
+      {#if feedbackBreakdownPending}
+        <StatusBadge label="Loading feedback…" />
       {/if}
       {#if showTelemetryColumns && telemetryCoverage && !telemetryCoverage.range_complete}
         <StatusBadge tone="warning" label={`Telemetry: last ${telemetryCoverage.retention_days} days`} />
+      {/if}
+      {#if showFeedbackColumns && feedbackCoverage && !feedbackCoverage.range_complete}
+        <StatusBadge tone="warning" label={`Feedback: last ${feedbackCoverage.retention_days} days`} />
       {/if}
     </div>
   </div>
@@ -407,6 +552,30 @@
       </Callout>
     </div>
   {/if}
+  {#if showFeedbackColumns && feedbackBreakdownError}
+    <div class="breakdown-callout">
+      <Callout tone="danger">
+        {#if feedbackBreakdown?.data}
+          Per-{dimensionLabel.toLowerCase()} feedback could not be refreshed. {errorMessage(
+            feedbackBreakdown.error,
+            'Showing previous values.'
+          )}
+        {:else}
+          {errorMessage(feedbackBreakdown?.error, `Per-${dimensionLabel.toLowerCase()} feedback could not be loaded.`)}
+        {/if}
+        {#snippet actions()}
+          <Button
+            small
+            busy={Boolean(feedbackBreakdown?.isFetching)}
+            onclick={() => feedbackBreakdown?.refetch()}
+            srContext="feedback breakdown"
+          >
+            Try again
+          </Button>
+        {/snippet}
+      </Callout>
+    </div>
+  {/if}
   <QueryTable
     emptyText="Choose a wider time range or remove filters."
     rows={report.breakdown}
@@ -429,6 +598,12 @@
             { label: 'Output TPS', num: true }
           ]
         : []),
+      ...(showFeedbackColumns
+        ? [
+            { label: 'Feedback score', num: true },
+            { label: 'Rated requests', num: true }
+          ]
+        : []),
       'Completeness',
       ...(canViewRequests ? [{ label: 'Actions', num: true }] : [])
     ]}
@@ -438,6 +613,7 @@
       {@const detailId = `usage-breakdown-detail-${index}`}
       {@const target = dimensionTarget(item.dimension)}
       {@const rowTelemetry = showTelemetryColumns ? telemetryByDimension.get(item.dimension) : undefined}
+      {@const rowFeedback = showFeedbackColumns ? feedbackByDimension.get(item.dimension) : undefined}
       <td class="dimension-cell">
         <div class="dimension-cell-content">
           <Button
@@ -481,7 +657,7 @@
       {#if showTelemetryColumns}
         <td class="num">
           {#if telemetryBreakdownPending}
-            <div class="telemetry-skeleton"><Skeleton inline label="Loading p95 latency…" /></div>
+            <div class="telemetry-skeleton"><Skeleton inline silent label="Loading p95 latency…" /></div>
           {:else if telemetryBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else}
@@ -490,7 +666,7 @@
         </td>
         <td class="num">
           {#if telemetryBreakdownPending}
-            <div class="telemetry-skeleton"><Skeleton inline label="Loading error rate…" /></div>
+            <div class="telemetry-skeleton"><Skeleton inline silent label="Loading error rate…" /></div>
           {:else if telemetryBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else}
@@ -499,11 +675,49 @@
         </td>
         <td class="num">
           {#if telemetryBreakdownPending}
-            <div class="telemetry-skeleton"><Skeleton inline label="Loading output TPS…" /></div>
+            <div class="telemetry-skeleton"><Skeleton inline silent label="Loading output TPS…" /></div>
           {:else if telemetryBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else}
             {rowTelemetry ? formatOutputTps(rowTelemetry.mean_output_tps) : '—'}
+          {/if}
+        </td>
+      {/if}
+      {#if showFeedbackColumns}
+        <td class="num">
+          {#if feedbackBreakdownPending}
+            <div class="telemetry-skeleton"><Skeleton inline label="Loading feedback score…" /></div>
+          {:else if feedbackBreakdownUnavailable}
+            <span class="muted">Unavailable</span>
+          {:else if rowFeedback && rowFeedback.rated_request_count > 0 && rowFeedback.weighted_score != null}
+            <StatusBadge
+              tone={feedbackScoreTone(rowFeedback.weighted_score)}
+              label={formatFeedbackScore(rowFeedback.weighted_score)}
+              srLabel={`Weighted feedback score ${formatFeedbackScore(rowFeedback.weighted_score)}`}
+            />
+          {:else}
+            —
+          {/if}
+        </td>
+        <td class="num">
+          {#if feedbackBreakdownPending}
+            <div class="telemetry-skeleton"><Skeleton inline label="Loading rated requests…" /></div>
+          {:else if feedbackBreakdownUnavailable}
+            <span class="muted">Unavailable</span>
+          {:else if rowFeedback && rowFeedback.rated_request_count > 0}
+            {#if canViewRequests}
+              <a
+                class="requests-link"
+                href={usageRowRequestsHref(applied.dimension, item.dimension, applied, { ratedOnly: true })}
+                aria-label={`View rated requests for ${item.dimension}`}
+              >
+                {formatCompact(rowFeedback.rated_request_count)}
+              </a>
+            {:else}
+              {formatCompact(rowFeedback.rated_request_count)}
+            {/if}
+          {:else}
+            —
           {/if}
         </td>
       {/if}
@@ -532,6 +746,7 @@
       {#if isRowExpanded(item.dimension)}
         {@const rowEstimate = presentEstimate(item)}
         {@const rowTelemetry = showTelemetryColumns ? telemetryByDimension.get(item.dimension) : undefined}
+        {@const rowFeedback = showFeedbackColumns ? feedbackByDimension.get(item.dimension) : undefined}
         <tr id={`usage-breakdown-detail-${index}`} class="detail-row">
           <td colspan={breakdownColspan}>
             <dl class="breakdown-details">
@@ -540,7 +755,7 @@
                   <dt>Mean latency</dt>
                   <dd>
                     {#if telemetryBreakdownPending}
-                      <div class="telemetry-skeleton"><Skeleton inline label="Loading mean latency…" /></div>
+                      <div class="telemetry-skeleton"><Skeleton inline silent label="Loading mean latency…" /></div>
                     {:else if telemetryBreakdownUnavailable}
                       <span class="muted">Unavailable</span>
                     {:else}
@@ -552,7 +767,7 @@
                   <dt>p50 latency</dt>
                   <dd>
                     {#if telemetryBreakdownPending}
-                      <div class="telemetry-skeleton"><Skeleton inline label="Loading p50 latency…" /></div>
+                      <div class="telemetry-skeleton"><Skeleton inline silent label="Loading p50 latency…" /></div>
                     {:else if telemetryBreakdownUnavailable}
                       <span class="muted">Unavailable</span>
                     {:else}
@@ -564,11 +779,25 @@
                   <dt>p95 TTFT</dt>
                   <dd>
                     {#if telemetryBreakdownPending}
-                      <div class="telemetry-skeleton"><Skeleton inline label="Loading p95 TTFT…" /></div>
+                      <div class="telemetry-skeleton"><Skeleton inline silent label="Loading p95 TTFT…" /></div>
                     {:else if telemetryBreakdownUnavailable}
                       <span class="muted">Unavailable</span>
                     {:else}
                       {rowTelemetry ? formatLatency(rowTelemetry.p95_ttft_ms) : '—'}
+                    {/if}
+                  </dd>
+                </div>
+              {/if}
+              {#if showFeedbackColumns}
+                <div>
+                  <dt>Feedback entries</dt>
+                  <dd>
+                    {#if feedbackBreakdownPending}
+                      <div class="telemetry-skeleton"><Skeleton inline label="Loading feedback entries…" /></div>
+                    {:else if feedbackBreakdownUnavailable}
+                      <span class="muted">Unavailable</span>
+                    {:else}
+                      {rowFeedback && rowFeedback.feedback_count > 0 ? formatCompact(rowFeedback.feedback_count) : '—'}
                     {/if}
                   </dd>
                 </div>
@@ -621,7 +850,8 @@
     flex-wrap: wrap;
   }
 
-  .telemetry-summary-section {
+  .telemetry-summary-section,
+  .feedback-summary-section {
     margin-top: 0.75rem;
   }
 
@@ -629,8 +859,93 @@
     padding: var(--pad-card);
   }
 
-  .telemetry-callout + .metric-grid.telemetry-metrics {
+  .telemetry-callout + .metric-grid.telemetry-metrics,
+  .telemetry-callout + .metric-grid.feedback-metrics {
     margin-top: 0.75rem;
+  }
+
+  .metric-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem 0.75rem;
+  }
+
+  .metric-card-header p {
+    margin: 0;
+  }
+
+  .feedback-score-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.375rem;
+  }
+
+  .feedback-card-action {
+    margin-top: 0.5rem;
+  }
+
+  .distribution-polarity {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .distribution-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0.625rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .distribution-row {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr) 2.75rem;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .distribution-label {
+    color: var(--foreground-muted);
+    white-space: nowrap;
+  }
+
+  .distribution-track {
+    display: block;
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+  }
+
+  .distribution-bar {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-pill);
+  }
+
+  .distribution-bar-negative {
+    background: var(--danger);
+  }
+
+  .distribution-bar-neutral {
+    background: var(--border-strong);
+  }
+
+  .distribution-bar-positive {
+    background: var(--success);
+  }
+
+  .distribution-count {
+    text-align: right;
+    color: var(--foreground);
+    font-weight: 500;
   }
 
   .breakdown-callout {
@@ -644,7 +959,8 @@
   }
 
   .metric-grid.secondary-metrics,
-  .metric-grid.telemetry-metrics {
+  .metric-grid.telemetry-metrics,
+  .metric-grid.feedback-metrics {
     margin-top: 0;
   }
 
@@ -652,6 +968,9 @@
     .metric-grid.secondary-metrics,
     .metric-grid.telemetry-metrics {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .metric-grid.feedback-metrics {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
     }
   }
 
@@ -747,21 +1066,6 @@
   @media (max-width: 40rem) {
     .dimension-cell-content {
       max-width: 100%;
-    }
-  }
-  .requests-link {
-    font-size: var(--text-control-sm);
-    font-weight: 500;
-    color: var(--foreground-muted);
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 3px;
-    white-space: nowrap;
-  }
-  @media (hover: hover) {
-    .requests-link:hover {
-      color: var(--foreground);
-      text-decoration-color: currentColor;
     }
   }
 </style>

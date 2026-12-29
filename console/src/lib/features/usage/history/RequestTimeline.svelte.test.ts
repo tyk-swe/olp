@@ -243,6 +243,13 @@ it('lazy-loads captured payload only on explicit click and toggles between struc
     expect(target.textContent).toContain('Refund [REDACTED_EMAIL]');
     expect(target.textContent).toContain('Refund issued.');
     expect(target.textContent).toContain('Tool calls (1)');
+    const blocks = target.querySelectorAll('pre[role="region"][tabindex="0"]');
+    expect([...blocks].map((node) => node.getAttribute('aria-label'))).toEqual([
+      'system message 1',
+      'user message 2',
+      'Captured output',
+      'Captured tool calls'
+    ]);
   });
 
   const rawRadio = [...target.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(
@@ -252,7 +259,9 @@ it('lazy-loads captured payload only on explicit click and toggles between struc
   rawRadio!.checked = true;
   rawRadio!.dispatchEvent(new Event('change', { bubbles: true }));
   await eventually(() => {
-    expect(target.querySelector('pre[aria-label="Captured payload JSON"]')?.textContent).toContain('"issue_refund"');
+    expect(
+      target.querySelector('pre[role="region"][tabindex="0"][aria-label="Captured payload JSON"]')?.textContent
+    ).toContain('"issue_refund"');
   });
 });
 

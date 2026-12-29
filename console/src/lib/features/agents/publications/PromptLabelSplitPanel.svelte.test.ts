@@ -243,3 +243,16 @@ it('shows inline duplicate revision error and non-success badge even when weight
     expect(badge?.classList.contains('success')).toBe(true);
   });
 });
+
+it('returns focus to the remaining revision after removing the second target', async () => {
+  const { target } = mountWithState(
+    PromptLabelSplitPanel,
+    { publication: pub, revisions, canManage: true, onUpdated: vi.fn() },
+    { attach: true }
+  );
+  clickButton(target, 'Add revision to split');
+  const remove = target.querySelectorAll<HTMLButtonElement>('[data-split-remove]')[1];
+  remove.focus();
+  remove.click();
+  await eventually(() => expect(document.activeElement).toBe(target.querySelector('.target-select select')));
+});

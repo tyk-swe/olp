@@ -8,16 +8,14 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { publicationQueries } from '#lib/domain/publications/api.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
-  import { readResult } from '#lib/editing/result.js';
-  import { agentKeys } from '#lib/features/agents/queries.js';
-  import { agentQueries } from '#lib/features/agents/queries.js';
+  import { confirmDiscardChanges, guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
+  import { agentKeys, agentQueries } from '#lib/features/agents/queries.js';
   import DelegationConsent from './DelegationConsent.svelte';
   import AgentAuthorizationForm from './AgentAuthorizationForm.svelte';
   import GrantStanding from './GrantStanding.svelte';
@@ -25,31 +23,41 @@
   import { getServer, saveServer } from '#lib/features/agents/servers/serverApi.js';
   import { listMCPGrants, revokeMCPGrant } from './grantsApi.js';
   import { PersonalGrantEnrollment } from './grantEnrollment.svelte.js';
-  import { initialState, type Fields, type PageState } from './grantsState.js';
+  import { authorizationDraft, authorizationFields, initialState, type Fields, type PageState } from './grantsState.js';
 
   const enrollment = new PersonalGrantEnrollment();
   const grantView = $derived(enrollment.view);
   let pageState = $state(initialState());
   let selectionEpoch = 0;
-  let loadFailure = $state('');
   const access = useRole();
   const client = useQueryClient();
   const saveMutation = useMutation();
   const revokeAction = useAction();
   const working = $derived(saveMutation.busy || revokeAction.busy || grantView.busy);
-  const pageError = $derived(saveMutation.error || revokeAction.error || loadFailure || grantView.error);
+  const pageError = $derived(saveMutation.error || revokeAction.error || grantView.error);
   const grants = createQuery(() => ({ queryKey: agentKeys.grants(), queryFn: ({ signal }) => listMCPGrants(signal) }));
   const servers = createQuery(() => ({ ...agentQueries.servers(), enabled: access.allows('GET /api/v1/mcp-servers') }));
+  const selectedServerId = $derived(pageState.selection.id);
+  const serverDetail = createQuery(() => ({
+    queryKey: agentKeys.server(selectedServerId),
+    queryFn: ({ signal }) => getServer(selectedServerId, signal),
+    enabled: Boolean(selectedServerId)
+  }));
   const agents = createQuery(() => ({
     ...publicationQueries.list('agents'),
     enabled: access.allows('GET /api/v1/agents')
   }));
   const canManage = $derived(access.allows('POST /api/v1/mcp-servers/{server_id}/grant-enrollments'));
   const canManageAgents = $derived(access.allows('POST /api/v1/agents/{agent_id}/grant-enrollments'));
+  const isDirty = $derived(
+    pageState.server !== null &&
+      hasChanges(authorizationDraft(pageState.server), authorizationFields($state.snapshot(pageState.fields)))
+  );
+  guardUnsavedChanges(() => isDirty);
+
   const captureOwner = usePrincipalLifetime(() => {
     selectionEpoch += 1;
     pageState = initialState();
-    loadFailure = '';
   });
   const patch = (values: Partial<PageState>) => {
     pageState = { ...pageState, ...values };
@@ -58,10 +66,28 @@
     pageState = { ...pageState, fields: { ...pageState.fields, [field]: value } };
   };
   const clearProblems = () => {
-    loadFailure = '';
     saveMutation.dismiss();
     revokeAction.dismiss();
   };
+
+  $effect(() => {
+    const loaded = serverDetail.data;
+    const selectedId = selectedServerId;
+    if (!selectedId || !loaded || loaded.id !== selectedId) return;
+    const current = untrack(() => pageState.server);
+    if (current === null || current.id !== loaded.id) {
+      pageState = { ...untrack(() => pageState), server: loaded, fields: { ...authorizationDraft(loaded), keyID: '' } };
+      return;
+    }
+    if (current !== loaded && !untrack(() => isDirty)) {
+      const existingFields = untrack(() => pageState.fields);
+      pageState = {
+        ...untrack(() => pageState),
+        server: loaded,
+        fields: { ...authorizationDraft(loaded), keyID: existingFields.keyID }
+      };
+    }
+  });
 
   function consumeLocation(location: URL) {
     const sanitized = enrollment.consumeLocation(location);
@@ -73,39 +99,15 @@
   }
   onMount(() => consumeLocation(new URL(window.location.href)));
 
-  async function loadServer(requested: string) {
-    const owner = captureOwner();
-    const epoch = (selectionEpoch += 1);
-    const selection = { id: requested };
+  async function selectServer(requested: string): Promise<boolean> {
+    if (requested === pageState.selection.id) return true;
+    if (!(await confirmDiscardChanges(isDirty))) return false;
+    selectionEpoch += 1;
     saveMutation.reset();
     revokeAction.dismiss();
     enrollment.reset();
-    loadFailure = '';
-    pageState = { ...initialState(), selection };
-    if (!requested) return;
-    const loaded = await readResult(() => getServer(requested));
-    if (!owner() || selectionEpoch !== epoch) return;
-    if (!loaded.ok) {
-      loadFailure = errorMessage(loaded.error);
-      return;
-    }
-    patch({
-      server: loaded.value,
-      fields: {
-        delegatedIssuer: loaded.value.delegation?.issuer ?? '',
-        delegatedAudience: loaded.value.delegation?.audience ?? '',
-        signingKey: '',
-        entraIssuer: loaded.value.oauth?.entra_obo?.issuer ?? '',
-        entraClientSecret: '',
-        clientID: loaded.value.oauth?.client_id ?? '',
-        audience: loaded.value.oauth?.audience ?? '',
-        scopes: loaded.value.oauth?.scopes.join(' ') ?? '',
-        authorizationEndpoint: loaded.value.oauth?.authorization_endpoint ?? '',
-        tokenEndpoint: loaded.value.oauth?.token_endpoint ?? '',
-        deviceEndpoint: loaded.value.oauth?.device_authorization_endpoint ?? '',
-        keyID: ''
-      }
-    });
+    pageState = { ...initialState(), selection: { id: requested } };
+    return true;
   }
 
   async function saveConfiguration() {
@@ -114,7 +116,7 @@
     const owner = captureOwner();
     const epoch = selectionEpoch;
     const active = () => owner() && selectionEpoch === epoch;
-    const fields = observed.fields;
+    const fields = $state.snapshot(observed.fields);
     clearProblems();
     await saveMutation.submit(
       {
@@ -145,13 +147,16 @@
       (submission, requestId) => saveServer(submission.current, submission.input, requestId),
       async (saved, current) => {
         if (!active() || !current()) return;
+        client.setQueryData(agentKeys.server(saved.id), saved);
+        const nextDraft = authorizationDraft(saved);
         patch({
           server: saved,
           fields: {
-            ...pageState.fields,
+            ...nextDraft,
             entraClientSecret:
               pageState.fields.entraClientSecret === fields.entraClientSecret ? '' : pageState.fields.entraClientSecret,
-            signingKey: pageState.fields.signingKey === fields.signingKey ? '' : pageState.fields.signingKey
+            signingKey: pageState.fields.signingKey === fields.signingKey ? '' : pageState.fields.signingKey,
+            keyID: pageState.fields.keyID
           }
         });
         notify('Personal authorization configuration saved');
@@ -304,11 +309,12 @@
 {#if canManage}
   <GrantsServerAuthorization
     {pageState}
-    servers={servers.data ?? []}
+    {servers}
+    {serverDetail}
     {working}
     busy={activeAction === 'server-enroll'}
     {setField}
-    {loadServer}
+    {selectServer}
     {saveConfiguration}
     {startEnrollment}
   />
