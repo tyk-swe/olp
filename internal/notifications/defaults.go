@@ -20,6 +20,8 @@ var defaultInstallationRules = []defaultRuleSpec{
 	{name: "Default model retirement", event: EventModelRetirement},
 }
 
+const defaultProjectSpendSpikeRuleName = "Default daily spend spike"
+
 const seedInstallationRuleSQL = `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,enabled,etag,created_by,configuration)
  SELECT $1,$2,NULL,$3,NULL,true,$4,$5,$6::jsonb
  WHERE NOT EXISTS(SELECT 1 FROM olp.notification_rules WHERE event=$3 AND project_id IS NULL)`
@@ -27,6 +29,14 @@ const seedInstallationRuleSQL = `INSERT INTO olp.notification_rules(id,name,proj
 const seedProjectRuleSQL = `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,enabled,etag,created_by,configuration)
  SELECT $1,$2,$3,$4,NULL,true,$5,$6,$7::jsonb
  WHERE NOT EXISTS(SELECT 1 FROM olp.notification_rules WHERE event=$4 AND project_id=$3)`
+
+const deleteUnusedDefaultProjectRuleSQL = `DELETE FROM olp.notification_rules r
+ WHERE r.project_id=$1
+   AND r.event=$2
+   AND r.name=$3
+   AND r.destination_id IS NULL
+   AND NOT EXISTS(SELECT 1 FROM olp.notification_deliveries d WHERE d.rule_id=r.id)
+   AND NOT EXISTS(SELECT 1 FROM olp.alert_findings f WHERE f.rule_id=r.id)`
 
 // SeedDefaultInstallationRules creates default in-app-only rules for high-signal
 // installation-wide events when an installation completes initial setup.
@@ -59,6 +69,14 @@ func SeedDefaultProjectRules(ctx context.Context, tx pgx.Tx, projectID, createdB
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, seedProjectRuleSQL, ids.New(), "Default daily spend spike", projectID, string(EventSpendSpike), ids.New(), createdBy, config)
+	_, err = tx.Exec(ctx, seedProjectRuleSQL, ids.New(), defaultProjectSpendSpikeRuleName, projectID, string(EventSpendSpike), ids.New(), createdBy, config)
+	return err
+}
+
+// DeleteUnusedDefaultProjectRules removes untouched default in-app project rules
+// that have no delivery or alert history so deleting an empty project is not
+// blocked by rules seeded automatically at project creation.
+func DeleteUnusedDefaultProjectRules(ctx context.Context, tx pgx.Tx, projectID string) error {
+	_, err := tx.Exec(ctx, deleteUnusedDefaultProjectRuleSQL, projectID, string(EventSpendSpike), defaultProjectSpendSpikeRuleName)
 	return err
 }
