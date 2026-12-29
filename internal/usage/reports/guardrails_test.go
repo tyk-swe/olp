@@ -115,14 +115,12 @@ func TestReadGuardrailAnalyticsSQLAndAggregates(t *testing.T) {
 	bucket2 := time.Date(2026, 6, 15, 11, 0, 0, 0, time.UTC)
 
 	stub := &telemetryStubQueryer{
-		summaryRow: []any{
+		seriesRows: [][]any{{nil,
 			int64(20), int64(25), int64(6), int64(5),
 			14.5, 11.0, 32.0,
 			int64(15), int64(1), int64(1), int64(0), int64(1), int64(3), int64(2), int64(1), int64(1),
 		},
-		seriesRows: [][]any{
-			{
-				bucket1,
+			{bucket1,
 				int64(10), int64(12), int64(4), int64(3),
 				12.0, 10.0, 25.0,
 				int64(7), int64(1), int64(0), int64(0), int64(0), int64(3), int64(1), int64(0), int64(0),
@@ -186,8 +184,8 @@ func TestReadGuardrailAnalyticsSQLAndAggregates(t *testing.T) {
 	}
 
 	// Verify SQL uses partial GIN index predicate, JSONB containment, unnesting, and project scoping.
-	if len(stub.queries) < 3 {
-		t.Fatalf("expected at least 3 queries, got %d", len(stub.queries))
+	if len(stub.queries) != 2 {
+		t.Fatalf("expected 2 queries, got %d", len(stub.queries))
 	}
 	summarySQL := stub.queries[1]
 	for _, fragment := range []string{

@@ -1,43 +1,10 @@
 package reports
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
-
-type feedbackStubQueryer struct {
-	retentionDays *string
-	retentionErr  error
-	summaryRow    []any
-	seriesRows    [][]any
-	queries       []string
-	args          [][]any
-}
-
-func (s *feedbackStubQueryer) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
-	s.queries = append(s.queries, sql)
-	s.args = append(s.args, args)
-	return &sliceRows{rows: s.seriesRows, idx: -1}, nil
-}
-
-func (s *feedbackStubQueryer) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
-	s.queries = append(s.queries, sql)
-	s.args = append(s.args, args)
-	if strings.Contains(sql, "olp.settings") {
-		if s.retentionErr != nil {
-			return errRow{err: s.retentionErr}
-		}
-		if s.retentionDays == nil {
-			return errRow{err: pgx.ErrNoRows}
-		}
-		return valueRow{values: []any{*s.retentionDays}}
-	}
-	return valueRow{values: s.summaryRow}
-}
 
 func TestReadFeedbackSQLAggregatesAndDistribution(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
@@ -53,13 +20,12 @@ func TestReadFeedbackSQLAggregatesAndDistribution(t *testing.T) {
 	bucket1 := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
 	bucket2 := time.Date(2026, 6, 15, 11, 0, 0, 0, time.UTC)
 
-	stub := &feedbackStubQueryer{
+	stub := &telemetryStubQueryer{
 		// feedback_count=10, rated_request_count=7, weighted_score=3.25,
 		// buckets: [-10..-5]=1, (-5..0)=2, [0]=1, (0..5)=2, [5..10]=4
-		summaryRow: []any{int64(10), int64(7), 3.25, int64(1), int64(2), int64(1), int64(2), int64(4)},
-		seriesRows: [][]any{
-			{bucket1, int64(4), int64(3), 5.5},
-			{bucket2, int64(6), int64(4), 0.0}, // exact neutral score 0.0 must stay non-nil
+		seriesRows: [][]any{{nil, int64(10), int64(7), 3.25, int64(1), int64(2), int64(1), int64(2), int64(4)},
+			{bucket1, int64(4), int64(3), 5.5, int64(0), int64(0), int64(0), int64(0), int64(0)},
+			{bucket2, int64(6), int64(4), 0.0, int64(0), int64(0), int64(0), int64(0), int64(0)}, // exact neutral score 0.0 must stay non-nil
 		},
 	}
 
@@ -118,8 +84,8 @@ func TestReadFeedbackSQLAggregatesAndDistribution(t *testing.T) {
 		t.Errorf("Items[1].WeightedScore = %v, want non-nil 0.0", report.Items[1].WeightedScore)
 	}
 
-	if len(stub.queries) != 3 {
-		t.Fatalf("recorded %d queries, want 3 (retention, summary, series)", len(stub.queries))
+	if len(stub.queries) != 2 {
+		t.Fatalf("recorded %d queries, want 2 (retention, grouped feedback)", len(stub.queries))
 	}
 	summarySQL := stub.queries[1]
 	for _, wantFragment := range []string{
@@ -146,8 +112,8 @@ func TestReadFeedbackSQLAggregatesAndDistribution(t *testing.T) {
 			t.Errorf("summary SQL missing %q:\n%s", wantFragment, summarySQL)
 		}
 	}
-	seriesSQL := stub.queries[2]
-	if !strings.Contains(seriesSQL, "date_trunc('hour', started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'") {
+	seriesSQL := stub.queries[1]
+	if stub.args[1][len(stub.args[1])-1] != "hour" {
 		t.Errorf("series SQL missing UTC hour bucket truncation:\n%s", seriesSQL)
 	}
 }
@@ -156,11 +122,10 @@ func TestReadFeedbackEmptySliceReportsNilScoreAndIncompleteCoverage(t *testing.T
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	customDays := "14"
 	zero := 0.0
-	stub := &feedbackStubQueryer{
+	stub := &telemetryStubQueryer{
 		retentionDays: &customDays,
 		// Even if a mock/driver produced 0.0 with 0 feedback_count, finalize() must nil it out.
-		summaryRow: []any{int64(0), int64(0), zero, int64(0), int64(0), int64(0), int64(0), int64(0)},
-		seriesRows: nil,
+		seriesRows: [][]any{{nil, int64(0), int64(0), zero, int64(0), int64(0), int64(0), int64(0), int64(0)}},
 	}
 
 	report, err := ReadFeedback(t.Context(), stub, Filters{
@@ -187,8 +152,8 @@ func TestReadFeedbackEmptySliceReportsNilScoreAndIncompleteCoverage(t *testing.T
 	if report.Distribution.NegativeCount != 0 || report.Distribution.NeutralCount != 0 || report.Distribution.PositiveCount != 0 {
 		t.Errorf("Distribution counts = %+v, want all zero", report.Distribution)
 	}
-	if !strings.Contains(stub.queries[2], "date_trunc('day', started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'") {
-		t.Errorf("series SQL missing UTC day bucket truncation:\n%s", stub.queries[2])
+	if stub.args[1][len(stub.args[1])-1] != "day" {
+		t.Errorf("series SQL missing UTC day bucket truncation:\n%s", stub.queries[1])
 	}
 }
 
@@ -197,7 +162,7 @@ func TestReadFeedbackBreakdownAttemptAndRequestDimensions(t *testing.T) {
 
 	t.Run("attempt-scoped model dimension deduplicates per request", func(t *testing.T) {
 		model := "gpt-4o"
-		stub := &feedbackStubQueryer{
+		stub := &telemetryStubQueryer{
 			seriesRows: [][]any{
 				{"gpt-4o", int64(8), int64(5), 6.2},
 				{"gpt-4o-mini", int64(3), int64(2), -1.5},
@@ -236,9 +201,9 @@ func TestReadFeedbackBreakdownAttemptAndRequestDimensions(t *testing.T) {
 
 	t.Run("request-scoped attribution dimension", func(t *testing.T) {
 		attrKey := "team"
-		stub := &feedbackStubQueryer{
+		stub := &telemetryStubQueryer{
 			seriesRows: [][]any{
-				{"platform", int64(4), int64(4), 0.0},
+				{"platform", int64(4), int64(4), 0.0, int64(0), int64(0), int64(0), int64(0), int64(0)},
 			},
 		}
 		report, err := ReadFeedbackBreakdown(t.Context(), stub, Filters{

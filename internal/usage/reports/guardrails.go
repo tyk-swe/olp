@@ -61,10 +61,7 @@ func (f GuardrailAnalyticsFilters) Validate() error {
 	if err := f.Filters.Validate(); err != nil {
 		return err
 	}
-	if err := validateGuardrailFilter(f.GuardrailID, f.Outcome, f.Phase, f.Action); err != nil {
-		return err
-	}
-	return nil
+	return validateGuardrailFilter(f.GuardrailID, f.Outcome, f.Phase, f.Action)
 }
 
 func validateGuardrailFilter(guardrailID, outcome, phase, action *string) error {
@@ -273,48 +270,35 @@ func ReadGuardrailAnalytics(ctx context.Context, q database.Queryer, f Guardrail
 		return GuardrailAnalyticsReport{}, err
 	}
 
-	var summaryQuery filterQuery
-	f.decisionRows(&summaryQuery, "", "")
-	summaryQuery.push(" SELECT " + guardrailAnalyticsColumns + " FROM decision_rows")
-	var summary GuardrailAnalyticsMetrics
-	if err = q.QueryRow(ctx, summaryQuery.sql(), summaryQuery.args...).Scan(summary.scanTargets()...); err != nil {
-		return GuardrailAnalyticsReport{}, fmt.Errorf("read guardrail analytics summary: %w", err)
-	}
-	if err = summary.finalize(); err != nil {
-		return GuardrailAnalyticsReport{}, err
-	}
-
-	var seriesQuery filterQuery
-	f.decisionRows(&seriesQuery, "", "")
-	seriesQuery.push(" SELECT date_trunc('" + string(granularity) + "', started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'" +
-		" AS bucket, " + guardrailAnalyticsColumns + " FROM decision_rows GROUP BY bucket ORDER BY bucket")
-	rows, err := q.Query(ctx, seriesQuery.sql(), seriesQuery.args...)
+	var query filterQuery
+	f.decisionRows(&query, "", "")
+	query.groupedSeries(granularity, guardrailAnalyticsColumns, "decision_rows")
+	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
-		return GuardrailAnalyticsReport{}, fmt.Errorf("read guardrail analytics series: %w", err)
+		return GuardrailAnalyticsReport{}, fmt.Errorf("read guardrail analytics: %w", err)
 	}
 	defer rows.Close()
-
-	items := []GuardrailAnalyticsPoint{}
+	report := GuardrailAnalyticsReport{Items: []GuardrailAnalyticsPoint{}, Coverage: coverage}
 	for rows.Next() {
-		var point GuardrailAnalyticsPoint
-		if err = rows.Scan(append([]any{&point.Bucket}, point.GuardrailAnalyticsMetrics.scanTargets()...)...); err != nil {
-			return GuardrailAnalyticsReport{}, fmt.Errorf("read guardrail analytics series: %w", err)
+		var bucket *time.Time
+		var metrics GuardrailAnalyticsMetrics
+		targets := append([]any{&bucket}, metrics.scanTargets()...)
+		if err = rows.Scan(targets...); err != nil {
+			return GuardrailAnalyticsReport{}, fmt.Errorf("read guardrail analytics: %w", err)
 		}
-		if err = point.GuardrailAnalyticsMetrics.finalize(); err != nil {
+		if err = metrics.finalize(); err != nil {
 			return GuardrailAnalyticsReport{}, err
 		}
-		point.Bucket = point.Bucket.UTC()
-		items = append(items, point)
+		if bucket == nil {
+			report.Summary = metrics
+		} else {
+			report.Items = append(report.Items, GuardrailAnalyticsPoint{Bucket: bucket.UTC(), GuardrailAnalyticsMetrics: metrics})
+		}
 	}
 	if err = rows.Err(); err != nil {
-		return GuardrailAnalyticsReport{}, fmt.Errorf("read guardrail analytics series: %w", err)
+		return GuardrailAnalyticsReport{}, fmt.Errorf("read guardrail analytics: %w", err)
 	}
-
-	return GuardrailAnalyticsReport{
-		Summary:  summary,
-		Items:    items,
-		Coverage: coverage,
-	}, nil
+	return report, nil
 }
 
 // ReadGuardrailAnalyticsBreakdown groups retained guardrail analytics by

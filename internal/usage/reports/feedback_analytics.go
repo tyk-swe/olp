@@ -115,13 +115,18 @@ func buildFeedbackDistribution(counts [5]int64) (FeedbackDistribution, error) {
 // requestFeedbackRows opens a CTE starting from olp.request_feedback joined to
 // retained olp.requests so queries short-circuit immediately when no feedback
 // has been recorded.
-func (f Filters) requestFeedbackRows(q *filterQuery, firstColumn string) {
+func (f Filters) requestFeedbackRows(q *filterQuery, dimension Dimension) {
+	firstColumn := "r.started_at"
+	if dimension != "" {
+		firstColumn = telemetryDimensionExpression(q, f, dimension) + " AS dimension"
+	}
 	q.push("WITH feedback_rows AS (" +
 		"SELECT " + firstColumn + "," +
 		" rf.request_id, rf.value, rf.weight" +
 		" FROM olp.request_feedback rf" +
-		" JOIN olp.requests r ON r.id = rf.request_id AND r.started_at = rf.request_started_at" +
-		" WHERE true")
+		" JOIN olp.requests r ON r.id = rf.request_id AND r.started_at = rf.request_started_at")
+	q.projectJoins(dimension)
+	q.push(" WHERE true")
 	q.pushBind(" AND rf.request_started_at >= ", f.Start)
 	q.pushBind(" AND rf.request_started_at < ", f.End)
 	q.pushBind(" AND r.started_at >= ", f.Start)
@@ -147,8 +152,8 @@ func (f Filters) feedbackRequestOnlyDimensions(q *filterQuery) {
 }
 
 func (f Filters) feedbackBreakdownRows(q *filterQuery, dimension Dimension) {
-	dimExpr := telemetryDimensionExpression(q, f, dimension)
 	if isAttemptTelemetryDimension(dimension) {
+		dimExpr := telemetryDimensionExpression(q, f, dimension)
 		q.push("WITH feedback_rows AS (" +
 			"SELECT dim.dimension, rf.request_id, rf.value, rf.weight" +
 			" FROM olp.request_feedback rf" +
@@ -176,7 +181,7 @@ func (f Filters) feedbackBreakdownRows(q *filterQuery, dimension Dimension) {
 		q.push(")")
 		return
 	}
-	f.requestFeedbackRows(q, dimExpr+" AS dimension")
+	f.requestFeedbackRows(q, dimension)
 }
 
 // ReadFeedback computes summary metrics, fixed score distribution buckets, and
@@ -188,58 +193,43 @@ func ReadFeedback(ctx context.Context, q database.Queryer, f Filters, granularit
 		return FeedbackReport{}, err
 	}
 
-	var summaryQuery filterQuery
-	f.requestFeedbackRows(&summaryQuery, "r.started_at")
-	summaryQuery.push(" SELECT " + feedbackMetricColumns + ", " + feedbackDistributionColumns + " FROM feedback_rows")
-
-	var summary FeedbackMetrics
-	var distCounts [5]int64
-	scanArgs := append(summary.scanTargets(),
-		&distCounts[0], &distCounts[1], &distCounts[2], &distCounts[3], &distCounts[4],
-	)
-	if err = q.QueryRow(ctx, summaryQuery.sql(), summaryQuery.args...).Scan(scanArgs...); err != nil {
-		return FeedbackReport{}, fmt.Errorf("read usage feedback summary: %w", err)
-	}
-	if err = summary.finalize(); err != nil {
-		return FeedbackReport{}, err
-	}
-	distribution, err := buildFeedbackDistribution(distCounts)
+	var query filterQuery
+	f.requestFeedbackRows(&query, "")
+	query.groupedSeries(granularity, feedbackMetricColumns+", "+feedbackDistributionColumns, "feedback_rows")
+	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
-		return FeedbackReport{}, err
-	}
-
-	var seriesQuery filterQuery
-	f.requestFeedbackRows(&seriesQuery, "r.started_at")
-	seriesQuery.push(" SELECT date_trunc('" + string(granularity) + "', started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'" +
-		" AS bucket, " + feedbackMetricColumns + " FROM feedback_rows GROUP BY bucket ORDER BY bucket")
-	rows, err := q.Query(ctx, seriesQuery.sql(), seriesQuery.args...)
-	if err != nil {
-		return FeedbackReport{}, fmt.Errorf("read usage feedback series: %w", err)
+		return FeedbackReport{}, fmt.Errorf("read feedback: %w", err)
 	}
 	defer rows.Close()
-
-	items := []FeedbackPoint{}
+	report := FeedbackReport{Items: []FeedbackPoint{}, Coverage: coverage}
 	for rows.Next() {
-		var point FeedbackPoint
-		if err = rows.Scan(append([]any{&point.Bucket}, point.FeedbackMetrics.scanTargets()...)...); err != nil {
-			return FeedbackReport{}, fmt.Errorf("read usage feedback series: %w", err)
+		var bucket *time.Time
+		var metrics FeedbackMetrics
+		targets := append([]any{&bucket}, metrics.scanTargets()...)
+		var counts [5]int64
+		for i := range counts {
+			targets = append(targets, &counts[i])
 		}
-		if err = point.FeedbackMetrics.finalize(); err != nil {
+		if err = rows.Scan(targets...); err != nil {
+			return FeedbackReport{}, fmt.Errorf("read feedback: %w", err)
+		}
+		if err = metrics.finalize(); err != nil {
 			return FeedbackReport{}, err
 		}
-		point.Bucket = point.Bucket.UTC()
-		items = append(items, point)
+		if bucket == nil {
+			report.Summary = metrics
+			report.Distribution, err = buildFeedbackDistribution(counts)
+			if err != nil {
+				return FeedbackReport{}, err
+			}
+		} else {
+			report.Items = append(report.Items, FeedbackPoint{Bucket: bucket.UTC(), FeedbackMetrics: metrics})
+		}
 	}
 	if err = rows.Err(); err != nil {
-		return FeedbackReport{}, fmt.Errorf("read usage feedback series: %w", err)
+		return FeedbackReport{}, fmt.Errorf("read feedback: %w", err)
 	}
-
-	return FeedbackReport{
-		Summary:      summary,
-		Distribution: distribution,
-		Items:        items,
-		Coverage:     coverage,
-	}, nil
+	return report, nil
 }
 
 // ReadFeedbackBreakdown groups weighted feedback metrics by the requested usage
@@ -247,12 +237,7 @@ func ReadFeedback(ctx context.Context, q database.Queryer, f Filters, granularit
 // deduplicate distinct dimension values per request so retries on the same
 // model or provider do not double-count feedback entries.
 func ReadFeedbackBreakdown(ctx context.Context, q database.Queryer, f Filters, dimension Dimension, limit int, now time.Time) (FeedbackBreakdownReport, error) {
-	if limit < 1 {
-		limit = 1
-	}
-	if limit > maxTelemetryBreakdownLimit {
-		limit = maxTelemetryBreakdownLimit
-	}
+	limit = min(max(limit, 1), maxTelemetryBreakdownLimit)
 	coverage, err := readTelemetryCoverage(ctx, q, f, now)
 	if err != nil {
 		return FeedbackBreakdownReport{}, err
