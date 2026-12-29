@@ -181,13 +181,20 @@ describe('semantic border token contrast', () => {
     expect(switchSvelte).toMatch(
       /@media \(forced-colors: active\)\s*\{[\s\S]*\.switch-track\.checked\s*\{[^}]*border-color:\s*Highlight;/
     );
-    expect(accountEnrollmentSvelte).toMatch(
+    for (const source of [accountEnrollmentSvelte, configurationPanelSvelte]) {
+      expect(source).toMatch(/<label class="[^"]*file-trigger[^"]*"[^>]*>[\s\S]*?<input[^>]*type="file"/);
+      expect(source).not.toMatch(/\.file-trigger:has|\.file-trigger:focus-within\s*\{[^}]*outline:/);
+    }
+    expect(controlsCss).toMatch(
+      /\.file-trigger:has\(input:disabled\)\s*\{[^}]*cursor: not-allowed;[^}]*opacity: 0\.45;/
+    );
+    expect(controlsCss).toMatch(
       /\.file-trigger:has\(input:focus-visible\)\s*\{[^}]*outline:\s*2px solid var\(--focus\);[^}]*outline-offset:\s*2px;/
     );
-    expect(accountEnrollmentSvelte).toMatch(
+    expect(controlsCss).toMatch(
       /@supports not selector\(:has\(\*\)\)\s*\{[\s\S]*\.file-trigger:focus-within\s*\{[^}]*outline:\s*2px solid var\(--focus\);[^}]*outline-offset:\s*2px;/
     );
-    expect(accountEnrollmentSvelte).toMatch(
+    expect(controlsCss).toMatch(
       /@media \(forced-colors: active\)\s*\{[\s\S]*\.file-trigger:has\(input:focus-visible\),[\s\S]*\.file-trigger:focus-within\s*\{[^}]*outline:\s*2px solid Highlight;/
     );
   });
@@ -558,4 +565,14 @@ describe('shared requests-link utility', () => {
     expect(healthStyleBlock).not.toMatch(/\.requests-link:hover/);
     expect(healthStyleBlock).toMatch(/\.provider-link:hover\s*\{/);
   });
+});
+
+it('draws the shared focus ring around the complete wildcard model input', () => {
+  const composer = readFileSync(
+    new URL('../lib/features/playground/PlaygroundComposer.svelte', import.meta.url),
+    'utf8'
+  );
+  expect(composer).toMatch(
+    /\.wildcard-suffix-input-row:focus-within\s*\{[^}]*border-color: var\(--focus\);[^}]*outline: 2px solid var\(--focus\);/
+  );
 });

@@ -22,14 +22,14 @@ function createFakeAction() {
   let lastKey = '';
   const run = vi.fn(
     async <T>(
-      send: () => Promise<T>,
+      send: (signal: AbortSignal) => Promise<T>,
       accept?: (value: T, current: () => boolean) => void | Promise<void>,
       feedback: ActionFeedback<never> = {}
     ): Promise<boolean> => {
       lastKey = feedback.key ?? '';
       lastError = '';
       try {
-        const value = await send();
+        const value = await send(new AbortController().signal);
         await accept?.(value, () => true);
         return true;
       } catch (cause) {

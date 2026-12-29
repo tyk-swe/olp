@@ -1312,8 +1312,8 @@
     overflow: hidden;
   }
   .wildcard-suffix-input-row:focus-within {
-    border-color: var(--border-selected);
-    outline: 2px solid color-mix(in srgb, var(--border-selected) 25%, transparent);
+    border-color: var(--focus);
+    outline: 2px solid var(--focus);
     outline-offset: -1px;
   }
   .wildcard-prefix {

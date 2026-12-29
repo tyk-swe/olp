@@ -605,33 +605,11 @@
     border-radius: var(--radius-item);
     color: var(--foreground-muted);
     font-weight: 500;
-    cursor: pointer;
   }
 
-  .file-trigger:hover {
+  .file-trigger:hover,
+  .file-trigger:focus-within {
     color: var(--foreground);
-  }
-
-  .file-trigger:has(input:focus-visible) {
-    color: var(--foreground);
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  @supports not selector(:has(*)) {
-    .file-trigger:focus-within {
-      color: var(--foreground);
-      outline: 2px solid var(--focus);
-      outline-offset: 2px;
-    }
-  }
-
-  @media (forced-colors: active) {
-    .file-trigger:has(input:focus-visible),
-    .file-trigger:focus-within {
-      outline: 2px solid Highlight;
-      outline-offset: 2px;
-    }
   }
 
   .translation-warnings {
