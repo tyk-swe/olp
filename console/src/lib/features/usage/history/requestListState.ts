@@ -20,6 +20,19 @@ export const STATUS_CLASSES = ['errors', '4xx', '5xx', '2xx'] as const;
 export type StatusClass = (typeof STATUS_CLASSES)[number];
 export const CACHE_RESULTS = ['any_hit', 'hit', 'semantic-hit', 'miss', 'bypass'] as const;
 export type CacheResultFilter = (typeof CACHE_RESULTS)[number];
+export const GUARDRAIL_OUTCOMES = [
+  'passed',
+  'blocked',
+  'redacted',
+  'masked',
+  'annotated',
+  'monitored',
+  'failed_open',
+  'failed_closed',
+  'skipped'
+] as const;
+export type GuardrailOutcomeFilter = (typeof GUARDRAIL_OUTCOMES)[number];
+export const GUARDRAIL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
 export const TRACE_ID = /^[0-9a-f]{32}$/i;
 
 export type RequestQuery = Omit<RequestFilters, 'cursor'>;
@@ -46,7 +59,9 @@ const scalarParams = {
   feedbackMin: 'feedback_min',
   feedbackMax: 'feedback_max',
   search: 'search',
-  hasPayload: 'has_payload'
+  hasPayload: 'has_payload',
+  guardrailId: 'guardrail_id',
+  guardrailOutcome: 'guardrail_outcome'
 } as const satisfies Record<string, keyof RequestQuery>;
 
 const timeFields = ['startedAfter', 'startedBefore'] as const;
@@ -91,6 +106,12 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
   query.search = search || undefined;
   const hasPayload = state.hasPayload.trim().toLowerCase();
   query.has_payload = hasPayload === 'true' ? true : hasPayload === 'false' ? false : undefined;
+  const guardrailId = state.guardrailId.trim();
+  query.guardrail_id = guardrailId || undefined;
+  const guardrailOutcome = state.guardrailOutcome.trim().toLowerCase();
+  query.guardrail_outcome = (GUARDRAIL_OUTCOMES as readonly string[]).includes(guardrailOutcome)
+    ? (guardrailOutcome as GuardrailOutcomeFilter)
+    : undefined;
 
   const activeRows = state.attributions.filter((row) => row.key.trim() || row.value.trim());
   const legacyKey = state.attributionKey.trim();
@@ -173,6 +194,11 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
   if (hasPayload && hasPayload !== 'true' && hasPayload !== 'false')
     return `Unknown local payload filter: ${form.hasPayload}`;
   if (hasPayload === 'false' && search) return 'Payload search cannot be combined with Without local payload.';
+  const guardrailId = form.guardrailId.trim();
+  if (guardrailId && !GUARDRAIL_ID.test(guardrailId)) return `Invalid guardrail ID: ${form.guardrailId}`;
+  const guardrailOutcome = form.guardrailOutcome.trim().toLowerCase();
+  if (guardrailOutcome && !(GUARDRAIL_OUTCOMES as readonly string[]).includes(guardrailOutcome))
+    return `Unknown guardrail outcome: ${form.guardrailOutcome}`;
   return timeRangeProblem(
     form.startedAfter,
     form.startedBefore,

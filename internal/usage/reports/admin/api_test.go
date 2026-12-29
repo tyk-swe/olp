@@ -573,3 +573,78 @@ func TestAuthorizeRequestProject(t *testing.T) {
 		t.Fatalf("db error = %v, want %v", err, dbErr)
 	}
 }
+
+func TestUsageGuardrailAnalyticsValidationAndProjectAccess(t *testing.T) {
+	api := &API{}
+	projectA := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	projectB := "bbbbbbbb-cccc-7ddd-8eee-ffffffffffff"
+	principal := authz.Principal{
+		Projects: map[string]string{projectA: authz.RoleViewer},
+	}
+
+	unauthReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/guardrails?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectB, nil)
+	_, err := api.usageGuardrailAnalytics(unauthReq, principal)
+	if p := usageProblem(t, err); p.Status != http.StatusNotFound || p.Code != "not_found" {
+		t.Fatalf("unauthorized project_id gave %d %s, want 404 not_found", p.Status, p.Code)
+	}
+
+	for _, rawQuery := range []string{
+		"guardrail_id=invalid%20id!",
+		"outcome=unknown_outcome",
+		"phase=invalid_phase",
+		"action=invalid_action",
+	} {
+		req := httptest.NewRequest(http.MethodGet,
+			"/api/v1/usage/guardrails?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectA+"&"+rawQuery, nil)
+		_, err = api.usageGuardrailAnalytics(req, principal)
+		if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_filter" {
+			t.Fatalf("%s gave %d %s, want 400 invalid_filter", rawQuery, p.Status, p.Code)
+		}
+	}
+
+	badGranularityReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/guardrails?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectA+"&granularity=week", nil)
+	_, err = api.usageGuardrailAnalytics(badGranularityReq, principal)
+	if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_granularity" {
+		t.Fatalf("bad granularity gave %d %s, want 400 invalid_granularity", p.Status, p.Code)
+	}
+
+	badDimReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/usage/guardrails/breakdown?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&project_id="+projectA+"&dimension=bogus", nil)
+	_, err = api.usageGuardrailAnalyticsBreakdown(badDimReq, principal)
+	if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_dimension" {
+		t.Fatalf("bad dimension gave %d %s, want 400 invalid_dimension", p.Status, p.Code)
+	}
+}
+
+func TestRequestFiltersGuardrailValidation(t *testing.T) {
+	api := &API{}
+	principal := authz.Principal{AllProjects: true}
+
+	for _, outcome := range []string{"passed", "blocked", "redacted", "masked", "annotated", "monitored", "failed_open", "failed_closed", "skipped"} {
+		req := httptest.NewRequest(http.MethodGet,
+			"/api/v1/requests?guardrail_id=pii-check&guardrail_outcome="+outcome, nil)
+		rf, err := api.requestFilters(req, principal)
+		if err != nil {
+			t.Fatalf("valid guardrail_outcome=%q returned error: %v", outcome, err)
+		}
+		if rf.GuardrailID == nil || *rf.GuardrailID != "pii-check" {
+			t.Fatalf("GuardrailID = %v, want pii-check", rf.GuardrailID)
+		}
+		if rf.GuardrailOutcome == nil || *rf.GuardrailOutcome != outcome {
+			t.Fatalf("GuardrailOutcome = %v, want %s", rf.GuardrailOutcome, outcome)
+		}
+	}
+
+	for _, rawQuery := range []string{
+		"guardrail_id=bad%20check!",
+		"guardrail_outcome=not_a_real_outcome",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/requests?"+rawQuery, nil)
+		_, err := api.requestFilters(req, principal)
+		if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_filter" {
+			t.Fatalf("%s gave %d %s, want 400 invalid_filter", rawQuery, p.Status, p.Code)
+		}
+	}
+}

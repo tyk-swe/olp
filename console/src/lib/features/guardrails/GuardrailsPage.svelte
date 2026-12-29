@@ -9,6 +9,7 @@
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CredentialsPanel from './CredentialsPanel.svelte';
+  import GuardrailAnalytics from './GuardrailAnalytics.svelte';
   import GuardrailAttachments from './GuardrailAttachments.svelte';
   import GuardrailDefinitionDialog from './GuardrailDefinitionDialog.svelte';
   import GuardrailDefinitionTable from './GuardrailDefinitionTable.svelte';
@@ -20,7 +21,7 @@
   import { definitionDraft, type DefinitionDraft } from './definitionDraft';
   import { policyDraft, type PolicyDraft } from './policyDraft';
 
-  type Tab = 'checks' | 'policies' | 'attachments';
+  type Tab = 'checks' | 'policies' | 'attachments' | 'analytics';
   let {
     tab,
     initialTestMode = null,
@@ -55,7 +56,9 @@
   const canTest = $derived(canPreview || canTry);
 
   const definitionsEnabled = $derived(
-    tab === 'checks' || tab === 'policies' || (testDrawerOpen && access.allows('GET /api/v1/guardrails'))
+    tab === 'checks' ||
+      tab === 'policies' ||
+      ((tab === 'analytics' || testDrawerOpen) && access.allows('GET /api/v1/guardrails'))
   );
   const policiesEnabled = $derived(
     tab === 'policies' || tab === 'attachments' || (testDrawerOpen && access.allows('GET /api/v1/guardrail-policies'))
@@ -92,10 +95,11 @@
   const loadingLabels: Record<Tab, string> = {
     checks: 'Loading checks…',
     policies: 'Loading policies…',
-    attachments: 'Loading attachments…'
+    attachments: 'Loading attachments…',
+    analytics: 'Loading analytics…'
   };
   const inventory = $derived(
-    combinedQuery({ checks: [definitions], policies: [policies], attachments: [attachments] }[tab])
+    combinedQuery({ checks: [definitions], policies: [policies], attachments: [attachments], analytics: [] }[tab])
   );
   const choices = $derived(tab === 'policies' ? definitions : tab === 'attachments' ? policies : null);
   const choiceName = $derived(tab === 'policies' ? 'checks' : 'policies');
@@ -195,7 +199,7 @@
 
 <QueryError query={projects} title="Projects didn’t load" />
 
-{#if (canEdit && (tab === 'checks' || tab === 'policies')) || canTest}
+{#if (canEdit && (tab === 'checks' || tab === 'policies')) || (canTest && tab !== 'analytics')}
   <div class="toolbar">
     <div class="page-actions">
       {#if canEdit && tab === 'checks'}
@@ -249,6 +253,8 @@
       await policies.refetch();
     }}
   />
+{:else if tab === 'analytics'}
+  <GuardrailAnalytics definitions={definitions.data ?? []} />
 {:else}
   <QueryView query={inventory} loading={loadingLabels[tab]} errorTitle="Guardrails didn’t load" keepOnRefreshError>
     <GuardrailAttachments
