@@ -115,12 +115,19 @@ Send comma-separated directives in the `X-OLP-Cache` request header:
 | `no-store` | Skip both lookup and storage. |
 | `max-age=30` | Accept entries no older than 30 seconds. |
 | `ttl=60` | Store for at most 60 seconds, capped by the route lifetime. |
+| `namespace=tenant-a` | Partition exact and semantic entries by caller namespace within the route scope. |
 
-Directive input is limited to 512 bytes. Unknown or duplicate directives and
-values outside 0 to 604,800 seconds return `400 invalid_cache_control`. The
-`no-store` directive takes precedence over other directives, and `ttl=0`
-disables storage. In route configuration, `requests` is mandatory in
-`count_hits_against`.
+Directive input is limited to 512 bytes. Unknown or duplicate directives,
+`max-age` or `ttl` values outside 0 to 604,800 seconds, and invalid `namespace`
+values return `400 invalid_cache_control`. A `namespace` value must be 1 to 128
+characters using `A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, `/`, or `-`, and is
+case-sensitive. Namespaces partition both exact and semantic hits within the
+route's configured `scope` (`key`, `project`, or `route`) and never widen
+access across scopes; requests without `namespace` remain isolated from
+namespaced entries. Project and route purges still invalidate all namespaces
+under that project or route. The `no-store` directive takes precedence over
+other directives, and `ttl=0` disables storage. In route configuration,
+`requests` is mandatory in `count_hits_against`.
 
 Even on a route without a `cache` policy configured, sending `X-OLP-Cache` on a
 cache-eligible operation still validates the header. An invalid directive

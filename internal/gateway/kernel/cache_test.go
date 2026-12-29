@@ -417,3 +417,37 @@ func TestWildcardCachePreservesRequestedModel(t *testing.T) {
 		c.replays(slug, fullKey, body, nil, stored)
 	}
 }
+
+func TestResponseCacheNamespaceDirective(t *testing.T) {
+	t.Parallel()
+	h, _ := cacheHarness(t)
+	c := cacheCallers{t: t, h: h}
+	body := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`
+
+	var calls int
+	h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-%d","object":"chat.completion","created":1800000000,"model":"%s","choices":[{"index":0,"message":{"role":"assistant","content":"reply-%d"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, calls, modelA, calls)
+	})
+
+	defaultStored := c.stores("default namespace", fullKey, body, nil)
+	tenantAStored := c.stores("tenant-a namespace", fullKey, body, map[string]string{"X-OLP-Cache": "namespace=tenant-a"})
+	tenantBStored := c.stores("tenant-b namespace", fullKey, body, map[string]string{"X-OLP-Cache": "namespace=tenant-b"})
+
+	if defaultStored.body == tenantAStored.body || tenantAStored.body == tenantBStored.body {
+		t.Fatalf("expected distinct upstream responses across namespaces")
+	}
+
+	c.replays("default namespace", fullKey, body, nil, defaultStored)
+	c.replays("tenant-a namespace", fullKey, body, map[string]string{"X-OLP-Cache": "namespace=tenant-a"}, tenantAStored)
+	c.replays("tenant-b namespace", fullKey, body, map[string]string{"X-OLP-Cache": "namespace=tenant-b"}, tenantBStored)
+
+	// Invalid namespace directive returns 400 invalid_cache_control.
+	resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), map[string]string{"X-OLP-Cache": "namespace=invalid space"})
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), "invalid_cache_control") {
+		t.Fatalf("invalid namespace: status=%d body=%s", resp.StatusCode, raw)
+	}
+}
