@@ -42,22 +42,53 @@ const rollupSQL = `WITH candidates AS (
       -- applicable boundary, never at a reset that happened after the fact.
       SELECT e.*, GREATEST(olp.budget_bucket(e.observed_at), (
         SELECT max(CASE WHEN cfg->>'total_cost_limit' IS NULL THEN reset_at ELSE
-          (SELECT start_at FROM olp.custom_budget_window(COALESCE(reset_at,created_at),
+          (SELECT start_at FROM olp.custom_budget_window(COALESCE(GREATEST(reset_at,anchor_at),created_at),
             olp.parse_budget_duration_secs(cfg->>'budget_duration'),e.observed_at))
           END)
-        FROM (VALUES
-          (k.spend_reset_at,k.created_at,k.effective_limits),
-          (agent.spend_reset_at,agent.created_at,agent.effective_limits),
-          (COALESCE(r.spend_reset_at,k.spend_reset_at),r.created_at,k.policy->'route_limits'->r.route_slug),
-          (COALESCE(m.spend_reset_at,k.spend_reset_at),m.created_at,k.policy->'model_limits'->m.upstream_model)
-        ) AS owners(reset_at,created_at,cfg)
-        WHERE COALESCE(reset_at,created_at) <= e.observed_at
+        FROM (
+          SELECT reset_at, anchor_at, created_at, cfg FROM (VALUES
+            (k.spend_reset_at,NULL::timestamptz,k.created_at,k.effective_limits),
+            (agent.spend_reset_at,NULL::timestamptz,agent.created_at,agent.effective_limits),
+            (COALESCE(r.spend_reset_at,k.spend_reset_at),r.total_anchor_at,r.created_at,k.policy->'route_limits'->r.route_slug),
+            (COALESCE(m.spend_reset_at,k.spend_reset_at),m.total_anchor_at,m.created_at,k.policy->'model_limits'->m.upstream_model),
+            (bg.spend_reset_at,bg.total_anchor_at,bg.created_at,bg.effective_limits),
+            (inst_acc.spend_reset_at,inst_acc.total_anchor_at,inst_acc.created_at,inst.budget_policy),
+            (org_acc.spend_reset_at,org_acc.total_anchor_at,org_acc.created_at,org.budget_policy),
+            (proj_acc.spend_reset_at,proj_acc.total_anchor_at,proj_acc.created_at,proj.budget_policy),
+            (eu_key.spend_reset_at,eu_key.total_anchor_at,eu_key.created_at,
+              CASE WHEN eu_key.id IS NULL THEN NULL ELSE olp.effective_limits(
+                COALESCE(k.policy->'end_user_policy'->'overrides'->e.end_user_digest,k.policy->'end_user_policy'->'defaults'),
+                proj.limit_templates->(k.policy->'end_user_policy'->>'limit_template')) END),
+            (eu_proj.spend_reset_at,eu_proj.total_anchor_at,eu_proj.created_at,
+              CASE WHEN eu_proj.id IS NULL THEN NULL ELSE olp.effective_limits(
+                COALESCE(proj.end_user_policy->'overrides'->e.end_user_digest,proj.end_user_policy->'defaults'),
+                proj.limit_templates->(proj.end_user_policy->>'limit_template')) END)
+          ) AS fixed(reset_at,anchor_at,created_at,cfg)
+          UNION ALL
+          SELECT attr_acc.spend_reset_at,attr_acc.total_anchor_at,attr_acc.created_at,
+                 proj.attribution_budgets->attr_acc.attribution_key->attr_acc.attribution_value
+          FROM olp.aggregate_budget_accounts attr_acc
+          WHERE proj.id IS NOT NULL AND attr_acc.project_id=proj.id AND attr_acc.attribution_key IS NOT NULL
+            AND ((COALESCE(e.attribution,'{}'::jsonb) - 'delegation_pair') || CASE WHEN NULLIF(e.delegation_pair_digest,'') IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('delegation_pair',e.delegation_pair_digest) END)->>attr_acc.attribution_key=attr_acc.attribution_value
+        ) AS owners
+        WHERE COALESCE(GREATEST(reset_at,anchor_at),created_at) <= e.observed_at
       )) AS budget_bucket
       FROM expired e
       LEFT JOIN olp.api_keys_with_limits k ON k.id=e.api_key_id AND NOT e.budget_exempt
       LEFT JOIN olp.api_keys_with_limits agent ON agent.id=e.agent_principal_id AND NOT e.budget_exempt
       LEFT JOIN olp.aggregate_budget_accounts r ON r.api_key_id=k.id AND r.route_slug=e.route_slug
       LEFT JOIN olp.aggregate_budget_accounts m ON m.api_key_id=k.id AND m.upstream_model=e.upstream_model
+      LEFT JOIN olp.budget_groups_with_limits bg ON bg.id=e.budget_group_id AND NOT e.budget_exempt
+      LEFT JOIN olp.providers prov ON prov.id=e.provider_id AND NOT e.budget_exempt
+      LEFT JOIN olp.routes rt ON rt.slug=e.route_slug AND NOT e.budget_exempt
+      LEFT JOIN olp.projects proj ON proj.id=COALESCE(k.project_id,prov.project_id,rt.project_id) AND NOT e.budget_exempt
+      LEFT JOIN olp.organizations org ON org.id=proj.organization_id
+      LEFT JOIN olp.installation inst ON inst.singleton AND NOT e.budget_exempt
+      LEFT JOIN olp.aggregate_budget_accounts inst_acc ON inst_acc.installation_id=inst.id
+      LEFT JOIN olp.aggregate_budget_accounts org_acc ON org_acc.organization_id=org.id
+      LEFT JOIN olp.aggregate_budget_accounts proj_acc ON proj_acc.project_id=proj.id AND proj_acc.attribution_key IS NULL
+      LEFT JOIN olp.end_user_accounts eu_key ON eu_key.api_key_id=k.id AND eu_key.end_user_digest=e.end_user_digest AND NOT e.budget_exempt
+      LEFT JOIN olp.end_user_accounts eu_proj ON eu_proj.project_id=proj.id AND eu_proj.end_user_digest=e.end_user_digest AND NOT e.budget_exempt
     ), rolled AS (
       INSERT INTO olp.attempt_usage_hourly
         (bucket, budget_bucket, route_slug, provider_id, upstream_model, operation, surface, api_key_id,

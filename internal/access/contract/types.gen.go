@@ -2753,7 +2753,7 @@ type AgentToolPin struct {
 // AgentToolPinClassification Operator classification of a published tool. Unclassified tools require approval.
 type AgentToolPinClassification string
 
-// AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
+// AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
 type AttributionBudgets map[string]map[string]BudgetPolicy
 
 // AttributionPolicy Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. Use at most 32 distinct required or pinned keys.
@@ -2906,6 +2906,9 @@ type BillingScope struct {
 
 // BudgetPolicy Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.
 type BudgetPolicy struct {
+	// BudgetDuration Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit.
+	BudgetDuration nullable.Nullable[string] `json:"budget_duration,omitempty"`
+
 	// CostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 	CostBasis      *BudgetPolicyCostBasis    `json:"cost_basis,omitempty"`
 	DailyCostLimit nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
@@ -2913,6 +2916,9 @@ type BudgetPolicy struct {
 	// EnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
 	EnforcementMode  *BudgetPolicyEnforcementMode `json:"enforcement_mode,omitempty"`
 	MonthlyCostLimit nullable.Nullable[string]    `json:"monthly_cost_limit,omitempty"`
+
+	// TotalCostLimit Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset.
+	TotalCostLimit nullable.Nullable[string] `json:"total_cost_limit,omitempty"`
 
 	// WeeklyCostLimit Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed.
 	WeeklyCostLimit nullable.Nullable[string] `json:"weekly_cost_limit,omitempty"`
@@ -3871,6 +3877,9 @@ type CreateGuardrailRequestOnError string
 
 // EndUserLimits A complete limit set. Null or omitted dimensions are unlimited.
 type EndUserLimits struct {
+	// BudgetDuration Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit.
+	BudgetDuration nullable.Nullable[string] `json:"budget_duration,omitempty"`
+
 	// CostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 	CostBasis      *EndUserLimitsCostBasis   `json:"cost_basis,omitempty"`
 	DailyCostLimit nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
@@ -3881,6 +3890,9 @@ type EndUserLimits struct {
 	MonthlyCostLimit  nullable.Nullable[string]     `json:"monthly_cost_limit,omitempty"`
 	RequestsPerMinute nullable.Nullable[int32]      `json:"requests_per_minute,omitempty"`
 	TokensPerMinute   nullable.Nullable[int64]      `json:"tokens_per_minute,omitempty"`
+
+	// TotalCostLimit Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset.
+	TotalCostLimit nullable.Nullable[string] `json:"total_cost_limit,omitempty"`
 
 	// WeeklyCostLimit Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed.
 	WeeklyCostLimit nullable.Nullable[string] `json:"weekly_cost_limit,omitempty"`

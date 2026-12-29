@@ -36105,6 +36105,46 @@
               }
             }
           },
+          "total": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "accrued",
+                  "window_ends_at"
+                ],
+                "properties": {
+                  "accrued": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "window_ends_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "budget_duration": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime or custom-duration total spend window when total_cost_limit is configured."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -37544,7 +37584,7 @@
             "$ref": "#/components/schemas/BudgetPolicy"
           }
         },
-        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
+        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
       },
       "AttributionPolicy": {
         "type": "object",
@@ -38414,6 +38454,61 @@
           "weekly": {
             "$ref": "#/components/schemas/BudgetGroupBudgetWindowResponse"
           },
+          "total": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "accrued",
+                  "limit",
+                  "remaining",
+                  "reset_at"
+                ],
+                "properties": {
+                  "accrued": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "remaining": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reset_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "window_ends_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "budget_duration": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime or custom-duration total spend window when total_cost_limit is configured."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -38581,6 +38676,21 @@
               "null"
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
           },
           "cost_basis": {
             "type": "string",
@@ -38990,6 +39100,21 @@
               "null"
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
           },
           "cost_basis": {
             "type": "string",
@@ -47068,6 +47193,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -49104,6 +49244,21 @@
               "null"
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
           },
           "cost_basis": {
             "type": "string",
@@ -52752,30 +52907,10 @@
         ]
       },
       "KeyScopedLimits": {
-        "description": "Per-route or per-model limits on one API key. Total budgets apply only to key-scoped accounts.",
+        "description": "Per-route or per-model limits on one API key.",
         "allOf": [
           {
             "$ref": "#/components/schemas/EndUserLimits"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "total_cost_limit": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
-              },
-              "budget_duration": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "pattern": "^[1-9][0-9]*(m|h|d|w)$",
-                "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
-              }
-            }
           }
         ]
       },
@@ -70852,6 +70987,21 @@
               "null"
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
           },
           "cost_basis": {
             "type": "string",

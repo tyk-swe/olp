@@ -84,6 +84,14 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		}
 		return a
 	}
+	totalLimit := money(a.TotalCostLimit, b.TotalCostLimit)
+	budgetDuration := a.BudgetDuration
+	if budgetDuration == nil {
+		budgetDuration = b.BudgetDuration
+	}
+	if totalLimit == nil {
+		budgetDuration = nil
+	}
 	return AdmissionLimits{
 		RequestsPerMinute: minimum(a.RequestsPerMinute, b.RequestsPerMinute),
 		TokensPerMinute:   minimum(a.TokensPerMinute, b.TokensPerMinute),
@@ -91,8 +99,8 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		DailyCostLimit:    money(a.DailyCostLimit, b.DailyCostLimit),
 		MonthlyCostLimit:  money(a.MonthlyCostLimit, b.MonthlyCostLimit),
 		WeeklyCostLimit:   money(a.WeeklyCostLimit, b.WeeklyCostLimit),
-		TotalCostLimit:    a.TotalCostLimit,
-		BudgetDuration:    a.BudgetDuration,
+		TotalCostLimit:    totalLimit,
+		BudgetDuration:    budgetDuration,
 		CostBasis:         a.CostBasis,
 		EnforcementMode:   a.EnforcementMode,
 	}

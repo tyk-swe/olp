@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 )
 
@@ -58,6 +59,10 @@ func LockPolicies(r *http.Request, id string) func(pgx.Tx, authz.Principal) (Loc
 }
 
 func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) (string, error) {
+	current, _, err := ReadPolicies(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
 	endUser, err := json.Marshal(desired.EndUser)
 	if err != nil {
 		return "", err
@@ -75,7 +80,22 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 			return "", err
 		}
 	}
-	if err := ensureAttributionBudgetAccounts(ctx, tx, id, desired.AttributionBudgets); err != nil {
+	projAccountID := limits.AggregateBudgetID("project", id)
+	hadProjTotal := current.Budget != nil && current.Budget.TotalCostLimit != nil
+	hasProjTotal := desired.Budget != nil && desired.Budget.TotalCostLimit != nil
+	if !hadProjTotal && hasProjTotal {
+		if err := ledger.AnchorAggregateTotal(ctx, tx, projAccountID, true); err != nil {
+			return "", err
+		}
+	} else if hadProjTotal && !hasProjTotal {
+		if err := ledger.AnchorAggregateTotal(ctx, tx, projAccountID, false); err != nil {
+			return "", err
+		}
+	}
+	if err := ensureAttributionBudgetAccounts(ctx, tx, id, current.AttributionBudgets, desired.AttributionBudgets); err != nil {
+		return "", err
+	}
+	if err := anchorProjectTotalPolicies(ctx, tx, id, current, desired); err != nil {
 		return "", err
 	}
 	routeGroups, err := desired.RouteGroups.JSON()
@@ -169,12 +189,74 @@ func equalAttributionPolicy(current, desired *attribution.Policy) bool {
 	return slices.Equal(current.Required, desired.Required) && maps.Equal(current.Defaults, desired.Defaults)
 }
 
-func ensureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project string, b authority.AttributionBudgets) error {
-	for key, values := range b {
-		for value := range values {
+func ensureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project string, current, desired authority.AttributionBudgets) error {
+	for key, values := range desired {
+		for value, policy := range values {
 			if err := ledger.EnsureAttributionBudget(ctx, tx, project, key, value); err != nil {
 				return err
 			}
+			prev := current[key][value]
+			accountID := limits.AttributionBudgetID(project, key, value)
+			if prev.TotalCostLimit == nil && policy.TotalCostLimit != nil {
+				if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, true); err != nil {
+					return err
+				}
+			} else if prev.TotalCostLimit != nil && policy.TotalCostLimit == nil {
+				if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, false); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for key, values := range current {
+		for value, prev := range values {
+			if prev.TotalCostLimit != nil {
+				if _, ok := desired[key][value]; !ok {
+					if err := ledger.AnchorAggregateTotal(ctx, tx, limits.AttributionBudgetID(project, key, value), false); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func endUserHasTotal(p *authority.EndUserPolicy, templates authority.LimitTemplates) bool {
+	if p == nil {
+		return false
+	}
+	if p.Defaults.TotalCostLimit != nil {
+		return true
+	}
+	for _, ov := range p.Overrides {
+		if ov.TotalCostLimit != nil {
+			return true
+		}
+	}
+	if p.LimitTemplate != nil {
+		if tpl, ok := templates[*p.LimitTemplate]; ok && tpl.TotalCostLimit != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func anchorProjectTotalPolicies(ctx context.Context, tx pgx.Tx, projectID string, current, desired Policies) error {
+	if !endUserHasTotal(current.EndUser, current.Templates) && endUserHasTotal(desired.EndUser, desired.Templates) {
+		if err := ledger.AnchorEndUserTotal(ctx, tx, nil, &projectID); err != nil {
+			return err
+		}
+	}
+	var newlyTotalTemplates []string
+	for name, lim := range desired.Templates {
+		if lim.TotalCostLimit != nil && current.Templates[name].TotalCostLimit == nil {
+			newlyTotalTemplates = append(newlyTotalTemplates, name)
+		}
+	}
+	if len(newlyTotalTemplates) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE olp.budget_groups SET total_anchor_at=now() WHERE project_id=$1 AND retired_at IS NULL AND total_cost_limit IS NULL AND total_anchor_at IS NULL AND limit_template=ANY($2::text[])`, projectID, newlyTotalTemplates); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -49,7 +49,6 @@ export function namedLimitsInput(form: NamedLimitRow[]): Record<string, componen
 export function namedLimitRowErrors(form: NamedLimitRow[], kind: NamedLimitKind): Record<string, NamedLimitRowError> {
   const { label } = namedLimitEditors[kind];
   const validName = kind === 'model' ? validModelIdentifier : validRouteSlug;
-  const keyScoped = kind === 'route' || kind === 'model';
   const counts = new Map<string, number>();
   for (const row of form) {
     const trimmed = row.name.trim();
@@ -63,7 +62,7 @@ export function namedLimitRowErrors(form: NamedLimitRow[], kind: NamedLimitKind)
       : (counts.get(trimmed) ?? 0) > 1
         ? `Enter a unique ${label.toLowerCase()}.`
         : undefined;
-    const fieldErrors = limitErrors(row.limits, keyScoped);
+    const fieldErrors = limitErrors(row.limits);
     if (nameError || Object.values(fieldErrors).some(Boolean)) {
       result[row.id] = { ...(nameError ? { name: nameError } : {}), limits: fieldErrors };
     }
@@ -79,7 +78,7 @@ export function namedLimitsError(form: NamedLimitRow[], kind: NamedLimitKind): s
   if (names.some((name) => !validName(name)) || new Set(names).size !== names.length)
     return `Enter a unique ${label.toLowerCase()} for every entry.`;
   for (const row of form) {
-    const error = limitsError(row.limits, kind === 'route' || kind === 'model');
+    const error = limitsError(row.limits);
     if (error) return error;
   }
   return '';
