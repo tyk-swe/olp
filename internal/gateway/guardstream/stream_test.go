@@ -175,6 +175,76 @@ func TestBedrockTextThatMustChangeIsRefused(t *testing.T) {
 	}
 }
 
+func TestBedrockToolStreamEmptyArgsAndNonBlockEvents(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		frames [][]byte
+	}{
+		{
+			name: "parameterless_tool_call",
+			frames: [][]byte{
+				bedrock(t, "messageStart", `{"role":"assistant"}`),
+				bedrock(t, "contentBlockStart", `{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"tool_1","name":"get_time"}}}`),
+				bedrock(t, "contentBlockStop", `{"contentBlockIndex":0}`),
+				bedrock(t, "messageStop", `{"stopReason":"tool_use"}`),
+				bedrock(t, "metadata", `{"usage":{"inputTokens":1,"outputTokens":1}}`),
+			},
+		},
+		{
+			name: "empty_delta_tool_input",
+			frames: [][]byte{
+				bedrock(t, "messageStart", `{"role":"assistant"}`),
+				bedrock(t, "contentBlockStart", `{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"tool_1","name":"get_time"}}}`),
+				bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"toolUse":{"input":""}}}`),
+				bedrock(t, "contentBlockStop", `{"contentBlockIndex":0}`),
+				bedrock(t, "messageStop", `{"stopReason":"tool_use"}`),
+			},
+		},
+		{
+			name: "non_block_events_during_tool_block_0",
+			frames: [][]byte{
+				bedrock(t, "contentBlockStart", `{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"tool_1","name":"lookup"}}}`),
+				bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"toolUse":{"input":"{\"query\":"}}}`),
+				bedrock(t, "messageStart", `{"role":"assistant"}`),
+				bedrock(t, "metadata", `{"usage":{"inputTokens":1,"outputTokens":1}}`),
+				bedrock(t, "messageStop", `{"stopReason":"tool_use"}`),
+				bedrock(t, "metadata", `{"contentBlockIndex":null}`),
+				bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"toolUse":{"input":"\"ok\"}"}}}`),
+				bedrock(t, "contentBlockStop", `{"contentBlockIndex":0}`),
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := play(t, guardrail.Block, false, exchange{family: wire.Bedrock, frames: tc.frames})
+			if got.err != nil {
+				t.Fatalf("unexpected error: %v", got.err)
+			}
+			want := bytes.Join(tc.frames, nil)
+			if !bytes.Equal(got.all(), want) {
+				t.Fatalf("emitted bytes mismatch: got %d bytes, want %d bytes", len(got.all()), len(want))
+			}
+		})
+	}
+
+	t.Run("blocked_tool_with_non_block_events_during_block_0", func(t *testing.T) {
+		t.Parallel()
+		got := play(t, guardrail.Block, false, exchange{family: wire.Bedrock, frames: [][]byte{
+			bedrock(t, "contentBlockStart", `{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"tool_1","name":"lookup"}}}`),
+			bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"toolUse":{"input":"{\"query\":\"for"}}}`),
+			bedrock(t, "metadata", `{"usage":{"inputTokens":1,"outputTokens":1}}`),
+			bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"toolUse":{"input":"bidden\"}"}}}`),
+			bedrock(t, "contentBlockStop", `{"contentBlockIndex":0}`),
+		}})
+		if !errors.Is(got.err, guardrails.ErrBlocked) || len(got.all()) != 0 {
+			t.Fatalf("error = %v, output %q; want ErrBlocked with no emitted frames", got.err, got.all())
+		}
+	})
+}
+
 func externalPostStreamEngine(t *testing.T, phase guardrail.Phase, action guardrail.Action, monitor bool, onError guardrail.OnError, eval guardrails.EvaluatorFunc) *guardrails.Engine {
 	t.Helper()
 	rev := guardrails.Revision{
