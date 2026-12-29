@@ -1,14 +1,18 @@
 <script lang="ts">
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+
+  const changes = {
+    added: { label: 'Added', tone: 'success' },
+    removed: { label: 'Removed', tone: 'danger' },
+    changed: { label: 'Changed', tone: 'warning' },
+    unchanged: { label: 'Unchanged', tone: 'neutral' }
+  } as const;
+
   type JsonObject = Record<string, unknown> | null | undefined;
 
   let { before, after }: { before: JsonObject; after: JsonObject } = $props();
 
-  type DiffEntry = {
-    key: string;
-    before: string;
-    after: string;
-    status: 'added' | 'removed' | 'changed' | 'unchanged';
-  };
+  type DiffEntry = { key: string; before: string; after: string; status: keyof typeof changes };
 
   function formatValue(value: unknown): string {
     if (value === undefined) return '—';
@@ -44,169 +48,140 @@
   {#if entries.length === 0}
     <p class="diff-empty">No structured field changes recorded.</p>
   {:else}
-    <div class="diff-grid">
-      <div class="diff-head">Field</div>
-      <div class="diff-head">Before</div>
-      <div class="diff-head">After</div>
-      {#each entries as entry (entry.key)}
-        <div class={`diff-entry diff-${entry.status}`}>
-          <div class={`diff-key mono diff-${entry.status}`}>{entry.key}</div>
-          <div class={`diff-before diff-${entry.status}`}>
-            <span class="diff-side-label">Before</span>
-            <pre class="mono">{entry.before}</pre>
-          </div>
-          <div class={`diff-after diff-${entry.status}`}>
-            <span class="diff-side-label">After</span>
-            <pre class="mono">{entry.after}</pre>
-          </div>
-        </div>
-      {/each}
-    </div>
+    <table class="diff-table">
+      <caption class="sr-only">Audit field changes</caption>
+      <thead>
+        <tr>
+          <th scope="col">Field</th>
+          <th scope="col">Change</th>
+          <th scope="col">Before</th>
+          <th scope="col">After</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each entries as entry (entry.key)}
+          {@const removed = entry.status === 'removed' || entry.status === 'changed'}
+          {@const added = entry.status === 'added' || entry.status === 'changed'}
+          <tr class={`diff-entry diff-${entry.status}`}>
+            <th scope="row" class="mono">{entry.key}</th>
+            <td><StatusBadge {...changes[entry.status]} /></td>
+            <td class="diff-before" class:removed>
+              <span class="diff-side-label" aria-hidden="true">Before</span>
+              <pre class="mono">{#if removed}<span aria-hidden="true">- </span>{/if}{entry.before}</pre>
+            </td>
+            <td class="diff-after" class:added>
+              <span class="diff-side-label" aria-hidden="true">After</span>
+              <pre class="mono">{#if added}<span aria-hidden="true">+ </span>{/if}{entry.after}</pre>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
   {/if}
 </div>
 
 <style>
   .diff-viewer {
     padding: 0.75rem 1rem;
-    background: var(--surface-subtle, var(--surface));
+    background: var(--surface-subtle);
     border-top: 1px solid var(--border);
   }
-
   .diff-empty {
     margin: 0;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
-
-  .diff-grid {
-    display: grid;
-    grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr) minmax(0, 1fr);
-    font-size: var(--text-caption);
+  .diff-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--text-control-sm);
   }
-
-  .diff-entry {
-    display: contents;
+  th,
+  td {
+    padding: 0.45rem 0.65rem;
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
   }
-
-  .diff-head,
-  .diff-key,
-  .diff-before,
-  .diff-after {
-    padding: 0.35rem 0.6rem;
-    border-bottom: 1px solid var(--border);
-    min-width: 0;
+  th {
+    font-weight: 600;
   }
-
-  .diff-head {
+  thead th {
     color: var(--foreground-muted);
-    font-weight: 600;
+    border-bottom: 1px solid var(--border);
   }
-
-  .diff-key {
-    font-weight: 600;
-    word-break: break-word;
+  thead th:first-child {
+    width: 22%;
   }
-
+  thead th:nth-child(2) {
+    width: 8rem;
+  }
+  .diff-entry + .diff-entry {
+    border-top: 1px solid var(--border-hairline);
+  }
   .diff-side-label {
     display: none;
   }
-
-  .diff-grid pre {
+  pre {
     margin: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    word-break: break-word;
     font-size: inherit;
   }
-
-  .diff-after.diff-changed,
-  .diff-after.diff-added {
-    background: color-mix(in srgb, var(--success, #16a34a) 10%, transparent);
+  .added {
+    background: color-mix(in srgb, var(--success) 10%, transparent);
   }
-
-  .diff-before.diff-changed,
-  .diff-before.diff-removed {
-    background: color-mix(in srgb, var(--danger, #dc2626) 10%, transparent);
+  .removed {
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
   }
-
   @media (max-width: 40rem) {
     .diff-viewer {
       padding: 0.75rem;
     }
-
-    .diff-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
+    .diff-table,
+    tbody {
+      display: block;
     }
-
-    .diff-head {
-      display: none;
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
     }
-
     .diff-entry {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
       border: 1px solid var(--border);
       border-radius: var(--radius-field);
       background: var(--surface);
       overflow: hidden;
     }
-
-    .diff-key,
+    .diff-entry + .diff-entry {
+      margin-top: 0.75rem;
+    }
     .diff-before,
     .diff-after {
-      padding: 0.45rem 0.65rem;
-      border-bottom: 0;
+      grid-column: 1 / -1;
+      border-top: 1px solid var(--border-hairline);
     }
-
-    .diff-key {
-      background: var(--surface-subtle);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .diff-before,
-    .diff-after {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-    }
-
-    .diff-before {
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
     .diff-side-label {
       display: block;
       color: var(--foreground-muted);
       font-weight: 600;
-      line-height: 1.25;
-    }
-
-    .diff-before.diff-changed > .diff-side-label,
-    .diff-before.diff-removed > .diff-side-label {
-      color: var(--danger);
-    }
-
-    .diff-after.diff-changed > .diff-side-label,
-    .diff-after.diff-added > .diff-side-label {
-      color: var(--success);
     }
   }
-
   @media (forced-colors: active) {
-    .diff-before.diff-changed,
-    .diff-before.diff-removed,
-    .diff-after.diff-changed,
-    .diff-after.diff-added {
+    .added {
       border-inline-start: 3px solid Highlight;
     }
-
-    @media (max-width: 40rem) {
-      .diff-entry {
-        border-color: CanvasText;
-      }
+    .removed {
+      border-inline-start: 3px dashed CanvasText;
+    }
+    .diff-changed :is(.added, .removed) {
+      border-inline-start: 3px double Highlight;
     }
   }
 </style>

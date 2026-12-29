@@ -170,7 +170,9 @@ describe('AuditPage structured pickers and resource links', () => {
         const diffViewport = diffCell?.querySelector('.diff-viewport');
         const diffRegion = diffViewport?.querySelector('[role="region"][aria-label="Change diff"]');
         expect(diffRegion).not.toBeNull();
-        expect(diffRegion?.querySelectorAll('.diff-entry')).toHaveLength(2);
+        expect(diffRegion?.querySelectorAll('table.diff-table tbody tr th[scope=row]')).toHaveLength(2);
+        expect(diffRegion?.querySelectorAll('th[scope=col]')).toHaveLength(4);
+        expect(diffRegion?.querySelector('.badge')?.textContent).toBe('Changed');
         const sideLabels = [...(diffRegion?.querySelectorAll('.diff-side-label') ?? [])].map((el) =>
           el.textContent?.trim()
         );

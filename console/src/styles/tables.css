@@ -16,19 +16,19 @@
   text-align: left;
 }
 
-.data-table :is(th, td) {
+.data-table > :where(thead, tbody, tfoot) > :where(tr) > :is(th, td) {
   padding: 0.5rem 0.875rem;
   border-bottom: 1px solid var(--border-hairline);
   overflow-wrap: break-word;
   vertical-align: middle;
 }
 
-.data-table th {
+.data-table > :where(thead, tbody, tfoot) > :where(tr) > th {
   font-weight: 500;
   text-align: left;
 }
 
-.data-table thead th {
+.data-table > thead > tr > th {
   height: 2.25rem;
   background: var(--surface-subtle);
   border-bottom-color: var(--border);
@@ -37,11 +37,11 @@
   white-space: nowrap;
 }
 
-.data-table tbody tr {
+.data-table > tbody > tr {
   height: 2.75rem;
 }
 
-.data-table tbody tr:last-child :is(td, th) {
+.data-table > tbody > tr:last-child > :is(td, th) {
   border-bottom: 0;
 }
 
@@ -87,7 +87,7 @@
 }
 
 @media (hover: hover) {
-  .data-table tbody tr:not(.diff-row):hover :is(td, th) {
+  .data-table > tbody > tr:not(.diff-row):hover > :is(td, th) {
     background: var(--surface-subtle);
   }
 }
@@ -101,7 +101,11 @@
     min-width: 42rem;
   }
 
-  .table-shell .data-table :is(th, td):first-child:not(:only-child, [colspan], .select-col) {
+  .table-shell
+    .data-table
+    > :where(thead, tbody, tfoot)
+    > :where(tr)
+    > :is(th, td):first-child:not(:only-child, [colspan], .select-col) {
     position: sticky;
     z-index: 1;
     left: 0;
@@ -112,7 +116,7 @@
 }
 
 @media (forced-colors: active) {
-  .data-table tbody tr:hover {
+  .data-table > tbody > tr:hover {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
   }

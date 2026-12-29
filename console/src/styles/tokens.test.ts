@@ -576,3 +576,16 @@ it('draws the shared focus ring around the complete wildcard model input', () =>
     /\.wildcard-suffix-input-row:focus-within\s*\{[^}]*border-color: var\(--focus\);[^}]*outline: 2px solid var\(--focus\);/
   );
 });
+
+it('keeps icon and text popovers and linked entities at the minimum target size', () => {
+  const popover = readFileSync(new URL('../lib/components/InfoPopover.svelte', import.meta.url), 'utf8');
+  const entity = readFileSync(new URL('../lib/components/EntityLink.svelte', import.meta.url), 'utf8');
+  for (const source of [popover, entity]) {
+    expect(source).toMatch(
+      /\.(?:info-popover-trigger|entity-link)\s*\{[^}]*min-width: var\(--target-min\);[^}]*min-height: var\(--target-min\);/
+    );
+  }
+  expect(popover).toMatch(
+    /\.info-popover-icon-trigger\s*\{[^}]*width: var\(--target-min\);[^}]*height: var\(--target-min\);/
+  );
+});
