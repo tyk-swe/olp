@@ -26,7 +26,7 @@ func TestDiffCatalogsNamesChangedFields(t *testing.T) {
 		{"both", "After", `{"type":"object","properties":{}}`, []string{"description", "input_schema"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, modified := diffCatalogs(saved, []routing.MCPTool{catalogTool("lookup", tc.description, tc.schema)})
+			_, _, modified := diffCatalogs(saved, []routing.MCPTool{catalogTool("lookup", tc.description, tc.schema)}, nil)
 			if len(modified) != 1 || !reflect.DeepEqual(modified[0].ChangedFields, tc.want) {
 				t.Fatalf("modified = %+v, want fields %v", modified, tc.want)
 			}
@@ -59,5 +59,48 @@ func TestRetainedToolPricesDropRemovedTools(t *testing.T) {
 	}
 	if !reflect.DeepEqual(prices, map[string]string{"lookup": "1.5", "legacy": "2"}) {
 		t.Fatalf("input prices changed: %v", prices)
+	}
+}
+
+func TestDiffMappingsTracksHTTPBindings(t *testing.T) {
+	t.Parallel()
+	param := routing.MCPOpenAPIParameter{PropertyName: "id", Name: "id", In: "query"}
+	saved := &routing.MCPOpenAPIBinding{Operations: []routing.MCPOpenAPIOperation{
+		{ToolName: "lookup", Method: "POST", Path: "/records", Parameters: []routing.MCPOpenAPIParameter{param}, BodyMediaType: "application/json", BodyProperty: "data"},
+	}}
+	for _, tc := range []struct {
+		name string
+		edit func(*routing.MCPOpenAPIOperation)
+	}{
+		{"operation ID", func(op *routing.MCPOpenAPIOperation) { op.OperationID = "updated" }},
+		{"parameter location", func(op *routing.MCPOpenAPIOperation) { op.Parameters[0].In = "header" }},
+		{"parameter name", func(op *routing.MCPOpenAPIOperation) { op.Parameters[0].Name = "resource_id" }},
+		{"required parameter", func(op *routing.MCPOpenAPIOperation) { op.Parameters[0].Required = true }},
+		{"media type", func(op *routing.MCPOpenAPIOperation) { op.BodyMediaType = "text/plain" }},
+		{"body binding", func(op *routing.MCPOpenAPIOperation) { op.BodyProperty = ""; op.BodyIsRoot = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := saved.Clone()
+			tc.edit(&live.Operations[0])
+			changes := diffMappings(saved, live)
+			if len(changes) != 1 || changes[0].ToolName != "lookup" || changes[0].Saved == nil || changes[0].Discovered == nil {
+				t.Fatalf("mapping change = %+v", changes)
+			}
+			changes[0].Saved.Parameters[0].Name = "edited"
+			if saved.Operations[0].Parameters[0] != param {
+				t.Fatal("preview changed certified mapping")
+			}
+		})
+	}
+	live := saved.Clone()
+	live.Operations[0].Description = "other description"
+	live.Operations[0].InputSchema = json.RawMessage(`{"type":"object"}`)
+	if got := diffMappings(saved, live); len(got) != 0 {
+		t.Fatalf("metadata alone changed dispatch: %+v", got)
+	}
+	live.Operations[0].ToolName = "added"
+	got := diffMappings(saved, live)
+	if len(got) != 2 || got[0].ToolName != "added" || got[0].Saved != nil || got[0].Discovered == nil || got[1].ToolName != "lookup" || got[1].Saved == nil || got[1].Discovered != nil {
+		t.Fatalf("add/remove changes = %+v", got)
 	}
 }

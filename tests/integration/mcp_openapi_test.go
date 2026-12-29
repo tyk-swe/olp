@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -69,4 +70,78 @@ func TestMCPOpenAPIServerRegistrationAndLiveCall(t *testing.T) {
 	}
 	expectStatus(t, "reject spec typo", client.call(t, "PUT", path, saved.ETag, `{"openapi":{"allow_operation":["other"]}}`), http.StatusBadRequest)
 	expectStatus(t, "do not move stored credentials", client.call(t, "PUT", path, saved.ETag, `{"endpoint":"https://example.invalid/v1"}`), http.StatusUnprocessableEntity)
+}
+
+func TestMCPOpenAPIMappingReviewPinsCertifiedRequests(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	policy := &egress.Policy{PlainHTTPHosts: []string{"127.0.0.1"}, AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	client := catalogManagement(t, pool, fixture.ownerID, policy)
+	var version atomic.Int32
+	var oldCalls, newCalls atomic.Int32
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/spec":
+			method, path := "get", "/records"
+			switch version.Load() {
+			case 2:
+				method, path = "post", "/updates"
+			case 3:
+				method, path = "post", "/different"
+			}
+			_, _ = fmt.Fprintf(w, `{"openapi":"3.0.3","info":{"title":"Review","version":"1"},"paths":{%q:{%q:{"operationId":"record","responses":{"200":{"description":"ok"}}}}}}`, path, method)
+		case "/records":
+			if r.Method != http.MethodGet {
+				t.Error("certified method changed")
+			}
+			oldCalls.Add(1)
+			_, _ = fmt.Fprint(w, `{"ok":true}`)
+		case "/updates":
+			if r.Method != http.MethodPost {
+				t.Error("new method not applied")
+			}
+			newCalls.Add(1)
+			_, _ = fmt.Fprint(w, `{"ok":true}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer source.Close()
+	input := fmt.Sprintf(`{"name":"Registry","project_id":%q,"transport":"openapi","openapi":{"spec_url":%q,"base_url":%q,"allow_operations":["record"]}}`, fixture.projectID, source.URL+"/spec", source.URL)
+	const base = "/api/v1/mcp-servers"
+	created := expectStatus(t, "create", client.call(t, "POST", base, "", input), http.StatusCreated)
+	var saved registration.Definition
+	if err := json.Unmarshal(created.body, &saved); err != nil {
+		t.Fatal(err)
+	}
+	path := base + "/" + saved.ID
+	version.Store(2)
+	previewed := expectStatus(t, "preview mapping", client.call(t, "POST", path+"/catalog-preview", "", ""), http.StatusOK)
+	var preview contract.MCPCatalogPreviewResponse
+	if err := json.Unmarshal(previewed.body, &preview); err != nil {
+		t.Fatal(err)
+	}
+	if preview.DiscoveredDigest == saved.Catalog.Digest || len(preview.Modified) != 1 || len(preview.Modified[0].ChangedFields) != 1 || preview.Modified[0].ChangedFields[0] != "request_mapping" || preview.MappingChanges == nil || len(*preview.MappingChanges) != 1 {
+		t.Fatalf("missing mapping-only change: %s", previewed.body)
+	}
+	change := (*preview.MappingChanges)[0]
+	if change.ToolName != "record" || change.Saved == nil || change.Discovered == nil || change.Saved.Method != "GET" || change.Saved.Path != "/records" || change.Discovered.Method != "POST" || change.Discovered.Path != "/updates" {
+		t.Fatalf("wrong mapping: %s", previewed.body)
+	}
+	const invoke = `{"tool_name":"record","arguments":{},"mode":"live"}`
+	expectStatus(t, "call before approval", client.call(t, "POST", path+"/tool-tests", "", invoke), http.StatusOK)
+	body := fmt.Sprintf(`{"protocol_version":%q,"digest":%q}`, string(preview.DiscoveredProtocolVersion), preview.DiscoveredDigest)
+	version.Store(3)
+	expectStatus(t, "reject drift", client.call(t, "POST", path+"/catalog-approval", previewed.etag, body), http.StatusConflict)
+	expectStatus(t, "call after rejected approval", client.call(t, "POST", path+"/tool-tests", "", invoke), http.StatusOK)
+	if oldCalls.Load() != 2 || newCalls.Load() != 0 {
+		t.Fatalf("before approval: old=%d new=%d", oldCalls.Load(), newCalls.Load())
+	}
+	version.Store(2)
+	expectStatus(t, "approve mapping", client.call(t, "POST", path+"/catalog-approval", previewed.etag, body), http.StatusOK)
+	expectStatus(t, "call after approval", client.call(t, "POST", path+"/tool-tests", "", invoke), http.StatusOK)
+	if oldCalls.Load() != 2 || newCalls.Load() != 1 {
+		t.Fatalf("after approval: old=%d new=%d", oldCalls.Load(), newCalls.Load())
+	}
 }

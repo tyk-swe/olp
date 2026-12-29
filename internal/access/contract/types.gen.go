@@ -1637,8 +1637,9 @@ func (e HealthResponseCostAdmission) Valid() bool {
 
 // Defines values for MCPCatalogModifiedToolChangedFields.
 const (
-	MCPCatalogModifiedToolChangedFieldsDescription MCPCatalogModifiedToolChangedFields = "description"
-	MCPCatalogModifiedToolChangedFieldsInputSchema MCPCatalogModifiedToolChangedFields = "input_schema"
+	MCPCatalogModifiedToolChangedFieldsDescription    MCPCatalogModifiedToolChangedFields = "description"
+	MCPCatalogModifiedToolChangedFieldsInputSchema    MCPCatalogModifiedToolChangedFields = "input_schema"
+	MCPCatalogModifiedToolChangedFieldsRequestMapping MCPCatalogModifiedToolChangedFields = "request_mapping"
 )
 
 // Valid indicates whether the value is a known member of the MCPCatalogModifiedToolChangedFields enum.
@@ -1647,6 +1648,8 @@ func (e MCPCatalogModifiedToolChangedFields) Valid() bool {
 	case MCPCatalogModifiedToolChangedFieldsDescription:
 		return true
 	case MCPCatalogModifiedToolChangedFieldsInputSchema:
+		return true
+	case MCPCatalogModifiedToolChangedFieldsRequestMapping:
 		return true
 	default:
 		return false
@@ -4261,6 +4264,13 @@ type LiteLLMImportWarning struct {
 	Path string `json:"path"`
 }
 
+// MCPCatalogMappingChange The certified and proposed HTTP request for a REST tool. An added tool omits saved. A removed tool omits discovered.
+type MCPCatalogMappingChange struct {
+	Discovered *MCPCatalogRequestMapping `json:"discovered,omitempty"`
+	Saved      *MCPCatalogRequestMapping `json:"saved,omitempty"`
+	ToolName   string                    `json:"tool_name"`
+}
+
 // MCPCatalogModifiedTool defines model for MCPCatalogModifiedTool.
 type MCPCatalogModifiedTool struct {
 	ChangedFields         []MCPCatalogModifiedToolChangedFields `json:"changed_fields"`
@@ -4280,13 +4290,16 @@ type MCPCatalogPreviewResponse struct {
 	DiscoveredDigest          string                                             `json:"discovered_digest"`
 	DiscoveredProtocolVersion MCPCatalogPreviewResponseDiscoveredProtocolVersion `json:"discovered_protocol_version"`
 	Etag                      openapi_types.UUID                                 `json:"etag"`
-	Modified                  []MCPCatalogModifiedTool                           `json:"modified"`
-	Removed                   []MCPRegisteredTool                                `json:"removed"`
-	Revision                  int64                                              `json:"revision"`
-	RevisionId                openapi_types.UUID                                 `json:"revision_id"`
-	SavedDigest               string                                             `json:"saved_digest"`
-	SavedProtocolVersion      MCPCatalogPreviewResponseSavedProtocolVersion      `json:"saved_protocol_version"`
-	ServerId                  openapi_types.UUID                                 `json:"server_id"`
+
+	// MappingChanges REST dispatch changes, including method, path, parameter and body bindings. A mapping change can occur without a schema change.
+	MappingChanges       *[]MCPCatalogMappingChange                    `json:"mapping_changes,omitempty"`
+	Modified             []MCPCatalogModifiedTool                      `json:"modified"`
+	Removed              []MCPRegisteredTool                           `json:"removed"`
+	Revision             int64                                         `json:"revision"`
+	RevisionId           openapi_types.UUID                            `json:"revision_id"`
+	SavedDigest          string                                        `json:"saved_digest"`
+	SavedProtocolVersion MCPCatalogPreviewResponseSavedProtocolVersion `json:"saved_protocol_version"`
+	ServerId             openapi_types.UUID                            `json:"server_id"`
 
 	// Toolsets Visible published toolsets whose current revision pins any tool on this server. Approval creates a new server revision, so each one serves these tools again only after it is republished.
 	Toolsets []MCPCatalogToolsetReference `json:"toolsets"`
@@ -4297,6 +4310,17 @@ type MCPCatalogPreviewResponseDiscoveredProtocolVersion string
 
 // MCPCatalogPreviewResponseSavedProtocolVersion defines model for MCPCatalogPreviewResponse.SavedProtocolVersion.
 type MCPCatalogPreviewResponseSavedProtocolVersion string
+
+// MCPCatalogRequestMapping defines model for MCPCatalogRequestMapping.
+type MCPCatalogRequestMapping struct {
+	BodyIsRoot    *bool                  `json:"body_is_root,omitempty"`
+	BodyMediaType *string                `json:"body_media_type,omitempty"`
+	BodyProperty  *string                `json:"body_property,omitempty"`
+	Method        string                 `json:"method"`
+	OperationId   *string                `json:"operation_id,omitempty"`
+	Parameters    *[]MCPOpenAPIParameter `json:"parameters,omitempty"`
+	Path          string                 `json:"path"`
+}
 
 // MCPCatalogToolsetReference defines model for MCPCatalogToolsetReference.
 type MCPCatalogToolsetReference struct {

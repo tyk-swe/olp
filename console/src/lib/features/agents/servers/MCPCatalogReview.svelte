@@ -17,6 +17,7 @@
     canApprove: () => boolean | Promise<boolean>;
     onsaved: (server: MCPServer) => Promise<void>;
   } = $props();
+  type Mapping = NonNullable<MCPCatalogPreview['mapping_changes']>[number]['saved'];
   let review = $state<MCPCatalogPreview | null>(null);
   const client = useQueryClient();
   const preview = useAction();
@@ -29,6 +30,10 @@
     review !== null &&
       review.discovered_digest === review.saved_digest &&
       review.discovered_protocol_version === review.saved_protocol_version
+  );
+
+  const toolChanges = $derived(
+    review?.modified.filter((tool) => tool.changed_fields.some((field) => field !== 'request_mapping')) ?? []
   );
 
   function runPreview() {
@@ -53,6 +58,33 @@
   const schema = (value: unknown) => JSON.stringify(value, null, 2);
 </script>
 
+{#snippet requestMapping(label: string, mapping: Mapping)}
+  <div class="mapping">
+    <strong>{label}</strong>
+    {#if mapping}
+      <code>{mapping.method} {mapping.path}</code>
+      {#if mapping.operation_id}<span>Operation <code>{mapping.operation_id}</code></span>{/if}
+      {#each mapping.parameters ?? [] as parameter}
+        <span>
+          <code>{parameter.property_name}</code> → {parameter.in} <code>{parameter.name}</code>{parameter.required
+            ? ' (required)'
+            : ''}
+        </span>
+      {/each}
+      {#if mapping.body_media_type}
+        <span>
+          Body <code>{mapping.body_media_type}</code> from
+          {#if mapping.body_is_root}remaining arguments{:else}<code>{mapping.body_property}</code>{/if}
+        </span>
+      {:else}
+        <span>No request body</span>
+      {/if}
+    {:else}
+      <span>No operation</span>
+    {/if}
+  </div>
+{/snippet}
+
 <section class="stack-card">
   <h3>Live catalog review</h3>
   <div class="page-actions">
@@ -75,6 +107,19 @@
     {#if unchanged}
       <p>The live catalog matches the certified catalog.</p>
     {/if}
+    {#if review.mapping_changes?.length}
+      <h4>REST request changes</h4>
+      <p>Review the requests each tool will send to <code>{current.endpoint}</code> after certification.</p>
+      {#each review.mapping_changes as change (change.tool_name)}
+        <section class="stack-card">
+          <h5><code>{change.tool_name}</code></h5>
+          <div class="mapping-pair">
+            {@render requestMapping('Certified request', change.saved)}
+            {@render requestMapping('Proposed request', change.discovered)}
+          </div>
+        </section>
+      {/each}
+    {/if}
     {#if review.added.length}
       <h4>Added tools</h4>
       {#each review.added as tool (tool.name)}
@@ -95,9 +140,9 @@
         </details>
       {/each}
     {/if}
-    {#if review.modified.length}
+    {#if toolChanges.length}
       <h4>Modified tools</h4>
-      {#each review.modified as tool (tool.name)}
+      {#each toolChanges as tool (tool.name)}
         <details>
           <summary>
             <code>{tool.name}</code> changed
@@ -134,3 +179,19 @@
   {/if}
   <FormErrorSummary message={approval.error} />
 </section>
+
+<style>
+  .mapping-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 1rem;
+  }
+
+  .mapping {
+    display: grid;
+    align-content: start;
+    gap: 0.375rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+</style>

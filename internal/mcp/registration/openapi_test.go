@@ -160,7 +160,7 @@ paths:
 	if discovered.Digest == saved.Catalog.Digest {
 		t.Fatal("expected catalog digest to change after upstream OpenAPI spec changed")
 	}
-	added, removed, modified := diffCatalogs(saved.Catalog.Tools, discovered.Tools)
+	added, removed, modified := diffCatalogs(saved.Catalog.Tools, discovered.Tools, diffMappings(saved.OpenAPI, updatedBinding))
 	if len(added) != 1 || added[0].Name != "create_invoice" || len(removed) != 0 || len(modified) != 1 || modified[0].Name != "get_invoice" {
 		t.Fatalf("unexpected diff: added=%+v removed=%+v modified=%+v", added, removed, modified)
 	}

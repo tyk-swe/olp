@@ -22,7 +22,7 @@ const reviewedServer = mcpServer({
 
 const preview = mcpCatalogPreview({ added: [{ name: 'search', description: 'Search', input_schema: {} }] });
 
-function renderCatalogApproval(approve: () => Response) {
+function renderCatalogApproval(approve: () => Response, catalog = preview) {
   const approvals = vi.fn(approve);
   const reads = vi.fn(() => reviewedServer);
   serve(
@@ -30,7 +30,7 @@ function renderCatalogApproval(approve: () => Response) {
       ...managerMembership,
       'GET /api/v1/mcp-servers': () => ({ items: [reads()] }),
       'GET /api/v1/mcp-servers/server': () => reads(),
-      '/api/v1/mcp-servers/*/catalog-preview': preview,
+      '/api/v1/mcp-servers/*/catalog-preview': catalog,
       '/api/v1/mcp-servers/*/catalog-approval': () => approvals()
     }),
     ['configure']
@@ -769,4 +769,57 @@ it('validates required OpenAPI spec URL on create', () => {
   flushSync();
 
   expect(reportedError(findControl(target, 'OpenAPI spec URL'))).toBe('Enter a full URL.');
+});
+
+it('shows REST dispatch changes before approval even when the tool schema is unchanged', async () => {
+  const page = renderCatalogApproval(
+    () => json(reviewedServer),
+    mcpCatalogPreview({
+      modified: [
+        {
+          name: 'lookup',
+          changed_fields: ['request_mapping'],
+          saved_description: 'Find a record',
+          discovered_description: 'Find a record',
+          saved_input_schema: {},
+          discovered_input_schema: {}
+        }
+      ],
+      mapping_changes: [
+        {
+          tool_name: 'lookup',
+          saved: {
+            method: 'GET',
+            path: '/records',
+            parameters: [{ property_name: 'id', name: 'record_id', in: 'query', required: true }]
+          },
+          discovered: {
+            method: 'POST',
+            path: '/updates',
+            parameters: [{ property_name: 'id', name: 'Record-Id', in: 'header', required: true }],
+            body_media_type: 'application/json',
+            body_property: 'data'
+          }
+        }
+      ]
+    })
+  );
+  await page.click('Edit');
+  await page.click('Preview live catalog');
+  await eventually(() => expect(page.target.textContent).toContain('REST request changes'));
+  for (const text of [
+    'Certified request',
+    'GET /records',
+    'query record_id',
+    'Proposed request',
+    'POST /updates',
+    'header Record-Id',
+    'application/json',
+    'from data'
+  ]) {
+    expect(page.target.textContent?.replace(/\s+/g, ' ')).toContain(text);
+  }
+  expect(page.target.textContent).not.toContain('Modified tools');
+  expect(page.approvals).not.toHaveBeenCalled();
+  expect(findButton(page.target, 'Approve and certify')).toBeTruthy();
 });
