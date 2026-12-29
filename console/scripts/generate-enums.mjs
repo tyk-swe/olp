@@ -46,6 +46,7 @@ const enums = {
   PASSTHROUGH_METHODS: schemas.PassthroughConfig.properties.methods.items,
   PROMPT_CACHE_POSITIONS: schemas.PromptCachePolicy.properties.positions.items,
   PROVIDER_RESOURCE_KINDS: queryParameter('/api/v1/provider-resources', 'kind'),
+  PROVIDER_RESOURCE_STATES: queryParameter('/api/v1/provider-resources', 'state'),
   RESPONSE_CACHE_OPERATIONS: schemas.ResponseCachePolicy.properties.operations.items,
   RETRY_CLASSES: schemas.RouteRetry.propertyNames,
   SIGNATURE_ALGORITHMS: schemas.WorkloadIssuerWrite.properties.algorithms.items,

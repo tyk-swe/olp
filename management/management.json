@@ -21207,7 +21207,12 @@
             "$ref": "#/components/parameters/RouteQuery"
           },
           {
-            "$ref": "#/components/parameters/StateQuery"
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProviderResourceState"
+            }
           }
         ],
         "responses": {
@@ -62212,6 +62217,33 @@
           "next_cursor"
         ],
         "type": "object"
+      },
+      "ProviderResourceState": {
+        "description": "Known lifecycle states recorded on provider resource mappings.",
+        "type": "string",
+        "enum": [
+          "active",
+          "created",
+          "ready",
+          "processed",
+          "queued",
+          "validating",
+          "in_progress",
+          "running",
+          "finalizing",
+          "completed",
+          "succeeded",
+          "failed",
+          "cancelling",
+          "cancelled",
+          "expired",
+          "deleted",
+          "submitting",
+          "submission_unknown",
+          "not_accepted",
+          "dispatching",
+          "outcome_unknown"
+        ]
       },
       "ProviderResponse": {
         "properties": {
