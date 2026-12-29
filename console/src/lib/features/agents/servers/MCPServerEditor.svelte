@@ -2,16 +2,19 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import { untrack } from 'svelte';
-  import { useQueryClient } from '@tanstack/svelte-query';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
+  import { shortDigest } from '#lib/format.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { listMCPExecutables } from './executablesApi.js';
   import { createServer, saveServer, type MCPServer } from './serverApi.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
   import MCPServerAuthorizationFields from './MCPServerAuthorizationFields.svelte';
@@ -31,8 +34,30 @@
   const initial = untrack(() => current);
   let baseline = $state.raw(initial);
   let draft = $state(serverDraft(initial));
+  const access = useRole();
   const client = useQueryClient();
   const action = useMutation<ServerField>(() => client.invalidateQueries({ queryKey: agentKeys.servers() }));
+  const canListExecutables = $derived(access.allows('GET /api/v1/mcp-executables'));
+  const executables = createQuery(() => ({
+    queryKey: agentKeys.mcpExecutables(),
+    queryFn: ({ signal }) => listMCPExecutables(signal),
+    enabled: !current && draft.transport === 'stdio' && canListExecutables,
+    notifyOnChangeProps: 'all'
+  }));
+  const installedExecutables = $derived(executables.data?.enabled ? executables.data.items : []);
+  const matchedExecutable = $derived(
+    installedExecutables.find(
+      (item) => item.name === draft.executable && item.digest.toLowerCase() === draft.digest.trim().toLowerCase()
+    )?.name ?? ''
+  );
+
+  function selectInstalledExecutable(name: string) {
+    const match = installedExecutables.find((item) => item.name === name);
+    if (!match) return;
+    draft.executable = match.name;
+    draft.digest = match.digest;
+  }
+
   async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -55,7 +80,7 @@
     return hasChanges(serverDraft(baseline), $state.snapshot(draft));
   }
   registerFormDialogGuard({ dirty: isDirty, busy: () => action.busy });
-  guardUnsavedChanges(isDirty);
+  guardUnsavedChanges(() => isDirty() || action.busy, { includeSearch: true });
 </script>
 
 <form class="form-card" novalidate onsubmit={save}>
@@ -78,6 +103,19 @@
     bind:value={draft.transport}
   />
   {#if draft.transport === 'stdio'}
+    {#if !current && installedExecutables.length > 0}
+      <SelectField
+        label="Installed executable"
+        placeholder="Choose an installed executable or enter manually below"
+        hint="Selecting an installed executable fills both Approved executable and Executable SHA256."
+        options={installedExecutables.map((item) => ({
+          value: item.name,
+          label: `${item.name} (${shortDigest(item.digest)})`
+        }))}
+        value={matchedExecutable}
+        onchange={(event) => selectInstalledExecutable(event.currentTarget.value)}
+      />
+    {/if}
     <InputField
       label="Approved executable"
       error={action.fieldErrors.executable}
