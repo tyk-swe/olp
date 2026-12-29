@@ -405,12 +405,12 @@ func TestHelmSchemaDurationBoundsMatchConfigValidation(t *testing.T) {
 	t.Run("gateway.httpAdmissionQueueTimeout", func(t *testing.T) {
 		prop := root.lookup(t, "gateway.httpAdmissionQueueTimeout")
 		re := regexp.MustCompile(prop.Pattern)
-		for _, raw := range []string{"1ms", "2s", "60s", "1m"} {
+		for _, raw := range []string{"1ms", "9999ms", "10000ms", "59999ms", "60000ms", "02s", "59s", "60s", "1m"} {
 			if !re.MatchString(raw) {
 				t.Errorf("gateway.httpAdmissionQueueTimeout=%q rejected by schema pattern %q", raw, prop.Pattern)
 			}
 		}
-		for _, raw := range []string{"-1ms", "1h"} {
+		for _, raw := range []string{"-1ms", "0ms", "0s", "0m", "60001ms", "61s", "2m", "1h"} {
 			if re.MatchString(raw) {
 				t.Errorf("gateway.httpAdmissionQueueTimeout=%q unexpectedly accepted by schema pattern %q", raw, prop.Pattern)
 			}

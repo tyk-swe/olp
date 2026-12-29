@@ -24,6 +24,51 @@ func TestEmbeddedCatalogMatchesPublishedSchema(t *testing.T) {
 	}
 }
 
+func TestPublishedSchemaMatchesCatalogValidation(t *testing.T) {
+	t.Parallel()
+	schema, err := jsonschema.NewCompiler().Compile("schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		factor Decimal
+		price  Price
+		valid  bool
+	}{
+		{"zero factor", "0", Price{PerRequest: new(Decimal("1"))}, false},
+		{"metered tool", "1.18", Price{ToolCalls: map[string]Decimal{"Web.Search:v2-beta": "0.01"}}, true},
+		{"invalid tool", "1.18", Price{ToolCalls: map[string]Decimal{"Web Search": "0.01"}}, false},
+		{"no rates", "1.18", Price{}, false},
+		{"cached text without input", "1.18", Price{TokenRates: TokenRates{CachedInputPerMillion: new(Decimal("1"))}}, false},
+		{"cached audio", "1.18", Price{TokenRates: TokenRates{CachedAudioInputPerMillion: new(Decimal("1"))}}, true},
+		{"cached image", "1.18", Price{TokenRates: TokenRates{CachedImageInputPerMillion: new(Decimal("1"))}}, true},
+		{"batch multiplier", "1.18", Price{BatchMultiplier: new(Decimal("0.5"))}, true},
+	} {
+		c, err := decodeFixture("testdata/valid/complete.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Estimation[0].Factor = tc.factor
+		price := &c.Vendors[0].Models[0].Prices[0]
+		tc.price.Operation = price.Operation
+		tc.price.Provenance = price.Provenance
+		tc.price.Unrepresentable = []Unrepresentable{}
+		*price = tc.price
+		raw, err := Encode(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtimeErr, schemaErr := c.Validate(), schema.Validate(value); (runtimeErr == nil) != tc.valid || (schemaErr == nil) != tc.valid {
+			t.Errorf("%s: want valid=%v, catalog error=%v, schema error=%v", tc.name, tc.valid, runtimeErr, schemaErr)
+		}
+	}
+}
+
 func TestEmbeddedCatalogIsFormatted(t *testing.T) {
 	formatted, err := Format(document)
 	if err != nil {

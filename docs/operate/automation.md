@@ -5,9 +5,10 @@ commands administer an installation through the public management API with a
 scoped management token. They do not load the server's database URLs, bootstrap
 token or encryption keys.
 
-CLI commands and management MCP tool schemas are generated from
-`management/management.json` by `make api`, so automation follows the same
-contract as the console and other API clients.
+`make api` bundles the management contract into `management/management.json`.
+The binary embeds that document and derives CLI commands and management MCP
+tool schemas from it. Read the running server's contract at
+`GET /api/v1/openapi.json`.
 
 ## Connect the CLI
 
@@ -64,21 +65,30 @@ Repeat the flag for each entry in an array. For example, `olp api list_requests
 filters requests by two labels and a minimum feedback score. The Go client accepts
 `[]string` for repeated filters and omits optional nulls while preserving zero and false. Supply a JSON
 body of up to 4 MiB with `--body-file FILE`, `--body-file -` for standard
-input, or `--body JSON`. Output goes to stdout or `--output FILE`.
+input, or `--body JSON`. The server's default request body limit is 1 MiB.
+Individual operations can set a different limit. Output goes to stdout or `--output FILE`.
 Output files are replaced atomically with owner-only permissions. The server
 validates schemas and project access just as it does for the console.
 
 Reads print an `ETag:` line to stderr when the API supplies one. Atomic child
 mutations also print `OLP-Previous-Parent-ETag:` and `OLP-Parent-ETag:` lines
 to stderr, while MCP returns `previous_parent_etag` and `parent_etag` from the
-declared response contract. Conditional writes require that observed ETag with
-`--if-match`, and the CLI never fetches a new ETag to force a stale write
-through. When the contract requires an idempotency key, supply
-`--idempotency-key` before the first write because omission fails before
-dispatch. Retain that key and the exact payload after an uncertain response,
-and reuse both for the same logical write. A deliberate new write requires a
-new identity. By default, each generated command makes one call on a fresh
-client, and the CLI has no mutation retry loop.
+declared response contract. For conditional writes, pass the observed ETag
+with `--if-match` to detect stale edits. The CLI never fetches a new ETag to
+force a stale write through.
+
+For writes that use the standard replay mechanism, supply `--idempotency-key` (up to 200 bytes)
+on the first write. Without it the server stores no replay. The
+`bulk_api_keys` command requires this key and rejects omission before dispatch.
+After an uncertain response, retry as the same actor with the same key, path,
+payload and `--if-match` value within 24 hours. Use a new key for a new write.
+The CLI has no mutation retry loop.
+
+Failed batch lines use a separate retry mechanism. The
+`retry_batch_job_failed_lines` command requires `--idempotency-key` (1 to 256
+bytes after trimming whitespace). Reusing a key for the same parent batch
+returns the linked retry job. Evaluation writes ignore idempotency keys, so
+check whether a dataset, item or run was created before repeating a request.
 
 Key creation and rotation return their one-time secret, matching the API.
 Keep that output out of CI logs, or use `--output` and store the file securely.
@@ -97,7 +107,9 @@ Use `--query cursor=CURSOR` to start from a specific page. The result combines
 all `items` in API order, omits `next_cursor`, and keeps every other top-level
 field from the first page requested, even if later pages report different
 values. Data can change during the walk. Without the option, the command
-returns one page.
+returns one page. The `list_eval_dataset_items` operation accepts `cursor` and
+`limit` but ignores both. It returns at most the first 500 items in creation
+order, even with `--all-pages`.
 
 The walk is limited to 100 pages and 16 MiB of JSON response bodies in total.
 If a page fails, a cursor repeats, or fetching the full result would exceed
@@ -144,9 +156,9 @@ not apply to server commands, `olp config` promotion workflows, `olp client-env`
 
 `routes create` and `routes update` publish a validated route revision
 atomically. Use `routes create-draft` and `routes update-draft` for editable
-console drafts. Published updates require the observed published ETag and an
-Idempotency-Key, retaining the current routing policy and preserving
-independent drafts.
+console drafts. Published updates retain the current routing policy and
+preserve independent drafts. Pass the published ETag with `--if-match` to
+detect concurrent edits and use `--idempotency-key` to enable replay.
 
 To publish 1 to 100 routes in one transaction and a single runtime generation,
 use `olp routes create-routes-batch` (or `olp api create_routes_batch`) with
@@ -210,10 +222,10 @@ before diagnosing a difference between a preview and a live request.
 ### Provider and credential-slot lifecycle
 
 `olp api delete_provider PROVIDER_ID --if-match ETAG --idempotency-key PROVIDER_DELETE_KEY`
-removes an unused draft provider. Published revisions, route drafts,
-provider-specific price history, notification evidence and other retained
-dependencies produce a conflict. Disable published providers through
-`disable_provider`. Successful deletion removes the draft's owned sealed
+removes an unused draft or disabled provider. Use `disable_provider` for an
+active provider and remove it from active routes and unpublished route drafts.
+Retained dependencies can still cause `409 provider_in_use`. Successful
+deletion removes the provider's owned sealed
 credentials, advances authority and records one audit event, and an explicit
 idempotency key replays its completed result.
 
@@ -271,7 +283,7 @@ fails and lists the failed fixture IDs in the error. See
 
 ## Configuration promotion
 
-Export, plan, and apply operate on nonsecret desired state (`openllmproxy.dev/config/v2`) rather than database backups. Resources match by natural names (case-insensitive for projects and providers, exact-case for routes, models, and credential references). The canonical SHA-256 digest blanks `exported_at` and sorts collections. Export writes active providers (or drafts when inactive), latest published route revisions including retired ones, and effective prices.
+Export, plan, and apply operate on nonsecret desired state (`openllmproxy.dev/config/v2`) rather than database backups. Resources match by natural names (case-insensitive for projects and providers, exact-case for routes, models, and credential references). The canonical SHA-256 digest excludes `exported_at`. The destination digest also includes the versions of open route drafts that apply can replace. Export writes active providers (or drafts when inactive), latest published route revisions including retired ones, and effective prices.
 
 | Section | Contents promoted |
 | --- | --- |
@@ -291,9 +303,34 @@ Export, plan, and apply operate on nonsecret desired state (`openllmproxy.dev/co
 
 Promotion artifacts never export API keys, users, tokens, usage, audit rows, media records, certification state, runtime IDs, cached responses, or secret values. Plugin digests and options promote while plugin binaries, grant tokens, observed principals, and runtime facts remain local. Credential authority uses `provider-name/slot-name-or-default` (or `null` for credentialless modes), and slot key restrictions export empty so operators re-establish local key bindings on the destination.
 
-`GET /api/v1/configuration/export`, `POST /api/v1/configuration/plan`, and `POST /api/v1/configuration/apply` (requiring `Idempotency-Key`, with optional `expected_digest` for destination drift fencing that the saved-plan CLI supplies automatically) all require global `configure` and all-project authority, plus feature-specific scopes (`access`, `settings`, `keys`, `manage_organization`) whenever a section includes them. Validation rejects unknown fields, cross-project targets, undeclared bindings, and secrets over 64 KiB. Promotion uses creation defaults for omitted fidelity. Generation routes default to `transformed`, other routes to `strict`. Send `{"mode":"strict"}` to keep native execution on generation routes. Explicit `null` selects strict. Imported providers stage as dirty drafts with declared capabilities, imported routes stage unactivated without changing the active runtime generation, and missing projects assign the applying actor as manager. Unchanged prices are no-ops while changed prices publish a new revision with past effective times rebased to apply time. In `discounts`, listing multiplier `"1"` ends that scope's discount, and in `rate_cards`, publishing `markup` `"1"` with no `prices` entries neutralizes a listed card, while omitted entries stay untouched.
+`GET /api/v1/configuration/export`, `POST /api/v1/configuration/plan` and
+`POST /api/v1/configuration/apply` require `configure` and all-project authority.
+Exporting SAML settings, SCIM group mappings or workload issuers also requires
+`access`. Plan and apply check the scopes needed for the requested sections
+and changes, including `access`, `settings`, `keys` and `manage_organization`.
+The saved-plan CLI supplies `expected_digest` to detect destination changes.
+Send `Idempotency-Key` on apply to enable replay after an uncertain response.
 
-`POST /api/v1/configuration/import/litellm` (`import_litellm_configuration`) is a read-only translation endpoint that requires installation `configure` scope and enforces a 4 MiB request body limit. Given a JSON payload `{"yaml": "..."}` containing a LiteLLM `config.yaml`, it translates the YAML into a secret-free native configuration `document`, validates the translated providers (including destination egress rules) and routes, strips raw secrets into named credential slots (`required_credentials`), and returns structured `warnings` for unsupported directives or translation adjustments. Because this endpoint is read-only and never persists changes or raw secrets, operators still run plan and apply with destination secret or external credential bindings to stage the translated configuration.
+Plan and apply reject unreferenced external bindings and names present in both
+secret and external bindings. Unreferenced plaintext bindings are skipped
+during validation. Credential limits depend on the binding. Provider slot
+secrets can be up to 64 KiB and sink signing credentials up to 4096 bytes.
+
+Promotion uses creation defaults for omitted fidelity. Generation routes default to `transformed`, other routes to `strict`. Send `{"mode":"strict"}` to keep native execution on generation routes. Explicit `null` selects strict. Imported providers stage as dirty drafts with declared capabilities, imported routes stage unactivated without changing the active runtime generation, and missing projects assign the applying actor as manager. Unchanged prices are no-ops while changed prices publish a new revision with past effective times rebased to apply time. In `discounts`, listing multiplier `"1"` ends that scope's discount, and in `rate_cards`, publishing `markup` `"1"` with no `prices` entries neutralizes a listed card, while omitted entries stay untouched.
+
+Two read-only import operations translate gateway configurations into native
+documents. Both require `configure` and all-project authority.
+
+| Source | Operation | JSON request body |
+| --- | --- | --- |
+| LiteLLM YAML | `POST /api/v1/configuration/import/litellm` (`import_litellm_configuration`) | `{"yaml":"..."}` |
+| Portkey JSON | `POST /api/v1/configuration/import/portkey` (`import_portkey_configuration`) | `{"json":"..."}` |
+
+Send the source file as a string. The server validates the translated providers
+against destination egress rules and checks the routes. The response includes
+a secret-free `document`, named credential slots in `required_credentials` and
+`warnings` for unsupported directives or adjustments. Neither operation saves
+the configuration or its secrets.
 
 For `mcp_servers`, bind the destination bearer through `--bindings-file` if
 the server needs one and the endpoint is new or changed. OLP can reuse a
@@ -331,14 +368,24 @@ olp config apply --plan-file plan.json \
 
 `--file` accepts the export envelope or its `document` object. Secret bindings (`--bindings-file`) map artifact credential references to secret strings (static provider secrets, MCP bearers, `billing_import` credentials and managed sink signing keys). External bindings (`--external-bindings-file`) map credential references to destination-specific external secret references (see [external secrets](external-secrets.md#configuration-promotion)). Code bindings (`--code-bindings-file`) map exported code-mode references to destination UUIDs. All binding files are sent only to the destination and are **never saved in the plan**, so supply the same binding files at both stages. The console [**Import & export** tab under Settings](../use/console.md#settings-profile-and-branding) clears entered secrets whenever the artifact changes.
 
-To migrate from a LiteLLM `config.yaml`, translate it to a secret-free native document with `olp config import-litellm`, or pass it directly to `olp config plan --format litellm`:
+To migrate from LiteLLM or Portkey, save the translated native document or
+translate the source file as part of planning.
 
 ```sh
 olp config import-litellm --file config.yaml --output configuration.json
 olp config plan --file config.yaml --format litellm --output plan.json
+
+olp config import-portkey --file portkey.json --output configuration.json
+olp config plan --file portkey.json --format portkey --output plan.json
 ```
 
-`--format` on `olp config plan` defaults to `native` (and also accepts `json` as an alias for `native`), accepts `litellm` to translate YAML server-side before planning, and rejects any other value. Both `olp config import-litellm` and `olp config plan --format litellm` enforce a 4 MiB YAML input limit and print translation warnings (`warning [path]: message`) to stderr. Because translation strips raw secrets into named credential slots without persisting changes, supply destination `--bindings-file` or `--external-bindings-file` when planning and applying the translated configuration.
+`olp config plan` defaults to `--format native`. The alias `json` also selects
+native configuration. Use `--format portkey` for Portkey JSON. Both import
+commands and both translation formats print warnings to stderr and accept
+source files up to 4 MiB. The encoded JSON request, including string escaping,
+must also fit within 4 MiB. Supply destination `--bindings-file` or
+`--external-bindings-file` when planning and applying a translated configuration
+that needs credentials.
 
 Saved plans use CLI format version 1 and are capped at 32 MiB. They record the
 destination origin and `destination_digest`, `external_bindings_digest`,
@@ -574,16 +621,9 @@ rerunning deployment.
 ## Terraform and OpenTofu
 
 The [provider repository](https://github.com/tyk-swe/terraform-provider-openllmproxy)
-tracks a separate integration. Its [twelve-resource implementation](https://github.com/tyk-swe/terraform-provider-openllmproxy/pull/1)
-is under review. The acceptance results there apply to that change and
-its pinned OLP dependency. This repository's CI does not qualify the provider
-against the current management API.
-
-To evaluate that implementation, use the [build and acceptance instructions
-for the reviewed revision](https://github.com/tyk-swe/terraform-provider-openllmproxy/blob/772e773bfa6f036720617f3c4bf316b6c9b66d9f/README.md#development-and-qualification)
-with disposable services. It uses a local development override. Check the
-provider's pinned SDK against the server you intend to use before managing
-resources.
+is a separate integration. This repository's CI does not qualify it against
+the current management API. Check the provider's pinned SDK against the
+server you intend to use before managing resources.
 
 For installation-wide desired state with this checkout, use
 [configuration promotion](#configuration-promotion) or the

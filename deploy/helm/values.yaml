@@ -67,7 +67,8 @@ gateway:
   httpMaxInFlightInferenceRequests: 256
   httpMaxInFlightManagementRequests: 32
   # Inference work beyond the pool may wait here, dequeued by priority, for
-  # at most the timeout. Zero refuses excess work at once.
+  # at most the timeout (1ms to 1m in whole ms, s or m). A depth of zero
+  # refuses excess work at once.
   httpAdmissionQueueDepth: 0
   httpAdmissionQueueTimeout: 2s
   # Mirrored shadow attempts run in their own pool and are dropped when full.
@@ -231,7 +232,9 @@ config:
   # Optional mounted connectors, supplied through extraVolumes/extraVolumeMounts.
   connectorConfigFile: ""
   # The binary permits HTTP and private destinations by default. To enable
-  # strict public-only HTTPS egress, set OLP_EGRESS_STRICT: "true" in extraEnv.
+  # strict public-only HTTPS egress, add this entry to extraEnv:
+  # - name: OLP_EGRESS_STRICT
+  #   value: "true"
   # Both allowlists apply only in strict mode: comma-separated CIDRs exempt from
   # the non-public provider egress denylist, and hostnames/IP literals whose
   # provider endpoints may use plain HTTP.

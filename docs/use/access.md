@@ -10,7 +10,7 @@ New keys default to `inference` and `models_read`. Send an explicit `scopes` lis
 
 Consumer API keys (`olp_`) carry one or more explicit scopes from `inference`, `models_read`, `guardrails`, `tools`, `agents`, `traces_write` and `delegate`. Scopes never imply access to a resource. Inference and discovery are further bounded by `allowed_routes` (up to 100 unique route slugs) and `allowed_route_groups` (up to 64 route groups). Project-owned keys can also grant `allowed_toolsets` and `allowed_agents` (up to 100 unique canonical UUIDs each of active published toolsets or A2A agents in the key's project) for the `tools` and `agents` scopes respectively.
 
-A project-owned key with `traces_write` can [ingest OTLP traces](../operate/observability.md#inbound-otlp-trace-ingestion) at `POST /v1/traces`. Send `application/json` or `application/x-protobuf`, optionally compressed with gzip. Each batch can contain up to 256 spans and 1 MiB after decompression. The gateway enforces 60 ingestion requests per minute per key alongside key and budget-group limits.
+A project-owned key with `traces_write` can [ingest OTLP traces](../operate/observability.md#inbound-otlp-trace-ingestion) at `POST /v1/traces`. Send the key in `Authorization: Bearer` or `X-Api-Key` with an `application/json` or `application/x-protobuf` body. Each batch can contain up to 2,048 spans and 4 MiB after decompression. The gateway enforces 60 ingestion requests per minute per key alongside key and budget-group limits.
 
 Each key policy supports these additional controls through `POST /api/v1/api-keys` and `PATCH /api/v1/api-keys/{api_key_id}`.
 
@@ -21,19 +21,20 @@ Each key policy supports these additional controls through `POST /api/v1/api-key
 | `total_cost_limit` | Optional exact-decimal lifetime or custom-duration USD cost ceiling for key-scoped accounts. Non-resetting unless `budget_duration` is also set or spend is explicitly reset. |
 | `budget_duration` | Optional recurring rolling window for `total_cost_limit` matching `^[1-9][0-9]*(m|h|d|w)$` between `1m` and `3650d` (for example `1h`, `10d` or `30d`). Requires `total_cost_limit`. |
 | `model_limits` | Maps up to 100 upstream model identifiers (`^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,255}$`) to per-model RPM, TPM, concurrency and daily, weekly, monthly or total/custom-duration USD limits enforced at attempt admission. |
+| `budget_fallbacks` | Maps an upstream model to an ordered list of 1 to 4 concrete [fallback routes](routing.md#fallbacks) for an exhausted model cost limit. |
 | `spend_reset_at` | Read-only RFC 3339 timestamp returned on key reads and spend resets recording the watermark of the most recent explicit spend reset (`null` if never reset). |
 | `regional_limits` | Maps up to 64 region slugs to per-region `requests_per_minute`, `tokens_per_minute` and `max_concurrency` overrides. Omitted dimensions inherit default limits, cost accounts stay global, and project limit templates still impose ceilings. |
 | `priority` and `max_priority` | Sets default admission queue class (`critical`, `high`, `normal` or `low`, defaulting to `normal`) and the highest class a request may select by header (defaulting to `priority`). `priority` cannot exceed `max_priority`. |
 | `forbid_response_cache` | Defaults to `false`. Disables response cache lookup and storage for the key. On delegated calls, response caching is forbidden when either the delegating key or the workload agent sets this flag. |
 | `run_limits` | Sets optional workflow run ceilings on `max_iterations` (1 to 32), `max_tool_calls` (0 to 128), `max_duration_seconds` (1 to 600), `max_concurrent_runs` (1 to 2147483647) and non-negative decimal `max_run_cost`. |
 | `allow_provider_state` | Defaults to `false`. Permits retained provider-state resources such as files, batches and continuations. |
-| `response_metadata` | Defaults to `false`. Opts the key into gateway metadata response headers. |
+| `response_metadata` | Defaults to `false`. Opts the key into [provider, model, revision and cost headers](#key-response-metadata). |
 
 During A2A agent task execution, OLP mints short-lived task capability tokens (`olpt_`) bound to the calling principal, optional delegation, verified end-user digest and the pinned route and toolset revisions declared on the agent publication. A task capability token authorizes only `inference` and `tools` callbacks against those pinned revisions, cannot be used on other scopes, and rechecks live principal, delegation, end-user, expiry, pause and revocation authority on every callback attempt. See [Agents](agents.md) for A2A tasks, runs, toolsets and capability lifecycle.
 
 ## Attribution requirements and pinned labels
 
-Keys use `required_attribution_keys`, `attribution_defaults` and `allowed_attribution_keys`. Project policies use `GET` and `PUT /api/v1/projects/{project_id}/attribution-policy`. Writes require `keys`, project-manager authority, the project ETag and an explicit `policy` field (or `null` to clear).
+Keys use `required_attribution_keys`, `attribution_defaults` and `allowed_attribution_keys`. Project policies use `GET` and `PUT /api/v1/projects/{project_id}/attribution-policy`. Writes require `keys`, project-manager authority and an explicit `policy` field (or `null` to clear). Send the project ETag in `If-Match` to guard against [concurrent edits](#mutation-and-audit-boundaries).
 
 Requirements accumulate across project and key policies. Pinned defaults fill omitted labels, and callers may repeat them but cannot replace them (`400 pinned_attribution_override`). Unpinned labels still need key allowlist permission, and `allowed_attribution_keys` accepts at most 8 unique keys (excluding the reserved `delegation_pair` key). Missing requirements return `missing_attribution`, while conflicting pins or more than 32 resolved labels return `invalid_attribution`. Use bounded machine tokens rather than secrets or request content.
 
@@ -57,7 +58,7 @@ Changes require deployment updates and restarted control processes. Include oper
 
 ## Route groups
 
-Projects replace their group map through `GET` and `PUT /api/v1/projects/{project_id}/route-groups` or the project's page under **Projects** in the console. Writes require `keys`, project-manager authority and the project ETag.
+Projects replace their group map through `GET` and `PUT /api/v1/projects/{project_id}/route-groups` or the project's page under **Projects** in the console. Writes require `keys` and project-manager authority. Use the project ETag in `If-Match` to protect the replacement.
 
 ```json
 {"groups":{"production":["chat","embeddings"],"suspended":[]}}
@@ -65,15 +66,46 @@ Projects replace their group map through `GET` and `PUT /api/v1/projects/{projec
 
 Limits are 64 groups and 100 unique slugs per group. Group names follow route-slug syntax. Unknown future routes are allowed, while known routes must belong to the same project.
 
-In the API key form, expand **Advanced access & limits** and choose **Inference requests** for generation and **Model listing** for ordinary model discovery. An authorized code-mode key uses `inference` to [list models on its code route](code-mode.md#client-configuration).
+In the API key form, expand **Access & Identity** and choose **Inference requests** for generation and **Model listing** for ordinary model discovery. An authorized code-mode key uses `inference` to [list models on its code route](code-mode.md#client-configuration).
 
-Keys grant the union of `allowed_routes` and `allowed_route_groups`. When creating a key or editing either list, select at least one route or group, or send `"allow_all_routes":true` with both lists empty to grant all current and future routes in scope. The flag confirms the write. Key details represent unrestricted access as two empty lists. Existing grants survive rotation and unrelated edits. Missing or empty referenced groups grant nothing. Deleting a group preserves key references, and recreating the name restores its members. Edits refresh authority without route publication. Discovery, simulation, retained access and realtime use the same boundary, while code admission checks membership transactionally.
+Keys grant the union of `allowed_routes` and `allowed_route_groups`. When creating a key through `POST /api/v1/api-keys` or editing either list, select at least one route or group, or send `"allow_all_routes":true` with both lists empty to grant all current and future routes in scope. The flag confirms the write. Key details represent unrestricted access as two empty lists. Existing grants survive rotation and unrelated edits. Missing or empty referenced groups grant nothing. Deleting a group preserves key references, and recreating the name restores its members. Edits refresh authority without route publication. Discovery, simulation, retained access and realtime use the same boundary, while code admission checks membership transactionally.
 
 `projects[].route_groups` promotes with portable slugs. Omitting the field or sending `null` or an empty map clears groups, and changed groups require `keys` in addition to `configure`. Keys remain local.
 
+## Personal API keys
+
+Under **Projects → Personal keys**, enable self-service for a project with
+`PUT /api/v1/projects/{project_id}/self-service-keys-policy`. This requires
+`configure` and project change authority. For example, to allow one route and
+up to two active keys per member, send the following body.
+
+```json
+{"policy":{"enabled":true,"allowed_routes":["assistant"],"max_active_keys_per_user":2}}
+```
+
+Members with project access, including viewers, can choose **API keys → New personal key**.
+The browser-session operation `self_keys` permits `GET` and `POST /api/v1/personal-api-keys`
+for listing and creating their own keys. Supply `name` and `project_id` on creation.
+New personal keys have `inference` and `models_read` scopes. Any configured cost limits use hard enforcement.
+
+- Omitting route selections on creation uses the policy's named routes and groups.
+  If both lists are empty, the policy must allow all routes. On edits, clearing
+  both lists requires explicit `allow_all_routes: true` and policy permission.
+- Daily, weekly and monthly limits default to the policy's corresponding default,
+  then its maximum if configured. The project can also assign a default limit
+  template and budget group. A configured `max_expiry_days` (1–3650) requires
+  `expires_at` within that interval. Paused keys count toward
+  `max_active_keys_per_user` (1–1000) until they expire or are revoked.
+
+Use `PATCH /api/v1/personal-api-keys/{api_key_id}` to change the name, route
+grants, cost limits or expiry. Append `/rotate`, `/pause`, `/resume` or `/revoke`
+to that path and use `POST` for lifecycle actions. Personal rotation accepts
+only `overlap_seconds`. Disabling self-service prevents creation and edits.
+Revoke existing keys explicitly to end access.
+
 ## API-key rotation and reminders
 
-`POST /api/v1/api-keys/{api_key_id}/rotate` requires key-edit authority, `If-Match` and `Idempotency-Key`. `overlap_seconds` accepts 0 to 86400 seconds, and omitting it or passing 0 ends old overlaps on authority refresh. Positive overlap keeps the previous secret until its deadline or key expiry. At most eight old secrets may overlap (`key_overlap_limit`). Replays recover the same secret and deadline, and later rotations never extend earlier overlap deadlines.
+`POST /api/v1/api-keys/{api_key_id}/rotate` requires key-edit authority. Send the optional `If-Match` and `Idempotency-Key` headers to prevent stale writes and recover the same secret on a retry. `overlap_seconds` accepts 0 to 86400 seconds, and omitting it or passing 0 ends old overlaps on authority refresh. Positive overlap keeps the previous secret until its deadline or key expiry. At most eight old secrets may overlap (`key_overlap_limit`). Replays recover the same secret and deadline, and later rotations never extend earlier overlap deadlines.
 
 All versions share the key's current permissions, stable rate and concurrency counters, cost owner and retained-resource identity. Revocation denies all versions. Expiry is checked even without refresh, and realtime closes expired versions on its five-second check. Admitted HTTP work keeps its original accounting.
 
@@ -87,7 +119,7 @@ Old secrets persist only as purpose-separated HMACs with public lookup and deadl
 
 ## Pausing an API key
 
-`POST /api/v1/api-keys/{api_key_id}/pause` and `POST /api/v1/api-keys/{api_key_id}/resume` take the same key-edit authority, `If-Match` and `Idempotency-Key` as rotation, and both are audited. The pause sits on the logical key, so every current and overlap secret stops admitting new work (`403 api_key_paused`) as soon as a replica installs the authority generation returned by the pause response. A replica still on an older proven-fresh generation may admit until its next poll, and the 60-second authority freshness deadline then fails closed.
+`POST /api/v1/api-keys/{api_key_id}/pause` and `POST /api/v1/api-keys/{api_key_id}/resume` require the same key-edit authority as rotation. Both accept the same optional headers and are audited. The pause sits on the logical key, so every current and overlap secret stops admitting new work (`403 api_key_paused`) as soon as a replica installs the authority generation returned by the pause response. A replica still on an older proven-fresh generation may admit until its next poll, and the 60-second authority freshness deadline then fails closed.
 
 A saved pause therefore does not by itself prove fleet-wide enforcement. `GET /api/v1/api-keys/{api_key_id}/pause-rollout` reports the generation each serving replica that reported in the last 60 seconds has installed. It reports `enforced: true` only when the key is still paused, at least one serving replica has reported within the last 60 seconds, and every reported replica is at or past the pause generation. When zero serving replicas have reported in the last 60 seconds, `pause-rollout` reports `enforced: false`. The console shows the pause as enforced only when `enforced` is true. Requests already admitted finish, while established realtime sessions close at their next five-second recheck, as they do on revocation.
 
@@ -108,7 +140,7 @@ Rotation while paused follows the normal overlap rules and keeps the key paused,
 
 ## Bulk API-key lifecycle actions
 
-`POST /api/v1/api-keys/bulk` (`bulk_api_keys`) pauses, resumes, or revokes up to 50 API keys in one transaction. Calls require the `keys` scope, a browser `X-CSRF-Token` for session requests, and a required `Idempotency-Key` header (1 to 200 characters). The JSON body specifies `action` (`pause`, `resume`, or `revoke`) and `items`, a list of 1 to 50 unique key targets each carrying `id` and `etag` UUIDs.
+`POST /api/v1/api-keys/bulk` (`bulk_api_keys`) pauses, resumes, or revokes up to 50 API keys in one transaction. Calls require the `keys` scope, a browser `X-CSRF-Token` for session requests, and a nonblank `Idempotency-Key` header (1 to 200 bytes). The JSON body specifies `action` (`pause`, `resume`, or `revoke`) and `items`, a list of 1 to 50 unique key targets each carrying `id` and `etag` UUIDs.
 
 The endpoint uses a partial-success HTTP 200 contract returning `action`, `succeeded`, `failed`, and `runtime_generation`. All eligible keys are updated in a single transaction with one authority advance (`runtime_generation`) and one per-key audit event (`api_key.pause`, `api_key.resume`, or `api_key.revoke`). When zero items succeed, no authority advance occurs and `runtime_generation` is `null`. Each entry in `succeeded` returns `id`, its new `etag`, and `paused_at` or `revoked_at` where applicable.
 
@@ -122,7 +154,7 @@ Identifiers match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`. Invalid, ambiguous or m
 
 Use `dimension=end_user` in reports, where absent identity appears as `unidentified`.
 
-Key `end_user_policy` and project `GET` and `PUT /api/v1/projects/{project_id}/end-user-policy` support `defaults`, digest-keyed `overrides` and `blocked`. Project writes require `keys`, project-manager access and an ETag, and `{"policy":null}` clears the policy. A project policy requires every serving key in that project to select a source (`end_user_source_required`). Each boundary enforces RPM, TPM, concurrency and daily, weekly and monthly cost independently. Overrides replace all local defaults, so omitted dimensions are unlimited while template ceilings remain. Blocks win (`403 end_user_blocked`). Override and block lists each allow up to 256 lowercase SHA-256 digests. Realtime rechecks blocks and required identification.
+Key `end_user_policy` and project `GET` and `PUT /api/v1/projects/{project_id}/end-user-policy` support `defaults`, digest-keyed `overrides` and `blocked`. Project writes require `keys` and project-manager access, and `{"policy":null}` clears the policy. A project policy requires every serving key in that project to select a source (`end_user_source_required`). Each boundary enforces RPM, TPM, concurrency and daily, weekly and monthly cost independently. Overrides replace all local defaults, so omitted dimensions are unlimited while template ceilings remain. Blocks win (`403 end_user_blocked`). Override and block lists each allow up to 256 lowercase SHA-256 digests. Realtime rechecks blocks and required identification.
 
 Unknown cost balances fail closed until reconstruction. Dollar limits do not apply to subscriptions, although rate, token, concurrency and block policies still do. Code admission refuses changed identity with `409 code_end_user_changed`.
 
@@ -144,25 +176,35 @@ Single-use browser-bound flows pin configuration ETag, state, nonce, PKCE and th
 
 Members have installation roles plus either global or assigned-project scope. Assigned managers can write their projects and viewers can read them within their role permissions, while installation administration remains global. Keep at least one project manager. Organization memberships can add inherited access.
 
-`/api/v1/projects` and `/api/v1/projects/{project_id}/members` manage project boundaries. Providers, routes and gateway keys share project ownership, and unassigned keys use only unassigned routes. Invisible resources return 404, while visible denied writes return 403. Empty-project deletion needs an ETag and `Idempotency-Key`, and retained foreign-key dependencies return `409 project_in_use`.
+`/api/v1/projects` and `/api/v1/projects/{project_id}/members` manage project boundaries. Providers, routes and gateway keys share project ownership, and unassigned keys use only unassigned routes. Invisible resources return 404, while visible denied writes return 403. For empty-project deletion, send the project ETag in `If-Match` and an `Idempotency-Key` for safe retries. Retained foreign-key dependencies return `409 project_in_use`.
 
 `/api/v1/budget-groups` manages shared limits within one project or the unassigned boundary. Creating or updating a budget group requires at least one limit (`requests_per_minute`, `tokens_per_minute`, `max_concurrency`, `daily_cost_limit`, `weekly_cost_limit` or `monthly_cost_limit`) or a `limit_template` reference. A positive cost limit is not required when a rate limit, concurrency limit or template is set. `cost_basis` (`cost` by default, or `charge`) selects whether cost limits enforce provider cost or consumer charge, and `enforcement_mode` (`hard` by default, or `soft`) selects whether cost exhaustion rejects with HTTP 429 or allows requests while logging a warning and incrementing `olp_key_budget_rejections_total` (rate limits, concurrency limits and fail-closed HTTP 503 initialization still apply). Attach keys with `budget_group_id`, noting that membership changes do not reassign prior spend history. Group and individual key limits both apply, including [fail-closed initialization](../operate/operations.md#spend-budget-reconciliation). Writes require `keys` and project change authority.
 
-Budget-group and notification-resource deletion requires an ETag and `Idempotency-Key`, and retained accounting or delivery dependencies return 409. Disable or detach resources when retained history prevents deletion. Successful deletion is audited and replayable.
+Budget-group and notification-resource deletion supports optional `If-Match` and `Idempotency-Key` headers. Retained accounting or delivery dependencies return 409. Disable or detach resources when retained history prevents deletion. Successful deletion is audited and replayable.
 
 ## Key response metadata
 
-The key policy `response_metadata` is off by default. Set it when creating a key, with `PATCH /api/v1/api-keys/{api_key_id}`, or in the console key form to opt the key into the `X-OLP-Attempts`, `X-OLP-Route-Revision`, `X-OLP-Provider` and `X-OLP-Cost` response headers described in [gateway](../develop/gateway.md#gateway-metadata). Callers address routes rather than upstreams, so the gateway names the provider that served a request only to keys that opt in. The gateway does not scrub what an upstream says about itself. Upstream rejection messages are relayed with credential values redacted regardless of policy and may still name the vendor or model. Rotation keeps the setting, and a change takes effect on each gateway's next authority refresh.
+After an attempt or fallback, the gateway reports `X-OLP-Attempts`, `X-OLP-Retries`, `X-OLP-Fallbacks`, `X-OLP-Overhead-Duration-Ms` and, when known, `X-OLP-Fallback-Reason`. These headers need no opt-in.
+
+The key policy `response_metadata` is off by default. Enable it on creation, with `PATCH /api/v1/api-keys/{api_key_id}` or in **Network & Rotation → Add gateway metadata headers** for `X-OLP-Route-Revision`, `X-OLP-Provider` and `X-OLP-Upstream-Model` when known, plus `X-OLP-Cost` on priced, non-streaming successes. See [gateway metadata](../develop/gateway.md#gateway-metadata). Callers address routes rather than upstreams, so the gateway names the provider that served a request only to keys that opt in. The gateway does not scrub what an upstream says about itself. Upstream rejection messages are relayed with credential values redacted regardless of policy and may still name the vendor or model. Rotation keeps the setting, and a change takes effect on each gateway's next authority refresh.
 
 The remaining-allowance headers need no opt-in. A key with a requests-per-minute or tokens-per-minute limit receives the [rate-limit headers](../develop/gateway.md#rate-limit-headers) of its surface for the dimensions it limits, and a key with neither receives none.
 
 ## Management tokens and provisioning
 
-Owners open **Identity** and choose **Management tokens** (`/identity/tokens`) to create management tokens at `/api/v1/management-tokens`. Secrets (`olpm_`) are shown once and stored as HMACs with an expiry of at most 366 days. Delegable scopes are `read`, `access_read`, `access`, `settings`, `configure`, `keys`, `playground`, `usage`, `manage_projects` and `manage_organization`. Effective scopes intersect the creator's current role, active and external authorization, and project memberships. A creator who regains authority restores tokens that were not explicitly revoked.
+Owners open **Identity** and choose **Management tokens** (`/identity/tokens`) to create management tokens at `/api/v1/management-tokens`. Secrets (`olpm_`) are shown once and stored as HMACs with an expiry of at most 366 days. Delegable scopes are `read`, `access_read`, `access`, `settings`, `configure`, `keys`, `playground`, `usage`, `read_payloads`, `manage_projects` and `manage_organization`. Effective scopes intersect the creator's current role, active and external authorization, and project memberships. A creator who regains authority restores tokens that were not explicitly revoked.
 
 Machine bearer requests omit Origin and CSRF checks, while browser traffic retains those checks. Omitted `project_ids` grants access to all projects allowed to the creator, and explicit lists narrow authority. Project-scoped tokens cannot perform installation administration or configuration promotion. `manage_projects` supports installation project automation under current global owner authority without granting token administration. Organization operations additionally require their documented manager or global-owner authority.
 
-Certain operations are never delegable to management tokens and require a signed-in browser session. Owner-session-only operations are `manage_tokens` (management token administration), `manage_sessions` (listing and revoking other members' sessions), `local_login` (changing local password sign-in availability) and `manage_plugins` (installing, approving and uninstalling plugins, plus listing, reviewing, permitting and revoking native MCP executables). Permitting native MCP executables also requires recent `mcp_executable_permit` proof. Member-session-only operations are `self` (managing one's own profile, password, sessions, linked identities and MFA factors) and `POST /api/v1/budget-increase-requests` (submitting a project budget increase request).
+Certain operations are never delegable to management tokens and require a signed-in browser session. Owner-session-only operations are `manage_tokens` (management token administration), `manage_sessions` (listing and revoking other members' sessions), `local_login` (changing local password sign-in availability) and `manage_plugins` (installing, approving and uninstalling plugins, plus listing, reviewing, permitting and revoking native MCP executables). Permitting native MCP executables also requires recent `mcp_executable_permit` proof. The `self` and `self_keys` operations cover a member's own profile, password, sessions, linked identities, MFA factors and [personal API keys](#personal-api-keys).
+
+Some endpoints also require a browser session even when a management token can hold the corresponding operation.
+
+| Operation | Browser-only requests |
+| --- | --- |
+| `read` | `POST /api/v1/budget-increase-requests` |
+| `keys` | `GET /api/v1/delegation-options`, `POST /api/v1/agents/{agent_id}/grant-enrollments` and `POST /api/v1/mcp-servers/{server_id}/grant-enrollments` |
+| `playground` | `POST /api/v1/guardrails/evaluate` and `POST /api/v1/guardrails/compare` |
 
 Revocation and expiry take effect immediately, and audit records attribute actions to the token. Configuration promotion needs `configure` plus permissions for changed pricing, settings, project key policies or installation identity policy. See [configuration promotion](../operate/automation.md#configuration-promotion).
 
@@ -208,7 +250,11 @@ Ordinary recovery preserves enrolled MFA. The explicit `--reset-mfa` (or `-reset
 
 The [management contract](../../management/management.json) declares each operation's authority. Protected writes reauthorize in a transaction that holds the caller’s permission and resource locks. Changes to those permissions wait for active writes. Expensive hashing, discovery and verification run outside the transaction.
 
-Versioned updates use strong quoted `If-Match` headers and return 412 when stale. Replay-protected writes bind `Idempotency-Key` to actor, method, path, precondition and body, and reauthorize before returning a sealed 24-hour reply. Lists use validated cursors with at most 200 rows. Confirmed writes stay complete even when a subsequent refresh fails.
+For versioned updates, send the observed ETag in `If-Match`. A stale value returns `412 etag_mismatch`. Where the header is optional, omitting it or sending `*` skips the version comparison.
+
+For writes that support replay, use one `Idempotency-Key` per mutation (up to 200 bytes). Retry with the same actor, method, path, `If-Match` value and input. OLP reauthorizes the caller before returning the encrypted reply retained for 24 hours. Reusing a key with different input returns `409 idempotency_conflict`. Omitting the header skips replay storage where permitted. [Bulk key actions](#bulk-api-key-lifecycle-actions) require it. [Failed batch line retries](../operate/automation.md) use a separate key with a 256-byte limit.
+
+Standard cursor-paginated lists accept up to 200 rows per page. Confirmed writes stay complete even when a subsequent refresh fails.
 
 Public authentication uses fixed one-minute PostgreSQL admission windows allowing 10,000 requests per action globally, 60 per resolved source (30 for invitations), five per source and target pair, and 30 per known target. HMAC targets and sources plus capped counters prevent denied attempts from extending windows. Trust only actual proxies in `OLP_TRUSTED_PROXY_CIDRS` because forwarded chains are walked from the right.
 
@@ -216,7 +262,7 @@ Audit retains actor, resource, action, outcome, timestamp, peer IP and coarse us
 
 ## Console authentication
 
-Set `OLP_PUBLIC_ORIGIN` to the exact HTTPS browser origin (loopback development may use HTTP). Unsafe browser requests need that `Origin`, and authenticated writes also need `X-CSRF-Token`. Session and recent-auth cookies are `HttpOnly`, `Secure`, `Path=/` and `SameSite=Lax`. APIs send `no-store`, and health and metrics endpoints stay private.
+Set `OLP_PUBLIC_ORIGIN` to the exact HTTPS browser origin (loopback development may use HTTP). Unsafe browser requests need that `Origin`, and authenticated writes also need `X-CSRF-Token`. Session and recent-auth cookies are `HttpOnly`, `Secure`, `Path=/` and `SameSite=Lax`. Management responses normally use `no-store`. Public branding and OpenAPI reads use `public, no-cache` and support `If-None-Match` for revalidation. Health and metrics endpoints stay private.
 
 Session and capability verification has a ten-second body-inclusive deadline. Passive failures retain page content with a Retry action and block writes until verification succeeds. Rotation invalidates older replies and sibling tabs without sharing credentials. `csrf_invalid` triggers verification and explicit review or retry rather than automatic mutation replay. Other 403 responses do not log the member out.
 
@@ -224,7 +270,7 @@ OIDC failures redirect with allowlisted reasons, and retrying creates a fresh fl
 
 ## Project limit templates
 
-Project policies replace up to 64 named templates through `GET` and `PUT /api/v1/projects/{project_id}/limit-templates`, requiring `keys`, project-manager authority and an ETag for writes. Templates cap RPM, TPM, concurrency and daily, weekly and monthly USD dimensions, and may set `cost_basis` and `enforcement_mode` (`hard` or `soft`), which members inherit when unset locally (defaulting to `cost` and `hard`). Keys, budget groups and key or project end-user policies select `limit_template`, and `null` detaches it.
+Project policies replace up to 64 named templates through `GET` and `PUT /api/v1/projects/{project_id}/limit-templates`, requiring `keys` and project-manager authority for writes. Templates cap RPM, TPM, concurrency and daily, weekly and monthly USD dimensions, and may set `cost_basis` and `enforcement_mode` (`hard` or `soft`), which members inherit when unset locally (defaulting to `cost` and `hard`). Keys, budget groups and key or project end-user policies select `limit_template`, and `null` detaches it.
 
 Each non-null template dimension acts as a ceiling that inline policy and digest overrides may tighten. Templates create no counters or aggregate owner, so existing member counters and history survive edits and detachment. Code mode keeps USD exemptions. Unknown or unassigned references are refused, and deleting a used template returns `409 template_in_use`.
 
@@ -248,7 +294,7 @@ Unlike ingress-scoped route caps, `model_limits` is enforced during attempt admi
 
 Aggregate USD budgets supplement organization, key, group, end-user, route, attribution and supply caps. Shadow and paid probes count, while code subscriptions do not.
 
-`GET` and `PUT /api/v1/budgets/installation` need global `read` and `settings` respectively. `/api/v1/projects/{project_id}/budget` needs project visibility for reads or `keys` plus project-manager authority for writes. `GET` and `PUT` aggregate budget responses return `subject_id` so API callers and the console can bind aggregate `budget.threshold` notification rules. Writes use an ETag and an explicit `policy` object or `null`, with exact-decimal `daily_cost_limit`, `weekly_cost_limit`, `monthly_cost_limit`, `cost_basis` and `enforcement_mode`. The `cost_basis` field is `cost` (the default, what the provider bills) or `charge` (what the consumer owes under its rate card, as covered in [pricing](../operate/pricing.md#rate-cards-and-charge)), and `enforcement_mode` is `hard` (the default) or `soft`. Reports show live and retained spend plus monthly unpriced attempts on the enforced basis. Supply-side caps, including spend caps, connection limits and slot limits, always measure provider cost and do not take a consumer charge basis.
+`GET` and `PUT /api/v1/budgets/installation` need global `read` and `settings` respectively. `/api/v1/projects/{project_id}/budget` needs project visibility for reads or `keys` plus project-manager authority for writes. `GET` and `PUT` aggregate budget responses return `subject_id` so API callers and the console can bind aggregate `budget.threshold` notification rules. Writes accept `If-Match` and require an explicit `policy` object or `null`, with exact-decimal `daily_cost_limit`, `weekly_cost_limit`, `monthly_cost_limit`, `cost_basis` and `enforcement_mode`. The `cost_basis` field is `cost` (the default, what the provider bills) or `charge` (what the consumer owes under its rate card, as covered in [pricing](../operate/pricing.md#rate-cards-and-charge)), and `enforcement_mode` is `hard` (the default) or `soft`. Reports show live and retained spend plus monthly unpriced attempts on the enforced basis. Supply-side caps, including spend caps, connection limits and slot limits, always measure provider cost and do not take a consumer charge basis.
 
 Every boundary reserves before dispatch and refunds on later refusal. In `hard` mode, cost exhaustion returns `429 budget_exhausted`; in `soft` mode, requests proceed past exhausted cost limits while the gateway logs a warning, increments `olp_key_budget_rejections_total`, and continues enforcing rate limits. Unknown balances still fail closed with HTTP 503 until reconstruction completes. Settlement replaces estimates with actual cost. Missing or stale pricing reserves nothing. [Unpriced attempts](../operate/pricing.md#completeness-and-unpriced-attempts) add nothing to accrued cost and still count as unpriced. These limits cannot guarantee an invoice cap. Calendar windows and stable ledger owners survive cap removal.
 
@@ -273,7 +319,7 @@ When `budget_duration` is omitted, `total_cost_limit` acts as a non-resetting li
 
 ## Resetting API-key spend
 
-`POST /api/v1/api-keys/{api_key_id}/reset-spend` (`reset_api_key_spend`) zeroes accrued spend from now forward without deleting historical usage records in `olp.attempt_usage_facts`. Calls require `keys` authority (plus `X-CSRF-Token` for browser sessions), a strong `If-Match` ETag header and an `Idempotency-Key` header. Revoked keys cannot be reset (`409`).
+`POST /api/v1/api-keys/{api_key_id}/reset-spend` (`reset_api_key_spend`) zeroes accrued spend from now forward without deleting historical usage records in `olp.attempt_usage_facts`. Calls require `keys` authority and key change access, plus `X-CSRF-Token` for browser sessions. Use the optional `If-Match` and `Idempotency-Key` headers to protect against stale or repeated resets. Revoked keys cannot be reset (`409`).
 
 Send an optional JSON body `{"model":"<upstream-model-id>"}` to reset only that upstream model's per-model spend account; omit the body, send `{}` or send `{"model":null}` to reset total key spend and all key-scoped aggregate budget accounts. The operation advances the `spend_reset_at` watermark, clears materialized cost-window rows, updates the key ETag, advances key authority (`runtime_generation`), emits the `api_key.reset_spend` audit event, and returns `id`, `etag`, `spend_reset_at`, `runtime_generation` and optional `model`.
 
@@ -289,7 +335,7 @@ Portable `budget_time_zone` omission or `null` preserves the existing zone, and 
 
 ### Project attribution budgets
 
-Replace a project's complete budget map at `PUT /api/v1/projects/{project_id}/attribution-budgets` with `keys`, project-manager authority and the project ETag.
+Replace a project's complete budget map at `PUT /api/v1/projects/{project_id}/attribution-budgets` with `keys` and project-manager authority. Send the project ETag in `If-Match` to guard the replacement.
 
 ```json
 {"budgets":{"team":{"core":{"weekly_cost_limit":"500"}}}}
@@ -311,9 +357,9 @@ The gateway derives the pair ID from the authenticated principals and rejects it
 
 `POST /api/v1/budget-increases` adds exact USD to an existing day, week or month cap at installation, organization, project, key, group, key-route, end-user or attribution boundaries. Target a member directly rather than its template, and manage supply caps separately.
 
-Creation needs `Idempotency-Key`, a 1 to 256 character single-line reason and target authority (`settings` for installation, organization-manager authority for an organization, or `keys` and project-manager access). Expiry defaults and clips to the end of the window, and up to eight active increases add together per owner and window. Other budgets still apply and unknown balances fail closed. No spend or reservation resets occur.
+Creation needs a 1 to 256 character single-line reason and target authority (`settings` for installation, organization-manager authority for an organization, or `keys` and project-manager access). Expiry defaults and clips to the end of the window, and up to eight active increases add together per owner and window. Other budgets still apply and unknown balances fail closed. No spend or reservation resets occur.
 
-Valkey checks the original window and expiry without waiting for authority refresh. Cap edits retain the exception, while cap removal makes it irrelevant. Key rotation preserves ownership. `GET` is scope-filtered, and `DELETE` needs an ETag and creation authority. Replays return the same increase without extending it.
+Valkey checks the original window and expiry without waiting for authority refresh. Cap edits retain the exception, while cap removal makes it irrelevant. Key rotation preserves ownership. `GET` is scope-filtered, and `DELETE` needs creation authority and accepts `If-Match`. Use `Idempotency-Key` on creation so a retry returns the same increase without extending it.
 
 Reports separate `effective_limit`, `temporary_increase` and `increase_expires_at`, while threshold notifications keep the permanent or template cap. Rows retain audited target, amount, reason and expiry metadata after revocation. Increases are destination-local and excluded from configuration promotion.
 

@@ -30,8 +30,9 @@ setup. Run `docker compose -f deploy/compose.yaml exec olp olp health-probe`
 to check inference readiness separately after activation.
 
 The default public origin is `http://localhost:8080`. To use another port or
-address, copy `.env.example` to `.env`, set `OLP_HOST_PORT` or
-`OLP_PUBLIC_ORIGIN`, and add `--env-file .env` to every Compose command.
+address, copy `.env.example` to `.env` and add `--env-file .env` to every
+Compose command. `OLP_HOST_PORT` sets the published port. If you set
+`OLP_PUBLIC_ORIGIN`, include the port in the browser origin when needed.
 
 The build overlay uses `openllmproxy:dev` for secret initialization, migration,
 the plugin Docker proxy and serving, and builds `runner-image` from
@@ -53,8 +54,9 @@ Print the setup link and token.
 docker compose -f deploy/compose.yaml exec olp olp setup-token
 ```
 
-Open the printed link, enter the owner's display name, work email and password,
-confirm the password, paste the token and choose **Create owner account**.
+Open the printed link, enter the owner's display name, work email and a password
+of 12 to 1,024 characters. **Installation name** defaults to `OpenLLMProxy`.
+Confirm the password, paste the token and choose **Create owner account**.
 The console opens **Overview** with a setup checklist. The token stops working
 once the owner exists. If the link is unavailable, check the setup API at the
 configured origin.
@@ -125,14 +127,20 @@ more detail.
 ## Create an API key
 
 In **API keys**, choose **New API key**, enter a name and match the route's
-project scope. Under **Allowed routes**, check `assistant`. To grant unrestricted
-access, explicitly choose **Allow all current and future routes in scope**.
-**Advanced access & limits** defaults to **Inference requests** (`inference`)
-and **Model listing** (`models_read`). Clear **Model listing** if the client
-should only call known routes.
+project scope. Under **Allowed routes**, leave **Selected routes and groups**
+selected. Search for `assistant` in **Routes** and select it from the results.
+**All routes in scope** grants access to current and future routes in that scope.
+
+Expand **Access & Identity** to review the default scopes, **Inference requests**
+(`inference`) and **Model listing** (`models_read`). Clear **Model listing** if
+the client should only call known routes.
 
 Choose **Create and show key** and save the secret before closing the dialog.
-For the examples, load it into your shell as `OLP_API_KEY`. In Bash, you can
+If a compatible example is available, **Run connection test** sends a real
+request with the new key. **Copy snippet** in this dialog includes the secret.
+For a shareable example with a placeholder, use **Quickstart** on **Overview**.
+
+For the examples below, load the secret into your shell as `OLP_API_KEY`. In Bash, you can
 paste it at a hidden prompt without recording it in command history.
 
 ```sh

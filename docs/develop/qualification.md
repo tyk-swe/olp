@@ -2,11 +2,12 @@
 
 For code changes, pre-merge validation runs the unit, integration and end-to-end tiers in
 [testing](../../tests/README.md) plus formatting, vet, lint, type checks,
-contract generation and a full build. Release qualification builds the
-candidate image and runs the image mode and service smokes, the vulnerability
-scan, a Compose quickstart smoke that creates the first owner through
-`olp setup-token` and verifies persistence across a restart, and the code-mode
-fixture lanes below. Paid live-provider suites and automated performance
+contract generation and a full build. [Release qualification](../../.github/workflows/release.yml) builds and scans
+both the server and runner images on native Linux amd64 and arm64 runners.
+[Packaged image checks](../../scripts/qualify-image.sh) exercise server modes,
+services and the Compose quickstart, including first-owner setup with the token
+from `olp setup-token` and persistence across a restart. The code-mode fixture
+lanes below run separately on Linux amd64. Paid live-provider suites and automated performance
 benchmarks do not run in CI, so validate live vendor behavior or performance
 directly on the target revision and record the command and raw output with any
 claim.
@@ -64,8 +65,13 @@ confined guardrail plugin digest pinned by an active or retired guardrail
 definition refuses uninstall with `plugin_pinned`. Run it as part of
 `./scripts/test-e2e.sh api -run TestManagementIsolationSweep/guardrail_journey`.
 
+[Stream tests](../../internal/gateway/guardstream/stream_test.go) cover terminal
+event handling and overflow during post-stream inspection. [Gateway tests](../../internal/gateway/kernel/post_stream_async_test.go)
+cover `output_async` evidence for unary and streaming requests, pool saturation
+and shutdown.
+
 Run `go test -count=1 ./internal/domain/protocols/capture ./internal/export/capture`
-for native stream assembly, terminal validation, redaction and delivery limits.
+for native stream assembly, terminal validation, redaction and local retention requirements.
 The [capture matrix](../../internal/domain/protocols/characterization_capture_test.go)
 runs in the parent `./internal/domain/protocols` package.
 
@@ -216,9 +222,10 @@ the vendor hostnames because egress resolves the destination before it tunnels
 through the proxy. Fixture evidence must never be presented as live acceptance
 of a client, an adapter or a vendor service.
 
-Every lane writes one run record as a JSON line, to `OLP_QUALIFY_REPORT` when
-set and to stdout otherwise, and `scripts/qualification.sh` prints the report
-before it cleans up, pass or fail. A record carries client, client version,
+When run directly, the Go suite writes one JSON line per lane to
+`OLP_QUALIFY_REPORT` when set and to stdout otherwise. The
+`scripts/qualification.sh` wrapper sets this variable to a temporary file and
+prints that report before cleanup, pass or fail. A record carries client, client version,
 platform, adapter, profile, model, protocol, transport, result and evidence,
 where evidence is always `fixture` in this suite. The adapter is the domain
 adapter the lane exercises. The record also carries `driver` as `client-fixture`
