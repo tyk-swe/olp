@@ -304,6 +304,7 @@ Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace e
 | `olp_cache_requests_total` | Counter | `route`, `result` (plus opt-in tenant labels) | Response cache lookup counts by result |
 | `olp_cache_bytes_stored_total` | Counter | `route` (plus opt-in tenant labels) | Response payload bytes written to the response cache |
 | `olp_cache_errors_total` | Counter | `route` (plus opt-in tenant labels) | Response cache operations that encountered backend failures |
+| `olp_cache_writes_dropped_total` | Counter | `route` (plus opt-in tenant labels) | Eligible writes skipped when all eight background slots are busy or the gateway is shutting down |
 | `olp_metrics_series_active` | Gauge | None | Business metric sample series currently admitted under `OLP_METRICS_SERIES_CAP` |
 | `olp_metrics_series_overflow_total` | Counter | None | Observations refused because admitting new series would exceed the series cap |
 
