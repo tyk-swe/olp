@@ -21,16 +21,13 @@ func TestParseRuleAllowsOptionalDestination(t *testing.T) {
 	}
 
 	empty := "   "
-	target, err = parseRule(ruleInput{
+	_, err = parseRule(ruleInput{
 		Name:          "In-app latency",
 		Event:         contract.NotificationEventRouteLatency,
 		DestinationID: &empty,
 	}, nil)
-	if err != nil {
-		t.Fatalf("parseRule with blank destination failed: %v", err)
-	}
-	if target.destinationID != nil {
-		t.Fatalf("destinationID = %v, want nil", *target.destinationID)
+	if err == nil {
+		t.Fatal("blank destination should be rejected; send null to remove an external destination")
 	}
 
 	bad := "not-a-uuid"

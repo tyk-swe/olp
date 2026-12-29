@@ -169,7 +169,7 @@ func signals(source signalSource, cooldownSeconds int) evaluator {
 			if !signalStateEqual(next.state, current) || next.change != quiet {
 				dirty[signal.subject] = struct{}{}
 			}
-			if next.change == triggered && !source.announce.recoveryOnly {
+			if next.change == triggered && !source.announce.recoveryOnly || next.change == recovered && source.announce.recoveryOnly {
 				ev, err := marshalEvidence(signal.evidence)
 				if err != nil {
 					return err

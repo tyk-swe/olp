@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { afterNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
@@ -15,7 +16,17 @@
   const canViewCount = $derived(access.allows('GET /api/v1/notifications/alerts/count'));
   const canViewAlerts = $derived(access.allows('GET /api/v1/notifications/alerts'));
 
+  const panelId = $props.id();
+  let panel = $state<HTMLDivElement>();
   let open = $state(false);
+
+  async function toggle() {
+    open = !open;
+    if (open) {
+      await tick();
+      panel?.focus();
+    }
+  }
   let container = $state<HTMLDivElement>();
 
   const countQuery = createQuery(() => ({ ...notificationQueries.openAlertCount(), enabled: canViewCount }));
@@ -36,10 +47,11 @@
   function onWindowKeydown(event: KeyboardEvent) {
     if (open && event.key === 'Escape') {
       open = false;
+      container?.querySelector('button')?.focus();
     }
   }
 
-  function onWindowClick(event: MouseEvent) {
+  function closeOutside(event: Event) {
     if (!open || !container) return;
     if (event.target instanceof Node && !container.contains(event.target)) {
       open = false;
@@ -47,7 +59,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} onclick={onWindowClick} />
+<svelte:window onkeydown={onWindowKeydown} onclick={closeOutside} onfocusin={closeOutside} />
 
 {#if canViewCount}
   <div class="alert-bell" bind:this={container}>
@@ -58,7 +70,8 @@
       aria-label={buttonLabel}
       aria-expanded={open}
       aria-haspopup="dialog"
-      onclick={() => (open = !open)}
+      aria-controls={open ? panelId : undefined}
+      onclick={toggle}
     >
       <NavIcon name="bell" />
       {#if openCount > 0}
@@ -67,7 +80,7 @@
     </Button>
 
     {#if open}
-      <div class="bell-popover" role="dialog" aria-label="Open alerts">
+      <div class="bell-popover" id={panelId} bind:this={panel} tabindex="-1" role="dialog" aria-label="Open alerts">
         <div class="bell-header">
           <strong>Open alerts</strong>
           {#if openCount > 0}
@@ -150,7 +163,17 @@
     background: var(--surface);
     color: var(--foreground);
     box-shadow: var(--shadow-popover);
-    overflow: hidden;
+    overflow-y: auto;
+    max-height: calc(100dvh - 4rem);
+  }
+
+  @media (max-width: 30rem) {
+    .alert-bell {
+      position: static;
+    }
+    .bell-popover {
+      right: 0.75rem;
+    }
   }
 
   .bell-header {

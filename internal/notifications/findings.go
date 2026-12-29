@@ -141,7 +141,8 @@ ON CONFLICT(rule_id,incident_key) DO UPDATE
 SET evidence=EXCLUDED.evidence,
  last_triggered_at=GREATEST(olp.alert_findings.last_triggered_at,EXCLUDED.last_triggered_at),
  etag=uuidv7(),
- updated_at=now()`
+ updated_at=now()
+WHERE olp.alert_findings.status='open' AND olp.alert_findings.evidence IS DISTINCT FROM EXCLUDED.evidence`
 
 const upsertAlertFindingsSQL = `INSERT INTO olp.alert_findings(
  id,rule_id,event,project_id,subject,incident_key,status,evidence,etag,first_triggered_at,last_triggered_at,created_at,updated_at

@@ -100,6 +100,12 @@ describe('AlertBell topbar popover', () => {
     await eventually(() => expect(target.textContent).toContain('Route latency'));
     const viewAll = [...target.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'View all alerts');
     expect(viewAll?.getAttribute('href')).toBe('/notifications/alerts');
+    const panel = target.querySelector('[role="dialog"]');
+    expect(document.activeElement).toBe(panel);
+    expect(trigger?.getAttribute('aria-controls')).toBe(panel?.id);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await eventually(() => expect(target.querySelector('[role="dialog"]')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('does not render when user lacks alert read permission', () => {

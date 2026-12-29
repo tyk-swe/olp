@@ -42,7 +42,9 @@ const upsertDueKeyFindingsSQL = `WITH due AS (` + keyDueSQL + `)
  FROM due JOIN olp.notification_rules r ON r.event=$1 AND r.subject_kind='api_key' AND r.subject_id=due.id AND r.project_id IS NOT DISTINCT FROM due.project_id
  WHERE r.enabled AND due.due_at<=now()+make_interval(secs=>COALESCE((r.configuration->>'lead_time_seconds')::integer,86400))
  ON CONFLICT(rule_id,incident_key) DO UPDATE
- SET evidence=EXCLUDED.evidence,last_triggered_at=now(),etag=uuidv7(),updated_at=now()`
+ SET evidence=EXCLUDED.evidence,last_triggered_at=now(),etag=uuidv7(),updated_at=now(),status='open',resolved_at=NULL
+ WHERE (olp.alert_findings.status='open' AND olp.alert_findings.evidence IS DISTINCT FROM EXCLUDED.evidence)
+    OR (olp.alert_findings.status='resolved' AND olp.alert_findings.triaged_by IS NULL)`
 
 const insertDueRemindersSQL = `WITH due AS (` + keyDueSQL + `)
  INSERT INTO olp.notification_deliveries(id,rule_id,api_key_id,due_at,reason,payload,status)

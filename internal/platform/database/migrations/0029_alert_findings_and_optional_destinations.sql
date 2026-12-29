@@ -4,7 +4,8 @@
 -- monitoring rules for high-signal events.
 
 ALTER TABLE olp.notification_rules
-    ALTER COLUMN destination_id DROP NOT NULL;
+    ALTER COLUMN destination_id DROP NOT NULL,
+    ADD COLUMN seeded_default boolean NOT NULL DEFAULT false;
 
 CREATE UNIQUE INDEX notification_rules_budget_in_app_key
     ON olp.notification_rules (subject_kind, subject_id, window_kind, threshold_percent)
@@ -53,10 +54,12 @@ CREATE INDEX alert_findings_open_project_idx
 CREATE INDEX alert_findings_event_id_idx
     ON olp.alert_findings (event, id DESC);
 
+-- Stay within the existing evaluator limit (notifications.EvaluatedRuleLimit).
+-- Budget thresholds, key reminders and grant lapse events use separate workers.
 -- Seed default installation-wide in-app rules for existing installations when a
 -- user exists and no rule for that event is already present.
-INSERT INTO olp.notification_rules (id, name, project_id, event, destination_id, enabled, etag, created_by, configuration)
-SELECT uuidv7(), defaults.name, NULL, defaults.event, NULL, true, uuidv7(), actor.id, defaults.configuration::jsonb
+INSERT INTO olp.notification_rules (id, name, project_id, event, destination_id, enabled, etag, created_by, configuration, seeded_default)
+SELECT uuidv7(), defaults.name, NULL, defaults.event, NULL, true, uuidv7(), actor.id, defaults.configuration::jsonb, true
 FROM (
     VALUES
         ('Default provider error rate', 'provider.error_rate', '{"window_seconds":300,"minimum_samples":20,"threshold":"0.1","recovery_threshold":"0.05","cooldown_seconds":900}'),
@@ -69,14 +72,20 @@ CROSS JOIN (
 WHERE NOT EXISTS (
     SELECT 1 FROM olp.notification_rules r
     WHERE r.event = defaults.event AND r.project_id IS NULL
-);
+)
+ORDER BY defaults.event
+LIMIT (SELECT GREATEST(0, 1000 - count(*)) FROM olp.notification_rules
+       WHERE event NOT IN ('budget.threshold','key.expiring','provider.grant.lapsed'));
 
 -- Seed default project-scoped spend spike rules for existing projects.
-INSERT INTO olp.notification_rules (id, name, project_id, event, destination_id, enabled, etag, created_by, configuration)
+INSERT INTO olp.notification_rules (id, name, project_id, event, destination_id, enabled, etag, created_by, configuration, seeded_default)
 SELECT uuidv7(), 'Default daily spend spike', p.id, 'spend.spike', NULL, true, uuidv7(), p.created_by,
-       '{"baseline_days":14,"minimum_history_days":7,"increase_percent":"50","minimum_increase":"10"}'::jsonb
+       '{"baseline_days":14,"minimum_history_days":7,"increase_percent":"50","minimum_increase":"10"}'::jsonb, true
 FROM olp.projects p
 WHERE NOT EXISTS (
     SELECT 1 FROM olp.notification_rules r
     WHERE r.event = 'spend.spike' AND r.project_id = p.id
-);
+)
+ORDER BY p.created_at, p.id
+LIMIT (SELECT GREATEST(0, 1000 - count(*)) FROM olp.notification_rules
+       WHERE event NOT IN ('budget.threshold','key.expiring','provider.grant.lapsed'));

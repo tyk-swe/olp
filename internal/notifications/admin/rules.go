@@ -106,7 +106,7 @@ func parseRule(input ruleInput, projectID *string) (ruleTarget, error) {
 		return ruleTarget{}, problem.Invalid("configuration", "The rule configuration is invalid for its event.")
 	}
 	var destinationID *string
-	if input.DestinationID != nil && strings.TrimSpace(*input.DestinationID) != "" {
+	if input.DestinationID != nil {
 		parsed, err := ids.Parse(*input.DestinationID)
 		if err != nil {
 			return ruleTarget{}, problem.Invalid("destination_id", "Use a valid destination identifier.")
@@ -270,9 +270,6 @@ func patchRule(current json.RawMessage, patch map[string]json.RawMessage) (ruleI
 	if string(patch["enabled"]) == "null" {
 		return ruleInput{}, problem.Invalid("enabled", rulePatchFields["enabled"])
 	}
-	if rawDest, present := patch["destination_id"]; present && string(rawDest) == "null" {
-		next.DestinationID = nil
-	}
 	overlay, err := json.Marshal(patch)
 	if err != nil {
 		return ruleInput{}, err
@@ -366,7 +363,7 @@ const createChannelRuleSQL = `INSERT INTO olp.notification_rules(id,name,project
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
 
 const updateChannelRuleSQL = `UPDATE olp.notification_rules r SET name=$2,subject_kind=$3,subject_id=$4,window_kind=$5,threshold_percent=$6,
- destination_id=$7,enabled=$8,etag=$9,configuration=$10,updated_at=now(),
+ destination_id=$7,enabled=$8,etag=$9,configuration=$10,updated_at=now(),seeded_default=false,
  silence_starts_at=CASE WHEN $11 THEN $12::timestamptz WHEN EXISTS(SELECT 1 FROM olp.notification_destinations d WHERE d.id=$7 AND d.type='webhook') THEN r.silence_starts_at END,
  silence_ends_at=CASE WHEN $11 THEN $13::timestamptz WHEN EXISTS(SELECT 1 FROM olp.notification_destinations d WHERE d.id=$7 AND d.type='webhook') THEN r.silence_ends_at END
  WHERE r.id=$1`
