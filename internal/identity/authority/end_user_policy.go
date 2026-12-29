@@ -80,11 +80,11 @@ const (
 
 func (a *Authority) endUserStatus(digest string) EndUserStatus {
 	switch {
-	case a.Policy.EndUserPolicy == nil && a.ProjectEndUserPolicy == nil:
+	case !a.HasEndUserPolicy():
 		return EndUserAllowed
 	case digest == "":
 		return EndUserRequired
-	case a.Policy.EndUserPolicy.Blocks(digest) || a.ProjectEndUserPolicy.Blocks(digest):
+	case a.Policy.EndUserPolicy.Blocks(digest) || a.ProjectEndUserPolicy.Blocks(digest) || a.ProjectEndUsers.Blocks(digest):
 		return EndUserBlocked
 	default:
 		return EndUserAllowed
@@ -167,12 +167,18 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	}, nil
 }
 
-// Shared policies also apply to accounts whose ledgers have calendar windows only.
-func (policy AdmissionLimits) normalizedShared() (AdmissionLimits, error) {
+// NormalizedShared validates and normalizes limits for accounts whose ledgers
+// have calendar windows only (no total_cost_limit or budget_duration).
+func (policy AdmissionLimits) NormalizedShared() (AdmissionLimits, error) {
 	if policy.TotalCostLimit != nil || policy.BudgetDuration != nil {
 		return AdmissionLimits{}, invalid("total_cost_limit", "Total budgets require an API key, route, or upstream model.")
 	}
 	return policy.Normalized()
+}
+
+// Shared policies also apply to accounts whose ledgers have calendar windows only.
+func (policy AdmissionLimits) normalizedShared() (AdmissionLimits, error) {
+	return policy.NormalizedShared()
 }
 
 func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
