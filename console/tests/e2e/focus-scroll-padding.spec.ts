@@ -122,6 +122,16 @@ test('sticky first table column does not obscure focused controls in narrow view
   await page.goto('/providers');
   const providerTable = page.locator('.table-shell').first();
   await expect(providerTable).toBeVisible();
+  await expect(providerTable.locator('tbody tr').first()).toBeVisible();
   const providerPadding = await providerTable.evaluate((el) => getComputedStyle(el).scrollPaddingInlineStart);
   expect(providerPadding).toBe('168.75px');
+  const providerLayout = await providerTable.evaluate((el) => {
+    const firstCell = el.querySelector<HTMLElement>('tbody tr:first-child td:first-child');
+    return {
+      overflows: el.scrollWidth > el.clientWidth,
+      firstColumnWidth: firstCell ? Math.round(firstCell.getBoundingClientRect().width) : 0
+    };
+  });
+  expect(providerLayout.overflows).toBe(true);
+  expect(providerLayout.firstColumnWidth).toBeGreaterThanOrEqual(160);
 });
