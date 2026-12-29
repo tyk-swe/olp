@@ -3838,8 +3838,10 @@ type CreateExportSinkRequest struct {
 
 	// Settings Format-specific sink settings; csv_gzip accepts cost_basis (cost|charge) and start_date (YYYY-MM-DD).
 	Settings nullable.Nullable[map[string]any] `json:"settings,omitempty"`
-	Streams  []CreateExportSinkRequestStreams  `json:"streams"`
-	Type     CreateExportSinkRequestType       `json:"type"`
+
+	// Streams OTLP traces accept only requests, attempts, guardrail_decisions and trace_spans. CloudEvents and Stripe require metering alone. The focus stream and csv_gzip format require each other and cannot be combined with other streams.
+	Streams []CreateExportSinkRequestStreams `json:"streams"`
+	Type    CreateExportSinkRequestType      `json:"type"`
 }
 
 // CreateExportSinkRequestFilterOutcome defines model for CreateExportSinkRequest.Filter.Outcome.
@@ -3890,7 +3892,7 @@ type EndUserLimitsCostBasis string
 // EndUserLimitsEnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
 type EndUserLimitsEnforcementMode string
 
-// ExternalCredentialReference Use a version ID to pin the secret. The aliases latest and AWSCURRENT resolve to the current version when the secret is fetched. Authentication uses process workload identity. References contain no credential values.
+// ExternalCredentialReference Use a version ID to pin the secret. An omitted or empty version, latest or AWSCURRENT selects the current version when the secret is fetched. AWS requires region. Vault KV v2 requires field. Authentication uses process workload identity. References contain no credential values.
 type ExternalCredentialReference struct {
 	Field    *string                          `json:"field,omitempty"`
 	Region   *string                          `json:"region,omitempty"`

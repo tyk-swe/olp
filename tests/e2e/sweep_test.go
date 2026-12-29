@@ -71,6 +71,12 @@ func sweepPath(pattern string, known map[string]string) string {
 			"end":       {now.Format(time.RFC3339)},
 			"dimension": {"server"},
 		}.Encode()
+	case path == "/api/v1/usage/guardrails/breakdown":
+		return resolved + "?" + url.Values{
+			"start":     {now.Add(-time.Hour).Format(time.RFC3339)},
+			"end":       {now.Format(time.RFC3339)},
+			"dimension": {"guardrail_id"},
+		}.Encode()
 	case strings.HasPrefix(path, "/api/v1/usage/"):
 		return resolved + "?" + url.Values{
 			"start":     {now.Add(-time.Hour).Format(time.RFC3339)},

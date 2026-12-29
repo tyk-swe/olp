@@ -36,7 +36,8 @@ boundary_edge_args=(
 
 boundary_upper_args=(
   --set config.shutdownTimeout=10m
-  --set terminationGracePeriodSeconds=620
+  --set preStopDelaySeconds=3600
+  --set terminationGracePeriodSeconds=4210
   --set pluginRuntime.enabled=true
   --set-string pluginRuntime.idleTimeout=0
 )
@@ -60,6 +61,7 @@ for version in 1.27.0 1.38.0; do
 done
 
 expect_helm_fail --set config.databaseMaxConnections=10001
+expect_helm_fail --set preStopDelaySeconds=3601 --set terminationGracePeriodSeconds=3700
 expect_helm_fail --set config.shutdownTimeout=600001ms --set terminationGracePeriodSeconds=700
 expect_helm_fail --set config.httpConnectionDrainTimeoutSeconds=2 --set config.shutdownTimeout=1500ms
 expect_helm_fail --set config.shutdownTimeout=10000ms --set preStopDelaySeconds=0 --set terminationGracePeriodSeconds=10

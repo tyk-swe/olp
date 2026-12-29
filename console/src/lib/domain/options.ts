@@ -2,6 +2,7 @@ import type { EntitySource, EntitySourceParams } from '#lib/components/entityOpt
 import { apiKeyKeys, listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/api.js';
 import { budgetGroupOptions } from '#lib/domain/budget-groups/api.js';
 import { entityOptions, namedOptions, paginatedEntityOptions } from '#lib/domain/entityQuery.js';
+import { guardrailQueries, type Definition as GuardrailDefinition } from '#lib/domain/guardrails/api.js';
 import { organizationOptions } from '#lib/domain/organizations/api.js';
 import {
   getProjectLimitTemplates,
@@ -208,6 +209,14 @@ export function routeGroupOptions(projectId: string | (() => string)): EntitySou
     );
   };
 }
+
+export const guardrailOptions: EntitySource = (params?: EntitySourceParams) =>
+  entityOptions(
+    () => guardrailQueries.definitions(),
+    'GET /api/v1/guardrails',
+    (item: GuardrailDefinition) => ({ value: item.id, label: item.name, detail: item.id }),
+    params
+  );
 
 export const upstreamModelOptions: EntitySource = (params?: EntitySourceParams) =>
   paginatedEntityOptions(

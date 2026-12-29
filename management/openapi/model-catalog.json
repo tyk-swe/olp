@@ -191,9 +191,6 @@
           },
           "412": {
             "description": "Observed version is stale"
-          },
-          "428": {
-            "description": "If-Match required"
           }
         }
       }
@@ -303,9 +300,6 @@
           },
           "412": {
             "description": "Observed version is stale"
-          },
-          "428": {
-            "description": "If-Match required"
           }
         }
       }

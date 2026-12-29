@@ -39,7 +39,7 @@ Overlap rotation issues a new secret version while keeping up to eight previous 
 
 Admission checks all applicable limits. Monetary budgets stack across the installation, organization, project, budget group, attribution label pair, end user, named route and API key. They measure provider `cost` or consumer `charge` according to `cost_basis`. Calendar windows use the budget time zone. Rate and token windows use UTC minutes.
 
-An exhausted consumer budget returns `429`. Unknown balances fail closed with `503` until [reconciliation](operate/operations.md#spend-budget-reconciliation). Route, connection and slot [supply caps](use/routing.md#credential-pools-and-limits) can exclude targets or trigger a budget fallback. An exhausted route with no usable fallback can return `503 supply_budget_exhausted`. Admission limits cannot guarantee an exact invoice cap.
+An exhausted hard consumer budget returns `429`. A [soft cost cap](use/access.md#installation-and-project-budgets) records exhaustion and allows the request if all other limits pass. Unknown balances fail closed with `503` until [reconciliation](operate/operations.md#spend-budget-reconciliation). Route, connection and slot [supply caps](use/routing.md#credential-pools-and-limits) can exclude targets or trigger a budget fallback. An exhausted route with no usable fallback can return `503 supply_budget_exhausted`. Admission limits cannot guarantee an exact invoice cap.
 
 ## End users and attribution
 
@@ -79,7 +79,7 @@ Code mode also supports owner-approved containerized provider plugins (Magpie, O
 
 ## What is stored and what never is
 
-Request history, audit logs, and trace spans retain bounded identifiers, timing, status, usage, pricing provenance, and permitted attribution labels. They exclude prompts, outputs, reasoning, tool payloads, uploaded bytes, raw headers, and credentials. Features that touch content use separate explicit contracts: temporary upload spools, gateway ownership mappings for provider-retained resources, sealed continuation/approval state, encrypted response caching, and owner-enabled best-effort external [payload capture](operate/observability.md#payload-capture) (where redaction failures drop the record rather than sending unredacted data). See [Security](develop/security.md).
+Request history, audit logs, and trace spans retain bounded identifiers, timing, status, usage, pricing provenance, and permitted attribution labels. They exclude prompts, outputs, reasoning, tool payloads, uploaded bytes, raw headers, and credentials. Features that touch content use separate explicit contracts: temporary upload spools, gateway ownership mappings for provider-retained resources, sealed continuation/approval state, encrypted response caching, and owner-enabled [payload capture](operate/observability.md#payload-capture). Capture sends selected fields to an external sink and can separately retain a redacted copy in PostgreSQL for up to 30 days. Redaction failures drop the record. See [Security](develop/security.md).
 
 ## Code accounts and conversation trees
 

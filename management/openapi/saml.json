@@ -127,7 +127,7 @@
         },
         "parameters": [
           {
-            "description": "Required UUID ETag when updating",
+            "description": "Send the observed ETag to detect concurrent updates.",
             "in": "header",
             "name": "If-Match",
             "required": false,
@@ -149,7 +149,7 @@
             }
           }
         },
-        "description": "Import one IdP metadata descriptor. Only solicited POST responses with one independently signed assertion are accepted. Private SP signing material stays sealed under saml_key. Existing browser flows are invalidated on every update. An ETag is required after initial creation. Unsigned assertions, artifacts, encrypted assertions and IdP-initiated login are refused."
+        "description": "Import one IdP metadata descriptor. Only solicited POST responses with one independently signed assertion are accepted. Private SP signing material stays sealed under saml_key. Existing browser flows are invalidated on every update. Omit If-Match on initial creation. Supplying it when no configuration exists returns HTTP 412. Unsigned assertions, artifacts, encrypted assertions and IdP-initiated login are refused."
       }
     },
     "/api/v1/saml/import": {

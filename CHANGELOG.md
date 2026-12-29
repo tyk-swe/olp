@@ -53,6 +53,13 @@ formats without compatibility or upgrade guarantees.
 
 ### Changed
 
+- **Breaking change** for users of the [generated inference Go client](inference/client.gen.go).
+  `StreamGeminiContentWithPromptResponse.JSON200` and `GetJSON200()` now use
+  `*[]map[string]any` for [Gemini's streamed JSON array](docs/use/compatibility.md#gemini-surface).
+  Implementations of `ClientInterface` and `ClientWithResponsesInterface` need
+  the JSON trace methods `ExportTraces` and `ExportTracesWithResponse`, respectively.
+- The management client, CLI and MCP now require the server's
+  [idempotency key for retrying failed batch lines](docs/operate/automation.md#generated-commands).
 - **Breaking change** for clients of `GET /api/v1/pricing/revisions` and
   `GET /api/v1/rate-cards/{rate_card_id}/revisions`. Both endpoints now return
   summaries with `price_count` and `currency` by default. Add

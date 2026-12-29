@@ -14,9 +14,16 @@
       "post": {
         "operationId": "applyGuardrails",
         "summary": "Evaluate a pinned guardrail policy without a model request",
+        "description": "Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.",
         "security": [
           {
             "apiKeyBearer": []
+          },
+          {
+            "apiKeyHeader": []
+          },
+          {
+            "xApiKeyHeader": []
           }
         ],
         "requestBody": {
@@ -40,6 +47,9 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid or oversized request body"
+          },
           "401": {
             "description": "API key required"
           },
@@ -51,6 +61,9 @@
           },
           "429": {
             "description": "Key limit exceeded"
+          },
+          "503": {
+            "description": "Request admission overloaded or key authority unavailable"
           }
         }
       }
@@ -62,6 +75,18 @@
         "type": "http",
         "scheme": "bearer",
         "description": "An OLP API key with the guardrails scope"
+      },
+      "apiKeyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Api-Key",
+        "description": "An OLP API key with the guardrails scope when no bearer token is supplied"
+      },
+      "xApiKeyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Api-Key",
+        "description": "An OLP API key with the guardrails scope when Authorization is absent and Api-Key is empty"
       }
     },
     "schemas": {
@@ -79,7 +104,8 @@
               "input",
               "input_parallel",
               "output",
-              "output_stream"
+              "output_stream",
+              "output_async"
             ]
           },
           "segments": {
@@ -112,7 +138,7 @@
             "items": {
               "$ref": "#/components/schemas/GuardrailEvidence"
             },
-            "maxItems": 512
+            "maxItems": 128
           },
           "blocked": {
             "type": "boolean"
@@ -130,21 +156,29 @@
         "properties": {
           "id": {
             "type": "string",
+            "description": "Unique within the submitted segments.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/-]*$",
             "minLength": 1,
             "maxLength": 128
           },
           "role": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 32 UTF-8 bytes.",
+            "maxLength": 32
           },
           "text": {
             "type": "string",
             "maxLength": 8388608
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 32 UTF-8 bytes.",
+            "maxLength": 32
           },
           "tool_name": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 128 UTF-8 bytes.",
+            "maxLength": 128
           },
           "untrusted": {
             "type": "boolean"
@@ -171,7 +205,8 @@
               "input",
               "input_parallel",
               "output",
-              "output_stream"
+              "output_stream",
+              "output_async"
             ]
           },
           "action": {

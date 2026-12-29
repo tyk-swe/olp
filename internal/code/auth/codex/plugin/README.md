@@ -90,7 +90,7 @@ configuration:
 ```
 
 Use the [provider grant-enrollment API](../../../../../docs/use/plugins.md#grant-enrollment)
-with the current provider draft ETag in `If-Match` on the start request.
+to start device sign-in. The optional `If-Match` header checks the provider draft ETag.
 
 1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments`.
 2. Display the returned upstream device verification URL and one-time user code
@@ -113,10 +113,11 @@ original grant.
 
 To migrate an existing Codex CLI login once instead of running device sign-in,
 open **Code mode -> Accounts**, select the Codex provider in the account
-editor, paste `auth.json` into **Codex auth.json**, and choose **Import Codex
-credentials**, then save the account with the returned credential. Through the
+editor and expand **Or import auth.json once**. Load or paste `auth.json`,
+choose **Import Codex credentials** and save the account with the returned
+credential. Through the
 management API, call `POST /api/v1/providers/{provider_id}/codex-import` with
-`If-Match` and a JSON body containing `credentials` (the `auth.json` document
+an optional `If-Match` header and a JSON body containing `credentials` (the `auth.json` document
 encoded as a string) plus optional `slot_id`.
 
 The document must contain a `tokens` object with matching `access_token`,

@@ -26,14 +26,7 @@
             "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
-            "in": "query",
-            "name": "status_code",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
-            }
+            "$ref": "#/components/parameters/RequestStatusCode"
           },
           {
             "in": "query",
@@ -157,22 +150,38 @@
             }
           },
           {
-            "description": "Full-text search query (PostgreSQL websearch syntax) across locally retained non-expired captured payloads. Requires read_payloads. Capped at 200 characters.",
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
+          },
+          {
+            "description": "Filter requests that evaluated the specified guardrail check identifier.",
             "in": "query",
-            "name": "search",
+            "name": "guardrail_id",
             "required": false,
             "schema": {
-              "maxLength": 200,
               "type": "string"
             }
           },
           {
-            "description": "Filter requests by whether a non-expired locally retained redacted payload is available.",
+            "description": "Filter requests by guardrail decision outcome.",
             "in": "query",
-            "name": "has_payload",
+            "name": "guardrail_outcome",
             "required": false,
             "schema": {
-              "type": "boolean"
+              "enum": [
+                "passed",
+                "blocked",
+                "redacted",
+                "masked",
+                "annotated",
+                "monitored",
+                "failed_open",
+                "failed_closed",
+                "skipped"
+              ],
+              "type": "string"
             }
           }
         ],
@@ -494,7 +503,7 @@
       "get": {
         "operationId": "get_session_summary",
         "summary": "Get full-session rollup summary",
-        "description": "Aggregate request count, latency, token counts, estimated cost, charge, and error count across all matching requests for one session within the caller's authorized projects.",
+        "description": "Aggregate request count, latency, token counts, estimated cost, charge, and error count across all matching requests for one session within the caller's authorized projects. The path session_id is applied after query validation. When combining search with a broad filter such as status_code, supply both time bounds or a selective query filter.",
         "parameters": [
           {
             "in": "path",
@@ -521,14 +530,7 @@
             "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
-            "in": "query",
-            "name": "status_code",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
-            }
+            "$ref": "#/components/parameters/RequestStatusCode"
           },
           {
             "in": "query",
@@ -541,6 +543,24 @@
                 "4xx",
                 "5xx"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
               "type": "string"
             }
           },
@@ -629,6 +649,12 @@
               "minimum": -10,
               "type": "number"
             }
+          },
+          {
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
           }
         ],
         "responses": {
@@ -706,14 +732,7 @@
             "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
-            "in": "query",
-            "name": "status_code",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
-            }
+            "$ref": "#/components/parameters/RequestStatusCode"
           },
           {
             "in": "query",
@@ -835,6 +854,12 @@
               "minimum": -10,
               "type": "number"
             }
+          },
+          {
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
           }
         ],
         "responses": {
@@ -848,6 +873,15 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "422": {
             "description": "Export exceeds the bounded record or byte limit."
@@ -905,14 +939,7 @@
             "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
-            "in": "query",
-            "name": "status_code",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
-            }
+            "$ref": "#/components/parameters/RequestStatusCode"
           },
           {
             "in": "query",
@@ -1034,6 +1061,12 @@
               "minimum": -10,
               "type": "number"
             }
+          },
+          {
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
           }
         ],
         "responses": {
@@ -2804,6 +2837,39 @@
           "created_at"
         ],
         "type": "object"
+      }
+    },
+    "parameters": {
+      "RequestPayloadSearch": {
+        "description": "Full-text search of unexpired local payloads using PostgreSQL websearch syntax. Requires read_payloads. Incompatible with has_payload=false. If both time bounds are supplied, the interval cannot exceed 31 days. When filtering by status, error class, cache result, operation, provider, model or feedback, include both started_after and started_before or narrow the query by route, project, API key, session, request or trace ID.",
+        "in": "query",
+        "name": "search",
+        "required": false,
+        "schema": {
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "RequestHasPayload": {
+        "description": "Filter requests by whether a non-expired locally retained redacted payload is available.",
+        "in": "query",
+        "name": "has_payload",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "RequestStatusCode": {
+        "in": "query",
+        "name": "status_code",
+        "required": false,
+        "schema": {
+          "format": "int32",
+          "minimum": 100,
+          "maximum": 599,
+          "type": "integer"
+        },
+        "description": "Use either status_code or status_class."
       }
     }
   }

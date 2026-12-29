@@ -1755,15 +1755,21 @@
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allowed_route_groups": {
             "type": "array",
             "maxItems": 64,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allow_all_routes": {
             "type": "boolean"
@@ -1797,7 +1803,8 @@
             "minimum": 1,
             "maximum": 1000
           }
-        }
+        },
+        "description": "An enabled policy requires at least one allowed route or existing project route group, or allow_all_routes set to true. Daily, weekly and monthly defaults cannot exceed their respective caps. Paused keys count toward the active key limit until revoked or expired."
       },
       "ProjectSelfServiceKeysPolicy": {
         "type": "object",

@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BANNED_COPY_TERMS, ERROR_CLASS_LABELS, FIELDS, SECRETS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
 import { BANNED_JARGON_PATTERNS } from '../../../scripts/eslint-ux-rules.mjs';
+import { EXPORT_SINK_PRESETS } from '#lib/features/exports/presets.js';
+import { sinkTypeLabels } from '#lib/features/exports/presentation.js';
 import { MANAGEMENT_RULES } from '#lib/management/requirements.js';
 import type { Grant } from '#lib/session/authorization.js';
 import { paletteEntries } from '#lib/shell/navigation.js';
@@ -271,14 +273,28 @@ describe('copy glossary', () => {
     }
   });
 
-  it('keeps docs/use/console.md synced with the LiteLLM import route shortcut', () => {
-    const litellmShortcut = paletteEntries(FULL_GRANT).find((entry) => entry.href.includes('format=litellm'));
-    expect(litellmShortcut, 'navigation.ts should register a LiteLLM import shortcut').toBeDefined();
-
-    const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
-    expect(consoleDocs, `docs/use/console.md should document LiteLLM shortcut "${litellmShortcut!.href}"`).toContain(
-      litellmShortcut!.href
+  it('documents each configuration import shortcut in the command palette', () => {
+    const shortcuts = paletteEntries(FULL_GRANT).filter((entry) =>
+      entry.href.startsWith('/settings/configuration?format=')
     );
+    expect(shortcuts.length).toBeGreaterThan(0);
+    const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
+    for (const { href, label } of shortcuts) {
+      expect(consoleDocs, label).toContain(href);
+      expect(consoleDocs, href).toContain(label);
+    }
+  });
+
+  it('documents the transport, format and default streams for each telemetry export preset', () => {
+    const rows = readFileSync(CONSOLE_DOCS_PATH, 'utf8')
+      .split('\n')
+      .map((line) => line.split('|').map((cell) => cell.replace(/[*`]/g, '').trim()));
+    for (const { label, type, format, defaultStreams } of EXPORT_SINK_PRESETS) {
+      if (!type) continue;
+      const row = rows.find((cells) => cells[1] === label);
+      expect(row?.[2], label).toBe(`${sinkTypeLabels[type]} (${format})`);
+      expect(row?.[4]?.split(/,\s*/).sort(), label).toEqual(defaultStreams?.toSorted());
+    }
   });
 
   it('keeps docs/use/console.md synced with trace explorer, session rollups, cache ROI, and request detail actions', () => {
