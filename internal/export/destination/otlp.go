@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"math"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -23,7 +25,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
+
+const maxOTLPRetryAfter = 3600 * time.Second
 
 type otlpLogsSpec struct{}
 
@@ -106,7 +111,7 @@ func sendOTLP(ctx context.Context, s *Sender, endpoint *url.URL, headers map[str
 	for name, value := range headers {
 		request.Header.Set(name, value)
 	}
-	response, err := s.response(request)
+	response, err := s.otlpResponse(request)
 	if err != nil {
 		return err
 	}
@@ -147,6 +152,40 @@ func (o otlpTraces) send(ctx context.Context, s *Sender, _ Target, endpoint *url
 	return sendOTLP(ctx, s, endpoint, o.headers, buildTraceRequest(s.installation, record), &result, func() int64 {
 		return result.GetPartialSuccess().GetRejectedSpans()
 	})
+}
+
+func (s *Sender) otlpResponse(req *http.Request) (*http.Response, error) {
+	response, err := s.roundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode >= 200 && response.StatusCode <= 299 {
+		return response, nil
+	}
+	retryAfter := time.Duration(0)
+	rejected := true
+	switch response.StatusCode {
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+		rejected = false
+		retryAfter = parseOTLPRetryAfter(response.Header.Get("Retry-After"), time.Now())
+	case http.StatusBadGateway, http.StatusGatewayTimeout:
+		rejected = false
+	}
+	drain(response)
+	return nil, &SendError{
+		Rejected:   rejected,
+		Code:       "status",
+		RetryAfter: retryAfter,
+		Err:        fmt.Errorf("destination answered %d", response.StatusCode),
+	}
+}
+
+func parseOTLPRetryAfter(value string, now time.Time) time.Duration {
+	delay := upstream.RetryAfter(value, now)
+	if delay <= 0 {
+		return 0
+	}
+	return min(delay, maxOTLPRetryAfter)
 }
 
 func buildTraceRequest(installation string, record Record) *coltracepb.ExportTraceServiceRequest {
@@ -365,7 +404,7 @@ func buildRequestTraceSpan(installation, eventID, streamName string, env traceEn
 		StartTimeUnixNano: startNano,
 		EndTimeUnixNano:   endNano,
 		Attributes:        attrs,
-		Status:            httpSpanStatus(p.StatusCode, p.ErrorClass, env.Outcome),
+		Status:            httpSpanStatus(tracepb.Span_SPAN_KIND_SERVER, p.StatusCode, p.ErrorClass, env.Outcome),
 	}
 }
 
@@ -449,7 +488,7 @@ func buildAttemptTraceSpan(installation, eventID, streamName string, env traceEn
 		StartTimeUnixNano: startNano,
 		EndTimeUnixNano:   endNano,
 		Attributes:        attrs,
-		Status:            httpSpanStatus(p.StatusCode, p.ErrorClass, env.Outcome),
+		Status:            httpSpanStatus(tracepb.Span_SPAN_KIND_CLIENT, p.StatusCode, p.ErrorClass, env.Outcome),
 	}
 }
 
@@ -672,26 +711,30 @@ func clientSpanStatus(status string) *tracepb.Status {
 	}
 }
 
-func httpSpanStatus(statusCode *int, errorClass, outcome string) *tracepb.Status {
+func httpSpanStatus(kind tracepb.Span_SpanKind, statusCode *int, errorClass, outcome string) *tracepb.Status {
+	if statusCode != nil {
+		switch {
+		case *statusCode >= 500:
+			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: errorClass}
+		case *statusCode >= 400:
+			if kind == tracepb.Span_SPAN_KIND_SERVER {
+				return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
+			}
+			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: errorClass}
+		default:
+			if errorClass != "" {
+				return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: errorClass}
+			}
+			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
+		}
+	}
 	if errorClass != "" {
 		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: errorClass}
 	}
-	if statusCode != nil {
-		if *statusCode >= 400 {
-			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR}
-		}
-		if *statusCode >= 200 && *statusCode < 300 {
-			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK}
-		}
-	}
-	switch outcome {
-	case "failure":
+	if outcome == "failure" {
 		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR}
-	case "success":
-		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK}
-	default:
-		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
 	}
+	return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
 }
 
 func spanName(operation, target, fallback string) string {
