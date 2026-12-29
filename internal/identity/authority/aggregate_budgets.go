@@ -11,8 +11,13 @@ type BudgetPolicy struct {
 	WeeklyCostLimit  *string `json:"weekly_cost_limit"`
 	// CostBasis is "cost" (the default) or "charge".
 	CostBasis string `json:"cost_basis,omitempty"`
-	// EnforcementMode is "hard" (the default) or "soft" (alert-only).
-	EnforcementMode string `json:"enforcement_mode,omitempty"`
+	// EnforcementMode is "hard" (the default), "soft" (alert-only), or "throttle".
+	EnforcementMode           string  `json:"enforcement_mode,omitempty"`
+	ThrottlePercent           *int    `json:"throttle_percent,omitempty"`
+	ThrottleRequestsPerMinute *int64  `json:"throttle_requests_per_minute,omitempty"`
+	ThrottleTokensPerMinute   *int64  `json:"throttle_tokens_per_minute,omitempty"`
+	RolloverOverspend         bool    `json:"rollover_overspend,omitempty"`
+	RolloverUnusedCap         *string `json:"rollover_unused_cap,omitempty"`
 }
 
 func (p *BudgetPolicy) Basis() limits.Basis {
@@ -26,6 +31,10 @@ func (p *BudgetPolicy) IsSoft() bool {
 	return p != nil && p.EnforcementMode == "soft"
 }
 
+func (p *BudgetPolicy) IsThrottle() bool {
+	return p != nil && p.EnforcementMode == "throttle"
+}
+
 func (p *BudgetPolicy) Limited() bool {
 	return p != nil && (p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil)
 }
@@ -35,20 +44,30 @@ func (p *BudgetPolicy) Normalized() (*BudgetPolicy, error) {
 		return nil, nil
 	}
 	normalized, err := (AdmissionLimits{
-		DailyCostLimit:   p.DailyCostLimit,
-		MonthlyCostLimit: p.MonthlyCostLimit,
-		WeeklyCostLimit:  p.WeeklyCostLimit,
-		CostBasis:        p.CostBasis,
-		EnforcementMode:  p.EnforcementMode,
+		DailyCostLimit:            p.DailyCostLimit,
+		MonthlyCostLimit:          p.MonthlyCostLimit,
+		WeeklyCostLimit:           p.WeeklyCostLimit,
+		CostBasis:                 p.CostBasis,
+		EnforcementMode:           p.EnforcementMode,
+		ThrottlePercent:           p.ThrottlePercent,
+		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
+		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
+		RolloverOverspend:         p.RolloverOverspend,
+		RolloverUnusedCap:         p.RolloverUnusedCap,
 	}).Normalized()
 	if err != nil {
 		return nil, err
 	}
 	return &BudgetPolicy{
-		DailyCostLimit:   normalized.DailyCostLimit,
-		MonthlyCostLimit: normalized.MonthlyCostLimit,
-		WeeklyCostLimit:  normalized.WeeklyCostLimit,
-		CostBasis:        p.CostBasis,
-		EnforcementMode:  normalized.EnforcementMode,
+		DailyCostLimit:            normalized.DailyCostLimit,
+		MonthlyCostLimit:          normalized.MonthlyCostLimit,
+		WeeklyCostLimit:           normalized.WeeklyCostLimit,
+		CostBasis:                 p.CostBasis,
+		EnforcementMode:           normalized.EnforcementMode,
+		ThrottlePercent:           normalized.ThrottlePercent,
+		ThrottleRequestsPerMinute: normalized.ThrottleRequestsPerMinute,
+		ThrottleTokensPerMinute:   normalized.ThrottleTokensPerMinute,
+		RolloverOverspend:         normalized.RolloverOverspend,
+		RolloverUnusedCap:         normalized.RolloverUnusedCap,
 	}, nil
 }

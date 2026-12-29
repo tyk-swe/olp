@@ -32,7 +32,10 @@ func ResetKeySpend(ctx context.Context, tx pgx.Tx, keyID, model string, resetAt 
 		if _, err := tx.Exec(ctx, `DELETE FROM olp.aggregate_cost_windows WHERE account_id=$1`, accountID); err != nil {
 			return nil, fmt.Errorf("clear model cost windows: %w", err)
 		}
-		snapshots, err := scanPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, resetAt, accountID))
+		if _, err := tx.Exec(ctx, `DELETE FROM olp.budget_window_rollovers WHERE owner_id=$1`, accountID); err != nil {
+			return nil, fmt.Errorf("clear model rollover state: %w", err)
+		}
+		snapshots, err := scanReconciledPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, resetAt, accountID))
 		if err != nil {
 			return nil, fmt.Errorf("reconcile reset model windows: %w", err)
 		}
@@ -45,7 +48,10 @@ func ResetKeySpend(ctx context.Context, tx pgx.Tx, keyID, model string, resetAt 
 	if _, err := tx.Exec(ctx, `DELETE FROM olp.api_key_cost_windows WHERE api_key_id=$1`, keyID); err != nil {
 		return nil, fmt.Errorf("clear key cost windows: %w", err)
 	}
-	keySnaps, err := scanPairWithTotal(tx.QueryRow(ctx, reconciliationKeySnapshotSQL, resetAt, keyID))
+	if _, err := tx.Exec(ctx, `DELETE FROM olp.budget_window_rollovers WHERE owner_id=$1`, keyID); err != nil {
+		return nil, fmt.Errorf("clear key rollover state: %w", err)
+	}
+	keySnaps, err := scanReconciledPairWithTotal(tx.QueryRow(ctx, reconciliationKeySnapshotSQL, resetAt, keyID))
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("reconcile reset key windows: %w", err)
 	}
@@ -63,8 +69,11 @@ func ResetKeySpend(ctx context.Context, tx pgx.Tx, keyID, model string, resetAt 
 		if _, err := tx.Exec(ctx, `DELETE FROM olp.aggregate_cost_windows WHERE account_id = ANY($1::uuid[])`, accountIDs); err != nil {
 			return nil, fmt.Errorf("clear key aggregate cost windows: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM olp.budget_window_rollovers WHERE owner_id = ANY($1::uuid[])`, accountIDs); err != nil {
+			return nil, fmt.Errorf("clear key aggregate rollover state: %w", err)
+		}
 		for _, accountID := range accountIDs {
-			aggSnaps, err := scanPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, resetAt, accountID))
+			aggSnaps, err := scanReconciledPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, resetAt, accountID))
 			if err != nil {
 				return nil, fmt.Errorf("reconcile reset aggregate windows: %w", err)
 			}

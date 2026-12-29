@@ -83,7 +83,7 @@ func addEndUserAccountDelta(ctx context.Context, tx pgx.Tx, accountID string, ke
 		return nil, err
 	}
 	if tag.RowsAffected() > 0 {
-		return scanPair(tx.QueryRow(ctx, endUserSnapshotsSQL, d.ObservedAt, accountID))
+		return scanReconciledPair(tx.QueryRow(ctx, endUserSnapshotsSQL, d.ObservedAt, accountID))
 	}
 	return AddDelta(ctx, tx, limits.OwnerEndUser, accountID, d)
 }

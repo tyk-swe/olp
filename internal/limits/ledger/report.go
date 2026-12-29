@@ -98,10 +98,13 @@ func KeyBudgetSQL(key string) string {
 func KeyTotalBudgetSQL(key string) string {
 	return `(SELECT CASE WHEN ` + key + `.effective_limits->>'total_cost_limit' IS NULL THEN NULL ELSE jsonb_build_object(
  'accrued',CASE WHEN COALESCE(` + key + `.effective_limits->>'cost_basis','cost')='charge' THEN COALESCE(cw.charged,0) ELSE COALESCE(cw.accrued,0) END::text,
+ 'effective_limit',((` + key + `.effective_limits->>'total_cost_limit')::numeric+COALESCE(rw.rollover_credit,0))::text,
+ 'rollover_adjustment',COALESCE(rw.rollover_credit-rw.rollover_debt,0)::text,
  'window_ends_at',tw.end_at,
  'budget_duration',` + key + `.effective_limits->>'budget_duration') END
  FROM olp.custom_budget_window(COALESCE(` + key + `.spend_reset_at,` + key + `.created_at),olp.parse_budget_duration_secs(` + key + `.effective_limits->>'budget_duration'),now()) tw
- LEFT JOIN olp.api_key_cost_windows cw ON cw.api_key_id=` + key + `.id AND cw.window_kind='total' AND cw.window_id=tw.window_id)`
+ LEFT JOIN olp.api_key_cost_windows cw ON cw.api_key_id=` + key + `.id AND cw.window_kind='total' AND cw.window_id=tw.window_id
+ LEFT JOIN olp.budget_window_rollovers rw ON rw.owner_id=` + key + `.id AND rw.window_kind='total' AND rw.window_id=tw.window_id)`
 }
 
 func GroupBudgetSQL(group string) string {

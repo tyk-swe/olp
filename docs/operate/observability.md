@@ -369,6 +369,7 @@ Managed export, notification, and pending FOCUS dataset metrics report shared da
 | `olp_distributed_limiter_available` | Gauge | None | `1` when a healthy Valkey distributed limiter connection is installed, `0` otherwise |
 | `olp_limits_fail_open_total` | Counter | None | Rate- or concurrency-limited requests admitted without a lease under the fail-open outage policy |
 | `olp_key_budget_rejections_total` | Counter | `window` | Hard budget rejections and soft cost exhaustion events when a cost budget (`daily`, `weekly`, or `monthly`) was exhausted or could not hold the request's estimated cost |
+| `olp_key_budget_throttled_total` | Counter | `window` | Requests admitted under a throttled cost budget (`daily`, `weekly`, `monthly`, or `total`) after cost exhaustion in `throttle` enforcement mode |
 | `olp_open_target_circuits` | Gauge | None | Number of upstream target circuits currently open or half-open |
 
 #### Media spool and reconciliation metrics

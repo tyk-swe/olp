@@ -15,14 +15,27 @@ type windowTotals struct {
 	dailyCost, weeklyCost, monthCost  string
 	dailyCharge, weeklyCharge, charge string
 	totalCost, totalCharge            string
+	dailyCredit, weeklyCredit         string
+	monthCredit, totalCredit          string
+	costBasis                         string
 	unpriced, uncharged               int64
 }
 
 func (t windowTotals) snapshots() ([]limits.Snapshot, error) {
-	pair := []limits.Snapshot{
-		{OwnerID: t.owner, Basis: limits.BasisCost, Windows: t.windows, DailyAccrued: t.dailyCost, WeeklyAccrued: t.weeklyCost, MonthlyAccrued: t.monthCost, TotalAccrued: t.totalCost, UnpricedAttempts: t.unpriced},
-		{OwnerID: t.owner, Basis: limits.BasisCharge, Windows: t.windows, DailyAccrued: t.dailyCharge, WeeklyAccrued: t.weeklyCharge, MonthlyAccrued: t.charge, TotalAccrued: t.totalCharge, UnpricedAttempts: t.uncharged},
+	costSnap := limits.Snapshot{OwnerID: t.owner, Basis: limits.BasisCost, Windows: t.windows, DailyAccrued: t.dailyCost, WeeklyAccrued: t.weeklyCost, MonthlyAccrued: t.monthCost, TotalAccrued: t.totalCost, UnpricedAttempts: t.unpriced}
+	chargeSnap := limits.Snapshot{OwnerID: t.owner, Basis: limits.BasisCharge, Windows: t.windows, DailyAccrued: t.dailyCharge, WeeklyAccrued: t.weeklyCharge, MonthlyAccrued: t.charge, TotalAccrued: t.totalCharge, UnpricedAttempts: t.uncharged}
+	if t.costBasis == string(limits.BasisCharge) {
+		chargeSnap.DailyRolloverCredit = t.dailyCredit
+		chargeSnap.WeeklyRolloverCredit = t.weeklyCredit
+		chargeSnap.MonthlyRolloverCredit = t.monthCredit
+		chargeSnap.TotalRolloverCredit = t.totalCredit
+	} else {
+		costSnap.DailyRolloverCredit = t.dailyCredit
+		costSnap.WeeklyRolloverCredit = t.weeklyCredit
+		costSnap.MonthlyRolloverCredit = t.monthCredit
+		costSnap.TotalRolloverCredit = t.totalCredit
 	}
+	pair := []limits.Snapshot{costSnap, chargeSnap}
 	for _, snapshot := range pair {
 		if err := snapshot.Validate(); err != nil {
 			return nil, err
@@ -42,6 +55,18 @@ func scanPair(row pgx.Row) ([]limits.Snapshot, error) {
 	return t.snapshots()
 }
 
+func scanReconciledPair(row pgx.Row) ([]limits.Snapshot, error) {
+	var t windowTotals
+	w := &t.windows
+	if err := row.Scan(&t.owner, &w.DailyID, &t.dailyCost, &t.dailyCharge, &w.MonthlyID, &t.monthCost, &t.charge,
+		&t.unpriced, &t.uncharged, &w.WeeklyID, &t.weeklyCost, &t.weeklyCharge,
+		&w.DailyStart, &w.DailyEnd, &w.MonthlyStart, &w.MonthlyEnd, &w.WeeklyStart, &w.WeeklyEnd,
+		&t.dailyCredit, &t.monthCredit, &t.weeklyCredit, &t.costBasis); err != nil {
+		return nil, err
+	}
+	return t.snapshots()
+}
+
 func scanPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
 	var t windowTotals
 	w := &t.windows
@@ -54,24 +79,47 @@ func scanPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
 		&totalID, &totalCost, &totalCharge, &totalStart, &totalEnd, &reconciledAt); err != nil {
 		return nil, err
 	}
-	if totalID != nil && totalStart != nil && totalEnd != nil {
-		w.HasTotal = true
-		w.TotalID = *totalID
-		w.TotalStart = *totalStart
-		w.TotalEnd = *totalEnd
-		if reconciledAt != nil {
-			w.TotalReconciledAt = *reconciledAt
-		}
-		t.totalCost = "0"
-		if totalCost != nil {
-			t.totalCost = *totalCost
-		}
-		t.totalCharge = "0"
-		if totalCharge != nil {
-			t.totalCharge = *totalCharge
-		}
-	}
+	t.applyTotal(totalID, totalCost, totalCharge, totalStart, totalEnd, reconciledAt)
 	return t.snapshots()
+}
+
+func scanReconciledPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
+	var t windowTotals
+	w := &t.windows
+	var totalID *int64
+	var totalCost, totalCharge *string
+	var totalStart, totalEnd, reconciledAt *time.Time
+	if err := row.Scan(&t.owner, &w.DailyID, &t.dailyCost, &t.dailyCharge, &w.MonthlyID, &t.monthCost, &t.charge,
+		&t.unpriced, &t.uncharged, &w.WeeklyID, &t.weeklyCost, &t.weeklyCharge,
+		&w.DailyStart, &w.DailyEnd, &w.MonthlyStart, &w.MonthlyEnd, &w.WeeklyStart, &w.WeeklyEnd,
+		&totalID, &totalCost, &totalCharge, &totalStart, &totalEnd, &reconciledAt,
+		&t.dailyCredit, &t.monthCredit, &t.weeklyCredit, &t.totalCredit, &t.costBasis); err != nil {
+		return nil, err
+	}
+	t.applyTotal(totalID, totalCost, totalCharge, totalStart, totalEnd, reconciledAt)
+	return t.snapshots()
+}
+
+func (t *windowTotals) applyTotal(totalID *int64, totalCost, totalCharge *string, totalStart, totalEnd, reconciledAt *time.Time) {
+	if totalID == nil || totalStart == nil || totalEnd == nil {
+		return
+	}
+	w := &t.windows
+	w.HasTotal = true
+	w.TotalID = *totalID
+	w.TotalStart = *totalStart
+	w.TotalEnd = *totalEnd
+	if reconciledAt != nil {
+		w.TotalReconciledAt = *reconciledAt
+	}
+	t.totalCost = "0"
+	if totalCost != nil {
+		t.totalCost = *totalCost
+	}
+	t.totalCharge = "0"
+	if totalCharge != nil {
+		t.totalCharge = *totalCharge
+	}
 }
 
 func scanSupply(row pgx.Row) ([]limits.Snapshot, error) {
@@ -114,11 +162,11 @@ func Snapshots(ctx context.Context, db querier, now time.Time) ([]limits.Snapsho
 		query string
 		args  []any
 	}{
-		{scanPairWithTotal, reconciliationSnapshotsSQL, []any{now.UTC()}},
-		{scanPair, reconciliationGroupSnapshotsSQL, []any{now.UTC()}},
+		{scanReconciledPairWithTotal, reconciliationSnapshotsSQL, []any{now.UTC()}},
+		{scanReconciledPair, reconciliationGroupSnapshotsSQL, []any{now.UTC()}},
 		{scanSupply, supplySnapshotsSQL, []any{now}},
-		{scanPair, endUserSnapshotsSQL, []any{now, nil}},
-		{scanPairWithTotal, aggregateSnapshotsSQL, []any{now, nil}},
+		{scanReconciledPair, endUserSnapshotsSQL, []any{now, nil}},
+		{scanReconciledPairWithTotal, aggregateSnapshotsSQL, []any{now, nil}},
 	}
 	all := []limits.Snapshot{}
 	for _, source := range sources {
@@ -138,9 +186,9 @@ func OwnerSnapshots(ctx context.Context, db querier, kind limits.OwnerKind, owne
 	)
 	switch kind {
 	case limits.OwnerEndUser:
-		query, scan = endUserSnapshotsSQL, scanPair
+		query, scan = endUserSnapshotsSQL, scanReconciledPair
 	case limits.OwnerAggregate:
-		query, scan = aggregateSnapshotsSQL, scanPairWithTotal
+		query, scan = aggregateSnapshotsSQL, scanReconciledPairWithTotal
 	default:
 		return nil, limits.ErrUninitializedCost
 	}

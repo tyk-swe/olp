@@ -21,17 +21,22 @@ import (
 )
 
 type budgetGroupInput struct {
-	LimitTemplate     *string `json:"limit_template"`
-	RequestsPerMinute *int64  `json:"requests_per_minute"`
-	TokensPerMinute   *int64  `json:"tokens_per_minute"`
-	MaxConcurrency    *int64  `json:"max_concurrency"`
-	Name              string  `json:"name"`
-	ProjectID         *string `json:"project_id"`
-	DailyCostLimit    *string `json:"daily_cost_limit"`
-	MonthlyCostLimit  *string `json:"monthly_cost_limit"`
-	WeeklyCostLimit   *string `json:"weekly_cost_limit"`
-	CostBasis         string  `json:"cost_basis,omitempty"`
-	EnforcementMode   string  `json:"enforcement_mode,omitempty"`
+	LimitTemplate             *string `json:"limit_template"`
+	RequestsPerMinute         *int64  `json:"requests_per_minute"`
+	TokensPerMinute           *int64  `json:"tokens_per_minute"`
+	MaxConcurrency            *int64  `json:"max_concurrency"`
+	Name                      string  `json:"name"`
+	ProjectID                 *string `json:"project_id"`
+	DailyCostLimit            *string `json:"daily_cost_limit"`
+	MonthlyCostLimit          *string `json:"monthly_cost_limit"`
+	WeeklyCostLimit           *string `json:"weekly_cost_limit"`
+	CostBasis                 string  `json:"cost_basis,omitempty"`
+	EnforcementMode           string  `json:"enforcement_mode,omitempty"`
+	ThrottlePercent           *int    `json:"throttle_percent,omitempty"`
+	ThrottleRequestsPerMinute *int64  `json:"throttle_requests_per_minute,omitempty"`
+	ThrottleTokensPerMinute   *int64  `json:"throttle_tokens_per_minute,omitempty"`
+	RolloverOverspend         bool    `json:"rollover_overspend,omitempty"`
+	RolloverUnusedCap         *string `json:"rollover_unused_cap,omitempty"`
 }
 
 func validateAndNormalizeBudgetGroup(input *budgetGroupInput) error {
@@ -43,14 +48,19 @@ func validateAndNormalizeBudgetGroup(input *budgetGroupInput) error {
 		return err
 	}
 	normalizedLimits, err := (authority.AdmissionLimits{
-		RequestsPerMinute: input.RequestsPerMinute,
-		TokensPerMinute:   input.TokensPerMinute,
-		MaxConcurrency:    input.MaxConcurrency,
-		DailyCostLimit:    input.DailyCostLimit,
-		MonthlyCostLimit:  input.MonthlyCostLimit,
-		WeeklyCostLimit:   input.WeeklyCostLimit,
-		CostBasis:         input.CostBasis,
-		EnforcementMode:   input.EnforcementMode,
+		RequestsPerMinute:         input.RequestsPerMinute,
+		TokensPerMinute:           input.TokensPerMinute,
+		MaxConcurrency:            input.MaxConcurrency,
+		DailyCostLimit:            input.DailyCostLimit,
+		MonthlyCostLimit:          input.MonthlyCostLimit,
+		WeeklyCostLimit:           input.WeeklyCostLimit,
+		CostBasis:                 input.CostBasis,
+		EnforcementMode:           input.EnforcementMode,
+		ThrottlePercent:           input.ThrottlePercent,
+		ThrottleRequestsPerMinute: input.ThrottleRequestsPerMinute,
+		ThrottleTokensPerMinute:   input.ThrottleTokensPerMinute,
+		RolloverOverspend:         input.RolloverOverspend,
+		RolloverUnusedCap:         input.RolloverUnusedCap,
 	}).Normalized()
 	if err != nil {
 		return err
@@ -58,6 +68,11 @@ func validateAndNormalizeBudgetGroup(input *budgetGroupInput) error {
 	input.DailyCostLimit = normalizedLimits.DailyCostLimit
 	input.MonthlyCostLimit = normalizedLimits.MonthlyCostLimit
 	input.WeeklyCostLimit = normalizedLimits.WeeklyCostLimit
+	input.ThrottlePercent = normalizedLimits.ThrottlePercent
+	input.ThrottleRequestsPerMinute = normalizedLimits.ThrottleRequestsPerMinute
+	input.ThrottleTokensPerMinute = normalizedLimits.ThrottleTokensPerMinute
+	input.RolloverOverspend = normalizedLimits.RolloverOverspend
+	input.RolloverUnusedCap = normalizedLimits.RolloverUnusedCap
 	if input.CostBasis == "" {
 		input.CostBasis = "cost"
 	}
@@ -70,7 +85,7 @@ func validateAndNormalizeBudgetGroup(input *budgetGroupInput) error {
 	return nil
 }
 
-const budgetGroupFields = `'limit_template',g.limit_template,'requests_per_minute',g.requests_per_minute,'tokens_per_minute',g.tokens_per_minute,'max_concurrency',g.max_concurrency,'effective_limits',g.effective_limits,'id',g.id,'name',g.name,'project_id',g.project_id,'project_name',pr.name,'daily_cost_limit',g.daily_cost_limit::text,'monthly_cost_limit',g.monthly_cost_limit::text,'weekly_cost_limit',g.weekly_cost_limit::text,'cost_basis',g.cost_basis,'enforcement_mode',g.enforcement_mode,'created_by',g.created_by,'created_by_email',u.email,'etag',g.etag,'created_at',g.created_at,'updated_at',g.updated_at`
+const budgetGroupFields = `'limit_template',g.limit_template,'requests_per_minute',g.requests_per_minute,'tokens_per_minute',g.tokens_per_minute,'max_concurrency',g.max_concurrency,'effective_limits',g.effective_limits,'id',g.id,'name',g.name,'project_id',g.project_id,'project_name',pr.name,'daily_cost_limit',g.daily_cost_limit::text,'monthly_cost_limit',g.monthly_cost_limit::text,'weekly_cost_limit',g.weekly_cost_limit::text,'cost_basis',g.cost_basis,'enforcement_mode',g.enforcement_mode,'throttle_percent',g.throttle_percent,'throttle_requests_per_minute',g.throttle_requests_per_minute,'throttle_tokens_per_minute',g.throttle_tokens_per_minute,'rollover_overspend',g.rollover_overspend,'rollover_unused_cap',g.rollover_unused_cap::text,'created_by',g.created_by,'created_by_email',u.email,'etag',g.etag,'created_at',g.created_at,'updated_at',g.updated_at`
 const budgetGroupFrom = " FROM olp.budget_groups_with_limits g JOIN olp.users u ON u.id=g.created_by LEFT JOIN olp.projects pr ON pr.id=g.project_id"
 
 func (a *API) groupJSON() string {
@@ -87,26 +102,31 @@ func (a *API) groupBudgetSQL() string {
 }
 
 type budgetGroupListItem struct {
-	Budget            json.RawMessage `json:"budget"`
-	CostBasis         string          `json:"cost_basis"`
-	CreatedAt         string          `json:"created_at"`
-	CreatedBy         *string         `json:"created_by"`
-	CreatedByEmail    string          `json:"created_by_email"`
-	DailyCostLimit    *string         `json:"daily_cost_limit"`
-	EffectiveLimits   json.RawMessage `json:"effective_limits"`
-	EnforcementMode   string          `json:"enforcement_mode"`
-	ETag              string          `json:"etag"`
-	ID                string          `json:"id"`
-	LimitTemplate     *string         `json:"limit_template"`
-	MaxConcurrency    *int64          `json:"max_concurrency"`
-	MonthlyCostLimit  *string         `json:"monthly_cost_limit"`
-	Name              string          `json:"name"`
-	ProjectID         *string         `json:"project_id"`
-	ProjectName       *string         `json:"project_name"`
-	RequestsPerMinute *int64          `json:"requests_per_minute"`
-	TokensPerMinute   *int64          `json:"tokens_per_minute"`
-	UpdatedAt         string          `json:"updated_at"`
-	WeeklyCostLimit   *string         `json:"weekly_cost_limit"`
+	Budget                    json.RawMessage `json:"budget"`
+	CostBasis                 string          `json:"cost_basis"`
+	CreatedAt                 string          `json:"created_at"`
+	CreatedBy                 *string         `json:"created_by"`
+	CreatedByEmail            string          `json:"created_by_email"`
+	DailyCostLimit            *string         `json:"daily_cost_limit"`
+	EffectiveLimits           json.RawMessage `json:"effective_limits"`
+	EnforcementMode           string          `json:"enforcement_mode"`
+	ETag                      string          `json:"etag"`
+	ID                        string          `json:"id"`
+	LimitTemplate             *string         `json:"limit_template"`
+	MaxConcurrency            *int64          `json:"max_concurrency"`
+	MonthlyCostLimit          *string         `json:"monthly_cost_limit"`
+	Name                      string          `json:"name"`
+	ProjectID                 *string         `json:"project_id"`
+	ProjectName               *string         `json:"project_name"`
+	RequestsPerMinute         *int64          `json:"requests_per_minute"`
+	RolloverOverspend         bool            `json:"rollover_overspend"`
+	RolloverUnusedCap         *string         `json:"rollover_unused_cap"`
+	ThrottlePercent           *int            `json:"throttle_percent"`
+	ThrottleRequestsPerMinute *int64          `json:"throttle_requests_per_minute"`
+	ThrottleTokensPerMinute   *int64          `json:"throttle_tokens_per_minute"`
+	TokensPerMinute           *int64          `json:"tokens_per_minute"`
+	UpdatedAt                 string          `json:"updated_at"`
+	WeeklyCostLimit           *string         `json:"weekly_cost_limit"`
 }
 
 func (a *API) groups(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -119,7 +139,7 @@ func (a *API) groups(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 	g.effective_limits,g.enforcement_mode,g.etag::text,g.id::text,
 	g.limit_template,g.max_concurrency,g.monthly_cost_limit::text,
 	g.name,g.project_id::text,pr.name,
-	g.requests_per_minute,g.tokens_per_minute,to_json(g.updated_at)#>>'{}',
+	g.requests_per_minute,g.rollover_overspend,g.rollover_unused_cap::text,g.throttle_percent,g.throttle_requests_per_minute,g.throttle_tokens_per_minute,g.tokens_per_minute,to_json(g.updated_at)#>>'{}',
 	g.weekly_cost_limit::text`+budgetGroupFrom+" WHERE g.id<$1 AND ($2 OR g.project_id=ANY($3::uuid[])) ORDER BY g.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -164,7 +184,7 @@ func (a *API) createGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		id, etag := ids.New(), ids.New()
-		_, err := tx.Exec(r.Context(), "INSERT INTO olp.budget_groups(id,name,project_id,daily_cost_limit,monthly_cost_limit,etag,created_by,limit_template,requests_per_minute,tokens_per_minute,max_concurrency,weekly_cost_limit,cost_basis,enforcement_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)", id, input.Name, input.ProjectID, input.DailyCostLimit, input.MonthlyCostLimit, etag, p.UserID(), input.LimitTemplate, input.RequestsPerMinute, input.TokensPerMinute, input.MaxConcurrency, input.WeeklyCostLimit, input.CostBasis, input.EnforcementMode)
+		_, err := tx.Exec(r.Context(), "INSERT INTO olp.budget_groups(id,name,project_id,daily_cost_limit,monthly_cost_limit,etag,created_by,limit_template,requests_per_minute,tokens_per_minute,max_concurrency,weekly_cost_limit,cost_basis,enforcement_mode,throttle_percent,throttle_requests_per_minute,throttle_tokens_per_minute,rollover_overspend,rollover_unused_cap) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)", id, input.Name, input.ProjectID, input.DailyCostLimit, input.MonthlyCostLimit, etag, p.UserID(), input.LimitTemplate, input.RequestsPerMinute, input.TokensPerMinute, input.MaxConcurrency, input.WeeklyCostLimit, input.CostBasis, input.EnforcementMode, input.ThrottlePercent, input.ThrottleRequestsPerMinute, input.ThrottleTokensPerMinute, input.RolloverOverspend, input.RolloverUnusedCap)
 		reply := httpkit.Reply{Status: 201, ETag: etag, Location: "/api/v1/budget-groups/" + id, Body: map[string]any{"id": id, "etag": etag}}
 		return reply, access.Event{Action: "budget_group.create", Resource: "budget_group", ID: id, After: input}, err
 	})
@@ -178,7 +198,7 @@ func (a *API) updateGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 	if patch == nil {
 		return httpkit.Reply{}, problem.Invalid("budget_group", "Send a budget group object.")
 	}
-	allowed := []string{"name", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "enforcement_mode", "limit_template", "requests_per_minute", "tokens_per_minute", "max_concurrency"}
+	allowed := []string{"name", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "enforcement_mode", "throttle_percent", "throttle_requests_per_minute", "throttle_tokens_per_minute", "rollover_overspend", "rollover_unused_cap", "limit_template", "requests_per_minute", "tokens_per_minute", "max_concurrency"}
 	for field, value := range patch {
 		if !slices.Contains(allowed, field) {
 			return httpkit.Reply{}, problem.Invalid(field, "Unknown budget group field.")
@@ -194,7 +214,7 @@ func (a *API) updateGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 	return access.Transact(a.server, r, access.ProjectRow("budget_groups", id).Authority(), func(tx pgx.Tx, p authz.Principal) (budgetGroupState, error) {
 		var etag string
 		var current budgetGroupState
-		if err := tx.QueryRow(r.Context(), "SELECT etag::text,project_id::text,jsonb_build_object('limit_template',limit_template,'requests_per_minute',requests_per_minute,'tokens_per_minute',tokens_per_minute,'max_concurrency',max_concurrency,'name',name,'daily_cost_limit',daily_cost_limit::text,'monthly_cost_limit',monthly_cost_limit::text,'weekly_cost_limit',weekly_cost_limit::text,'cost_basis',cost_basis,'enforcement_mode',enforcement_mode) FROM olp.budget_groups WHERE id=$1 AND retired_at IS NULL FOR UPDATE", id).Scan(&etag, &current.projectID, &current.fields); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT etag::text,project_id::text,jsonb_build_object('limit_template',limit_template,'requests_per_minute',requests_per_minute,'tokens_per_minute',tokens_per_minute,'max_concurrency',max_concurrency,'name',name,'daily_cost_limit',daily_cost_limit::text,'monthly_cost_limit',monthly_cost_limit::text,'weekly_cost_limit',weekly_cost_limit::text,'cost_basis',cost_basis,'enforcement_mode',enforcement_mode,'throttle_percent',throttle_percent,'throttle_requests_per_minute',throttle_requests_per_minute,'throttle_tokens_per_minute',throttle_tokens_per_minute,'rollover_overspend',rollover_overspend,'rollover_unused_cap',rollover_unused_cap::text) FROM olp.budget_groups WHERE id=$1 AND retired_at IS NULL FOR UPDATE", id).Scan(&etag, &current.projectID, &current.fields); err != nil {
 			return budgetGroupState{}, err
 		}
 		if err := p.Project(current.projectID, authz.Change); err != nil {
@@ -210,7 +230,7 @@ func (a *API) updateGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		etag := ids.New()
-		if _, err := tx.Exec(r.Context(), "UPDATE olp.budget_groups SET name=$1,daily_cost_limit=$2,monthly_cost_limit=$3,etag=$4,updated_at=now(),limit_template=$6,requests_per_minute=$7,tokens_per_minute=$8,max_concurrency=$9,weekly_cost_limit=$10,cost_basis=$11,enforcement_mode=$12 WHERE id=$5", input.Name, input.DailyCostLimit, input.MonthlyCostLimit, etag, id, input.LimitTemplate, input.RequestsPerMinute, input.TokensPerMinute, input.MaxConcurrency, input.WeeklyCostLimit, input.CostBasis, input.EnforcementMode); err != nil {
+		if _, err := tx.Exec(r.Context(), "UPDATE olp.budget_groups SET name=$1,daily_cost_limit=$2,monthly_cost_limit=$3,etag=$4,updated_at=now(),limit_template=$6,requests_per_minute=$7,tokens_per_minute=$8,max_concurrency=$9,weekly_cost_limit=$10,cost_basis=$11,enforcement_mode=$12,throttle_percent=$13,throttle_requests_per_minute=$14,throttle_tokens_per_minute=$15,rollover_overspend=$16,rollover_unused_cap=$17 WHERE id=$5", input.Name, input.DailyCostLimit, input.MonthlyCostLimit, etag, id, input.LimitTemplate, input.RequestsPerMinute, input.TokensPerMinute, input.MaxConcurrency, input.WeeklyCostLimit, input.CostBasis, input.EnforcementMode, input.ThrottlePercent, input.ThrottleRequestsPerMinute, input.ThrottleTokensPerMinute, input.RolloverOverspend, input.RolloverUnusedCap); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		_, err = release.AdvanceAuthority(r.Context(), tx)

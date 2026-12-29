@@ -274,6 +274,14 @@ func (s *Services) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
 	return admission.FailOpenTotal(), admission.BudgetRejections(limits.DimensionDailyCost), admission.BudgetRejections(limits.DimensionWeeklyCost), admission.BudgetRejections(limits.DimensionMonthlyCost)
 }
 
+func (s *Services) BudgetThrottleCounts() (daily, weekly, monthly, total int64) {
+	admission := s.Admission
+	if admission == nil {
+		return 0, 0, 0, 0
+	}
+	return admission.BudgetThrottles(limits.DimensionDailyCost), admission.BudgetThrottles(limits.DimensionWeeklyCost), admission.BudgetThrottles(limits.DimensionMonthlyCost), admission.BudgetThrottles(limits.DimensionTotalCost)
+}
+
 func (s *Inference) InlineMediaLimits() protocols.InlineMediaLimits {
 	if s == nil {
 		return normalizedInlineMedia(protocols.InlineMediaLimits{})
