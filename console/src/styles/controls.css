@@ -151,6 +151,16 @@
   overflow-wrap: anywhere;
 }
 
+.requests-link {
+  color: var(--foreground-muted);
+  font-size: var(--text-control-sm);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
 @media (hover: hover) {
   .button-primary:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--primary-hover);
@@ -176,6 +186,11 @@
   }
 
   .table-link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .requests-link:hover {
+    color: var(--foreground);
     text-decoration-color: currentColor;
   }
 }
