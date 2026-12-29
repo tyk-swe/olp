@@ -353,7 +353,7 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
 			map[string]string{"X-OLP-Guardrails": "true"},
 		)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, body)
@@ -403,7 +403,7 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
 			map[string]string{"X-OLP-Guardrails": "true"},
 		)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, body)
@@ -463,7 +463,7 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
 			map[string]string{"X-OLP-Guardrails": "true"},
 		)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, body)
@@ -500,7 +500,7 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 			[]byte(`{"model":"guarded-primary","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
 			map[string]string{"X-OLP-Guardrails": "true"},
 		)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, body)
@@ -548,7 +548,7 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 			[]byte(`{"model":"guarded-primary","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
 			nil,
 		)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, _ := io.ReadAll(resp.Body)
 		if h.mock.count("a") != 1 || h.mock.count("b") != 0 {
 			t.Fatalf("post-commit block must not retry or fall back: calls a=%d b=%d", h.mock.count("a"), h.mock.count("b"))
@@ -596,7 +596,7 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
 			map[string]string{"X-OLP-Guardrails": "true"},
 		)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", resp.StatusCode)
 		}
@@ -624,7 +624,7 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
 			nil,
 		)
-		defer resp2.Body.Close()
+		defer func() { _ = resp2.Body.Close() }()
 		if resp2.StatusCode != http.StatusOK {
 			t.Fatalf("subsequent status = %d, want 200", resp2.StatusCode)
 		}
