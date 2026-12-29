@@ -11,14 +11,15 @@ import {
   submitForm
 } from '#test/mount.js';
 import ExportSinksPanel from './ExportSinksPanel.svelte';
-import { exportSink } from './test/fixtures';
+import { exportSink, focusDataset } from './test/fixtures';
+import type { ProjectMembership } from '#lib/domain/projects/api.js';
 
 const sink = exportSink();
 
-function renderPanel() {
+function renderPanel(memberships: ProjectMembership[] = []) {
   return mountWithState(
     ExportSinksPanel,
-    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, memberships: [] },
+    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, memberships },
     {
       attach: true,
       configureClient: (client) => client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } })
@@ -286,4 +287,105 @@ it('gives repeated per-row sink action buttons unique accessible names starting 
     expect(accessibleName(el).startsWith(visibleLabel(el))).toBe(true);
   }
   expect(labelContentNameMismatches(target)).toEqual([]);
+});
+
+it('renders resolved project links, fallback IDs, deduplicated OTLP labels, human-readable error codes, and StatusBadge', async () => {
+  const knownProjectId = '11111111-1111-4111-8111-111111111111';
+  const unknownProjectId = '22222222-2222-4222-8222-222222222222';
+  const otlpLogsSink = exportSink({
+    export_sink_id: 'sink-otlp-logs',
+    name: 'Logs OTLP',
+    project_id: knownProjectId,
+    type: 'otlp_logs',
+    format: 'otlp',
+    enabled: true,
+    status: [{ stream: 'audit', pending: 3, pending_error_codes: ['otlp_rejected', 'timeout'] }]
+  });
+  const otlpTracesSink = exportSink({
+    export_sink_id: 'sink-otlp-traces',
+    name: 'Traces OTLP',
+    project_id: unknownProjectId,
+    type: 'otlp_traces',
+    format: 'otlp',
+    enabled: false,
+    status: []
+  });
+  const globalCsvSink = exportSink({
+    export_sink_id: 'sink-focus',
+    name: 'FOCUS Billing',
+    project_id: null,
+    type: 'azure_blob',
+    format: 'csv_gzip',
+    enabled: true,
+    status: []
+  });
+  const cloudEventsSink = exportSink({
+    export_sink_id: 'sink-metering',
+    name: 'Metering Webhook',
+    project_id: null,
+    type: 'https',
+    format: 'cloudevents',
+    enabled: true,
+    status: []
+  });
+
+  serve(
+    routes({
+      'GET /api/v1/observability/sinks': { items: [otlpLogsSink, otlpTracesSink, globalCsvSink, cloudEventsSink] },
+      'GET /api/v1/observability/sinks/sink-focus/focus-datasets': {
+        items: [focusDataset({ charge_date: '2026-02-01', last_error_code: 'generation' })]
+      },
+      'GET /api/v1/observability/sinks/sink-metering/metering-deliveries/attempt-123': {
+        attempt_id: 'attempt-123',
+        outcome: 'retrying',
+        last_error_code: 'evidence_unavailable',
+        attempts: 2
+      }
+    }),
+    ['read', 'settings']
+  );
+
+  const target = renderPanel([{ id: knownProjectId, name: 'Atlas', role: 'manager' }]);
+  await eventually(() => expect(target.querySelectorAll('tbody tr')).toHaveLength(4));
+
+  const [logsRow, tracesRow, focusRow] = [...target.querySelectorAll('tbody tr')];
+
+  // Type column: OTLP labels are deduplicated, distinct pairs remain joined.
+  expect(logsRow.querySelectorAll('td')[1].textContent?.trim()).toBe('OTLP logs');
+  expect(tracesRow.querySelectorAll('td')[1].textContent?.trim()).toBe('OTLP traces');
+  expect(focusRow.querySelectorAll('td')[1].textContent?.trim()).toBe('Azure Blob · FOCUS 1.4 (gzip CSV)');
+
+  // Project column: resolved EntityLink, EntityName fallback ID, and Installation-wide.
+  const projectLink = logsRow.querySelector<HTMLAnchorElement>(`a[href$="/projects/${knownProjectId}"]`);
+  expect(projectLink?.textContent?.trim()).toBe('Atlas');
+  expect(tracesRow.querySelectorAll('td')[2].textContent?.trim()).toBe(unknownProjectId);
+  expect(focusRow.querySelectorAll('td')[2].textContent?.trim()).toBe('Installation-wide');
+
+  // Delivery column: pending_error_codes mapped to human-readable labels.
+  const deliveryCell = logsRow.querySelectorAll('td')[4].textContent ?? '';
+  expect(deliveryCell).toContain('Errors: OTLP payload rejected, Destination timed out');
+  expect(deliveryCell).not.toContain('otlp_rejected');
+
+  // State column: StatusBadge for Enabled and Disabled.
+  const enabledBadge = logsRow.querySelectorAll('td')[5].querySelector('.badge');
+  expect(enabledBadge?.textContent?.trim()).toBe('Enabled');
+  expect(enabledBadge?.classList.contains('success')).toBe(true);
+  const disabledBadge = tracesRow.querySelectorAll('td')[5].querySelector('.badge');
+  expect(disabledBadge?.textContent?.trim()).toBe('Disabled');
+  expect(disabledBadge?.classList.contains('success')).toBe(false);
+
+  // Expanded FOCUS datasets panel formats last_error_code.
+  clickButton(target, 'Datasets');
+  await eventually(() => {
+    const statusCell = target.querySelector('.gap-row tbody td:last-child');
+    expect(statusCell?.textContent?.trim()).toBe('Dataset generation failed');
+  });
+
+  // Expanded Metering delivery lookup panel formats last_error_code.
+  clickButton(target, 'Delivery lookup');
+  await eventually(() => expect(findControl(target, 'Attempt ID')).toBeDefined());
+  setFieldValue(findControl(target, 'Attempt ID'), 'attempt-123');
+  submitForm(target);
+  await eventually(() => expect(target.textContent).toContain('Evidence unavailable'));
+  expect(target.textContent).not.toContain('evidence_unavailable');
 });
