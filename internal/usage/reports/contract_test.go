@@ -105,6 +105,24 @@ func TestTelemetryOpenAPIContract(t *testing.T) {
 	assertStructMatchesSchema(t, doc.Components.Schemas, "UsageTelemetryBreakdownResponse", reflect.TypeFor[TelemetryBreakdownReport]())
 }
 
+func TestGuardrailAnalyticsOpenAPIContract(t *testing.T) {
+	var doc struct {
+		Components struct {
+			Schemas map[string]openAPISchema `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(management.Document, &doc); err != nil {
+		t.Fatalf("unmarshal management.Document: %v", err)
+	}
+
+	assertStructMatchesSchema(t, doc.Components.Schemas, "GuardrailOutcomeCounts", reflect.TypeFor[GuardrailOutcomeCounts]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "GuardrailAnalyticsMetrics", reflect.TypeFor[GuardrailAnalyticsMetrics]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "GuardrailAnalyticsPointResponse", reflect.TypeFor[GuardrailAnalyticsPoint]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "GuardrailAnalyticsResponse", reflect.TypeFor[GuardrailAnalyticsReport]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "GuardrailAnalyticsBreakdownItemResponse", reflect.TypeFor[GuardrailAnalyticsBreakdownItem]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "GuardrailAnalyticsBreakdownResponse", reflect.TypeFor[GuardrailAnalyticsBreakdownReport]())
+}
+
 func assertStructMatchesSchema(t *testing.T, schemas map[string]openAPISchema, schemaName string, typ reflect.Type) {
 	t.Helper()
 	schema, ok := schemas[schemaName]

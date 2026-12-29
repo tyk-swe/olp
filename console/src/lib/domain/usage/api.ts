@@ -11,6 +11,16 @@ export type UsageSummary = components['schemas']['UsageSummaryResponse'];
 export type UsageTelemetry = components['schemas']['UsageTelemetryResponse'];
 export type UsageTelemetryPoint = components['schemas']['TelemetryPointResponse'];
 export type UsageTelemetryBreakdown = components['schemas']['UsageTelemetryBreakdownResponse'];
+export type GuardrailAnalyticsFilters = paths['/api/v1/usage/guardrails']['get']['parameters']['query'];
+export type GuardrailAnalytics = components['schemas']['GuardrailAnalyticsResponse'];
+export type GuardrailAnalyticsMetrics = components['schemas']['GuardrailAnalyticsMetrics'];
+export type GuardrailAnalyticsPoint = components['schemas']['GuardrailAnalyticsPointResponse'];
+export type GuardrailAnalyticsBreakdown = components['schemas']['GuardrailAnalyticsBreakdownResponse'];
+export type GuardrailAnalyticsBreakdownItem = components['schemas']['GuardrailAnalyticsBreakdownItemResponse'];
+export type GuardrailOutcomeCounts = components['schemas']['GuardrailOutcomeCounts'];
+export type GuardrailBreakdownDimension = NonNullable<
+  paths['/api/v1/usage/guardrails/breakdown']['get']['parameters']['query']['dimension']
+>;
 
 export async function usageActivity(filters: UsageFilters, granularity: 'hour' | 'day', signal: AbortSignal) {
   const query = compactQuery(filters);
@@ -41,6 +51,32 @@ export async function usageTelemetryBreakdown(
 ): Promise<UsageTelemetryBreakdown> {
   return unwrap(
     await apiClient.GET('/api/v1/usage/telemetry/breakdown', {
+      params: { query: compactQuery({ ...filters, dimension, limit: DEFAULT_PAGE_SIZE }) },
+      signal
+    })
+  );
+}
+
+export async function guardrailAnalytics(
+  filters: GuardrailAnalyticsFilters,
+  granularity: 'hour' | 'day',
+  signal?: AbortSignal
+): Promise<GuardrailAnalytics> {
+  return unwrap(
+    await apiClient.GET('/api/v1/usage/guardrails', {
+      params: { query: { ...compactQuery(filters), granularity } },
+      signal
+    })
+  );
+}
+
+export async function guardrailAnalyticsBreakdown(
+  filters: GuardrailAnalyticsFilters,
+  dimension: GuardrailBreakdownDimension,
+  signal?: AbortSignal
+): Promise<GuardrailAnalyticsBreakdown> {
+  return unwrap(
+    await apiClient.GET('/api/v1/usage/guardrails/breakdown', {
       params: { query: compactQuery({ ...filters, dimension, limit: DEFAULT_PAGE_SIZE }) },
       signal
     })
