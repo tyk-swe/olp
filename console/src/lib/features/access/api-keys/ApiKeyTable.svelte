@@ -3,9 +3,10 @@
   import { resolve } from '$app/paths';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
-  import { formatBudget, formatDate } from '#lib/format.js';
+  import { formatBudget, formatDate, stateTitle } from '#lib/format.js';
   import { budgetState, budgetStateLabel } from '#lib/features/access/api-keys/budgetPresentation.js';
-  import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
+  import BudgetStatus from '#lib/features/budgets/BudgetStatus.svelte';
+  import { currentBudgetLimit, rolloverText } from '#lib/features/budgets/budgetLimit.js';
   import { isApiKeyExpired, isApiKeyUsable } from '#lib/features/access/api-keys/apiKeyLifecycle.js';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
 
@@ -53,6 +54,7 @@
     );
   }
 
+  const periods = ['daily', 'weekly', 'monthly', 'total'] as const;
   const selectedCountOnPage = $derived(items.filter((item) => selected.includes(item.id)).length);
   const allSelected = $derived(items.length > 0 && selectedCountOnPage === items.length);
   const someSelected = $derived(selectedCountOnPage > 0 && selectedCountOnPage < items.length);
@@ -162,25 +164,23 @@
       </td>
       <td>
         {#if !limitsEnforced || budget === 'policy'}<small> Saved policy · not enforced </small>
-        {:else if currentBudgetLimit(key.budget.daily) !== null || currentBudgetLimit(key.budget.monthly) !== null || currentBudgetLimit(key.budget.weekly) != null}
-          <small>
-            {#if currentBudgetLimit(key.budget.daily) !== null}Daily {formatBudget(key.budget.daily.accrued)} / {formatBudget(
-                currentBudgetLimit(key.budget.daily)
-              )}{/if}
-            {#if key.budget.weekly && currentBudgetLimit(key.budget.weekly) != null}{#if currentBudgetLimit(key.budget.daily) !== null}<br
-                />{/if}Weekly {formatBudget(key.budget.weekly.accrued)} / {formatBudget(
-                currentBudgetLimit(key.budget.weekly)
-              )}{/if}
-            {#if (currentBudgetLimit(key.budget.daily) !== null || currentBudgetLimit(key.budget.weekly) != null) && currentBudgetLimit(key.budget.monthly) !== null}<br
-              />{/if}
-            {#if currentBudgetLimit(key.budget.monthly) !== null}Monthly {formatBudget(key.budget.monthly.accrued)} / {formatBudget(
-                currentBudgetLimit(key.budget.monthly)
-              )}{/if}
-          </small>
-          {#if budget === 'exhausted' || budget === 'unknown'}<br /><StatusBadge
-              label={budgetStateLabel(budget)}
-              tone={budget === 'exhausted' ? 'danger' : 'warning'}
-            />{/if}
+        {:else if budget !== 'unlimited'}
+          {#each periods as period (period)}
+            {@const window = key.budget[period]}
+            {@const limit = currentBudgetLimit(window)}
+            {#if window && limit !== null}
+              {@const duration = window.budget_duration === undefined ? key.budget_duration : window.budget_duration}
+              {@const label = period === 'total' ? (duration ? `Total (${duration})` : 'Lifetime') : stateTitle(period)}
+              {@const adjustment = rolloverText(window.rollover_adjustment)}
+              <small>{label} {formatBudget(window.accrued)} / {formatBudget(limit)}</small>
+              {#if adjustment}<small>{adjustment}</small>{/if}
+            {/if}
+          {/each}
+          {#if key.budget.enforcement_state}
+            <BudgetStatus report={key.budget} configuredMode={key.enforcement_mode} />
+          {:else if budget === 'exhausted' || budget === 'unknown' || budget === 'reached'}
+            <StatusBadge label={budgetStateLabel(budget)} tone={budget === 'exhausted' ? 'danger' : 'warning'} />
+          {/if}
         {:else}
           <small>No cost budget</small>
         {/if}

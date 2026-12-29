@@ -86,3 +86,55 @@ it('announces settled API key filter counts and empty states while suppressing p
   setFieldValue(statusSelect, 'revoked');
   await eventually(() => expect(statusRegion?.textContent).toBe('No matching API keys'));
 });
+
+it('shows a total-only cap and differentiates configured and applied throttling', async () => {
+  const base = apiKey().budget;
+  const configured = apiKey({
+    id: 'configured',
+    name: 'Ready key',
+    budget: {
+      ...base,
+      enforcement_mode: 'throttle',
+      enforcement_state: 'normal',
+      total: { accrued: '5', limit: '10', budget_duration: null, window_ends_at: '2100-01-01T00:00:00Z' }
+    }
+  });
+  const active = apiKey({
+    id: 'active',
+    name: 'Limited key',
+    budget: {
+      ...base,
+      enforcement_mode: 'throttle',
+      enforcement_state: 'throttled',
+      applied_throttle_percent: 30,
+      total: {
+        accrued: '12',
+        limit: '10',
+        effective_limit: '12',
+        budget_duration: '3d',
+        window_ends_at: '2026-01-04T00:00:00Z',
+        rollover_adjustment: '2'
+      }
+    }
+  });
+  serve(
+    routes({
+      '/api/v1/auth/capabilities': capabilities,
+      'GET /api/v1/project-memberships': { items: [] },
+      'GET /api/v1/users': { items: [] },
+      'GET /api/v1/api-keys': { items: [configured, active] }
+    }),
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(
+    ApiKeyInventory,
+    { listState: apiKeyList.empty(), canManage: true, onSecret: vi.fn() },
+    { attach: true }
+  );
+  await eventually(() => expect(target.textContent).toContain('Throttled · 30%'));
+  expect(target.textContent).toContain('Throttle configured · normal rates');
+  expect(target.textContent).toContain('Lifetime 5.00 / 10.00');
+  expect(target.textContent).toContain('Total (3d) 12.00 / 12.00');
+  expect(target.textContent).toContain('Rollover credit 2.00');
+  expect(target.textContent).not.toContain('No cost budget');
+});

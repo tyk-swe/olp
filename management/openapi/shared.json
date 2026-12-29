@@ -279,6 +279,16 @@
               "window_ends_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "effective_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
+              },
+              "rollover_adjustment": {
+                "$ref": "#/components/schemas/BudgetRolloverAdjustment"
               }
             }
           },
@@ -295,6 +305,16 @@
               "window_ends_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "effective_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
+              },
+              "rollover_adjustment": {
+                "$ref": "#/components/schemas/BudgetRolloverAdjustment"
               }
             }
           },
@@ -315,6 +335,16 @@
               "window_ends_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "effective_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
+              },
+              "rollover_adjustment": {
+                "$ref": "#/components/schemas/BudgetRolloverAdjustment"
               }
             }
           },
@@ -349,6 +379,16 @@
                       "null"
                     ],
                     "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+                  },
+                  "effective_limit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
+                  },
+                  "rollover_adjustment": {
+                    "$ref": "#/components/schemas/BudgetRolloverAdjustment"
                   }
                 }
               },
@@ -371,6 +411,21 @@
             "format": "int64",
             "minimum": 0,
             "description": "Billable attempts in the month whose charge could not be computed."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft",
+              "throttle"
+            ],
+            "description": "Effective budget mode after applying templates."
+          },
+          "enforcement_state": {
+            "$ref": "#/components/schemas/BudgetEnforcementState"
+          },
+          "applied_throttle_percent": {
+            "$ref": "#/components/schemas/AppliedThrottlePercent"
           }
         }
       },
@@ -4946,6 +5001,29 @@
         ],
         "pattern": "^[0-9]{1,12}(?:\\.[0-9]{1,12})?$",
         "description": "Maximum unused budget amount carried into the next window. Requires a daily, weekly, monthly or custom-duration budget. Null disables unused carryover."
+      },
+      "BudgetEnforcementState": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "throttled",
+          "soft_exceeded",
+          "exhausted"
+        ],
+        "description": "Current budget state using the effective allowance and accrued spend. When enforcement is disabled this indicates policy status only."
+      },
+      "AppliedThrottlePercent": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 99,
+        "description": "Percentage of configured base rates applied while throttled. Null in other states."
+      },
+      "BudgetRolloverAdjustment": {
+        "type": "string",
+        "description": "Signed decimal for this window. Positive credit increases the effective limit. Negative debt is already included in accrued spend."
       }
     },
     "securitySchemes": {

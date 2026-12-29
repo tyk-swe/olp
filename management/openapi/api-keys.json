@@ -1156,6 +1156,21 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft",
+              "throttle"
+            ],
+            "description": "Effective budget mode after applying templates."
+          },
+          "enforcement_state": {
+            "$ref": "./shared.json#/components/schemas/BudgetEnforcementState"
+          },
+          "applied_throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/AppliedThrottlePercent"
           }
         },
         "required": [
@@ -1185,7 +1200,7 @@
               "string",
               "null"
             ],
-            "description": "Effective template/inline cap plus active temporary increases. Permanent editable limit remains separate."
+            "description": "Current allowance including temporary increases and rollover credit. The editable limit stays separate."
           },
           "temporary_increase": {
             "type": "string",
@@ -1198,6 +1213,16 @@
             ],
             "format": "date-time",
             "description": "Earliest expiration among active increases."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Effective interval for a total window. Null means lifetime even when window_ends_at contains a sentinel date."
+          },
+          "rollover_adjustment": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverAdjustment"
           }
         },
         "required": [

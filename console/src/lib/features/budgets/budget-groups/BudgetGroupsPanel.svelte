@@ -5,7 +5,8 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
-  import { currentBudgetLimit } from '../budgetLimit.js';
+  import BudgetStatus from '#lib/features/budgets/BudgetStatus.svelte';
+  import { currentBudgetLimit, rolloverText } from '../budgetLimit.js';
   import { limitFields } from '../limitForm.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -235,6 +236,23 @@
   }
 </script>
 
+{#snippet period(window: BudgetGroup['budget']['daily'] | NonNullable<BudgetGroup['budget']['total']>, total = false)}
+  {@const limit = currentBudgetLimit(window)}
+  {@const adjustment = rolloverText(window.rollover_adjustment)}
+  {@const duration = 'budget_duration' in window ? window.budget_duration : null}
+  {@const end = 'window_ends_at' in window ? window.window_ends_at : window.reset_at}
+  {formatBudget(window.accrued)} / {limit === null ? 'No limit' : formatBudget(limit)}
+  <small>
+    {#if total && !duration}
+      Lifetime
+    {:else if end}
+      resets {formatDate(end)}{#if duration}
+        ({duration}){/if}
+    {/if}
+  </small>
+  {#if adjustment}<small>{adjustment}</small>{/if}
+{/snippet}
+
 <section aria-labelledby="budget-groups-heading">
   <div class="toolbar">
     <h2 id="budget-groups-heading" class="sr-only">Budget groups</h2>
@@ -275,7 +293,7 @@
       'Monthly',
       'Total',
       'Basis',
-      'Mode',
+      'Enforcement',
       'Unpriced',
       ...(canManage ? [{ label: 'Actions', hidden: true }] : [])
     ]}
@@ -294,46 +312,21 @@
               {label}: {group.effective_limits?.[key]}
             </small>{/if}{/each}
       </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
-        {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(group.budget.daily) === null
-          ? 'No limit'
-          : formatBudget(currentBudgetLimit(group.budget.daily))}<br /><small>
-          resets {formatDate(group.budget.daily.reset_at)}
-        </small>
+        {@render period(group.budget.daily)}
       </td><td>
-        {#if group.budget.weekly}{formatBudget(group.budget.weekly.accrued)} / {currentBudgetLimit(
-            group.budget.weekly
-          ) === null
-            ? 'No limit'
-            : formatBudget(currentBudgetLimit(group.budget.weekly))}<br /><small>
-            resets {formatDate(group.budget.weekly.reset_at)}
-          </small>{:else}—{/if}
+        {#if group.budget.weekly}{@render period(group.budget.weekly)}{:else}—{/if}
       </td><td>
-        {formatBudget(group.budget.monthly.accrued)} / {currentBudgetLimit(group.budget.monthly) === null
-          ? 'No limit'
-          : formatBudget(currentBudgetLimit(group.budget.monthly))}<br /><small>
-          resets {formatDate(group.budget.monthly.reset_at)}
-        </small>
+        {@render period(group.budget.monthly)}
       </td><td>
-        {#if group.budget.total}{formatBudget(group.budget.total.accrued)} / {group.budget.total.limit === null
-            ? 'No limit'
-            : formatBudget(group.budget.total.limit)}<br /><small>
-            {#if group.budget.total.window_ends_at}
-              resets {formatDate(group.budget.total.window_ends_at)}{#if group.budget.total.budget_duration}
-                ({group.budget.total.budget_duration}){/if}
-            {:else}
-              Lifetime
-            {/if}
-          </small>{:else}—{/if}
+        {#if group.budget.total}{@render period(group.budget.total, true)}{:else}—{/if}
       </td><td>
         {group.budget.cost_basis === 'charge' ? 'Charge' : 'Cost'}
       </td><td>
-        {#if group.enforcement_mode === 'soft'}
-          <StatusBadge label="Soft cap" tone="warning" />
-        {:else if group.enforcement_mode === 'throttle'}
-          <StatusBadge label="Throttle" tone="warning" />
-        {:else}
-          Hard cap
-        {/if}
+        <BudgetStatus
+          report={group.budget}
+          configuredMode={group.enforcement_mode ?? 'hard'}
+          enabled={services.limitsEnforced}
+        />
         {#if group.rollover_overspend || group.rollover_unused_cap != null}
           <small>Rollover enabled</small>
         {/if}
