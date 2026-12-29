@@ -4,19 +4,12 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { stateLabel } from '#lib/format.js';
   import { approveServerCatalog, previewServerCatalog, type MCPCatalogPreview, type MCPServer } from './serverApi.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
 
-  let {
-    current,
-    canApprove,
-    onsaved
-  }: {
-    current: MCPServer;
-    canApprove: () => boolean | Promise<boolean>;
-    onsaved: (server: MCPServer) => Promise<void>;
-  } = $props();
+  let { current, onsaved }: { current: MCPServer; onsaved: (server: MCPServer) => Promise<void> } = $props();
   let review = $state<MCPCatalogPreview | null>(null);
   const client = useQueryClient();
   const preview = useAction();
@@ -31,6 +24,13 @@
       review.discovered_protocol_version === review.saved_protocol_version
   );
 
+  guardUnsavedChanges(() => busy, {
+    includeSearch: true,
+    title: 'Leave while catalog request is running?',
+    body: 'A live catalog request is still in progress. Leave this tab anyway?',
+    confirmLabel: 'Leave anyway'
+  });
+
   function runPreview() {
     return preview.run(
       () => previewServerCatalog(current.id),
@@ -41,11 +41,12 @@
     );
   }
   async function runApproval() {
-    if (!review || !(await canApprove())) return;
+    if (!review) return;
     return approval.submit(
       review,
       (input, requestId) => approveServerCatalog(input, requestId),
       async (server) => {
+        review = null;
         await onsaved(server);
       }
     );
