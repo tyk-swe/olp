@@ -20,12 +20,14 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
-  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
+  import { guardUnsavedChanges, confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { parseJsonObject } from '#lib/editing/json.js';
   import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { changeResourceSelection } from './requestSelection.js';
+  import ResourceCredential from './ResourceCredential.svelte';
   import ResourceResponseSummary from './ResourceResponseSummary.svelte';
   import RetainedResourceControls from './RetainedResourceControls.svelte';
   import { resourceKeys, type ProviderResource } from './api';
@@ -68,6 +70,11 @@
   let mode = $state<ResourceDrawerMode>(untrack(() => initialMode));
   let drawerEl = $state<HTMLElement>();
   let changed = $state(false);
+  let pendingMode = $state('');
+  function markChanged(event: Event) {
+    if (!(event.target instanceof HTMLSelectElement && event.target.hasAttribute('data-resource-selector')))
+      changed = true;
+  }
   let settlementBusy = $state(false);
   let controller: AbortController | undefined;
 
@@ -243,17 +250,20 @@
     agentDefinition = serialized;
   }
 
-  function switchMode(next: string) {
+  async function switchMode(next: string) {
+    if (busy || next === mode) return;
+    if (changed) {
+      pendingMode = next;
+      const discard = await confirmDiscardChanges(true);
+      pendingMode = '';
+      if (!discard) return;
+    }
     mode = next as ResourceDrawerMode;
-    clearOutput();
-    body = '{}';
-    query = '{}';
-    upload = false;
-    files = [];
-    filePickerKey += 1;
+    selectNativeFormOption();
   }
 
   function selectNativeFormOption() {
+    changed = false;
     body = '{}';
     query = '{}';
     upload = false;
@@ -475,38 +485,7 @@
       <QueryError query={contracts} title="Resource actions could not be loaded" />
     {/if}
     {#if showSessionCredential}
-      <div class="credential-strip">
-        <div class="credential-header">
-          <span class="credential-caption">
-            {#if sessionKey.value.trim()}
-              <span class="saved-tag">Saved for session</span>
-            {:else}
-              Kept in memory for this session only
-            {/if}
-          </span>
-          {#if sessionKey.value}
-            <Button
-              variant="quiet"
-              small
-              busy={false}
-              disabled={busy}
-              onclick={() => {
-                sessionKey.clear();
-              }}
-            >
-              Clear
-            </Button>
-          {/if}
-        </div>
-        <InputField
-          label="Inference API key"
-          type="password"
-          autocomplete="off"
-          placeholder="olp_…"
-          bind:value={sessionKey.value}
-          disabled={busy}
-        />
-      </div>
+      <ResourceCredential {busy} onChange={clearOutput} />
     {/if}
 
     {#if !isCreate && resource}
@@ -514,7 +493,7 @@
         <SegmentedRadioGroup
           label="Resource action"
           name="resource-drawer-mode"
-          value={mode}
+          value={pendingMode || mode}
           items={rowModeItems}
           hideLabel
           disabled={busy}
@@ -582,7 +561,7 @@
           {#snippet empty()}
             <p class="section-help">No native lifecycle actions are registered for {stateTitle(resource.kind)}.</p>
           {/snippet}
-          <form class="stack" oninput={() => (changed = true)} onsubmit={handleRowActionSubmit}>
+          <form class="stack" oninput={markChanged} onsubmit={handleRowActionSubmit}>
             <fieldset class="stack" disabled={busy}>
               <SelectField
                 label="Action"
@@ -590,8 +569,13 @@
                   value: endpointKeyOf(item),
                   label: `${stateTitle(item.action)} (${item.method} · ${item.surface})`
                 }))}
-                bind:value={rowEndpointKey}
-                onchange={selectNativeFormOption}
+                value={rowEndpointKey}
+                data-resource-selector
+                onchange={(event) =>
+                  void changeResourceSelection(event.currentTarget, rowEndpointKey, changed, (next) => {
+                    rowEndpointKey = next;
+                    selectNativeFormOption();
+                  })}
               />
               {#if rowActionEndpoint}
                 <code class="endpoint">{rowActionEndpoint.method} {rowActionEndpoint.pattern}</code>
@@ -693,7 +677,7 @@
         {/if}
       {/if}
     {:else}
-      <form class="stack" oninput={() => (changed = true)} onsubmit={handleCreateSubmit}>
+      <form class="stack" oninput={markChanged} onsubmit={handleCreateSubmit}>
         <fieldset class="stack" disabled={busy}>
           <SelectField
             label="Resource family"
@@ -701,8 +685,13 @@
               { value: 'agent_resource', label: 'Managed agent' },
               ...createNativeOperations.map((value) => ({ value, label: stateTitle(value) }))
             ]}
-            bind:value={createFamily}
-            onchange={selectNativeFormOption}
+            value={createFamily}
+            data-resource-selector
+            onchange={(event) =>
+              void changeResourceSelection(event.currentTarget, createFamily, changed, (next) => {
+                createFamily = next;
+                selectNativeFormOption();
+              })}
           />
 
           {#if createFamily === 'agent_resource'}
@@ -761,8 +750,13 @@
                   value: endpointKeyOf(item),
                   label: `${item.kind.replaceAll('_', ' ')} (${item.surface})`
                 }))}
-                bind:value={createEndpointKey}
-                onchange={selectNativeFormOption}
+                value={createEndpointKey}
+                data-resource-selector
+                onchange={(event) =>
+                  void changeResourceSelection(event.currentTarget, createEndpointKey, changed, (next) => {
+                    createEndpointKey = next;
+                    selectNativeFormOption();
+                  })}
               />
             {/if}
             <code class="endpoint">{createNativeEndpoint.method} {createNativeEndpoint.pattern}</code>
@@ -886,32 +880,6 @@
   .drawer-body {
     display: grid;
     gap: var(--space);
-  }
-
-  .credential-strip {
-    display: grid;
-    gap: var(--space-tight);
-    padding: var(--space);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface-subtle);
-  }
-
-  .credential-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-tight);
-    font-size: var(--text-caption);
-  }
-
-  .credential-caption {
-    color: var(--foreground-muted);
-  }
-
-  .saved-tag {
-    color: var(--success);
-    font-weight: 500;
   }
 
   .metadata-card {

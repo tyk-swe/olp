@@ -510,12 +510,20 @@
     </h2>
     <div class="breakdown-badges">
       <StatusBadge label={`Top ${report.breakdown.length}`} />
-      <StatusAnnouncer message={telemetryBreakdownPending ? 'Loading telemetry…' : ''} />
+      <StatusAnnouncer
+        message={telemetryBreakdownPending && feedbackBreakdownPending
+          ? 'Loading telemetry and feedback…'
+          : telemetryBreakdownPending
+            ? 'Loading telemetry…'
+            : feedbackBreakdownPending
+              ? 'Loading feedback…'
+              : ''}
+      />
       {#if telemetryBreakdownPending}
         <span aria-hidden="true"><StatusBadge label="Loading telemetry…" /></span>
       {/if}
       {#if feedbackBreakdownPending}
-        <StatusBadge label="Loading feedback…" />
+        <span aria-hidden="true"><StatusBadge label="Loading feedback…" /></span>
       {/if}
       {#if showTelemetryColumns && telemetryCoverage && !telemetryCoverage.range_complete}
         <StatusBadge tone="warning" label={`Telemetry: last ${telemetryCoverage.retention_days} days`} />
@@ -686,7 +694,7 @@
       {#if showFeedbackColumns}
         <td class="num">
           {#if feedbackBreakdownPending}
-            <div class="telemetry-skeleton"><Skeleton inline label="Loading feedback score…" /></div>
+            <div class="telemetry-skeleton"><Skeleton inline silent label="Loading feedback score…" /></div>
           {:else if feedbackBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else if rowFeedback && rowFeedback.rated_request_count > 0 && rowFeedback.weighted_score != null}
@@ -701,7 +709,7 @@
         </td>
         <td class="num">
           {#if feedbackBreakdownPending}
-            <div class="telemetry-skeleton"><Skeleton inline label="Loading rated requests…" /></div>
+            <div class="telemetry-skeleton"><Skeleton inline silent label="Loading rated requests…" /></div>
           {:else if feedbackBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else if rowFeedback && rowFeedback.rated_request_count > 0}
@@ -793,7 +801,7 @@
                   <dt>Feedback entries</dt>
                   <dd>
                     {#if feedbackBreakdownPending}
-                      <div class="telemetry-skeleton"><Skeleton inline label="Loading feedback entries…" /></div>
+                      <div class="telemetry-skeleton"><Skeleton inline silent label="Loading feedback entries…" /></div>
                     {:else if feedbackBreakdownUnavailable}
                       <span class="muted">Unavailable</span>
                     {:else}
