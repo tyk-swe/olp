@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -21,7 +22,7 @@ func stagedInput(t *testing.T, body string) (surface, *staging.Part) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = spool.Close() })
-	const limit = 4096
+	limit := max(int64(4096), int64(len(body)))
 	artifact, err := spool.Put(t.Context(), staging.Upload{Filename: "batch.jsonl", ContentType: "application/jsonl", MaximumLength: limit, Body: strings.NewReader(body)})
 	if err != nil {
 		t.Fatal(err)
@@ -116,5 +117,66 @@ func TestStrictBatchUsesCatalogCapabilitiesAndDeploymentName(t *testing.T) {
 		if (err == nil) != (model == "prod-deploy") {
 			t.Errorf("item model %q, qualification error = %v", model, err)
 		}
+	}
+}
+
+func TestStrictBatchLineSizeBoundaries(t *testing.T) {
+	t.Parallel()
+	provider := routing.Provider{
+		Identity:     config.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1"},
+		Capabilities: []routing.Capability{{Model: "served", Operation: "generation", Surface: "openai", Mode: "unary"}},
+	}
+	route := routing.Route{Operations: []string{"batch", "generation"}}
+	const (
+		prefix = `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"served","messages":[{"role":"user","content":"`
+		suffix = `"}]}}`
+	)
+	makeLine := func(size int) string {
+		return prefix + strings.Repeat("a", size-len(prefix)-len(suffix)) + suffix
+	}
+
+	cases := []struct {
+		name    string
+		input   string
+		wantErr bool
+	}{
+		{
+			name:  "exact MaxLineBytes with LF",
+			input: makeLine(batches.MaxLineBytes) + "\n",
+		},
+		{
+			name:  "exact MaxLineBytes with CRLF",
+			input: makeLine(batches.MaxLineBytes) + "\r\n",
+		},
+		{
+			name:    "MaxLineBytes+1 with LF",
+			input:   makeLine(batches.MaxLineBytes+1) + "\n",
+			wantErr: true,
+		},
+		{
+			name:    "MaxLineBytes+1 with CRLF",
+			input:   makeLine(batches.MaxLineBytes+1) + "\r\n",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, part := stagedInput(t, tc.input)
+			endpoint, count, err := s.validateBatchInput(part, "served", &provider, &route)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got endpoint=%q count=%d", endpoint, count)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if endpoint != "/v1/chat/completions" || count != 1 {
+				t.Fatalf("got endpoint=%q count=%d, want /v1/chat/completions and 1", endpoint, count)
+			}
+		})
 	}
 }

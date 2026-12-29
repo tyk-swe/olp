@@ -89,6 +89,10 @@ func TestReadBoundedLine(t *testing.T) {
 				input: append(bytes.Repeat([]byte{'x'}, MaxLineBytes), '\n'),
 			},
 			{
+				name:  "with trailing CRLF",
+				input: append(bytes.Repeat([]byte{'x'}, MaxLineBytes), '\r', '\n'),
+			},
+			{
 				name:  "unterminated at EOF",
 				input: bytes.Repeat([]byte{'x'}, MaxLineBytes),
 			},
@@ -122,7 +126,7 @@ func TestReadBoundedLine(t *testing.T) {
 		}
 	})
 
-	t.Run("MaxLineBytes+1 rejected with LF and at unterminated EOF", func(t *testing.T) {
+	t.Run("MaxLineBytes+1 rejected with LF, CRLF, and at EOF", func(t *testing.T) {
 		t.Parallel()
 
 		cases := []struct {
@@ -134,8 +138,16 @@ func TestReadBoundedLine(t *testing.T) {
 				input: append(bytes.Repeat([]byte{'x'}, MaxLineBytes+1), '\n'),
 			},
 			{
+				name:  "with trailing CRLF",
+				input: append(bytes.Repeat([]byte{'x'}, MaxLineBytes+1), '\r', '\n'),
+			},
+			{
 				name:  "unterminated at EOF",
 				input: bytes.Repeat([]byte{'x'}, MaxLineBytes+1),
+			},
+			{
+				name:  "MaxLineBytes with double CR at EOF",
+				input: append(bytes.Repeat([]byte{'x'}, MaxLineBytes), '\r', '\r'),
 			},
 		}
 

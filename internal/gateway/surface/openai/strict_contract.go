@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -27,7 +28,7 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 	connector := provider.Connector()
 	wireModel := connector.Model(model)
 	scanner := bufio.NewScanner(opened.File)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	scanner.Buffer(make([]byte, 64<<10), batches.MaxLineBytes+2)
 	seen := map[string]struct{}{}
 	endpoint := ""
 	for scanner.Scan() {
