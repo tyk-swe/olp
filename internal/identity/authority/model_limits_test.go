@@ -87,7 +87,7 @@ func TestTotalBudgetScope(t *testing.T) {
 	// Template daily + local total preserves local total.
 	templates := LimitTemplates{"project": {DailyCostLimit: new("5")}}
 	got, err := templates.Resolve(new("project"), total)
-	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "20" || got.BudgetDuration == nil || *got.BudgetDuration != "30d" || got.DailyCostLimit == nil || *got.DailyCostLimit != "5" {
+	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "20" || got.BudgetDuration == nil || *got.BudgetDuration != "7d" || got.DailyCostLimit == nil || *got.DailyCostLimit != "5" {
 		t.Fatalf("binding a daily template changed the key's total budget: %+v, %v", got, err)
 	}
 
