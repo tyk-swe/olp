@@ -6,6 +6,6 @@ export type PricingQuoteRequest = components['schemas']['PricingQuoteRequest'];
 export type PricingQuote = components['schemas']['PricingQuoteResponse'];
 
 /** Prices one attempt's usage exactly as accounting would record it. */
-export async function quoteUsage(body: PricingQuoteRequest): Promise<PricingQuote> {
-  return unwrap(await apiClient.POST('/api/v1/pricing/quote', { body }));
+export async function quoteUsage(body: PricingQuoteRequest, signal?: AbortSignal): Promise<PricingQuote> {
+  return unwrap(await apiClient.POST('/api/v1/pricing/quote', { body, signal }));
 }

@@ -14,6 +14,11 @@ The left sidebar groups pages into five sections (**Gateway**, **Observe**, **Sp
 | **Access** *(collapsed by default)* | API keys (`/keys`), Projects, Organizations, Members (People, Invitations, Sessions), Identity (Single sign-on, Directory sync, Workload identity, Management tokens) | [Access](access.md) |
 | **Agents & Code mode** *(optional)* | Agents and tools (`/agents/toolsets`, `/agents/definitions`, `/agents/prompts`), MCP servers (`/mcp-servers`), Activity (`/activity/*`, including **Runs**, **Tool calls**, **Agent-to-agent tasks**, **Delegations**), Investigations (`/investigations`), My connections (`/agents/grants`), Code mode (`/code-mode/*`) | [Agents](agents.md), [Code mode](code-mode.md) |
 
+## Agent workflows
+
+- In **MCP servers**, open a server to switch between **Configuration**, **Certified tools** and **Live catalog**. [Validate tool arguments](agents.md#test-a-certified-tool) before confirming a live test.
+- In **Agents and tools → Prompts**, open a prompt to inspect revisions, split traffic by label, review live metrics and [compare evaluation runs](agents.md#compare-prompt-revisions).
+
 ## Overview
 
 On a new installation, **Set up your gateway** guides operators through a 4-step checklist: **Connect a provider**, **Create a route**, **Create an API key**, and **Send a test request**. Until you have an active provider and an enabled model, **Connect a provider** also shows **Import LiteLLM config** and **Import Portkey config** if you have the corresponding [import permissions](#settings-profile-and-branding). **API key** shows **Ready** when at least one key in your scope is unexpired, unpaused and unrevoked. The checklist stays visible until a first request is verified (through **Run connection test** in the new key dialog, **Playground** or a recorded request). Once an active route and a usable API key exist, select **Hide checklist** to collapse it into a compact bar under **Gateway** (with a direct link to the next step and **Show checklist** to expand it again). [Make a request](../getting-started.md#make-the-first-request) to confirm that your chosen key has inference access to the route.
@@ -37,6 +42,8 @@ Open the trace waterfall explorer at `/traces/[traceId]` from any request's **Tr
 Under **Health** (`/health`), the page header provides live refresh controls to **Pause updates** or **Resume updates**, display the polling interval and last-checked timestamp, and trigger a manual **Refresh**. Compare **Active health check** with **Last connection test**: the active check shows the sampled model, status and observation time when a probe has run, while the connection test shows the result of the operator’s last manual test.
 
 Open **Audit log** (`/audit`) to filter administrative events with searchable pickers for **Action** and (under **More filters**) **Resource type** (both with custom-entry fallback) and **Done by**, alongside **Outcome** and **Resource ID** filters. The **From** and **To** date-time inputs display a `Local time (<TZ>)` hint matching your browser time zone. In the results table, resource IDs render as clickable entity links (when you have permission to view the target) with an inline copy button.
+
+Choose **View diff** in the **Changes** column to inspect redacted before and after values when available. **Export CSV** and **Export JSONL** download all matching audit events within the [audit export limits](../operate/observability.md#audit-exports).
 
 In **Usage**, compare feedback trends and the score distribution with cost and latency. Multiple ratings on one request contribute separately to the weighted score and count once toward rated requests. If all weights are zero, the score is the arithmetic mean. Unrated groups have no score. The reports at `GET /api/v1/usage/feedback` and `GET /api/v1/usage/feedback/breakdown` use the request time and the retained request history. Check coverage before comparing periods.
 

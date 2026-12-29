@@ -283,35 +283,6 @@
     gap: 0.625rem;
   }
 
-  .file-trigger {
-    cursor: pointer;
-  }
-
-  .file-trigger:has(input:disabled) {
-    cursor: not-allowed;
-    opacity: 0.45;
-  }
-
-  .file-trigger:has(input:focus-visible) {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  @supports not selector(:has(*)) {
-    .file-trigger:focus-within {
-      outline: 2px solid var(--focus);
-      outline-offset: 2px;
-    }
-  }
-
-  @media (forced-colors: active) {
-    .file-trigger:has(input:focus-visible),
-    .file-trigger:focus-within {
-      outline: 2px solid Highlight;
-      outline-offset: 2px;
-    }
-  }
-
   .muted {
     font-size: var(--text-caption);
   }

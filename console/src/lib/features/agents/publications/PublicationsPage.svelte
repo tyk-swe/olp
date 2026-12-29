@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import PublicationEditor from './PublicationEditor.svelte';
   import PublicationList from './PublicationList.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -85,7 +86,11 @@
     readAction.dismiss();
   }
 
-  function abandon() {
+  let editorTrigger: HTMLButtonElement | undefined;
+
+  function abandon(origin?: HTMLButtonElement) {
+    if (origin) void restoreFocusAfterUnmount(editorTrigger, { origin });
+    editorTrigger = undefined;
     epoch += 1;
     pubMutation.reset();
     pricingMutation.reset();
@@ -97,8 +102,9 @@
     pendingReceipt = null;
   }
 
-  async function edit(id?: string) {
+  async function edit(trigger: HTMLButtonElement, id?: string) {
     abandon();
+    editorTrigger = trigger;
     const version = epoch;
     await readAction.run(
       () => (id ? getPublication(kind, id) : Promise.resolve(null)),
@@ -275,7 +281,7 @@
   list={items}
   projects={projects.data ?? []}
   emptyTitle={EMPTY[kind]}
-  onCreate={() => edit()}
+  onCreate={edit}
   onOpen={edit}
 />
 

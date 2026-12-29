@@ -1,3 +1,5 @@
+import { routes, serve } from '#lib/session/test/transport.js';
+import { eventually } from '#test/eventually.js';
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
@@ -409,4 +411,35 @@ describe('PlaygroundResult tool execution timeline', () => {
     approveBtn.click();
     expect(approveToolsAndRerun).toHaveBeenCalledExactlyOnceWith(['close_ticket']);
   });
+});
+
+it.each(['Save test case', 'Cancel'])('returns focus to the dataset disclosure after %s', async (label) => {
+  serve(
+    routes({
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 0 }] },
+      'POST /api/v1/evals/datasets/cases/items': { id: 'item-1' }
+    }),
+    ['read', 'configure']
+  );
+  const playground = makePlayground({
+    completedRequest: { input: 'Hi' },
+    mutation: { data: { output_text: 'Hello' } }
+  });
+  const { target } = mountWithState(
+    PlaygroundResult,
+    { playground: playground as unknown as PlaygroundState },
+    { attach: true }
+  );
+  const trigger = findButton(target, 'Save to dataset')!;
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  trigger.click();
+  await eventually(() => expect(findControl(target, 'Target dataset', HTMLSelectElement).value).toBe('cases'));
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  expect(trigger.getAttribute('aria-controls')).toBe(target.querySelector('[data-testid=save-to-dataset-panel]')?.id);
+  const button = findButton(target, label)!;
+  button.focus();
+  button.click();
+  await eventually(() => expect(document.activeElement).toBe(trigger));
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(trigger.hasAttribute('aria-controls')).toBe(false);
 });

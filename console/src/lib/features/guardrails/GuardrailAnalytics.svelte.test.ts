@@ -136,5 +136,17 @@ describe('GuardrailAnalytics', () => {
         )
       ).toBe(true);
     });
+
+    const category = target.querySelector<HTMLInputElement>(
+      'input[name="guardrail_breakdown_dimension"][value="category"]'
+    )!;
+    category.checked = true;
+    category.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    await eventually(() => {
+      expect(target.querySelector('.outcome-pills')).toBeTruthy();
+      expect(target.querySelector('.outcome-pills a')).toBeNull();
+      expect(target.querySelector('a.drilldown-link')).toBeNull();
+    });
   });
 });

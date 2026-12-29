@@ -15,6 +15,7 @@
   import GuardrailDefinitionTable from './GuardrailDefinitionTable.svelte';
   import GuardrailPolicyDialog from './GuardrailPolicyDialog.svelte';
   import GuardrailPolicyTable from './GuardrailPolicyTable.svelte';
+  import GuardrailPolicyTemplatesDialog from './GuardrailPolicyTemplatesDialog.svelte';
   import GuardrailTestDrawer, { type TestDrawerMode } from './GuardrailTestDrawer.svelte';
   import { listAttachments, listCredentials, listPolicies, retireDefinition, retirePolicy, type Policy } from './api';
   import { combinedQuery } from './combinedQuery';
@@ -39,6 +40,7 @@
 
   let definitionOpen = $state(false);
   let policyOpen = $state(false);
+  let templatesOpen = $state(false);
   let credentialsOpened = $state(untrack(() => initialCredentialsOpen));
   let testDrawerOpen = $state(false);
   let testDrawerMode = $state<TestDrawerMode>('preview');
@@ -84,7 +86,7 @@
     ...projectQueries.memberships(),
     enabled:
       (tab === 'checks' && (definitionOpen || (canViewCredentials && credentialsOpened))) ||
-      (tab === 'policies' && policyOpen)
+      (tab === 'policies' && (policyOpen || templatesOpen))
   }));
   const credentials = createQuery(() => ({
     queryKey: guardrailKeys.credentials(),
@@ -168,6 +170,23 @@
     policyForm = policyDraft(value, lastProject);
   }
 
+  function openTemplates() {
+    templatesOpen = true;
+  }
+
+  function closeTemplates() {
+    templatesOpen = false;
+  }
+
+  function openPolicyFromDraft(draft: PolicyDraft) {
+    policyEditor += 1;
+    selectedPolicy = null;
+    policyForm = draft;
+    lastProject = draft.project;
+    templatesOpen = false;
+    policyOpen = true;
+  }
+
   function openTestDrawer(
     requestedMode?: TestDrawerMode,
     options?: { routeId?: string; keyId?: string; policyRevisionId?: string }
@@ -197,7 +216,7 @@
   }
 </script>
 
-<QueryError query={projects} title="Projects didn’t load" />
+{#if !templatesOpen}<QueryError query={projects} title="Projects didn’t load" />{/if}
 
 {#if (canEdit && (tab === 'checks' || tab === 'policies')) || (canTest && tab !== 'analytics')}
   <div class="toolbar">
@@ -206,6 +225,7 @@
         <Button variant="primary" onclick={() => openDefinition(null)}>New check</Button>
       {:else if canEdit && tab === 'policies'}
         <Button variant="primary" disabled={!definitions.data} onclick={() => openPolicy(null)}>New policy</Button>
+        <Button disabled={!definitions.data} onclick={openTemplates}>Use template</Button>
       {/if}
       {#if canTest}
         <Button onclick={() => openTestDrawer()}>Test guardrails</Button>
@@ -242,10 +262,11 @@
 {:else if tab === 'policies'}
   <GuardrailPolicyTable
     query={policies}
-    canEdit={!!definitions.data}
+    canEdit={canEdit && !!definitions.data}
     canRetire={access.allows('DELETE /api/v1/guardrail-policies/{policy_id}')}
     {canTry}
     onEdit={openPolicy}
+    onUseTemplate={openTemplates}
     onTry={(policy) => openTestDrawer('try', { policyRevisionId: policy.revision_id })}
     onRetire={retirePolicy}
     onRetired={async (value) => {
@@ -295,6 +316,15 @@
     {policyEditor}
     bind:selectedPolicy
     onClose={closePolicy}
+  />
+{:else if tab === 'policies' && templatesOpen}
+  <GuardrailPolicyTemplatesDialog
+    definitions={definitions.data ?? []}
+    {projects}
+    initialProject={lastProject}
+    {refresh}
+    onSelect={openPolicyFromDraft}
+    onClose={closeTemplates}
   />
 {/if}
 

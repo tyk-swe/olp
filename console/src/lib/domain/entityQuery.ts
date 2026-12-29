@@ -9,21 +9,40 @@ import type { CursorPage } from '#lib/management/http.js';
 import type { ManagementRoute } from '#lib/management/requirements.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
 
-export function entityOptions<T, K extends readonly unknown[]>(
-  query: () => CreateQueryOptions<T[], Error, T[], K>,
+type EntityQueryState = {
+  readonly isError: boolean;
+  readonly error: unknown;
+  readonly isEnabled: boolean;
+  readonly isPending: boolean;
+  readonly isFetching: boolean;
+  readonly refetch: () => Promise<unknown>;
+};
+
+type EntityPaginationAdapter = {
+  readonly hasNextPage?: () => boolean;
+  readonly isFetchingNextPage?: () => boolean;
+  readonly fetchNextPage?: () => Promise<unknown>;
+  readonly serverFiltered?: boolean;
+};
+
+function isEntityQueryEnabled(
+  allows: (route: ManagementRoute) => boolean,
   route: ManagementRoute,
-  format: (item: T) => EntityOption,
   params?: EntitySourceParams
+): boolean {
+  return allows(route) && (params?.enabled ? params.enabled() : true);
+}
+
+function toEntitySourceResult(
+  result: EntityQueryState,
+  allows: (route: ManagementRoute) => boolean,
+  route: ManagementRoute,
+  getData: () => EntityOption[] | undefined,
+  pagination?: EntityPaginationAdapter
 ): EntitySourceResult {
-  const { allows } = useRole();
-  const result = createQuery(() => ({
-    ...query(),
-    enabled: allows(route) && (params?.enabled ? params.enabled() : true),
-    select: (items: T[]) => items.map(format)
-  }));
   return {
     get data() {
-      return result.data;
+      return getData();
     },
     get isError() {
       return result.isError;
@@ -43,11 +62,31 @@ export function entityOptions<T, K extends readonly unknown[]>(
     get isFetching() {
       return result.isFetching;
     },
-    hasNextPage: false,
-    isFetchingNextPage: false,
-    serverFiltered: false,
+    get hasNextPage() {
+      return pagination?.hasNextPage?.() ?? false;
+    },
+    get isFetchingNextPage() {
+      return pagination?.isFetchingNextPage?.() ?? false;
+    },
+    ...(pagination?.fetchNextPage && { fetchNextPage: pagination.fetchNextPage }),
+    serverFiltered: pagination?.serverFiltered ?? false,
     refetch: () => result.refetch()
   };
+}
+
+export function entityOptions<T, K extends readonly unknown[]>(
+  query: () => CreateQueryOptions<T[], Error, T[], K>,
+  route: ManagementRoute,
+  format: (item: T) => EntityOption,
+  params?: EntitySourceParams
+): EntitySourceResult {
+  const { allows } = useRole();
+  const result = createQuery(() => ({
+    ...query(),
+    enabled: isEntityQueryEnabled(allows, route, params),
+    select: (items: T[]) => items.map(format)
+  }));
+  return toEntitySourceResult(result, allows, route, () => result.data);
 }
 
 export function namedOptions<T extends { id: string; name: string }, K extends readonly unknown[]>(
@@ -84,12 +123,15 @@ export function paginatedEntityOptions<T>(
       queryFn: ({ pageParam, signal }) => queryFn({ cursor: pageParam, search, signal }),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: (lastPage: CursorPage<T>) => lastPage.nextCursor ?? undefined,
-      enabled: allows(route) && (params?.enabled ? params.enabled() : true),
+      enabled: isEntityQueryEnabled(allows, route, params),
       placeholderData: serverFiltered ? keepPreviousData : undefined
     };
   });
-  return {
-    get data() {
+  return toEntitySourceResult(
+    result,
+    allows,
+    route,
+    () => {
       if (!result.data) return undefined;
       const seen = new Set<string>();
       const options: EntityOption[] = [];
@@ -104,32 +146,11 @@ export function paginatedEntityOptions<T>(
       }
       return options;
     },
-    get isError() {
-      return result.isError;
-    },
-    get error() {
-      return result.error;
-    },
-    get isEnabled() {
-      return result.isEnabled;
-    },
-    get isAllowed() {
-      return allows(route);
-    },
-    get isPending() {
-      return result.isPending;
-    },
-    get isFetching() {
-      return result.isFetching;
-    },
-    get isFetchingNextPage() {
-      return result.isFetchingNextPage;
-    },
-    get hasNextPage() {
-      return result.hasNextPage;
-    },
-    fetchNextPage: () => result.fetchNextPage(),
-    serverFiltered,
-    refetch: () => result.refetch()
-  };
+    {
+      hasNextPage: () => result.hasNextPage,
+      isFetchingNextPage: () => result.isFetchingNextPage,
+      fetchNextPage: () => result.fetchNextPage(),
+      serverFiltered
+    }
+  );
 }
