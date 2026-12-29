@@ -230,7 +230,7 @@ func qualifyJSONL(input io.Reader, slug string, digest func(string) ([]byte, boo
 	seen := map[[32]byte]struct{}{}
 	hash := sha256.New()
 	scanner := bufio.NewScanner(input)
-	scanner.Buffer(make([]byte, 64<<10), batches.MaxLineBytes+1)
+	scanner.Buffer(make([]byte, 64<<10), batches.MaxLineBytes+2)
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
