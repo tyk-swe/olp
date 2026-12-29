@@ -102,14 +102,26 @@ func (a Authority) Allows(scope, route string, projectID *string, now time.Time)
 	if (a.ProjectID == nil) != (projectID == nil) || (a.ProjectID != nil && *a.ProjectID != *projectID) {
 		return false
 	}
+	return a.allowsScope(scope, now) && a.allowsRoute(route)
+}
+
+// ModelRouteAllowlist checks the key's lifecycle and scope once for a catalog
+// lookup. The caller must still restrict the routes to the key's project.
+func (a Authority) ModelRouteAllowlist(now time.Time) ([]string, bool) {
+	if !a.allowsScope("models_read", now) {
+		return nil, false
+	}
+	return a.RouteAllowlist(), true
+}
+
+func (a Authority) allowsScope(scope string, now time.Time) bool {
 	if scope != "inference" && scope != "models_read" && scope != "guardrails" {
 		return false
 	}
 	if a.RevokedAt != nil || a.PausedAt != nil || (a.ExpiresAt != nil && !a.ExpiresAt.After(now)) {
 		return false
 	}
-	return slices.Contains(a.Policy.Scopes, scope) &&
-		a.allowsRoute(route)
+	return slices.Contains(a.Policy.Scopes, scope)
 }
 
 // LimitsLookup remains stable across secret rotations, sharing counters with

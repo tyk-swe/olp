@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"encoding/base64"
+	"iter"
 	"net/http"
 	"net/url"
 	"slices"
@@ -111,56 +112,44 @@ const (
 	maxCatalogPageSize        = 1000
 )
 
+// Keep ordinary entries small. Clone only routes in the requested page.
 type catalogEntry struct {
-	id      string
-	route   routing.RouteView
-	cloned  *routing.Route
-	suffix  string
-	dynamic bool
+	id       string
+	wildcard *routing.Route
+	suffix   string
 }
 
-func (e catalogEntry) materialize() routing.Route {
-	var route routing.Route
-	if e.cloned != nil {
-		route = *e.cloned
-	} else {
-		route = e.route.Clone()
+func (e catalogEntry) materialize(view *routing.View) routing.Route {
+	if e.wildcard == nil {
+		return view.Route(e.id)
 	}
-	if e.dynamic {
-		route = routing.BindRouteTargets(route, e.suffix)
+	if e.suffix != "" {
+		return routing.BindRouteTargets(*e.wildcard, e.suffix)
 	}
-	return route
+	return *e.wildcard
+}
+
+func visibleRouteSlugs(snapshot *routing.View, authority keyauthority.Authority, now time.Time) iter.Seq[string] {
+	allowed, ok := authority.ModelRouteAllowlist(now)
+	if !ok {
+		return slices.Values([]string(nil))
+	}
+	return snapshot.ProjectRouteSlugs(authority.ProjectID, allowed)
 }
 
 func collectCatalogEntries(snapshot *routing.View, authority keyauthority.Authority, now time.Time) []catalogEntry {
-	slugs := snapshot.RouteSlugs()
-	entries := make([]catalogEntry, 0, len(slugs))
+	var entries []catalogEntry
 	needsSort := false
-	for _, slug := range slugs {
-		rv, ok := snapshot.LookupRoute(slug)
-		if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
-			continue
-		}
+	for slug := range visibleRouteSlugs(snapshot, authority, now) {
 		if !ids.IsWildcardRouteSlug(slug) {
-			entries = append(entries, catalogEntry{id: slug, route: rv})
+			entries = append(entries, catalogEntry{id: slug})
 			continue
 		}
-		route := rv.Clone()
-		entries = append(entries, catalogEntry{id: route.Slug, route: rv, cloned: &route})
-		if route.ExposeUpstreamModels {
-			expanded := expandWildcardModels(snapshot, route)
-			if len(expanded) > 0 {
-				needsSort = true
-				for _, item := range expanded {
-					entries = append(entries, catalogEntry{
-						id:      item.id,
-						route:   rv,
-						cloned:  &route,
-						suffix:  item.suffix,
-						dynamic: true,
-					})
-				}
-			}
+		route := snapshot.Route(slug)
+		entries = append(entries, catalogEntry{id: slug, wildcard: &route})
+		for _, item := range expandWildcardModels(snapshot, route) {
+			needsSort = true
+			entries = append(entries, catalogEntry{id: item.id, wildcard: &route, suffix: item.suffix})
 		}
 	}
 	if needsSort {
@@ -355,14 +344,9 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	now := h.now()
 	snapshot := rel.Snapshot()
-	slugs := snapshot.RouteSlugs()
 	data := []openAIModel{}
-	for _, slug := range slugs {
-		rv, ok := snapshot.LookupRoute(slug)
-		if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
-			continue
-		}
-		route := rv.Clone()
+	for slug := range visibleRouteSlugs(snapshot, authority, now) {
+		route := snapshot.Route(slug)
 		data = append(data, h.object(r.Context(), rel, authority, &route, route.Slug, false))
 		if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
 			for _, item := range expandWildcardModels(snapshot, route) {
@@ -556,8 +540,8 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 		}
 		rows := make([]anthropicModel, 0, len(page))
 		for _, entry := range page {
-			route := entry.materialize()
-			rows = append(rows, h.anthropic(r.Context(), rel, authority, route, entry.id, entry.dynamic))
+			route := entry.materialize(snapshot)
+			rows = append(rows, h.anthropic(r.Context(), rel, authority, route, entry.id, entry.suffix != ""))
 		}
 		var first, last *string
 		if len(rows) > 0 {
@@ -576,8 +560,8 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 	page, nextPageToken := paginateGemini(entries, params)
 	rows := make([]geminiModel, 0, len(page))
 	for _, entry := range page {
-		route := entry.materialize()
-		rows = append(rows, h.gemini(r.Context(), rel, authority, route, surface, entry.id, entry.dynamic))
+		route := entry.materialize(snapshot)
+		rows = append(rows, h.gemini(r.Context(), rel, authority, route, surface, entry.id, entry.suffix != ""))
 	}
 	fault.WriteJSON(w, geminiModelList{Models: rows, NextPageToken: nextPageToken})
 }

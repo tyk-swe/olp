@@ -44,6 +44,38 @@ func (v *View) RouteSlugs() []string {
 	}
 	return slices.Sorted(maps.Keys(v.snapshot.Routes))
 }
+
+// ProjectRouteSlugs iterates exact published slugs in one project or the
+// installation scope. A non-nil allowlist restricts iteration to its entries
+// in the supplied order. Never expand allowlisted slugs via wildcard matching.
+func (v *View) ProjectRouteSlugs(project *string, allowlist []string) iter.Seq[string] {
+	scope := scopeForProject(project)
+	return func(yield func(string) bool) {
+		if v == nil || v.snapshot == nil {
+			return
+		}
+		if allowlist == nil && v.snapshot.artifacts.routesByScope != nil {
+			for _, slug := range v.snapshot.artifacts.routesByScope[scope] {
+				if !yield(slug) {
+					return
+				}
+			}
+			return
+		}
+		slugs := allowlist
+		if slugs == nil {
+			// Derived and uncompiled views have no catalog index.
+			slugs = slices.Sorted(maps.Keys(v.snapshot.Routes))
+		}
+		for _, slug := range slugs {
+			route, ok := v.snapshot.Routes[slug]
+			if ok && scopeForProject(route.ProjectID) == scope && !yield(slug) {
+				return
+			}
+		}
+	}
+}
+
 func (v *View) RouteCapabilities(slug string) (RouteCapabilities, bool) {
 	if v == nil || v.snapshot == nil {
 		return RouteCapabilities{}, false
@@ -474,6 +506,7 @@ func (v *View) WithRoute(route Route) *View {
 	snapshot.policies = nil
 	snapshot.contracts.initWildcardCaches()
 	snapshot.artifacts.routeSlugs = nil
+	snapshot.artifacts.routesByScope = nil
 	snapshot.artifacts.wildcardByPrefix = nil
 	snapshot.artifacts.routeCapabilities = nil
 	return &View{snapshot: &snapshot}

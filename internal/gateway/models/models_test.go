@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1182,4 +1183,53 @@ func TestNativePaginationProjectsOnlySelectedPage(t *testing.T) {
 	if !reflect.DeepEqual(projected, wantGemini) {
 		t.Fatalf("gemini projected = %v, want %v", projected, wantGemini)
 	}
+}
+
+func TestVisibleRouteSlugs(t *testing.T) {
+	t.Parallel()
+	a, b := "team-a", "team-b"
+	now := time.Unix(1700000000, 0)
+	view := (&routing.Snapshot{Routes: map[string]routing.Route{
+		"global": {Slug: "global"},
+		"team/*": {Slug: "team/*", ProjectID: &a},
+		"z":      {Slug: "z", ProjectID: &a},
+		"a":      {Slug: "a", ProjectID: &a},
+		"hidden": {Slug: "hidden", ProjectID: &b},
+	}}).ReadOnly()
+	key := keyauthority.Authority{ProjectID: &a, Policy: keyauthority.KeyPolicy{Scopes: []string{"models_read"}}}
+	check := func(want ...string) {
+		t.Helper()
+		got := slices.Collect(visibleRouteSlugs(view, key, now))
+		if !slices.Equal(got, want) {
+			t.Fatalf("visible routes = %v, want %v", got, want)
+		}
+	}
+	check("a", "team/*", "z")
+	key.ProjectID = nil
+	check("global")
+	key.ProjectID = &a
+	key.Policy.AllowedRoutes = []string{"z", "hidden", "global", "team/secret", "missing", "z"}
+	check("z")
+	key.Policy.AllowedRouteGroups = []string{"g"}
+	if err := key.BindRouteGroups(keyauthority.RouteGroups{"g": {"a", "z", "hidden"}}); err != nil {
+		t.Fatal(err)
+	}
+	check("a", "z")
+	key.Policy.AllowedRoutes = nil
+	if err := key.BindRouteGroups(nil); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	key.Policy.AllowedRouteGroups = nil
+	key.ExpiresAt = &now
+	check()
+	key.ExpiresAt = nil
+	key.PausedAt = &now
+	check()
+	key.PausedAt = nil
+	key.RevokedAt = &now
+	check()
+	key.RevokedAt = nil
+	key.Policy.Scopes = []string{"inference"}
+	check()
 }
