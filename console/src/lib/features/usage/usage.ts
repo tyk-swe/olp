@@ -48,11 +48,16 @@ export async function unpricedBreakdown(filters: UsageFilters, signal?: AbortSig
   );
 }
 
-export async function exportUsageCsv(filters: UsageFilters, dimension: UsageDimension): Promise<string> {
+export async function exportUsageCsv(
+  filters: UsageFilters,
+  dimension: UsageDimension,
+  signal?: AbortSignal
+): Promise<string> {
   return unwrap(
     await apiClient.GET('/api/v1/usage/export.csv', {
       params: { query: compactQuery({ ...filters, dimension }) },
-      parseAs: 'text'
+      parseAs: 'text',
+      signal
     })
   ) as string;
 }
