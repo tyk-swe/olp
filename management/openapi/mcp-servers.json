@@ -647,6 +647,62 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "name": "server_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tool_alias",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dispatched",
+                "succeeded",
+                "upstream_error",
+                "outcome_unknown",
+                "settled",
+                "not_accepted",
+                "refused_unpriced",
+                "guardrail_blocked"
+              ]
+            }
+          },
+          {
+            "name": "is_error",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "started_after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "started_before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         ],
         "responses": {
@@ -659,6 +715,257 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-tool-calls/analytics": {
+      "get": {
+        "operationId": "mcp_tool_call_analytics",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "mcp tool call analytics",
+        "description": "Live call volume, error rate, and latency percentile analytics computed from content-free MCP tool call records over a bounded window (up to 30 days).",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "description": "Bucket size: hour or day",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "default": "hour"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "name": "toolset_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tool_alias",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dispatched",
+                "succeeded",
+                "upstream_error",
+                "outcome_unknown",
+                "settled",
+                "not_accepted",
+                "refused_unpriced",
+                "guardrail_blocked"
+              ]
+            }
+          },
+          {
+            "name": "is_error",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MCP tool call analytics summary and time series",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPToolCallAnalyticsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-tool-calls/analytics/breakdown": {
+      "get": {
+        "operationId": "mcp_tool_call_analytics_breakdown",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "mcp tool call analytics breakdown",
+        "description": "Live call volume, error rate, and latency percentiles grouped by server, tool_alias, status, project, or api_key over a bounded window (up to 30 days).",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "name": "dimension",
+            "in": "query",
+            "description": "Grouping dimension for MCP tool call analytics.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "server",
+                "tool_alias",
+                "status",
+                "project",
+                "api_key"
+              ],
+              "default": "server"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "name": "toolset_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tool_alias",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dispatched",
+                "succeeded",
+                "upstream_error",
+                "outcome_unknown",
+                "settled",
+                "not_accepted",
+                "refused_unpriced",
+                "guardrail_blocked"
+              ]
+            }
+          },
+          {
+            "name": "is_error",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MCP tool call analytics grouped by dimension",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPToolCallBreakdownResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
             "description": "Authentication required"
@@ -1987,6 +2294,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "server_name": {
+            "type": "string",
+            "description": "Display name of the MCP server that handled the tool call."
+          },
           "server_revision_id": {
             "type": "string",
             "format": "uuid"
@@ -2032,6 +2343,15 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "description": "Elapsed call duration in milliseconds when completed_at is recorded; null while still pending."
           },
           "created_at": {
             "type": "string",
@@ -2123,6 +2443,7 @@
           "toolset_id",
           "toolset_revision_id",
           "server_id",
+          "server_name",
           "server_revision_id",
           "tool_alias",
           "input_digest",
@@ -2131,6 +2452,7 @@
           "is_error",
           "started_at",
           "completed_at",
+          "duration_ms",
           "created_at",
           "call_digest",
           "debit_state",
@@ -2197,6 +2519,201 @@
         "required": [
           "items",
           "next_cursor"
+        ]
+      },
+      "MCPToolCallMetrics": {
+        "type": "object",
+        "properties": {
+          "call_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "call_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms"
+        ]
+      },
+      "MCPToolCallAnalyticsPoint": {
+        "type": "object",
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "call_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bucket",
+          "call_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms"
+        ]
+      },
+      "MCPToolCallAnalyticsResponse": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/MCPToolCallMetrics"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPToolCallAnalyticsPoint"
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "items"
+        ]
+      },
+      "MCPToolCallBreakdownItem": {
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "call_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dimension",
+          "label",
+          "call_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms"
+        ]
+      },
+      "MCPToolCallBreakdownResponse": {
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "type": "string",
+            "enum": [
+              "server",
+              "tool_alias",
+              "status",
+              "project",
+              "api_key"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPToolCallBreakdownItem"
+            },
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "dimension",
+          "items"
         ]
       },
       "MCPServerRevisionResponse": {

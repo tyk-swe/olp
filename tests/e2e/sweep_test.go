@@ -60,6 +60,17 @@ func sweepPath(pattern string, known map[string]string) string {
 			"start": {now.Add(-24 * time.Hour).Format(time.DateOnly)},
 			"end":   {now.Format(time.DateOnly)},
 		}.Encode()
+	case path == "/api/v1/mcp-tool-calls/analytics":
+		return resolved + "?" + url.Values{
+			"start": {now.Add(-time.Hour).Format(time.RFC3339)},
+			"end":   {now.Format(time.RFC3339)},
+		}.Encode()
+	case path == "/api/v1/mcp-tool-calls/analytics/breakdown":
+		return resolved + "?" + url.Values{
+			"start":     {now.Add(-time.Hour).Format(time.RFC3339)},
+			"end":       {now.Format(time.RFC3339)},
+			"dimension": {"server"},
+		}.Encode()
 	case strings.HasPrefix(path, "/api/v1/usage/"):
 		return resolved + "?" + url.Values{
 			"start":     {now.Add(-time.Hour).Format(time.RFC3339)},

@@ -34,6 +34,7 @@
     points,
     telemetry,
     metric = 'requests',
+    metrics,
     granularity = 'hour',
     title,
     applied,
@@ -42,11 +43,16 @@
     points: UsagePoint[];
     telemetry?: CreateQueryResult<UsageTelemetry>;
     metric?: UsageChartMetric;
+    metrics?: readonly UsageChartMetric[];
     granularity?: 'hour' | 'day';
     title?: string;
     applied?: UsageState;
     onMetricChange?: (metric: UsageChartMetric) => void;
   } = $props();
+
+  const visibleMetricItems = $derived(
+    metrics?.length ? METRIC_ITEMS.filter((item) => metrics.includes(item.value)) : METRIC_ITEMS
+  );
 
   const role = useRole();
   const canViewRequests = $derived(role.allows('GET /api/v1/requests'));
@@ -261,7 +267,7 @@
       label="Chart metric"
       name="usage-chart-metric"
       value={activeMetric}
-      items={METRIC_ITEMS}
+      items={visibleMetricItems}
       hideLabel
       onChange={handleMetricSelect}
     />
