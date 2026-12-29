@@ -28,7 +28,8 @@ Five filters run `test-unit-go` for documentation changes. They cover
 (`metrics_docs`), `docs/use/guardrails.md` (`guardrails_docs`),
 `docs/operate/configuration.md` (`config_docs`) and `docs/operate/operations.md`
 (`operations_docs`). The `api_docs` filter covers `docs/operate/automation.md`,
-`docs/use/access.md`, `docs/use/agents.md` and `docs/use/routing.md`.
+`docs/use/access.md`, `docs/use/agents.md`, `docs/use/caching.md`,
+`docs/use/compatibility.md` and `docs/use/routing.md`.
 The final `ci-gate` accepts jobs that succeeded or were skipped.
 
 The service-backed targets start PostgreSQL 19 and Valkey with the
