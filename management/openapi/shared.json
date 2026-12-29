@@ -5414,6 +5414,15 @@
           "type": "string"
         }
       },
+      "AlertFindingIdPath": {
+        "name": "alert_finding_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
       "NotificationDestinationIdPath": {
         "name": "notification_destination_id",
         "in": "path",

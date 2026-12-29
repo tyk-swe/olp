@@ -129,14 +129,7 @@
   async function submitRule(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (
-      !canManage ||
-      create.busy ||
-      !draft.name.trim() ||
-      ('subjectId' in draft && !draft.subjectId) ||
-      !draft.destinationId
-    )
-      return;
+    if (!canManage || create.busy || !draft.name.trim() || ('subjectId' in draft && !draft.subjectId)) return;
     const checked = createRuleInput(draft);
     if (!create.check(checked)) return focusFormError(form);
     const created = await create.submit(
@@ -169,13 +162,13 @@
     if (edit.busy || !canChange(rule)) return;
     editingRule = rule;
     editRuleName = rule.name;
-    editRuleDestinationId = rule.destination_id;
+    editRuleDestinationId = rule.destination_id ?? '';
     editConfiguration = newRuleConfiguration(rule.event, rule.configuration ?? {});
     edit.reset();
   }
 
   async function saveRule(rule: Rule) {
-    if (!canChange(rule) || edit.busy || !editRuleName.trim() || !editRuleDestinationId) return;
+    if (!canChange(rule) || edit.busy || !editRuleName.trim()) return;
     const current = editingRule;
     if (!current || current.id !== rule.id) return;
     const checked = validateRuleChange(editRuleName, editRuleDestinationId, editConfiguration);
@@ -311,7 +304,11 @@
       </td><td>{windowLabel(rule.window_kind)}</td><td>
         {configurationLabel(rule)}
       </td><td>
-        <EntityLink kind="notification_destination" id={rule.destination_id} label={rule.destination_name} />
+        {#if rule.destination_id && rule.destination_name}
+          <EntityLink kind="notification_destination" id={rule.destination_id} label={rule.destination_name} />
+        {:else}
+          In-app only
+        {/if}
       </td><td>
         {rule.enabled ? 'Yes' : 'No'}
       </td>{#if canManage || installationWide}<td>
@@ -352,7 +349,7 @@
   {/snippet}
   {#snippet detail(rule)}
     {#if editingRule?.id === rule.id && editingRule.event === 'route.latency' && editingRule.project_id && (destinations.data ?? []).some((destination) => destination.id === editingRule?.destination_id && destination.type === 'webhook')}
-      {@const destinationChanged = editRuleDestinationId !== editingRule.destination_id}
+      {@const destinationChanged = editRuleDestinationId !== (editingRule.destination_id ?? '')}
       <tr>
         <td colspan="8">
           {#if destinationChanged}

@@ -135,10 +135,7 @@ export function resetRuleDraft(draft: RuleDraft): RuleDraft {
 }
 
 function identityErrors(draft: RuleDraft): FieldErrors<RuleField> {
-  return {
-    name: required(draft.name.trim(), 'Enter a rule name.'),
-    destinationId: required(draft.destinationId, 'Choose a destination.')
-  };
+  return { name: required(draft.name.trim(), 'Enter a rule name.') };
 }
 
 function subjectErrors(draft: RuleDraft): FieldErrors<RuleField> {
@@ -155,7 +152,7 @@ function subjectErrors(draft: RuleDraft): FieldErrors<RuleField> {
 }
 
 function ruleInput(draft: RuleDraft): CreateRuleInput {
-  const base = { name: draft.name.trim(), event: draft.event, destination_id: draft.destinationId };
+  const base = { name: draft.name.trim(), event: draft.event, destination_id: draft.destinationId || null };
   if (draft.event === 'budget.threshold') {
     const projectId =
       draft.subjectKind === 'installation' || draft.subjectKind === 'organization'
@@ -254,7 +251,7 @@ export function validateRuleChange(
 ): Validation<UpdateRuleInput, RuleField> {
   return validated(configurationErrors(draft), () => ({
     name: name.trim(),
-    destination_id: destinationId,
+    destination_id: destinationId || null,
     configuration: configurationValues(draft)
   }));
 }

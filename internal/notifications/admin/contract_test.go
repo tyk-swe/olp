@@ -31,6 +31,16 @@ func TestNotificationDeliveryOpenAPIContract(t *testing.T) {
 			t.Errorf("NotificationDelivery missing property %q from notificationDeliveryListItem", field)
 		}
 	}
+
+	alertSchema, ok := doc.Components.Schemas["AlertFinding"]
+	if !ok {
+		t.Fatal("missing schema AlertFinding in management.json")
+	}
+	for _, field := range serializedJSONFields(reflect.TypeFor[alertFindingItem]()) {
+		if _, exists := alertSchema.Properties[field]; !exists {
+			t.Errorf("AlertFinding missing property %q from alertFindingItem", field)
+		}
+	}
 }
 
 func serializedJSONFields(typ reflect.Type) []string {

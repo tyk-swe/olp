@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/notifications"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/release"
@@ -153,6 +154,9 @@ func (s *accountService) completeSetup(r *http.Request, tx pgx.Tx, input setupIn
 		return httpkit.Reply{}, errors.New("settings seeder is not configured")
 	}
 	if err := s.seedSettings(r.Context(), tx, id); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err := notifications.SeedDefaultInstallationRules(r.Context(), tx, id); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := access.Audit(r.Context(), tx, r, authz.UserActor(id), "installation.setup", "installation", s.secrets.store.Installation, "success"); err != nil {

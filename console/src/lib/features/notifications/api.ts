@@ -25,6 +25,11 @@ export type Rule = Schemas['NotificationRule'];
 export type CreateRuleInput = Schemas['CreateNotificationRuleRequest'];
 export type UpdateRuleInput = Schemas['UpdateNotificationRuleRequest'];
 export type Delivery = Schemas['NotificationDelivery'];
+export type AlertFinding = Schemas['AlertFinding'];
+export type AlertFindingStatus = Schemas['AlertFindingStatus'];
+export type AlertFindingCount = Schemas['AlertFindingCountResponse'];
+export type UpdateAlertFindingInput = Schemas['UpdateAlertFindingRequest'];
+export type AlertFilter = { status?: AlertFindingStatus; event?: RuleEvent; project_id?: string };
 export type DestinationTestView =
   Schemas['NotificationDestinationTest'] | { status: 'pending' | 'missing'; failure?: never };
 
@@ -106,10 +111,69 @@ export const deleteRule = async (value: { id: string; etag: string }, requestId:
     })
   );
 
+export async function updateAlertFinding(finding: AlertFinding, status: AlertFindingStatus): Promise<AlertFinding> {
+  return unwrap(
+    await apiClient.PATCH('/api/v1/notifications/alerts/{alert_finding_id}', {
+      params: { path: { alert_finding_id: finding.id }, header: ifMatch(finding.etag) },
+      body: { status }
+    })
+  );
+}
+
 const root = ['notifications'] as const;
+const alertsRoot = [...root, 'alerts'] as const;
 
 export const notificationQueries = {
   root,
+  alertsRoot,
+  alerts: (filter: AlertFilter = {}, cursor?: string, limit = DEFAULT_PAGE_SIZE) =>
+    queryOptions({
+      queryKey: [
+        ...alertsRoot,
+        'list',
+        filter.status ?? '',
+        filter.event ?? '',
+        filter.project_id ?? '',
+        cursor ?? '',
+        limit
+      ] as const,
+      queryFn: async ({ signal }): Promise<CursorPage<AlertFinding>> =>
+        unwrapPage(
+          await apiClient.GET('/api/v1/notifications/alerts', {
+            params: {
+              query: {
+                limit,
+                cursor,
+                ...(filter.status ? { status: filter.status } : {}),
+                ...(filter.event ? { event: filter.event } : {}),
+                ...(filter.project_id ? { project_id: filter.project_id } : {})
+              }
+            },
+            signal
+          })
+        ),
+      placeholderData: keepPreviousData
+    }),
+  openAlertCount: () =>
+    queryOptions({
+      queryKey: [...alertsRoot, 'count'] as const,
+      queryFn: async ({ signal }): Promise<AlertFindingCount> =>
+        unwrap(await apiClient.GET('/api/v1/notifications/alerts/count', { signal })),
+      staleTime: 30_000,
+      refetchInterval: 60_000
+    }),
+  openAlertPreview: () =>
+    queryOptions({
+      queryKey: [...alertsRoot, 'preview'] as const,
+      queryFn: async ({ signal }): Promise<CursorPage<AlertFinding>> =>
+        unwrapPage(
+          await apiClient.GET('/api/v1/notifications/alerts', {
+            params: { query: { status: 'open', limit: 5 } },
+            signal
+          })
+        ),
+      staleTime: 15_000
+    }),
   destinations: () =>
     queryOptions({
       queryKey: [...root, 'destinations'] as const,
