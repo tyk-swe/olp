@@ -6,6 +6,7 @@ type Theme = 'light' | 'dark';
 const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
 const baseCss = readFileSync(new URL('./base.css', import.meta.url), 'utf8');
 const controlsCss = readFileSync(new URL('./controls.css', import.meta.url), 'utf8');
+const surfacesCss = readFileSync(new URL('./surfaces.css', import.meta.url), 'utf8');
 const segmentedSvelte = readFileSync(new URL('../lib/components/SegmentedRadioGroup.svelte', import.meta.url), 'utf8');
 const switchSvelte = readFileSync(new URL('../lib/components/Switch.svelte', import.meta.url), 'utf8');
 const pricingSourcesSvelte = readFileSync(
@@ -301,6 +302,12 @@ describe('playground alignment, compare ellipsis, and elevated sticky card bars'
       /@media \(max-width: 40rem\),\s*\(hover: none\)\s*\{[\s\S]*\.shortcut-hint\s*\{[^}]*display:\s*none;/
     );
     expect(segmentedSvelte).toMatch(/\.segmented-root\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;/);
+    expect(segmentedSvelte).toMatch(
+      /@media \(max-width: 40rem\)\s*\{[\s\S]*\.segmented-root:where\(:not\(\.icons-only\)\)\s*\{[^}]*display:\s*flex;[^}]*width:\s*100%;[^}]*flex-wrap:\s*wrap;[^}]*overflow-x:\s*visible;/
+    );
+    expect(segmentedSvelte).toMatch(
+      /@media \(max-width: 40rem\)\s*\{[\s\S]*\.segmented-root:where\(:not\(\.icons-only\)\)\s+\.segment\s*\{[^}]*white-space:\s*normal;[^}]*text-align:\s*center;/
+    );
     expect(playgroundCompareViewSvelte).toMatch(
       /<input[\s\S]*class="lane-route-input mono"[\s\S]*title=\{lane\.model \|\| undefined\}/
     );
@@ -484,5 +491,25 @@ describe('prompt panel semantic tokens and primitives', () => {
       expect(styleBlock).not.toMatch(/#[0-9a-f]{3,8}\b/i);
       expect(styleBlock).not.toMatch(/border-radius:\s*\d/);
     }
+  });
+});
+
+describe('bounded mobile card grids and narrow-screen segmented wrapping', () => {
+  it('bounds .stack-card and narrow-viewport single-column grids with minmax(0, 1fr)', () => {
+    expect(surfacesCss).toMatch(/\.stack-card\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s);
+    expect(surfacesCss).toMatch(
+      /@media \(max-width: 40rem\)\s*\{[\s\S]*\.form-card,\s*\.form-card fieldset,\s*\.metric-grid,\s*\.fact-grid-4\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s
+    );
+    expect(surfacesCss).toMatch(
+      /@media \(max-width: 40rem\)\s*\{[\s\S]*\.detail-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s
+    );
+    expect(configurationPanelSvelte).toMatch(/\.import-header\s*\{[^}]*min-width:\s*0;/s);
+  });
+
+  it('keeps icons-only segmented groups excluded from narrow-viewport wrapping while preserving coarse touch height', () => {
+    expect(segmentedSvelte).toContain('class:icons-only={iconsOnly}');
+    expect(segmentedSvelte).toMatch(
+      /@media \(pointer: coarse\)\s*\{[\s\S]*\.segment\s*\{[^}]*min-width:\s*var\(--control-height-touch\);[^}]*min-height:\s*var\(--control-height-touch\);/s
+    );
   });
 });

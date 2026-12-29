@@ -570,6 +570,7 @@
 
   .import-header {
     display: flex;
+    min-width: 0;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
