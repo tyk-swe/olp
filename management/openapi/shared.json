@@ -553,9 +553,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         }
       },
@@ -969,9 +985,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         }
       },
@@ -4870,6 +4902,48 @@
             "pattern": "^[0-9]{1,12}(\\.[0-9]{1,12})?$"
           }
         }
+      },
+      "BudgetThrottlePercent": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 99,
+        "description": "Required in throttle mode. After budget exhaustion each configured request and token rate is reduced to this percentage of its base value, with a minimum of one."
+      },
+      "BudgetThrottleRequestsPerMinute": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 2147483647,
+        "description": "Fallback requests per minute after budget exhaustion if no base request rate is configured. Only valid in throttle mode."
+      },
+      "BudgetThrottleTokensPerMinute": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "int64",
+        "minimum": 1,
+        "maximum": 9007199254740991,
+        "description": "Fallback tokens per minute after budget exhaustion if no base token rate is configured. Only valid in throttle mode."
+      },
+      "BudgetRolloverOverspend": {
+        "type": "boolean",
+        "default": false,
+        "description": "Carry overspend forward as opening spend in the next budget window. Requires a recurring budget."
+      },
+      "BudgetRolloverUnusedCap": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[0-9]{1,12}(?:\\.[0-9]{1,12})?$",
+        "description": "Maximum unused budget amount carried into the next window. Requires a daily, weekly, monthly or custom-duration budget. Null disables unused carryover."
       }
     },
     "securitySchemes": {

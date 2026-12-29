@@ -1,3 +1,10 @@
+import {
+  behaviorForm,
+  behaviorInput,
+  behaviorErrors,
+  type BehaviorField,
+  type BehaviorForm
+} from './budgetBehavior.js';
 import { isPositiveAmount } from '#lib/editing/formats.js';
 import { normalizeDecimal, wholeNumber, type FieldErrors } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
@@ -29,26 +36,25 @@ export function isValidBudgetDuration(raw: string): boolean {
   return seconds >= 60 && seconds <= MAX_BUDGET_DURATION_SECONDS;
 }
 
-export type LimitKey = (typeof limitFields)[number]['key'];
-export type LimitForm = Record<LimitKey | 'cost_basis' | 'enforcement_mode', string>;
+type ValueField = (typeof limitFields)[number]['key'];
+export type LimitKey = ValueField | BehaviorField;
+export type LimitForm = Record<ValueField | 'cost_basis' | 'enforcement_mode', string> & BehaviorForm;
 export const costBasisLabels: Record<NonNullable<AdmissionLimits['cost_basis']>, string> = {
   cost: 'Provider cost',
   charge: 'Consumer charge'
 };
-export const enforcementModeLabels: Record<NonNullable<AdmissionLimits['enforcement_mode']>, string> = {
-  hard: 'Hard cap (HTTP 429)',
-  soft: 'Soft cap (alert only)'
-};
 export function limitForm(limits?: KeyScopedLimits, defaultBasis: 'cost' | '' = 'cost'): LimitForm {
   return {
+    ...behaviorForm(limits),
     ...Object.fromEntries(limitFields.map(({ key }) => [key, limits?.[key]?.toString() ?? ''])),
     cost_basis: limits?.cost_basis ?? defaultBasis,
-    enforcement_mode: limits?.enforcement_mode ?? 'hard'
+    enforcement_mode: limits?.enforcement_mode ?? (defaultBasis ? 'hard' : '')
   } as LimitForm;
 }
 
-export function limitsInput(form: LimitForm): AdmissionLimits {
+export function limitsInput(form: LimitForm, patch = false): AdmissionLimits {
   return {
+    ...behaviorInput(form, form.enforcement_mode, patch),
     ...Object.fromEntries(
       limitFields.map(({ key, kind }) => {
         if (kind === 'numeric') {
@@ -62,7 +68,7 @@ export function limitsInput(form: LimitForm): AdmissionLimits {
       })
     ),
     ...(form.cost_basis === 'cost' || form.cost_basis === 'charge' ? { cost_basis: form.cost_basis } : {}),
-    ...(form.enforcement_mode === 'hard' || form.enforcement_mode === 'soft'
+    ...(form.enforcement_mode === 'hard' || form.enforcement_mode === 'soft' || form.enforcement_mode === 'throttle'
       ? { enforcement_mode: form.enforcement_mode }
       : {})
   };
@@ -98,9 +104,18 @@ function limitError(field: (typeof limitFields)[number], value: string, all: Lim
 }
 
 export function limitErrors(limits: LimitForm): FieldErrors<LimitKey> {
-  return Object.fromEntries(
-    limitFields.map((field) => [field.key, limitError(field, limits[field.key].trim(), limits)])
-  );
+  return {
+    ...Object.fromEntries(limitFields.map((field) => [field.key, limitError(field, limits[field.key].trim(), limits)])),
+    ...behaviorErrors(limits, limits.enforcement_mode, {
+      hasBaseRate: Boolean(limits.requests_per_minute.trim() || limits.tokens_per_minute.trim()),
+      recurring: Boolean(
+        limits.daily_cost_limit.trim() ||
+        limits.weekly_cost_limit.trim() ||
+        limits.monthly_cost_limit.trim() ||
+        (limits.total_cost_limit.trim() && limits.budget_duration.trim())
+      )
+    })
+  };
 }
 
 export function limitsError(limits: LimitForm): string {

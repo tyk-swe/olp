@@ -1,8 +1,10 @@
+import { behaviorServerFields, behaviorForm, behaviorInput, type BehaviorField } from './budgetBehavior.js';
 import { validated } from '#lib/editing/validation.js';
 import type { BudgetPolicy } from './api';
 import { limitErrors, limitForm, limitsInput, type LimitForm } from './limitForm';
 
 export type AggregateBudgetField =
+  | BehaviorField
   | 'daily_cost_limit'
   | 'weekly_cost_limit'
   | 'monthly_cost_limit'
@@ -12,6 +14,7 @@ export type AggregateBudgetField =
 
 export type AggregateBudgetDraft = Pick<
   LimitForm,
+  | BehaviorField
   | 'daily_cost_limit'
   | 'weekly_cost_limit'
   | 'monthly_cost_limit'
@@ -22,6 +25,7 @@ export type AggregateBudgetDraft = Pick<
 >;
 
 export const aggregateBudgetServerFields: Readonly<Record<string, AggregateBudgetField>> = {
+  ...behaviorServerFields,
   daily_cost_limit: 'daily_cost_limit',
   weekly_cost_limit: 'weekly_cost_limit',
   monthly_cost_limit: 'monthly_cost_limit',
@@ -32,6 +36,7 @@ export const aggregateBudgetServerFields: Readonly<Record<string, AggregateBudge
 
 export function aggregateBudgetDraft(policy?: BudgetPolicy | null): AggregateBudgetDraft {
   return {
+    ...behaviorForm(policy),
     cost_basis: policy?.cost_basis ?? 'cost',
     enforcement_mode: policy?.enforcement_mode ?? 'hard',
     daily_cost_limit: policy?.daily_cost_limit ?? '',
@@ -46,6 +51,7 @@ export function aggregateBudgetPolicy(draft: AggregateBudgetDraft): BudgetPolicy
   const input = limitsInput({ ...limitForm(), ...draft });
   return input.daily_cost_limit || input.weekly_cost_limit || input.monthly_cost_limit || input.total_cost_limit
     ? {
+        ...behaviorInput(draft, draft.enforcement_mode),
         daily_cost_limit: input.daily_cost_limit,
         monthly_cost_limit: input.monthly_cost_limit,
         weekly_cost_limit: input.weekly_cost_limit,
@@ -58,5 +64,10 @@ export function aggregateBudgetPolicy(draft: AggregateBudgetDraft): BudgetPolicy
 }
 
 export function validateAggregateBudget(draft: AggregateBudgetDraft) {
-  return validated(limitErrors({ ...limitForm(), ...draft }), () => aggregateBudgetPolicy(draft));
+  const errors = limitErrors({ ...limitForm(), ...draft });
+  const policy = aggregateBudgetPolicy(draft);
+  if (draft.enforcement_mode === 'throttle' && !policy) {
+    return validated({ ...errors, enforcement_mode: 'Set a budget before enabling throttling.' }, () => policy);
+  }
+  return validated(errors, () => policy);
 }

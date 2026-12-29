@@ -73,6 +73,7 @@
   function createdGroupSnapshot(id: string, etag: string, input: CreateBudgetGroupInput): BudgetGroup {
     const now = new Date().toISOString();
     return {
+      ...input,
       id,
       etag,
       name: input.name,
@@ -157,6 +158,7 @@
         if (editingGroup?.id === payload.group.id) {
           editingGroup = {
             ...editingGroup,
+            ...payload.input,
             etag: updated.etag,
             name: payload.input.name ?? editingGroup.name,
             limit_template:
@@ -327,8 +329,13 @@
       </td><td>
         {#if group.enforcement_mode === 'soft'}
           <StatusBadge label="Soft cap" tone="warning" />
+        {:else if group.enforcement_mode === 'throttle'}
+          <StatusBadge label="Throttle" tone="warning" />
         {:else}
           Hard cap
+        {/if}
+        {#if group.rollover_overspend || group.rollover_unused_cap != null}
+          <small>Rollover enabled</small>
         {/if}
       </td><td>
         {formatInteger(group.budget.unpriced_attempts)}

@@ -1,3 +1,11 @@
+import {
+  behaviorForm,
+  behaviorInput,
+  behaviorErrors,
+  behaviorServerFields,
+  type BehaviorForm,
+  type EnforcementMode
+} from '#lib/features/budgets/budgetBehavior.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import {
   namedLimitEditors,
@@ -20,7 +28,7 @@ import type { components } from '#lib/management/schema.js';
 
 export type ApiKeyPolicyInput = CreateApiKeyInput & UpdateApiKeyInput;
 
-export type ApiKeyFormState = {
+export type ApiKeyFormState = BehaviorForm & {
   name: string;
   projectId: string;
   budgetGroupId: string;
@@ -42,7 +50,7 @@ export type ApiKeyFormState = {
   totalCostLimit: string;
   budgetDuration: string;
   costBasis: string;
-  enforcementMode: 'hard' | 'soft';
+  enforcementMode: EnforcementMode;
   expiresAt: string;
   allowProviderState: boolean;
   responseMetadata: boolean;
@@ -85,6 +93,7 @@ export function createApiKeyFormState(editing: ApiKey | null = null): ApiKeyForm
     totalCostLimit: editing?.total_cost_limit ?? editing?.budget.total?.limit ?? '',
     budgetDuration: editing?.budget_duration ?? '',
     costBasis: editing?.cost_basis ?? '',
+    ...behaviorForm(editing),
     enforcementMode: editing?.enforcement_mode ?? 'hard',
     expiresAt: editing?.expires_at ? dateTimeLocalValue(editing.expires_at) : '',
     allowProviderState: editing?.allow_provider_state ?? false,
@@ -153,6 +162,7 @@ export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey |
       ? { cost_basis: state.costBasis as CreateApiKeyInput['cost_basis'] }
       : {}),
     enforcement_mode: state.enforcementMode,
+    ...behaviorInput(state, state.enforcementMode, Boolean(editing)),
     expires_at: state.expiresAt ? new Date(state.expiresAt).toISOString() : null,
     allow_provider_state: state.allowProviderState,
     response_metadata: state.responseMetadata,
@@ -189,6 +199,7 @@ export const serverFields = {
   total_cost_limit: 'totalCostLimit',
   budget_duration: 'budgetDuration',
   enforcement_mode: 'enforcementMode',
+  ...behaviorServerFields,
   priority: 'priority',
   max_priority: 'maxPriority',
   rotation_interval_days: 'rotationIntervalDays',
@@ -256,6 +267,15 @@ export function compileApiKeyPolicy(
     ...routeError,
     ...validated,
     ...numericErrors,
+    ...behaviorErrors(form, form.enforcementMode, {
+      hasBaseRate: Boolean(form.requestsPerMinute.trim() || form.tokensPerMinute.trim()),
+      recurring: Boolean(
+        form.dailyCostLimit.trim() ||
+        form.weeklyCostLimit.trim() ||
+        form.monthlyCostLimit.trim() ||
+        (form.totalCostLimit.trim() && form.budgetDuration.trim())
+      )
+    }),
     ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {})
   };
   const rotationError = form.rotationIntervalDays.trim()

@@ -20,10 +20,17 @@
     projectKeys,
     type ProjectEndUser
   } from '#lib/domain/projects/api.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { isSha256Hex } from '#lib/editing/validation.js';
+  import { isSha256Hex, type FieldErrors } from '#lib/editing/validation.js';
   import LimitFields from '#lib/features/budgets/LimitFields.svelte';
-  import { limitForm, limitsError, limitsInput, type LimitForm } from '#lib/features/budgets/limitForm.js';
+  import {
+    limitForm,
+    limitErrors,
+    limitsInput,
+    type LimitForm,
+    type LimitKey
+  } from '#lib/features/budgets/limitForm.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
   import { validRouteSlug } from '#lib/routeIdentity.js';
@@ -75,6 +82,8 @@
   let customLimits = $state<LimitForm>(limitForm(undefined, ''));
   let blocked = $state(false);
   let formError = $state('');
+  let revealLimits = $state(false);
+  let customErrors = $state<FieldErrors<LimitKey>>({});
   let initialSnapshot = $state('');
 
   const currentSnapshot = $derived(JSON.stringify({ identifier, limitTemplate, customLimits, blocked }));
@@ -106,6 +115,8 @@
     editing = null;
     identifier = '';
     limitTemplate = '';
+    revealLimits = false;
+    customErrors = {};
     customLimits = limitForm(undefined, '');
     blocked = false;
     formError = '';
@@ -118,6 +129,8 @@
     editing = entry;
     identifier = entry.end_user_digest;
     limitTemplate = entry.limit_template ?? '';
+    revealLimits = false;
+    customErrors = {};
     customLimits = limitForm(entry.limits, '');
     blocked = entry.blocked;
     formError = '';
@@ -135,6 +148,10 @@
     if (l.daily_cost_limit) parts.push(`$${l.daily_cost_limit}/d`);
     if (l.weekly_cost_limit) parts.push(`$${l.weekly_cost_limit}/w`);
     if (l.monthly_cost_limit) parts.push(`$${l.monthly_cost_limit}/mo`);
+    if (l.total_cost_limit) parts.push(`$${l.total_cost_limit}/${l.budget_duration ?? 'lifetime'}`);
+    if (l.enforcement_mode === 'throttle') parts.push('Throttle');
+    if (l.enforcement_mode === 'soft') parts.push('Soft cap');
+    if (l.rollover_overspend || l.rollover_unused_cap != null) parts.push('Rollover');
     return parts.length > 0 ? parts.join(' · ') : 'Project defaults';
   }
 
@@ -148,9 +165,10 @@
       formError = 'Enter a valid budget tier name.';
       return;
     }
-    const limitErr = limitsError(customLimits);
-    if (limitErr) {
-      formError = limitErr;
+    customErrors = limitErrors(customLimits);
+    if (Object.values(customErrors).some(Boolean)) {
+      revealLimits = true;
+      await focusFormError(event.currentTarget as HTMLFormElement);
       return;
     }
 
@@ -424,9 +442,18 @@
           disabled={saveMutation.busy}
         />
 
-        <Advanced label="Custom limit overrides">
+        <Advanced label="Custom limit overrides" open={revealLimits}>
           <p class="section-help">Optional limits tighten the selected tier or override project defaults.</p>
-          <LimitFields allowInheritedBasis bind:form={customLimits} prefix={`project-${projectId}-end-user-dialog`} />
+          <fieldset disabled={saveMutation.busy}>
+            <legend class="sr-only">Custom limit overrides</legend>
+            <LimitFields
+              allowInheritedBasis
+              errors={customErrors}
+              onchange={() => (customErrors = {})}
+              bind:form={customLimits}
+              prefix={`project-${projectId}-end-user-dialog`}
+            />
+          </fieldset>
         </Advanced>
 
         <FormErrorSummary message={formError || saveMutation.error} />
