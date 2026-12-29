@@ -2929,7 +2929,14 @@
             "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IfMatch"
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "Current build ETag",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "requestBody": {
@@ -2951,7 +2958,12 @@
                 }
               }
             },
-            "description": "Code-mode management result"
+            "description": "Code-mode management result",
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            }
           },
           "400": {
             "$ref": "./shared.json#/components/responses/BadRequest"

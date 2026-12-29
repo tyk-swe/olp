@@ -74,7 +74,7 @@ A pool may hold accounts of several adapters, and a route may list models from a
 
 ## Operator workflow
 
-Code accounts, pools, routes, and budgets are project-owned (`configure` + project change authority, `Idempotency-Key` on creates, allowance reads, publications and binding retirements, `If-Match` on updates, drain and publication). All lifecycle actions avoid synthetic inference.
+Code accounts, pools, routes, and budgets are project-owned and require `configure` and project change authority. For [safe retries and concurrent edits](access.md#mutation-and-audit-boundaries), use the optional `Idempotency-Key` header on creates, allowance reads, publications and binding retirements, and `If-Match` on updates, drain and publication. All lifecycle actions avoid synthetic inference.
 
 1. **Enroll or import credentials**: Enroll via the provider's plugin grant flow (Codex device sign-in; Claude headless `code#state` callback; Antigravity headless Google PKCE with operator `client_id` and masked `{"callback_url","client_secret"}`; OpenCode Go and coding plans paste a vendor key stored with a SHA-256 principal fingerprint). For one-time migration of existing local credentials (stop using local copies after import; OLP owns refresh afterward), use the import endpoint or console action:
 

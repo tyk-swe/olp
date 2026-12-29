@@ -21,14 +21,14 @@ the catalog certifies a model or prices an attempt without a published revision.
 
 ## Format
 
-The document is `openllmproxy.dev/catalog/v2`, defined by
+The document is limited to 8 MiB and uses `openllmproxy.dev/catalog/v2`, defined by
 [`internal/providers/catalog/schema.json`](../../internal/providers/catalog/schema.json).
 
 | Member | Contents |
 | --- | --- |
 | `published_at` | Orders catalogs so a refresh never accepts an older one. |
 | `currency` | The currency of every price. |
-| `estimation` | Token-estimation factors for model families without a public tokenizer, each measured against the vendor's own counts. |
+| `estimation` | Positive decimal factors for `anthropic`, `gemini` or `other`, with at most one entry per family. |
 | `vendors[].id` | An OLP vendor identifier, as `GET /api/v1/provider-vendors` lists. |
 | `vendors[].models[]` | The model identifier the vendor's API is sent, its aliases, an `organization/model` canonical identity, context and output limits, input and output modalities, documented capability hints, and documented deprecation and retirement dates. |
 | `prices[]` | One price per operation. A [pricing revision](../operate/pricing.md#price-components) can include token, training, storage, cached token-hour and container session rates, media or search units, per-request and tool fees, input-token tiers, time windows and a batch multiplier. |
@@ -57,9 +57,14 @@ Each `unrepresentable[].component` value names one of the structures below.
 | `unpublished_rates` | Rates a vendor names but does not publish. |
 | `video_input` | Video input rates distinct from image input, because video tokens are metered as image shares. |
 
-Every model needs a price. Prices are decimal strings with no redundant zeros.
-Cached input and cache writes require a base input rate. Cache storage can be
-priced on its own. Tiers must use the same per-million rates as their entry,
+Every model needs a price. Prices are non-negative decimal strings with up to
+12 digits on each side of the decimal point and no redundant zeros. A
+`tool_calls` map holds 1 to 16 fees. Each tool name starts with an ASCII
+letter or digit and allows up to 128 characters in total, including letters,
+digits, periods, underscores, colons and hyphens.
+Cached text input and cache writes require a base input rate. The catalog
+accepts cached audio input, cached image input, cache storage or a batch
+multiplier on its own. Tiers must use the same per-million rates as their entry,
 with positive thresholds in strictly increasing order. Time windows cannot
 overlap on a shared day. Identifiers and aliases must be unique within a vendor.
 Observation dates cannot be later than publication.
@@ -74,8 +79,8 @@ stated count because a tier applies above its threshold.
 
 A signature covers the exact bytes of the document, so anyone can verify it
 without reproducing an encoding. The canonical form is two-space indented JSON
-with a trailing newline, members in schema order, every list sorted and times in
-UTC to the second. `make catalog` rewrites the catalog canonically, and CI
+with a trailing newline, members in [Go declaration order](../../internal/providers/catalog/catalog.go),
+sorted lists and times in UTC to the second. `make catalog` rewrites the catalog canonically, and CI
 refuses one that is not.
 
 The signature file beside the document, `catalog.json.sig`, holds one Ed25519
@@ -103,8 +108,9 @@ A development signature has this form.
 ```
 
 Verification ignores keys the binary does not trust, requires at least one
-trusted key, and requires every trusted key's signature to verify. Every process
-mode and `olp doctor` refuse to start when the embedded catalog does not verify.
+trusted signature and checks every signature from a trusted key present in
+the file. The `all`, `gateway`, `control` and `worker` modes fail startup if
+the embedded catalog fails verification. The same check runs in `olp doctor`.
 
 ## Signing keys
 
@@ -169,8 +175,8 @@ To rotate a release key, follow these steps.
 
 If a key is compromised, remove it from `releaseKeys()`, sign with a new key and
 release. Installations on older binaries keep trusting the compromised key until
-they upgrade, while the anti-rollback check and the human publish step for
-prices bound what a forged catalog can do meanwhile.
+they upgrade. Review sources with `auto_publish` enabled because a changed
+snapshot can publish prices without a manual approval.
 
 ## Coverage
 
@@ -256,7 +262,11 @@ error on `stderr` (writing nothing to `stdout`) when none of the vendor API key
 environment variables are set. In CI, this halts the job before the
 `Update the catalog-drift issue` step runs so missing or revoked credentials do
 not overwrite the open drift issue. To run an offline retirement and 90-day
-staleness check locally without live vendor API keys, pass `-allow-no-keys`:
+staleness check locally, unset the listing credentials and pass
+`-allow-no-keys`. The flag permits an empty credential set but still queries any
+vendor with a configured key. The workflow maps its `OLP_LIVE_*` secrets to
+the [command's environment variables](../../cmd/catalogdrift/main.go), such as
+`OPENAI_API_KEY` and `GEMINI_API_KEY`.
 
 ```sh
 go run ./cmd/catalogdrift -allow-no-keys

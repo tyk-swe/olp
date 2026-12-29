@@ -78,7 +78,7 @@
         ],
         "parameters": [
           {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "requestBody": {
@@ -104,6 +104,9 @@
             "headers": {
               "ETag": {
                 "$ref": "./shared.json#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "./shared.json#/components/headers/Location"
               }
             }
           },
@@ -199,10 +202,16 @@
             "$ref": "#/components/parameters/EvalDatasetIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IfMatch"
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Ignored. The update issues a new ETag without comparing the previous value.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -210,7 +219,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EvalDatasetWrite"
+                "$ref": "#/components/schemas/EvalDatasetUpdate"
               }
             }
           }
@@ -241,16 +250,10 @@
             "description": "Not visible"
           },
           "409": {
-            "description": "Conflicting dataset name"
-          },
-          "412": {
-            "description": "Stale ETag"
+            "description": "Conflicting dataset name or change of owning project"
           },
           "422": {
             "description": "Invalid dataset"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -279,7 +282,7 @@
             "$ref": "#/components/parameters/EvalDatasetIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "responses": {
@@ -305,7 +308,7 @@
           "evals"
         ],
         "summary": "list evaluation dataset items",
-        "description": "List test cases in an evaluation dataset.",
+        "description": "Return up to 500 test cases in ascending creation time and ID order. There is no next page.",
         "security": [
           {
             "sessionCookie": [
@@ -323,10 +326,22 @@
             "$ref": "#/components/parameters/EvalDatasetIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/PageCursor"
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Ignored. The server returns the first 500 items at most.",
+            "schema": {
+              "type": "string"
+            }
           },
           {
-            "$ref": "./shared.json#/components/parameters/PageLimit"
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Ignored. The server returns the first 500 items at most.",
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -376,7 +391,7 @@
             "$ref": "#/components/parameters/EvalDatasetIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "requestBody": {
@@ -444,7 +459,7 @@
             "$ref": "#/components/parameters/EvalDatasetItemIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "requestBody": {
@@ -510,7 +525,7 @@
             "$ref": "#/components/parameters/EvalDatasetItemIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "responses": {
@@ -536,7 +551,7 @@
           "evals"
         ],
         "summary": "list evaluation runs",
-        "description": "List evaluation runs visible to the caller, optionally filtered by prompt_id or dataset_id.",
+        "description": "List visible evaluation runs, optionally filtered by project_id, prompt_id or dataset_id.",
         "security": [
           {
             "sessionCookie": [
@@ -555,6 +570,9 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
             "name": "prompt_id",
@@ -591,6 +609,9 @@
           },
           "403": {
             "description": "Outside caller authority"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         }
       },
@@ -600,7 +621,7 @@
           "evals"
         ],
         "summary": "start evaluation run",
-        "description": "Start a bounded background evaluation run for a prompt revision against a dataset and route.",
+        "description": "Start a background evaluation run for a published prompt revision. Requires playground in addition to configure and project change authority. The dataset must be nonempty and belong to the same project as the active prompt.",
         "security": [
           {
             "sessionCookie": [
@@ -616,7 +637,7 @@
         ],
         "parameters": [
           {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "requestBody": {
@@ -630,13 +651,18 @@
           }
         },
         "responses": {
-          "202": {
-            "description": "Evaluation run accepted",
+          "201": {
+            "description": "Evaluation run created and queued",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EvalRun"
                 }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "./shared.json#/components/headers/Location"
               }
             }
           },
@@ -647,10 +673,10 @@
             "description": "Outside caller authority"
           },
           "404": {
-            "description": "Dataset or prompt revision not visible"
+            "description": "Dataset not visible or prompt not found"
           },
           "422": {
-            "description": "Invalid evaluation run configuration"
+            "description": "Invalid run configuration, empty dataset, inactive or cross-project prompt, or revision not published for this prompt"
           }
         }
       }
@@ -729,12 +755,12 @@
             "$ref": "#/components/parameters/EvalRunIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "responses": {
           "200": {
-            "description": "Cancelled evaluation run",
+            "description": "Current run, marked cancelled if it was queued or running",
             "content": {
               "application/json": {
                 "schema": {
@@ -783,6 +809,15 @@
         "schema": {
           "type": "string",
           "format": "uuid"
+        }
+      },
+      "EvalIdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Ignored by evaluation handlers. Repeating a request can create a second dataset, item or run.",
+        "schema": {
+          "type": "string"
         }
       }
     },
@@ -852,6 +887,28 @@
           "project_id",
           "name"
         ]
+      },
+      "EvalDatasetUpdate": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "description": "Omit project_id to keep the current project. The dataset cannot move to a different project."
       },
       "EvalDatasetList": {
         "type": "object",
@@ -945,18 +1002,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EvalDatasetItem"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ]
+            },
+            "maxItems": 500
           }
         },
         "required": [
-          "items",
-          "next_cursor"
+          "items"
         ]
       },
       "EvalGraderConfig": {
@@ -1054,25 +1105,31 @@
             "format": "uuid"
           },
           "route_slug": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           },
           "graders": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EvalGraderConfig"
             },
-            "maxItems": 16
+            "maxItems": 16,
+            "description": "An omitted or empty list uses one exact_match grader."
           },
           "max_items": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 500
+            "minimum": 0,
+            "maximum": 500,
+            "default": 100,
+            "description": "Zero also selects the default of 100 items."
           },
           "max_cost_usd": {
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "exclusiveMinimum": 0
           }
         },
         "required": [

@@ -20,14 +20,14 @@ A route backing a retrieval binding must allow `retrieval`, run in `transformed`
 
 ## Managing retrieval bindings
 
-Retrieval bindings are project-owned management resources managed through six endpoints under `/api/v1/retrieval-bindings`. Every update creates a new immutable revision while preserving earlier revisions for auditability. All mutations require `Idempotency-Key`, and `PUT` and `DELETE` require `If-Match` carrying the latest observed `ETag`. Every create, update, or retirement advances the gateway authority generation so serving replicas pick up grant changes and retirements promptly.
+Retrieval bindings are project-owned management resources managed through six endpoints under `/api/v1/retrieval-bindings`. Every update creates a new immutable revision while preserving earlier revisions for auditability. All mutations accept an optional `Idempotency-Key` for replay. On `PUT` and `DELETE`, send the latest observed `ETag` in `If-Match` to reject stale writes. Every create, update, or retirement advances the gateway authority generation so serving replicas pick up grant changes and retirements promptly.
 
 | Method and path | Required authority | Behavior |
 | --- | --- | --- |
 | `GET /api/v1/retrieval-bindings` | `read` | Cursor-paginated list of active (non-retired) bindings visible to the caller's authorized projects. |
 | `POST /api/v1/retrieval-bindings` | `configure` and project change | Creates a binding and its first immutable revision (max body 64 KiB). Returns HTTP 201 with `ETag` and `Location`. |
 | `GET /api/v1/retrieval-bindings/{binding_id}` | `read` and project view | Returns the current binding revision and `ETag`. |
-| `PUT /api/v1/retrieval-bindings/{binding_id}` | `configure` and project change | Validates the updated definition and saves the next immutable revision. Requires `If-Match`. |
+| `PUT /api/v1/retrieval-bindings/{binding_id}` | `configure` and project change | Validates the updated definition and saves the next immutable revision. |
 | `DELETE /api/v1/retrieval-bindings/{binding_id}` | `configure` and project change | Retires the binding, returning HTTP 204. Retired history remains readable and cannot be modified (HTTP 409 `retrieval_binding_retired`). |
 | `GET /api/v1/retrieval-bindings/{binding_id}/revisions/{revision_id}` | `read` and project view | Reads a retained immutable revision definition by UUID. |
 

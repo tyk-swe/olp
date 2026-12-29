@@ -44,11 +44,6 @@
                   "$ref": "#/components/schemas/GuardrailListResponse"
                 }
               }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "./shared.json#/components/headers/ETag"
-              }
             }
           },
           "401": {
@@ -108,6 +103,9 @@
             "headers": {
               "ETag": {
                 "$ref": "./shared.json#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "./shared.json#/components/headers/Location"
               }
             }
           },
@@ -120,14 +118,8 @@
           "409": {
             "description": "Definition conflict"
           },
-          "412": {
-            "description": "Stale observation"
-          },
           "422": {
             "description": "Invalid definition"
-          },
-          "428": {
-            "description": "Missing observation"
           }
         }
       }
@@ -251,9 +243,6 @@
           },
           "422": {
             "description": "Invalid definition"
-          },
-          "428": {
-            "description": "Missing observation"
           }
         }
       },
@@ -304,9 +293,6 @@
           },
           "422": {
             "description": "Invalid definition"
-          },
-          "428": {
-            "description": "Missing observation"
           }
         }
       }
@@ -396,6 +382,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
             "description": "Invalid or incompatible guardrail"
@@ -521,6 +510,14 @@
                   "$ref": "#/components/schemas/GuardrailPolicy"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "./shared.json#/components/headers/Location"
+              }
             }
           },
           "401": {
@@ -580,6 +577,11 @@
                   "$ref": "#/components/schemas/GuardrailPolicy"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
             }
           },
           "401": {
@@ -620,13 +622,18 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "Success",
+          "200": {
+            "description": "Updated guardrail policy",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GuardrailPolicy"
                 }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -638,6 +645,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
             "description": "Invalid or incompatible guardrail"
@@ -696,6 +706,9 @@
           "404": {
             "description": "Not found"
           },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
           "422": {
             "description": "Invalid or incompatible guardrail"
           }
@@ -739,6 +752,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/GuardrailPolicy"
                 }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -796,6 +814,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
             "description": "Invalid or incompatible guardrail"
@@ -1041,6 +1062,9 @@
           "404": {
             "description": "Not found"
           },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
           "422": {
             "description": "Invalid or incompatible guardrail"
           }
@@ -1141,6 +1165,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
             "description": "Invalid or incompatible guardrail"
@@ -1682,14 +1709,8 @@
           "409": {
             "description": "Credential is referenced by a retained definition"
           },
-          "412": {
-            "description": "Stale credential ETag"
-          },
           "422": {
             "description": "Invalid or incompatible guardrail"
-          },
-          "428": {
-            "description": "If-Match is required"
           }
         },
         "parameters": [
@@ -1700,7 +1721,13 @@
             "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IfMatch"
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Included in the replay fingerprint. Deletion checks retained references without comparing the ETag.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -2101,21 +2128,29 @@
         "properties": {
           "id": {
             "type": "string",
+            "description": "Unique within the submitted segments.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/-]*$",
             "minLength": 1,
             "maxLength": 128
           },
           "role": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 32 UTF-8 bytes.",
+            "maxLength": 32
           },
           "text": {
             "type": "string",
             "maxLength": 8388608
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 32 UTF-8 bytes.",
+            "maxLength": 32
           },
           "tool_name": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 128 UTF-8 bytes.",
+            "maxLength": 128
           },
           "untrusted": {
             "type": "boolean"
@@ -2277,7 +2312,7 @@
             "items": {
               "$ref": "./shared.json#/components/schemas/GuardrailEvidence"
             },
-            "maxItems": 512
+            "maxItems": 128
           },
           "blocked": {
             "type": "boolean"
@@ -2375,7 +2410,7 @@
             "items": {
               "$ref": "./shared.json#/components/schemas/GuardrailEvidence"
             },
-            "maxItems": 512
+            "maxItems": 128
           },
           "segments": {
             "type": "array",

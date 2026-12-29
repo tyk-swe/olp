@@ -65,7 +65,7 @@
               "name": "model",
               "in": "path",
               "required": true,
-              "description": "Published route slug",
+              "description": "Published route slug, including a literal wildcard such as team/* or a concrete model such as team/assistant.",
               "schema": {
                 "type": "string"
               }
@@ -180,7 +180,7 @@
               "name": "model",
               "in": "path",
               "required": true,
-              "description": "Published route slug",
+              "description": "Published route slug, including a literal wildcard such as team/* or a concrete model such as team/assistant.",
               "schema": {
                 "type": "string"
               }
@@ -301,7 +301,7 @@
               "name": "model",
               "in": "path",
               "required": true,
-              "description": "Published route slug",
+              "description": "Published route slug, including a literal wildcard such as team/* or a concrete model such as team/assistant.",
               "schema": {
                 "type": "string"
               }
@@ -422,7 +422,7 @@
               "name": "model",
               "in": "path",
               "required": true,
-              "description": "Published route slug",
+              "description": "Published route slug, including a literal wildcard such as team/* or a concrete model such as team/assistant.",
               "schema": {
                 "type": "string"
               }
@@ -476,10 +476,13 @@
       "post": {
         "operationId": "exportTraces",
         "summary": "Export OTLP traces",
-        "description": "Accept an OTLP/HTTP protobuf trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to one MiB after decompression and 256 spans, with at most 32 allowlisted attributes per span and 60 batches per minute per key. Identity and gzip encodings are supported. Failures contain a protobuf google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.",
+        "description": "Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.",
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "TraceAPIKey": []
           }
         ],
         "parameters": [
@@ -491,7 +494,11 @@
               "type": "string",
               "enum": [
                 "identity",
-                "gzip"
+                "gzip",
+                "x-gzip",
+                "deflate",
+                "br",
+                "zstd"
               ]
             }
           }
@@ -503,6 +510,13 @@
               "schema": {
                 "type": "string",
                 "format": "binary"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "OTLP ExportTraceServiceRequest with hexadecimal trace IDs (32 characters) and span IDs (16 characters).",
+                "additionalProperties": true
               }
             }
           }
@@ -516,16 +530,26 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceSuccess"
+                }
               }
             }
           },
           "400": {
-            "description": "Invalid protobuf, span or batch size",
+            "description": "Invalid encoded body, OTLP batch, span or attribute, or more than 2,048 spans",
             "content": {
               "application/x-protobuf": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceError"
                 }
               }
             }
@@ -538,6 +562,11 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceError"
+                }
               }
             }
           },
@@ -549,16 +578,26 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceError"
+                }
               }
             }
           },
           "413": {
-            "description": "The trace batch exceeds one MiB",
+            "description": "The trace batch exceeds 4 MiB after decompression",
             "content": {
               "application/x-protobuf": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceError"
                 }
               }
             }
@@ -571,6 +610,11 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceError"
+                }
               }
             }
           },
@@ -582,6 +626,11 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceError"
+                }
               }
             }
           },
@@ -592,6 +641,11 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceError"
                 }
               }
             }
@@ -801,14 +855,23 @@
               }
             }
           },
+          "400": {
+            "description": "The request does not satisfy the caller's identity requirements"
+          },
           "401": {
             "description": "The bearer credential is invalid"
+          },
+          "403": {
+            "description": "The caller lacks the agents scope or access is denied by policy"
           },
           "404": {
             "description": "The agent is unavailable to this principal"
           },
           "502": {
-            "description": "The agent card or upstream request failed"
+            "description": "The upstream agent card is unavailable"
+          },
+          "503": {
+            "description": "The serving release or current key authority is unavailable"
           }
         }
       }
@@ -817,7 +880,7 @@
       "post": {
         "operationId": "callA2AAgent",
         "summary": "Send a message to or read, cancel, and subscribe to a task from a published A2A agent",
-        "description": "Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.",
+        "description": "Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.",
         "parameters": [
           {
             "name": "agent",
@@ -856,17 +919,20 @@
               },
               "text/event-stream": {
                 "schema": {
-                  "type": "string"
-                },
-                "description": "Server-sent A2A JSON-RPC events, in upstream order. Oversized events and revoked authorization produce an error frame."
+                  "type": "string",
+                  "description": "Server-sent A2A JSON-RPC events in upstream order. Oversized events and revoked authorization produce an error frame."
+                }
               }
             }
           },
           "400": {
-            "description": "The A2A version does not match the published protocol or the request is invalid"
+            "description": "The request does not satisfy the caller's identity requirements"
           },
           "401": {
             "description": "The bearer credential is invalid"
+          },
+          "403": {
+            "description": "The caller lacks the agents scope or access is denied by policy"
           },
           "404": {
             "description": "The agent is unavailable to this principal"
@@ -874,8 +940,8 @@
           "415": {
             "description": "The requested binding is not JSON-RPC over HTTP"
           },
-          "502": {
-            "description": "The agent card or upstream request failed"
+          "503": {
+            "description": "The serving release or current key authority is unavailable"
           }
         }
       }
@@ -1395,12 +1461,15 @@
         },
         "responses": {
           "200": {
-            "description": "Provider stream or WorkflowApprovalPause requiring explicit client approval. A streamed pause carries the pause object in the top-level olp_approval field.",
+            "description": "A streamed JSON array of chunks by default, or server-sent events with alt=sse. A workflow approval pause always uses server-sent events with the pause object in the top-level olp_approval field.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
                 }
               },
               "text/event-stream": {
@@ -1492,6 +1561,16 @@
             }
           },
           {
+            "name": "alt",
+            "in": "query",
+            "description": "Select the stream format. Empty, repeated or unsupported values return HTTP 400.",
+            "schema": {
+              "type": "string",
+              "enum": ["json", "sse"],
+              "default": "json"
+            }
+          },
+          {
             "name": "X-OLP-Agent-Identity",
             "in": "header",
             "required": false,
@@ -1524,6 +1603,12 @@
           "name": "key",
           "description": "API key with models_read scope."
         },
+      "TraceAPIKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Api-Key",
+        "description": "Project API key with traces_write scope."
+      },
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
@@ -2003,8 +2088,7 @@
         "type": "object",
         "required": [
           "id",
-          "label",
-          "variables"
+          "label"
         ],
         "properties": {
           "id": {
@@ -2014,9 +2098,20 @@
           },
           "variables": {
             "type": "object",
+            "description": "Supply all variables required by the selected revision. JSON primitives render as text. The generated Go client accepts string values.",
+            "x-go-type": "map[string]string",
+            "x-go-type-skip-optional-pointer": true,
             "additionalProperties": {
-              "type": "string"
+              "oneOf": [
+                {"type": "string", "nullable": true},
+                {"type": "number"},
+                {"type": "boolean"}
+              ]
             }
+          },
+          "affinity_key": {
+            "type": "string",
+            "description": "Stable key for weighted label selection. Takes precedence over X-Prompt-Affinity, then X-Session-Affinity, then the request ID."
           },
           "label": {
             "type": "string",
@@ -2032,8 +2127,7 @@
         "type": "object",
         "required": [
           "id",
-          "revision_id",
-          "variables"
+          "revision_id"
         ],
         "properties": {
           "id": {
@@ -2043,8 +2137,15 @@
           },
           "variables": {
             "type": "object",
+            "description": "Supply all variables required by the selected revision. JSON primitives render as text. The generated Go client accepts string values.",
+            "x-go-type": "map[string]string",
+            "x-go-type-skip-optional-pointer": true,
             "additionalProperties": {
-              "type": "string"
+              "oneOf": [
+                {"type": "string", "nullable": true},
+                {"type": "number"},
+                {"type": "boolean"}
+              ]
             }
           },
           "revision_id": {
@@ -2317,6 +2418,25 @@
           }
         }
       },
+      "TraceSuccess": {
+        "type": "object",
+        "description": "An empty JSON object for an accepted OTLP batch.",
+        "additionalProperties": false
+      },
+      "TraceError": {
+        "type": "object",
+        "description": "JSON representation of google.rpc.Status.",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
+      },
       "InferenceError": {
         "type": "object",
         "required": [
@@ -2353,8 +2473,7 @@
         "type": "object",
         "required": [
           "id",
-          "label",
-          "variables"
+          "label"
         ],
         "properties": {
           "id": {
@@ -2364,9 +2483,20 @@
           },
           "variables": {
             "type": "object",
+            "description": "Supply all variables required by the selected revision. JSON primitives render as text. The generated Go client accepts string values.",
+            "x-go-type": "map[string]string",
+            "x-go-type-skip-optional-pointer": true,
             "additionalProperties": {
-              "type": "string"
+              "oneOf": [
+                {"type": "string", "nullable": true},
+                {"type": "number"},
+                {"type": "boolean"}
+              ]
             }
+          },
+          "affinity_key": {
+            "type": "string",
+            "description": "Stable key for weighted label selection. Takes precedence over X-Prompt-Affinity, then X-Session-Affinity, then the request ID."
           },
           "label": {
             "type": "string",
@@ -2382,8 +2512,7 @@
         "type": "object",
         "required": [
           "id",
-          "revision_id",
-          "variables"
+          "revision_id"
         ],
         "properties": {
           "id": {
@@ -2393,8 +2522,15 @@
           },
           "variables": {
             "type": "object",
+            "description": "Supply all variables required by the selected revision. JSON primitives render as text. The generated Go client accepts string values.",
+            "x-go-type": "map[string]string",
+            "x-go-type-skip-optional-pointer": true,
             "additionalProperties": {
-              "type": "string"
+              "oneOf": [
+                {"type": "string", "nullable": true},
+                {"type": "number"},
+                {"type": "boolean"}
+              ]
             }
           },
           "revision_id": {

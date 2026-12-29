@@ -4,30 +4,37 @@ import (
 	"encoding/json"
 	"testing"
 
+	public "github.com/tyk-swe/olp/guardrails"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/management"
 )
 
-func TestVocabularyMatchesManagementContract(t *testing.T) {
-	checkVocabulary(t, publishedEnum(t, "GuardrailPolicyEntry", "phase"), map[guardrail.Phase]contract.GuardrailPolicyEntryPhase{
+func TestVocabularyMatchesPublishedContracts(t *testing.T) {
+	phases := map[guardrail.Phase]contract.GuardrailPolicyEntryPhase{
 		guardrail.Input:         contract.GuardrailPolicyEntryPhaseInput,
 		guardrail.InputParallel: contract.GuardrailPolicyEntryPhaseInputParallel,
 		guardrail.Output:        contract.GuardrailPolicyEntryPhaseOutput,
 		guardrail.OutputStream:  contract.GuardrailPolicyEntryPhaseOutputStream,
 		guardrail.OutputAsync:   contract.GuardrailPolicyEntryPhaseOutputAsync,
-	})
-	checkVocabulary(t, publishedEnum(t, "GuardrailPolicyEntry", "action"), map[guardrail.Action]contract.GuardrailPolicyEntryAction{
+	}
+	for _, name := range []string{"GuardrailPolicyEntry", "GuardrailApplyInput", "GuardrailCompareInput", "GuardrailEvidence"} {
+		checkVocabulary(t, publishedEnum(t, management.Document, name, "phase"), phases)
+	}
+	for _, name := range []string{"GuardrailApplyInput", "GuardrailEvidence"} {
+		checkVocabulary(t, publishedEnum(t, public.Document, name, "phase"), phases)
+	}
+	checkVocabulary(t, publishedEnum(t, management.Document, "GuardrailPolicyEntry", "action"), map[guardrail.Action]contract.GuardrailPolicyEntryAction{
 		guardrail.Block:    contract.GuardrailPolicyEntryActionBlock,
 		guardrail.Redact:   contract.GuardrailPolicyEntryActionRedact,
 		guardrail.Mask:     contract.GuardrailPolicyEntryActionMask,
 		guardrail.Annotate: contract.GuardrailPolicyEntryActionAnnotate,
 	})
-	checkVocabulary(t, publishedEnum(t, "CreateGuardrailRequest", "on_error"), map[guardrail.OnError]contract.CreateGuardrailRequestOnError{
+	checkVocabulary(t, publishedEnum(t, management.Document, "CreateGuardrailRequest", "on_error"), map[guardrail.OnError]contract.CreateGuardrailRequestOnError{
 		guardrail.FailClosed: contract.CreateGuardrailRequestOnErrorFailClosed,
 		guardrail.FailOpen:   contract.CreateGuardrailRequestOnErrorFailOpen,
 	})
-	checkVocabulary(t, publishedEnum(t, "GuardrailEvidence", "outcome"), map[guardrail.Outcome]contract.GuardrailEvidenceOutcome{
+	checkVocabulary(t, publishedEnum(t, management.Document, "GuardrailEvidence", "outcome"), map[guardrail.Outcome]contract.GuardrailEvidenceOutcome{
 		guardrail.Passed:       contract.GuardrailEvidenceOutcomePassed,
 		guardrail.Blocked:      contract.GuardrailEvidenceOutcomeBlocked,
 		guardrail.Redacted:     contract.GuardrailEvidenceOutcomeRedacted,
@@ -38,7 +45,7 @@ func TestVocabularyMatchesManagementContract(t *testing.T) {
 		guardrail.FailedClosed: contract.GuardrailEvidenceOutcomeFailedClosed,
 		guardrail.Skipped:      contract.GuardrailEvidenceOutcomeSkipped,
 	})
-	checkVocabulary(t, publishedEnum(t, "GuardrailAttachment", "scope"), map[guardrail.Scope]contract.GuardrailAttachmentScope{
+	checkVocabulary(t, publishedEnum(t, management.Document, "GuardrailAttachment", "scope"), map[guardrail.Scope]contract.GuardrailAttachmentScope{
 		guardrail.InstallationScope: contract.GuardrailAttachmentScopeInstallation,
 		guardrail.OrganizationScope: contract.GuardrailAttachmentScopeOrganization,
 		guardrail.ProjectScope:      contract.GuardrailAttachmentScopeProject,
@@ -53,7 +60,7 @@ type publishedValues struct {
 	values []string
 }
 
-func publishedEnum(t *testing.T, schema, property string) publishedValues {
+func publishedEnum(t *testing.T, raw []byte, schema, property string) publishedValues {
 	t.Helper()
 	var document struct {
 		Components struct {
@@ -62,7 +69,7 @@ func publishedEnum(t *testing.T, schema, property string) publishedValues {
 			} `json:"schemas"`
 		} `json:"components"`
 	}
-	if err := json.Unmarshal(management.Document, &document); err != nil {
+	if err := json.Unmarshal(raw, &document); err != nil {
 		t.Fatal(err)
 	}
 	var enum struct {
