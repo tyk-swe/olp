@@ -486,3 +486,49 @@ describe('prompt panel semantic tokens and primitives', () => {
     }
   });
 });
+
+describe('shared requests-link utility', () => {
+  const responseCacheSummarySvelte = readFileSync(
+    new URL('../lib/features/usage/reports/ResponseCacheSummary.svelte', import.meta.url),
+    'utf8'
+  );
+  const usageReportSvelte = readFileSync(
+    new URL('../lib/features/usage/reports/UsageReport.svelte', import.meta.url),
+    'utf8'
+  );
+  const usageChartTableSvelte = readFileSync(
+    new URL('../lib/features/usage/reports/UsageChartTable.svelte', import.meta.url),
+    'utf8'
+  );
+  const providerHealthPanelSvelte = readFileSync(
+    new URL('../lib/features/health/ProviderHealthPanel.svelte', import.meta.url),
+    'utf8'
+  );
+
+  it('defines .requests-link and its hover rule in controls.css', () => {
+    expect(controlsCss).toMatch(
+      /\.requests-link\s*\{[^}]*color:\s*var\(--foreground-muted\);[^}]*font-size:\s*var\(--text-control-sm\);[^}]*font-weight:\s*500;[^}]*text-decoration:\s*underline;[^}]*text-decoration-color:\s*var\(--border-strong\);[^}]*text-underline-offset:\s*3px;[^}]*white-space:\s*nowrap;/s
+    );
+    expect(controlsCss).toMatch(
+      /@media \(hover: hover\)\s*\{[\s\S]*\.requests-link:hover\s*\{[^}]*color:\s*var\(--foreground\);[^}]*text-decoration-color:\s*currentColor;/s
+    );
+  });
+
+  it('reuses shared .requests-link in usage reports and limits ProviderHealthPanel to footer alignment', () => {
+    for (const source of [responseCacheSummarySvelte, usageReportSvelte, usageChartTableSvelte]) {
+      expect(source).toContain('class="requests-link"');
+      const styleBlock = source.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+      expect(styleBlock).not.toMatch(/\.requests-link\b/);
+    }
+
+    expect(usageChartTableSvelte).not.toContain('<style>');
+
+    expect(providerHealthPanelSvelte).toContain('class="requests-link"');
+    const healthStyleBlock = providerHealthPanelSvelte.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    expect(healthStyleBlock).toMatch(
+      /\.requests-link\s*\{\s*display:\s*inline-flex;\s*min-height:\s*var\(--control-height-sm\);\s*align-items:\s*center;\s*\}/s
+    );
+    expect(healthStyleBlock).not.toMatch(/\.requests-link:hover/);
+    expect(healthStyleBlock).toMatch(/\.provider-link:hover\s*\{/);
+  });
+});

@@ -126,21 +126,3 @@
     </QueryTable>
   {/if}
 </Advanced>
-
-<style>
-  .requests-link {
-    font-size: var(--text-control-sm);
-    font-weight: 500;
-    color: var(--foreground-muted);
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 3px;
-    white-space: nowrap;
-  }
-  @media (hover: hover) {
-    .requests-link:hover {
-      color: var(--foreground);
-      text-decoration-color: currentColor;
-    }
-  }
-</style>
