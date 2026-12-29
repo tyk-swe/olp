@@ -225,7 +225,7 @@ func requireUsageTotals(t *testing.T, fixture usageFixture, key string, wantRequ
 	}
 }
 
-func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
+func TestConsumerSettlesAroundBlockedReceipt(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
@@ -243,6 +243,10 @@ func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	thirdPayload, err := usage.Encode(fixture.event(fixture.attempt(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	client := harness.Valkey(t)
 	stream := "service:usage:" + uuid.NewString()
 	t.Cleanup(func() {
@@ -252,7 +256,7 @@ func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 			t.Errorf("delete usage stream: %v", err)
 		}
 	})
-	for _, payload := range [][]byte{firstPayload, secondPayload} {
+	for _, payload := range [][]byte{firstPayload, secondPayload, thirdPayload, firstPayload} {
 		if _, err := client.Do(t.Context(), "XADD", stream, "*", "event", string(payload)); err != nil {
 			t.Fatal(err)
 		}
@@ -292,22 +296,25 @@ func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 		}
 		return blocked, "consumer has not reached the receipt barrier"
 	})
+	// The first event and its duplicate, and the distinct event behind the
+	// locked receipt, must all settle independently while the lock is held.
+	harness.Eventually(t, "only blocked event remains pending", 5*time.Second, func() (bool, string) {
+		length, err := client.Do(t.Context(), "XLEN", stream)
+		return err == nil && length == int64(1), fmt.Sprintf("length=%v error=%v", length, err)
+	})
 	var settled bool
 	if err := pool.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM olp.request_metadata_event_receipts r
 		WHERE r.event_id=$1 AND r.status='fact_persisted'
 		AND (SELECT count(*) FROM olp.attempt_usage_facts WHERE event_id=r.event_id)=2
 		AND EXISTS(SELECT 1 FROM olp.attempt_usage_facts WHERE event_id=r.event_id AND attempt_id=$3 AND charge_status='not_billable')
 		AND EXISTS(SELECT 1 FROM olp.api_key_cost_windows w WHERE w.api_key_id=$2 AND w.window_kind='day'
-		AND w.accrued=(SELECT coalesce(sum(estimated_cost),0) FROM olp.attempt_usage_facts WHERE event_id=r.event_id)))`, first.EventID, first.APIKeyID, failed.ID).Scan(&settled); err != nil || !settled {
-		t.Fatalf("earlier event did not commit before the later event blocked: settled=%v error=%v", settled, err)
-	}
-	if length, err := client.Do(t.Context(), "XLEN", stream); err != nil || length != int64(1) {
-		t.Fatalf("earlier delivery was not acknowledged: length=%v error=%v", length, err)
+		AND w.accrued=(SELECT coalesce(sum(estimated_cost),0) FROM olp.attempt_usage_facts WHERE api_key_id=$2)))`, first.EventID, first.APIKeyID, failed.ID).Scan(&settled); err != nil || !settled {
+		t.Fatalf("independent event did not commit while receipt was blocked: settled=%v error=%v", settled, err)
 	}
 	if err := barrier.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	harness.Eventually(t, "both events acknowledged", 5*time.Second, func() (bool, string) {
+	harness.Eventually(t, "all events acknowledged", 5*time.Second, func() (bool, string) {
 		length, err := client.Do(t.Context(), "XLEN", stream)
 		return err == nil && length == int64(0), fmt.Sprintf("length=%v error=%v", length, err)
 	})
@@ -318,7 +325,7 @@ func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 		length, err := client.Do(t.Context(), "XLEN", stream)
 		return err == nil && length == int64(0), fmt.Sprintf("length=%v error=%v", length, err)
 	})
-	requireUsageTotals(t, fixture, first.APIKeyID, 2, 3)
+	requireUsageTotals(t, fixture, first.APIKeyID, 3, 4)
 }
 
 func TestCleanupPreservesRetainedAndActiveEvidence(t *testing.T) {
