@@ -2,6 +2,7 @@
   import type { FieldErrors } from '#lib/editing/validation.js';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import BudgetBehaviorFields from './BudgetBehaviorFields.svelte';
   import { costBasisLabels, limitFields, type LimitForm, type LimitKey } from './limitForm';
   let {
     form = $bindable(),
@@ -37,12 +38,19 @@
     bind:value={form.cost_basis}
     onchange={() => onchange?.()}
   />
+  <BudgetBehaviorFields
+    allowInheritedMode={allowInheritedBasis}
+    bind:form
+    bind:mode={form.enforcement_mode}
+    {errors}
+    {onchange}
+  />
 </div>
 
 <style>
   .limits-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
     gap: 1rem;
   }
 </style>

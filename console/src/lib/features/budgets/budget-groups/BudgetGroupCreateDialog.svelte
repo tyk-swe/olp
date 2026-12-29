@@ -14,7 +14,8 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { costBasisLabels, enforcementModeLabels, limitFields } from '../limitForm.js';
+  import BudgetBehaviorFields from '../BudgetBehaviorFields.svelte';
+  import { costBasisLabels, limitFields } from '../limitForm.js';
   import InlineThresholdAlerts from '../InlineThresholdAlerts.svelte';
   import type { InlineAlertsPlan } from '../inlineAlerts.js';
   import { useInlineAlerts } from '../inlineAlerts.svelte.js';
@@ -133,6 +134,8 @@
   {#snippet badge()}
     {#if draft.enforcement_mode === 'soft'}
       <StatusBadge label="Soft cap" tone="warning" />
+    {:else if draft.enforcement_mode === 'throttle'}
+      <StatusBadge label="Throttle" tone="warning" />
     {/if}
   {/snippet}
   {#snippet children(close)}
@@ -213,18 +216,13 @@
               options={costBasisLabels}
               bind:value={draft.cost_basis}
             />
-            <SelectField
-              label="Enforcement mode"
-              error={action.fieldErrors.enforcement_mode}
-              options={enforcementModeLabels}
-              bind:value={draft.enforcement_mode}
+            <BudgetBehaviorFields
+              bind:form={draft}
+              bind:mode={draft.enforcement_mode}
+              errors={action.fieldErrors}
+              modeError={action.fieldErrors.enforcement_mode}
             />
           </div>
-          <p class="section-help">
-            {draft.enforcement_mode === 'soft'
-              ? 'Requests proceed past the limit; spend still accrues and alerts fire.'
-              : 'Requests are rejected with HTTP 429 once the limit is reached.'}
-          </p>
         </section>
 
         {#if alerts.canRead}

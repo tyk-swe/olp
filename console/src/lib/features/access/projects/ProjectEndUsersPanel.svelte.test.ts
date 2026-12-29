@@ -93,3 +93,61 @@ it('adds an end user by raw ID with a tier, searches, and toggles block status',
   clickButton(target, 'Search');
   await eventually(() => expect(queries.some((q) => q.includes('q=cust_raw_42'))).toBe(true));
 });
+
+it('edits a lifetime limit into a recurring throttled budget with rollover', async () => {
+  const entry = {
+    ...makeEntry(digestA),
+    limits: { total_cost_limit: '250' },
+    effective_limits: { total_cost_limit: '250' }
+  };
+  const writes: Record<string, unknown>[] = [];
+  serve(
+    routes({
+      [`GET /api/v1/projects/${projectId}/limit-templates`]: { templates: {} },
+      [`GET /api/v1/projects/${projectId}/end-users`]: { items: [entry], next_cursor: null },
+      [`PUT /api/v1/projects/${projectId}/end-users/${digestA}`]: async (request) => {
+        writes.push((await request.json()) as Record<string, unknown>);
+        return entry;
+      }
+    }),
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(ProjectEndUsersPanel, { projectId, editable: true }, { attach: true });
+  await eventually(() => expect(target.querySelector('tbody')?.textContent).toContain('$250/lifetime'));
+  clickButton(target, 'Edit');
+  const open = async (label: string) => {
+    const summary = await eventually(() => {
+      const node = [...target.querySelectorAll('summary')].find((el) => el.textContent?.includes(label));
+      expect(node).toBeDefined();
+      return node!;
+    });
+    summary.click();
+  };
+  await open('Custom limit overrides');
+  const mode = await eventually(() => findControl(target, 'Enforcement mode', HTMLSelectElement));
+  expect(mode.value).toBe('');
+  setFieldValue(mode, 'throttle', 'change');
+  setFieldValue(findControl(target, 'Rate after exhaustion (%)'), '25');
+  setFieldValue(findControl(target, 'Fallback requests per minute'), '8');
+  await open('Budget rollover');
+  const cap = await eventually(() => findControl(target, 'Unused balance carryover cap'));
+  setFieldValue(cap, '12.5');
+  clickButton(target, 'Save');
+  await eventually(() => expect(target.textContent).toContain('Rollover requires a daily'));
+  expect(writes).toHaveLength(0);
+  await eventually(() => expect(document.activeElement).toBe(cap));
+  setFieldValue(findControl(target, 'Budget duration'), '1h');
+  expect(cap.closest('details')?.open).toBe(true);
+  clickButton(target, 'Save');
+  await eventually(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    limits: {
+      total_cost_limit: '250',
+      budget_duration: '1h',
+      enforcement_mode: 'throttle',
+      throttle_percent: 25,
+      throttle_requests_per_minute: 8,
+      rollover_unused_cap: '12.5'
+    }
+  });
+});

@@ -23,7 +23,8 @@
     type AggregateBudgetField
   } from './aggregateBudgetDraft';
   import { aggregateBudgetKeys } from './api';
-  import { costBasisLabels, enforcementModeLabels } from './limitForm';
+  import BudgetBehaviorFields from './BudgetBehaviorFields.svelte';
+  import { costBasisLabels } from './limitForm';
   import InlineThresholdAlerts from './InlineThresholdAlerts.svelte';
   import {
     formatAlertSyncFailure,
@@ -148,6 +149,8 @@
     <h2>{title}</h2>
     {#if draft.enforcement_mode === 'soft'}
       <StatusBadge label="Soft cap active" tone="warning" />
+    {:else if draft.enforcement_mode === 'throttle'}
+      <StatusBadge label="Throttle" tone="warning" />
     {/if}
   </div>
   <QueryView
@@ -173,14 +176,11 @@
             options={costBasisLabels}
             bind:value={draft.cost_basis}
           />
-          <SelectField
-            label="Enforcement mode"
-            error={action.fieldErrors.enforcement_mode}
-            hint={draft.enforcement_mode === 'soft'
-              ? 'Requests proceed past the limit; spend still accrues and alerts fire.'
-              : 'Requests are rejected with HTTP 429 once the limit is reached.'}
-            options={enforcementModeLabels}
-            bind:value={draft.enforcement_mode}
+          <BudgetBehaviorFields
+            bind:form={draft}
+            bind:mode={draft.enforcement_mode}
+            errors={action.fieldErrors}
+            modeError={action.fieldErrors.enforcement_mode}
           />
         </div>
         <div class="budget-limits-row">

@@ -4,7 +4,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { type listBudgetGroups } from '#lib/domain/budget-groups/api.js';
-  import { enforcementModeLabels } from '#lib/features/budgets/limitForm.js';
+  import BudgetBehaviorFields from '#lib/features/budgets/BudgetBehaviorFields.svelte';
 
   import RunLimits from '#lib/features/budgets/RunLimits.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
@@ -110,14 +110,11 @@
     bind:value={form.budgetDuration}
     disabled={!canManage || !hasTotalBudget}
   />
-  <SelectField
-    label="Enforcement mode"
-    error={errors.enforcementMode}
-    hint={form.enforcementMode === 'soft'
-      ? 'Requests proceed past the limit; spend still accrues and alerts fire.'
-      : 'Requests are rejected with HTTP 429 once the limit is reached.'}
-    options={enforcementModeLabels}
-    bind:value={form.enforcementMode}
+  <BudgetBehaviorFields
+    bind:form
+    bind:mode={form.enforcementMode}
+    {errors}
+    modeError={errors.enforcementMode}
     disabled={!canManage}
   />
 </div>
