@@ -83,6 +83,11 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 		parentSpanID = "2122232425262728"
 		requestID    = "11111111-1111-4111-8111-111111111111"
 		attemptID    = "22222222-2222-4222-8222-222222222222"
+		clientRowID  = "33333333-3333-4333-8333-333333333333"
+		projectID    = "44444444-4444-4444-8444-444444444444"
+		providerID   = "55555555-5555-4555-8555-555555555555"
+		runtimeGenID = "66666666-6666-4666-8666-666666666666"
+		apiKeyID     = "77777777-7777-4777-8777-777777777777"
 	)
 
 	var received []*coltracepb.ExportTraceServiceRequest
@@ -113,6 +118,9 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 	sender := NewSender(loopbackTestPolicy(), func(string) string { return "" }, "inst-42")
 	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
 
+	// Fixtures match the exact JSON shapes emitted by olp.export_request_streams()
+	// (requests, attempts, guardrail_decisions) and olp.export_client_trace_span()
+	// (trace_spans) wrapped in nextRecordSQL's export envelope.
 	records := []Record{
 		{
 			ID:     "evt-req",
@@ -123,24 +131,41 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 				"event_id": "evt-req",
 				"stream": "requests",
 				"source_id": "` + requestID + `",
+				"project_id": "` + projectID + `",
 				"route": "chat-prod",
 				"outcome": "success",
 				"occurred_at": "2026-12-24T15:00:01Z",
 				"data": {
 					"id": "` + requestID + `",
-					"trace_id": "` + traceHex + `",
+					"runtime_generation_id": "` + runtimeGenID + `",
+					"api_key_id": "` + apiKeyID + `",
 					"route_slug": "chat-prod",
-					"operation": "chat",
+					"operation": "generation",
 					"surface": "openai",
-					"provider_name": "openai",
-					"request_model": "gpt-4o",
-					"response_model": "gpt-4o-2024-08-06",
-					"input_tokens": 120,
-					"output_tokens": 45,
 					"started_at": "2026-12-24T15:00:00Z",
 					"completed_at": "2026-12-24T15:00:01Z",
 					"status_code": 200,
-					"attempt_count": 1
+					"error_class": null,
+					"total_latency_ms": 1000,
+					"first_byte_ms": 120,
+					"attempt_count": 1,
+					"created_at": "2026-12-24T15:00:01Z",
+					"budget_group_id": null,
+					"attribution": {},
+					"origin": "caller",
+					"parent_request_id": null,
+					"end_user_digest": "",
+					"budget_boundary": "",
+					"payload_captured": false,
+					"guardrail_decisions": [],
+					"evaluator_guardrail_id": null,
+					"cache_result": null,
+					"cache_lookup_reason": null,
+					"trace_id": "` + traceHex + `",
+					"provider_kind": "bedrock",
+					"provider_name": "prod-bedrock-us-east",
+					"input_tokens": 120,
+					"output_tokens": 45
 				}
 			}`),
 		},
@@ -153,22 +178,33 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 				"event_id": "evt-att",
 				"stream": "attempts",
 				"source_id": "` + attemptID + `",
+				"project_id": "` + projectID + `",
 				"route": "chat-prod",
 				"outcome": "success",
 				"occurred_at": "2026-12-24T15:00:00.8Z",
 				"data": {
 					"id": "` + attemptID + `",
 					"request_id": "` + requestID + `",
-					"trace_id": "` + traceHex + `",
+					"request_started_at": "2026-12-24T15:00:00Z",
 					"ordinal": 1,
-					"provider_name": "openai",
-					"upstream_model": "gpt-4o-2024-08-06",
-					"operation": "chat",
-					"input_tokens": 120,
-					"output_tokens": 45,
+					"provider_id": "` + providerID + `",
+					"upstream_model": "anthropic.claude-3-7-sonnet-20250219-v1:0",
 					"started_at": "2026-12-24T15:00:00.1Z",
 					"completed_at": "2026-12-24T15:00:00.8Z",
-					"status_code": 200
+					"status_code": 200,
+					"error_class": null,
+					"committed": true,
+					"latency_ms": 700,
+					"first_byte_ms": 110,
+					"routing": {"strategy": "weighted"},
+					"guardrail_decisions": [],
+					"provider_request_id": "req_bedrock_123",
+					"trace_id": "` + traceHex + `",
+					"provider_kind": "bedrock",
+					"provider_name": "prod-bedrock-us-east",
+					"operation": "generation",
+					"input_tokens": 120,
+					"output_tokens": 45
 				}
 			}`),
 		},
@@ -181,6 +217,7 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 				"event_id": "evt-guard",
 				"stream": "guardrail_decisions",
 				"source_id": "` + requestID + `",
+				"project_id": "` + projectID + `",
 				"route": "chat-prod",
 				"outcome": "failure",
 				"occurred_at": "2026-12-24T15:00:00.05Z",
@@ -199,20 +236,25 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 				"version": 1,
 				"event_id": "evt-client",
 				"stream": "trace_spans",
-				"source_id": "33333333-3333-4333-8333-333333333333",
+				"source_id": "` + clientRowID + `",
+				"project_id": "` + projectID + `",
 				"route": "chat-prod",
+				"outcome": "",
 				"occurred_at": "2026-12-24T15:00:00.5Z",
 				"data": {
-					"id": "33333333-3333-4333-8333-333333333333",
+					"id": "` + clientRowID + `",
+					"project_id": "` + projectID + `",
 					"trace_id": "` + traceHex + `",
 					"span_id": "` + clientSpanID + `",
 					"parent_span_id": "` + parentSpanID + `",
+					"run_id": null,
+					"attempt_id": null,
 					"started_nanos": 1766588400200000000,
 					"ended_nanos": 1766588400500000000,
-					"category": "tool_call",
-					"status": "ok",
-					"evidence_origin": "client_asserted",
-					"attributes": {"tool.name": "search", "tool.retries": 2}
+					"category": "execute_tool",
+					"status": 1,
+					"attributes": {"tool.name": "search", "tool.retries": 2},
+					"evidence_origin": "client_asserted"
 				}
 			}`),
 		},
@@ -259,7 +301,7 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 		t.Errorf("guardrail parent_span_id %x != request span_id %x", guardSpan.ParentSpanId, reqSpan.SpanId)
 	}
 
-	// Verify client trace_spans preserved exact span_id, parent_span_id, nanos, status, and attributes.
+	// Verify client trace_spans preserved exact span_id, parent_span_id, nanos, numeric status, and attributes.
 	wantClientSpanID, _ := hex.DecodeString(clientSpanID)
 	wantParentSpanID, _ := hex.DecodeString(parentSpanID)
 	if !bytes.Equal(clientSpan.SpanId, wantClientSpanID) {
@@ -272,23 +314,25 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 		t.Errorf("client nanos = (%d, %d)", clientSpan.StartTimeUnixNano, clientSpan.EndTimeUnixNano)
 	}
 	if clientSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_OK {
-		t.Errorf("client status = %v", clientSpan.Status)
+		t.Errorf("client status = %v, want OK", clientSpan.Status)
 	}
 	clientAttrs := attrMap(clientSpan.Attributes)
-	if clientAttrs["olp.span.category"].GetStringValue() != "tool_call" {
+	if clientAttrs["olp.span.category"].GetStringValue() != "execute_tool" {
 		t.Errorf("olp.span.category = %v", clientAttrs["olp.span.category"])
 	}
 	if clientAttrs["tool.name"].GetStringValue() != "search" || clientAttrs["tool.retries"].GetIntValue() != 2 {
 		t.Errorf("client custom attributes = %v, %v", clientAttrs["tool.name"], clientAttrs["tool.retries"])
 	}
 
-	// Verify GenAI & OLP attributes on request and attempt spans.
+	// Verify canonical GenAI & OLP attributes on request and attempt spans.
+	if reqSpan.Name != "chat chat-prod" {
+		t.Errorf("request span name = %q, want %q", reqSpan.Name, "chat chat-prod")
+	}
 	reqAttrs := attrMap(reqSpan.Attributes)
 	for key, want := range map[string]string{
 		"gen_ai.operation.name": "chat",
-		"gen_ai.provider.name":  "openai",
-		"gen_ai.request.model":  "gpt-4o",
-		"gen_ai.response.model": "gpt-4o-2024-08-06",
+		"gen_ai.provider.name":  "aws.bedrock",
+		"gen_ai.request.model":  "chat-prod",
 		"olp.event_id":          "evt-req",
 		"olp.stream":            "requests",
 		"olp.route_slug":        "chat-prod",
@@ -308,9 +352,20 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 		t.Errorf("attempt status = %v, want UNSET", attSpan.Status)
 	}
 
+	if attSpan.Name != "chat anthropic.claude-3-7-sonnet-20250219-v1:0" {
+		t.Errorf("attempt span name = %q", attSpan.Name)
+	}
 	attAttrs := attrMap(attSpan.Attributes)
-	if attAttrs["gen_ai.provider.name"].GetStringValue() != "openai" || attAttrs["gen_ai.response.model"].GetStringValue() != "gpt-4o-2024-08-06" {
-		t.Errorf("attempt gen_ai attrs = (%v, %v)", attAttrs["gen_ai.provider.name"], attAttrs["gen_ai.response.model"])
+	for key, want := range map[string]string{
+		"gen_ai.operation.name": "chat",
+		"gen_ai.provider.name":  "aws.bedrock",
+		"gen_ai.request.model":  "anthropic.claude-3-7-sonnet-20250219-v1:0",
+		"gen_ai.response.model": "anthropic.claude-3-7-sonnet-20250219-v1:0",
+		"gen_ai.response.id":    "req_bedrock_123",
+	} {
+		if got := attAttrs[key].GetStringValue(); got != want {
+			t.Errorf("attempt attr %s = %q, want %q", key, got, want)
+		}
 	}
 	if attAttrs["gen_ai.usage.input_tokens"].GetIntValue() != 120 || attAttrs["gen_ai.usage.output_tokens"].GetIntValue() != 45 {
 		t.Errorf("attempt token attrs = (%v, %v)", attAttrs["gen_ai.usage.input_tokens"], attAttrs["gen_ai.usage.output_tokens"])
@@ -319,6 +374,300 @@ func TestOTLPTracesSpanMappingAndDelivery(t *testing.T) {
 	// Verify guardrail error status when blocked.
 	if guardSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_ERROR {
 		t.Errorf("guardrail status = %v, want ERROR", guardSpan.Status)
+	}
+}
+
+func TestClientTraceSpanStatusDecoding(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		status   string
+		wantCode tracepb.Status_StatusCode
+		wantErr  bool
+	}{
+		{name: "numeric unset", status: `0`, wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "numeric ok", status: `1`, wantCode: tracepb.Status_STATUS_CODE_OK},
+		{name: "numeric error", status: `2`, wantCode: tracepb.Status_STATUS_CODE_ERROR},
+		{name: "string unset", status: `"unset"`, wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "string ok", status: `"ok"`, wantCode: tracepb.Status_STATUS_CODE_OK},
+		{name: "string error", status: `"error"`, wantCode: tracepb.Status_STATUS_CODE_ERROR},
+		{name: "string uppercase ok", status: `"OK"`, wantCode: tracepb.Status_STATUS_CODE_OK},
+		{name: "null status", status: `null`, wantCode: tracepb.Status_STATUS_CODE_UNSET},
+		{name: "invalid array status", status: `[1]`, wantErr: true},
+		{name: "invalid bool status", status: `true`, wantErr: true},
+		{name: "invalid float status", status: `1.5`, wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := Record{
+				ID:     "evt-client",
+				Stream: "trace_spans",
+				At:     now,
+				Data: json.RawMessage(`{
+					"version": 1,
+					"event_id": "evt-client",
+					"stream": "trace_spans",
+					"source_id": "33333333-3333-4333-8333-333333333333",
+					"project_id": "44444444-4444-4444-8444-444444444444",
+					"route": "chat-prod",
+					"outcome": "",
+					"occurred_at": "2026-12-24T15:00:00.5Z",
+					"data": {
+						"id": "33333333-3333-4333-8333-333333333333",
+						"project_id": "44444444-4444-4444-8444-444444444444",
+						"trace_id": "0102030405060708090a0b0c0d0e0f10",
+						"span_id": "1112131415161718",
+						"parent_span_id": null,
+						"run_id": null,
+						"attempt_id": null,
+						"started_nanos": 1766588400200000000,
+						"ended_nanos": 1766588400500000000,
+						"category": "chat",
+						"status": ` + tc.status + `,
+						"attributes": {},
+						"evidence_origin": "client_asserted"
+					}
+				}`),
+			}
+			span, err := buildTraceSpan("inst-1", rec)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected decode error for status %s, got span %+v", tc.status, span)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error for status %s: %v", tc.status, err)
+			}
+			if got := span.Status.GetCode(); got != tc.wantCode {
+				t.Errorf("status code = %v, want %v", got, tc.wantCode)
+			}
+		})
+	}
+}
+
+func TestOTLPTracesCanonicalGenAIMapping(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+
+	providerCases := []struct {
+		kind string
+		name string
+		want string
+	}{
+		{kind: "openai", name: "openai-prod", want: "openai"},
+		{kind: "anthropic", name: "claude-main", want: "anthropic"},
+		{kind: "bedrock", name: "bedrock-us-east", want: "aws.bedrock"},
+		{kind: "vertex_ai", name: "vertex-eu", want: "gcp.vertex_ai"},
+		{kind: "gemini", name: "gemini-key", want: "gcp.gemini"},
+		{kind: "azure_openai", name: "azure-eastus", want: "azure.ai.openai"},
+		{kind: "watsonx", name: "ibm-prod", want: "ibm.watsonx.ai"},
+		{kind: "sagemaker", name: "sm-endpoint", want: "aws.sagemaker"},
+		{kind: "openai_compatible", name: "groq", want: "groq"},
+		{kind: "openai_compatible", name: "", want: "openai_compatible"},
+	}
+
+	for _, tc := range providerCases {
+		t.Run("provider_"+tc.kind+"_"+tc.name, func(t *testing.T) {
+			rec := Record{
+				ID:     "evt-att",
+				Stream: "attempts",
+				At:     now,
+				Data: json.RawMessage(`{
+					"version": 1,
+					"event_id": "evt-att",
+					"stream": "attempts",
+					"source_id": "22222222-2222-4222-8222-222222222222",
+					"route": "chat-prod",
+					"outcome": "success",
+					"occurred_at": "2026-12-24T15:00:00.8Z",
+					"data": {
+						"id": "22222222-2222-4222-8222-222222222222",
+						"request_id": "11111111-1111-4111-8111-111111111111",
+						"provider_id": "55555555-5555-4555-8555-555555555555",
+						"provider_kind": "` + tc.kind + `",
+						"provider_name": "` + tc.name + `",
+						"upstream_model": "model-1",
+						"operation": "generation",
+						"status_code": 200
+					}
+				}`),
+			}
+			span, err := buildTraceSpan("inst-1", rec)
+			if err != nil {
+				t.Fatalf("buildTraceSpan: %v", err)
+			}
+			attrs := attrMap(span.Attributes)
+			if got := attrs["gen_ai.provider.name"].GetStringValue(); got != tc.want {
+				t.Errorf("gen_ai.provider.name = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	opCases := []struct {
+		raw  string
+		want string
+	}{
+		{raw: "generation", want: "chat"},
+		{raw: "chat", want: "chat"},
+		{raw: "embeddings", want: "embeddings"},
+		{raw: "text_completion", want: "text_completion"},
+		{raw: "rerank", want: "rerank"},
+	}
+
+	for _, tc := range opCases {
+		t.Run("operation_"+tc.raw, func(t *testing.T) {
+			rec := Record{
+				ID:     "evt-req",
+				Stream: "requests",
+				At:     now,
+				Data: json.RawMessage(`{
+					"version": 1,
+					"event_id": "evt-req",
+					"stream": "requests",
+					"source_id": "11111111-1111-4111-8111-111111111111",
+					"route": "route-1",
+					"outcome": "success",
+					"occurred_at": "2026-12-24T15:00:01Z",
+					"data": {
+						"id": "11111111-1111-4111-8111-111111111111",
+						"route_slug": "route-1",
+						"operation": "` + tc.raw + `",
+						"status_code": 200
+					}
+				}`),
+			}
+			span, err := buildTraceSpan("inst-1", rec)
+			if err != nil {
+				t.Fatalf("buildTraceSpan: %v", err)
+			}
+			attrs := attrMap(span.Attributes)
+			if got := attrs["gen_ai.operation.name"].GetStringValue(); got != tc.want {
+				t.Errorf("gen_ai.operation.name = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOTLPTracesOmitsProviderUUIDFallback(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+
+	t.Run("attempt without provider metadata omits gen_ai.provider.name", func(t *testing.T) {
+		rec := Record{
+			ID:     "evt-att-legacy",
+			Stream: "attempts",
+			At:     now,
+			Data: json.RawMessage(`{
+				"version": 1,
+				"event_id": "evt-att-legacy",
+				"stream": "attempts",
+				"source_id": "22222222-2222-4222-8222-222222222222",
+				"route": "chat-prod",
+				"outcome": "success",
+				"occurred_at": "2026-12-24T15:00:00.8Z",
+				"data": {
+					"id": "22222222-2222-4222-8222-222222222222",
+					"request_id": "11111111-1111-4111-8111-111111111111",
+					"provider_id": "55555555-5555-4555-8555-555555555555",
+					"provider_kind": null,
+					"provider_name": null,
+					"upstream_model": "gpt-4o",
+					"input_tokens": null,
+					"output_tokens": null,
+					"status_code": 200
+				}
+			}`),
+		}
+		span, err := buildTraceSpan("inst-1", rec)
+		if err != nil {
+			t.Fatalf("buildTraceSpan: %v", err)
+		}
+		attrs := attrMap(span.Attributes)
+		if v, exists := attrs["gen_ai.provider.name"]; exists {
+			t.Errorf("expected gen_ai.provider.name to be omitted, got %v", v)
+		}
+		if v, exists := attrs["gen_ai.usage.input_tokens"]; exists {
+			t.Errorf("expected gen_ai.usage.input_tokens to be omitted, got %v", v)
+		}
+		if v, exists := attrs["gen_ai.usage.output_tokens"]; exists {
+			t.Errorf("expected gen_ai.usage.output_tokens to be omitted, got %v", v)
+		}
+	})
+
+	t.Run("request without provider metadata or with UUID provider omits gen_ai.provider.name", func(t *testing.T) {
+		rec := Record{
+			ID:     "evt-req-legacy",
+			Stream: "requests",
+			At:     now,
+			Data: json.RawMessage(`{
+				"version": 1,
+				"event_id": "evt-req-legacy",
+				"stream": "requests",
+				"source_id": "11111111-1111-4111-8111-111111111111",
+				"route": "chat-prod",
+				"outcome": "success",
+				"occurred_at": "2026-12-24T15:00:01Z",
+				"data": {
+					"id": "11111111-1111-4111-8111-111111111111",
+					"route_slug": "chat-prod",
+					"operation": "generation",
+					"provider_id": "55555555-5555-4555-8555-555555555555",
+					"provider_name": "55555555-5555-4555-8555-555555555555",
+					"input_tokens": null,
+					"output_tokens": null,
+					"status_code": 200
+				}
+			}`),
+		}
+		span, err := buildTraceSpan("inst-1", rec)
+		if err != nil {
+			t.Fatalf("buildTraceSpan: %v", err)
+		}
+		attrs := attrMap(span.Attributes)
+		if v, exists := attrs["gen_ai.provider.name"]; exists {
+			t.Errorf("expected gen_ai.provider.name to be omitted, got %v", v)
+		}
+		if got := attrs["gen_ai.operation.name"].GetStringValue(); got != "chat" {
+			t.Errorf("gen_ai.operation.name = %q, want %q", got, "chat")
+		}
+	})
+}
+
+func TestOTLPTracesDecodeErrors(t *testing.T) {
+	spec, err := ParseSpec(contract.CreateExportSinkRequestTypeOtlpTraces, contract.CreateExportSinkRequestFormatOtlp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := NewSender(loopbackTestPolicy(), func(string) string { return "" }, "inst-1")
+	target, err := Load("sink-1", "http://127.0.0.1:1/v1/traces", spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name   string
+		stream string
+		data   string
+	}{
+		{name: "malformed envelope", stream: "requests", data: `{not-json`},
+		{name: "malformed request data", stream: "requests", data: `{"stream":"requests","data":{"status_code":"not-an-int"}}`},
+		{name: "malformed attempt data", stream: "attempts", data: `{"stream":"attempts","data":{"ordinal":"bad"}}`},
+		{name: "malformed client span status", stream: "trace_spans", data: `{"stream":"trace_spans","data":{"status":{"bad":1}}}`},
+		{name: "malformed guardrail data", stream: "guardrail_decisions", data: `{"stream":"guardrail_decisions","data":{"decisions":"not-array"}}`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := Record{ID: "evt-bad", Stream: tc.stream, At: time.Now().UTC(), Data: json.RawMessage(tc.data)}
+			if _, err := buildTraceSpan("inst-1", rec); err == nil {
+				t.Fatalf("expected buildTraceSpan error for %s", tc.name)
+			}
+			err := sender.Send(t.Context(), target, rec)
+			if DeliveryErrorCode(err) != "otlp_payload" || !DeliveryRejected(err) {
+				t.Fatalf("expected permanent payload rejection for %s, got %v", tc.name, err)
+			}
+		})
 	}
 }
 
@@ -625,22 +974,28 @@ func TestHTTPSpanStatusByKind(t *testing.T) {
 
 	t.Run("buildTraceSpan wires span kind for request and attempt 4xx spans", func(t *testing.T) {
 		now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
-		reqSpan := buildTraceSpan("inst-1", Record{
+		reqSpan, err := buildTraceSpan("inst-1", Record{
 			ID:     "evt-req-400",
 			Stream: "requests",
 			At:     now,
 			Data:   json.RawMessage(`{"outcome":"failure","data":{"id":"req-1","status_code":400,"error_class":"invalid_request"}}`),
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if reqSpan.Kind != tracepb.Span_SPAN_KIND_SERVER || reqSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_UNSET {
 			t.Errorf("request 400 span = (kind=%v, status=%v), want (SERVER, UNSET)", reqSpan.Kind, reqSpan.Status)
 		}
 
-		attSpan := buildTraceSpan("inst-1", Record{
+		attSpan, err := buildTraceSpan("inst-1", Record{
 			ID:     "evt-att-400",
 			Stream: "attempts",
 			At:     now,
 			Data:   json.RawMessage(`{"outcome":"failure","data":{"id":"att-1","request_id":"req-1","status_code":400,"error_class":"invalid_request"}}`),
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if attSpan.Kind != tracepb.Span_SPAN_KIND_CLIENT || attSpan.Status.GetCode() != tracepb.Status_STATUS_CODE_ERROR {
 			t.Errorf("attempt 400 span = (kind=%v, status=%v), want (CLIENT, ERROR)", attSpan.Kind, attSpan.Status)
 		}
