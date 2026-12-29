@@ -8110,6 +8110,54 @@
         }
       }
     },
+    "/api/v1/evals/datasets/{dataset_id}/export.jsonl": {
+      "get": {
+        "operationId": "export_eval_dataset_jsonl",
+        "tags": [
+          "evals"
+        ],
+        "summary": "export evaluation dataset items as JSONL",
+        "description": "Export all items in an evaluation dataset as newline-delimited JSON suitable for backup or re-import.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dataset items as NDJSON",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
     "/api/v1/evals/datasets/{dataset_id}/items": {
       "get": {
         "operationId": "list_eval_dataset_items",
@@ -8235,6 +8283,163 @@
           },
           "422": {
             "description": "Invalid item"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/datasets/{dataset_id}/items/from-logs": {
+      "post": {
+        "operationId": "import_eval_dataset_items_from_logs",
+        "tags": [
+          "evals"
+        ],
+        "summary": "curate filtered request logs into evaluation dataset",
+        "description": "Read non-expired captured payloads matching Request Explorer filters and append them as test cases with source provenance metadata.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure",
+              "read_payloads"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure",
+              "read_payloads"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalDatasetImportFromLogsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Curated dataset items from matching request logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetImportFromLogsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request filter"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid parameters or dataset limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/datasets/{dataset_id}/items/import": {
+      "post": {
+        "operationId": "import_eval_dataset_items",
+        "tags": [
+          "evals"
+        ],
+        "summary": "bulk import evaluation dataset items",
+        "description": "Bulk import test cases into an evaluation dataset from JSONL (native, eval_record, or openai_messages) or CSV payloads in one atomic transaction.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "jsonl",
+                "csv"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalDatasetBulkImportRequest"
+              }
+            },
+            "application/x-ndjson": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Imported dataset items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetBulkImportResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid import payload or dataset limit exceeded"
           }
         }
       }
@@ -49216,6 +49421,78 @@
           "updated_at"
         ]
       },
+      "EvalDatasetBulkImportRequest": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "jsonl",
+              "csv"
+            ]
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      },
+      "EvalDatasetBulkImportResponse": {
+        "type": "object",
+        "properties": {
+          "created_count": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalDatasetItem"
+            }
+          }
+        },
+        "required": [
+          "created_count",
+          "item_count",
+          "items"
+        ]
+      },
+      "EvalDatasetImportFromLogsRequest": {
+        "type": "object",
+        "properties": {
+          "max_items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "filters": {
+            "$ref": "#/components/schemas/EvalDatasetLogFilters"
+          }
+        }
+      },
+      "EvalDatasetImportFromLogsResponse": {
+        "type": "object",
+        "properties": {
+          "created_count": {
+            "type": "integer"
+          },
+          "skipped_count": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created_count",
+          "skipped_count",
+          "item_count"
+        ]
+      },
       "EvalDatasetItem": {
         "type": "object",
         "properties": {
@@ -49315,6 +49592,96 @@
           "items",
           "next_cursor"
         ]
+      },
+      "EvalDatasetLogFilters": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "model": {
+            "type": "string"
+          },
+          "api_key_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "status_code": {
+            "type": "integer"
+          },
+          "status_class": {
+            "type": "string"
+          },
+          "cache_result": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "error_class": {
+            "type": "string"
+          },
+          "attribution_key": {
+            "type": "string"
+          },
+          "attribution_value": {
+            "type": "string"
+          },
+          "attribution": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attribution_match": {
+            "type": "string",
+            "enum": [
+              "all",
+              "any"
+            ]
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "started_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "has_feedback": {
+            "type": "boolean"
+          },
+          "feedback_min": {
+            "type": "number"
+          },
+          "feedback_max": {
+            "type": "number"
+          },
+          "search": {
+            "type": "string"
+          },
+          "has_payload": {
+            "type": "boolean"
+          }
+        }
       },
       "EvalDatasetUpdate": {
         "type": "object",

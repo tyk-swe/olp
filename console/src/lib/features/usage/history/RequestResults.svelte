@@ -8,7 +8,9 @@
 
   import { downloadBlob } from '#lib/download.js';
   import { readResult } from '#lib/editing/result.js';
+  import SaveLogsToDatasetDialog from '#lib/features/agents/publications/SaveLogsToDatasetDialog.svelte';
   import { exportRequestsCsv, exportRequestsJsonl, type JsonlExportFormat } from '#lib/features/usage/history/api.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
   let {
@@ -35,9 +37,13 @@
     queryProblem: string | null;
   } = $props();
 
+  const role = useRole();
+  const canSaveLogsToDataset = $derived(role.allows('POST /api/v1/evals/datasets/{dataset_id}/items/from-logs'));
+
   let exporting = $state(false);
   let exportingJsonl = $state(false);
   let exportError = $state('');
+  let saveLogsOpen = $state(false);
 
   async function exportCsv() {
     if (exporting) return;
@@ -81,4 +87,9 @@
   {onClearSession}
   onExport={exportCsv}
   onExportJsonl={exportJsonl}
+  onSaveToDataset={canSaveLogsToDataset ? () => (saveLogsOpen = true) : undefined}
 />
+
+{#if saveLogsOpen}
+  <SaveLogsToDatasetDialog filters={listState.applied} onClose={() => (saveLogsOpen = false)} />
+{/if}

@@ -150,4 +150,87 @@ describe('RequestDetailActions feedback controls', () => {
       `/playground?route=support-chat&surface=openai&operation=generation&replay_request_id=${sampleDetail.id}`
     );
   });
+
+  it('saves a request with a local captured payload to a dataset with provenance metadata', async () => {
+    const createdItems: Array<Record<string, unknown>> = [];
+    serve(
+      routes({
+        'GET /api/v1/routes': () => json({ items: [{ id: 'r1', slug: 'support-chat', project_id: 'proj-1' }] }),
+        'GET /api/v1/requests/123e4567-e89b-12d3-a456-426614174000/payload': () =>
+          json({
+            request_id: sampleDetail.id,
+            policy_id: null,
+            input: { messages: [{ role: 'user', content: 'Where is my refund?' }] },
+            output: 'Your refund is on the way.',
+            tool_calls: null,
+            byte_size: 120,
+            captured_at: '2026-01-01T12:00:01Z',
+            expires_at: '2026-01-02T12:00:01Z'
+          }),
+        'GET /api/v1/evals/datasets': () =>
+          json({ items: [{ id: 'ds-1', name: 'Support Regressions', item_count: 2 }] }),
+        'POST /api/v1/evals/datasets/ds-1/items': async (request: Request) => {
+          createdItems.push((await request.json()) as Record<string, unknown>);
+          return json({ id: 'item-1' }, 201);
+        }
+      }),
+      ['read', 'usage', 'configure', 'read_payloads']
+    );
+
+    const retainedDetail: RequestDetail = {
+      ...sampleDetail,
+      payload_captured: true,
+      local_payload_available: true,
+      local_payload_expires_at: '2026-01-02T12:00:00Z'
+    };
+
+    const { target, value: component } = mountState(
+      ({ target }) =>
+        mount(RequestDetailActions, { target, props: { data: retainedDetail }, context: getAllContexts() }),
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    clickButton(target, 'Save to dataset');
+
+    await eventually(() => {
+      const dialog = target.querySelector('[data-testid="save-to-dataset-dialog"]');
+      expect(dialog).not.toBeNull();
+      const textareas = dialog!.querySelectorAll<HTMLTextAreaElement>('textarea');
+      expect(textareas[0]?.value).toBe('Where is my refund?');
+      expect(textareas[1]?.value).toBe('Your refund is on the way.');
+    });
+
+    clickButton(target.querySelector('[data-testid="save-to-dataset-dialog"]')!, 'Save test case');
+
+    await eventually(() => expect(createdItems).toHaveLength(1));
+    expect(createdItems[0]).toEqual({
+      input: 'Where is my refund?',
+      variables: {},
+      expected_output: 'Your refund is on the way.',
+      metadata: {
+        source: 'request_log',
+        request_id: sampleDetail.id,
+        trace_id: sampleDetail.trace_id,
+        route: 'support-chat'
+      }
+    });
+  });
+
+  it('hides Save to dataset when local_payload_available is false or caller lacks configure permission', () => {
+    serve(routes({ 'GET /api/v1/routes': () => json({ items: [] }) }), ['read', 'usage', 'read_payloads']);
+
+    const { target, value: component } = mountState(
+      ({ target }) =>
+        mount(RequestDetailActions, {
+          target,
+          props: { data: { ...sampleDetail, local_payload_available: true } },
+          context: getAllContexts()
+        }),
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    expect(findButton(target, 'Save to dataset')).toBeUndefined();
+  });
 });

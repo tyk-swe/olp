@@ -2,8 +2,12 @@ package evals
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
+	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
 type Server struct {
@@ -37,6 +42,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 	s.access.Route(mux, "GET /api/v1/evals/datasets/{dataset_id}/items", s.listItems)
 	s.access.Route(mux, "POST /api/v1/evals/datasets/{dataset_id}/items", s.createItem, access.MaxBody(256<<10))
+	s.access.Route(mux, "POST /api/v1/evals/datasets/{dataset_id}/items/import", s.importItems, access.MaxBody(16<<20))
+	s.access.Route(mux, "POST /api/v1/evals/datasets/{dataset_id}/items/from-logs", s.importItemsFromLogs, access.MaxBody(128<<10))
+	s.access.Stream(mux, "GET /api/v1/evals/datasets/{dataset_id}/export.jsonl", s.exportItemsJSONL)
 	s.access.Route(mux, "PUT /api/v1/evals/datasets/{dataset_id}/items/{item_id}", s.updateItem, access.MaxBody(256<<10))
 	s.access.Route(mux, "DELETE /api/v1/evals/datasets/{dataset_id}/items/{item_id}", s.deleteItem)
 
@@ -238,6 +246,196 @@ func (s *Server) createItem(r *http.Request, p authz.Principal) (httpkit.Reply, 
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{Status: http.StatusCreated, Body: item}, nil
+}
+
+func (s *Server) importItems(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	d, err := s.visibleDataset(r, p, true)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	format := strings.TrimSpace(r.URL.Query().Get("format"))
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+
+	var raw []byte
+	switch mediaType {
+	case "", "application/json":
+		var in BulkImportRequest
+		if err := httpwire.DecodeUnique(r, &in, 16<<20); err != nil {
+			return httpkit.Reply{}, err
+		}
+		if in.Format != "" {
+			format = in.Format
+		}
+		raw = []byte(in.Content)
+	case "application/x-ndjson", "application/jsonl", "application/jsonlines":
+		if format == "" {
+			format = ImportFormatJSONL
+		}
+		raw, err = io.ReadAll(io.LimitReader(r.Body, (16<<20)+1))
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+		if len(raw) > 16<<20 {
+			return httpkit.Reply{}, problem.Fail(http.StatusRequestEntityTooLarge, "body_too_large", "Import payload exceeds 16 MiB limit.")
+		}
+	case "text/csv":
+		if format == "" {
+			format = ImportFormatCSV
+		}
+		raw, err = io.ReadAll(io.LimitReader(r.Body, (16<<20)+1))
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+		if len(raw) > 16<<20 {
+			return httpkit.Reply{}, problem.Fail(http.StatusRequestEntityTooLarge, "body_too_large", "Import payload exceeds 16 MiB limit.")
+		}
+	default:
+		raw, err = io.ReadAll(io.LimitReader(r.Body, (16<<20)+1))
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+		if len(raw) > 16<<20 {
+			return httpkit.Reply{}, problem.Fail(http.StatusRequestEntityTooLarge, "body_too_large", "Import payload exceeds 16 MiB limit.")
+		}
+	}
+
+	items, err := ParseBulkItems(format, raw)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+
+	res, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (BulkImportResponse, error) {
+		created, total, err := CreateDatasetItemsBulk(r.Context(), tx, d.ID, items)
+		if err != nil {
+			return BulkImportResponse{}, err
+		}
+		return BulkImportResponse{
+			CreatedCount: len(created),
+			ItemCount:    total,
+			Items:        created,
+		}, nil
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.Reply{Status: http.StatusCreated, Body: res}, nil
+}
+
+func (s *Server) exportItemsJSONL(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
+	d, err := s.visibleDataset(r, p, false)
+	if err != nil {
+		return err
+	}
+	items, err := ListDatasetItems(r.Context(), s.access.Pool, d.ID, HardMaxItems)
+	if err != nil {
+		return err
+	}
+	data, err := EncodeDatasetItemsJSONL(items)
+	if err != nil {
+		return err
+	}
+	filename := "dataset-" + d.ID + ".jsonl"
+	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept-Encoding")
+	return httpwire.Compress(data, httpwire.ResponseCoding(r)).Write(w, r, http.StatusOK)
+}
+
+func (s *Server) importItemsFromLogs(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	if err := p.Authorize(authz.ReadPayloads); err != nil {
+		return httpkit.Reply{}, err
+	}
+	d, err := s.visibleDataset(r, p, true)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	var in ImportFromLogsRequest
+	if err := httpwire.DecodeUnique(r, &in, 128<<10); err != nil {
+		return httpkit.Reply{}, err
+	}
+	maxItems := in.MaxItems
+	if maxItems == 0 {
+		maxItems = DefaultMaxItems
+	}
+	if maxItems < 1 || maxItems > HardMaxItems {
+		return httpkit.Reply{}, problem.Invalid("max_items", fmt.Sprintf("max_items must be between 1 and %d.", HardMaxItems))
+	}
+	filters, err := in.Filters.ToRequestFilters(p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+
+	remaining := HardMaxItems - d.ItemCount
+	if remaining <= 0 {
+		return httpkit.Reply{}, problem.Invalid("items", fmt.Sprintf("Dataset already has %d items, reaching the limit of %d.", d.ItemCount, HardMaxItems))
+	}
+	targetCap := min(maxItems, remaining)
+
+	scanLimit := min(max(targetCap*4, 200), 2000)
+
+	rows, err := reports.ReadCapturedRequests(r.Context(), s.access.Pool, filters, scanLimit)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+
+	toInsert := make([]DatasetItemWrite, 0, targetCap)
+	skipped := 0
+	for _, row := range rows {
+		if len(toInsert) >= targetCap {
+			break
+		}
+		if !row.PayloadAvailable {
+			skipped++
+			continue
+		}
+		expected := ""
+		if row.Output != nil {
+			expected = *row.Output
+		}
+		meta := map[string]any{
+			"source":     "request_log",
+			"request_id": row.RequestID,
+			"route":      row.Route,
+		}
+		if row.TraceID != nil && *row.TraceID != "" {
+			meta["trace_id"] = *row.TraceID
+		}
+		candidate := DatasetItemWrite{
+			Input:          reports.ExtractInputText(row.Input),
+			ExpectedOutput: expected,
+			Metadata:       meta,
+		}
+		if err := candidate.Validate(); err != nil {
+			skipped++
+			continue
+		}
+		toInsert = append(toInsert, candidate)
+	}
+
+	if len(toInsert) == 0 {
+		return httpkit.OK(ImportFromLogsResponse{
+			CreatedCount: 0,
+			SkippedCount: skipped,
+			ItemCount:    d.ItemCount,
+		}), nil
+	}
+
+	res, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (ImportFromLogsResponse, error) {
+		created, total, err := CreateDatasetItemsBulk(r.Context(), tx, d.ID, toInsert)
+		if err != nil {
+			return ImportFromLogsResponse{}, err
+		}
+		return ImportFromLogsResponse{
+			CreatedCount: len(created),
+			SkippedCount: skipped,
+			ItemCount:    total,
+		}, nil
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(res), nil
 }
 
 func (s *Server) updateItem(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
