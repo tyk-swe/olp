@@ -18,10 +18,29 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/mcp/openapi"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+// requestMapping contains the REST dispatch fields covered by the catalog
+// digest. Keep the schemas in the tool diff and never include credentials.
+type requestMapping struct {
+	OperationID   string                        `json:"operation_id,omitempty"`
+	Method        string                        `json:"method"`
+	Path          string                        `json:"path"`
+	Parameters    []routing.MCPOpenAPIParameter `json:"parameters,omitempty"`
+	BodyMediaType string                        `json:"body_media_type,omitempty"`
+	BodyProperty  string                        `json:"body_property,omitempty"`
+	BodyIsRoot    bool                          `json:"body_is_root,omitempty"`
+}
+
+type mappingChange struct {
+	ToolName   string          `json:"tool_name"`
+	Saved      *requestMapping `json:"saved,omitempty"`
+	Discovered *requestMapping `json:"discovered,omitempty"`
+}
 
 type modifiedTool struct {
 	Name                  string          `json:"name"`
@@ -40,6 +59,7 @@ type toolsetReference struct {
 }
 
 type catalogPreview struct {
+	MappingChanges     []mappingChange    `json:"mapping_changes,omitempty"`
 	ServerID           string             `json:"server_id"`
 	ETag               string             `json:"etag"`
 	RevisionID         string             `json:"revision_id"`
@@ -113,7 +133,42 @@ func changedFields(saved, discovered routing.MCPTool) []string {
 	return fields
 }
 
-func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPTool) []modifiedTool {
+func requestMappings(binding *routing.MCPOpenAPIBinding) map[string]*requestMapping {
+	if binding == nil {
+		return nil
+	}
+	mappings := make(map[string]*requestMapping, len(binding.Operations))
+	for _, op := range binding.Operations {
+		mappings[op.ToolName] = &requestMapping{
+			OperationID: op.OperationID, Method: op.Method, Path: op.Path,
+			Parameters:    append([]routing.MCPOpenAPIParameter(nil), op.Parameters...),
+			BodyMediaType: op.BodyMediaType, BodyProperty: op.BodyProperty, BodyIsRoot: op.BodyIsRoot,
+		}
+	}
+	return mappings
+}
+
+func diffMappings(saved, discovered *routing.MCPOpenAPIBinding) []mappingChange {
+	if saved == nil && discovered == nil {
+		return nil
+	}
+	before, after := requestMappings(saved), requestMappings(discovered)
+	names := slices.AppendSeq(slices.Collect(maps.Keys(before)), maps.Keys(after))
+	slices.Sort(names)
+	var changes []mappingChange
+	for _, name := range slices.Compact(names) {
+		if !reflect.DeepEqual(before[name], after[name]) {
+			changes = append(changes, mappingChange{ToolName: name, Saved: before[name], Discovered: after[name]})
+		}
+	}
+	return changes
+}
+
+func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPTool, mappings []mappingChange) []modifiedTool {
+	remapped := make(map[string]bool, len(mappings))
+	for _, change := range mappings {
+		remapped[change.ToolName] = true
+	}
 	return slices.AppendSeq([]modifiedTool{}, func(yield func(modifiedTool) bool) {
 		for _, tool := range discovered {
 			previous, found := saved[tool.Name]
@@ -121,6 +176,9 @@ func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPToo
 				continue
 			}
 			fields := changedFields(previous, tool)
+			if remapped[tool.Name] {
+				fields = append(fields, "request_mapping")
+			}
 			if len(fields) != 0 && !yield(modifiedTool{
 				Name: tool.Name, ChangedFields: fields,
 				SavedDescription: previous.Description, DiscoveredDescription: tool.Description,
@@ -132,9 +190,9 @@ func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPToo
 	})
 }
 
-func diffCatalogs(saved, discovered []routing.MCPTool) ([]routing.MCPTool, []routing.MCPTool, []modifiedTool) {
+func diffCatalogs(saved, discovered []routing.MCPTool, mappings []mappingChange) ([]routing.MCPTool, []routing.MCPTool, []modifiedTool) {
 	savedByName := toolsByName(saved)
-	return missingTools(discovered, savedByName), missingTools(saved, toolsByName(discovered)), modifiedTools(savedByName, discovered)
+	return missingTools(discovered, savedByName), missingTools(saved, toolsByName(discovered)), modifiedTools(savedByName, discovered, mappings)
 }
 
 func (s *Server) storedCredential(ctx context.Context, saved *Definition) ([]byte, error) {
@@ -148,20 +206,44 @@ func (s *Server) storedCredential(ctx context.Context, saved *Definition) ([]byt
 	return material, nil
 }
 
-func (s *Server) discoverSaved(ctx context.Context, saved *Definition) (*upstream.Catalog, error) {
+func (s *Server) discoverSaved(ctx context.Context, saved *Definition) (*upstream.Catalog, *routing.MCPOpenAPIBinding, string, error) {
 	if s.egress == nil {
-		return nil, problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
+		return nil, nil, "", problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
 	}
 	material, err := s.storedCredential(ctx, saved)
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	defer clear(material)
-	catalog, err := upstream.CertifyOptions(ctx, s.egress, saved.Endpoint, material, upstream.TransportOptions{Transport: routing.MCPTransport(saved.Transport), Stdio: saved.Stdio.Clone(), Executables: s.executables})
-	if err != nil {
-		return nil, problem.Fail(422, "mcp_certification_failed", "The bounded MCP handshake or tool-schema certification failed.")
+
+	endpoint := saved.Endpoint
+	openAPI := saved.OpenAPI.Clone()
+	if saved.Transport == string(routing.MCPOpenAPI) && openAPI != nil && openAPI.SpecURL != "" {
+		compiled, compileErr := openapi.LoadAndCompile(ctx, s.egress, openapi.Options{
+			SpecURL:         openAPI.SpecURL,
+			BaseURL:         saved.Endpoint, // Catalog approval must never move credentials to a new origin.
+			AllowOperations: openAPI.AllowOperations,
+			BlockOperations: openAPI.BlockOperations,
+			ToolOverrides:   openAPI.ToolOverrides,
+			Credential:      material,
+		})
+		if compileErr != nil {
+			return nil, nil, "", mapCompileError(compileErr)
+		}
+		endpoint = compiled.BaseURL
+		openAPI = compiled.Binding
 	}
-	return catalog, nil
+
+	catalog, err := upstream.CertifyOptions(ctx, s.egress, endpoint, material, upstream.TransportOptions{
+		Transport:   routing.MCPTransport(saved.Transport),
+		Stdio:       saved.Stdio.Clone(),
+		OpenAPI:     openAPI,
+		Executables: s.executables,
+	})
+	if err != nil {
+		return nil, nil, "", problem.Fail(422, "mcp_certification_failed", "The bounded MCP handshake or tool-schema certification failed.")
+	}
+	return catalog, openAPI, endpoint, nil
 }
 
 func (s *Server) referencingToolsets(ctx context.Context, p authz.Principal, saved *Definition) ([]toolsetReference, error) {
@@ -220,11 +302,12 @@ func (s *Server) previewCatalog(r *http.Request, p authz.Principal) (httpkit.Rep
 	if saved.RetiredAt != nil {
 		return httpkit.Reply{}, retired()
 	}
-	catalog, err := s.discoverSaved(r.Context(), saved)
+	catalog, discovered, _, err := s.discoverSaved(r.Context(), saved)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	added, removed, modified := diffCatalogs(saved.Catalog.Tools, catalog.Tools)
+	mappings := diffMappings(saved.OpenAPI, discovered)
+	added, removed, modified := diffCatalogs(saved.Catalog.Tools, catalog.Tools, mappings)
 	toolsets, err := s.referencingToolsets(r.Context(), p, saved)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -233,7 +316,7 @@ func (s *Server) previewCatalog(r *http.Request, p authz.Principal) (httpkit.Rep
 		ServerID: saved.ID, ETag: saved.ETag, RevisionID: saved.RevisionID, Revision: saved.Revision,
 		SavedProtocol: saved.Catalog.Protocol, SavedDigest: saved.Catalog.Digest,
 		DiscoveredProtocol: catalog.Protocol, DiscoveredDigest: catalog.Digest,
-		Added: added, Removed: removed, Modified: modified, Toolsets: toolsets,
+		Added: added, Removed: removed, Modified: modified, MappingChanges: mappings, Toolsets: toolsets,
 	}, saved.ETag), nil
 }
 
@@ -247,10 +330,13 @@ func retainedToolPrices(prices map[string]string, catalog *upstream.Catalog) map
 	})
 }
 
-func catalogCandidate(current *Definition, catalog *upstream.Catalog) Definition {
+func catalogCandidate(current *Definition, catalog *upstream.Catalog, openAPI *routing.MCPOpenAPIBinding, endpoint string) Definition {
+	if endpoint == "" {
+		endpoint = current.Endpoint
+	}
 	return Definition{
-		ProjectID: current.ProjectID, Name: current.Name, Endpoint: current.Endpoint, Transport: current.Transport,
-		Enabled: current.Enabled, Stdio: current.Stdio.Clone(), Catalog: catalog,
+		ProjectID: current.ProjectID, Name: current.Name, Endpoint: endpoint, Transport: current.Transport,
+		Enabled: current.Enabled, Stdio: current.Stdio.Clone(), OpenAPI: openAPI.Clone(), Catalog: catalog,
 		CredentialID: current.CredentialID, DelegationKeyID: current.DelegationKeyID, EntraClientSecretID: current.EntraClientSecretID,
 		Delegation: current.Delegation.Clone(), OAuth: current.OAuth.Clone(),
 		UnitPrice: ptr.Clone(current.UnitPrice), ToolPrices: retainedToolPrices(current.ToolPrices, catalog),
@@ -286,7 +372,7 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if previous.RetiredAt != nil {
 		return httpkit.Reply{}, retired()
 	}
-	catalog, err := s.discoverSaved(r.Context(), previous)
+	catalog, openAPI, endpoint, err := s.discoverSaved(r.Context(), previous)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -302,7 +388,7 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		saved, saveErr := Save(r.Context(), tx, principal.UserID(), current, catalogCandidate(current, catalog))
+		saved, saveErr := Save(r.Context(), tx, principal.UserID(), current, catalogCandidate(current, catalog, openAPI, endpoint))
 		if saveErr != nil {
 			return httpkit.Reply{}, access.Event{}, saveErr
 		}

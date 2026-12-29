@@ -30,7 +30,7 @@ type ruleInput struct {
 	SubjectID        *string                     `json:"subject_id"`
 	WindowKind       *contract.BudgetWindowKind  `json:"window_kind"`
 	ThresholdPercent *int                        `json:"threshold_percent"`
-	DestinationID    string                      `json:"destination_id"`
+	DestinationID    *string                     `json:"destination_id"`
 	Enabled          *bool                       `json:"enabled"`
 	Configuration    json.RawMessage             `json:"configuration"`
 }
@@ -78,7 +78,7 @@ type ruleTarget struct {
 	projectID     *string
 	event         contract.NotificationEvent
 	subject       ruleSubject
-	destinationID string
+	destinationID *string
 	enabled       bool
 	configuration json.RawMessage
 }
@@ -105,9 +105,13 @@ func parseRule(input ruleInput, projectID *string) (ruleTarget, error) {
 	if err != nil {
 		return ruleTarget{}, problem.Invalid("configuration", "The rule configuration is invalid for its event.")
 	}
-	destinationID, err := ids.Parse(input.DestinationID)
-	if err != nil {
-		return ruleTarget{}, problem.Invalid("destination_id", "Use a valid destination identifier.")
+	var destinationID *string
+	if input.DestinationID != nil {
+		parsed, err := ids.Parse(*input.DestinationID)
+		if err != nil {
+			return ruleTarget{}, problem.Invalid("destination_id", "Use a valid destination identifier.")
+		}
+		destinationID = &parsed
 	}
 	return ruleTarget{
 		name: strings.TrimSpace(input.Name), projectID: projectID, event: input.Event, subject: subject,
@@ -174,12 +178,14 @@ func checkReferences(ctx context.Context, tx pgx.Tx, t ruleTarget) error {
 			return problem.Invalid("subject_id", "The alert subject does not exist in the rule's scope.")
 		}
 	}
-	found, err := ruleReferenceExists(ctx, tx, destinationReferenceSQL, t.destinationID, t.projectID)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return problem.Invalid("destination_id", "The notification destination does not exist in the rule's scope.")
+	if t.destinationID != nil {
+		found, err := ruleReferenceExists(ctx, tx, destinationReferenceSQL, *t.destinationID, t.projectID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return problem.Invalid("destination_id", "The notification destination does not exist in the rule's scope.")
+		}
 	}
 	return nil
 }
@@ -299,8 +305,8 @@ type notificationRuleListItem struct {
 	CreatedAt        string          `json:"created_at"`
 	CreatedBy        string          `json:"created_by"`
 	CreatedByEmail   string          `json:"created_by_email"`
-	DestinationID    string          `json:"destination_id"`
-	DestinationName  string          `json:"destination_name"`
+	DestinationID    *string         `json:"destination_id"`
+	DestinationName  *string         `json:"destination_name"`
 	Enabled          bool            `json:"enabled"`
 	ETag             string          `json:"etag"`
 	Event            string          `json:"event"`
@@ -349,7 +355,7 @@ const ruleFrom = ` FROM olp.notification_rules r
  LEFT JOIN olp.installation si ON r.subject_kind='installation' AND si.id=r.subject_id
  LEFT JOIN olp.organizations so ON r.subject_kind='organization' AND so.id=r.subject_id
  LEFT JOIN olp.projects sp ON r.subject_kind='project' AND sp.id=r.subject_id
- JOIN olp.notification_destinations d ON d.id=r.destination_id`
+ LEFT JOIN olp.notification_destinations d ON d.id=r.destination_id`
 
 const lockRuleSQL = `SELECT etag::text,project_id::text FROM olp.notification_rules WHERE id=$1 FOR UPDATE`
 
@@ -357,10 +363,10 @@ const createChannelRuleSQL = `INSERT INTO olp.notification_rules(id,name,project
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
 
 const updateChannelRuleSQL = `UPDATE olp.notification_rules r SET name=$2,subject_kind=$3,subject_id=$4,window_kind=$5,threshold_percent=$6,
- destination_id=$7,enabled=$8,etag=$9,configuration=$10,updated_at=now(),
- silence_starts_at=CASE WHEN $11 THEN $12::timestamptz WHEN d.type='webhook' THEN r.silence_starts_at END,
- silence_ends_at=CASE WHEN $11 THEN $13::timestamptz WHEN d.type='webhook' THEN r.silence_ends_at END
- FROM olp.notification_destinations d WHERE r.id=$1 AND d.id=$7`
+ destination_id=$7,enabled=$8,etag=$9,configuration=$10,updated_at=now(),seeded_default=false,
+ silence_starts_at=CASE WHEN $11 THEN $12::timestamptz WHEN EXISTS(SELECT 1 FROM olp.notification_destinations d WHERE d.id=$7 AND d.type='webhook') THEN r.silence_starts_at END,
+ silence_ends_at=CASE WHEN $11 THEN $13::timestamptz WHEN EXISTS(SELECT 1 FROM olp.notification_destinations d WHERE d.id=$7 AND d.type='webhook') THEN r.silence_ends_at END
+ WHERE r.id=$1`
 
 const evaluatedRuleCountSQL = `SELECT count(*) FROM olp.notification_rules WHERE event=ANY($1)`
 
@@ -381,7 +387,7 @@ var subjectReferenceSQL = map[contract.BudgetSubjectKind]string{
 }
 
 func rulePlan(in ruleInput) access.WritePlan {
-	key := string(in.Event) + ":" + ptr.Value(in.SubjectID) + ":" + in.DestinationID
+	key := string(in.Event) + ":" + ptr.Value(in.SubjectID) + ":" + ptr.Value(in.DestinationID)
 	plan := access.Create(rules.table, in.ProjectID, key)
 	if slices.Contains(notifications.EvaluatedEvents(), string(in.Event)) {
 		return plan.And(access.Change("notification_rule_limit", ""))
@@ -411,9 +417,12 @@ func parseSilence(ctx context.Context, tx pgx.Tx, target ruleTarget, raw json.Ra
 		return ruleSilence{}, problem.Invalid("silence", "Send both start and end as RFC 3339 timestamps.")
 	}
 	start, end := input.StartsAt.UTC().Truncate(time.Microsecond), input.EndsAt.UTC().Truncate(time.Microsecond)
+	if target.destinationID == nil {
+		return ruleSilence{}, problem.Invalid("silence", "Only webhook destinations support silences.")
+	}
 	var channel contract.NotificationDestinationType
 	var now time.Time
-	if err := tx.QueryRow(ctx, "SELECT type, now() FROM olp.notification_destinations WHERE id=$1", target.destinationID).Scan(&channel, &now); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT type, now() FROM olp.notification_destinations WHERE id=$1", *target.destinationID).Scan(&channel, &now); err != nil {
 		return ruleSilence{}, err
 	}
 	if channel != contract.NotificationDestinationTypeWebhook {

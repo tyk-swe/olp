@@ -13,10 +13,12 @@
   import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { focusAfterRemoval, handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
+  import { useExportController } from '#lib/editing/exportController.svelte.js';
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { parseJsonObject } from '#lib/editing/json.js';
   import { formatDate } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import BulkImportDatasetDialog from './BulkImportDatasetDialog.svelte';
   import {
     cancelEvalRun,
     createEvalDataset,
@@ -25,7 +27,9 @@
     deleteEvalDatasetItem,
     evalKeys,
     evalQueries,
+    exportEvalDatasetJsonl,
     type EvalDataset,
+    type EvalDatasetBulkImportResponse,
     type EvalDatasetItem,
     type EvalGraderConfig,
     type EvalRun,
@@ -78,6 +82,7 @@
 
   // New item form
   let showNewItem = $state(false);
+  let showImportDialog = $state(false);
   let newItemInput = $state('');
   let newItemVariables = $state('{}');
   let newItemExpected = $state('');
@@ -215,6 +220,43 @@
     } finally {
       busyAction = '';
     }
+  }
+
+  const datasetExport = useExportController({
+    jsonl: { label: 'Dataset JSONL', fallback: 'Failed to export dataset as JSONL.' }
+  });
+  $effect(() => {
+    void publication.project_id;
+    void selectedDatasetId;
+    datasetExport.reset();
+  });
+
+  function handleExportDatasetJsonl() {
+    const datasetId = selectedDatasetId;
+    if (!datasetId || busyAction) return;
+    const slug = datasetNameById
+      .get(datasetId)
+      ?.toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    void datasetExport.run('jsonl', {
+      fetch: (signal) => exportEvalDatasetJsonl(datasetId, signal),
+      filename: `dataset-${slug || datasetId.slice(0, 8)}.jsonl`,
+      type: 'application/x-ndjson'
+    });
+  }
+
+  function handleBulkImported(result: EvalDatasetBulkImportResponse) {
+    const datasetId = selectedDatasetId;
+    if (!datasetId) return;
+    queryClient.setQueryData<{ items: EvalDatasetItem[] }>(evalKeys.datasetItems(datasetId), (prev) => ({
+      items: [...(prev?.items ?? []), ...result.items]
+    }));
+    queryClient.setQueryData<{ items: EvalDataset[] }>(evalKeys.datasets(publication.project_id), (prev) =>
+      prev
+        ? { items: prev.items.map((ds) => (ds.id === datasetId ? { ...ds, item_count: result.item_count } : ds)) }
+        : prev
+    );
   }
 
   async function handleDeleteItem(itemId: string, idx: number, origin: HTMLButtonElement) {
@@ -548,8 +590,40 @@
         >
           {showNewItem ? 'Close' : 'Add test case'}
         </Button>
+        <Button variant="quiet" disabled={!!busyAction} onclick={() => (showImportDialog = true)}>Import items</Button>
+      {/if}
+      {#if selectedDatasetId}
+        <Button
+          variant="quiet"
+          data-export-dataset
+          busy={datasetExport.busy('jsonl')}
+          disabled={!!busyAction}
+          onclick={handleExportDatasetJsonl}
+        >
+          Export JSONL
+        </Button>
       {/if}
     </div>
+
+    {#if datasetExport.hasErrors}
+      <div use:handoffFocusOnUnmount={{ target: '[data-export-dataset]' }}>
+        <Callout tone="danger">
+          {datasetExport.error('jsonl')}
+          {#snippet actions()}<Button small variant="quiet" onclick={() => datasetExport.dismiss()}>
+              Dismiss
+            </Button>{/snippet}
+        </Callout>
+      </div>
+    {/if}
+
+    {#if showImportDialog && selectedDatasetId}
+      <BulkImportDatasetDialog
+        datasetId={selectedDatasetId}
+        datasetName={datasetLabel(selectedDatasetId)}
+        onImported={handleBulkImported}
+        onClose={() => (showImportDialog = false)}
+      />
+    {/if}
 
     {#if showNewItem && selectedDatasetId}
       <div class="subcard stack" id={newItemFormId} use:handoffFocusOnUnmount={{ target: '[data-add-item]' }}>

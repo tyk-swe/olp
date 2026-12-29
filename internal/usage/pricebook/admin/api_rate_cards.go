@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
-	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 func (s *API) listRateCards(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -105,90 +104,20 @@ func (s *API) listRateCardRevisions(r *http.Request, _ authz.Principal) (httpkit
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	query := r.URL.Query()
-	limit, err := param.Limit(query)
+	q, err := parseRevisionListQuery(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	before, err := param.RevisionCursor(query)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	includePrices, err := parseIncludePrices(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if !includePrices {
-		rows, err := s.Access.Pool.Query(r.Context(), pricebook.CardRevisionSummaryColumns+
-			" WHERE r.rate_card_id=$1::uuid AND ($2::int IS NULL OR r.revision < $2) ORDER BY r.revision DESC LIMIT $3",
-			id, before, int64(limit)+1)
+	if !q.includePrices {
+		items, next, err := pricebook.ListCardRevisionSummaries(r.Context(), s.Access.Pool, id, q.before, q.limit)
 		if err != nil {
 			return httpkit.Reply{}, err
-		}
-		defer rows.Close()
-		items := []pricebook.CardRevisionSummary{}
-		for rows.Next() {
-			revision, err := pricebook.ScanCardRevisionSummary(rows)
-			if err != nil {
-				return httpkit.Reply{}, err
-			}
-			items = append(items, revision)
-		}
-		rows.Close()
-		if err = rows.Err(); err != nil {
-			return httpkit.Reply{}, err
-		}
-		var next *string
-		if len(items) > limit {
-			items = items[:limit]
-			cursor := fmt.Sprint(items[len(items)-1].Revision)
-			next = &cursor
 		}
 		return httpkit.OK(param.Page[pricebook.CardRevisionSummary]{Items: items, NextCursor: next}), nil
 	}
-	rows, err := s.Access.Pool.Query(r.Context(), pricebook.CardRevisionColumns+
-		" WHERE r.rate_card_id=$1::uuid AND ($2::int IS NULL OR r.revision < $2) ORDER BY r.revision DESC LIMIT $3",
-		id, before, int64(limit)+1)
+	items, next, err := pricebook.ListCardRevisions(r.Context(), s.Access.Pool, id, q.before, q.limit)
 	if err != nil {
 		return httpkit.Reply{}, err
-	}
-	defer rows.Close()
-	items := []pricebook.CardRevision{}
-	for rows.Next() {
-		revision, err := pricebook.ScanCardRevision(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, revision)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return httpkit.Reply{}, err
-	}
-	var next *string
-	if len(items) > limit {
-		items = items[:limit]
-		cursor := fmt.Sprint(items[len(items)-1].Revision)
-		next = &cursor
-	}
-	revisionIDs := make([]string, len(items))
-	for i := range items {
-		revisionIDs[i] = items[i].ID
-	}
-	pricesByRevision, err := pricebook.LoadCardPricesByRevisions(r.Context(), s.Access.Pool, revisionIDs)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	for i := range items {
-		items[i].Prices = pricesByRevision[items[i].ID]
-		if items[i].Prices == nil {
-			items[i].Prices = []rates.Price{}
-		}
-		items[i].PriceCount = len(items[i].Prices)
-		if len(items[i].Prices) > 0 {
-			c := items[i].Prices[0].Currency
-			items[i].Currency = &c
-		}
 	}
 	return httpkit.OK(param.Page[pricebook.CardRevision]{Items: items, NextCursor: next}), nil
 }

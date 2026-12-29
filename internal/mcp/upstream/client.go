@@ -31,7 +31,7 @@ type Catalog struct {
 func CertifyOptions(ctx context.Context, policy *egress.Policy, endpoint string, credential []byte, opts TransportOptions) (*Catalog, error) {
 	certifyContext, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := dialTransport(certifyContext, policy, endpoint, credential, opts.Executables, TransportOptions{ClientName: "openllmproxy-certifier", Timeout: 10 * time.Second, Transport: opts.Transport, Stdio: opts.Stdio})
+	c, err := dialTransport(certifyContext, policy, endpoint, credential, opts.Executables, TransportOptions{ClientName: "openllmproxy-certifier", Timeout: 10 * time.Second, Transport: opts.Transport, Stdio: opts.Stdio, OpenAPI: opts.OpenAPI})
 	if err != nil {
 		return nil, ErrCertification
 	}
@@ -75,6 +75,23 @@ func CertifyCatalog(ctx context.Context, upstream Upstream, credential []byte) (
 			encoded, _ := json.Marshal(result.Tools)
 			if len(encoded) > 1<<20 {
 				return nil, ErrCertification
+			}
+			// Bind the reviewed REST dispatch mapping as well as the MCP schemas.
+			// PostgreSQL may reorder schema JSON, so use the canonical encoding
+			// above and exclude raw schema bytes from the mapping.
+			if rest, ok := upstream.(*openAPITransport); ok {
+				ops := slices.Clone(rest.binding.Operations)
+				for i := range ops {
+					ops[i].InputSchema = nil
+				}
+				mapping, err := json.Marshal(ops)
+				if err != nil {
+					return nil, ErrCertification
+				}
+				encoded = append(encoded, '\n')
+				encoded = append(encoded, rest.endpoint...)
+				encoded = append(encoded, '\n')
+				encoded = append(encoded, mapping...)
 			}
 			sum := sha256.Sum256(encoded)
 			result.Digest = hex.EncodeToString(sum[:])

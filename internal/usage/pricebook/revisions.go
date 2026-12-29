@@ -39,17 +39,8 @@ type RevisionSummary struct {
 // Facts are priced against the revision in force when they were observed, so a
 // later revision never restates history.
 type Revision struct {
-	ID          string    `json:"id"`
-	Revision    int       `json:"revision"`
-	EffectiveAt time.Time `json:"effective_at"`
-	CreatedBy   *string   `json:"created_by"`
-	CreatedAt   time.Time `json:"created_at"`
-
-	SourceSnapshotID *string       `json:"source_snapshot_id"`
-	SourceName       *string       `json:"source_name"`
-	PriceCount       int           `json:"price_count"`
-	Currency         *string       `json:"currency"`
-	Prices           []rates.Price `json:"prices"`
+	RevisionSummary
+	Prices []rates.Price `json:"prices"`
 }
 
 // CreateRevision validates and stores one pricing revision inside the caller's
@@ -80,14 +71,16 @@ func CreateRevision(ctx context.Context, tx pgx.Tx, actor string, effectiveAt ti
 		revisionCurrency = &c
 	}
 	revision := Revision{
-		ID:          ids.New(),
-		Revision:    number,
-		EffectiveAt: effectiveAt.UTC(),
-		CreatedBy:   createdBy,
-		CreatedAt:   time.Now().UTC(),
-		PriceCount:  len(normalized),
-		Currency:    revisionCurrency,
-		Prices:      normalized,
+		RevisionSummary: RevisionSummary{
+			ID:          ids.New(),
+			Revision:    number,
+			EffectiveAt: effectiveAt.UTC(),
+			CreatedBy:   createdBy,
+			CreatedAt:   time.Now().UTC(),
+			PriceCount:  len(normalized),
+			Currency:    revisionCurrency,
+		},
+		Prices: normalized,
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO olp.pricing_revisions
             (id, revision, effective_at, created_by, created_at) VALUES ($1, $2, $3, $4, $5)`,
@@ -259,6 +252,49 @@ func clampRevisionLimit(limit int) int {
 	return limit
 }
 
+func truncateRevisionPage[T any](items []T, limit int, revision func(T) int) ([]T, *string) {
+	if len(items) <= limit {
+		return items, nil
+	}
+	items = items[:limit]
+	token := strconv.Itoa(revision(items[len(items)-1]))
+	return items, &token
+}
+
+func scanRevisionsWithPrices(rows pgx.Rows, op string) ([]Revision, error) {
+	items := []Revision{}
+	for rows.Next() {
+		var revision Revision
+		price, err := rates.ScanPriceRow(rows, "pricing", &revision.ID, &revision.Revision, &revision.EffectiveAt,
+			&revision.CreatedBy, &revision.CreatedAt, &revision.SourceSnapshotID, &revision.SourceName)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", op, err)
+		}
+		if len(items) == 0 || items[len(items)-1].ID != revision.ID {
+			revision.EffectiveAt = revision.EffectiveAt.UTC()
+			revision.CreatedAt = revision.CreatedAt.UTC()
+			revision.Prices = []rates.Price{}
+			items = append(items, revision)
+		}
+		if price == nil {
+			// A revision with no prices cannot be selected against; it is still
+			// listed so the history stays contiguous.
+			continue
+		}
+		current := &items[len(items)-1]
+		current.Prices = append(current.Prices, *price)
+		current.PriceCount = len(current.Prices)
+		if current.Currency == nil {
+			c := price.Currency
+			current.Currency = &c
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	return items, nil
+}
+
 // ListRevisionSummaries pages revisions newest first without loading price rows.
 // The cursor is the revision number, which is dense and immutable.
 func ListRevisionSummaries(ctx context.Context, q database.Queryer, beforeRevision *int, limit int) ([]RevisionSummary, *string, error) {
@@ -285,12 +321,7 @@ func ListRevisionSummaries(ctx context.Context, q database.Queryer, beforeRevisi
 	if err = rows.Err(); err != nil {
 		return nil, nil, fmt.Errorf("list pricing revision summaries: %w", err)
 	}
-	var next *string
-	if len(items) > limit {
-		items = items[:limit]
-		token := strconv.Itoa(items[len(items)-1].Revision)
-		next = &token
-	}
+	items, next := truncateRevisionPage(items, limit, func(r RevisionSummary) int { return r.Revision })
 	return items, next, nil
 }
 
@@ -303,42 +334,11 @@ func ListRevisions(ctx context.Context, q database.Queryer, beforeRevision *int,
 		return nil, nil, fmt.Errorf("list pricing revisions: %w", err)
 	}
 	defer rows.Close()
-	items := []Revision{}
-	for rows.Next() {
-		var revision Revision
-		price, err := rates.ScanPriceRow(rows, "pricing", &revision.ID, &revision.Revision, &revision.EffectiveAt,
-			&revision.CreatedBy, &revision.CreatedAt, &revision.SourceSnapshotID, &revision.SourceName)
-		if err != nil {
-			return nil, nil, fmt.Errorf("list pricing revisions: %w", err)
-		}
-		if len(items) == 0 || items[len(items)-1].ID != revision.ID {
-			revision.EffectiveAt = revision.EffectiveAt.UTC()
-			revision.CreatedAt = revision.CreatedAt.UTC()
-			revision.Prices = []rates.Price{}
-			items = append(items, revision)
-		}
-		if price == nil {
-			// A revision with no prices cannot be selected against; it is still
-			// listed so the history stays contiguous.
-			continue
-		}
-		current := &items[len(items)-1]
-		current.Prices = append(current.Prices, *price)
-		current.PriceCount = len(current.Prices)
-		if current.Currency == nil {
-			c := price.Currency
-			current.Currency = &c
-		}
+	items, err := scanRevisionsWithPrices(rows, "list pricing revisions")
+	if err != nil {
+		return nil, nil, err
 	}
-	if err = rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("list pricing revisions: %w", err)
-	}
-	var next *string
-	if len(items) > limit {
-		items = items[:limit]
-		token := strconv.Itoa(items[len(items)-1].Revision)
-		next = &token
-	}
+	items, next := truncateRevisionPage(items, limit, func(r Revision) int { return r.Revision })
 	return items, next, nil
 }
 
@@ -350,37 +350,12 @@ func GetRevision(ctx context.Context, q database.Queryer, revisionID string) (Re
 		return Revision{}, fmt.Errorf("get pricing revision: %w", err)
 	}
 	defer rows.Close()
-	var revision Revision
-	found := false
-	for rows.Next() {
-		var rowRevision Revision
-		price, err := rates.ScanPriceRow(rows, "pricing", &rowRevision.ID, &rowRevision.Revision, &rowRevision.EffectiveAt,
-			&rowRevision.CreatedBy, &rowRevision.CreatedAt, &rowRevision.SourceSnapshotID, &rowRevision.SourceName)
-		if err != nil {
-			return Revision{}, fmt.Errorf("get pricing revision: %w", err)
-		}
-		if !found {
-			rowRevision.EffectiveAt = rowRevision.EffectiveAt.UTC()
-			rowRevision.CreatedAt = rowRevision.CreatedAt.UTC()
-			rowRevision.Prices = []rates.Price{}
-			revision = rowRevision
-			found = true
-		}
-		if price == nil {
-			continue
-		}
-		revision.Prices = append(revision.Prices, *price)
-		revision.PriceCount = len(revision.Prices)
-		if revision.Currency == nil {
-			c := price.Currency
-			revision.Currency = &c
-		}
+	items, err := scanRevisionsWithPrices(rows, "get pricing revision")
+	if err != nil {
+		return Revision{}, err
 	}
-	if err = rows.Err(); err != nil {
-		return Revision{}, fmt.Errorf("get pricing revision: %w", err)
-	}
-	if !found {
+	if len(items) == 0 {
 		return Revision{}, pgx.ErrNoRows
 	}
-	return revision, nil
+	return items[0], nil
 }

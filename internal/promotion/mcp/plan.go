@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const (
@@ -67,11 +68,20 @@ func plan(ctx context.Context, q database.Queryer, directory promotion.Directory
 	return append(items, overflow...), nil
 }
 
+const importOpenAPILocally = "Import and certify the matching OpenAPI server at the destination before promotion."
+
+func missingOpenAPIBinding(flat wire, server Server, existing *registration.Definition) bool {
+	return flat.transport == routing.MCPOpenAPI && (existing == nil || existing.Transport != string(routing.MCPOpenAPI) || existing.Endpoint != flat.endpoint || existing.Catalog == nil || existing.Catalog.Digest != server.CatalogDigest || !existing.OpenAPI.Valid())
+}
+
 func planServer(ctx context.Context, q database.Queryer, names promotion.Names, directory promotion.Directory, bindings promotion.Bindings, vault promotion.Vault, existing *registration.Definition, server Server) (planned, error) {
 	if absent(names, directory, server.Project) {
 		return planned{items: []promotion.Item{promotion.Conflict(kind, server.Name, "The owning project is not declared or present.")}}, nil
 	}
 	flat := flatten(server.Transport)
+	if missingOpenAPIBinding(flat, server, existing) {
+		return planned{items: []promotion.Item{promotion.Blocker(kind, server.Name, importOpenAPILocally)}}, nil
+	}
 	var items []promotion.Item
 	if unretainedEntra(flat, existing) {
 		items = append(items, promotion.Conflict(kind, server.Name, entraDetail))

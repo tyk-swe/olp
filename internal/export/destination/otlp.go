@@ -1,19 +1,23 @@
 package destination
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"math"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
@@ -23,7 +27,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
+
+const maxOTLPRetryAfter = 3600 * time.Second
 
 type otlpLogsSpec struct{}
 
@@ -33,14 +40,25 @@ func parseOTLPLogs(_ Type, settings json.RawMessage) (Spec, error) {
 
 type otlpLogs struct{ headers map[string]string }
 
-func (otlpLogsSpec) transport(raw []byte, strict bool) (transport, error) {
+func decodeOTLPHeaders(raw []byte, strict bool, shape string) (map[string]string, error) {
 	var credential struct {
 		Headers map[string]string `json:"headers"`
 	}
-	if err := decodeCredential(raw, strict, &credential, "otlp_logs credentials carry only headers"); err != nil {
+	if err := decodeCredential(raw, strict, &credential, shape); err != nil {
 		return nil, err
 	}
-	return otlpLogs{headers: credential.Headers}, checkHeaders(credential.Headers)
+	if err := checkHeaders(credential.Headers); err != nil {
+		return nil, err
+	}
+	return credential.Headers, nil
+}
+
+func (otlpLogsSpec) transport(raw []byte, strict bool) (transport, error) {
+	headers, err := decodeOTLPHeaders(raw, strict, "otlp_logs credentials carry only headers")
+	if err != nil {
+		return nil, err
+	}
+	return otlpLogs{headers: headers}, nil
 }
 
 type otlpTracesSpec struct{}
@@ -52,13 +70,11 @@ func parseOTLPTraces(_ Type, settings json.RawMessage) (Spec, error) {
 type otlpTraces struct{ headers map[string]string }
 
 func (otlpTracesSpec) transport(raw []byte, strict bool) (transport, error) {
-	var credential struct {
-		Headers map[string]string `json:"headers"`
-	}
-	if err := decodeCredential(raw, strict, &credential, "otlp_traces credentials carry only headers"); err != nil {
+	headers, err := decodeOTLPHeaders(raw, strict, "otlp_traces credentials carry only headers")
+	if err != nil {
 		return nil, err
 	}
-	return otlpTraces{headers: credential.Headers}, checkHeaders(credential.Headers)
+	return otlpTraces{headers: headers}, nil
 }
 
 func text(value string) *commonpb.AnyValue {
@@ -85,8 +101,38 @@ func otlpResourceAttributes(installation string) []*commonpb.KeyValue {
 	return attributes
 }
 
+func sendOTLP(ctx context.Context, s *Sender, endpoint *url.URL, headers map[string]string, req, resp proto.Message, rejected func() int64) error {
+	payload, err := proto.Marshal(req)
+	if err != nil {
+		return sendError("endpoint", err)
+	}
+	request, err := post(ctx, endpoint, "application/x-protobuf", payload)
+	if err != nil {
+		return err
+	}
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	response, err := s.otlpResponse(request)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxDeliveryResponseBytes+1))
+	if err != nil || len(body) > maxDeliveryResponseBytes {
+		return sendError("otlp_response", nil)
+	}
+	if proto.Unmarshal(body, resp) != nil {
+		return sendError("otlp_response", nil)
+	}
+	if rejected() > 0 {
+		return &SendError{Code: "otlp_rejected", Rejected: true}
+	}
+	return nil
+}
+
 func (o otlpLogs) send(ctx context.Context, s *Sender, _ Target, endpoint *url.URL, record Record) error {
-	payload, err := proto.Marshal(&collogspb.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
+	req := &collogspb.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
 		Resource: &resourcepb.Resource{Attributes: otlpResourceAttributes(s.installation)},
 		ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{{
 			TimeUnixNano: uint64(record.At.UnixNano()),
@@ -96,77 +142,72 @@ func (o otlpLogs) send(ctx context.Context, s *Sender, _ Target, endpoint *url.U
 				{Key: "olp.stream", Value: text(record.Stream)},
 			},
 		}}}},
-	}}})
-	if err != nil {
-		return sendError("endpoint", err)
-	}
-	request, err := post(ctx, endpoint, "application/x-protobuf", payload)
-	if err != nil {
-		return err
-	}
-	for name, value := range o.headers {
-		request.Header.Set(name, value)
-	}
-	response, err := s.response(request)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxDeliveryResponseBytes+1))
-	if err != nil || len(body) > maxDeliveryResponseBytes {
-		return sendError("otlp_response", nil)
-	}
+	}}}
 	var result collogspb.ExportLogsServiceResponse
-	if proto.Unmarshal(body, &result) != nil {
-		return sendError("otlp_response", nil)
-	}
-	if result.GetPartialSuccess().GetRejectedLogRecords() > 0 {
-		return &SendError{Code: "otlp_rejected", Rejected: true}
-	}
-	return nil
+	return sendOTLP(ctx, s, endpoint, o.headers, req, &result, func() int64 {
+		return result.GetPartialSuccess().GetRejectedLogRecords()
+	})
 }
 
 func (o otlpTraces) send(ctx context.Context, s *Sender, _ Target, endpoint *url.URL, record Record) error {
-	payload, err := proto.Marshal(buildTraceRequest(s.installation, record))
+	traceReq, err := buildTraceRequest(s.installation, record)
 	if err != nil {
-		return sendError("endpoint", err)
-	}
-	request, err := post(ctx, endpoint, "application/x-protobuf", payload)
-	if err != nil {
-		return err
-	}
-	for name, value := range o.headers {
-		request.Header.Set(name, value)
-	}
-	response, err := s.response(request)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxDeliveryResponseBytes+1))
-	if err != nil || len(body) > maxDeliveryResponseBytes {
-		return sendError("otlp_response", nil)
+		return &SendError{Code: "otlp_payload", Rejected: true, Err: err}
 	}
 	var result coltracepb.ExportTraceServiceResponse
-	if proto.Unmarshal(body, &result) != nil {
-		return sendError("otlp_response", nil)
-	}
-	if result.GetPartialSuccess().GetRejectedSpans() > 0 {
-		return &SendError{Code: "otlp_rejected", Rejected: true}
-	}
-	return nil
+	return sendOTLP(ctx, s, endpoint, o.headers, traceReq, &result, func() int64 {
+		return result.GetPartialSuccess().GetRejectedSpans()
+	})
 }
 
-func buildTraceRequest(installation string, record Record) *coltracepb.ExportTraceServiceRequest {
+func (s *Sender) otlpResponse(req *http.Request) (*http.Response, error) {
+	response, err := s.roundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode >= 200 && response.StatusCode <= 299 {
+		return response, nil
+	}
+	retryAfter := time.Duration(0)
+	rejected := true
+	switch response.StatusCode {
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+		rejected = false
+		retryAfter = parseOTLPRetryAfter(response.Header.Get("Retry-After"), time.Now())
+	case http.StatusBadGateway, http.StatusGatewayTimeout:
+		rejected = false
+	}
+	drain(response)
+	return nil, &SendError{
+		Rejected:   rejected,
+		Code:       "status",
+		RetryAfter: retryAfter,
+		Err:        fmt.Errorf("destination answered %d", response.StatusCode),
+	}
+}
+
+func parseOTLPRetryAfter(value string, now time.Time) time.Duration {
+	delay := upstream.RetryAfter(value, now)
+	if delay <= 0 {
+		return 0
+	}
+	return min(delay, maxOTLPRetryAfter)
+}
+
+func buildTraceRequest(installation string, record Record) (*coltracepb.ExportTraceServiceRequest, error) {
+	span, err := buildTraceSpan(installation, record)
+	if err != nil {
+		return nil, err
+	}
 	return &coltracepb.ExportTraceServiceRequest{
 		ResourceSpans: []*tracepb.ResourceSpans{{
 			Resource: &resourcepb.Resource{Attributes: otlpResourceAttributes(installation)},
 			ScopeSpans: []*tracepb.ScopeSpans{{
 				Scope: &commonpb.InstrumentationScope{Name: "openllmproxy"},
-				Spans: []*tracepb.Span{buildTraceSpan(installation, record)},
+				Spans: []*tracepb.Span{span},
 			}},
 		}},
-	}
+	}, nil
 }
 
 type traceEnvelope struct {
@@ -182,9 +223,11 @@ type traceEnvelope struct {
 	Data       json.RawMessage `json:"data"`
 }
 
-func buildTraceSpan(installation string, record Record) *tracepb.Span {
+func buildTraceSpan(installation string, record Record) (*tracepb.Span, error) {
 	var env traceEnvelope
-	_ = json.Unmarshal(record.Data, &env)
+	if err := json.Unmarshal(record.Data, &env); err != nil {
+		return nil, fmt.Errorf("decode trace envelope: %w", err)
+	}
 	rawData := env.Data
 	if len(rawData) == 0 || string(rawData) == "null" {
 		rawData = record.Data
@@ -209,33 +252,75 @@ func buildTraceSpan(installation string, record Record) *tracepb.Span {
 	}
 }
 
-type clientTraceSpanPayload struct {
-	ID             string         `json:"id"`
-	ProjectID      string         `json:"project_id"`
-	TraceID        string         `json:"trace_id"`
-	SpanID         string         `json:"span_id"`
-	ParentSpanID   string         `json:"parent_span_id"`
-	RunID          string         `json:"run_id"`
-	AttemptID      string         `json:"attempt_id"`
-	StartedNanos   int64          `json:"started_nanos"`
-	EndedNanos     int64          `json:"ended_nanos"`
-	Category       string         `json:"category"`
-	Status         string         `json:"status"`
-	Attributes     map[string]any `json:"attributes"`
-	EvidenceOrigin string         `json:"evidence_origin"`
+type clientSpanStatusValue struct {
+	code tracepb.Status_StatusCode
 }
 
-func buildTestTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) *tracepb.Span {
+func (s *clientSpanStatusValue) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		s.code = tracepb.Status_STATUS_CODE_UNSET
+		return nil
+	}
+	if trimmed[0] == '"' {
+		var raw string
+		if err := json.Unmarshal(trimmed, &raw); err != nil {
+			return err
+		}
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "ok", "1", "status_code_ok":
+			s.code = tracepb.Status_STATUS_CODE_OK
+		case "error", "2", "status_code_error":
+			s.code = tracepb.Status_STATUS_CODE_ERROR
+		default:
+			s.code = tracepb.Status_STATUS_CODE_UNSET
+		}
+		return nil
+	}
+	var numeric int32
+	if err := json.Unmarshal(trimmed, &numeric); err != nil {
+		return fmt.Errorf("invalid client span status %s: %w", string(trimmed), err)
+	}
+	switch tracepb.Status_StatusCode(numeric) {
+	case tracepb.Status_STATUS_CODE_OK:
+		s.code = tracepb.Status_STATUS_CODE_OK
+	case tracepb.Status_STATUS_CODE_ERROR:
+		s.code = tracepb.Status_STATUS_CODE_ERROR
+	default:
+		s.code = tracepb.Status_STATUS_CODE_UNSET
+	}
+	return nil
+}
+
+type clientTraceSpanPayload struct {
+	ID             string                `json:"id"`
+	ProjectID      string                `json:"project_id"`
+	TraceID        string                `json:"trace_id"`
+	SpanID         string                `json:"span_id"`
+	ParentSpanID   string                `json:"parent_span_id"`
+	RunID          string                `json:"run_id"`
+	AttemptID      string                `json:"attempt_id"`
+	StartedNanos   int64                 `json:"started_nanos"`
+	EndedNanos     int64                 `json:"ended_nanos"`
+	Category       string                `json:"category"`
+	Status         clientSpanStatusValue `json:"status"`
+	Attributes     map[string]any        `json:"attributes"`
+	EvidenceOrigin string                `json:"evidence_origin"`
+}
+
+func buildTestTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) (*tracepb.Span, error) {
 	var p clientTraceSpanPayload
-	_ = json.Unmarshal(rawData, &p)
+	if err := json.Unmarshal(rawData, &p); err != nil {
+		return nil, fmt.Errorf("decode test trace span payload: %w", err)
+	}
 	seed := cmp.Or(eventID, env.SourceID, "olp.export_sink.test")
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("test", seed)
+		traceID = deterministicID("test", seed, 16)
 	}
 	spanID := parseHexID(p.SpanID, 8)
 	if spanID == nil {
-		spanID = deterministicSpanID("test", seed)
+		spanID = deterministicID("test", seed, 8)
 	}
 	startNano, endNano := nanosRange(p.StartedNanos, p.EndedNanos, at)
 	attrs := baseOLPAttributes(installation, eventID, streamName, env.Route)
@@ -250,24 +335,26 @@ func buildTestTraceSpan(installation, eventID, streamName string, env traceEnvel
 		EndTimeUnixNano:   endNano,
 		Attributes:        attrs,
 		Status:            &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK},
-	}
+	}, nil
 }
 
-func buildClientTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) *tracepb.Span {
+func buildClientTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) (*tracepb.Span, error) {
 	var p clientTraceSpanPayload
-	_ = json.Unmarshal(rawData, &p)
+	if err := json.Unmarshal(rawData, &p); err != nil {
+		return nil, fmt.Errorf("decode client trace span payload: %w", err)
+	}
 	seed := cmp.Or(p.ID, env.SourceID, eventID)
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("trace_span", seed)
+		traceID = deterministicID("trace_span", seed, 16)
 	}
 	spanID := parseHexID(p.SpanID, 8)
 	if spanID == nil {
-		spanID = deterministicSpanID("trace_span", seed)
+		spanID = deterministicID("trace_span", seed, 8)
 	}
 	parentSpanID := parseHexID(p.ParentSpanID, 8)
 	if parentSpanID == nil && p.AttemptID != "" {
-		parentSpanID = deterministicSpanID("attempt", p.AttemptID)
+		parentSpanID = deterministicID("attempt", p.AttemptID, 8)
 	}
 	startNano, endNano := nanosRange(p.StartedNanos, p.EndedNanos, at)
 	attrs := baseOLPAttributes(installation, eventID, streamName, env.Route)
@@ -294,7 +381,7 @@ func buildClientTraceSpan(installation, eventID, streamName string, env traceEnv
 		EndTimeUnixNano:   endNano,
 		Attributes:        attrs,
 		Status:            clientSpanStatus(p.Status),
-	}
+	}, nil
 }
 
 type requestSpanPayload struct {
@@ -305,9 +392,9 @@ type requestSpanPayload struct {
 	Route          string `json:"route"`
 	Operation      string `json:"operation"`
 	Surface        string `json:"surface"`
+	ProviderKind   string `json:"provider_kind"`
 	ProviderName   string `json:"provider_name"`
 	Provider       string `json:"provider"`
-	ProviderID     string `json:"provider_id"`
 	RequestModel   string `json:"request_model"`
 	ResponseModel  string `json:"response_model"`
 	UpstreamModel  string `json:"upstream_model"`
@@ -324,25 +411,29 @@ type requestSpanPayload struct {
 	Origin         string `json:"origin"`
 }
 
-func buildRequestTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) *tracepb.Span {
+func buildRequestTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) (*tracepb.Span, error) {
 	var p requestSpanPayload
-	_ = json.Unmarshal(rawData, &p)
+	if err := json.Unmarshal(rawData, &p); err != nil {
+		return nil, fmt.Errorf("decode request trace span payload: %w", err)
+	}
 	requestID := cmp.Or(p.ID, p.RequestID, env.SourceID, eventID)
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("request", requestID)
+		traceID = deterministicID("request", requestID, 16)
 	}
-	spanID := deterministicSpanID("request", requestID)
+	spanID := deterministicID("request", requestID, 8)
 	routeSlug := cmp.Or(p.RouteSlug, p.Route, env.Route)
 	startNano, endNano := timeRange(p.StartedAt, p.CompletedAt, cmp.Or(p.TotalLatencyMs, p.LatencyMs), at)
+	operation := canonicalGenAIOperation(p.Operation)
+	provider := resolveGenAIProvider(p.ProviderKind, p.ProviderName, p.Provider, nil)
 
 	attrs := baseOLPAttributes(installation, eventID, streamName, routeSlug)
 	if requestID != "" {
 		attrs = append(attrs, &commonpb.KeyValue{Key: "olp.request_id", Value: text(requestID)})
 	}
 	attrs = appendGenAIAttributes(attrs, genAIAttributes{
-		operation:     p.Operation,
-		provider:      cmp.Or(p.ProviderName, p.Provider, p.ProviderID),
+		operation:     operation,
+		provider:      provider,
 		requestModel:  cmp.Or(p.RequestModel, p.Model, p.UpstreamModel, routeSlug),
 		responseModel: cmp.Or(p.ResponseModel, p.UpstreamModel),
 		inputTokens:   p.InputTokens,
@@ -364,7 +455,7 @@ func buildRequestTraceSpan(installation, eventID, streamName string, env traceEn
 		attrs = append(attrs, &commonpb.KeyValue{Key: "error.type", Value: text(p.ErrorClass)})
 	}
 
-	name := spanName(p.Operation, routeSlug, "olp.request")
+	name := spanName(operation, routeSlug, "olp.request")
 	return &tracepb.Span{
 		TraceId:           traceID,
 		SpanId:            spanID,
@@ -373,8 +464,8 @@ func buildRequestTraceSpan(installation, eventID, streamName string, env traceEn
 		StartTimeUnixNano: startNano,
 		EndTimeUnixNano:   endNano,
 		Attributes:        attrs,
-		Status:            httpSpanStatus(p.StatusCode, p.ErrorClass, env.Outcome),
-	}
+		Status:            httpSpanStatus(tracepb.Span_SPAN_KIND_SERVER, p.StatusCode, p.ErrorClass, env.Outcome),
+	}, nil
 }
 
 type attemptSpanPayload struct {
@@ -383,7 +474,7 @@ type attemptSpanPayload struct {
 	RequestID         string         `json:"request_id"`
 	TraceID           string         `json:"trace_id"`
 	Ordinal           *int64         `json:"ordinal"`
-	ProviderID        string         `json:"provider_id"`
+	ProviderKind      string         `json:"provider_kind"`
 	ProviderName      string         `json:"provider_name"`
 	Provider          string         `json:"provider"`
 	UpstreamModel     string         `json:"upstream_model"`
@@ -401,24 +492,26 @@ type attemptSpanPayload struct {
 	Routing           map[string]any `json:"routing"`
 }
 
-func buildAttemptTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) *tracepb.Span {
+func buildAttemptTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) (*tracepb.Span, error) {
 	var p attemptSpanPayload
-	_ = json.Unmarshal(rawData, &p)
+	if err := json.Unmarshal(rawData, &p); err != nil {
+		return nil, fmt.Errorf("decode attempt trace span payload: %w", err)
+	}
 	attemptID := cmp.Or(p.ID, p.AttemptID, env.SourceID, eventID)
 	requestID := p.RequestID
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("request", cmp.Or(requestID, attemptID))
+		traceID = deterministicID("request", cmp.Or(requestID, attemptID), 16)
 	}
-	spanID := deterministicSpanID("attempt", attemptID)
+	spanID := deterministicID("attempt", attemptID, 8)
 	var parentSpanID []byte
 	if requestID != "" {
-		parentSpanID = deterministicSpanID("request", requestID)
+		parentSpanID = deterministicID("request", requestID, 8)
 	}
 	startNano, endNano := timeRange(p.StartedAt, p.CompletedAt, p.LatencyMs, at)
 
-	provider := cmp.Or(p.ProviderName, p.Provider, routingString(p.Routing, "provider", "provider_name"), p.ProviderID)
-	operation := cmp.Or(p.Operation, routingString(p.Routing, "operation"))
+	provider := resolveGenAIProvider(p.ProviderKind, p.ProviderName, p.Provider, p.Routing)
+	operation := canonicalGenAIOperation(cmp.Or(p.Operation, routingString(p.Routing, "operation")))
 	attrs := baseOLPAttributes(installation, eventID, streamName, env.Route)
 	if requestID != "" {
 		attrs = append(attrs, &commonpb.KeyValue{Key: "olp.request_id", Value: text(requestID)})
@@ -457,8 +550,8 @@ func buildAttemptTraceSpan(installation, eventID, streamName string, env traceEn
 		StartTimeUnixNano: startNano,
 		EndTimeUnixNano:   endNano,
 		Attributes:        attrs,
-		Status:            httpSpanStatus(p.StatusCode, p.ErrorClass, env.Outcome),
-	}
+		Status:            httpSpanStatus(tracepb.Span_SPAN_KIND_CLIENT, p.StatusCode, p.ErrorClass, env.Outcome),
+	}, nil
 }
 
 type guardrailSpanPayload struct {
@@ -467,18 +560,20 @@ type guardrailSpanPayload struct {
 	Decisions []map[string]any `json:"decisions"`
 }
 
-func buildGuardrailTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) *tracepb.Span {
+func buildGuardrailTraceSpan(installation, eventID, streamName string, env traceEnvelope, at time.Time, rawData json.RawMessage) (*tracepb.Span, error) {
 	var p guardrailSpanPayload
-	_ = json.Unmarshal(rawData, &p)
+	if err := json.Unmarshal(rawData, &p); err != nil {
+		return nil, fmt.Errorf("decode guardrail trace span payload: %w", err)
+	}
 	requestID := cmp.Or(p.RequestID, env.SourceID)
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("request", cmp.Or(requestID, eventID))
+		traceID = deterministicID("request", cmp.Or(requestID, eventID), 16)
 	}
-	spanID := deterministicSpanID("guardrail", cmp.Or(requestID, eventID))
+	spanID := deterministicID("guardrail", cmp.Or(requestID, eventID), 8)
 	var parentSpanID []byte
 	if requestID != "" {
-		parentSpanID = deterministicSpanID("request", requestID)
+		parentSpanID = deterministicID("request", requestID, 8)
 	}
 	startNano, endNano := timeRange(env.OccurredAt, env.OccurredAt, nil, at)
 
@@ -511,7 +606,7 @@ func buildGuardrailTraceSpan(installation, eventID, streamName string, env trace
 		EndTimeUnixNano:   endNano,
 		Attributes:        attrs,
 		Status:            status,
-	}
+	}, nil
 }
 
 type genAIAttributes struct {
@@ -609,20 +704,11 @@ func parseHexID(raw string, size int) []byte {
 	return decoded
 }
 
-func deterministicTraceID(namespace, id string) []byte {
+func deterministicID(namespace, id string, size int) []byte {
 	sum := sha256.Sum256([]byte(namespace + ":" + id))
-	out := append([]byte(nil), sum[:16]...)
+	out := append([]byte(nil), sum[:size]...)
 	if isAllZero(out) {
-		out[15] = 1
-	}
-	return out
-}
-
-func deterministicSpanID(namespace, id string) []byte {
-	sum := sha256.Sum256([]byte(namespace + ":" + id))
-	out := append([]byte(nil), sum[:8]...)
-	if isAllZero(out) {
-		out[7] = 1
+		out[size-1] = 1
 	}
 	return out
 }
@@ -678,37 +764,106 @@ func parseTimestamp(raw string) (time.Time, bool) {
 	return t, true
 }
 
-func clientSpanStatus(status string) *tracepb.Status {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "ok":
-		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK}
-	case "error":
-		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR}
+func clientSpanStatus(status clientSpanStatusValue) *tracepb.Status {
+	return &tracepb.Status{Code: status.code}
+}
+
+func canonicalGenAIOperation(raw string) string {
+	normalized := strings.ToLower(strings.TrimSpace(raw))
+	switch normalized {
+	case "":
+		return ""
+	case "generation", "chat", "chat_completion", "chat_completions":
+		return "chat"
+	case "embeddings", "embedding":
+		return "embeddings"
+	case "text_completion", "completion", "completions":
+		return "text_completion"
 	default:
-		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
+		return normalized
 	}
 }
 
-func httpSpanStatus(statusCode *int, errorClass, outcome string) *tracepb.Status {
+func canonicalGenAIProvider(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if _, err := uuid.Parse(trimmed); err == nil {
+		return ""
+	}
+	normalized := strings.ToLower(trimmed)
+	switch normalized {
+	case "openai":
+		return "openai"
+	case "anthropic":
+		return "anthropic"
+	case "bedrock", "aws.bedrock", "amazon-bedrock", "amazon_bedrock":
+		return "aws.bedrock"
+	case "vertex_ai", "gcp.vertex_ai", "google-vertex", "vertex":
+		return "gcp.vertex_ai"
+	case "gemini", "gcp.gemini", "google-gemini":
+		return "gcp.gemini"
+	case "azure_openai", "azure.ai.openai", "azure-openai":
+		return "azure.ai.openai"
+	case "watsonx", "ibm.watsonx.ai":
+		return "ibm.watsonx.ai"
+	case "sagemaker", "aws.sagemaker":
+		return "aws.sagemaker"
+	case "azure_ai_search", "azure.ai.search":
+		return "azure.ai.search"
+	default:
+		return normalized
+	}
+}
+
+func resolveGenAIProvider(kind, name, legacy string, routing map[string]any) string {
+	normalizedKind := strings.ToLower(strings.TrimSpace(kind))
+	if normalizedKind == "openai_compatible" || normalizedKind == "plugin" {
+		for _, candidate := range []string{name, legacy, routingString(routing, "provider_kind", "provider", "provider_name")} {
+			if canonical := canonicalGenAIProvider(candidate); canonical != "" {
+				return canonical
+			}
+		}
+		return normalizedKind
+	}
+	for _, candidate := range []string{
+		kind,
+		name,
+		legacy,
+		routingString(routing, "provider_kind", "provider", "provider_name"),
+	} {
+		if canonical := canonicalGenAIProvider(candidate); canonical != "" {
+			return canonical
+		}
+	}
+	return ""
+}
+
+func httpSpanStatus(kind tracepb.Span_SpanKind, statusCode *int, errorClass, outcome string) *tracepb.Status {
+	if statusCode != nil {
+		switch {
+		case *statusCode >= 500:
+			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: errorClass}
+		case *statusCode >= 400:
+			if kind == tracepb.Span_SPAN_KIND_SERVER {
+				return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
+			}
+			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: errorClass}
+		default:
+			if errorClass != "" {
+				return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: errorClass}
+			}
+			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
+		}
+	}
 	if errorClass != "" {
 		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: errorClass}
 	}
-	if statusCode != nil {
-		if *statusCode >= 400 {
-			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR}
-		}
-		if *statusCode >= 200 && *statusCode < 300 {
-			return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK}
-		}
-	}
-	switch outcome {
-	case "failure":
+	if outcome == "failure" {
 		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR}
-	case "success":
-		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK}
-	default:
-		return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
 	}
+	return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
 }
 
 func spanName(operation, target, fallback string) string {

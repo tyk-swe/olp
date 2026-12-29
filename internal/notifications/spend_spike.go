@@ -186,7 +186,7 @@ func (c spendSpikeConfig) queue(ctx context.Context, tx pgx.Tx, rule signalRule,
 		"start":      {window.dayStart.Format(time.RFC3339)},
 		"end":        {window.dayEnd.Format(time.RFC3339)},
 	}.Encode()
-	payload, err := json.Marshal(spendSpikePayload{
+	payloadData := spendSpikePayload{
 		envelope:         envelope{Version: 1, DeliveryID: id, Event: rule.event, RuleID: rule.id, RuleName: rule.name, DedupKey: dedupKey},
 		ProjectID:        *rule.project,
 		Day:              window.dayStart.Format(time.DateOnly),
@@ -202,12 +202,48 @@ func (c spendSpikeConfig) queue(ctx context.Context, tx pgx.Tx, rule signalRule,
 		RequiredIncrease: c.MinimumIncrease.String(),
 		Currency:         days.currency,
 		UsagePath:        usagePath,
+	}
+	findingEvidence, err := marshalEvidence(map[string]any{
+		"project_id":                payloadData.ProjectID,
+		"day":                       payloadData.Day,
+		"start":                     payloadData.Start,
+		"end":                       payloadData.End,
+		"actual_spend":              payloadData.Actual,
+		"baseline_spend":            payloadData.Baseline,
+		"increase":                  payloadData.Increase,
+		"increase_percent":          payloadData.Percent,
+		"baseline_days_used":        payloadData.DaysUsed,
+		"baseline_days":             payloadData.WindowDays,
+		"required_increase_percent": payloadData.RequiredPercent,
+		"required_minimum_increase": payloadData.RequiredIncrease,
+		"currency":                  payloadData.Currency,
+		"usage_path":                payloadData.UsagePath,
 	})
 	if err != nil {
 		return 0, err
 	}
+	claimed, err := upsertAlertFinding(ctx, tx, alertFindingUpsert{
+		id:          env.newID(),
+		ruleID:      rule.id,
+		event:       rule.event,
+		projectID:   rule.project,
+		subject:     *rule.project,
+		incidentKey: dedupKey,
+		evidence:    findingEvidence,
+		triggeredAt: env.now,
+	})
+	if err != nil {
+		return 0, err
+	}
+	if !rule.hasDestination {
+		return claimed, nil
+	}
+	payload, err := json.Marshal(payloadData)
+	if err != nil {
+		return 0, err
+	}
 	tag, err := tx.Exec(ctx, insertSignalDeliverySQL, id, rule.id, rule.event, dedupKey, false, payload)
-	return int(tag.RowsAffected()), err
+	return claimed + int(tag.RowsAffected()), err
 }
 
 type spendSpikePayload struct {

@@ -76,9 +76,10 @@ func (s *Sender) Send(ctx context.Context, target Target, record Record) error {
 }
 
 type SendError struct {
-	Rejected bool
-	Code     string
-	Err      error
+	Rejected   bool
+	Code       string
+	RetryAfter time.Duration
+	Err        error
 }
 
 func (e *SendError) Error() string { return e.Code }
@@ -98,6 +99,13 @@ func DeliveryErrorCode(err error) string {
 func DeliveryRejected(err error) bool {
 	var send *SendError
 	return errors.As(err, &send) && send.Rejected
+}
+
+func DeliveryRetryAfter(err error) time.Duration {
+	if send, ok := errors.AsType[*SendError](err); ok && send.RetryAfter > 0 {
+		return send.RetryAfter
+	}
+	return 0
 }
 
 func (s *Sender) roundTrip(req *http.Request) (*http.Response, error) {

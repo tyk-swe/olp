@@ -46,6 +46,17 @@ func TestRequestTraceIDSurvivesAccountingAndExport(t *testing.T) {
 		} else if row.TraceID == nil || *row.TraceID != traceID || row.TraceURL == nil || *row.TraceURL != "https://traces.example.test/"+traceID {
 			t.Fatalf("request lost trace %s: %+v", traceID, row)
 		}
+		var enriched int
+		err = pool.QueryRow(ctx, `SELECT count(*) FROM olp.export_records
+            WHERE source_id IN ($1::uuid,$2::uuid)
+            AND payload->>'provider_kind'='openai_compatible'
+            AND payload->>'operation'='generation'
+            AND (payload->>'input_tokens')::bigint=$3
+            AND (payload->>'output_tokens')::bigint=$4`,
+			event.RequestID, event.Attempts[0].ID, event.InputTokens, event.OutputTokens).Scan(&enriched)
+		if err != nil || enriched != 2 {
+			t.Fatalf("enriched %d/2 request and attempt payloads: %v", enriched, err)
+		}
 		var total, matching int
 		err = pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE payload ? 'trace_id' AND (payload->>'trace_id') IS NOT DISTINCT FROM NULLIF($3,''))
 			FROM (SELECT payload FROM olp.export_records WHERE source_id IN ($1::uuid,$2::uuid)

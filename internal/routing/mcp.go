@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"golang.org/x/net/http/httpguts"
 )
 
 type MCPTool struct {
@@ -28,10 +31,11 @@ type MCPTransport string
 const (
 	MCPStreamableHTTP MCPTransport = "streamable_http"
 	MCPStdio          MCPTransport = "stdio"
+	MCPOpenAPI        MCPTransport = "openapi"
 )
 
 func (t MCPTransport) Valid() bool {
-	return t == MCPStreamableHTTP || t == MCPStdio
+	return t == MCPStreamableHTTP || t == MCPStdio || t == MCPOpenAPI
 }
 
 func (t MCPTransport) OrDefault() MCPTransport {
@@ -87,31 +91,159 @@ func (b *MCPStdioBinding) Valid() bool {
 	return b != nil && ids.ValidExecutable(b.Executable) && ids.ValidExecutableDigest(b.Digest)
 }
 
+type MCPOpenAPIOverride struct {
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type MCPOpenAPIParameter struct {
+	PropertyName string `json:"property_name"`
+	Name         string `json:"name"`
+	In           string `json:"in"`
+	Required     bool   `json:"required,omitempty"`
+}
+
+type MCPOpenAPIOperation struct {
+	ToolName      string                `json:"tool_name"`
+	OperationID   string                `json:"operation_id,omitempty"`
+	Method        string                `json:"method"`
+	Path          string                `json:"path"`
+	Description   string                `json:"description,omitempty"`
+	InputSchema   json.RawMessage       `json:"input_schema"`
+	Parameters    []MCPOpenAPIParameter `json:"parameters,omitempty"`
+	BodyMediaType string                `json:"body_media_type,omitempty"`
+	BodyProperty  string                `json:"body_property,omitempty"`
+	BodyIsRoot    bool                  `json:"body_is_root,omitempty"`
+}
+
+type MCPOpenAPIBinding struct {
+	SpecURL         string                        `json:"spec_url,omitempty"`
+	BaseURL         string                        `json:"base_url,omitempty"`
+	AllowOperations []string                      `json:"allow_operations,omitempty"`
+	BlockOperations []string                      `json:"block_operations,omitempty"`
+	ToolOverrides   map[string]MCPOpenAPIOverride `json:"tool_overrides,omitempty"`
+	Operations      []MCPOpenAPIOperation         `json:"operations"`
+}
+
+func (b *MCPOpenAPIBinding) Clone() *MCPOpenAPIBinding {
+	if b == nil {
+		return nil
+	}
+	copied := &MCPOpenAPIBinding{
+		SpecURL:         b.SpecURL,
+		BaseURL:         b.BaseURL,
+		AllowOperations: slices.Clone(b.AllowOperations),
+		BlockOperations: slices.Clone(b.BlockOperations),
+	}
+	if len(b.ToolOverrides) > 0 {
+		copied.ToolOverrides = make(map[string]MCPOpenAPIOverride, len(b.ToolOverrides))
+		maps.Copy(copied.ToolOverrides, b.ToolOverrides)
+	}
+	if b.Operations != nil {
+		copied.Operations = make([]MCPOpenAPIOperation, len(b.Operations))
+		for i, op := range b.Operations {
+			copied.Operations[i] = MCPOpenAPIOperation{
+				ToolName:      op.ToolName,
+				OperationID:   op.OperationID,
+				Method:        op.Method,
+				Path:          op.Path,
+				Description:   op.Description,
+				InputSchema:   slices.Clone(op.InputSchema),
+				Parameters:    slices.Clone(op.Parameters),
+				BodyMediaType: op.BodyMediaType,
+				BodyProperty:  op.BodyProperty,
+				BodyIsRoot:    op.BodyIsRoot,
+			}
+		}
+	}
+	return copied
+}
+
+// ValidOpenAPIHeader keeps argument-controlled headers separate from
+// transport framing, credential and proxy routing headers.
+func ValidOpenAPIHeader(name string) bool {
+	if !httpguts.ValidHeaderFieldName(name) {
+		return false
+	}
+	key := strings.ToLower(name)
+	if strings.HasPrefix(key, "x-forwarded-") || strings.HasPrefix(key, "proxy-") {
+		return false
+	}
+	switch key {
+	case "host", "authorization", "cookie", "connection", "transfer-encoding", "content-length", "content-type", "content-encoding", "upgrade", "trailer", "te", "forwarded", "x-http-method-override", "x-method-override", "x-original-url", "x-rewrite-url":
+		return false
+	}
+	return true
+}
+
+func (b *MCPOpenAPIBinding) Valid() bool {
+	if b == nil || len(b.SpecURL) > 2048 || len(b.BaseURL) > 2048 || len(b.Operations) == 0 || len(b.Operations) > 128 {
+		return false
+	}
+	seen := make(map[string]bool, len(b.Operations))
+	for _, op := range b.Operations {
+		if op.ToolName == "" || len(op.ToolName) > 128 || seen[op.ToolName] || op.Method == "" || op.Path == "" || len(op.Description) > 4096 || len(op.InputSchema) == 0 || len(op.InputSchema) > 64<<10 {
+			return false
+		}
+		switch op.Method {
+		case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
+		default:
+			return false
+		}
+		if !strings.HasPrefix(op.Path, "/") || strings.HasPrefix(op.Path, "//") || strings.ContainsAny(op.Path, "?#\\") || strings.Contains(op.Path, "..") {
+			return false
+		}
+		path := op.Path
+		for _, param := range op.Parameters {
+			if param.In == "header" && !ValidOpenAPIHeader(param.Name) {
+				return false
+			}
+			if param.In == "path" {
+				placeholder := "{" + param.Name + "}"
+				if !param.Required || !strings.Contains(path, placeholder) {
+					return false
+				}
+				path = strings.ReplaceAll(path, placeholder, "")
+			}
+			if param.PropertyName == "" || param.Name == "" || (param.In != "path" && param.In != "query" && param.In != "header") {
+				return false
+			}
+		}
+		if strings.ContainsAny(path, "{}") {
+			return false
+		}
+		seen[op.ToolName] = true
+	}
+	return true
+}
+
 type MCPServer struct {
-	Delegation           *MCPDelegation    `json:"delegation,omitempty"`
-	Stdio                *MCPStdioBinding  `json:"stdio,omitempty"`
-	OAuth                *MCPOAuth         `json:"oauth,omitempty"`
-	ID                   string            `json:"id"`
-	ProjectID            string            `json:"project_id"`
-	RevisionID           string            `json:"revision_id"`
-	Endpoint             string            `json:"endpoint"`
-	Transport            MCPTransport      `json:"transport,omitempty"`
-	Protocol             string            `json:"protocol_version"`
-	Digest               string            `json:"digest"`
-	CredentialID         *string           `json:"credential_id,omitempty"`
-	UnitPrice            *string           `json:"unit_price"`
-	ToolPrices           map[string]string `json:"tool_prices,omitempty"`
-	CallsPerMinute       int64             `json:"calls_per_minute,omitempty"`
-	MaxConcurrency       int64             `json:"max_concurrency,omitempty"`
-	PerKeyCallsPerMinute int64             `json:"per_key_calls_per_minute,omitempty"`
-	PerKeyMaxConcurrency int64             `json:"per_key_max_concurrency,omitempty"`
-	Tools                []MCPTool         `json:"tools"`
+	Delegation           *MCPDelegation     `json:"delegation,omitempty"`
+	Stdio                *MCPStdioBinding   `json:"stdio,omitempty"`
+	OpenAPI              *MCPOpenAPIBinding `json:"openapi,omitempty"`
+	OAuth                *MCPOAuth          `json:"oauth,omitempty"`
+	ID                   string             `json:"id"`
+	ProjectID            string             `json:"project_id"`
+	RevisionID           string             `json:"revision_id"`
+	Endpoint             string             `json:"endpoint"`
+	Transport            MCPTransport       `json:"transport,omitempty"`
+	Protocol             string             `json:"protocol_version"`
+	Digest               string             `json:"digest"`
+	CredentialID         *string            `json:"credential_id,omitempty"`
+	UnitPrice            *string            `json:"unit_price"`
+	ToolPrices           map[string]string  `json:"tool_prices,omitempty"`
+	CallsPerMinute       int64              `json:"calls_per_minute,omitempty"`
+	MaxConcurrency       int64              `json:"max_concurrency,omitempty"`
+	PerKeyCallsPerMinute int64              `json:"per_key_calls_per_minute,omitempty"`
+	PerKeyMaxConcurrency int64              `json:"per_key_max_concurrency,omitempty"`
+	Tools                []MCPTool          `json:"tools"`
 }
 
 type MCPToolsetTool struct {
 	Classification       string
 	Delegation           *MCPDelegation
 	Stdio                *MCPStdioBinding
+	OpenAPI              *MCPOpenAPIBinding
 	Transport            MCPTransport
 	OAuth                *MCPOAuth
 	Alias                string
@@ -277,11 +409,17 @@ func (s *Snapshot) validateMCPServers() error {
 		if !server.Delegation.Valid() || server.Delegation != nil && server.OAuth == nil {
 			return fmt.Errorf("MCP delegation requires personal OAuth and valid metadata")
 		}
-		if server.Transport == MCPStdio && (!server.Stdio.Valid() || server.Endpoint != "" || server.CredentialID != nil || server.OAuth != nil) {
+		if server.Transport == MCPStdio && (!server.Stdio.Valid() || server.Endpoint != "" || server.CredentialID != nil || server.OAuth != nil || server.OpenAPI != nil) {
 			return errors.New("invalid stdio binding")
 		}
 		if server.Transport != MCPStdio && server.Stdio != nil {
 			return errors.New("stdio binding requires stdio transport")
+		}
+		if server.Transport == MCPOpenAPI && !server.OpenAPI.Valid() {
+			return errors.New("invalid openapi binding")
+		}
+		if server.Transport != MCPOpenAPI && server.OpenAPI != nil {
+			return errors.New("openapi binding requires openapi transport")
 		}
 		if server.OAuth != nil && !server.OAuth.Valid() {
 			return fmt.Errorf("MCP server has invalid OAuth configuration")
@@ -403,7 +541,7 @@ func (s *Snapshot) compileMCP() {
 				Alias:          pin.Alias, Name: pin.Name, Description: catalog.Description,
 				InputSchema: slices.Clone(catalog.InputSchema), ServerID: pin.ServerID,
 				ServerRevisionID: pin.RevisionID, CatalogDigest: pin.CatalogDigest, Endpoint: server.Endpoint, Transport: server.Transport.OrDefault(),
-				Delegation: server.Delegation.Clone(), CredentialID: ptr.Clone(server.CredentialID), UnitPrice: price, OAuth: server.OAuth.Clone(), Stdio: server.Stdio.Clone(),
+				Delegation: server.Delegation.Clone(), CredentialID: ptr.Clone(server.CredentialID), UnitPrice: price, OAuth: server.OAuth.Clone(), Stdio: server.Stdio.Clone(), OpenAPI: server.OpenAPI.Clone(),
 				CallsPerMinute:       effective.CallsPerMinute,
 				MaxConcurrency:       effective.MaxConcurrency,
 				PerKeyCallsPerMinute: effective.PerKeyCallsPerMinute,
@@ -444,6 +582,7 @@ func cloneMCPToolsetTool(tool MCPToolsetTool) MCPToolsetTool {
 		OAuth:                tool.OAuth.Clone(),
 		Delegation:           tool.Delegation.Clone(),
 		Stdio:                tool.Stdio.Clone(),
+		OpenAPI:              tool.OpenAPI.Clone(),
 		CallsPerMinute:       tool.CallsPerMinute,
 		MaxConcurrency:       tool.MaxConcurrency,
 		PerKeyCallsPerMinute: tool.PerKeyCallsPerMinute,

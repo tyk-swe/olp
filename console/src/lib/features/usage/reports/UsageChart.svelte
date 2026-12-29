@@ -43,6 +43,8 @@
     telemetry,
     feedback,
     metric = 'requests',
+    metrics,
+    toolCallPoints,
     granularity = 'hour',
     title,
     applied,
@@ -52,11 +54,19 @@
     telemetry?: CreateQueryResult<UsageTelemetry>;
     feedback?: CreateQueryResult<UsageFeedback>;
     metric?: UsageChartMetric;
+    metrics?: readonly UsageChartMetric[];
+    toolCallPoints?: UsageTelemetryPoint[];
     granularity?: 'hour' | 'day';
     title?: string;
     applied?: UsageState;
     onMetricChange?: (metric: UsageChartMetric) => void;
   } = $props();
+
+  const visibleMetricItems = $derived(
+    (metrics?.length ? METRIC_ITEMS.filter((item) => metrics.includes(item.value)) : METRIC_ITEMS).map((item) =>
+      toolCallPoints && item.value === 'requests' ? { ...item, label: 'Calls' } : item
+    )
+  );
 
   const role = useRole();
   const canViewRequests = $derived(role.allows('GET /api/v1/requests'));
@@ -64,9 +74,11 @@
   let localMetric = $derived<UsageChartMetric>(metric);
 
   const activeMetric = $derived(onMetricChange ? metric : localMetric);
-  const isTelemetryMetric = $derived(activeMetric === 'latency' || activeMetric === 'error_rate');
+  const isTelemetryMetric = $derived(
+    Boolean(toolCallPoints) || activeMetric === 'latency' || activeMetric === 'error_rate'
+  );
+  const telemetryPoints = $derived<UsageTelemetryPoint[]>(toolCallPoints ?? telemetry?.data?.items ?? []);
   const isFeedbackMetric = $derived(activeMetric === 'feedback');
-  const telemetryPoints = $derived<UsageTelemetryPoint[]>(telemetry?.data?.items ?? []);
   const rawFeedbackPoints = $derived<UsageFeedbackPoint[]>(feedback?.data?.items ?? []);
   const feedbackPoints = $derived(mergeFeedbackBuckets(points, rawFeedbackPoints));
   const currency = $derived(points.find((point) => point.currency)?.currency ?? undefined);
@@ -86,7 +98,7 @@
       case 'feedback':
         return `Weighted feedback per ${period}`;
       default:
-        return `Requests per ${period}`;
+        return `${toolCallPoints ? 'Calls' : 'Requests'} per ${period}`;
     }
   });
 
@@ -113,11 +125,13 @@
       return telemetryPoints.map((point) => ({
         bucket: point.bucket,
         value:
-          activeMetric === 'latency'
-            ? (point.p95_latency_ms ?? null)
-            : point.request_count > 0
-              ? point.error_rate
-              : null
+          activeMetric === 'requests'
+            ? point.request_count
+            : activeMetric === 'latency'
+              ? (point.p95_latency_ms ?? null)
+              : point.request_count > 0
+                ? point.error_rate
+                : null
       }));
     }
     return points.map((point) => ({
@@ -212,10 +226,11 @@
     }
     if (activeTelemetryPoint) {
       const when = bucketLabel(activeTelemetryPoint.bucket);
+      if (activeMetric === 'requests') return `${when}, ${formatCompact(activeTelemetryPoint.request_count)} calls`;
       if (activeMetric === 'latency') {
         return `${when}, p95 latency ${formatLatency(activeTelemetryPoint.p95_latency_ms)}, p50 ${formatLatency(activeTelemetryPoint.p50_latency_ms)}`;
       }
-      return `${when}, error rate ${activeTelemetryPoint.request_count > 0 ? formatPercent(activeTelemetryPoint.error_rate) : '—'} (${activeTelemetryPoint.error_count} of ${activeTelemetryPoint.request_count} requests)`;
+      return `${when}, error rate ${activeTelemetryPoint.request_count > 0 ? formatPercent(activeTelemetryPoint.error_rate) : '—'} (${activeTelemetryPoint.error_count} of ${activeTelemetryPoint.request_count} ${toolCallPoints ? 'calls' : 'requests'})`;
     }
     if (activeUsagePoint) {
       const when = bucketLabel(activeUsagePoint.bucket);
@@ -301,7 +316,7 @@
       label="Chart metric"
       name="usage-chart-metric"
       value={activeMetric}
-      items={METRIC_ITEMS}
+      items={visibleMetricItems}
       hideLabel
       onChange={handleMetricSelect}
     />
@@ -469,7 +484,9 @@
           <span>p95 {formatLatency(activeTelemetryPoint.p95_latency_ms)}</span>
           <span>p50 {formatLatency(activeTelemetryPoint.p50_latency_ms)}</span>
           <span>mean {formatLatency(activeTelemetryPoint.mean_latency_ms)}</span>
-          <span>TTFT {formatLatency(activeTelemetryPoint.p95_ttft_ms)}</span>
+          {#if toolCallPoints}<span>{formatCompact(activeTelemetryPoint.request_count)} calls</span>{:else}<span>
+              TTFT {formatLatency(activeTelemetryPoint.p95_ttft_ms)}
+            </span>{/if}
           <span>
             {activeTelemetryPoint.request_count > 0 ? formatPercent(activeTelemetryPoint.error_rate) : '—'} errors ({formatCompact(
               activeTelemetryPoint.error_count
@@ -509,6 +526,7 @@
     <UsageChartTable
       {points}
       {telemetryPoints}
+      toolCalls={Boolean(toolCallPoints)}
       {feedbackPoints}
       metric={activeMetric}
       {granularity}

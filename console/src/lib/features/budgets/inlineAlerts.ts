@@ -53,7 +53,7 @@ export function inlineAlertRows(rules: readonly Rule[]): InlineAlertRow[] {
     ruleId: rule.id,
     window_kind: rule.window_kind ?? 'month',
     threshold_percent: String(rule.threshold_percent ?? 80),
-    destination_id: rule.destination_id,
+    destination_id: rule.destination_id ?? '',
     name: rule.name
   }));
 }
@@ -106,7 +106,7 @@ export function inlineAlertsChanged(initialRules: readonly Rule[], rows: readonl
     if (
       existing.window_kind !== row.window_kind ||
       existing.threshold_percent !== Number(row.threshold_percent.trim()) ||
-      existing.destination_id !== row.destination_id
+      (existing.destination_id ?? '') !== row.destination_id
     ) {
       return true;
     }
@@ -247,7 +247,7 @@ export async function syncInlineAlerts(params: SyncInlineAlertsParams): Promise<
         existing &&
         (existing.window_kind !== row.window_kind ||
           existing.threshold_percent !== threshold ||
-          existing.destination_id !== row.destination_id)
+          (existing.destination_id ?? '') !== row.destination_id)
       ) {
         try {
           const rule = await update(existing, {

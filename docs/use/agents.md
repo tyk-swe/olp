@@ -8,7 +8,9 @@ See [access control](access.md) for API key scopes, key pausing, and workload id
 
 Project-owned upstream MCP servers are registered through `/api/v1/mcp-servers` (up to 1,024 active registrations per installation). Reads need `read` and project visibility; mutations need `configure` and project change authority. Optionally send `Idempotency-Key` to replay a write and the observed ETag in `If-Match` on `PUT` or `DELETE` to detect concurrent changes.
 
-Create specifies a project UUID, name, `enabled`, and immutable transport (`streamable_http` with an egress-checked `endpoint`, or approved experimental `stdio`). On `PUT`, omitting `enabled`, `unit_price`, `tool_prices`, or rate and concurrency limits preserves them. Setting `unit_price` to `null` clears pricing and a null limit resets defaults. A new registration has an empty catalog. Updates keep its saved catalog. Preview and approval negotiate an upstream MCP session (versions `2025-03-26`, `2025-06-18`, or `2025-11-25`, JSON or SSE, up to 16 pages, 128 unique tools, and 1 MiB of compiled object schemas) outside database transactions without invoking tools, then canonicalize tool and schema order into a SHA-256 catalog digest.
+Create specifies a project UUID, name, `enabled`, and immutable transport (`streamable_http` with an egress-checked `endpoint`, `openapi` with an inline or egress-checked `spec_url` OpenAPI 3.0/3.1 or Swagger 2.0 specification, or approved experimental `stdio`). On `PUT`, omitting `enabled`, `unit_price`, `tool_prices`, or rate and concurrency limits preserves them. Setting `unit_price` to `null` clears pricing and a null limit resets defaults. New `streamable_http` and `stdio` registrations start with an empty catalog and certify tools via preview and approval; `openapi` registrations compile and certify their selected REST operations immediately (with optional `base_url` override, `allow_operations`/`block_operations`, and `tool_overrides`) and execute tool calls directly as egress-checked HTTP requests without a live MCP `initialize` handshake. Preview and approval negotiate an upstream MCP session (versions `2025-03-26`, `2025-06-18`, or `2025-11-25`, JSON or SSE, up to 16 pages, 128 unique tools, and 1 MiB of compiled object schemas)—or re-fetch and recompile a remote `openapi` `spec_url`—outside database transactions without invoking tools, then canonicalize tool and schema order into a SHA-256 catalog digest.
+
+For an OpenAPI registration, use **Fetch spec** or upload a JSON or YAML file of up to 4 MiB. Review the resolved API URL and select the operations to expose. Remote documents must be available without authentication. The gateway rejects redirects, query strings on the configured URLs, external schema references and reserved transport headers. API bearer credentials are sent only on tool calls. Use an explicit `base_url` for OAuth with a remote specification or when a bearer-protected API has a different origin from the specification. Catalog refresh keeps the approved API endpoint. To promote the configuration, first import and certify the matching OpenAPI registration at the destination. Promotion checks the endpoint and catalog digest and preserves the local binding.
 
 The optional write-only `credential` holds a bearer token sealed under `mcp_credential`. To reuse it on `PUT`, keep the same `endpoint` and omit `credential`. When moving a server that has a saved bearer, supply a new credential or send `"credential": null` to clear it.
 
@@ -17,7 +19,22 @@ Use `GET /api/v1/mcp-servers/{server_id}/revisions/{revision_id}` to read
 a retained revision. `DELETE` retires the registration and deletes its bearer
 while retaining history.
 
-For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview` rediscovers the live catalog and lists added, removed, and modified tools plus affected published toolsets without modifying state. `POST /api/v1/mcp-servers/{server_id}/catalog-approval` (reviewed `protocol_version` and `digest`, with optional `If-Match` and `Idempotency-Key` headers) certifies one reviewed discovery into a new immutable revision (returning `409 mcp_catalog_changed` on drift or `409 mcp_catalog_current` if unchanged).
+For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview` lists added, removed and modified tools and the published toolsets that pin them. Preview leaves the certified revision active.
+
+For OpenAPI servers, review **REST request changes** before approving. The
+`mapping_changes` list compares the certified and proposed HTTP method,
+path, operation ID, parameter locations and request body binding for each
+affected tool. A tool's `changed_fields` includes `request_mapping` even if its
+description and input schema are identical. For a new tool the preview
+omits `saved`. For a removed tool it omits `discovered`.
+
+Send the reviewed `protocol_version` and `digest` to
+`POST /api/v1/mcp-servers/{server_id}/catalog-approval`. Use the preview's
+ETag as `If-Match` and optionally supply an `Idempotency-Key`. If discovery
+changes again, the gateway returns `409 mcp_catalog_changed` and keeps the
+previous mapping. Approval of an unchanged catalog returns the current
+registration. A successful change creates a new immutable revision. Republish
+affected toolsets to use it.
 
 ### Discovering, simulating, and calling MCP tools
 
@@ -62,6 +79,12 @@ In **Activity**, the **Tool calls** table shows **Unknown (unpriced)** when an a
 Open **MCP servers**, select an enabled server and choose **Certified tools**. Select a tool, review its schema, edit the sample JSON and choose **Validate arguments**. With configuration access you can also use `POST /api/v1/mcp-servers/{server_id}/tool-tests` with `tool_name`, an `arguments` object and `mode`. The default mode, `validate`, checks the arguments locally.
 
 **Run live test** requires confirmation. The API equivalent, `mode: "live"`, invokes the upstream tool and can change remote data or incur charges. The timeout is 20 seconds. Servers requiring personal OAuth or delegated identity return `409 mcp_user_grant_required` for static-credential live tests. Use the [personal grant flow](#personal-grants) to invoke those tools.
+
+### Investigate slow or failing tool calls
+
+In **Activity → Tool calls**, filter by server, tool alias, status, error flag or time range. The chart and breakdown show volume, error rate and latency percentiles. With **All time** selected, the table shows all matching calls and the chart covers the last 24 hours. Only completed calls contribute to latency.
+
+For API access, send `start` and `end` as RFC 3339 timestamps up to 30 days apart to `GET /api/v1/mcp-tool-calls/analytics`. Choose `granularity=hour` or `day`. Append `/breakdown` to group results by `dimension` (`server`, `tool_alias`, `status`, `project` or `api_key`). To inspect individual calls over the same interval, use `GET /api/v1/mcp-tool-calls` with `started_after` and `started_before`. The start is inclusive and the end is exclusive.
 
 ### Personal grants
 
@@ -120,6 +143,16 @@ Use **Evaluation runner** to compare a target revision with another revision on 
 2. Send `POST /api/v1/evals/runs` with `dataset_id`, `prompt_id`, `revision_id` and `route_slug`. Starting a run requires Playground access and project change permission. Use a non-retired prompt in the dataset's project. Runs dispatch requests and can incur charges. Use `max_items` (default 100, maximum 500) and an optional positive `max_cost_usd` to bound a run.
 3. Choose named graders in `graders`. Supported types are `exact_match`, `substring`, `regex`, `json_schema` and `llm_rubric`. A model-based grader also uses a judge route. Review results with `GET /api/v1/evals/runs/{run_id}` or request cancellation with `POST /api/v1/evals/runs/{run_id}/cancel`.
 4. Repeat with a second revision to compare outcomes. Assign a label separately after reviewing the results. [Configuration export](../operate/automation.md#configuration-promotion) requires one revision per label.
+
+### Curate evaluation datasets
+
+Use **Save to dataset** on a request or trace with a locally retained redacted payload. Review the extracted input and expected output before saving. To collect several examples, filter Request Explorer and use **Save to dataset** on the results. Bulk curation reads only the target project's requests. It requires `configure`, `read_payloads` and project change authority. Each captured payload read is audited. **Dataset readers can see saved cases after the original captures expire.**
+
+- Send `POST /api/v1/evals/datasets/{dataset_id}/items/from-logs` with a body such as `{"filters":{"status_class":"errors"},"max_items":25}`. Check `created_count` and `skipped_count` for the requests examined.
+- In the evaluation panel, choose **Import items** or send JSONL or CSV to `POST /api/v1/evals/datasets/{dataset_id}/items/import` as `application/x-ndjson` or `text/csv`. The request limit is 16 MiB and a dataset can hold 500 items. Invalid rows fail the whole import. Native JSONL fields and CSV column names are `input`, `variables`, `expected_output` and `metadata`. Use JSON objects for variables and metadata. The importer also reads Request Explorer's `eval_record` and `openai_messages` JSONL formats.
+- Choose **Export JSONL** or use `GET /api/v1/evals/datasets/{dataset_id}/export.jsonl` to download the cases in native JSONL format.
+
+For a `json_schema` grader, supply a self-contained schema of at most 64 KiB. Internal references such as `#/$defs/answer` work. External files and network references are disabled.
 
 ## Expanding published prompts on inference routes
 

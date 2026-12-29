@@ -44,37 +44,39 @@ func (s *Server) Toolset(ctx context.Context, id string) (string, routing.MCPToo
 }
 
 type Definition struct {
-	EntraClientSecretID  *string                  `json:"-"`
-	Delegation           *routing.MCPDelegation   `json:"delegation"`
-	DelegationKeyID      *string                  `json:"-"`
-	Stdio                *routing.MCPStdioBinding `json:"stdio,omitempty"`
-	OAuth                *routing.MCPOAuth        `json:"oauth"`
-	ID                   string                   `json:"id"`
-	ProjectID            string                   `json:"project_id"`
-	Name                 string                   `json:"name"`
-	Transport            string                   `json:"transport"`
-	Endpoint             string                   `json:"endpoint"`
-	Enabled              bool                     `json:"enabled"`
-	HasCredential        bool                     `json:"has_credential"`
-	ETag                 string                   `json:"etag"`
-	RevisionID           string                   `json:"revision_id"`
-	Revision             int64                    `json:"revision"`
-	Catalog              *upstream.Catalog        `json:"catalog"`
-	CertifiedAt          time.Time                `json:"certified_at"`
-	RetiredAt            *time.Time               `json:"retired_at"`
-	UnitPrice            *string                  `json:"unit_price"`
-	ToolPrices           map[string]string        `json:"tool_prices"`
-	CallsPerMinute       int64                    `json:"calls_per_minute"`
-	MaxConcurrency       int64                    `json:"max_concurrency"`
-	PerKeyCallsPerMinute int64                    `json:"per_key_calls_per_minute"`
-	PerKeyMaxConcurrency int64                    `json:"per_key_max_concurrency"`
-	CredentialID         *string                  `json:"-"`
+	EntraClientSecretID  *string                    `json:"-"`
+	Delegation           *routing.MCPDelegation     `json:"delegation"`
+	DelegationKeyID      *string                    `json:"-"`
+	Stdio                *routing.MCPStdioBinding   `json:"stdio,omitempty"`
+	OpenAPI              *routing.MCPOpenAPIBinding `json:"openapi,omitempty"`
+	OAuth                *routing.MCPOAuth          `json:"oauth"`
+	ID                   string                     `json:"id"`
+	ProjectID            string                     `json:"project_id"`
+	Name                 string                     `json:"name"`
+	Transport            string                     `json:"transport"`
+	Endpoint             string                     `json:"endpoint"`
+	Enabled              bool                       `json:"enabled"`
+	HasCredential        bool                       `json:"has_credential"`
+	ETag                 string                     `json:"etag"`
+	RevisionID           string                     `json:"revision_id"`
+	Revision             int64                      `json:"revision"`
+	Catalog              *upstream.Catalog          `json:"catalog"`
+	CertifiedAt          time.Time                  `json:"certified_at"`
+	RetiredAt            *time.Time                 `json:"retired_at"`
+	UnitPrice            *string                    `json:"unit_price"`
+	ToolPrices           map[string]string          `json:"tool_prices"`
+	CallsPerMinute       int64                      `json:"calls_per_minute"`
+	MaxConcurrency       int64                      `json:"max_concurrency"`
+	PerKeyCallsPerMinute int64                      `json:"per_key_calls_per_minute"`
+	PerKeyMaxConcurrency int64                      `json:"per_key_max_concurrency"`
+	CredentialID         *string                    `json:"-"`
 }
 type Input struct {
 	EntraClientSecret    *string                    `json:"entra_client_secret,omitempty"`
 	Delegation           *routing.MCPDelegation     `json:"delegation"`
 	DelegationPrivateKey *string                    `json:"delegation_private_key,omitempty"`
 	Stdio                *routing.MCPStdioBinding   `json:"stdio,omitempty"`
+	OpenAPI              *OpenAPIInput              `json:"openapi,omitempty"`
 	OAuth                *routing.MCPOAuth          `json:"oauth"`
 	present              map[string]json.RawMessage `json:"-"`
 	ProjectID            *string                    `json:"project_id,omitempty"`
@@ -115,10 +117,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerExecutables(mux)
 	a := s.access
 	a.Route(mux, "GET /api/v1/mcp-servers", s.list)
-	a.Route(mux, "POST /api/v1/mcp-servers", s.create, access.Deadline(20*time.Second))
+	a.Route(mux, "POST /api/v1/mcp-servers", s.create, access.MaxBody(8<<20), access.Deadline(20*time.Second))
+	a.Route(mux, "POST /api/v1/mcp-servers/openapi-preview", s.previewOpenAPISpec, access.MaxBody(8<<20), access.Deadline(20*time.Second))
 	a.Route(mux, "GET /api/v1/mcp-servers/{server_id}", s.get)
 	a.Route(mux, "GET /api/v1/mcp-servers/{server_id}/revisions/{revision_id}", s.revision)
-	a.Route(mux, "PUT /api/v1/mcp-servers/{server_id}", s.update, access.Deadline(20*time.Second))
+	a.Route(mux, "PUT /api/v1/mcp-servers/{server_id}", s.update, access.MaxBody(8<<20), access.Deadline(20*time.Second))
 	a.Route(mux, "POST /api/v1/mcp-servers/{server_id}/catalog-preview", s.previewCatalog, access.Deadline(20*time.Second))
 	a.Route(mux, "POST /api/v1/mcp-servers/{server_id}/catalog-approval", s.approveCatalog, access.Deadline(20*time.Second))
 	a.Route(mux, "POST /api/v1/mcp-servers/{server_id}/tool-tests", s.testTool, access.Deadline(20*time.Second))
@@ -163,21 +166,22 @@ func (s *Server) get(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 }
 
 type revisionResponse struct {
-	Delegation           *routing.MCPDelegation   `json:"delegation"`
-	Stdio                *routing.MCPStdioBinding `json:"stdio"`
-	OAuth                *routing.MCPOAuth        `json:"oauth"`
-	ID                   string                   `json:"id"`
-	ServerID             string                   `json:"server_id"`
-	Revision             int64                    `json:"revision"`
-	Endpoint             string                   `json:"endpoint"`
-	Catalog              upstream.Catalog         `json:"catalog"`
-	CertifiedAt          time.Time                `json:"certified_at"`
-	UnitPrice            *string                  `json:"unit_price"`
-	ToolPrices           map[string]string        `json:"tool_prices"`
-	CallsPerMinute       int64                    `json:"calls_per_minute"`
-	MaxConcurrency       int64                    `json:"max_concurrency"`
-	PerKeyCallsPerMinute int64                    `json:"per_key_calls_per_minute"`
-	PerKeyMaxConcurrency int64                    `json:"per_key_max_concurrency"`
+	Delegation           *routing.MCPDelegation     `json:"delegation"`
+	Stdio                *routing.MCPStdioBinding   `json:"stdio"`
+	OpenAPI              *routing.MCPOpenAPIBinding `json:"openapi,omitempty"`
+	OAuth                *routing.MCPOAuth          `json:"oauth"`
+	ID                   string                     `json:"id"`
+	ServerID             string                     `json:"server_id"`
+	Revision             int64                      `json:"revision"`
+	Endpoint             string                     `json:"endpoint"`
+	Catalog              upstream.Catalog           `json:"catalog"`
+	CertifiedAt          time.Time                  `json:"certified_at"`
+	UnitPrice            *string                    `json:"unit_price"`
+	ToolPrices           map[string]string          `json:"tool_prices"`
+	CallsPerMinute       int64                      `json:"calls_per_minute"`
+	MaxConcurrency       int64                      `json:"max_concurrency"`
+	PerKeyCallsPerMinute int64                      `json:"per_key_calls_per_minute"`
+	PerKeyMaxConcurrency int64                      `json:"per_key_max_concurrency"`
 }
 
 func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -201,18 +205,19 @@ func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	var oauth *routing.MCPOAuth
 	var delegation *routing.MCPDelegation
 	var stdio *routing.MCPStdioBinding
+	var openAPI *routing.MCPOpenAPIBinding
 	toolPrices := map[string]string{}
-	err = s.access.Pool.QueryRow(r.Context(), "SELECT revision,endpoint,protocol_version,tools,digest,certified_at,unit_price::text,tool_prices,oauth,stdio,delegation FROM olp.mcp_server_revisions WHERE server_id=$1 AND id=$2", id, revision).Scan(&version, &endpoint, &catalog.Protocol, &catalog.Tools, &catalog.Digest, &certified, &unitPrice, &toolPrices, &oauth, &stdio, &delegation)
+	err = s.access.Pool.QueryRow(r.Context(), "SELECT revision,endpoint,protocol_version,tools,digest,certified_at,unit_price::text,tool_prices,oauth,stdio,delegation,openapi FROM olp.mcp_server_revisions WHERE server_id=$1 AND id=$2", id, revision).Scan(&version, &endpoint, &catalog.Protocol, &catalog.Tools, &catalog.Digest, &certified, &unitPrice, &toolPrices, &oauth, &stdio, &delegation, &openAPI)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	if toolPrices == nil {
 		toolPrices = map[string]string{}
 	}
-	return httpkit.Detail(revisionResponse{Delegation: delegation, Stdio: stdio, OAuth: oauth, ID: revision, ServerID: id, Revision: version, Endpoint: endpoint, Catalog: catalog, CertifiedAt: certified, UnitPrice: unitPrice, ToolPrices: toolPrices, CallsPerMinute: d.CallsPerMinute, MaxConcurrency: d.MaxConcurrency, PerKeyCallsPerMinute: d.PerKeyCallsPerMinute, PerKeyMaxConcurrency: d.PerKeyMaxConcurrency}, revision), nil
+	return httpkit.Detail(revisionResponse{Delegation: delegation, Stdio: stdio, OpenAPI: openAPI, OAuth: oauth, ID: revision, ServerID: id, Revision: version, Endpoint: endpoint, Catalog: catalog, CertifiedAt: certified, UnitPrice: unitPrice, ToolPrices: toolPrices, CallsPerMinute: d.CallsPerMinute, MaxConcurrency: d.MaxConcurrency, PerKeyCallsPerMinute: d.PerKeyCallsPerMinute, PerKeyMaxConcurrency: d.PerKeyMaxConcurrency}, revision), nil
 }
 func supportedTransport(t routing.MCPTransport) bool {
-	return t == routing.MCPStreamableHTTP || t == routing.MCPStdio
+	return t == routing.MCPStreamableHTTP || t == routing.MCPStdio || t == routing.MCPOpenAPI
 }
 
 func (s *Server) create(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -309,6 +314,7 @@ func mergeAbsentPricingAndLimits(in Input, previous *Definition) Input {
 		DelegationPrivateKey: in.DelegationPrivateKey,
 		EntraClientSecret:    in.EntraClientSecret,
 		Stdio:                inheritedInputField(in, "stdio", in.Stdio, previous.Stdio),
+		OpenAPI:              in.OpenAPI.Clone(),
 		present:              in.present,
 		ProjectID:            in.ProjectID,
 		Name:                 inheritedInputField(in, "name", in.Name, previous.Name),
@@ -327,7 +333,7 @@ func samePrice(a, b *string) bool {
 }
 
 func limitsOnlyUpdate(in Input, previous *Definition) bool {
-	if previous == nil || in.Enabled == nil {
+	if previous == nil || in.Enabled == nil || in.OpenAPI != nil {
 		return false
 	}
 	if in.Name != previous.Name || in.Endpoint != previous.Endpoint || *in.Enabled != previous.Enabled {
@@ -368,7 +374,35 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string) (httpkit.R
 		return httpkit.Reply{}, problem.Invalid("credential", err.Error())
 	}
 	defer clear(material)
-	return access.Mutate(s.access, r, serverPlan(id, in).Authority().Publish(), in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
+
+	// A resolved spec URL can differ from the submitted endpoint. Keep the
+	// idempotency input identical to preflight, before remote discovery.
+	requestInput := in
+	catalog := SavedCatalog(previous)
+	var openAPIBinding *routing.MCPOpenAPIBinding
+	if previous != nil {
+		openAPIBinding = previous.OpenAPI.Clone()
+	}
+	if definitionTransport(in, previous) == routing.MCPOpenAPI {
+		effectiveCredential := material
+		if len(in.Credential) == 0 && previous != nil && previous.CredentialID != nil {
+			stored, credErr := s.storedCredential(r.Context(), previous)
+			if credErr != nil {
+				return httpkit.Reply{}, credErr
+			}
+			defer clear(stored)
+			effectiveCredential = stored
+		}
+		endpoint, compiledBinding, certifiedCatalog, compileErr := s.compileOpenAPIForWrite(r.Context(), in, previous, effectiveCredential)
+		if compileErr != nil {
+			return httpkit.Reply{}, compileErr
+		}
+		in.Endpoint = endpoint
+		openAPIBinding = compiledBinding
+		catalog = certifiedCatalog
+	}
+
+	return access.Mutate(s.access, r, serverPlan(id, in).Authority().Publish(), requestInput, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
 		return s.loadForWrite(r.Context(), tx, principal, in, id)
 	}, func(tx pgx.Tx, principal authz.Principal, current *Definition) (httpkit.Reply, access.Event, error) {
 		if current != nil {
@@ -379,7 +413,7 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string) (httpkit.R
 				return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The MCP registration changed during the update.")
 			}
 		}
-		change, err := s.saveChange(r.Context(), tx, principal.UserID(), in, current, SavedCatalog(current), material, limitsOnly)
+		change, err := s.saveChange(r.Context(), tx, principal.UserID(), in, current, catalog, openAPIBinding, material, limitsOnly)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

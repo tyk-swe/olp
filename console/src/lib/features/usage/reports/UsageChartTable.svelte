@@ -11,6 +11,7 @@
   let {
     points,
     telemetryPoints = [],
+    toolCalls = false,
     feedbackPoints = [],
     metric = 'requests',
     granularity = 'hour',
@@ -20,6 +21,7 @@
   }: {
     points: UsagePoint[];
     telemetryPoints?: UsageTelemetryPoint[];
+    toolCalls?: boolean;
     feedbackPoints?: UsageFeedbackPoint[];
     metric?: UsageChartMetric;
     granularity?: 'hour' | 'day';
@@ -28,7 +30,7 @@
     bucketLabel: (value: string | null | undefined) => string;
   } = $props();
 
-  const isTelemetry = $derived(metric === 'latency' || metric === 'error_rate');
+  const isTelemetry = $derived(toolCalls || metric === 'latency' || metric === 'error_rate');
   const isFeedback = $derived(metric === 'feedback');
   const showActions = $derived(Boolean(applied && canViewRequests));
 </script>
@@ -76,13 +78,13 @@
       caption="Exact latency and error telemetry values shown in the time-series chart"
       columns={[
         'Bucket',
-        { label: 'Requests', num: true },
+        { label: toolCalls ? 'Calls' : 'Requests', num: true },
         { label: 'Errors', num: true },
         { label: 'Error rate', num: true },
         { label: 'Mean latency', num: true },
         { label: 'p50 latency', num: true },
         { label: 'p95 latency', num: true },
-        { label: 'p95 TTFT', num: true },
+        ...(toolCalls ? [] : [{ label: 'p95 TTFT', num: true }]),
         ...(showActions ? [{ label: 'Actions', num: true }] : [])
       ]}
     >
@@ -94,7 +96,7 @@
         <td class="num">{formatLatency(point.mean_latency_ms)}</td>
         <td class="num">{formatLatency(point.p50_latency_ms)}</td>
         <td class="num">{formatLatency(point.p95_latency_ms)}</td>
-        <td class="num">{formatLatency(point.p95_ttft_ms)}</td>
+        {#if !toolCalls}<td class="num">{formatLatency(point.p95_ttft_ms)}</td>{/if}
         {#if showActions && applied}
           <td class="num">
             <a

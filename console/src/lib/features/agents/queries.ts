@@ -88,7 +88,12 @@ export const agentKeys = {
   delegations: (project: string, cursor?: string, delegationID?: string) =>
     ['agent-delegations', project, cursor ?? '', delegationID ?? ''] as const,
   allToolCalls: ['mcp-tool-calls'] as const,
-  toolCalls: (project: string, key: string, cursor?: string) => ['mcp-tool-calls', project, key, cursor ?? ''] as const,
+  toolCalls: (filters: Record<string, string | boolean | undefined>, cursor?: string) =>
+    ['mcp-tool-calls', filters, cursor ?? ''] as const,
+  toolCallAnalytics: (filters: Record<string, string | boolean | undefined>) =>
+    ['mcp-tool-calls', 'analytics', filters] as const,
+  toolCallBreakdown: (dimension: string, filters: Record<string, string | boolean | undefined>) =>
+    ['mcp-tool-calls', 'analytics-breakdown', dimension, filters] as const,
   allExposures: ['execution-debits'] as const,
   exposures: (key: string, cursor?: string) => ['execution-debits', key, cursor ?? ''] as const
 };

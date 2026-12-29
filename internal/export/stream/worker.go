@@ -245,7 +245,7 @@ func (w *Worker) finish(ctx context.Context, p pair, c claim, sendErr error) err
 	}
 	defer func() { _ = tx.Rollback(finish) }()
 	success := sendErr == nil
-	tag, err := tx.Exec(finish, finishRecordSQL, p.sink, c.record.ID, success, destination.DeliveryErrorCode(sendErr), backoffSeconds(c.attempts+1), destination.DeliveryRejected(sendErr))
+	tag, err := tx.Exec(finish, finishRecordSQL, p.sink, c.record.ID, success, destination.DeliveryErrorCode(sendErr), retryDelaySeconds(c.attempts+1, sendErr), destination.DeliveryRejected(sendErr))
 	if err != nil {
 		return err
 	}
@@ -272,6 +272,18 @@ func acceptAfterExpiry(ctx context.Context, tx pgx.Tx, p pair, c claim, success 
 	return tx.Commit(ctx)
 }
 
+const maxRetrySeconds = 3600
+
+func retryDelaySeconds(attempts int, sendErr error) int {
+	delay := backoffSeconds(attempts)
+	retryAfter := min(destination.DeliveryRetryAfter(sendErr), maxRetrySeconds*time.Second)
+	if retryAfter > 0 {
+		seconds := int((retryAfter + time.Second - 1) / time.Second)
+		delay = max(delay, seconds)
+	}
+	return delay
+}
+
 func backoffSeconds(attempts int) int {
-	return min(60<<min(max(attempts-1, 0), 6), 3600)
+	return min(60<<min(max(attempts-1, 0), 6), maxRetrySeconds)
 }

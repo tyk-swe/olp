@@ -34,6 +34,10 @@ func NewAPIWithSender(auth *access.Server, policy egress.Policy, sender *notific
 
 func (s *API) Register(mux *http.ServeMux) {
 	for pattern, handler := range map[string]access.Handler{
+		"GET /api/v1/notifications/alerts":                                        s.listAlertFindings,
+		"GET /api/v1/notifications/alerts/count":                                  s.countOpenAlertFindings,
+		"GET /api/v1/notifications/alerts/{alert_finding_id}":                     s.get(alertFindings),
+		"PATCH /api/v1/notifications/alerts/{alert_finding_id}":                   s.updateAlertFinding,
 		"GET /api/v1/notifications/destinations":                                  s.listDestinations,
 		"POST /api/v1/notifications/destinations":                                 s.createNotificationDestination,
 		"GET /api/v1/notifications/destinations/{notification_destination_id}":    s.get(destinations),

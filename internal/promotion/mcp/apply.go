@@ -78,6 +78,12 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.
 		CallsPerMinute: server.Limits.CallsPerMinute, MaxConcurrency: server.Limits.MaxConcurrency,
 		PerKeyCallsPerMinute: server.Limits.PerKeyCallsPerMinute, PerKeyMaxConcurrency: server.Limits.PerKeyMaxConcurrency,
 	}
+	if missingOpenAPIBinding(flat, server, existing) {
+		return problem.Invalid("mcp_servers", importOpenAPILocally)
+	}
+	if flat.transport == routing.MCPOpenAPI {
+		next.OpenAPI = existing.OpenAPI.Clone()
+	}
 	if _, err := registration.Save(ctx, tx, p.UserID(), existing, next); err != nil {
 		return err
 	}
@@ -156,6 +162,9 @@ func prepare(ctx context.Context, pool database.Queryer, p authz.Principal, bind
 		if err := p.Project(&projectID, authz.Change); err != nil {
 			return change{}, err
 		}
+	}
+	if missingOpenAPIBinding(flatten(server.Transport), server, existing) {
+		return change{}, problem.Invalid("mcp_servers", importOpenAPILocally)
 	}
 	if unretainedEntra(flatten(server.Transport), existing) {
 		return change{}, problem.Invalid("mcp_servers", entraDetail)
