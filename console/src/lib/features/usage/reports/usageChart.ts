@@ -13,7 +13,7 @@ export type ChartCoordinate = { readonly x: number; readonly y: number | null };
 
 export type ChartSegment = { readonly polyline: string; readonly area: string };
 
-export type ChartScale = 'count' | 'currency' | 'latency' | 'rate';
+export type ChartScale = 'count' | 'currency' | 'latency' | 'rate' | 'score';
 
 export type MetricChartPoint = { readonly bucket: string; readonly value: number | null };
 
@@ -23,6 +23,7 @@ export type ChartGeometry = {
   readonly polyline: string;
   readonly area: string;
   readonly ticks: readonly { readonly y: number; readonly value: number }[];
+  readonly zeroY: number | null;
 };
 
 export function usagePointTokens(point: Pick<UsagePoint, 'input_tokens' | 'output_tokens'>): number {
@@ -51,30 +52,37 @@ function niceStep(raw: number): number {
   return 10 * magnitude;
 }
 
-function scaleCeiling(values: readonly (number | null)[], scale: ChartScale): { step: number; ceiling: number } {
+function scaleRange(
+  values: readonly (number | null)[],
+  scale: ChartScale
+): { min: number; max: number; step: number; signed: boolean } {
+  if (scale === 'score') {
+    return { min: -10, max: 10, step: 5, signed: true };
+  }
+
   const finite = values.filter((value): value is number => value !== null && Number.isFinite(value) && value >= 0);
   const maximum = finite.length > 0 ? Math.max(...finite) : 0;
 
   switch (scale) {
     case 'count': {
       const step = Math.max(1, Math.ceil(Math.max(1, maximum) / 4));
-      return { step, ceiling: step * 4 };
+      return { min: 0, max: step * 4, step, signed: false };
     }
     case 'currency': {
-      if (maximum <= 0) return { step: 0.25, ceiling: 1 };
+      if (maximum <= 0) return { min: 0, max: 1, step: 0.25, signed: false };
       const step = niceStep(maximum / 4);
-      return { step, ceiling: step * 4 };
+      return { min: 0, max: step * 4, step, signed: false };
     }
     case 'latency': {
-      if (maximum <= 0) return { step: 25, ceiling: 100 };
+      if (maximum <= 0) return { min: 0, max: 100, step: 25, signed: false };
       const step = Math.max(1, niceStep(maximum / 4));
-      return { step, ceiling: step * 4 };
+      return { min: 0, max: step * 4, step, signed: false };
     }
     case 'rate': {
-      if (maximum <= 0) return { step: 0.05, ceiling: 0.2 };
+      if (maximum <= 0) return { min: 0, max: 0.2, step: 0.05, signed: false };
       const step = Math.min(0.25, niceStep(Math.min(1, maximum) / 4));
       const ceiling = Math.min(1, step * 4);
-      return { step: ceiling / 4, ceiling };
+      return { min: 0, max: ceiling, step: ceiling / 4, signed: false };
     }
   }
 }
@@ -86,22 +94,24 @@ export function buildMetricChart(
 ): ChartGeometry {
   const width = Math.max(1, bounds.width - bounds.left - bounds.right);
   const height = Math.max(1, bounds.height - bounds.top - bounds.bottom);
-  const { step, ceiling } = scaleCeiling(
+  const { min, max, step, signed } = scaleRange(
     points.map((point) => point.value),
     scale
   );
+  const valueSpan = Math.max(1e-9, max - min);
   const times = points.map((point) => Date.parse(point.bucket));
   const first = times[0];
   const span = times.length > 0 && times.every(Number.isFinite) ? (times.at(-1) ?? first) - first : Number.NaN;
-  const baseline = bounds.top + height;
+  const zeroY = signed ? bounds.top + ((max - 0) / valueSpan) * height : null;
+  const baseline = zeroY ?? bounds.top + height;
 
   const coordinates: ChartCoordinate[] = points.map((point, index) => {
     const x = bounds.left + width * (span > 0 ? (times[index] - first) / span : index / Math.max(1, points.length - 1));
     if (point.value === null || !Number.isFinite(point.value)) {
       return { x, y: null };
     }
-    const clamped = Math.max(0, Math.min(ceiling, point.value));
-    const y = bounds.top + height - (clamped * height) / ceiling;
+    const clamped = Math.max(min, Math.min(max, point.value));
+    const y = bounds.top + ((max - clamped) / valueSpan) * height;
     return { x, y };
   });
 
@@ -130,8 +140,9 @@ export function buildMetricChart(
     area: segments.length === 1 ? segments[0].area : '',
     ticks: Array.from({ length: 5 }, (_, index) => ({
       y: bounds.top + (index * height) / 4,
-      value: step * (4 - index)
-    }))
+      value: max - step * index
+    })),
+    zeroY
   };
 }
 

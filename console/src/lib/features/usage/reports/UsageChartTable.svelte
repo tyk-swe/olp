@@ -1,8 +1,9 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
-  import type { UsagePoint, UsageTelemetryPoint } from '#lib/domain/usage/api.js';
+  import type { UsageFeedbackPoint, UsagePoint, UsageTelemetryPoint } from '#lib/domain/usage/api.js';
   import { formatBudget, formatCompact, formatLatency, formatPercent } from '#lib/format.js';
+  import { formatFeedbackScore } from './feedbackPresentation.js';
   import { usagePointTokens } from './usageChart.js';
   import { usageBucketRequestsHref } from './usageLinks.js';
   import type { UsageChartMetric, UsageState } from './usageState.js';
@@ -11,6 +12,7 @@
     points,
     telemetryPoints = [],
     toolCalls = false,
+    feedbackPoints = [],
     metric = 'requests',
     granularity = 'hour',
     applied,
@@ -20,6 +22,7 @@
     points: UsagePoint[];
     telemetryPoints?: UsageTelemetryPoint[];
     toolCalls?: boolean;
+    feedbackPoints?: UsageFeedbackPoint[];
     metric?: UsageChartMetric;
     granularity?: 'hour' | 'day';
     applied?: UsageState;
@@ -28,11 +31,45 @@
   } = $props();
 
   const isTelemetry = $derived(toolCalls || metric === 'latency' || metric === 'error_rate');
+  const isFeedback = $derived(metric === 'feedback');
   const showActions = $derived(Boolean(applied && canViewRequests));
 </script>
 
 <Advanced label="View chart data">
-  {#if isTelemetry}
+  {#if isFeedback}
+    <QueryTable
+      emptyText="Choose an interval with rated requests."
+      rows={feedbackPoints}
+      key={(point) => point.bucket}
+      label="Chart data table"
+      caption="Exact weighted feedback values shown in the time-series chart"
+      columns={[
+        'Bucket',
+        { label: 'Weighted score', num: true },
+        { label: 'Rated requests', num: true },
+        { label: 'Feedback entries', num: true },
+        ...(showActions ? [{ label: 'Actions', num: true }] : [])
+      ]}
+    >
+      {#snippet row(point)}
+        <td>{bucketLabel(point.bucket)}</td>
+        <td class="num">{formatFeedbackScore(point.weighted_score)}</td>
+        <td class="num">{point.rated_request_count}</td>
+        <td class="num">{point.feedback_count}</td>
+        {#if showActions && applied}
+          <td class="num">
+            <a
+              class="requests-link"
+              aria-label={`View rated requests for ${bucketLabel(point.bucket)}`}
+              href={usageBucketRequestsHref(point.bucket, granularity, applied, { ratedOnly: true })}
+            >
+              View rated requests
+            </a>
+          </td>
+        {/if}
+      {/snippet}
+    </QueryTable>
+  {:else if isTelemetry}
     <QueryTable
       emptyText="Choose an interval with retained request telemetry."
       rows={telemetryPoints}

@@ -25,7 +25,12 @@ describe('SaveLogsToDatasetDialog', () => {
     const { target } = mountWithState(
       SaveLogsToDatasetDialog,
       {
-        filters: { route: 'support-chat', status_class: 'errors' },
+        filters: {
+          route: 'support-chat',
+          status_class: 'errors',
+          guardrail_id: 'pii-check',
+          guardrail_outcome: 'blocked'
+        },
         onSaved: (res) => (savedResult = res),
         onClose: () => (closed = true)
       },
@@ -41,7 +46,15 @@ describe('SaveLogsToDatasetDialog', () => {
     clickButton(target, 'Save to dataset');
 
     await eventually(() => expect(payloads).toHaveLength(1));
-    expect(payloads[0]).toEqual({ max_items: 25, filters: { route: 'support-chat', status_class: 'errors' } });
+    expect(payloads[0]).toEqual({
+      max_items: 25,
+      filters: {
+        route: 'support-chat',
+        status_class: 'errors',
+        guardrail_id: 'pii-check',
+        guardrail_outcome: 'blocked'
+      }
+    });
     expect(savedResult).toEqual({ created_count: 4, skipped_count: 2, item_count: 9 });
     expect(closed).toBe(true);
   });

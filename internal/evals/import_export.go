@@ -39,6 +39,8 @@ type BulkImportResponse struct {
 }
 
 type ImportLogFilters struct {
+	GuardrailID      *string  `json:"guardrail_id,omitempty"`
+	GuardrailOutcome *string  `json:"guardrail_outcome,omitempty"`
 	Route            *string  `json:"route,omitempty"`
 	ProviderID       *string  `json:"provider_id,omitempty"`
 	Model            *string  `json:"model,omitempty"`
@@ -406,6 +408,8 @@ func (f ImportLogFilters) ToRequestFilters(p authz.Principal) (reports.RequestFi
 		projects = reports.AllProjects()
 	}
 	rf := reports.RequestFilters{
+		GuardrailID:      trimPtr(f.GuardrailID),
+		GuardrailOutcome: trimPtr(f.GuardrailOutcome),
 		Route:            trimPtr(f.Route),
 		Model:            trimPtr(f.Model),
 		Operation:        trimPtr(f.Operation),

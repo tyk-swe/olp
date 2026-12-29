@@ -93,6 +93,8 @@
   function toLogFilters(applied: Omit<RequestFilters, 'cursor' | 'limit'>): EvalDatasetLogFilters {
     const out: EvalDatasetLogFilters = {};
     if (applied.route) out.route = applied.route;
+    if (applied.guardrail_id) out.guardrail_id = applied.guardrail_id;
+    if (applied.guardrail_outcome) out.guardrail_outcome = applied.guardrail_outcome;
     if (applied.provider_id) out.provider_id = applied.provider_id;
     if (applied.model) out.model = applied.model;
     if (applied.api_key_id) out.api_key_id = applied.api_key_id;

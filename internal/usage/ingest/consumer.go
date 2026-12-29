@@ -28,7 +28,7 @@ var (
 	// claimScript reclaims stale deliveries and, before the server forgets
 	// them, republishes the identifiers it dropped so their loss is recorded.
 	claimScript = mustScript("scripts/claim_request_metadata.lua")
-	// ackDeleteScript retires one delivery atomically.
+	// ackDeleteScript retires committed deliveries atomically.
 	ackDeleteScript = mustScript("scripts/ack_delete.lua")
 )
 
@@ -310,12 +310,6 @@ func (r *consumerRun) settleNew(ctx context.Context, ownPendingStart *string,
 	}
 	return false
 }
-
-const (
-	entryRetry entryOutcome = iota
-	entryCompleted
-	entryDuplicate
-)
 
 func waitForRetry(ctx context.Context, delay time.Duration) bool {
 	timer := time.NewTimer(delay)
