@@ -169,6 +169,9 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err := ensureModelBudgetAccounts(r.Context(), tx, id, input.ModelLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
+	if err := ensureOverrideAccounts(r.Context(), tx, id, input.EndUserPolicy); err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
 	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -290,8 +293,21 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 	if err := ensureModelBudgetAccounts(r.Context(), tx, key.id, input.ModelLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if !keyEndUserHasTotal(previous.EndUserPolicy) && keyEndUserHasTotal(input.EndUserPolicy) {
-		if err := ledger.AnchorEndUserTotal(r.Context(), tx, &key.id, nil); err != nil {
+	if _, changed := patch["end_user_policy"]; changed {
+		if err := ensureOverrideAccounts(r.Context(), tx, key.id, input.EndUserPolicy); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		// Compare each digest's effective policy, including its template. One
+		// user gaining a total must not restart another user's active window.
+		if _, err := tx.Exec(r.Context(), `WITH changed AS (
+		 SELECT a.id,
+		  olp.end_user_limits($2::jsonb->'end_user_policy', a.end_user_digest, p.limit_templates, NULL, NULL)->>'total_cost_limit' IS NOT NULL had_total,
+		  olp.end_user_limits(k.policy->'end_user_policy', a.end_user_digest, p.limit_templates, NULL, NULL)->>'total_cost_limit' IS NOT NULL has_total
+		 FROM olp.end_user_accounts a JOIN olp.api_keys k ON k.id=a.api_key_id
+		 LEFT JOIN olp.projects p ON p.id=k.project_id WHERE k.id=$1
+		)
+		UPDATE olp.end_user_accounts a SET total_anchor_at=CASE WHEN c.has_total THEN now() END
+		FROM changed c WHERE c.id=a.id AND c.had_total<>c.has_total`, key.id, key.policy); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 	}
@@ -470,17 +486,18 @@ func endUserTemplate(p *authority.EndUserPolicy) *string {
 	return p.LimitTemplate
 }
 
-func keyEndUserHasTotal(p *authority.EndUserPolicy) bool {
-	if p == nil {
-		return false
+func ensureOverrideAccounts(ctx context.Context, tx pgx.Tx, id string, policy *authority.EndUserPolicy) error {
+	if policy == nil {
+		return nil
 	}
-	if p.Defaults.TotalCostLimit != nil {
-		return true
-	}
-	for _, ov := range p.Overrides {
-		if ov.TotalCostLimit != nil {
-			return true
+	// A predefined cost owner needs a balance before its first request.
+	for digest, custom := range policy.Overrides {
+		if !custom.CostBudgeted() && policy.LimitTemplate == nil {
+			continue
+		}
+		if err := ledger.EnsureEndUserAccounts(ctx, tx, id, nil, digest); err != nil {
+			return err
 		}
 	}
-	return false
+	return nil
 }
