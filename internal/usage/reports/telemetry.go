@@ -118,31 +118,31 @@ func (m *TelemetryMetrics) finalize() error {
 // first_output_ms with fallback to the request's first_byte_ms, and
 // per-request output TPS from completed attempts with positive output tokens
 // and generation duration.
-func (f Filters) requestTelemetryRows(q *filterQuery, firstColumn string) {
+func (f Filters) requestTelemetryRows(q *filterQuery, dimension Dimension) {
+	firstColumn := "r.started_at"
+	if dimension != "" {
+		firstColumn = telemetryDimensionExpression(q, f, dimension) + " AS dimension"
+	}
+	start, end := q.bind(f.Start), q.bind(f.End)
 	q.push("WITH telemetry_rows AS (" +
 		"SELECT " + firstColumn + "," +
 		" r.status_code, r.error_class, r.total_latency_ms," +
-		" COALESCE(attempt_metrics.milliseconds, r.first_byte_ms::numeric) AS ttft_ms," +
-		" attempt_metrics.output_tps" +
-		" FROM olp.requests r" +
-		" LEFT JOIN LATERAL (" +
-		"SELECT" +
-		" min(EXTRACT(epoch FROM a.started_at - r.started_at) * 1000 + (a.routing->>'first_output_ms')::numeric)" +
-		" FILTER (WHERE a.committed AND a.routing->>'first_output_ms' IS NOT NULL) AS milliseconds," +
+		" COALESCE(min(EXTRACT(epoch FROM a.started_at - r.started_at) * 1000 + (a.routing->>'first_output_ms')::numeric)" +
+		" FILTER (WHERE a.committed AND a.routing->>'first_output_ms' IS NOT NULL), r.first_byte_ms::numeric) AS ttft_ms," +
 		" AVG(" + attemptOutputTPSExpr + ") AS output_tps" +
-		" FROM olp.attempts a" +
-		" LEFT JOIN olp.attempt_usage_facts auf ON auf.attempt_id = a.id" +
-		" WHERE a.request_id = r.id AND a.request_started_at = r.started_at" +
-		") attempt_metrics ON true" +
-		" WHERE true")
-	q.pushBind(" AND r.started_at >= ", f.Start)
-	q.pushBind(" AND r.started_at < ", f.End)
+		" FROM olp.requests r" +
+		" LEFT JOIN olp.attempts a ON a.request_id = r.id AND a.request_started_at = r.started_at" +
+		" AND a.request_started_at >= " + start + " AND a.request_started_at < " + end +
+		" LEFT JOIN olp.attempt_usage_facts auf ON auf.attempt_id = a.id")
+	if dimension == DimensionProject {
+		q.push(" LEFT JOIN olp.api_keys k ON k.id = r.api_key_id" +
+			" LEFT JOIN olp.routes rt ON k.project_id IS NULL AND rt.slug = r.route_slug")
+	}
+	q.push(" WHERE r.started_at >= " + start + " AND r.started_at < " + end)
 	f.telemetryDimensions(q)
-	q.push(")")
-}
-
-func (f Filters) telemetryRows(q *filterQuery) {
-	f.requestTelemetryRows(q, "r.started_at")
+	// Keep requests with no attempts and count each request once, including
+	// retries. The first column can also reference the joined project tables.
+	q.push(" GROUP BY r.id, r.started_at, 1)")
 }
 
 func (f Filters) telemetryDimensions(q *filterQuery) {
@@ -209,9 +209,6 @@ func isAttemptTelemetryDimension(dimension Dimension) bool {
 	}
 }
 
-const telemetryProjectDimensionExpression = `COALESCE((SELECT k.project_id::text FROM olp.api_keys k WHERE k.id=r.api_key_id),
- (SELECT rt.project_id::text FROM olp.routes rt WHERE rt.slug=r.route_slug),'unassigned')`
-
 func telemetryDimensionExpression(q *filterQuery, f Filters, dimension Dimension) string {
 	switch dimension {
 	case DimensionRoute:
@@ -227,7 +224,7 @@ func telemetryDimensionExpression(q *filterQuery, f Filters, dimension Dimension
 	case DimensionEndUser:
 		return "COALESCE(NULLIF(r.end_user_digest, ''), 'unidentified')"
 	case DimensionProject:
-		return telemetryProjectDimensionExpression
+		return "COALESCE(k.project_id::text, rt.project_id::text, 'unassigned')"
 	case DimensionSession:
 		return "COALESCE(NULLIF(r.attribution->>'session',''),'unidentified')"
 	case DimensionModelFamily:
@@ -242,8 +239,8 @@ func telemetryDimensionExpression(q *filterQuery, f Filters, dimension Dimension
 }
 
 func (f Filters) telemetryBreakdownRows(q *filterQuery, dimension Dimension) {
-	dimExpr := telemetryDimensionExpression(q, f, dimension)
 	if isAttemptTelemetryDimension(dimension) {
+		dimExpr := telemetryDimensionExpression(q, f, dimension)
 		q.push("WITH telemetry_rows AS (" +
 			"SELECT " + dimExpr + " AS dimension," +
 			" a.status_code, a.error_class, a.latency_ms AS total_latency_ms," +
@@ -259,7 +256,7 @@ func (f Filters) telemetryBreakdownRows(q *filterQuery, dimension Dimension) {
 		q.push(")")
 		return
 	}
-	f.requestTelemetryRows(q, dimExpr+" AS dimension")
+	f.requestTelemetryRows(q, dimension)
 }
 
 func readTelemetryCoverage(ctx context.Context, q database.Queryer, f Filters, now time.Time) (TelemetryCoverage, error) {
@@ -301,41 +298,37 @@ func ReadTelemetry(ctx context.Context, q database.Queryer, f Filters, granulari
 		return TelemetryReport{}, err
 	}
 
-	var summaryQuery filterQuery
-	f.telemetryRows(&summaryQuery)
-	summaryQuery.push(" SELECT " + telemetryColumns + " FROM telemetry_rows")
-	var summary TelemetryMetrics
-	if err = q.QueryRow(ctx, summaryQuery.sql(), summaryQuery.args...).Scan(summary.scanTargets()...); err != nil {
-		return TelemetryReport{}, fmt.Errorf("read usage telemetry summary: %w", err)
-	}
-	if err = summary.finalize(); err != nil {
-		return TelemetryReport{}, err
-	}
-
-	var seriesQuery filterQuery
-	f.telemetryRows(&seriesQuery)
-	seriesQuery.push(" SELECT date_trunc('" + string(granularity) + "', started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'" +
-		" AS bucket, " + telemetryColumns + " FROM telemetry_rows GROUP BY bucket ORDER BY bucket")
-	rows, err := q.Query(ctx, seriesQuery.sql(), seriesQuery.args...)
+	var query filterQuery
+	f.requestTelemetryRows(&query, "")
+	// GROUPING SETS computes the exact range percentiles from the same
+	// request rows as the buckets. Only the summary has a NULL bucket.
+	query.push(" SELECT date_trunc(" + query.bind(string(granularity)) + ", started_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'" +
+		" AS bucket, " + telemetryColumns + " FROM telemetry_rows GROUP BY GROUPING SETS ((bucket), ()) ORDER BY bucket")
+	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
-		return TelemetryReport{}, fmt.Errorf("read usage telemetry series: %w", err)
+		return TelemetryReport{}, fmt.Errorf("read usage telemetry: %w", err)
 	}
 	defer rows.Close()
 
+	var summary TelemetryMetrics
 	items := []TelemetryPoint{}
 	for rows.Next() {
-		var point TelemetryPoint
-		if err = rows.Scan(append([]any{&point.Bucket}, point.TelemetryMetrics.scanTargets()...)...); err != nil {
-			return TelemetryReport{}, fmt.Errorf("read usage telemetry series: %w", err)
+		var bucket *time.Time
+		var metrics TelemetryMetrics
+		if err = rows.Scan(append([]any{&bucket}, metrics.scanTargets()...)...); err != nil {
+			return TelemetryReport{}, fmt.Errorf("read usage telemetry: %w", err)
 		}
-		if err = point.TelemetryMetrics.finalize(); err != nil {
+		if err = metrics.finalize(); err != nil {
 			return TelemetryReport{}, err
 		}
-		point.Bucket = point.Bucket.UTC()
-		items = append(items, point)
+		if bucket == nil {
+			summary = metrics
+		} else {
+			items = append(items, TelemetryPoint{Bucket: bucket.UTC(), TelemetryMetrics: metrics})
+		}
 	}
 	if err = rows.Err(); err != nil {
-		return TelemetryReport{}, fmt.Errorf("read usage telemetry series: %w", err)
+		return TelemetryReport{}, fmt.Errorf("read usage telemetry: %w", err)
 	}
 
 	return TelemetryReport{
