@@ -2,14 +2,15 @@
 
 Guardrails inspect requests, responses, and tool content under project-owned policy. A guardrail definition supplies typed evaluator configuration, a timeout, and an `on_error` policy; an ordered guardrail policy pins immutable definition revisions and sets actions (`block`, `redact`, `mask`, `annotate`, or `monitor: true`). Definitions and policies move through drafts and explicit activation so draft edits never affect serving traffic.
 
-In the console, **Guardrails** manages definitions (**Checks**), policies (**Policies**), attachments (**Where they apply**), and external credentials (**Credentials**). **Try it** (`/guardrails/try`) evaluates sample text in memory without storing it (external evaluators still receive submitted text).
+In the console, **Guardrails** has three tabs for definitions (**Checks**), policies (**Policies**) and attachments (**Where they apply**). Choose **Test guardrails → Try a policy** (`/guardrails/policies?test=try`) to evaluate sample text in memory without storing it. External evaluators still receive the submitted text.
 
 ## Preview before dispatch
 
-In **Guardrails**, choose **Preview** (`/guardrails/preview`) or use `GET /api/v1/guardrails/preview`, select an active route, same-project API key, operation, and surface to inspect visible checks in serving order and static surface compatibility without running checks or dispatching inference. Scoped readers see a partial-visibility notice for policies outside their scope.
+Choose **Test guardrails → Preview serving order** (`/guardrails/policies?test=preview`) or use `GET /api/v1/guardrails/preview`. Select an active route, same-project API key, operation and surface to inspect the serving order and compatibility without running checks or dispatching inference. Scoped readers see a partial-visibility notice for policies outside their scope.
 
-To rotate an evaluator credential, open **Credentials** (`/guardrails/credentials`)
-and save a new named credential. Publish definition and policy revisions that
+To rotate an evaluator credential, open **Checks** and expand **Credentials**
+(`/guardrails/checks?credentials=1`). Select the project, enter the new name
+and secret fields, then choose **Create credential**. Publish definition and policy revisions that
 use it, then replace the relevant attachments. Existing revisions keep their
 original credential references.
 
