@@ -1,7 +1,16 @@
+import { getAllContexts, mount } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
+import {
+  findButton,
+  findControl,
+  mountState,
+  mountWithState,
+  reportedError,
+  setFieldValue,
+  submitForm
+} from '#test/mount.js';
 import RoutingPolicyEditor from './RoutingPolicyEditor.svelte';
 
 it('manages permitted strategies checkboxes and validates policy JSON via JsonField', async () => {
@@ -88,4 +97,41 @@ it('manages permitted strategies checkboxes and validates policy JSON via JsonFi
       custom_flag: true
     })
   );
+});
+
+it('omits nested form and standalone save button when embedded and persists with an explicit etag override', async () => {
+  const putIfMatches: string[] = [];
+  serve(
+    routes({
+      'GET /api/v1/routing-policies/api-key/key-1': () => ({
+        etag: 'etag-1',
+        policy: { allowed_strategies: ['weighted'], constraints: {}, defaults: {} }
+      }),
+      'PUT /api/v1/routing-policies/api-key/key-1': async (request) => {
+        putIfMatches.push(request.headers.get('if-match') ?? '');
+        return { etag: 'etag-3', policy: await request.json() };
+      }
+    }),
+    ['read', 'keys']
+  );
+
+  const { target, value: editor } = mountState(
+    ({ target: host }) =>
+      mount(RoutingPolicyEditor, {
+        target: host,
+        props: { scope: 'api-key', id: 'key-1', canManage: true, embedded: true },
+        context: getAllContexts()
+      }),
+    { attach: true }
+  );
+
+  const latency = await eventually(() => findControl(target, 'Latency', HTMLInputElement));
+  expect(target.querySelector('form')).toBeNull();
+  expect(findButton(target, 'Save routing policy')).toBeUndefined();
+
+  latency.click();
+  const result = await editor.save({ etag: 'etag-2', silent: true });
+
+  expect(result).toEqual({ ok: true, etag: 'etag-3' });
+  expect(putIfMatches).toEqual(['"etag-2"']);
 });
