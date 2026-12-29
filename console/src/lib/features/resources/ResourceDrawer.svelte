@@ -11,6 +11,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import KeyValueField from '#lib/components/KeyValueField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -19,6 +20,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { parseJsonObject } from '#lib/editing/json.js';
@@ -65,6 +67,8 @@
 
   let mode = $state<ResourceDrawerMode>(untrack(() => initialMode));
   let drawerEl = $state<HTMLElement>();
+  let changed = $state(false);
+  let settlementBusy = $state(false);
   let controller: AbortController | undefined;
 
   const agentMutation = useMutation<'definition'>();
@@ -172,7 +176,8 @@
     activeNativeEndpoint?.action === 'create' && activeNativeEndpoint.ancestors.length === 0
   );
 
-  const busy = $derived(agentMutation.busy || nativeMutation.busy);
+  const busy = $derived(agentMutation.busy || nativeMutation.busy || settlementBusy);
+  guardUnsavedChanges(() => busy || changed);
   const apiKeyMissing = $derived(!sessionKey.value.trim());
 
   const canInspectRow = $derived(Boolean(resource && (isAgentRow || rowInspectEndpoint)));
@@ -258,7 +263,7 @@
   }
 
   async function runAgent(action: AgentAction) {
-    if (busy) return;
+    if (busy || stale) return;
     const targetRoute = isCreate ? route : (resource?.route ?? '');
     const targetId = isCreate ? '' : (resource?.id ?? '');
     const fingerprint = action === 'create' ? agentSubmissionFingerprint(targetRoute, agentDefinition) : null;
@@ -279,6 +284,7 @@
     clearDownload();
 
     const accept = (response: Awaited<ReturnType<typeof runAgentRequest>>) => {
+      changed = false;
       resultText = response.text;
       resultNotice = response.text ? '' : action === 'delete' ? 'Resource deleted.' : 'Operation completed.';
       if (action === 'create') {
@@ -310,7 +316,7 @@
   }
 
   async function executeNative(selected: NativeEndpoint, requestedId: string, requestedRoute: string) {
-    if (busy) return;
+    if (busy || stale) return;
     const prepared = prepareNativeResourceRequest({
       endpoint: selected,
       apiKey: sessionKey.value,
@@ -338,6 +344,7 @@
         notify('File content is ready to download.');
         return;
       }
+      changed = false;
       resultText = response.text;
       resultNotice = response.text
         ? ''
@@ -460,10 +467,13 @@
   placement="side"
   dismissOnBackdrop={!busy}
   {busy}
-  dirty={false}
+  dirty={changed}
   {onClose}
 >
   <div class="drawer-body stack" bind:this={drawerEl}>
+    {#if mode !== 'settlement' && !isAgentRow && mode !== 'action'}
+      <QueryError query={contracts} title="Resource actions could not be loaded" />
+    {/if}
     {#if showSessionCredential}
       <div class="credential-strip">
         <div class="credential-header">
@@ -572,7 +582,7 @@
           {#snippet empty()}
             <p class="section-help">No native lifecycle actions are registered for {stateTitle(resource.kind)}.</p>
           {/snippet}
-          <form class="stack" onsubmit={handleRowActionSubmit}>
+          <form class="stack" oninput={() => (changed = true)} onsubmit={handleRowActionSubmit}>
             <fieldset class="stack" disabled={busy}>
               <SelectField
                 label="Action"
@@ -644,7 +654,7 @@
           </form>
         </QueryView>
       {:else if mode === 'settlement'}
-        <RetainedResourceControls {resource} {stale} changed={onChanged} />
+        <RetainedResourceControls bind:working={settlementBusy} {resource} {stale} changed={onChanged} />
       {:else if mode === 'delete'}
         {#if canDeleteRow}
           <Callout tone="warning">
@@ -683,7 +693,7 @@
         {/if}
       {/if}
     {:else}
-      <form class="stack" onsubmit={handleCreateSubmit}>
+      <form class="stack" oninput={() => (changed = true)} onsubmit={handleCreateSubmit}>
         <fieldset class="stack" disabled={busy}>
           <SelectField
             label="Resource family"

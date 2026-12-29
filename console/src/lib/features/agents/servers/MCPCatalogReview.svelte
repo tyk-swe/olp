@@ -26,6 +26,10 @@
       review.discovered_protocol_version === review.saved_protocol_version
   );
 
+  export function isBusy() {
+    return busy;
+  }
+
   guardUnsavedChanges(() => busy, {
     includeSearch: true,
     title: 'Leave while catalog request is running?',

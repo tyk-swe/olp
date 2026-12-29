@@ -1,51 +1,32 @@
-import { onDestroy } from 'svelte';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 
-let sessionInferenceApiKey = $state('');
-let sessionKeyPrincipal = '';
+let credential = $state('');
+let unsubscribe: (() => void) | undefined;
 
-function currentPrincipalPartition(): string {
-  const user = authLifecycle.snapshot().user;
-  return user ? authLifecycle.principalPartition(user) : '';
-}
-
-function syncPrincipal(): void {
-  const next = currentPrincipalPartition();
-  if (next !== sessionKeyPrincipal) {
-    sessionKeyPrincipal = next;
-    sessionInferenceApiKey = '';
-  }
+function clear() {
+  credential = '';
+  unsubscribe?.();
+  unsubscribe = undefined;
 }
 
 /**
- * In-memory session-scoped inference API key shared across managed-agent and
- * native resource actions. Never persisted to storage or URL parameters and
- * automatically cleared whenever the signed-in principal changes.
+ * Keep the key in memory across drawers. The watcher must outlive them so even
+ * signing out and back in as the same user while all drawers are closed clears it.
  */
 export const resourceSessionKey = {
   get value(): string {
-    syncPrincipal();
-    return sessionInferenceApiKey;
+    return credential;
   },
   set value(next: string) {
-    sessionKeyPrincipal = currentPrincipalPartition();
-    sessionInferenceApiKey = next;
+    if (!next) return clear();
+    unsubscribe ??= authLifecycle.onPrincipalChange(clear);
+    credential = next;
   },
-  clear(): void {
-    sessionKeyPrincipal = currentPrincipalPartition();
-    sessionInferenceApiKey = '';
-  }
+  clear
 };
 
-export function useResourceSessionKey(onReset?: () => void) {
-  syncPrincipal();
-  const stopPrincipalWatch = authLifecycle.onPrincipalChange(() => {
-    syncPrincipal();
-  });
-  onDestroy(stopPrincipalWatch);
-  if (onReset) {
-    usePrincipalLifetime(onReset);
-  }
+export function useResourceSessionKey(onReset: () => void) {
+  usePrincipalLifetime(onReset);
   return resourceSessionKey;
 }

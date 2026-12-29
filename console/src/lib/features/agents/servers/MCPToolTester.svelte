@@ -34,6 +34,10 @@
 
   const testAction = useAction();
 
+  export function isBusy() {
+    return testAction.busy;
+  }
+
   guardUnsavedChanges(() => testAction.busy, {
     includeSearch: true,
     title: 'Leave while tool test is running?',

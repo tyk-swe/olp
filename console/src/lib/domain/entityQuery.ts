@@ -40,7 +40,7 @@ function toEntitySourceResult(
   getData: () => EntityOption[] | undefined,
   pagination?: EntityPaginationAdapter
 ): EntitySourceResult {
-  const source: EntitySourceResult = {
+  return {
     get data() {
       return getData();
     },
@@ -63,24 +63,15 @@ function toEntitySourceResult(
       return result.isFetching;
     },
     get hasNextPage() {
-      return pagination?.hasNextPage ? pagination.hasNextPage() : false;
+      return pagination?.hasNextPage?.() ?? false;
     },
     get isFetchingNextPage() {
-      return pagination?.isFetchingNextPage ? pagination.isFetchingNextPage() : false;
+      return pagination?.isFetchingNextPage?.() ?? false;
     },
+    ...(pagination?.fetchNextPage && { fetchNextPage: pagination.fetchNextPage }),
     serverFiltered: pagination?.serverFiltered ?? false,
     refetch: () => result.refetch()
   };
-
-  if (pagination?.fetchNextPage) {
-    return Object.defineProperty(source, 'fetchNextPage', {
-      value: pagination.fetchNextPage,
-      enumerable: true,
-      configurable: true
-    });
-  }
-
-  return source;
 }
 
 export function entityOptions<T, K extends readonly unknown[]>(

@@ -218,7 +218,9 @@ it('guards tab switches when Configuration has unsaved edits', async () => {
   serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => server }), ['read', 'configure']);
   const { target } = mountWithState(MCPServerDetailPage, { serverId: server.id }, { attach: true });
   const name = await eventually(() => findControl(target, 'Name'));
+  expect(findButton(target, 'Retire server')?.disabled).toBe(false);
   setFieldValue(name, 'Renamed');
+  expect(findButton(target, 'Retire server')?.disabled).toBe(true);
 
   const cancelled = navigateTo(`${baseUrl}?tab=tools`);
   expect(cancelled).toBe(true);

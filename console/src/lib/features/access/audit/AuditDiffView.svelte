@@ -46,33 +46,31 @@
 </script>
 
 <div class="diff-viewer" role="region" aria-label="Change diff">
-  {#if entries.length === 0}
-    <p class="diff-empty">No structured field changes recorded.</p>
-  {:else}
-    <QueryTable
-      rows={entries}
-      key={(entry) => entry.key}
-      label="Audit field changes"
-      tableClass="diff-table"
-      rowClass={(entry) => `diff-entry diff-${entry.status}`}
-      columns={['Field', 'Change', 'Before', 'After']}
-    >
-      {#snippet row(entry)}
-        {@const removed = entry.status === 'removed' || entry.status === 'changed'}
-        {@const added = entry.status === 'added' || entry.status === 'changed'}
-        <th scope="row" class="mono">{entry.key}</th>
-        <td><StatusBadge {...changes[entry.status]} /></td>
-        <td class="diff-before" class:removed>
-          <span class="diff-side-label" aria-hidden="true">Before</span>
-          <pre class="mono">{#if removed}<span aria-hidden="true">- </span>{/if}{entry.before}</pre>
-        </td>
-        <td class="diff-after" class:added>
-          <span class="diff-side-label" aria-hidden="true">After</span>
-          <pre class="mono">{#if added}<span aria-hidden="true">+ </span>{/if}{entry.after}</pre>
-        </td>
-      {/snippet}
-    </QueryTable>
-  {/if}
+  <QueryTable
+    rows={entries}
+    key={(entry) => entry.key}
+    label="Audit field changes"
+    emptyTitle="No field changes"
+    emptyText="No structured field changes recorded."
+    tableClass="diff-table"
+    rowClass={(entry) => `diff-entry diff-${entry.status}`}
+    columns={['Field', 'Change', 'Before', 'After']}
+  >
+    {#snippet row(entry)}
+      {@const removed = entry.status === 'removed' || entry.status === 'changed'}
+      {@const added = entry.status === 'added' || entry.status === 'changed'}
+      <th scope="row" class="mono">{entry.key}</th>
+      <td><StatusBadge {...changes[entry.status]} /></td>
+      <td class="diff-before" class:removed>
+        <span class="diff-side-label" aria-hidden="true">Before</span>
+        <pre class="mono">{#if removed}<span aria-hidden="true">- </span>{/if}{entry.before}</pre>
+      </td>
+      <td class="diff-after" class:added>
+        <span class="diff-side-label" aria-hidden="true">After</span>
+        <pre class="mono">{#if added}<span aria-hidden="true">+ </span>{/if}{entry.after}</pre>
+      </td>
+    {/snippet}
+  </QueryTable>
 </div>
 
 <style>
@@ -80,11 +78,6 @@
     padding: 0.75rem 1rem;
     background: var(--surface-subtle);
     border-top: 1px solid var(--border);
-  }
-  .diff-empty {
-    margin: 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
   }
   .diff-viewer :global(.scroll-table) {
     margin-top: 0;

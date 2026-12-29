@@ -231,3 +231,11 @@ it('opens Create resource drawer with structured managed-agent fields and collap
   });
   await eventually(() => expect(dialog.textContent).toContain('agent_resource_cccccccccccccccccccccccccccccccc'));
 });
+
+it('forgets the key between sessions even when no drawer is mounted and the user signs back in', () => {
+  serve(() => json({ items: [] }), ['read']);
+  resourceSessionKey.value = 'olp_temporary_key';
+  authLifecycle.markProtectedBoundaryChecking();
+  serve(() => json({ items: [] }), ['read']);
+  expect(resourceSessionKey.value).toBe('');
+});

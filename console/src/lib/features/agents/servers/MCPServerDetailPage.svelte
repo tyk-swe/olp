@@ -10,6 +10,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -31,6 +32,11 @@
   }));
   const projects = createQuery(projectQueries.memberships);
 
+  const retirement = useMutation();
+  let editor = $state<ReturnType<typeof MCPServerEditor>>();
+  let catalog = $state<ReturnType<typeof MCPCatalogReview>>();
+  let tester = $state<ReturnType<typeof MCPToolTester>>();
+  const pendingChanges = $derived(editor?.isDirty() || editor?.isBusy() || catalog?.isBusy() || tester?.isBusy());
   let editorVersion = $state(0);
 
   const current = $derived(detail.data?.id === serverId ? detail.data : null);
@@ -102,6 +108,8 @@
     {#if current && !current.retired_at && canRetire}
       <ConfirmAction
         danger
+        action={retirement}
+        disabled={pendingChanges}
         label="Retire server"
         description={`Retire ${current.name} and stop new use of this server.`}
         identity={`${current.id}:${current.etag}`}
@@ -123,88 +131,91 @@
 
 <QueryError query={projects} />
 
-<QueryView query={detail} loading="Loading server…" errorTitle="Server didn’t load" keepOnRefreshError>
-  {#if current}
-    {#if activeTab === 'configuration'}
-      {#if !current.retired_at && canEdit}
-        {#key `${current.id}:${editorVersion}`}
-          <MCPServerEditor
-            {current}
-            reload={() => {
-              editorVersion += 1;
-            }}
-            projects={projects.data ?? []}
-            onsaved={saved}
-          />
-        {/key}
-      {:else}
-        <section class="stack-card readonly-details">
-          {#if current.retired_at}
-            <Callout tone="info" title="Server retired">This MCP server is retired and cannot be modified.</Callout>
-          {:else}
-            <Callout tone="info" title="Read-only access">
-              Configuration permission is required to edit this MCP server.
-            </Callout>
-          {/if}
-          <h3>Configuration</h3>
-          <dl class="detail-list">
-            <div>
-              <dt>Name</dt>
-              <dd>{current.name}</dd>
-            </div>
-            <div>
-              <dt>Project</dt>
-              <dd>{projectName}</dd>
-            </div>
-            <div>
-              <dt>Transport</dt>
-              <dd>{transportLabels[current.transport]}</dd>
-            </div>
-            {#if current.transport === 'stdio'}
-              <div>
-                <dt>Approved executable</dt>
-                <dd><code>{current.stdio?.executable ?? '—'}</code></dd>
-              </div>
-              <div>
-                <dt>Executable SHA256</dt>
-                <dd><code>{current.stdio?.digest ?? '—'}</code></dd>
-              </div>
+<div inert={retirement.busy}>
+  <QueryView query={detail} loading="Loading server…" errorTitle="Server didn’t load" keepOnRefreshError>
+    {#if current}
+      {#if activeTab === 'configuration'}
+        {#if !current.retired_at && canEdit}
+          {#key `${current.id}:${editorVersion}`}
+            <MCPServerEditor
+              bind:this={editor}
+              {current}
+              reload={() => {
+                editorVersion += 1;
+              }}
+              projects={projects.data ?? []}
+              onsaved={saved}
+            />
+          {/key}
+        {:else}
+          <section class="stack-card readonly-details">
+            {#if current.retired_at}
+              <Callout tone="info" title="Server retired">This MCP server is retired and cannot be modified.</Callout>
             {:else}
-              <div>
-                <dt>Endpoint</dt>
-                <dd><code>{current.endpoint ?? '—'}</code></dd>
-              </div>
-              <div>
-                <dt>Bearer credential</dt>
-                <dd>{current.has_credential ? 'Stored' : 'Not configured'}</dd>
-              </div>
+              <Callout tone="info" title="Read-only access">
+                Configuration permission is required to edit this MCP server.
+              </Callout>
             {/if}
-            <div>
-              <dt>State</dt>
-              <dd>{current.retired_at ? 'Retired' : current.enabled ? 'Enabled' : 'Disabled'}</dd>
-            </div>
-            <div>
-              <dt>Certified revision</dt>
-              <dd>{current.revision}</dd>
-            </div>
-            <div>
-              <dt>Limits</dt>
-              <dd>{current.calls_per_minute} calls/min · {current.max_concurrency} concurrent</dd>
-            </div>
-          </dl>
-        </section>
+            <h3>Configuration</h3>
+            <dl class="detail-list">
+              <div>
+                <dt>Name</dt>
+                <dd>{current.name}</dd>
+              </div>
+              <div>
+                <dt>Project</dt>
+                <dd>{projectName}</dd>
+              </div>
+              <div>
+                <dt>Transport</dt>
+                <dd>{transportLabels[current.transport]}</dd>
+              </div>
+              {#if current.transport === 'stdio'}
+                <div>
+                  <dt>Approved executable</dt>
+                  <dd><code>{current.stdio?.executable ?? '—'}</code></dd>
+                </div>
+                <div>
+                  <dt>Executable SHA256</dt>
+                  <dd><code>{current.stdio?.digest ?? '—'}</code></dd>
+                </div>
+              {:else}
+                <div>
+                  <dt>Endpoint</dt>
+                  <dd><code>{current.endpoint ?? '—'}</code></dd>
+                </div>
+                <div>
+                  <dt>Bearer credential</dt>
+                  <dd>{current.has_credential ? 'Stored' : 'Not configured'}</dd>
+                </div>
+              {/if}
+              <div>
+                <dt>State</dt>
+                <dd>{current.retired_at ? 'Retired' : current.enabled ? 'Enabled' : 'Disabled'}</dd>
+              </div>
+              <div>
+                <dt>Certified revision</dt>
+                <dd>{current.revision}</dd>
+              </div>
+              <div>
+                <dt>Limits</dt>
+                <dd>{current.calls_per_minute} calls/min · {current.max_concurrency} concurrent</dd>
+              </div>
+            </dl>
+          </section>
+        {/if}
+      {:else if activeTab === 'tools'}
+        {#key `${current.id}:${current.revision_id}`}
+          <MCPToolTester bind:this={tester} {current} {canTest} />
+        {/key}
+      {:else if activeTab === 'catalog' && showCatalogTab}
+        {#key current.id}
+          <MCPCatalogReview bind:this={catalog} {current} onsaved={saved} />
+        {/key}
       {/if}
-    {:else if activeTab === 'tools'}
-      {#key `${current.id}:${current.revision_id}`}
-        <MCPToolTester {current} {canTest} />
-      {/key}
-    {:else if activeTab === 'catalog' && showCatalogTab}
-      {#key current.id}
-        <MCPCatalogReview {current} onsaved={saved} />
-      {/key}
     {/if}
-  {/if}
-</QueryView>
+  </QueryView>
+</div>
 
 <style>
   .readonly-details {
