@@ -1917,6 +1917,172 @@
           }
         }
       },
+      "MCPOpenAPIOverride": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "MCPOpenAPIParameter": {
+        "type": "object",
+        "required": [
+          "property_name",
+          "name",
+          "in"
+        ],
+        "properties": {
+          "property_name": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "in": {
+            "type": "string",
+            "enum": [
+              "path",
+              "query",
+              "header"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MCPOpenAPIOperation": {
+        "type": "object",
+        "required": [
+          "tool_name",
+          "method",
+          "path",
+          "input_schema"
+        ],
+        "properties": {
+          "tool_name": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIParameter"
+            }
+          },
+          "body_media_type": {
+            "type": "string"
+          },
+          "body_property": {
+            "type": "string"
+          },
+          "body_is_root": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MCPOpenAPIBinding": {
+        "type": "object",
+        "required": [
+          "operations"
+        ],
+        "properties": {
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "allow_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "block_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tool_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPOpenAPIOverride"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIOperation"
+            }
+          }
+        }
+      },
+      "MCPOpenAPIInput": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string",
+            "description": "Inline OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 document in JSON or YAML format."
+          },
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Egress-checked URL returning an OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 JSON or YAML specification. Use a public document without a query string. Fetches omit API credentials and reject redirects."
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Absolute base URL for REST calls, without query parameters. Required for remote specifications using OAuth or a bearer at a different origin."
+          },
+          "allow_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional allowlist of operationIds, METHOD /path pairs, or tool names to expose."
+          },
+          "block_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional blocklist of operationIds, METHOD /path pairs, or tool names to exclude."
+          },
+          "tool_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPOpenAPIOverride"
+            },
+            "description": "Optional per-operation tool name and description overrides."
+          }
+        }
+      },
       "MFAChallenge": {
         "type": "object",
         "properties": {
@@ -5247,6 +5413,15 @@
         "in": "query",
         "required": false,
         "schema": {
+          "type": "string"
+        }
+      },
+      "AlertFindingIdPath": {
+        "name": "alert_finding_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
           "type": "string"
         }
       },

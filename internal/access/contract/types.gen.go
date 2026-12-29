@@ -69,6 +69,27 @@ func (e AgentToolPinClassification) Valid() bool {
 	}
 }
 
+// Defines values for AlertFindingStatus.
+const (
+	AlertFindingStatusDismissed AlertFindingStatus = "dismissed"
+	AlertFindingStatusOpen      AlertFindingStatus = "open"
+	AlertFindingStatusResolved  AlertFindingStatus = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the AlertFindingStatus enum.
+func (e AlertFindingStatus) Valid() bool {
+	switch e {
+	case AlertFindingStatusDismissed:
+		return true
+	case AlertFindingStatusOpen:
+		return true
+	case AlertFindingStatusResolved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BatchJobGuardrailSummaryAction.
 const (
 	BatchJobGuardrailSummaryActionBlockBatch BatchJobGuardrailSummaryAction = "block_batch"
@@ -482,6 +503,7 @@ func (e ConfigurationGuardrailPolicyEntryEntriesPhase) Valid() bool {
 
 // Defines values for ConfigurationMCPServerTransport.
 const (
+	ConfigurationMCPServerTransportOpenapi        ConfigurationMCPServerTransport = "openapi"
 	ConfigurationMCPServerTransportStdio          ConfigurationMCPServerTransport = "stdio"
 	ConfigurationMCPServerTransportStreamableHttp ConfigurationMCPServerTransport = "streamable_http"
 )
@@ -489,6 +511,8 @@ const (
 // Valid indicates whether the value is a known member of the ConfigurationMCPServerTransport enum.
 func (e ConfigurationMCPServerTransport) Valid() bool {
 	switch e {
+	case ConfigurationMCPServerTransportOpenapi:
+		return true
 	case ConfigurationMCPServerTransportStdio:
 		return true
 	case ConfigurationMCPServerTransportStreamableHttp:
@@ -1674,6 +1698,27 @@ func (e MCPCatalogPreviewResponseSavedProtocolVersion) Valid() bool {
 	}
 }
 
+// Defines values for MCPOpenAPIParameterIn.
+const (
+	MCPOpenAPIParameterInHeader MCPOpenAPIParameterIn = "header"
+	MCPOpenAPIParameterInPath   MCPOpenAPIParameterIn = "path"
+	MCPOpenAPIParameterInQuery  MCPOpenAPIParameterIn = "query"
+)
+
+// Valid indicates whether the value is a known member of the MCPOpenAPIParameterIn enum.
+func (e MCPOpenAPIParameterIn) Valid() bool {
+	switch e {
+	case MCPOpenAPIParameterInHeader:
+		return true
+	case MCPOpenAPIParameterInPath:
+		return true
+	case MCPOpenAPIParameterInQuery:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MCPRegisteredCatalogProtocolVersion.
 const (
 	MCPRegisteredCatalogProtocolVersionN20250326 MCPRegisteredCatalogProtocolVersion = "2025-03-26"
@@ -1697,6 +1742,7 @@ func (e MCPRegisteredCatalogProtocolVersion) Valid() bool {
 
 // Defines values for MCPServerResponseTransport.
 const (
+	MCPServerResponseTransportOpenapi        MCPServerResponseTransport = "openapi"
 	MCPServerResponseTransportStdio          MCPServerResponseTransport = "stdio"
 	MCPServerResponseTransportStreamableHttp MCPServerResponseTransport = "streamable_http"
 )
@@ -1704,6 +1750,8 @@ const (
 // Valid indicates whether the value is a known member of the MCPServerResponseTransport enum.
 func (e MCPServerResponseTransport) Valid() bool {
 	switch e {
+	case MCPServerResponseTransportOpenapi:
+		return true
 	case MCPServerResponseTransportStdio:
 		return true
 	case MCPServerResponseTransportStreamableHttp:
@@ -2755,6 +2803,38 @@ type AgentToolPin struct {
 
 // AgentToolPinClassification Operator classification of a published tool. Unclassified tools require approval.
 type AgentToolPinClassification string
+
+// AlertFinding A stateful in-app alert finding recorded when a notification rule triggers.
+type AlertFinding struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Etag      openapi_types.UUID `json:"etag"`
+
+	// Event What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
+	Event NotificationEvent `json:"event"`
+
+	// Evidence Structured event-specific evidence captured when the finding triggered or recovered.
+	Evidence         map[string]any                        `json:"evidence"`
+	FirstTriggeredAt time.Time                             `json:"first_triggered_at"`
+	Id               openapi_types.UUID                    `json:"id"`
+	IncidentKey      string                                `json:"incident_key"`
+	LastTriggeredAt  time.Time                             `json:"last_triggered_at"`
+	ProjectId        nullable.Nullable[openapi_types.UUID] `json:"project_id"`
+	ProjectName      nullable.Nullable[string]             `json:"project_name"`
+	ResolvedAt       nullable.Nullable[time.Time]          `json:"resolved_at"`
+	RuleId           openapi_types.UUID                    `json:"rule_id"`
+	RuleName         string                                `json:"rule_name"`
+
+	// Status Triage state of an in-app alert finding.
+	Status         AlertFindingStatus                    `json:"status"`
+	Subject        string                                `json:"subject"`
+	TriagedAt      nullable.Nullable[time.Time]          `json:"triaged_at"`
+	TriagedBy      nullable.Nullable[openapi_types.UUID] `json:"triaged_by"`
+	TriagedByEmail nullable.Nullable[string]             `json:"triaged_by_email"`
+	UpdatedAt      time.Time                             `json:"updated_at"`
+}
+
+// AlertFindingStatus Triage state of an in-app alert finding.
+type AlertFindingStatus string
 
 // AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
 type AttributionBudgets map[string]map[string]BudgetPolicy
@@ -4254,6 +4334,47 @@ type MCPOAuthConfiguration struct {
 	TokenEndpoint               string       `json:"token_endpoint"`
 }
 
+// MCPOpenAPIBinding defines model for MCPOpenAPIBinding.
+type MCPOpenAPIBinding struct {
+	AllowOperations *[]string                      `json:"allow_operations,omitempty"`
+	BaseUrl         *string                        `json:"base_url,omitempty"`
+	BlockOperations *[]string                      `json:"block_operations,omitempty"`
+	Operations      []MCPOpenAPIOperation          `json:"operations"`
+	SpecUrl         *string                        `json:"spec_url,omitempty"`
+	ToolOverrides   *map[string]MCPOpenAPIOverride `json:"tool_overrides,omitempty"`
+}
+
+// MCPOpenAPIOperation defines model for MCPOpenAPIOperation.
+type MCPOpenAPIOperation struct {
+	BodyIsRoot    *bool                  `json:"body_is_root,omitempty"`
+	BodyMediaType *string                `json:"body_media_type,omitempty"`
+	BodyProperty  *string                `json:"body_property,omitempty"`
+	Description   *string                `json:"description,omitempty"`
+	InputSchema   map[string]any         `json:"input_schema"`
+	Method        string                 `json:"method"`
+	OperationId   *string                `json:"operation_id,omitempty"`
+	Parameters    *[]MCPOpenAPIParameter `json:"parameters,omitempty"`
+	Path          string                 `json:"path"`
+	ToolName      string                 `json:"tool_name"`
+}
+
+// MCPOpenAPIOverride defines model for MCPOpenAPIOverride.
+type MCPOpenAPIOverride struct {
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+}
+
+// MCPOpenAPIParameter defines model for MCPOpenAPIParameter.
+type MCPOpenAPIParameter struct {
+	In           MCPOpenAPIParameterIn `json:"in"`
+	Name         string                `json:"name"`
+	PropertyName string                `json:"property_name"`
+	Required     *bool                 `json:"required,omitempty"`
+}
+
+// MCPOpenAPIParameterIn defines model for MCPOpenAPIParameter.In.
+type MCPOpenAPIParameterIn string
+
 // MCPRegisteredCatalog defines model for MCPRegisteredCatalog.
 type MCPRegisteredCatalog struct {
 	Digest          string                              `json:"digest"`
@@ -4289,7 +4410,8 @@ type MCPServerResponse struct {
 	Name           string `json:"name"`
 
 	// Oauth Required personal OAuth. Every destination is operator-declared and egress-validated. A matching individual grant replaces static credentials. Omission preserves the configuration on update; null disables personal OAuth.
-	Oauth nullable.Nullable[MCPOAuthConfiguration] `json:"oauth"`
+	Oauth   nullable.Nullable[MCPOAuthConfiguration] `json:"oauth"`
+	Openapi nullable.Nullable[MCPOpenAPIBinding]     `json:"openapi,omitempty"`
 
 	// PerKeyCallsPerMinute Dispatched calls per minute allowed for one API key against this server. Defaults to 60 and stays inside installation limits.
 	PerKeyCallsPerMinute int `json:"per_key_calls_per_minute"`

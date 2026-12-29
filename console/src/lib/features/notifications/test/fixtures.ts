@@ -1,4 +1,4 @@
-import type { Delivery, Destination, Rule } from '../api';
+import type { AlertFinding, Delivery, Destination, Rule } from '../api';
 
 export function makeDestination(overrides: Partial<Destination> = {}): Destination {
   return {
@@ -70,6 +70,44 @@ export function makeDelivery(overrides: Partial<Delivery> = {}): Delivery {
     provider_name: null,
     threshold_percent: null,
     window_id: null,
+    ...overrides
+  };
+}
+
+export function makeAlertFinding(overrides: Partial<AlertFinding> = {}): AlertFinding {
+  const rule = makeRule({
+    id: 'rule-latency',
+    name: 'Default route latency',
+    event: 'route.latency',
+    destination_id: null,
+    destination_name: null
+  });
+  return {
+    id: 'finding-1',
+    rule_id: rule.id,
+    rule_name: rule.name,
+    event: rule.event,
+    project_id: 'proj-1',
+    project_name: 'Payments',
+    subject: 'route-1',
+    incident_key: 'route-1:1',
+    status: 'open',
+    evidence: {
+      route_id: 'route-1',
+      route_name: 'checkout-gpt4',
+      observed: '1420',
+      threshold: '1000',
+      metric: 'latency'
+    },
+    etag: '018f1234-5678-7abc-8def-0123456789ad',
+    first_triggered_at: '2026-03-01T12:00:00Z',
+    last_triggered_at: '2026-03-01T12:05:00Z',
+    resolved_at: null,
+    triaged_by: null,
+    triaged_by_email: null,
+    triaged_at: null,
+    created_at: '2026-03-01T12:00:00Z',
+    updated_at: '2026-03-01T12:05:00Z',
     ...overrides
   };
 }

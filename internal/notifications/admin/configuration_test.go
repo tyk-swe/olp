@@ -11,7 +11,8 @@ import (
 func storedConfiguration(event contract.NotificationEvent, configuration string) (map[string]any, error) {
 	keyKind, day := contract.BudgetSubjectKindApiKey, contract.BudgetWindowKindDay
 	keyID, percent := "7f0b6d0e-4b2a-4c55-9d43-0c3c8d6c1a10", 75
-	input := ruleInput{Name: "rule", Event: event, DestinationID: "0d2f5f4e-2b8a-4a51-8f3c-5c7a3e9b1d20"}
+	destID := "0d2f5f4e-2b8a-4a51-8f3c-5c7a3e9b1d20"
+	input := ruleInput{Name: "rule", Event: event, DestinationID: &destID}
 	if configuration != "" {
 		input.Configuration = json.RawMessage(configuration)
 	}
@@ -203,7 +204,8 @@ func TestRuleConfigurationRejects(t *testing.T) {
 
 func TestSpendSpikeRuleRequiresProject(t *testing.T) {
 	t.Parallel()
-	input := ruleInput{Name: "spike", Event: contract.NotificationEventSpendSpike, DestinationID: "0d2f5f4e-2b8a-4a51-8f3c-5c7a3e9b1d20"}
+	destID := "0d2f5f4e-2b8a-4a51-8f3c-5c7a3e9b1d20"
+	input := ruleInput{Name: "spike", Event: contract.NotificationEventSpendSpike, DestinationID: &destID}
 	if _, err := parseRule(input, nil); err == nil {
 		t.Fatal("installation-wide spike rule accepted, want rejection")
 	}
@@ -227,10 +229,11 @@ func TestBudgetThresholdAcceptsAggregateSubjects(t *testing.T) {
 	} {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
+			destID := "0d2f5f4e-2b8a-4a51-8f3c-5c7a3e9b1d20"
 			input := ruleInput{
 				Name:             "budget alert",
 				Event:            contract.NotificationEventBudgetThreshold,
-				DestinationID:    "0d2f5f4e-2b8a-4a51-8f3c-5c7a3e9b1d20",
+				DestinationID:    &destID,
 				SubjectKind:      &kind,
 				SubjectID:        &subjectID,
 				WindowKind:       &day,

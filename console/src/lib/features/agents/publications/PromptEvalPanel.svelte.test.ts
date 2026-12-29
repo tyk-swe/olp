@@ -579,3 +579,151 @@ it('formats target and compare revision dropdowns using the shared revision labe
       .map((o) => o.textContent)
   ).toEqual(expectedLabels);
 });
+
+it('bulk imports JSONL items and refreshes the dataset item count, and exports JSONL', async () => {
+  const importedPayloads: Array<{ format?: string; content: string }> = [];
+  let exportedCount = 0;
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 1 }] },
+      'GET /api/v1/evals/datasets/cases/items': {
+        items: [{ id: 'item-1', input: 'Existing', variables: {}, expected_output: 'Yes', metadata: {} }]
+      },
+      'POST /api/v1/evals/datasets/cases/items/import': async (request: Request) => {
+        const body = (await request.json()) as { format?: string; content: string };
+        importedPayloads.push(body);
+        return new Response(
+          JSON.stringify({
+            created_count: 2,
+            item_count: 3,
+            items: [
+              { id: 'item-2', dataset_id: 'cases', input: 'Q1', variables: {}, expected_output: 'A1', metadata: {} },
+              { id: 'item-3', dataset_id: 'cases', input: 'Q2', variables: {}, expected_output: 'A2', metadata: {} }
+            ]
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+      'GET /api/v1/evals/datasets/cases/export.jsonl': () => {
+        exportedCount++;
+        return new Response('{"input":"Existing","variables":{},"expected_output":"Yes","metadata":{}}\n', {
+          status: 200,
+          headers: { 'Content-Type': 'application/x-ndjson' }
+        });
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    {
+      publication: {
+        id: 'prompt',
+        revision_id: 'rev-1',
+        project_id: 'project',
+        kind: 'prompt',
+        name: 'Support',
+        retired: false,
+        etag: 'etag',
+        draft: { name: 'Support', project_id: 'project' }
+      },
+      revisions: [
+        {
+          id: 'rev-1',
+          publication_id: 'prompt',
+          digest: 'a'.repeat(64),
+          created_at: '2026-12-27T08:00:00Z',
+          created_by: 'author',
+          current: true,
+          labels: ['production']
+        }
+      ],
+      canManage: true
+    },
+    { attach: true }
+  );
+
+  const datasetSelect = () => target.querySelector<HTMLSelectElement>('select[aria-label="Evaluation dataset"]')!;
+  await eventually(() => expect(datasetSelect().value).toBe('cases'));
+
+  clickButton(target, 'Import items');
+  await eventually(() => expect(target.querySelector('[data-testid="bulk-import-dataset-dialog"]')).not.toBeNull());
+
+  const dialog = target.querySelector<HTMLElement>('[data-testid="bulk-import-dataset-dialog"]')!;
+  const contentArea = findControl(dialog, 'Payload content', HTMLTextAreaElement);
+  contentArea.value = '{"input":"Q1","expected_output":"A1"}\n{"input":"Q2","expected_output":"A2"}';
+  contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+
+  await eventually(() => {
+    const submitBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.trim() === 'Import items'
+    );
+    expect(submitBtn?.disabled).toBe(false);
+  });
+  clickButton(dialog, 'Import items');
+
+  await eventually(() => {
+    expect(importedPayloads).toHaveLength(1);
+    expect(target.querySelector('[data-testid="bulk-import-dataset-dialog"]')).toBeNull();
+  });
+  expect(importedPayloads[0]).toEqual({
+    format: 'jsonl',
+    content: '{"input":"Q1","expected_output":"A1"}\n{"input":"Q2","expected_output":"A2"}'
+  });
+  expect(datasetSelect().selectedOptions[0]?.textContent).toContain('3 items');
+
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:mock';
+  URL.revokeObjectURL = () => {};
+  try {
+    clickButton(target, 'Export JSONL');
+    await eventually(() => expect(exportedCount).toBe(1));
+  } finally {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  }
+});
+
+it('aborts a dataset download when the selection changes and clears scoped export errors', async () => {
+  const first = deferred<Response>();
+  const seen: Request[] = [];
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [] },
+      'GET /api/v1/evals/datasets': {
+        items: [
+          { id: 'first', name: 'First', item_count: 1 },
+          { id: 'second', name: 'Second', item_count: 2 }
+        ]
+      },
+      'GET /api/v1/evals/datasets/first/items': { items: [] },
+      'GET /api/v1/evals/datasets/second/items': { items: [] },
+      'GET /api/v1/evals/datasets/first/export.jsonl': (req: Request) => {
+        seen.push(req);
+        return first.promise;
+      },
+      'GET /api/v1/evals/datasets/second/export.jsonl': () => problem(500, 'Could not export Second.')
+    }),
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+  const dataset = () => target.querySelector<HTMLSelectElement>('select[aria-label="Evaluation dataset"]')!;
+  await eventually(() => expect(dataset().value).toBe('first'));
+  clickButton(target, 'Export JSONL');
+  await eventually(() => expect(seen).toHaveLength(1));
+  setFieldValue(dataset(), 'second');
+  await eventually(() => expect(seen[0].signal.aborted).toBe(true));
+  first.resolve(new Response('{}'));
+  clickButton(target, 'Export JSONL');
+  await eventually(() => expect(target.textContent).toContain('Could not export Second.'));
+  setFieldValue(dataset(), 'first');
+  await eventually(() => expect(target.textContent).not.toContain('Could not export Second.'));
+});

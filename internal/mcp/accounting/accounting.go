@@ -50,8 +50,20 @@ const (
 	StatusOutcomeUnknown   Status = "outcome_unknown"
 	StatusSettled          Status = "settled"
 	StatusNotAccepted      Status = "not_accepted"
+	StatusRefusedUnpriced  Status = "refused_unpriced"
 	StatusGuardrailBlocked Status = "guardrail_blocked"
 )
+
+// ValidStatus reports whether raw is one of the persisted mcp_tool_calls status values.
+func ValidStatus(raw string) bool {
+	switch Status(raw) {
+	case StatusDispatched, StatusSucceeded, StatusUpstreamError, StatusOutcomeUnknown,
+		StatusSettled, StatusNotAccepted, StatusRefusedUnpriced, StatusGuardrailBlocked:
+		return true
+	default:
+		return false
+	}
+}
 
 type ReserveInput struct {
 	Authority         authority.Authority

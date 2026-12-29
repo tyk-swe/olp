@@ -61,23 +61,3 @@ func ValidBudgetDuration(raw string) bool {
 	_, ok := ParseBudgetDuration(raw)
 	return ok
 }
-
-// CustomWindow computes the active window ID and [start, end) bounds for a
-// lifetime (duration <= 0) or custom-duration (duration > 0) budget anchored
-// at anchor.
-func CustomWindow(anchor time.Time, duration time.Duration, now time.Time) (id int64, start, end time.Time) {
-	anchor = anchor.UTC()
-	now = now.UTC()
-	if duration <= 0 {
-		start = anchor
-		end = LifetimeWindowEnd
-		id = max(0, start.Unix())
-		return id, start, end
-	}
-	elapsed := max(time.Duration(0), now.Sub(anchor))
-	periods := elapsed / duration
-	start = anchor.Add(periods * duration)
-	end = start.Add(duration)
-	id = max(0, start.Unix())
-	return id, start, end
-}

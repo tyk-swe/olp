@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity"
+	"github.com/tyk-swe/olp/internal/notifications"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/release"
 )
@@ -33,6 +34,9 @@ func (s *Server) deleteProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 		}
 		if used {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "project_in_use", "Project still has resources or retained accounting history.")
+		}
+		if err := notifications.DeleteUnusedDefaultProjectRules(r.Context(), tx, id); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := identity.TouchSCIMGroupsForProject(r.Context(), tx, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err

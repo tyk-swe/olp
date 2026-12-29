@@ -7,7 +7,9 @@
   import { requestSearch, type RequestListState } from '#lib/features/usage/history/requestListState.js';
 
   import { useExportController } from '#lib/editing/exportController.svelte.js';
+  import SaveLogsToDatasetDialog from '#lib/features/agents/publications/SaveLogsToDatasetDialog.svelte';
   import { exportRequestsCsv, exportRequestsJsonl, type JsonlExportFormat } from '#lib/features/usage/history/api.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
   let {
@@ -38,6 +40,10 @@
     csv: { label: 'CSV', fallback: 'The export could not be created.' },
     jsonl: { label: 'JSONL', fallback: 'The JSONL export could not be created.' }
   });
+  const role = useRole();
+  const canSaveLogsToDataset = $derived(role.allows('POST /api/v1/evals/datasets/{dataset_id}/items/from-logs'));
+
+  let saveLogsOpen = $state(false);
 
   $effect(() => {
     void listState.applied;
@@ -82,4 +88,9 @@
   {onClearSession}
   onExport={exportCsv}
   onExportJsonl={exportJsonl}
+  onSaveToDataset={canSaveLogsToDataset ? () => (saveLogsOpen = true) : undefined}
 />
+
+{#if saveLogsOpen}
+  <SaveLogsToDatasetDialog filters={listState.applied} onClose={() => (saveLogsOpen = false)} />
+{/if}

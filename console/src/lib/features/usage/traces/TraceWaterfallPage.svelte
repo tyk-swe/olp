@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -13,17 +14,31 @@
     traceToWaterfallItems,
     type WaterfallNode
   } from '#lib/components/waterfall/waterfallTree.js';
-  import type { RequestListItem } from '#lib/domain/requests/api.js';
+  import { requestKeys, type RequestListItem } from '#lib/domain/requests/api.js';
+  import SaveToDatasetDialog from '#lib/features/agents/publications/SaveToDatasetDialog.svelte';
+  import { getRequest } from '#lib/features/usage/history/api.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { traceQueries, type TraceSpanItem } from './api.js';
 
   let { traceId, projectId }: { traceId: string; projectId?: string } = $props();
 
+  const role = useRole();
+  const canReadPayload = $derived(role.allows('GET /api/v1/requests/{request_id}/payload'));
+  const canWriteDataset = $derived(role.allows('POST /api/v1/evals/datasets/{dataset_id}/items'));
+
   const trace = createQuery(() => ({ ...traceQueries.detail(traceId, projectId), enabled: Boolean(traceId) }));
 
   let selectedNodeId = $state<string | null>(null);
+  let saveTargetRequest = $state<RequestListItem | null>(null);
+
+  $effect(() => {
+    void traceId;
+    void projectId;
+    saveTargetRequest = null;
+  });
 
   const tree = $derived.by(() => {
     if (!trace.data) return buildWaterfallTree([]);
@@ -61,6 +76,22 @@
     if (!node || node.kind !== 'span') return null;
     return (node.meta?.span as TraceSpanItem | undefined) ?? null;
   }
+
+  const activeRequest = $derived(selectedRequest(selectedNode));
+
+  const selectedRequestDetail = createQuery(() => ({
+    queryKey: requestKeys.detail(activeRequest?.id ?? ''),
+    queryFn: ({ signal }) => getRequest(activeRequest!.id, signal),
+    enabled: Boolean(activeRequest?.id) && canReadPayload && canWriteDataset,
+    notifyOnChangeProps: 'all'
+  }));
+
+  const canSaveSelectedRequest = $derived(
+    Boolean(activeRequest) &&
+      canReadPayload &&
+      canWriteDataset &&
+      Boolean(selectedRequestDetail.data?.local_payload_available)
+  );
 
   function formatNanosTimestamp(nanos: string): string {
     const ms = nanosToEpochMs(nanos);
@@ -162,6 +193,9 @@
           </div>
           <div class="inspector-actions">
             {#if req}
+              {#if canSaveSelectedRequest}
+                <Button variant="quiet" onclick={() => (saveTargetRequest = req)}>Save to dataset</Button>
+              {/if}
               <a class="button button-secondary" href={resolve(`requests/${req.id}`)}>Open request detail</a>
             {:else if span?.run_id}
               <a class="button button-secondary" href={resolve(`activity/runs/${span.run_id}?span_id=${span.id}`)}>
@@ -249,6 +283,22 @@
     {/if}
   {/if}
 </QueryView>
+
+{#if saveTargetRequest}
+  <SaveToDatasetDialog
+    projectId={projectId ?? ''}
+    requestId={saveTargetRequest.id}
+    metadata={{
+      source: 'trace',
+      request_id: saveTargetRequest.id,
+      trace_id: saveTargetRequest.trace_id ?? traceId,
+      route: saveTargetRequest.route
+    }}
+    onClose={() => {
+      saveTargetRequest = null;
+    }}
+  />
+{/if}
 
 <style>
   .section {

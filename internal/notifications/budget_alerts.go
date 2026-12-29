@@ -3,6 +3,7 @@ package notifications
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
@@ -12,14 +13,17 @@ import (
 
 const dueAlertSQL = `WITH current_windows(window_kind,window_id) AS (
  SELECT v.* FROM olp.budget_windows($2) b,LATERAL (VALUES('day',b.daily_id),('week',b.weekly_id),('month',b.monthly_id)) v
-) SELECT r.id::text,r.subject_kind,r.subject_id::text,r.window_kind,r.threshold_percent,cw.window_id,
+) SELECT r.id::text,r.project_id::text,r.subject_kind,r.subject_id::text,
+ COALESCE(k.name,g.name,org.name,proj.name,CASE WHEN inst.id IS NOT NULL THEN 'Installation' END),
+ r.window_kind,r.threshold_percent,cw.window_id,
  CASE WHEN COALESCE(k.effective_limits,g.effective_limits,inst.budget_policy,org.budget_policy,proj.budget_policy)->>'cost_basis'='charge'
   THEN COALESCE(kw.charged,gw.charged,aw.charged)
   ELSE COALESCE(kw.accrued,gw.accrued,aw.accrued) END::text AS accrued,
  ((COALESCE(k.effective_limits,g.effective_limits,inst.budget_policy,org.budget_policy,proj.budget_policy)->>(CASE r.window_kind WHEN 'day' THEN 'daily' WHEN 'week' THEN 'weekly' ELSE 'monthly' END||'_cost_limit'))::numeric
- +olp.active_budget_increase(COALESCE(a.id,r.subject_id),r.window_kind,cw.window_id,$2))::text AS limit
+ +olp.active_budget_increase(COALESCE(a.id,r.subject_id),r.window_kind,cw.window_id,$2))::text AS limit,
+ COALESCE(d.enabled,false) AS has_destination
 FROM olp.notification_rules r
-JOIN olp.notification_destinations d ON d.id=r.destination_id
+LEFT JOIN olp.notification_destinations d ON d.id=r.destination_id
 JOIN current_windows cw ON cw.window_kind=r.window_kind
 LEFT JOIN olp.api_keys_with_limits k ON r.subject_kind='api_key' AND k.id=r.subject_id
 LEFT JOIN olp.budget_groups_with_limits g ON r.subject_kind='budget_group' AND g.id=r.subject_id
@@ -33,20 +37,23 @@ LEFT JOIN olp.aggregate_budget_accounts a ON
 LEFT JOIN olp.api_key_cost_windows kw ON kw.api_key_id=k.id AND kw.window_kind=cw.window_kind AND kw.window_id=cw.window_id
 LEFT JOIN olp.budget_group_cost_windows gw ON gw.budget_group_id=g.id AND gw.window_kind=cw.window_kind AND gw.window_id=cw.window_id
 LEFT JOIN olp.aggregate_cost_windows aw ON aw.account_id=a.id AND aw.window_kind=cw.window_kind AND aw.window_id=cw.window_id
-WHERE r.event=$1 AND r.enabled AND d.enabled AND (kw.window_id IS NOT NULL OR gw.window_id IS NOT NULL OR aw.window_id IS NOT NULL)`
+WHERE r.event=$1 AND r.enabled AND (kw.window_id IS NOT NULL OR gw.window_id IS NOT NULL OR aw.window_id IS NOT NULL)`
 
 const insertBudgetDeliverySQL = `INSERT INTO olp.notification_deliveries (id, rule_id, window_id, threshold_percent, accrued, limit_amount, currency, status, budget_subject_kind, budget_subject_id, budget_window_kind)
  VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric, $7, 'pending', $8, $9, $10) ON CONFLICT DO NOTHING`
 
 type dueAlert struct {
-	ruleID      string
-	subjectKind string
-	subjectID   string
-	windowKind  string
-	threshold   int
-	windowID    int64
-	accrued     string
-	limit       *string
+	ruleID         string
+	projectID      *string
+	subjectKind    string
+	subjectID      string
+	subjectName    *string
+	windowKind     string
+	threshold      int
+	windowID       int64
+	accrued        string
+	limit          *string
+	hasDestination bool
 }
 
 func thresholdEvidence(accrued string, limit *string, threshold int) (decimal.Decimal, decimal.Decimal, bool) {
@@ -66,13 +73,14 @@ func thresholdEvidence(accrued string, limit *string, threshold int) (decimal.De
 }
 
 func (w *deliveryWorker) claimBudgetAlerts(ctx context.Context, tx pgx.Tx) (int, error) {
-	rows, err := tx.Query(ctx, dueAlertSQL, EventBudgetThreshold, w.Now())
+	now := w.Now()
+	rows, err := tx.Query(ctx, dueAlertSQL, EventBudgetThreshold, now)
 	if err != nil {
 		return 0, err
 	}
 	alerts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (dueAlert, error) {
 		var a dueAlert
-		err := row.Scan(&a.ruleID, &a.subjectKind, &a.subjectID, &a.windowKind, &a.threshold, &a.windowID, &a.accrued, &a.limit)
+		err := row.Scan(&a.ruleID, &a.projectID, &a.subjectKind, &a.subjectID, &a.subjectName, &a.windowKind, &a.threshold, &a.windowID, &a.accrued, &a.limit, &a.hasDestination)
 		return a, err
 	})
 	if err != nil {
@@ -83,6 +91,41 @@ func (w *deliveryWorker) claimBudgetAlerts(ctx context.Context, tx pgx.Tx) (int,
 	for _, a := range alerts {
 		accrued, limit, met := thresholdEvidence(a.accrued, a.limit, a.threshold)
 		if !met {
+			continue
+		}
+		evidence, err := marshalEvidence(map[string]any{
+			"subject_kind":      a.subjectKind,
+			"subject_id":        a.subjectID,
+			"subject_name":      a.subjectName,
+			"window_kind":       a.windowKind,
+			"window_id":         a.windowID,
+			"threshold_percent": a.threshold,
+			"accrued":           accrued.String(),
+			"limit":             limit.String(),
+			"currency":          currency,
+		})
+		if err != nil {
+			return 0, err
+		}
+		findingProject := a.projectID
+		if findingProject == nil && a.subjectKind == "project" {
+			findingProject = &a.subjectID
+		}
+		n, err := upsertAlertFinding(ctx, tx, alertFindingUpsert{
+			id:          w.NewID(),
+			ruleID:      a.ruleID,
+			event:       EventBudgetThreshold,
+			projectID:   findingProject,
+			subject:     a.subjectKind + ":" + a.subjectID,
+			incidentKey: "budget:" + a.ruleID + ":" + strconv.FormatInt(a.windowID, 10),
+			evidence:    evidence,
+			triggeredAt: now,
+		})
+		if err != nil {
+			return 0, err
+		}
+		claimed += n
+		if !a.hasDestination {
 			continue
 		}
 		tag, err := tx.Exec(ctx, insertBudgetDeliverySQL,

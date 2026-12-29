@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/mcp/openapi"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -148,20 +149,44 @@ func (s *Server) storedCredential(ctx context.Context, saved *Definition) ([]byt
 	return material, nil
 }
 
-func (s *Server) discoverSaved(ctx context.Context, saved *Definition) (*upstream.Catalog, error) {
+func (s *Server) discoverSaved(ctx context.Context, saved *Definition) (*upstream.Catalog, *routing.MCPOpenAPIBinding, string, error) {
 	if s.egress == nil {
-		return nil, problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
+		return nil, nil, "", problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
 	}
 	material, err := s.storedCredential(ctx, saved)
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	defer clear(material)
-	catalog, err := upstream.CertifyOptions(ctx, s.egress, saved.Endpoint, material, upstream.TransportOptions{Transport: routing.MCPTransport(saved.Transport), Stdio: saved.Stdio.Clone(), Executables: s.executables})
-	if err != nil {
-		return nil, problem.Fail(422, "mcp_certification_failed", "The bounded MCP handshake or tool-schema certification failed.")
+
+	endpoint := saved.Endpoint
+	openAPI := saved.OpenAPI.Clone()
+	if saved.Transport == string(routing.MCPOpenAPI) && openAPI != nil && openAPI.SpecURL != "" {
+		compiled, compileErr := openapi.LoadAndCompile(ctx, s.egress, openapi.Options{
+			SpecURL:         openAPI.SpecURL,
+			BaseURL:         saved.Endpoint, // Catalog approval must never move credentials to a new origin.
+			AllowOperations: openAPI.AllowOperations,
+			BlockOperations: openAPI.BlockOperations,
+			ToolOverrides:   openAPI.ToolOverrides,
+			Credential:      material,
+		})
+		if compileErr != nil {
+			return nil, nil, "", mapCompileError(compileErr)
+		}
+		endpoint = compiled.BaseURL
+		openAPI = compiled.Binding
 	}
-	return catalog, nil
+
+	catalog, err := upstream.CertifyOptions(ctx, s.egress, endpoint, material, upstream.TransportOptions{
+		Transport:   routing.MCPTransport(saved.Transport),
+		Stdio:       saved.Stdio.Clone(),
+		OpenAPI:     openAPI,
+		Executables: s.executables,
+	})
+	if err != nil {
+		return nil, nil, "", problem.Fail(422, "mcp_certification_failed", "The bounded MCP handshake or tool-schema certification failed.")
+	}
+	return catalog, openAPI, endpoint, nil
 }
 
 func (s *Server) referencingToolsets(ctx context.Context, p authz.Principal, saved *Definition) ([]toolsetReference, error) {
@@ -220,7 +245,7 @@ func (s *Server) previewCatalog(r *http.Request, p authz.Principal) (httpkit.Rep
 	if saved.RetiredAt != nil {
 		return httpkit.Reply{}, retired()
 	}
-	catalog, err := s.discoverSaved(r.Context(), saved)
+	catalog, _, _, err := s.discoverSaved(r.Context(), saved)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -247,10 +272,13 @@ func retainedToolPrices(prices map[string]string, catalog *upstream.Catalog) map
 	})
 }
 
-func catalogCandidate(current *Definition, catalog *upstream.Catalog) Definition {
+func catalogCandidate(current *Definition, catalog *upstream.Catalog, openAPI *routing.MCPOpenAPIBinding, endpoint string) Definition {
+	if endpoint == "" {
+		endpoint = current.Endpoint
+	}
 	return Definition{
-		ProjectID: current.ProjectID, Name: current.Name, Endpoint: current.Endpoint, Transport: current.Transport,
-		Enabled: current.Enabled, Stdio: current.Stdio.Clone(), Catalog: catalog,
+		ProjectID: current.ProjectID, Name: current.Name, Endpoint: endpoint, Transport: current.Transport,
+		Enabled: current.Enabled, Stdio: current.Stdio.Clone(), OpenAPI: openAPI.Clone(), Catalog: catalog,
 		CredentialID: current.CredentialID, DelegationKeyID: current.DelegationKeyID, EntraClientSecretID: current.EntraClientSecretID,
 		Delegation: current.Delegation.Clone(), OAuth: current.OAuth.Clone(),
 		UnitPrice: ptr.Clone(current.UnitPrice), ToolPrices: retainedToolPrices(current.ToolPrices, catalog),
@@ -286,7 +314,7 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if previous.RetiredAt != nil {
 		return httpkit.Reply{}, retired()
 	}
-	catalog, err := s.discoverSaved(r.Context(), previous)
+	catalog, openAPI, endpoint, err := s.discoverSaved(r.Context(), previous)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -302,7 +330,7 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		saved, saveErr := Save(r.Context(), tx, principal.UserID(), current, catalogCandidate(current, catalog))
+		saved, saveErr := Save(r.Context(), tx, principal.UserID(), current, catalogCandidate(current, catalog, openAPI, endpoint))
 		if saveErr != nil {
 			return httpkit.Reply{}, access.Event{}, saveErr
 		}

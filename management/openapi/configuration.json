@@ -1903,7 +1903,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {

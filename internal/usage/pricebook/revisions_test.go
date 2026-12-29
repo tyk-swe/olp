@@ -316,3 +316,90 @@ func TestGetCardRevisionReturnsNotFoundWhenMissing(t *testing.T) {
 		t.Fatalf("GetCardRevision missing error = %v, want pgx.ErrNoRows", err)
 	}
 }
+
+func TestListRevisionsGroupsPricesAndPaginates(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.FixedZone("UTC+2", 2*3600))
+	emptyRow := make([]any, 35)
+	emptyRow[0], emptyRow[1], emptyRow[2], emptyRow[4] = "rev-2", 2, now, now
+	q := &fakeQueryer{
+		results: []*fakeRows{{
+			rows: [][]any{
+				sampleJoinedPriceRow("rev-3", 3, now, now, "gpt-4o", "2.50", "USD"),
+				sampleJoinedPriceRow("rev-3", 3, now, now, "gpt-4o-mini", "0.15", "USD"),
+				emptyRow,
+				sampleJoinedPriceRow("rev-1", 1, now, now, "gpt-4o", "2.00", "USD"),
+			},
+		}},
+	}
+	items, next, err := ListRevisions(t.Context(), q, nil, 2)
+	if err != nil {
+		t.Fatalf("ListRevisions error: %v", err)
+	}
+	if len(items) != 2 || next == nil || *next != "2" {
+		t.Fatalf("ListRevisions = (%d items, next=%v), want (2, 2)", len(items), next)
+	}
+	if items[0].PriceCount != 2 || items[0].Currency == nil || *items[0].Currency != "USD" || items[0].EffectiveAt.Location() != time.UTC {
+		t.Fatalf("unexpected items[0]: %+v", items[0])
+	}
+	if items[1].Prices == nil || len(items[1].Prices) != 0 || items[1].PriceCount != 0 || items[1].Currency != nil {
+		t.Fatalf("unexpected empty revision items[1]: %+v", items[1])
+	}
+}
+
+func TestListCardRevisionsPaginatesAndDerivesPriceMetadata(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	t.Run("summaries", func(t *testing.T) {
+		q := &fakeQueryer{
+			results: []*fakeRows{{
+				rows: [][]any{
+					{"cr-3", "card-1", 3, "1.1", now, 2, "USD", now, "user-1"},
+					{"cr-2", "card-1", 2, "1.0", now, 0, nil, now, "user-1"},
+					{"cr-1", "card-1", 1, "1.0", now, 1, "USD", now, "user-1"},
+				},
+			}},
+		}
+		items, next, err := ListCardRevisionSummaries(t.Context(), q, "card-1", nil, 2)
+		if err != nil {
+			t.Fatalf("ListCardRevisionSummaries error: %v", err)
+		}
+		if len(items) != 2 || next == nil || *next != "2" || items[0].ID != "cr-3" || items[1].ID != "cr-2" {
+			t.Fatalf("unexpected summary page: items=%+v next=%v", items, next)
+		}
+	})
+
+	t.Run("full", func(t *testing.T) {
+		priceRow := make([]any, 29)
+		priceRow[0] = "cr-3"
+		priceRow[2] = "openai"
+		priceRow[4] = "gpt-4o"
+		priceRow[5] = "generation"
+		priceRow[6] = "2.50"
+		priceRow[24] = "USD"
+		q := &fakeQueryer{
+			results: []*fakeRows{
+				{rows: [][]any{
+					{"cr-3", "card-1", 3, "1.1", now, now, "user-1"},
+					{"cr-2", "card-1", 2, "1.0", now, now, "user-1"},
+					{"cr-1", "card-1", 1, "1.0", now, now, "user-1"},
+				}},
+				{rows: [][]any{priceRow}},
+			},
+		}
+		items, next, err := ListCardRevisions(t.Context(), q, "card-1", nil, 2)
+		if err != nil {
+			t.Fatalf("ListCardRevisions error: %v", err)
+		}
+		if len(items) != 2 || next == nil || *next != "2" {
+			t.Fatalf("ListCardRevisions = (%d items, next=%v), want (2, 2)", len(items), next)
+		}
+		if items[0].PriceCount != 1 || items[0].Currency == nil || *items[0].Currency != "USD" || len(items[0].Prices) != 1 {
+			t.Fatalf("unexpected items[0]: %+v", items[0])
+		}
+		if items[1].Prices == nil || len(items[1].Prices) != 0 || items[1].PriceCount != 0 || items[1].Currency != nil {
+			t.Fatalf("unexpected empty prices items[1]: %+v", items[1])
+		}
+	})
+}

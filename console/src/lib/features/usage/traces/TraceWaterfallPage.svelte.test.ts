@@ -284,4 +284,138 @@ describe('TraceWaterfallPage', () => {
       'true'
     );
   });
+
+  it('shows Save to dataset in request inspector when local_payload_available is true and saves with trace provenance', async () => {
+    const savedItems: Array<Record<string, unknown>> = [];
+    serve(
+      routes({
+        [`GET /api/v1/traces/${TRACE_ID}`]: () =>
+          json({
+            trace_id: TRACE_ID,
+            trace_url: null,
+            requests: [
+              {
+                id: 'req-trace-1',
+                trace_id: TRACE_ID,
+                runtime_generation_id: 'gen-1',
+                api_key_id: 'key-1',
+                origin: 'caller',
+                parent_request_id: null,
+                route: 'support-chat',
+                operation: 'generation',
+                surface: 'openai-chat',
+                started_at: '2026-01-01T12:00:00Z',
+                completed_at: '2026-01-01T12:00:01Z',
+                status_code: 200,
+                error_class: null,
+                total_latency_ms: 420,
+                first_byte_ms: 110,
+                attempt_count: 1,
+                input_tokens: 100,
+                output_tokens: 40,
+                cached_input_tokens: 0,
+                cache_write_input_tokens: 0,
+                cache_write_5m_input_tokens: 0,
+                cache_write_1h_input_tokens: 0,
+                audio_input_tokens: 0,
+                cached_audio_input_tokens: 0,
+                audio_output_tokens: 0,
+                image_input_tokens: 0,
+                cached_image_input_tokens: 0,
+                image_output_tokens: 0,
+                training_tokens: 0,
+                storage_byte_seconds: null,
+                cache_token_seconds: null,
+                cache_result: null,
+                estimated_cost: '0.001',
+                charge: '0.001',
+                currency: 'USD',
+                unpriced: false,
+                usage_complete: true,
+                end_user_digest: '',
+                payload_captured: true,
+                feedback_count: 0,
+                feedback_score: null
+              }
+            ],
+            spans: [],
+            totals: {
+              request_count: 1,
+              span_count: 0,
+              error_count: 0,
+              total_duration_ms: 420,
+              input_tokens: 100,
+              output_tokens: 40,
+              cached_input_tokens: 0,
+              estimated_cost: '0.001',
+              charge: '0.001',
+              currency: 'USD',
+              unpriced: false
+            },
+            requests_truncated: false,
+            spans_truncated: false,
+            request_limit: 200,
+            span_limit: 500
+          }),
+        'GET /api/v1/requests/req-trace-1': () => json({ id: 'req-trace-1', local_payload_available: true }),
+        'GET /api/v1/requests/req-trace-1/payload': () =>
+          json({
+            request_id: 'req-trace-1',
+            policy_id: null,
+            input: { prompt: 'Explain latency' },
+            output: 'Latency is response time.',
+            tool_calls: null,
+            byte_size: 80,
+            captured_at: '2026-01-01T12:00:01Z',
+            expires_at: '2026-01-02T12:00:01Z'
+          }),
+        'GET /api/v1/evals/datasets': () => json({ items: [{ id: 'ds-trace', name: 'Trace Suite', item_count: 1 }] }),
+        'GET /api/v1/projects': () => json({ items: [], next_cursor: null }),
+        'POST /api/v1/evals/datasets/ds-trace/items': async (request: Request) => {
+          savedItems.push((await request.json()) as Record<string, unknown>);
+          return json({ id: 'item-trace-1' }, 201);
+        }
+      }),
+      ['read', 'usage', 'configure', 'read_payloads']
+    );
+
+    const { target, value: component } = mountState(
+      ({ target }) => mount(TraceWaterfallPage, { target, props: { traceId: TRACE_ID }, context: getAllContexts() }),
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      const btn = Array.from(target.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Save to dataset'
+      );
+      expect(btn).toBeDefined();
+    });
+
+    const saveBtn = Array.from(target.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Save to dataset'
+    )!;
+    saveBtn.click();
+
+    await eventually(() => {
+      const dialog = target.querySelector('[data-testid="save-to-dataset-dialog"]');
+      expect(dialog).not.toBeNull();
+      const textareas = dialog!.querySelectorAll<HTMLTextAreaElement>('textarea');
+      expect(textareas[0]?.value).toBe('Explain latency');
+      expect(textareas[1]?.value).toBe('Latency is response time.');
+    });
+
+    const submitBtn = Array.from(
+      target.querySelector('[data-testid="save-to-dataset-dialog"]')!.querySelectorAll('button')
+    ).find((b) => b.textContent?.trim() === 'Save test case')!;
+    submitBtn.click();
+
+    await eventually(() => expect(savedItems).toHaveLength(1));
+    expect(savedItems[0]).toEqual({
+      input: 'Explain latency',
+      variables: {},
+      expected_output: 'Latency is response time.',
+      metadata: { source: 'trace', request_id: 'req-trace-1', trace_id: TRACE_ID, route: 'support-chat' }
+    });
+  });
 });

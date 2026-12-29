@@ -30,11 +30,12 @@
     onCancel: () => void;
   } = $props();
 
-  const destinationOptions = $derived(
-    destinations
+  const destinationOptions = $derived([
+    { value: '', label: 'In-app only (none)' },
+    ...destinations
       .filter((d) => (d.project_id ?? null) === (rule.project_id ?? null))
       .map((destination) => ({ value: destination.id, label: destination.name }))
-  );
+  ]);
 </script>
 
 <td>

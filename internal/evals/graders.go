@@ -1,9 +1,11 @@
 package evals
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -17,10 +19,47 @@ type JudgeFunc func(ctx context.Context, routeSlug, systemPrompt, userPrompt str
 // EvaluateGraders scores a model output against all configured graders.
 // It returns each grader's individual result and true iff every grader passed.
 func EvaluateGraders(ctx context.Context, graders []GraderConfig, defaultRoute, input, output, expected string, judge JudgeFunc) ([]GraderResult, bool) {
+	return compileGraders(graders).evaluate(ctx, defaultRoute, input, output, expected, judge)
+}
+
+// Compiled once per run, then shared read-only by its item workers.
+type compiledGrader struct {
+	cfg     GraderConfig
+	pattern *regexp.Regexp
+	schema  *jsonschema.Schema
+	failure string
+}
+type compiledGraders []compiledGrader
+
+func compileGraders(configs []GraderConfig) compiledGraders {
+	graders := make(compiledGraders, len(configs))
+	for i, cfg := range configs {
+		g := &graders[i]
+		g.cfg = cfg
+		var err error
+		switch cfg.Type {
+		case GraderRegex:
+			if cfg.Pattern != "" {
+				g.pattern, err = regexp.Compile(cfg.Pattern)
+				if err != nil {
+					g.failure = "Invalid regex pattern: " + err.Error()
+				}
+			}
+		case GraderJSONSchema:
+			g.schema, err = compileEvalJSONSchema(cfg.Schema)
+			if err != nil {
+				g.failure = err.Error()
+			}
+		}
+	}
+	return graders
+}
+
+func (graders compiledGraders) evaluate(ctx context.Context, defaultRoute, input, output, expected string, judge JudgeFunc) ([]GraderResult, bool) {
 	results := make([]GraderResult, 0, len(graders))
 	allPassed := true
-	for _, cfg := range graders {
-		res := evaluateSingleGrader(ctx, cfg, defaultRoute, input, output, expected, judge)
+	for _, g := range graders {
+		res := g.evaluate(ctx, defaultRoute, input, output, expected, judge)
 		if !res.Passed {
 			allPassed = false
 		}
@@ -29,16 +68,20 @@ func EvaluateGraders(ctx context.Context, graders []GraderConfig, defaultRoute, 
 	return results, allPassed
 }
 
-func evaluateSingleGrader(ctx context.Context, cfg GraderConfig, defaultRoute, input, output, expected string, judge JudgeFunc) GraderResult {
+func (g compiledGrader) evaluate(ctx context.Context, defaultRoute, input, output, expected string, judge JudgeFunc) GraderResult {
+	cfg := g.cfg
+	if g.failure != "" {
+		return GraderResult{Name: cfg.Name, Type: cfg.Type, Reason: g.failure}
+	}
 	switch cfg.Type {
 	case GraderExactMatch:
 		return gradeExactMatch(cfg, output, expected)
 	case GraderSubstring:
 		return gradeSubstring(cfg, output, expected)
 	case GraderRegex:
-		return gradeRegex(cfg, output, expected)
+		return gradeRegex(cfg, g.pattern, output, expected)
 	case GraderJSONSchema:
-		return gradeJSONSchema(cfg, output)
+		return gradeJSONSchema(cfg, g.schema, output)
 	case GraderLLMRubric:
 		return gradeLLMRubric(ctx, cfg, defaultRoute, input, output, expected, judge)
 	default:
@@ -83,14 +126,17 @@ func gradeSubstring(cfg GraderConfig, output, expected string) GraderResult {
 	return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: false, Score: 0, Reason: "Expected substring not found in output."}
 }
 
-func gradeRegex(cfg GraderConfig, output, expected string) GraderResult {
-	pattern := cmp.Or(cfg.Pattern, expected)
-	if pattern == "" {
-		return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: false, Score: 0, Reason: "Regex pattern is empty."}
-	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: false, Score: 0, Reason: "Invalid regex pattern: " + err.Error()}
+func gradeRegex(cfg GraderConfig, re *regexp.Regexp, output, expected string) GraderResult {
+	if re == nil {
+		// With no configured pattern the expected value varies per item.
+		if expected == "" {
+			return GraderResult{Name: cfg.Name, Type: cfg.Type, Reason: "Regex pattern is empty."}
+		}
+		var err error
+		re, err = regexp.Compile(expected)
+		if err != nil {
+			return GraderResult{Name: cfg.Name, Type: cfg.Type, Reason: "Invalid regex pattern: " + err.Error()}
+		}
 	}
 	if re.MatchString(output) {
 		return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: true, Score: 1, Reason: "Output matched regex pattern."}
@@ -98,22 +144,39 @@ func gradeRegex(cfg GraderConfig, output, expected string) GraderResult {
 	return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: false, Score: 0, Reason: "Output did not match regex pattern."}
 }
 
-func gradeJSONSchema(cfg GraderConfig, output string) GraderResult {
-	var schemaDoc any
-	if err := json.Unmarshal(cfg.Schema, &schemaDoc); err != nil {
-		return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: false, Score: 0, Reason: "Invalid schema JSON: " + err.Error()}
+type noExternalSchemas struct{}
+
+func (noExternalSchemas) Load(string) (any, error) {
+	return nil, errors.New("external schema references are disabled")
+}
+
+// Use the same restricted compiler for request validation and stored runs.
+// Never surface loader errors, which can contain filesystem paths.
+func compileEvalJSONSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
+	const uri = "https://olp.invalid/eval-schema"
+	if len(raw) == 0 || len(raw) > 64<<10 {
+		return nil, errors.New("Invalid schema JSON: supply a schema of at most 64 KiB")
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return nil, errors.New("Invalid schema JSON: malformed document")
 	}
 	compiler := jsonschema.NewCompiler()
-	if err := compiler.AddResource("schema.json", schemaDoc); err != nil {
-		return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: false, Score: 0, Reason: "Failed to register JSON schema: " + err.Error()}
+	compiler.UseLoader(noExternalSchemas{})
+	if compiler.AddResource(uri, doc) != nil {
+		return nil, errors.New("Failed to register JSON schema: invalid document")
 	}
-	compiled, err := compiler.Compile("schema.json")
+	schema, err := compiler.Compile(uri)
 	if err != nil {
-		return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: false, Score: 0, Reason: "Failed to compile JSON schema: " + err.Error()}
+		return nil, errors.New("Failed to compile JSON schema: invalid schema or external reference")
 	}
+	return schema, nil
+}
+
+func gradeJSONSchema(cfg GraderConfig, compiled *jsonschema.Schema, output string) GraderResult {
 	cleaned := stripMarkdownCodeFence(strings.TrimSpace(output))
-	var instance any
-	if err := json.Unmarshal([]byte(cleaned), &instance); err != nil {
+	instance, err := jsonschema.UnmarshalJSON(strings.NewReader(cleaned))
+	if err != nil {
 		return GraderResult{Name: cfg.Name, Type: cfg.Type, Passed: false, Score: 0, Reason: "Output is not valid JSON: " + err.Error()}
 	}
 	if err := compiled.Validate(instance); err != nil {

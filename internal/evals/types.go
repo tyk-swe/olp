@@ -124,8 +124,8 @@ func (g GraderConfig) Validate() error {
 		}
 		return nil
 	case GraderJSONSchema:
-		if len(g.Schema) == 0 || !json.Valid(g.Schema) {
-			return fmt.Errorf("grader %q requires a valid JSON schema", g.Name)
+		if _, err := compileEvalJSONSchema(g.Schema); err != nil {
+			return fmt.Errorf("grader %q requires a valid self-contained JSON schema: %w", g.Name, err)
 		}
 		return nil
 	case GraderLLMRubric:

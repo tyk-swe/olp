@@ -27,15 +27,18 @@ func Prepare(in Input, policy *egress.Policy) (Input, error) {
 		return Input{}, problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
 	}
 	if in.Transport != "" && !supportedTransport(routing.MCPTransport(in.Transport)) {
-		return Input{}, problem.Invalid("transport", "Use streamable_http or stdio.")
+		return Input{}, problem.Invalid("transport", "Use streamable_http, stdio, or openapi.")
 	}
 	if in.Stdio != nil || in.Transport == string(routing.MCPStdio) {
-		if !in.Stdio.Valid() || in.Endpoint != "" || in.OAuth != nil || len(in.Credential) != 0 {
+		if !in.Stdio.Valid() || in.Endpoint != "" || in.OAuth != nil || len(in.Credential) != 0 || in.OpenAPI != nil {
 			return Input{}, problem.Invalid("stdio", "Pin an installed executable and digest without HTTP credentials or endpoint.")
 		}
 		if in.Transport != "" && in.Transport != string(routing.MCPStdio) {
 			return Input{}, problem.Invalid("transport", "A stdio binding requires stdio transport.")
 		}
+	}
+	if in.OpenAPI != nil && in.Transport != "" && in.Transport != string(routing.MCPOpenAPI) {
+		return Input{}, problem.Invalid("openapi", "An OpenAPI specification requires openapi transport.")
 	}
 	endpoint, err := prepareEndpoint(in, policy)
 	if err != nil {
@@ -71,7 +74,7 @@ func Prepare(in Input, policy *egress.Policy) (Input, error) {
 	}
 	return Input{
 		Name: name, Endpoint: endpoint, Transport: in.Transport, ProjectID: in.ProjectID, Enabled: new(ptr.Or(in.Enabled, true)),
-		Stdio: in.Stdio.Clone(), OAuth: in.OAuth.Clone(), Delegation: in.Delegation.Clone(),
+		Stdio: in.Stdio.Clone(), OpenAPI: in.OpenAPI.Clone(), OAuth: in.OAuth.Clone(), Delegation: in.Delegation.Clone(),
 		Credential: bytes.Clone(in.Credential), EntraClientSecret: in.EntraClientSecret, DelegationPrivateKey: in.DelegationPrivateKey,
 		UnitPrice: ptr.Clone(in.UnitPrice), ToolPrices: ptr.NonNilMap(maps.Clone(in.ToolPrices)),
 		CallsPerMinute: in.CallsPerMinute, MaxConcurrency: in.MaxConcurrency,
@@ -80,7 +83,7 @@ func Prepare(in Input, policy *egress.Policy) (Input, error) {
 }
 
 func prepareEndpoint(in Input, policy *egress.Policy) (string, error) {
-	if in.Stdio != nil || in.Transport == string(routing.MCPStdio) || in.Endpoint == "" && in.Transport == "" {
+	if in.Stdio != nil || in.Transport == string(routing.MCPStdio) || in.Endpoint == "" && (in.Transport == "" || in.Transport == string(routing.MCPOpenAPI)) {
 		return in.Endpoint, nil
 	}
 	endpoint, err := policy.ValidateEndpoint(in.Endpoint)

@@ -1,7 +1,6 @@
 <script lang="ts">
   import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
-  import type { MCPServer } from './serverApi.js';
   import type { ServerPricingField, ServerPricingForm } from './serverPricing.js';
   let {
     pricing = $bindable(),
@@ -9,7 +8,7 @@
     errors
   }: {
     pricing: ServerPricingForm;
-    tools: MCPServer['catalog']['tools'];
+    tools: readonly { name: string }[];
     errors: FieldErrors<ServerPricingField>;
   } = $props();
 </script>

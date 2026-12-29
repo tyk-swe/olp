@@ -14,6 +14,7 @@ const auditResourceProjectSQL = `SELECT (CASE $1::text
  WHEN 'route_revision' THEN (SELECT r.project_id FROM olp.route_revisions rr JOIN olp.routes r ON r.id=rr.route_id WHERE rr.id=$2::uuid)
  WHEN 'notification_destination' THEN (SELECT d.project_id FROM olp.notification_destinations d WHERE d.id=$2::uuid)
  WHEN 'notification_rule' THEN (SELECT r.project_id FROM olp.notification_rules r WHERE r.id=$2::uuid)
+ WHEN 'alert_finding' THEN (SELECT f.project_id FROM olp.alert_findings f WHERE f.id=$2::uuid)
  WHEN 'export_sink' THEN (SELECT s.project_id FROM olp.export_sinks s WHERE s.id=$2::uuid)
  WHEN 'sink' THEN (SELECT s.project_id FROM olp.managed_export_sinks s WHERE s.id=$2::uuid)
  WHEN 'mcp_server' THEN (SELECT s.project_id FROM olp.mcp_servers s WHERE s.id=$2::uuid)

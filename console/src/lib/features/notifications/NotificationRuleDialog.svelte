@@ -165,11 +165,11 @@
           <SelectField
             label="Destination"
             error={errors.destinationId}
+            hint="Optional. Alerts always appear in the in-app Alerts inbox."
             options={[
-              { value: '', label: 'Choose a destination', disabled: true },
+              { value: '', label: 'In-app only (none)' },
               ...destinationOptions.map((destination) => ({ value: destination.id, label: destination.name }))
             ]}
-            required
             bind:value={draft.destinationId}
           />
         </div>
@@ -180,7 +180,7 @@
         submit="Create rule"
         busyLabel="Creating…"
         {busy}
-        disabled={!draft.name.trim() || ('subjectId' in draft && !draft.subjectId) || !draft.destinationId}
+        disabled={!draft.name.trim() || ('subjectId' in draft && !draft.subjectId)}
         onCancel={close}
       />
     </form>

@@ -36,7 +36,8 @@
     onPollChange,
     onClearSession,
     onExport,
-    onExportJsonl
+    onExportJsonl,
+    onSaveToDataset
   }: {
     requests: CreateQueryResult<CursorPage<RequestListItem>>;
     listState: RequestListState;
@@ -50,6 +51,7 @@
     onClearSession?: () => void;
     onExport: () => void;
     onExportJsonl?: (format?: JsonlExportFormat) => void;
+    onSaveToDataset?: () => void;
   } = $props();
 
   const activeExportErrors = $derived(
@@ -254,6 +256,9 @@
         <Button small onclick={() => onExportJsonl('eval_record')} busy={exportingJsonl}>
           {exportingJsonl ? 'Exporting JSONL…' : 'Export JSONL'}
         </Button>
+      {/if}
+      {#if onSaveToDataset}
+        <Button small onclick={onSaveToDataset}>Save to dataset</Button>
       {/if}
     </div>
   </div>

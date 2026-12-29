@@ -72,3 +72,21 @@ func TestHTTPBearerBoundToServerAndProject(t *testing.T) {
 		t.Fatal("bearer reference reused across projects")
 	}
 }
+
+func TestOpenAPIPromotionRequiresMatchingLocalBinding(t *testing.T) {
+	t.Parallel()
+	entry := contract.ConfigurationMCPServer{
+		Project: "Demo", Name: "API", Transport: "openapi", Endpoint: new("https://example.test/v1"), Enabled: true, CatalogDigest: strings.Repeat("b", 64),
+	}
+	parsed, err := Parse(contract.ConfigurationDocument{McpServers: &[]contract.ConfigurationMCPServer{entry}}, &egress.Policy{Strict: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := Render(parsed)
+	if err != nil || (*rendered)[0].Transport != "openapi" {
+		t.Fatalf("transport lost on export: %v", err)
+	}
+	if !missingOpenAPIBinding(flatten(parsed[0].Transport), parsed[0], nil) {
+		t.Fatal("promotion admitted an uncertified binding")
+	}
+}

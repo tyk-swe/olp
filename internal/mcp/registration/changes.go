@@ -91,7 +91,7 @@ func (s *Server) saveCredential(ctx context.Context, tx pgx.Tx, in Input, curren
 	return &id, nil
 }
 
-func definitionFromInput(in Input, current *Definition, catalog *upstream.Catalog, credentialID, signingID, entraID *string) Definition {
+func definitionFromInput(in Input, current *Definition, catalog *upstream.Catalog, openAPI *routing.MCPOpenAPIBinding, credentialID, signingID, entraID *string) Definition {
 	project := func() string {
 		if current != nil {
 			return current.ProjectID
@@ -101,14 +101,14 @@ func definitionFromInput(in Input, current *Definition, catalog *upstream.Catalo
 	limits := inputLimits(in)
 	return Definition{
 		ProjectID: project, Name: in.Name, Endpoint: in.Endpoint, Enabled: *in.Enabled,
-		Transport: string(definitionTransport(in, current)), Stdio: definitionStdio(in, current), Catalog: catalog,
+		Transport: string(definitionTransport(in, current)), Stdio: definitionStdio(in, current), OpenAPI: openAPI.Clone(), Catalog: catalog,
 		CredentialID: credentialID, DelegationKeyID: signingID, EntraClientSecretID: entraID,
 		Delegation: in.Delegation.Clone(), OAuth: in.OAuth.Clone(), UnitPrice: ptr.Clone(in.UnitPrice), ToolPrices: ptr.NonNilMap(maps.Clone(in.ToolPrices)),
 		CallsPerMinute: limits.CallsPerMinute, MaxConcurrency: limits.MaxConcurrency, PerKeyCallsPerMinute: limits.PerKeyCallsPerMinute, PerKeyMaxConcurrency: limits.PerKeyMaxConcurrency,
 	}
 }
 
-func (s *Server) saveChange(ctx context.Context, tx pgx.Tx, actor string, in Input, current *Definition, catalog *upstream.Catalog, material []byte, limitsOnly bool) (registrationChange, error) {
+func (s *Server) saveChange(ctx context.Context, tx pgx.Tx, actor string, in Input, current *Definition, catalog *upstream.Catalog, openAPI *routing.MCPOpenAPIBinding, material []byte, limitsOnly bool) (registrationChange, error) {
 	if limitsOnly {
 		change := registrationChange{id: current.ID, etag: ids.New(), action: "mcp_server.update"}
 		return change, UpdateLimits(ctx, tx, change.id, inputLimits(in), change.etag)
@@ -125,7 +125,7 @@ func (s *Server) saveChange(ctx context.Context, tx pgx.Tx, actor string, in Inp
 	if err != nil {
 		return registrationChange{}, err
 	}
-	candidate := definitionFromInput(in, current, catalog, credentialID, signingID, entraID)
+	candidate := definitionFromInput(in, current, catalog, openAPI, credentialID, signingID, entraID)
 	saved, err := Save(ctx, tx, actor, current, candidate)
 	if err != nil {
 		if database.IsUniqueViolation(err) {

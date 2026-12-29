@@ -1,4 +1,6 @@
 [
+  "AlertFinding",
+  "AlertFindingStatus",
   "BatchJobItem",
   "BatchJobListResponse",
   "BatchJobPreviewResponse",

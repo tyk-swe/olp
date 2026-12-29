@@ -8110,6 +8110,54 @@
         }
       }
     },
+    "/api/v1/evals/datasets/{dataset_id}/export.jsonl": {
+      "get": {
+        "operationId": "export_eval_dataset_jsonl",
+        "tags": [
+          "evals"
+        ],
+        "summary": "export evaluation dataset items as JSONL",
+        "description": "Export all items in an evaluation dataset as newline-delimited JSON suitable for backup or re-import.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dataset items as NDJSON",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
     "/api/v1/evals/datasets/{dataset_id}/items": {
       "get": {
         "operationId": "list_eval_dataset_items",
@@ -8235,6 +8283,163 @@
           },
           "422": {
             "description": "Invalid item"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/datasets/{dataset_id}/items/from-logs": {
+      "post": {
+        "operationId": "import_eval_dataset_items_from_logs",
+        "tags": [
+          "evals"
+        ],
+        "summary": "curate filtered request logs into evaluation dataset",
+        "description": "Read non-expired captured payloads from the dataset project matching Request Explorer filters. Save cases with source metadata and audit each payload read. Dataset readers retain access to saved cases after the capture expires.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure",
+              "read_payloads"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure",
+              "read_payloads"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalDatasetImportFromLogsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Curated dataset items from matching request logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetImportFromLogsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request filter"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid parameters or dataset limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/datasets/{dataset_id}/items/import": {
+      "post": {
+        "operationId": "import_eval_dataset_items",
+        "tags": [
+          "evals"
+        ],
+        "summary": "bulk import evaluation dataset items",
+        "description": "Bulk import test cases into an evaluation dataset from JSONL (native, eval_record, or openai_messages) or CSV payloads in one atomic transaction.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalDatasetIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "jsonl",
+                "csv"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalDatasetBulkImportRequest"
+              }
+            },
+            "application/x-ndjson": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Imported dataset items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetBulkImportResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "description": "Invalid import payload or dataset limit exceeded"
           }
         }
       }
@@ -11834,6 +12039,60 @@
         }
       }
     },
+    "/api/v1/mcp-servers/openapi-preview": {
+      "post": {
+        "operationId": "preview_openapi_mcp_spec",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "preview openapi mcp spec",
+        "description": "Fetch or parse an OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 specification without persisting state and return the discovered operations.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewOpenAPISpecRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compiled OpenAPI operations preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOpenAPISpecResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid OpenAPI specification or blocked URL"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          }
+        }
+      }
+    },
     "/api/v1/mcp-servers/{server_id}": {
       "get": {
         "operationId": "get_mcp_server",
@@ -12407,6 +12666,62 @@
           },
           {
             "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "name": "server_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tool_alias",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dispatched",
+                "succeeded",
+                "upstream_error",
+                "outcome_unknown",
+                "settled",
+                "not_accepted",
+                "refused_unpriced",
+                "guardrail_blocked"
+              ]
+            }
+          },
+          {
+            "name": "is_error",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "started_after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "started_before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         ],
         "responses": {
@@ -12419,6 +12734,257 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-tool-calls/analytics": {
+      "get": {
+        "operationId": "mcp_tool_call_analytics",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "mcp tool call analytics",
+        "description": "Live call volume, error rate, and latency percentile analytics computed from content-free MCP tool call records over a bounded window (up to 30 days).",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "description": "Bucket size: hour or day",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "default": "hour"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "name": "toolset_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tool_alias",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dispatched",
+                "succeeded",
+                "upstream_error",
+                "outcome_unknown",
+                "settled",
+                "not_accepted",
+                "refused_unpriced",
+                "guardrail_blocked"
+              ]
+            }
+          },
+          {
+            "name": "is_error",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MCP tool call analytics summary and time series",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPToolCallAnalyticsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-tool-calls/analytics/breakdown": {
+      "get": {
+        "operationId": "mcp_tool_call_analytics_breakdown",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "mcp tool call analytics breakdown",
+        "description": "Live call volume, error rate, and latency percentiles grouped by server, tool_alias, status, project, or api_key over a bounded window (up to 30 days).",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredStartQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RequiredEndQuery"
+          },
+          {
+            "name": "dimension",
+            "in": "query",
+            "description": "Grouping dimension for MCP tool call analytics.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "server",
+                "tool_alias",
+                "status",
+                "project",
+                "api_key"
+              ],
+              "default": "server"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "name": "toolset_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tool_alias",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dispatched",
+                "succeeded",
+                "upstream_error",
+                "outcome_unknown",
+                "settled",
+                "not_accepted",
+                "refused_unpriced",
+                "guardrail_blocked"
+              ]
+            }
+          },
+          {
+            "name": "is_error",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MCP tool call analytics grouped by dimension",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPToolCallBreakdownResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "description": "Authentication required"
@@ -12942,6 +13508,238 @@
         ],
         "tags": [
           "media-jobs"
+        ]
+      }
+    },
+    "/api/v1/notifications/alerts": {
+      "get": {
+        "operationId": "list_alert_findings",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Filter findings by triage status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AlertFindingStatus"
+            }
+          },
+          {
+            "description": "Filter findings by notification event.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            }
+          },
+          {
+            "description": "Filter findings by project scope.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFindingListResponse"
+                }
+              }
+            },
+            "description": "Alert findings visible to the caller"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/alerts/count": {
+      "get": {
+        "operationId": "get_alert_findings_count",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFindingCountResponse"
+                }
+              }
+            },
+            "description": "Current open alert findings count for the caller's authorized projects"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/alerts/{alert_finding_id}": {
+      "get": {
+        "operationId": "get_alert_finding",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertFindingIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFinding"
+                }
+              }
+            },
+            "description": "Alert finding"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "notifications"
+        ]
+      },
+      "patch": {
+        "operationId": "update_alert_finding",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertFindingIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAlertFindingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFinding"
+                }
+              }
+            },
+            "description": "Alert finding updated"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "notifications"
         ]
       }
     },
@@ -34286,6 +35084,15 @@
           "type": "string"
         }
       },
+      "AlertFindingIdPath": {
+        "name": "alert_finding_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
       "ApiKeyIdPath": {
         "name": "api_key_id",
         "in": "path",
@@ -36651,6 +37458,163 @@
             "description": "Billable attempts in the month whose charge could not be computed."
           }
         }
+      },
+      "AlertFinding": {
+        "description": "A stateful in-app alert finding recorded when a notification rule triggers.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/NotificationEvent"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "description": "Structured event-specific evidence captured when the finding triggered or recovered.",
+            "type": "object"
+          },
+          "first_triggered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incident_key": {
+            "type": "string"
+          },
+          "last_triggered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AlertFindingStatus"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "triaged_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triaged_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triaged_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "rule_name",
+          "event",
+          "project_id",
+          "project_name",
+          "subject",
+          "incident_key",
+          "status",
+          "evidence",
+          "etag",
+          "first_triggered_at",
+          "last_triggered_at",
+          "resolved_at",
+          "triaged_by",
+          "triaged_by_email",
+          "triaged_at",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "AlertFindingCountResponse": {
+        "properties": {
+          "open_count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open_count"
+        ],
+        "type": "object"
+      },
+      "AlertFindingListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlertFinding"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AlertFindingStatus": {
+        "description": "Triage state of an in-app alert finding.",
+        "enum": [
+          "open",
+          "resolved",
+          "dismissed"
+        ],
+        "type": "string"
       },
       "AntigravityCredentialImportRequest": {
         "type": "object",
@@ -45402,7 +46366,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {
@@ -48086,7 +49051,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "unit_price": {
@@ -48137,6 +49103,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MCPStdioBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOpenAPIInput"
               },
               {
                 "type": "null"
@@ -48361,8 +49337,12 @@
             "additionalProperties": true
           },
           "destination_id": {
+            "description": "Optional external destination; omit or null for an in-app-only alert rule.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "description": "Defaults to true.",
@@ -48405,8 +49385,7 @@
         },
         "required": [
           "name",
-          "event",
-          "destination_id"
+          "event"
         ],
         "type": "object"
       },
@@ -49747,6 +50726,78 @@
           "updated_at"
         ]
       },
+      "EvalDatasetBulkImportRequest": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "jsonl",
+              "csv"
+            ]
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      },
+      "EvalDatasetBulkImportResponse": {
+        "type": "object",
+        "properties": {
+          "created_count": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalDatasetItem"
+            }
+          }
+        },
+        "required": [
+          "created_count",
+          "item_count",
+          "items"
+        ]
+      },
+      "EvalDatasetImportFromLogsRequest": {
+        "type": "object",
+        "properties": {
+          "max_items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "filters": {
+            "$ref": "#/components/schemas/EvalDatasetLogFilters"
+          }
+        }
+      },
+      "EvalDatasetImportFromLogsResponse": {
+        "type": "object",
+        "properties": {
+          "created_count": {
+            "type": "integer"
+          },
+          "skipped_count": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created_count",
+          "skipped_count",
+          "item_count"
+        ]
+      },
       "EvalDatasetItem": {
         "type": "object",
         "properties": {
@@ -49846,6 +50897,113 @@
           "items",
           "next_cursor"
         ]
+      },
+      "EvalDatasetLogFilters": {
+        "type": "object",
+        "properties": {
+          "guardrail_id": {
+            "type": "string"
+          },
+          "guardrail_outcome": {
+            "enum": [
+              "passed",
+              "blocked",
+              "redacted",
+              "masked",
+              "annotated",
+              "monitored",
+              "failed_open",
+              "failed_closed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "model": {
+            "type": "string"
+          },
+          "api_key_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "status_code": {
+            "type": "integer"
+          },
+          "status_class": {
+            "type": "string"
+          },
+          "cache_result": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "error_class": {
+            "type": "string"
+          },
+          "attribution_key": {
+            "type": "string"
+          },
+          "attribution_value": {
+            "type": "string"
+          },
+          "attribution": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attribution_match": {
+            "type": "string",
+            "enum": [
+              "all",
+              "any"
+            ]
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "started_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "has_feedback": {
+            "type": "boolean"
+          },
+          "feedback_min": {
+            "type": "number"
+          },
+          "feedback_max": {
+            "type": "number"
+          },
+          "search": {
+            "type": "string"
+          },
+          "has_payload": {
+            "type": "boolean"
+          }
+        }
       },
       "EvalDatasetUpdate": {
         "type": "object",
@@ -54317,6 +55475,172 @@
         ],
         "description": "Required personal OAuth. Every destination is operator-declared and egress-validated. A matching individual grant replaces static credentials. Omission preserves the configuration on update; null disables personal OAuth."
       },
+      "MCPOpenAPIBinding": {
+        "type": "object",
+        "required": [
+          "operations"
+        ],
+        "properties": {
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "allow_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "block_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tool_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPOpenAPIOverride"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIOperation"
+            }
+          }
+        }
+      },
+      "MCPOpenAPIInput": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string",
+            "description": "Inline OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 document in JSON or YAML format."
+          },
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Egress-checked URL returning an OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 JSON or YAML specification. Use a public document without a query string. Fetches omit API credentials and reject redirects."
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Absolute base URL for REST calls, without query parameters. Required for remote specifications using OAuth or a bearer at a different origin."
+          },
+          "allow_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional allowlist of operationIds, METHOD /path pairs, or tool names to expose."
+          },
+          "block_operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional blocklist of operationIds, METHOD /path pairs, or tool names to exclude."
+          },
+          "tool_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPOpenAPIOverride"
+            },
+            "description": "Optional per-operation tool name and description overrides."
+          }
+        }
+      },
+      "MCPOpenAPIOperation": {
+        "type": "object",
+        "required": [
+          "tool_name",
+          "method",
+          "path",
+          "input_schema"
+        ],
+        "properties": {
+          "tool_name": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIParameter"
+            }
+          },
+          "body_media_type": {
+            "type": "string"
+          },
+          "body_property": {
+            "type": "string"
+          },
+          "body_is_root": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MCPOpenAPIOverride": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "MCPOpenAPIParameter": {
+        "type": "object",
+        "required": [
+          "property_name",
+          "name",
+          "in"
+        ],
+        "properties": {
+          "property_name": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "in": {
+            "type": "string",
+            "enum": [
+              "path",
+              "query",
+              "header"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
       "MCPRegisteredCatalog": {
         "type": "object",
         "properties": {
@@ -54408,7 +55732,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {
@@ -54495,6 +55820,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MCPStdioBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOpenAPIBinding"
               },
               {
                 "type": "null"
@@ -54648,7 +55983,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {
@@ -54732,6 +56068,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MCPStdioBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOpenAPIBinding"
               },
               {
                 "type": "null"
@@ -54868,6 +56214,155 @@
           }
         }
       },
+      "MCPToolCallAnalyticsPoint": {
+        "type": "object",
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "call_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bucket",
+          "call_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms"
+        ]
+      },
+      "MCPToolCallAnalyticsResponse": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/MCPToolCallMetrics"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPToolCallAnalyticsPoint"
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "items"
+        ]
+      },
+      "MCPToolCallBreakdownItem": {
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "call_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dimension",
+          "label",
+          "call_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms"
+        ]
+      },
+      "MCPToolCallBreakdownResponse": {
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "type": "string",
+            "enum": [
+              "server",
+              "tool_alias",
+              "status",
+              "project",
+              "api_key"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPToolCallBreakdownItem"
+            },
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "dimension",
+          "items"
+        ]
+      },
       "MCPToolCallList": {
         "type": "object",
         "properties": {
@@ -54888,6 +56383,52 @@
         "required": [
           "items",
           "next_cursor"
+        ]
+      },
+      "MCPToolCallMetrics": {
+        "type": "object",
+        "properties": {
+          "call_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mean_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p50_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "p95_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "call_count",
+          "error_count",
+          "error_rate",
+          "mean_latency_ms",
+          "p50_latency_ms",
+          "p95_latency_ms"
         ]
       },
       "MCPToolCallResolveRequest": {
@@ -54951,6 +56492,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "server_name": {
+            "type": "string",
+            "description": "Display name of the MCP server that handled the tool call."
+          },
           "server_revision_id": {
             "type": "string",
             "format": "uuid"
@@ -54996,6 +56541,15 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "description": "Elapsed call duration in milliseconds when completed_at is recorded; null while still pending."
           },
           "created_at": {
             "type": "string",
@@ -55087,6 +56641,7 @@
           "toolset_id",
           "toolset_revision_id",
           "server_id",
+          "server_name",
           "server_revision_id",
           "tool_alias",
           "input_digest",
@@ -55095,6 +56650,7 @@
           "is_error",
           "started_at",
           "completed_at",
+          "duration_ms",
           "created_at",
           "call_digest",
           "debit_state",
@@ -56870,10 +58426,16 @@
           },
           "destination_id": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "destination_name": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "type": "boolean"
@@ -59334,6 +60896,48 @@
           "message"
         ],
         "type": "object"
+      },
+      "PreviewOpenAPISpecRequest": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string"
+          },
+          "spec_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "credential": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "maxLength": 4096
+          }
+        }
+      },
+      "PreviewOpenAPISpecResponse": {
+        "type": "object",
+        "required": [
+          "base_url",
+          "operations"
+        ],
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPOpenAPIOperation"
+            }
+          }
+        }
       },
       "PriceCeiling": {
         "properties": {
@@ -71312,6 +72916,18 @@
         ],
         "type": "object"
       },
+      "UpdateAlertFindingRequest": {
+        "description": "Transition an alert finding between open, resolved, and dismissed states; send the latest ETag with If-Match.",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AlertFindingStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "UpdateApiKeyRequest": {
         "description": "A merge patch: every field is optional, an omitted field keeps the stored\nvalue, and an explicit `null` clears one. Writing absent fields through\nwould silently widen a key's privileges — a rename would drop the route\nallowlist, the rate limits, and the expiry.",
         "properties": {
@@ -72000,6 +73616,16 @@
           "oauth": {
             "$ref": "#/components/schemas/MCPOAuthConfiguration"
           },
+          "openapi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOpenAPIInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "delegation": {
             "$ref": "#/components/schemas/MCPDelegationConfiguration"
           },
@@ -72088,8 +73714,12 @@
             "additionalProperties": true
           },
           "destination_id": {
+            "description": "Attach an external destination, or send null to make the rule in-app only.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "type": "boolean"

@@ -298,6 +298,7 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 	if run.MaxCostUSD != nil {
 		concurrency = 1
 	}
+	graders := compileGraders(run.Graders)
 	itemSem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 
@@ -380,7 +381,7 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 					cost += verdict.EstimatedCostUSD
 					return verdict.Text, err
 				}
-				graderResults, passed := EvaluateGraders(itemCtx, run.Graders, run.RouteSlug, it.Input, out.Text, it.ExpectedOutput, judge)
+				graderResults, passed := graders.evaluate(itemCtx, run.RouteSlug, it.Input, out.Text, it.ExpectedOutput, judge)
 				res.EstimatedCostUSD = &cost
 				res.GraderResults = graderResults
 				if stopped {
