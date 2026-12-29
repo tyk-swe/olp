@@ -33,15 +33,11 @@ func targetDefaults(a *codeAttempt, request *wire.Request, target wire.Format) p
 	return protocols.Object{"max_tokens": json.RawMessage(strconv.FormatInt(messagesOutputLimit(a.config, a.model), 10))}
 }
 
-func upstreamEnvelope(a *codeAttempt, request *wire.Request, target wire.Format, encoded []byte) ([]byte, string, error) {
+func upstreamEnvelope(a *codeAttempt, request *wire.Request, target wire.Format, doc oif.Document) ([]byte, string, error) {
 	switch target {
 	case wire.Responses:
 		if adapter.IsRunner(a.adapter) {
-			return encoded, "", nil
-		}
-		doc, err := oif.ParseJSON(encoded, oif.Limits{AllowDuplicateKeys: true})
-		if err != nil {
-			return nil, "", err
+			return doc.Bytes(), "", nil
 		}
 		input, _ := doc.Lookup("/input")
 		roles := slices.Collect(func(yield func(oif.Change) bool) {
@@ -57,7 +53,7 @@ func upstreamEnvelope(a *codeAttempt, request *wire.Request, target wire.Format,
 		return result.Bytes(), "", applyErr
 	case wire.Gemini:
 		if a.endpoint.Target == adapter.TargetGemini {
-			return encoded, "", nil
+			return doc.Bytes(), "", nil
 		}
 		if a.auth.ProjectID == "" {
 			return nil, "", code.Refuse(422, "code_translation_unsupported_semantics")
@@ -66,12 +62,12 @@ func upstreamEnvelope(a *codeAttempt, request *wire.Request, target wire.Format,
 			Project string          `json:"project"`
 			Model   string          `json:"model"`
 			Request json.RawMessage `json:"request"`
-		}{a.auth.ProjectID, a.model, encoded})
+		}{a.auth.ProjectID, a.model, doc.Bytes()})
 		if request.Stream {
 			return body, "alt=sse", err
 		}
 		return body, "", err
 	default:
-		return encoded, "", nil
+		return doc.Bytes(), "", nil
 	}
 }

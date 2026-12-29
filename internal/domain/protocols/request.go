@@ -103,6 +103,12 @@ func ParseDocument(family wire.Format, doc oif.Document, model string) (*wire.Re
 	return parseDocument(family, doc, model, "")
 }
 
+// ParseDocumentForModel validates the parsed request against the selected
+// upstream model, with the same model semantics as ParseForModel.
+func ParseDocumentForModel(family wire.Format, doc oif.Document, model string) (*wire.Request, error) {
+	return parseDocument(family, doc, model, model)
+}
+
 // ValidateAnthropicValue validates an Anthropic request object already parsed
 // into an oif.Value without reparsing or materializing a field map.
 func ValidateAnthropicValue(family wire.Format, root oif.Value) error {
