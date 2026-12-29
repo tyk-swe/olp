@@ -96,7 +96,7 @@ services:
       retries: 30
       start_period: 5s
     volumes:
-      # PostgreSQL 18 stores clusters below a major-version directory. Mounting
+      # PostgreSQL 18 and later store clusters below a major-version directory. Mounting
       # the parent is required for durable data and link-mode major upgrades.
       - postgres-data:/var/lib/postgresql
       - olp-database-secret:/run/olp/database:ro

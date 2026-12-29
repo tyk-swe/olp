@@ -18,6 +18,11 @@
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "openapi",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -25,7 +30,20 @@
                 "schema": {}
               }
             },
-            "description": "OpenAPI document for the management API"
+            "description": "OpenAPI document for the management API",
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            }
+          },
+          "304": {
+            "description": "The resource matches If-None-Match.",
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            }
           }
         },
         "security": []

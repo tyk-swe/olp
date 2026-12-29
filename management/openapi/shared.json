@@ -1014,8 +1014,9 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference.",
+            "maxLength": 256
           }
         }
       },
@@ -1023,8 +1024,7 @@
         "type": "object",
         "required": [
           "store",
-          "secret_id",
-          "version"
+          "secret_id"
         ],
         "properties": {
           "store": {
@@ -1043,8 +1043,9 @@
           },
           "version": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": false
           },
           "region": {
             "type": "string",
@@ -1055,7 +1056,7 @@
             "maxLength": 128
           }
         },
-        "description": "Use a version ID to pin the secret. The aliases latest and AWSCURRENT resolve to the current version when the secret is fetched. Authentication uses process workload identity. References contain no credential values."
+        "description": "Use a version ID to pin the secret. An omitted or empty version, latest or AWSCURRENT selects the current version when the secret is fetched. AWS requires region. Vault KV v2 requires field. Authentication uses process workload identity. References contain no credential values."
       },
       "FallbackCondition": {
         "description": "exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.",
@@ -1811,7 +1812,8 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+          "maxLength": 256
         },
         "additionalProperties": {
           "$ref": "#/components/schemas/EndUserLimits"
@@ -3587,7 +3589,7 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
           "maxLength": 256
         },
         "additionalProperties": {
@@ -3596,7 +3598,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
             "maxLength": 256
           }
         },
@@ -5245,7 +5247,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "Unique mutation key",
+        "description": "Unique mutation key of at most 200 bytes. For operations that support replay, retry within 24 hours with the same actor, key, method, path, If-Match value and input. Omitting the key disables replay.",
         "schema": {
           "maxLength": 200,
           "minLength": 1,
@@ -5256,7 +5258,7 @@
         "name": "If-Match",
         "in": "header",
         "required": false,
-        "description": "Observed resource ETag",
+        "description": "Send the observed resource ETag to detect stale edits. Omitting the header or sending * skips the version check.",
         "schema": {
           "type": "string"
         }
@@ -5266,6 +5268,15 @@
         "in": "header",
         "required": false,
         "description": "Observed individual credential-slot or collection ETag",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "IfNoneMatch": {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "description": "Send a previously returned ETag to receive HTTP 304 if the resource is unchanged.",
         "schema": {
           "type": "string"
         }
@@ -5349,7 +5360,8 @@
           "format": "int32",
           "maximum": 200,
           "minimum": 1,
-          "type": "integer"
+          "type": "integer",
+          "default": 50
         }
       },
       "PluginDigestPath": {

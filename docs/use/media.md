@@ -112,6 +112,6 @@ Jobs track execution state (`queued`, `running`, `succeeded`, `failed`, `cancell
 | `GET /api/v1/media-jobs/{job_id}` | Returns job metadata, reconciliation status, and observed `ETag`. |
 | `POST /api/v1/media-jobs/{job_id}/refresh` | Runs an immediate reconciliation poll (5-minute deadline). Returns `409 media_job_busy` if claimed or `409 media_job_caller_credential` for caller-supplied credentials. |
 | `GET /api/v1/media-jobs/{job_id}/content` | Streams `video`, `thumbnail`, or `spritesheet` for an active succeeded job, auditing `media_job.content_download`. Returns `409` or `503 media_content_unavailable` when unavailable. |
-| `DELETE /api/v1/media-jobs/{job_id}` | Deletes stored upstream output (`If-Match` required; `412 etag_mismatch` if stale). Returns `204` once confirmed or `409 media_job_delete_pending` while background reconciliation finishes. |
+| `DELETE /api/v1/media-jobs/{job_id}` | Deletes stored upstream output (optional `If-Match` returns `412 etag_mismatch` if stale). Returns `204` once confirmed or `409 media_job_delete_pending` while background reconciliation finishes. |
 
 Once a replica observes a [credential revocation](../develop/architecture.md#runtime-publication-and-authority), it refuses subsequent polls, refreshes, downloads and deletes that need that credential (`media_job_credential_revoked`). In the console, **Media jobs** (`/media-jobs` and `/media-jobs/{jobId}`) exposes metadata, timelines, **Refresh now**, **Download content**, and **Delete content** without displaying uploaded or generated media inline.

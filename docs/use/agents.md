@@ -6,7 +6,7 @@ See [access control](access.md) for API key scopes, key pausing, and workload id
 
 ## Upstream MCP servers
 
-Project-owned upstream MCP servers are registered through `/api/v1/mcp-servers` (up to 1,024 active registrations per installation). Reads need `read` and project visibility; mutations need `configure` and project change authority (`Idempotency-Key`, plus `If-Match` on `PUT` and `DELETE`).
+Project-owned upstream MCP servers are registered through `/api/v1/mcp-servers` (up to 1,024 active registrations per installation). Reads need `read` and project visibility; mutations need `configure` and project change authority. Optionally send `Idempotency-Key` to replay a write and the observed ETag in `If-Match` on `PUT` or `DELETE` to detect concurrent changes.
 
 Create specifies a project UUID, name, `enabled`, and immutable transport (`streamable_http` with an egress-checked `endpoint`, or approved experimental `stdio`). On `PUT`, omitting `enabled`, `unit_price`, `tool_prices`, or rate and concurrency limits preserves them. Setting `unit_price` to `null` clears pricing and a null limit resets defaults. A new registration has an empty catalog. Updates keep its saved catalog. Preview and approval negotiate an upstream MCP session (versions `2025-03-26`, `2025-06-18`, or `2025-11-25`, JSON or SSE, up to 16 pages, 128 unique tools, and 1 MiB of compiled object schemas) outside database transactions without invoking tools, then canonicalize tool and schema order into a SHA-256 catalog digest.
 
@@ -17,7 +17,7 @@ Use `GET /api/v1/mcp-servers/{server_id}/revisions/{revision_id}` to read
 a retained revision. `DELETE` retires the registration and deletes its bearer
 while retaining history.
 
-For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview` rediscovers the live catalog and lists added, removed, and modified tools plus affected published toolsets without modifying state. `POST /api/v1/mcp-servers/{server_id}/catalog-approval` (`If-Match`, `Idempotency-Key`, reviewed `protocol_version`, and `digest`) certifies one reviewed discovery into a new immutable revision (returning `409 mcp_catalog_changed` on drift or `409 mcp_catalog_current` if unchanged).
+For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview` rediscovers the live catalog and lists added, removed, and modified tools plus affected published toolsets without modifying state. `POST /api/v1/mcp-servers/{server_id}/catalog-approval` (reviewed `protocol_version` and `digest`, with optional `If-Match` and `Idempotency-Key` headers) certifies one reviewed discovery into a new immutable revision (returning `409 mcp_catalog_changed` on drift or `409 mcp_catalog_current` if unchanged).
 
 ### Discovering, simulating, and calling MCP tools
 
@@ -39,7 +39,7 @@ Opening a session and every tool dispatch certify the live upstream catalog agai
 
 Both `streamable_http` and `stdio` transports support `text`, `image`, `audio`, `resource` (embedded text or base64 blob), `resource_link`, and object structured content blocks in tool results. Every tool call requires a caller retry key (`call_id` on JSON, `params._meta["olp.call_id"]` on `/mcp`, 1 to 256 bytes) bound to the calling key, pinned toolset revision, tool, and byte-exact argument digest for 24 hours. Exact repeats return the retained in-memory result—preserving `resource` and `resource_link` blocks (including embedded resource contents, icons, annotations, and metadata)—or `result_not_retained` / `call_in_progress`, while changed arguments return `call_id_conflict`.
 
-Unconfirmed transport or protocol failures (or failed settlement of an upstream error) stay `outcome_unknown` until resolved via `POST /api/v1/mcp-tool-calls/{call_id}/resolve` with an `Idempotency-Key` and a SHA-256 evidence digest. In contrast, typed upstream JSON-RPC errors settle as `upstream_error` rather than `outcome_unknown`:
+Unconfirmed transport or protocol failures (or failed settlement of an upstream error) stay `outcome_unknown` until resolved via `POST /api/v1/mcp-tool-calls/{call_id}/resolve` with a SHA-256 evidence digest and an optional `Idempotency-Key`. In contrast, typed upstream JSON-RPC errors settle as `upstream_error` rather than `outcome_unknown`:
 
 | Surface | HTTP status | `upstream_error` response shape |
 | --- | --- | --- |
@@ -79,15 +79,30 @@ Setting `OLP_MCP_EXECUTABLE_DIR` enables host-executed native MCP binaries that 
 
 ## Toolsets, agents, and prompts
 
-Toolsets, agents, and prompts share a project-owned draft-and-publish lifecycle under `/api/v1/toolsets`, `/api/v1/agents`, and `/api/v1/prompts` (up to 256 active publications per project across all three kinds, up to 32 immutable revisions each; identical SHA-256 digests reuse existing revisions). Writes require `configure`, project change authority, and `Idempotency-Key`, while updates, publishes, retirements, and label updates on existing publications also require `If-Match`. All three promote via [configuration promotion](../operate/automation.md#configuration-promotion).
+Toolsets, agents, and prompts share a project-owned draft-and-publish lifecycle under `/api/v1/toolsets`, `/api/v1/agents`, and `/api/v1/prompts` (up to 256 active publications per project across all three kinds, up to 32 immutable revisions each; identical SHA-256 digests reuse existing revisions). Writes require `configure` and project change authority. Use `Idempotency-Key` for replay protection and `If-Match` to guard updates, publishes, retirements and label changes against stale reads. Both headers are optional. All three promote via [configuration promotion](../operate/automation.md#configuration-promotion).
 
 - **Toolsets**: Pin up to 128 certified MCP tools (`server_id`, `revision_id`, `catalog_digest`, `name`, `alias`, optional `classification`: `"read_only"` or `"approval_required"`). Publishing verifies inside the transaction that every server is active, same-project, and matches its latest certified revision and digest.
 - **Agents**: Pin remote A2A `1.0.0` peers (`endpoint`, `card_digest` SHA-256 of the AgentCard discovered at `<endpoint-path>/.well-known/agent-card.json` with origin-root `/.well-known/agent-card.json` fallback on `404`/`405`, up to 100 `toolset_revisions` and `route_revisions` for callbacks, `pricing_revision_id`, `max_cost`, optional `message_price`, `remote_work_bound_seconds` [1..3600, required for budgeted callers], `max_task_continuations` [1..128, default 32], `task_deadline_seconds` [1..3600, default 600], and mutually exclusive static `credential` or `oauth`). Changing trust boundaries (`endpoint`, `protocol`, `card_digest`, `credential_id`, `oauth`) additionally requires installation `access` authority. Publishing fetches and verifies the remote agent card (1 MiB, 30s timeout, egress-checked).
-- **Prompts**: Store up to 64 KiB of templated messages (up to 256 messages, `system` only first) with `{{variable_name}}` placeholders matching a strict string-property `variable_schema` (up to 256 variables), optional `default_parameters` (`temperature`, `top_p`, `max_output_tokens`), and `"staging"` / `"production"` labels (`PUT /api/v1/prompts/{publication_id}/labels/{label}`).
+- **Prompts**: Store up to 64 KiB of templated messages (up to 256 `system`, `developer`, `user` or `assistant` messages) with `{{variable_name}}` placeholders and an object `variable_schema` (up to 256 variables), optional `default_parameters` (`temperature`, `top_p`, `max_output_tokens`), and `"staging"` / `"production"` labels (`PUT /api/v1/prompts/{publication_id}/labels/{label}`).
+
+For each publication, append `/{publication_id}/revisions` to its collection URL to list revision summaries. Append `/{revision_id}` to that path to read a specific revision. Prompt revision summaries include `labels` and, when assigned, `label_weights`.
+
+To assign a prompt label, send either one `revision_id` or a `targets` array with 1 to 10 distinct revisions of that prompt. Integer weights must be positive and sum to 100. For example, to split the `staging` label between two revisions, send the following body to `PUT /api/v1/prompts/{publication_id}/labels/staging`.
+
+```json
+{
+  "targets": [
+    {"revision_id": "019a0000-0000-7000-8000-000000000002", "weight": 90},
+    {"revision_id": "019a0000-0000-7000-8000-000000000003", "weight": 10}
+  ]
+}
+```
+
+OLP compares each candidate with the first revision. Different required variables or conflicting types for shared properties return `422 incompatible_variable_schema` unless you explicitly set `allow_incompatible_variables: true`.
 
 ## Expanding published prompts on inference routes
 
-On transformed routes, callers can render a published same-project prompt instead of sending inline messages (strict routes refuse with `400 invalid_prompt`). Send top-level `olp_prompt` on Chat Completions, Anthropic Messages, and Gemini generation, or native `prompt` with an `olpp_`-prefixed UUID on Responses, specifying `variables` and exactly one of `label` (`"staging"`/`"production"`) or `revision_id`:
+On transformed routes, callers can render a published same-project prompt instead of sending inline messages (strict routes refuse with `400 invalid_prompt`). Send top-level `olp_prompt` on Chat Completions, Anthropic Messages, and Gemini generation, or native `prompt` with an `olpp_`-prefixed UUID on Responses, specifying exactly one of `label` (`"staging"`/`"production"`) or `revision_id`:
 
 ```json
 {
@@ -103,7 +118,11 @@ On transformed routes, callers can render a published same-project prompt instea
 }
 ```
 
-Callers cannot mix a published prompt with inline input/system fields (`messages`, `input`, `instructions`, `system`, `contents`, `systemInstruction`). Rendered bodies must fit within route and installation size limits (413 if exceeded). Leading `system` messages lift automatically into Anthropic `/system` and Gemini `/systemInstruction`, and `default_parameters` fill only omitted caller fields.
+For weighted labels, supply a stable `affinity_key` inside `olp_prompt` or `prompt` to keep related requests on the same revision while the label configuration stays unchanged. With no key, OLP uses the first nonempty value from `X-Prompt-Affinity`, `X-Session-Affinity` and the gateway request ID.
+
+Supply all required `variables`. You can omit the object if none are required. Declared optional variables default to empty text. OLP renders JSON strings, numbers, booleans and `null` as text and rejects arrays or objects for declared variables. The generated Go client uses `map[string]string`.
+
+Callers cannot mix a published prompt with inline input/system fields (`messages`, `input`, `instructions`, `system`, `contents`, `systemInstruction`). Rendered bodies must fit within route and installation size limits (413 if exceeded). A leading `system` or `developer` message lifts automatically into Anthropic `/system` and Gemini `/systemInstruction`, and `default_parameters` fill only omitted caller fields.
 
 ## Gateway-executed tool workflows and human approval
 
@@ -129,7 +148,7 @@ Non-streaming requests return HTTP 200 with `{"type":"tool_approval_required","c
 
 ## Agent-to-agent (A2A) proxying and tasks
 
-Callers holding the `agents` scope with the agent UUID in their allowlist reach published agents at `GET /a2a/{agent}/.well-known/agent-card.json` (verified against `card_digest`, rewritten to `{public_origin}/a2a/{agent}`) and `POST /a2a/{agent}` (JSON-RPC 2.0, A2A `1.0.0`, 1 MiB body/response/SSE event cap, optional `A2A-Version` `1.0` or `1.0.0`). Supported methods are `SendMessage`, `SendStreamingMessage` (SSE), `GetTask`, `CancelTask`, and `SubscribeToTask` (SSE). Sends must omit `pushNotificationConfig` (`-32003`), `referenceTasks`, and `tenant` (`-32602`).
+Callers holding the `agents` scope with the agent UUID in their allowlist reach published agents at `GET /a2a/{agent}/.well-known/agent-card.json` (verified against `card_digest`, rewritten to `{public_origin}/a2a/{agent}`) and `POST /a2a/{agent}` (JSON-RPC 2.0, A2A `1.0`, 1 MiB body/response/SSE event cap). The optional `A2A-Version` header or query parameter accepts `1.0` or a numeric patch version such as `1.0.2`. Patch numbers cannot have leading zeros. Supported methods are `SendMessage`, `SendStreamingMessage` (SSE), `GetTask`, `CancelTask`, and `SubscribeToTask` (SSE). Sends must omit `pushNotificationConfig` (`-32003`), `referenceTasks`, and `tenant` (`-32602`).
 
 Every key has a built-in cap of 60 A2A sends/minute and at most 4 active or `outcome_unknown` tasks (`-32000`). Budgeted callers require `remote_work_bound_seconds` (missing bounds also return `-32000`). Each send reserves `message_price` as a durable `agent` execution debit and mints a short-lived callback capability token (`olpt_`, sent in `X-OLP-Task-Capability`, bounded by `task_deadline_seconds`, task `deadline_at`, and caller expiry). Remote peers present `olpt_` as Bearer auth only for `inference` or `tools` against the agent's pinned `route_revisions` and `toolset_revisions`, counted against `max_task_continuations` and rechecking live principal/pause/revocation authority on every callback.
 
@@ -146,9 +165,12 @@ When a remote peer returns `ErrTaskNotCancelable` on `CancelTask`, OLP calls `pe
 | `-32006` | The remote agent returned an invalid response or malformed stream (`Invalid agent response` or `Invalid upstream stream`). |
 | `-32007` | Extended agent card is not configured, including `GetExtendedAgentCard` (`Extended card not configured`). |
 | `-32008` | The remote agent requires extension support. |
-| `-32009` | The remote agent does not support the requested protocol version. |
+| `-32009` | OLP or the remote agent rejected the requested protocol version. OLP reports this as a JSON-RPC error with HTTP 200. |
+| `-32600` | Invalid JSON-RPC envelope, missing or invalid request ID, or request body over 1 MiB. |
+| `-32601` | Unknown method. |
 | `-32602` | Invalid method parameters, including disallowed `referenceTasks` or `tenant` (`Invalid parameters`). |
 | `-32603` | Internal, upstream transport, credential (`Agent credential unavailable`), revocation (`Authorization revoked`), or stream failure, including unrecognized `CancelTask` errors (`Internal error`). |
+| `-32700` | Invalid JSON. |
 
 A background `TaskMonitor` scans active tasks every 5 seconds (up to 16 workers) to remotely cancel expired or deauthorized tasks (transitioning unconfirmed cancels to `outcome_unknown`). Operators inspect and control tasks through `GET /api/v1/a2a-tasks`, `GET /api/v1/a2a-tasks/{task_id}`, `GET /api/v1/a2a-tasks/{task_id}/remote`, and `POST /api/v1/a2a-tasks/{task_id}/cancel` (`configure` + project change authority).
 
