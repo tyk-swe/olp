@@ -16,19 +16,19 @@
   text-align: left;
 }
 
-.data-table > :where(thead, tbody, tfoot) > :where(tr) > :is(th, td) {
+.data-table :is(th, td) {
   padding: 0.5rem 0.875rem;
   border-bottom: 1px solid var(--border-hairline);
   overflow-wrap: break-word;
   vertical-align: middle;
 }
 
-.data-table > :where(thead, tbody, tfoot) > :where(tr) > th {
+.data-table th {
   font-weight: 500;
   text-align: left;
 }
 
-.data-table > thead > tr > th {
+.data-table thead th {
   height: 2.25rem;
   background: var(--surface-subtle);
   border-bottom-color: var(--border);
@@ -37,11 +37,11 @@
   white-space: nowrap;
 }
 
-.data-table > tbody > tr {
+.data-table tbody tr {
   height: 2.75rem;
 }
 
-.data-table > tbody > tr:last-child > :is(td, th) {
+.data-table tbody tr:last-child > :is(td, th) {
   border-bottom: 0;
 }
 
@@ -87,7 +87,7 @@
 }
 
 @media (hover: hover) {
-  .data-table > tbody > tr:not(.diff-row):hover > :is(td, th) {
+  .data-table tbody tr:not(.diff-row, .diff-entry):hover > :is(td, th) {
     background: var(--surface-subtle);
   }
 }
@@ -97,12 +97,12 @@
     scroll-padding-inline-start: 45vw;
   }
 
-  .table-shell .data-table {
+  .table-shell > .data-table:where(:not(.diff-table)) {
     min-width: 42rem;
   }
 
   .table-shell
-    .data-table
+    > .data-table:where(:not(.diff-table))
     > :where(thead, tbody, tfoot)
     > :where(tr)
     > :is(th, td):first-child:not(:only-child, [colspan], .select-col) {
@@ -116,7 +116,7 @@
 }
 
 @media (forced-colors: active) {
-  .data-table > tbody > tr:hover {
+  .data-table tbody tr:hover {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
 
   const changes = {
@@ -48,35 +49,29 @@
   {#if entries.length === 0}
     <p class="diff-empty">No structured field changes recorded.</p>
   {:else}
-    <table class="diff-table">
-      <caption class="sr-only">Audit field changes</caption>
-      <thead>
-        <tr>
-          <th scope="col">Field</th>
-          <th scope="col">Change</th>
-          <th scope="col">Before</th>
-          <th scope="col">After</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each entries as entry (entry.key)}
-          {@const removed = entry.status === 'removed' || entry.status === 'changed'}
-          {@const added = entry.status === 'added' || entry.status === 'changed'}
-          <tr class={`diff-entry diff-${entry.status}`}>
-            <th scope="row" class="mono">{entry.key}</th>
-            <td><StatusBadge {...changes[entry.status]} /></td>
-            <td class="diff-before" class:removed>
-              <span class="diff-side-label" aria-hidden="true">Before</span>
-              <pre class="mono">{#if removed}<span aria-hidden="true">- </span>{/if}{entry.before}</pre>
-            </td>
-            <td class="diff-after" class:added>
-              <span class="diff-side-label" aria-hidden="true">After</span>
-              <pre class="mono">{#if added}<span aria-hidden="true">+ </span>{/if}{entry.after}</pre>
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+    <QueryTable
+      rows={entries}
+      key={(entry) => entry.key}
+      label="Audit field changes"
+      tableClass="diff-table"
+      rowClass={(entry) => `diff-entry diff-${entry.status}`}
+      columns={['Field', 'Change', 'Before', 'After']}
+    >
+      {#snippet row(entry)}
+        {@const removed = entry.status === 'removed' || entry.status === 'changed'}
+        {@const added = entry.status === 'added' || entry.status === 'changed'}
+        <th scope="row" class="mono">{entry.key}</th>
+        <td><StatusBadge {...changes[entry.status]} /></td>
+        <td class="diff-before" class:removed>
+          <span class="diff-side-label" aria-hidden="true">Before</span>
+          <pre class="mono">{#if removed}<span aria-hidden="true">- </span>{/if}{entry.before}</pre>
+        </td>
+        <td class="diff-after" class:added>
+          <span class="diff-side-label" aria-hidden="true">After</span>
+          <pre class="mono">{#if added}<span aria-hidden="true">+ </span>{/if}{entry.after}</pre>
+        </td>
+      {/snippet}
+    </QueryTable>
   {/if}
 </div>
 
@@ -91,34 +86,23 @@
     color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
-  .diff-table {
-    width: 100%;
+  .diff-viewer :global(.scroll-table) {
+    margin-top: 0;
+  }
+  .diff-viewer :global(.diff-table) {
     table-layout: fixed;
-    border-collapse: collapse;
     font-size: var(--text-control-sm);
   }
-  th,
-  td {
+  .diff-viewer :is(th, td) {
     padding: 0.45rem 0.65rem;
-    text-align: start;
     vertical-align: top;
     overflow-wrap: anywhere;
   }
-  th {
-    font-weight: 600;
-  }
-  thead th {
-    color: var(--foreground-muted);
-    border-bottom: 1px solid var(--border);
-  }
-  thead th:first-child {
+  .diff-viewer :global(thead th:first-child) {
     width: 22%;
   }
-  thead th:nth-child(2) {
+  .diff-viewer :global(thead th:nth-child(2)) {
     width: 8rem;
-  }
-  .diff-entry + .diff-entry {
-    border-top: 1px solid var(--border-hairline);
   }
   .diff-side-label {
     display: none;
@@ -139,18 +123,19 @@
     .diff-viewer {
       padding: 0.75rem;
     }
-    .diff-table,
-    tbody {
+    .diff-viewer :global(.diff-table),
+    .diff-viewer :global(tbody) {
       display: block;
     }
-    thead {
+    .diff-viewer :global(thead) {
       position: absolute;
       width: 1px;
       height: 1px;
       clip-path: inset(50%);
       overflow: hidden;
     }
-    .diff-entry {
+    .diff-viewer :global(.diff-entry) {
+      height: auto;
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
@@ -159,7 +144,7 @@
       background: var(--surface);
       overflow: hidden;
     }
-    .diff-entry + .diff-entry {
+    .diff-viewer :global(.diff-entry + .diff-entry) {
       margin-top: 0.75rem;
     }
     .diff-before,
@@ -180,7 +165,7 @@
     .removed {
       border-inline-start: 3px dashed CanvasText;
     }
-    .diff-changed :is(.added, .removed) {
+    :global(.diff-changed) :is(.added, .removed) {
       border-inline-start: 3px double Highlight;
     }
   }
