@@ -206,6 +206,12 @@ cache-read and cache-write token dimensions.
 
 Point `OLP_CACHE_VALKEY_URL` (or `OLP_CACHE_VALKEY_URL_FILE`, plus optional `OLP_CACHE_VALKEY_TLS_CA_FILE` with `rediss://`) at a separate evicting Valkey instance from `OLP_VALKEY_URL` (see [configuration](../operate/configuration.md#runtime-variables) and [deployment](../operate/deployment.md#prerequisites-and-secrets)). OLP rejects identical endpoints and bypasses caching on cache outages without affecting coordination or limits. The optional Compose `cache` profile runs Valkey Bundle with Search (256 MiB, `allkeys-lru`, persistence disabled; set `OLP_CACHE_VALKEY_URL=redis://cache:6379`).
 
+Cache writes run in the background. A request arriving immediately after
+a miss may reach the provider again before storage completes. Each gateway
+allows up to eight concurrent writes, with a 100 ms timeout per write.
+When all slots are busy or shutdown has started, the gateway skips storage
+and increments `olp_cache_writes_dropped_total`.
+
 Purge a route or project namespace in constant time from the route editor or via `POST /api/v1/cache/purge` (`route_id` or `project_id`, `configure` + project authority). Monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total`, and `olp_cache_errors_total` (see [operations](../operate/operations.md#response-cache)).
 
 ### Inspect cache statistics (`GET /api/v1/cache/statistics`)

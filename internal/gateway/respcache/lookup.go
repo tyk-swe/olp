@@ -59,6 +59,7 @@ func (s *Service) lookup(ctx context.Context, c *State, x *Request) *fault.Error
 		return nil
 	}
 	c.target = candidate.attempt.TargetID
+	c.route = x.Named.Slug
 	addr, ok := s.address(c, x, candidate)
 	if !ok {
 		c.result = "bypass"

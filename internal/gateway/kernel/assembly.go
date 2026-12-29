@@ -173,6 +173,12 @@ type Services struct {
 	health      *health.Coordinator
 	shadows     *shadowing
 	asyncGuards *asyncGuardrails
+	cacheWrites *respcache.Service
+}
+
+// DrainCacheWrites stops best-effort cache intake and waits for active writes.
+func (s *Services) DrainCacheWrites(ctx context.Context) error {
+	return s.cacheWrites.Drain(ctx)
 }
 
 const UpstreamHeaderTimeout = 5 * time.Minute
@@ -210,14 +216,16 @@ func New(deps Options, cfg Config) Assembly {
 	}
 	shadows := newShadowing(config.MaxShadowInFlight)
 	asyncGuards := newAsyncGuardrails(config.MaxAsyncGuardrailInFlight)
+	responseCache := deps.Cache.WithBackgroundWrites(log, deps.Business)
 	services := &Services{
-		Digester: deps.Digester, Sink: sink, Business: deps.Business,
+		cacheWrites: responseCache,
+		Digester:    deps.Digester, Sink: sink, Business: deps.Business,
 		Admission: deps.Admission, Egress: policy, Log: log, Now: now, Runtime: deps.Runtime,
 		auth: auth, client: policy.Client(UpstreamHeaderTimeout), connections: egress.NewConnectionClientCache(128),
 		health: tracker, shadows: shadows, asyncGuards: asyncGuards,
 	}
 	settle := &Settlement{
-		Log: log, Now: now, Refs: references, Runtime: deps.Runtime, business: deps.Business, cache: deps.Cache,
+		Log: log, Now: now, Refs: references, Runtime: deps.Runtime, business: deps.Business, cache: responseCache,
 		recorder: events.NewRecorder(sink, deps.Business, stores.completion(), log), health: tracker,
 	}
 	plan := &Planner{

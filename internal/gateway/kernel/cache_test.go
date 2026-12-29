@@ -133,7 +133,8 @@ func enableTestCache(t *testing.T, h *harness) (*harness, *cacheMemory) {
 
 func TestResponseCacheReplayDoesNotMirror(t *testing.T) {
 	t.Parallel()
-	h, _ := cacheHarness(t)
+	h, wait := harnessWithCompletion(t, Config{}, Options{})
+	enableTestCache(t, h)
 	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
 		route := snapshot.Routes[routeSlug]
 		route.Targets = slices.Clone(route.Targets)
@@ -142,6 +143,7 @@ func TestResponseCacheReplayDoesNotMirror(t *testing.T) {
 	})
 	for _, want := range []string{"miss", "hit"} {
 		response, body := h.chat(fullKey, nil)
+		wait()
 		if response.StatusCode != http.StatusOK || response.Header.Get("X-OLP-Cache") != want {
 			t.Fatalf("cache = %q, want %q, status = %d, body = %v", response.Header.Get("X-OLP-Cache"), want, response.StatusCode, body)
 		}
@@ -238,6 +240,7 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 							t.Fatalf("%d: status=%d cache=%s body=%s", i, response.StatusCode, response.Header.Get("X-OLP-Cache"), got)
 						}
 						if i == 0 {
+							h.sink.await(t, 1)
 							first = got
 						} else if !bytes.Equal(first, got) || h.mock.count("a") != 1 {
 							t.Fatal("replay changed the response or reached the provider")
@@ -321,6 +324,9 @@ type cacheCallers struct {
 
 func (c cacheCallers) ask(key, body string, headers map[string]string) cachedAnswer {
 	c.t.Helper()
+	c.h.sink.mu.Lock()
+	expected := len(c.h.sink.envs) + 1
+	c.h.sink.mu.Unlock()
 	before := c.h.mock.count("a") + c.h.mock.count("b")
 	r := c.h.do(c.t.Context(), http.MethodPost, "/v1/chat/completions", key, []byte(body), headers)
 	defer func() { _ = r.Body.Close() }()
@@ -328,6 +334,7 @@ func (c cacheCallers) ask(key, body string, headers map[string]string) cachedAns
 	if r.StatusCode != http.StatusOK {
 		c.t.Fatalf("%d %s", r.StatusCode, raw)
 	}
+	c.h.sink.await(c.t, expected)
 	return cachedAnswer{result: r.Header.Get("X-OLP-Cache"), age: r.Header.Get("Age"), body: string(raw), asked: c.h.mock.count("a")+c.h.mock.count("b") != before}
 }
 
