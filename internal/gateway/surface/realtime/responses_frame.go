@@ -82,8 +82,9 @@ type outputDetails struct {
 }
 
 type responseBody struct {
-	ID    string         `json:"id"`
-	Usage *responseUsage `json:"usage"`
+	ID     string         `json:"id"`
+	Status string         `json:"status"`
+	Usage  *responseUsage `json:"usage"`
 }
 
 type frame struct {
@@ -109,8 +110,9 @@ func decodeResponse(root oif.Value) (*responseBody, bool) {
 		return nil, valid
 	}
 	id, validID := stringField(response, "id")
+	status, validStatus := stringField(response, "status")
 	usage, validUsage := decodeUsage(response)
-	return &responseBody{ID: id, Usage: usage}, validID && validUsage
+	return &responseBody{ID: id, Status: status, Usage: usage}, validID && validStatus && validUsage
 }
 
 func decodeUsage(response oif.Value) (*responseUsage, bool) {

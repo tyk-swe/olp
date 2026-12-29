@@ -146,8 +146,14 @@ func (s *Tracker) ProviderFrame(typ websocket.MessageType, data []byte, strict b
 	if event.Type != "response.done" {
 		return nil
 	}
-	if event.Response == nil || event.Response.Usage == nil {
+	if event.Response == nil {
 		s.unknown = true
+		return nil
+	}
+	if event.Response.Usage == nil {
+		if event.Response.Status != "cancelled" && event.Response.Status != "failed" {
+			s.unknown = true
+		}
 		return nil
 	}
 	u := event.Response.Usage
