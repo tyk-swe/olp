@@ -318,18 +318,48 @@ func (e ResponsesPromptLabelReferenceLabel) Valid() bool {
 	}
 }
 
+// Defines values for StreamGeminiContentWithPromptParamsAlt.
+const (
+	Json StreamGeminiContentWithPromptParamsAlt = "json"
+	Sse  StreamGeminiContentWithPromptParamsAlt = "sse"
+)
+
+// Valid indicates whether the value is a known member of the StreamGeminiContentWithPromptParamsAlt enum.
+func (e StreamGeminiContentWithPromptParamsAlt) Valid() bool {
+	switch e {
+	case Json:
+		return true
+	case Sse:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportTracesParamsContentEncoding.
 const (
+	Br       ExportTracesParamsContentEncoding = "br"
+	Deflate  ExportTracesParamsContentEncoding = "deflate"
 	Gzip     ExportTracesParamsContentEncoding = "gzip"
 	Identity ExportTracesParamsContentEncoding = "identity"
+	XGzip    ExportTracesParamsContentEncoding = "x-gzip"
+	Zstd     ExportTracesParamsContentEncoding = "zstd"
 )
 
 // Valid indicates whether the value is a known member of the ExportTracesParamsContentEncoding enum.
 func (e ExportTracesParamsContentEncoding) Valid() bool {
 	switch e {
+	case Br:
+		return true
+	case Deflate:
+		return true
 	case Gzip:
 		return true
 	case Identity:
+		return true
+	case XGzip:
+		return true
+	case Zstd:
 		return true
 	default:
 		return false
@@ -708,10 +738,15 @@ type OpenAIModelListObject string
 
 // PromptLabelReference defines model for PromptLabelReference.
 type PromptLabelReference struct {
+	// AffinityKey Stable key for weighted label selection. Takes precedence over X-Prompt-Affinity, then X-Session-Affinity, then the request ID.
+	AffinityKey *string `json:"affinity_key,omitempty"`
+
 	// Id Project-owned prompt publication ID
-	Id        openapi_types.UUID        `json:"id"`
-	Label     PromptLabelReferenceLabel `json:"label"`
-	Variables map[string]string         `json:"variables"`
+	Id    openapi_types.UUID        `json:"id"`
+	Label PromptLabelReferenceLabel `json:"label"`
+
+	// Variables Supply all variables required by the selected revision. JSON primitives render as text. The generated Go client accepts string values.
+	Variables map[string]string `json:"variables,omitempty"`
 }
 
 // PromptLabelReferenceLabel defines model for PromptLabelReference.Label.
@@ -724,7 +759,9 @@ type PromptRevisionReference struct {
 
 	// RevisionId Exact immutable prompt revision ID
 	RevisionId openapi_types.UUID `json:"revision_id"`
-	Variables  map[string]string  `json:"variables"`
+
+	// Variables Supply all variables required by the selected revision. JSON primitives render as text. The generated Go client accepts string values.
+	Variables map[string]string `json:"variables,omitempty"`
 }
 
 // PublishedPromptReference Specify exactly one published label or immutable revision ID.
@@ -785,10 +822,15 @@ type ResponsesMCPTool struct {
 
 // ResponsesPromptLabelReference defines model for ResponsesPromptLabelReference.
 type ResponsesPromptLabelReference struct {
+	// AffinityKey Stable key for weighted label selection. Takes precedence over X-Prompt-Affinity, then X-Session-Affinity, then the request ID.
+	AffinityKey *string `json:"affinity_key,omitempty"`
+
 	// Id Project-owned prompt publication ID prefixed with olpp_
-	Id        string                             `json:"id"`
-	Label     ResponsesPromptLabelReferenceLabel `json:"label"`
-	Variables map[string]string                  `json:"variables"`
+	Id    string                             `json:"id"`
+	Label ResponsesPromptLabelReferenceLabel `json:"label"`
+
+	// Variables Supply all variables required by the selected revision. JSON primitives render as text. The generated Go client accepts string values.
+	Variables map[string]string `json:"variables,omitempty"`
 }
 
 // ResponsesPromptLabelReferenceLabel defines model for ResponsesPromptLabelReference.Label.
@@ -806,7 +848,9 @@ type ResponsesPromptRevisionReference struct {
 
 	// RevisionId Exact immutable prompt revision ID
 	RevisionId openapi_types.UUID `json:"revision_id"`
-	Variables  map[string]string  `json:"variables"`
+
+	// Variables Supply all variables required by the selected revision. JSON primitives render as text. The generated Go client accepts string values.
+	Variables map[string]string `json:"variables,omitempty"`
 }
 
 // ResponsesPublishedPromptReference A registry prompt has an olpp_ ID and exactly one label or revision ID. Other prompt IDs retain the provider contract.
@@ -852,6 +896,15 @@ type ResponsesWorkflowResponseOutput3 map[string]any
 type ResponsesWorkflowResponse_Output_Item struct {
 	union json.RawMessage
 }
+
+// TraceError JSON representation of google.rpc.Status.
+type TraceError struct {
+	Code    int32  `json:"code"`
+	Message string `json:"message"`
+}
+
+// TraceSuccess An empty JSON object for an accepted OTLP batch.
+type TraceSuccess = map[string]any
 
 // WorkflowApprovalSubmission After obtaining a human's approval, resubmit the original transcript and tool arguments. The token expires within five minutes and can be used only once.
 type WorkflowApprovalSubmission struct {
@@ -901,9 +954,15 @@ type StreamGeminiContentWithPromptJSONBody struct {
 
 // StreamGeminiContentWithPromptParams defines parameters for StreamGeminiContentWithPrompt.
 type StreamGeminiContentWithPromptParams struct {
+	// Alt Select the stream format. Empty, repeated or unsupported values return HTTP 400.
+	Alt *StreamGeminiContentWithPromptParamsAlt `form:"alt,omitempty" json:"alt,omitempty"`
+
 	// XOLPAgentIdentity The current workload assertion is required when Authorization contains a one-use delegation token.
 	XOLPAgentIdentity *string `json:"X-OLP-Agent-Identity,omitempty"`
 }
+
+// StreamGeminiContentWithPromptParamsAlt defines parameters for StreamGeminiContentWithPrompt.
+type StreamGeminiContentWithPromptParamsAlt string
 
 // CreateChatCompletionWithPromptJSONBody defines body for CreateChatCompletionWithPrompt for application/json ContentType.
 type CreateChatCompletionWithPromptJSONBody struct {
@@ -935,6 +994,9 @@ type CreateResponseWithPromptParams struct {
 	// XOLPAgentIdentity The current workload assertion is required when Authorization contains a one-use delegation token.
 	XOLPAgentIdentity *string `json:"X-OLP-Agent-Identity,omitempty"`
 }
+
+// ExportTracesJSONBody defines body for ExportTraces for application/json ContentType.
+type ExportTracesJSONBody map[string]any
 
 // ExportTracesParams defines parameters for ExportTraces.
 type ExportTracesParams struct {
@@ -1004,6 +1066,9 @@ func (t CreateResponseWithPromptJSONRequestBody) MarshalJSON() ([]byte, error) {
 func (t *CreateResponseWithPromptJSONRequestBody) UnmarshalJSON(b []byte) error {
 	return (*CreateResponseWithPromptJSONBody)(t).UnmarshalJSON(b)
 }
+
+// ExportTracesJSONRequestBody defines body for ExportTraces for application/json ContentType.
+type ExportTracesJSONRequestBody ExportTracesJSONBody
 
 // Getter for additional properties for AnthropicPromptRequest. Returns the specified
 // element and whether it was found
@@ -3110,7 +3175,7 @@ type ClientInterface interface {
 
 	// CallA2AAgentWithBody Send a message to or read, cancel, and subscribe to a task from a published A2A agent
 	//
-	// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
+	// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3119,7 +3184,7 @@ type ClientInterface interface {
 
 	// CallA2AAgent Send a message to or read, cancel, and subscribe to a task from a published A2A agent
 	//
-	// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
+	// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3306,17 +3371,26 @@ type ClientInterface interface {
 
 	// ExportTracesWithBody Export OTLP traces
 	//
-	// Accept an OTLP/HTTP protobuf trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to one MiB after decompression and 256 spans, with at most 32 allowlisted attributes per span and 60 batches per minute per key. Identity and gzip encodings are supported. Failures contain a protobuf google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
+	// Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /v1/traces (the `ExportTraces` operationId).
 	ExportTracesWithBody(ctx context.Context, params *ExportTracesParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExportTraces Export OTLP traces
+	//
+	// Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /v1/traces (the `ExportTraces` operationId).
+	ExportTraces(ctx context.Context, params *ExportTracesParams, body ExportTracesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // CallA2AAgentWithBody Send a message to or read, cancel, and subscribe to a task from a published A2A agent
 //
-// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
+// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3335,7 +3409,7 @@ func (c *Client) CallA2AAgentWithBody(ctx context.Context, agent openapi_types.U
 
 // CallA2AAgent Send a message to or read, cancel, and subscribe to a task from a published A2A agent
 //
-// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
+// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3752,13 +3826,32 @@ func (c *Client) CreateResponseWithPrompt(ctx context.Context, params *CreateRes
 
 // ExportTracesWithBody Export OTLP traces
 //
-// Accept an OTLP/HTTP protobuf trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to one MiB after decompression and 256 spans, with at most 32 allowlisted attributes per span and 60 batches per minute per key. Identity and gzip encodings are supported. Failures contain a protobuf google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
+// Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
 //
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /v1/traces (the `ExportTraces` operationId).
 func (c *Client) ExportTracesWithBody(ctx context.Context, params *ExportTracesParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewExportTracesRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ExportTraces Export OTLP traces
+//
+// Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /v1/traces (the `ExportTraces` operationId).
+func (c *Client) ExportTraces(ctx context.Context, params *ExportTracesParams, body ExportTracesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExportTracesRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4221,6 +4314,33 @@ func NewStreamGeminiContentWithPromptRequestWithBody(server string, model string
 		return nil, err
 	}
 
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Alt != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "alt", *params.Alt, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
@@ -4483,6 +4603,17 @@ func NewCreateResponseWithPromptRequestWithBody(server string, params *CreateRes
 	return req, nil
 }
 
+// NewExportTracesRequest calls the generic ExportTraces builder with application/json body
+func NewExportTracesRequest(server string, params *ExportTracesParams, body ExportTracesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewExportTracesRequestWithBody(server, params, "application/json", bodyReader)
+}
+
 // NewExportTracesRequestWithBody constructs an http.Request for the ExportTraces method, with any body, and a specified content type
 func NewExportTracesRequestWithBody(server string, params *ExportTracesParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
@@ -4573,7 +4704,7 @@ type ClientWithResponsesInterface interface {
 
 	// CallA2AAgentWithBodyWithResponse Send a message to or read, cancel, and subscribe to a task from a published A2A agent
 	//
-	// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
+	// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4582,7 +4713,7 @@ type ClientWithResponsesInterface interface {
 
 	// CallA2AAgentWithResponse Send a message to or read, cancel, and subscribe to a task from a published A2A agent
 	//
-	// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
+	// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4789,12 +4920,21 @@ type ClientWithResponsesInterface interface {
 
 	// ExportTracesWithBodyWithResponse Export OTLP traces
 	//
-	// Accept an OTLP/HTTP protobuf trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to one MiB after decompression and 256 spans, with at most 32 allowlisted attributes per span and 60 batches per minute per key. Identity and gzip encodings are supported. Failures contain a protobuf google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
+	// Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /v1/traces (the `ExportTraces` operationId).
 	ExportTracesWithBodyWithResponse(ctx context.Context, params *ExportTracesParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExportTracesResponse, error)
+
+	// ExportTracesWithResponse Export OTLP traces
+	//
+	// Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/traces (the `ExportTraces` operationId).
+	ExportTracesWithResponse(ctx context.Context, params *ExportTracesParams, body ExportTracesJSONRequestBody, reqEditors ...RequestEditorFn) (*ExportTracesResponse, error)
 }
 
 type CallA2AAgentResponse struct {
@@ -5463,7 +5603,7 @@ type StreamGeminiContentWithPromptResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *map[string]any
+	JSON200 *[]map[string]any
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *GeminiInferenceError
 	// JSON401 the response for an HTTP 401 `application/json` response
@@ -5481,7 +5621,7 @@ type StreamGeminiContentWithPromptResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r StreamGeminiContentWithPromptResponse) GetJSON200() *map[string]any {
+func (r StreamGeminiContentWithPromptResponse) GetJSON200() *[]map[string]any {
 	return r.JSON200
 }
 
@@ -5918,6 +6058,62 @@ func (r CreateResponseWithPromptResponse) ContentType() string {
 type ExportTracesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TraceSuccess
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *TraceError
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *TraceError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *TraceError
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *TraceError
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *TraceError
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *TraceError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *TraceError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ExportTracesResponse) GetJSON200() *TraceSuccess {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ExportTracesResponse) GetJSON400() *TraceError {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ExportTracesResponse) GetJSON401() *TraceError {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ExportTracesResponse) GetJSON403() *TraceError {
+	return r.JSON403
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r ExportTracesResponse) GetJSON413() *TraceError {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r ExportTracesResponse) GetJSON415() *TraceError {
+	return r.JSON415
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ExportTracesResponse) GetJSON429() *TraceError {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ExportTracesResponse) GetJSON503() *TraceError {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -5951,7 +6147,7 @@ func (r ExportTracesResponse) ContentType() string {
 
 // CallA2AAgentWithBodyWithResponse Send a message to or read, cancel, and subscribe to a task from a published A2A agent
 //
-// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
+// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -5966,7 +6162,7 @@ func (c *ClientWithResponses) CallA2AAgentWithBodyWithResponse(ctx context.Conte
 
 // CallA2AAgentWithResponse Send a message to or read, cancel, and subscribe to a task from a published A2A agent
 //
-// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
+// Supports A2A 1.0 JSON-RPC send, streaming send, task read, cancellation, and subscription methods. The optional A2A-Version header or query parameter accepts 1.0 or 1.0 with a numeric patch version without leading zeros. Unsupported versions return JSON-RPC error -32009 with HTTP 200. Requires the agents scope and an explicit allowlist entry. OLP task IDs are bound to the initiating key and project, and OAuth tasks also to the caller's grant identity. Streaming methods return events as they arrive, with a one MiB maximum per event. For each outbound agent send, OLP supplies an olpt_ capability in the X-OLP-Task-Capability request header to the remote agent. The agent can present it as a bearer token on supported model and MCP callbacks. Callback attempts count toward the task limit and are accounted separately from the remote agent fee. Disconnecting does not immediately cancel the upstream task. Disconnected tasks remain subject to deadline and authorization checks; OLP requests cancellation when those checks fail but cannot guarantee that a remote agent stops.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -6311,13 +6507,28 @@ func (c *ClientWithResponses) CreateResponseWithPromptWithResponse(ctx context.C
 
 // ExportTracesWithBodyWithResponse Export OTLP traces
 //
-// Accept an OTLP/HTTP protobuf trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to one MiB after decompression and 256 spans, with at most 32 allowlisted attributes per span and 60 batches per minute per key. Identity and gzip encodings are supported. Failures contain a protobuf google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
+// Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /v1/traces (the `ExportTraces` operationId).
 func (c *ClientWithResponses) ExportTracesWithBodyWithResponse(ctx context.Context, params *ExportTracesParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExportTracesResponse, error) {
 	rsp, err := c.ExportTracesWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExportTracesResponse(rsp)
+}
+
+// ExportTracesWithResponse Export OTLP traces
+//
+// Accept an OTLP/HTTP protobuf or JSON trace batch for the authenticated project. The key requires traces_write scope. Batches are limited to 4 MiB after decompression, 2,048 spans and 32 allowlisted attributes per span. Allowlisted string values are limited to 256 bytes. The gateway allows 60 batches per minute per key, subject to key and group limits. Responses use the request format, with protobuf as the fallback for unknown media types. Failures contain a google.rpc.Status. Content, events, links and unknown fields are discarded. Run and attempt correlations are retained only when owned by the authenticated principal.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/traces (the `ExportTraces` operationId).
+func (c *ClientWithResponses) ExportTracesWithResponse(ctx context.Context, params *ExportTracesParams, body ExportTracesJSONRequestBody, reqEditors ...RequestEditorFn) (*ExportTracesResponse, error) {
+	rsp, err := c.ExportTraces(ctx, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -6351,13 +6562,16 @@ func ParseCallA2AAgentResponse(rsp *http.Response) (*CallA2AAgentResponse, error
 	case rsp.StatusCode == 401:
 		break // No content-type
 
+	case rsp.StatusCode == 403:
+		break // No content-type
+
 	case rsp.StatusCode == 404:
 		break // No content-type
 
 	case rsp.StatusCode == 415:
 		break // No content-type
 
-	case rsp.StatusCode == 502:
+	case rsp.StatusCode == 503:
 		break // No content-type
 
 	case rsp.StatusCode == 200:
@@ -6389,13 +6603,22 @@ func ParseGetA2AAgentCardResponse(rsp *http.Response) (*GetA2AAgentCardResponse,
 		}
 		response.Applicationa2aJSON200 = &dest
 
+	case rsp.StatusCode == 400:
+		break // No content-type
+
 	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.StatusCode == 403:
 		break // No content-type
 
 	case rsp.StatusCode == 404:
 		break // No content-type
 
 	case rsp.StatusCode == 502:
+		break // No content-type
+
+	case rsp.StatusCode == 503:
 		break // No content-type
 
 	}
@@ -6883,7 +7106,7 @@ func ParseStreamGeminiContentWithPromptResponse(rsp *http.Response) (*StreamGemi
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]any
+		var dest []map[string]any
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -7254,6 +7477,89 @@ func ParseExportTracesResponse(rsp *http.Response) (*ExportTracesResponse, error
 	response := &ExportTracesResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TraceSuccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest TraceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest TraceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest TraceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TraceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest TraceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TraceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest TraceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	case rsp.StatusCode == 200:
+	// Content-type (application/x-protobuf) unsupported
+
+	case rsp.StatusCode == 400:
+	// Content-type (application/x-protobuf) unsupported
+
+	case rsp.StatusCode == 401:
+	// Content-type (application/x-protobuf) unsupported
+
+	case rsp.StatusCode == 403:
+	// Content-type (application/x-protobuf) unsupported
+
+	case rsp.StatusCode == 413:
+	// Content-type (application/x-protobuf) unsupported
+
+	case rsp.StatusCode == 415:
+	// Content-type (application/x-protobuf) unsupported
+
+	case rsp.StatusCode == 429:
+	// Content-type (application/x-protobuf) unsupported
+
+	case rsp.StatusCode == 503:
+		// Content-type (application/x-protobuf) unsupported
+
 	}
 
 	return response, nil

@@ -13,7 +13,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Evaluate a pinned guardrail policy without a model request */
+        /**
+         * Evaluate a pinned guardrail policy without a model request
+         * @description Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
+         */
         post: operations["applyGuardrails"];
         delete?: never;
         options?: never;
@@ -29,7 +32,7 @@ export interface components {
             /** Format: uuid */
             policy_revision_id: string;
             /** @enum {string} */
-            phase: "input" | "input_parallel" | "output" | "output_stream";
+            phase: "input" | "input_parallel" | "output" | "output_stream" | "output_async";
             segments: components["schemas"]["GuardrailSegment"][];
         };
         GuardrailApplyResult: {
@@ -38,10 +41,14 @@ export interface components {
             blocked: boolean;
         };
         GuardrailSegment: {
+            /** @description Unique within the submitted segments. */
             id: string;
+            /** @description At most 32 UTF-8 bytes. */
             role?: string;
             text: string;
+            /** @description At most 32 UTF-8 bytes. */
             kind?: string;
+            /** @description At most 128 UTF-8 bytes. */
             tool_name?: string;
             untrusted?: boolean;
         };
@@ -49,7 +56,7 @@ export interface components {
             guardrail_id: string;
             revision: string;
             /** @enum {string} */
-            phase: "input" | "input_parallel" | "output" | "output_stream";
+            phase: "input" | "input_parallel" | "output" | "output_stream" | "output_async";
             /** @enum {string} */
             action: "block" | "redact" | "mask" | "annotate";
             /** @enum {string} */
@@ -89,6 +96,13 @@ export interface operations {
                     "application/json": components["schemas"]["GuardrailApplyResult"];
                 };
             };
+            /** @description Invalid or oversized request body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description API key required */
             401: {
                 headers: {
@@ -112,6 +126,13 @@ export interface operations {
             };
             /** @description Key limit exceeded */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request admission overloaded or key authority unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

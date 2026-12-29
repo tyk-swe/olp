@@ -8,6 +8,11 @@
           "branding"
         ],
         "security": [],
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Current installation branding",
@@ -18,6 +23,14 @@
                 }
               }
             },
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            }
+          },
+          "304": {
+            "description": "The resource matches If-None-Match.",
             "headers": {
               "ETag": {
                 "$ref": "./shared.json#/components/headers/ETag"
@@ -77,6 +90,15 @@
                 "$ref": "./shared.json#/components/headers/ETag"
               }
             }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         }
       }

@@ -43,7 +43,7 @@
         "operationId": "setup",
         "parameters": [
           {
-            "description": "One-time bootstrap token from OLP_BOOTSTRAP_TOKEN_FILE",
+            "description": "First-owner token from OLP_BOOTSTRAP_TOKEN_FILE or OLP_BOOTSTRAP_TOKEN (32 to 256 bytes).",
             "in": "header",
             "name": "X-OLP-Setup-Token",
             "required": true,
@@ -163,16 +163,24 @@
       "SetupRequest": {
         "properties": {
           "display_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Nonblank display name of the first owner."
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "description": "Email address of the first owner. OLP trims whitespace, lowercases the address and limits it to 254 bytes."
           },
           "installation_name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "description": "Omit or send an empty string to use OpenLLMProxy. A nonempty name must contain a non-whitespace character."
           },
           "password": {
             "type": "string",
+            "minLength": 12,
+            "maxLength": 1024,
             "writeOnly": true
           }
         },

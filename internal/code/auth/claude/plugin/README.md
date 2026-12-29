@@ -53,7 +53,8 @@ installed digest:
 }
 ```
 
-Start the provider's grant-enrollment flow with `If-Match`. Open the returned
+Start the provider’s grant-enrollment flow. Use the optional `If-Match` header
+to check the provider draft ETag. Open the returned
 authorization URL in a browser, sign in and paste the returned `code#state` or
 complete HTTPS callback URL into the enrollment's continue action. The server
 starts no callback listener. A missing or mismatched state refuses before token
@@ -88,11 +89,11 @@ in responses. Personal pools keep their owner and key isolation rules.
 
 Operators migrating an existing Claude Code login can import the local
 `.credentials.json` document once. In the console, open **Code mode ->
-Accounts**, select the Claude provider connection in the account editor, paste
-the document into **Claude .credentials.json**, and choose **Import Claude
-credentials**, then save the account with the returned credential. Through the
+Accounts**, select the Claude provider connection in the account editor and expand **Or import .credentials.json once**.
+Load or paste the document, choose **Import Claude credentials** and save
+the account with the returned credential. Through the
 management API, call `POST /api/v1/providers/{provider_id}/claude-import` with
-the current `If-Match` header and a JSON body containing `credentials` as a
+an optional `If-Match` header and a JSON body containing `credentials` as a
 JSON string, plus optional `slot_id` to target an existing slot.
 
 The supported document contains only a `claudeAiOauth` object with string

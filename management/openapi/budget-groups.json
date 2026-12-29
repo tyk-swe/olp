@@ -73,6 +73,9 @@
             },
             "description": "Budget group created",
             "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              },
               "Location": {
                 "$ref": "./shared.json#/components/headers/Location"
               }
@@ -327,8 +330,11 @@
                 }
               }
             },
-            "description": "Budget group created",
+            "description": "Budget increase created",
             "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              },
               "Location": {
                 "$ref": "./shared.json#/components/headers/Location"
               }
