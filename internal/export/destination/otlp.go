@@ -33,14 +33,25 @@ func parseOTLPLogs(_ Type, settings json.RawMessage) (Spec, error) {
 
 type otlpLogs struct{ headers map[string]string }
 
-func (otlpLogsSpec) transport(raw []byte, strict bool) (transport, error) {
+func decodeOTLPHeaders(raw []byte, strict bool, shape string) (map[string]string, error) {
 	var credential struct {
 		Headers map[string]string `json:"headers"`
 	}
-	if err := decodeCredential(raw, strict, &credential, "otlp_logs credentials carry only headers"); err != nil {
+	if err := decodeCredential(raw, strict, &credential, shape); err != nil {
 		return nil, err
 	}
-	return otlpLogs{headers: credential.Headers}, checkHeaders(credential.Headers)
+	if err := checkHeaders(credential.Headers); err != nil {
+		return nil, err
+	}
+	return credential.Headers, nil
+}
+
+func (otlpLogsSpec) transport(raw []byte, strict bool) (transport, error) {
+	headers, err := decodeOTLPHeaders(raw, strict, "otlp_logs credentials carry only headers")
+	if err != nil {
+		return nil, err
+	}
+	return otlpLogs{headers: headers}, nil
 }
 
 type otlpTracesSpec struct{}
@@ -52,13 +63,11 @@ func parseOTLPTraces(_ Type, settings json.RawMessage) (Spec, error) {
 type otlpTraces struct{ headers map[string]string }
 
 func (otlpTracesSpec) transport(raw []byte, strict bool) (transport, error) {
-	var credential struct {
-		Headers map[string]string `json:"headers"`
-	}
-	if err := decodeCredential(raw, strict, &credential, "otlp_traces credentials carry only headers"); err != nil {
+	headers, err := decodeOTLPHeaders(raw, strict, "otlp_traces credentials carry only headers")
+	if err != nil {
 		return nil, err
 	}
-	return otlpTraces{headers: credential.Headers}, checkHeaders(credential.Headers)
+	return otlpTraces{headers: headers}, nil
 }
 
 func text(value string) *commonpb.AnyValue {
@@ -85,8 +94,38 @@ func otlpResourceAttributes(installation string) []*commonpb.KeyValue {
 	return attributes
 }
 
+func sendOTLP(ctx context.Context, s *Sender, endpoint *url.URL, headers map[string]string, req, resp proto.Message, rejected func() int64) error {
+	payload, err := proto.Marshal(req)
+	if err != nil {
+		return sendError("endpoint", err)
+	}
+	request, err := post(ctx, endpoint, "application/x-protobuf", payload)
+	if err != nil {
+		return err
+	}
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	response, err := s.response(request)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxDeliveryResponseBytes+1))
+	if err != nil || len(body) > maxDeliveryResponseBytes {
+		return sendError("otlp_response", nil)
+	}
+	if proto.Unmarshal(body, resp) != nil {
+		return sendError("otlp_response", nil)
+	}
+	if rejected() > 0 {
+		return &SendError{Code: "otlp_rejected", Rejected: true}
+	}
+	return nil
+}
+
 func (o otlpLogs) send(ctx context.Context, s *Sender, _ Target, endpoint *url.URL, record Record) error {
-	payload, err := proto.Marshal(&collogspb.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
+	req := &collogspb.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
 		Resource: &resourcepb.Resource{Attributes: otlpResourceAttributes(s.installation)},
 		ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{{
 			TimeUnixNano: uint64(record.At.UnixNano()),
@@ -96,65 +135,18 @@ func (o otlpLogs) send(ctx context.Context, s *Sender, _ Target, endpoint *url.U
 				{Key: "olp.stream", Value: text(record.Stream)},
 			},
 		}}}},
-	}}})
-	if err != nil {
-		return sendError("endpoint", err)
-	}
-	request, err := post(ctx, endpoint, "application/x-protobuf", payload)
-	if err != nil {
-		return err
-	}
-	for name, value := range o.headers {
-		request.Header.Set(name, value)
-	}
-	response, err := s.response(request)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxDeliveryResponseBytes+1))
-	if err != nil || len(body) > maxDeliveryResponseBytes {
-		return sendError("otlp_response", nil)
-	}
+	}}}
 	var result collogspb.ExportLogsServiceResponse
-	if proto.Unmarshal(body, &result) != nil {
-		return sendError("otlp_response", nil)
-	}
-	if result.GetPartialSuccess().GetRejectedLogRecords() > 0 {
-		return &SendError{Code: "otlp_rejected", Rejected: true}
-	}
-	return nil
+	return sendOTLP(ctx, s, endpoint, o.headers, req, &result, func() int64 {
+		return result.GetPartialSuccess().GetRejectedLogRecords()
+	})
 }
 
 func (o otlpTraces) send(ctx context.Context, s *Sender, _ Target, endpoint *url.URL, record Record) error {
-	payload, err := proto.Marshal(buildTraceRequest(s.installation, record))
-	if err != nil {
-		return sendError("endpoint", err)
-	}
-	request, err := post(ctx, endpoint, "application/x-protobuf", payload)
-	if err != nil {
-		return err
-	}
-	for name, value := range o.headers {
-		request.Header.Set(name, value)
-	}
-	response, err := s.response(request)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxDeliveryResponseBytes+1))
-	if err != nil || len(body) > maxDeliveryResponseBytes {
-		return sendError("otlp_response", nil)
-	}
 	var result coltracepb.ExportTraceServiceResponse
-	if proto.Unmarshal(body, &result) != nil {
-		return sendError("otlp_response", nil)
-	}
-	if result.GetPartialSuccess().GetRejectedSpans() > 0 {
-		return &SendError{Code: "otlp_rejected", Rejected: true}
-	}
-	return nil
+	return sendOTLP(ctx, s, endpoint, o.headers, buildTraceRequest(s.installation, record), &result, func() int64 {
+		return result.GetPartialSuccess().GetRejectedSpans()
+	})
 }
 
 func buildTraceRequest(installation string, record Record) *coltracepb.ExportTraceServiceRequest {
@@ -231,11 +223,11 @@ func buildTestTraceSpan(installation, eventID, streamName string, env traceEnvel
 	seed := cmp.Or(eventID, env.SourceID, "olp.export_sink.test")
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("test", seed)
+		traceID = deterministicID("test", seed, 16)
 	}
 	spanID := parseHexID(p.SpanID, 8)
 	if spanID == nil {
-		spanID = deterministicSpanID("test", seed)
+		spanID = deterministicID("test", seed, 8)
 	}
 	startNano, endNano := nanosRange(p.StartedNanos, p.EndedNanos, at)
 	attrs := baseOLPAttributes(installation, eventID, streamName, env.Route)
@@ -259,15 +251,15 @@ func buildClientTraceSpan(installation, eventID, streamName string, env traceEnv
 	seed := cmp.Or(p.ID, env.SourceID, eventID)
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("trace_span", seed)
+		traceID = deterministicID("trace_span", seed, 16)
 	}
 	spanID := parseHexID(p.SpanID, 8)
 	if spanID == nil {
-		spanID = deterministicSpanID("trace_span", seed)
+		spanID = deterministicID("trace_span", seed, 8)
 	}
 	parentSpanID := parseHexID(p.ParentSpanID, 8)
 	if parentSpanID == nil && p.AttemptID != "" {
-		parentSpanID = deterministicSpanID("attempt", p.AttemptID)
+		parentSpanID = deterministicID("attempt", p.AttemptID, 8)
 	}
 	startNano, endNano := nanosRange(p.StartedNanos, p.EndedNanos, at)
 	attrs := baseOLPAttributes(installation, eventID, streamName, env.Route)
@@ -330,9 +322,9 @@ func buildRequestTraceSpan(installation, eventID, streamName string, env traceEn
 	requestID := cmp.Or(p.ID, p.RequestID, env.SourceID, eventID)
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("request", requestID)
+		traceID = deterministicID("request", requestID, 16)
 	}
-	spanID := deterministicSpanID("request", requestID)
+	spanID := deterministicID("request", requestID, 8)
 	routeSlug := cmp.Or(p.RouteSlug, p.Route, env.Route)
 	startNano, endNano := timeRange(p.StartedAt, p.CompletedAt, cmp.Or(p.TotalLatencyMs, p.LatencyMs), at)
 
@@ -408,12 +400,12 @@ func buildAttemptTraceSpan(installation, eventID, streamName string, env traceEn
 	requestID := p.RequestID
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("request", cmp.Or(requestID, attemptID))
+		traceID = deterministicID("request", cmp.Or(requestID, attemptID), 16)
 	}
-	spanID := deterministicSpanID("attempt", attemptID)
+	spanID := deterministicID("attempt", attemptID, 8)
 	var parentSpanID []byte
 	if requestID != "" {
-		parentSpanID = deterministicSpanID("request", requestID)
+		parentSpanID = deterministicID("request", requestID, 8)
 	}
 	startNano, endNano := timeRange(p.StartedAt, p.CompletedAt, p.LatencyMs, at)
 
@@ -473,12 +465,12 @@ func buildGuardrailTraceSpan(installation, eventID, streamName string, env trace
 	requestID := cmp.Or(p.RequestID, env.SourceID)
 	traceID := parseHexID(p.TraceID, 16)
 	if traceID == nil {
-		traceID = deterministicTraceID("request", cmp.Or(requestID, eventID))
+		traceID = deterministicID("request", cmp.Or(requestID, eventID), 16)
 	}
-	spanID := deterministicSpanID("guardrail", cmp.Or(requestID, eventID))
+	spanID := deterministicID("guardrail", cmp.Or(requestID, eventID), 8)
 	var parentSpanID []byte
 	if requestID != "" {
-		parentSpanID = deterministicSpanID("request", requestID)
+		parentSpanID = deterministicID("request", requestID, 8)
 	}
 	startNano, endNano := timeRange(env.OccurredAt, env.OccurredAt, nil, at)
 
@@ -609,20 +601,11 @@ func parseHexID(raw string, size int) []byte {
 	return decoded
 }
 
-func deterministicTraceID(namespace, id string) []byte {
+func deterministicID(namespace, id string, size int) []byte {
 	sum := sha256.Sum256([]byte(namespace + ":" + id))
-	out := append([]byte(nil), sum[:16]...)
+	out := append([]byte(nil), sum[:size]...)
 	if isAllZero(out) {
-		out[15] = 1
-	}
-	return out
-}
-
-func deterministicSpanID(namespace, id string) []byte {
-	sum := sha256.Sum256([]byte(namespace + ":" + id))
-	out := append([]byte(nil), sum[:8]...)
-	if isAllZero(out) {
-		out[7] = 1
+		out[size-1] = 1
 	}
 	return out
 }

@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
+	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
@@ -352,6 +354,110 @@ func TestOTLPTracesRejectedAndMalformedResponses(t *testing.T) {
 		defer server.Close()
 
 		target, err := Load("sink-1", server.URL+"/v1/traces", spec, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = sender.Send(t.Context(), target, rec)
+		if DeliveryErrorCode(err) != "otlp_response" || DeliveryRejected(err) {
+			t.Fatalf("expected non-rejected otlp_response SendError, got %v", err)
+		}
+	})
+
+	t.Run("oversized response returns otlp_response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(bytes.Repeat([]byte("a"), maxDeliveryResponseBytes+1))
+		}))
+		defer server.Close()
+
+		target, err := Load("sink-1", server.URL+"/v1/traces", spec, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = sender.Send(t.Context(), target, rec)
+		if DeliveryErrorCode(err) != "otlp_response" || DeliveryRejected(err) {
+			t.Fatalf("expected non-rejected otlp_response SendError, got %v", err)
+		}
+	})
+}
+
+func TestOTLPLogsHeaderValidation(t *testing.T) {
+	spec, err := ParseSpec(contract.CreateExportSinkRequestTypeOtlpLogs, contract.CreateExportSinkRequestFormatOtlp, nil)
+	if err != nil {
+		t.Fatalf("ParseSpec(otlp_logs, otlp): %v", err)
+	}
+	if err := ValidateCredential(spec, []byte(`{"headers":{"DD-API-KEY":"secret"}}`)); err != nil {
+		t.Fatalf("valid header credential failed: %v", err)
+	}
+	if err := ValidateCredential(spec, []byte(`{"signing_secret":"not-allowed-here"}`)); err == nil || !strings.Contains(err.Error(), "otlp_logs credentials carry only headers") {
+		t.Fatalf("expected otlp_logs header-only credential error, got %v", err)
+	}
+	if err := ValidateCredential(spec, []byte(`{"headers":{"Bad Header":"secret"}}`)); err == nil {
+		t.Error("expected invalid header name to be rejected")
+	}
+	if err := ValidateCredential(spec, []byte(`{"headers":{"X-Test":"bad\r\nvalue"}}`)); err == nil {
+		t.Error("expected invalid header value to be rejected")
+	}
+
+	traceSpec, err := ParseSpec(contract.CreateExportSinkRequestTypeOtlpTraces, contract.CreateExportSinkRequestFormatOtlp, nil)
+	if err != nil {
+		t.Fatalf("ParseSpec(otlp_traces, otlp): %v", err)
+	}
+	if err := ValidateCredential(traceSpec, []byte(`{"signing_secret":"not-allowed-here"}`)); err == nil || !strings.Contains(err.Error(), "otlp_traces credentials carry only headers") {
+		t.Fatalf("expected otlp_traces header-only credential error, got %v", err)
+	}
+}
+
+func TestOTLPLogsRejectedAndMalformedResponses(t *testing.T) {
+	spec, err := ParseSpec(contract.CreateExportSinkRequestTypeOtlpLogs, contract.CreateExportSinkRequestFormatOtlp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := NewSender(loopbackTestPolicy(), func(string) string { return "" }, "inst-1")
+	rec := Record{ID: "evt-1", Stream: "requests", At: time.Now().UTC(), Data: json.RawMessage(`{"event":"test"}`)}
+
+	t.Run("partial success rejected log records returns otlp_rejected", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			encoded, _ := proto.Marshal(&collogspb.ExportLogsServiceResponse{
+				PartialSuccess: &collogspb.ExportLogsPartialSuccess{RejectedLogRecords: 1, ErrorMessage: "invalid log"},
+			})
+			w.Header().Set("Content-Type", "application/x-protobuf")
+			_, _ = w.Write(encoded)
+		}))
+		defer server.Close()
+
+		target, err := Load("sink-1", server.URL+"/v1/logs", spec, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = sender.Send(t.Context(), target, rec)
+		if DeliveryErrorCode(err) != "otlp_rejected" || !DeliveryRejected(err) {
+			t.Fatalf("expected rejected otlp_rejected SendError, got %v", err)
+		}
+	})
+
+	t.Run("invalid protobuf response returns otlp_response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("not-a-protobuf-response"))
+		}))
+		defer server.Close()
+
+		target, err := Load("sink-1", server.URL+"/v1/logs", spec, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = sender.Send(t.Context(), target, rec)
+		if DeliveryErrorCode(err) != "otlp_response" || DeliveryRejected(err) {
+			t.Fatalf("expected non-rejected otlp_response SendError, got %v", err)
+		}
+	})
+
+	t.Run("oversized response returns otlp_response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(bytes.Repeat([]byte("a"), maxDeliveryResponseBytes+1))
+		}))
+		defer server.Close()
+
+		target, err := Load("sink-1", server.URL+"/v1/logs", spec, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
