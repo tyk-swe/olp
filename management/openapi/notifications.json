@@ -1,5 +1,237 @@
 {
   "paths": {
+    "/api/v1/notifications/alerts": {
+      "get": {
+        "operationId": "list_alert_findings",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Filter findings by triage status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AlertFindingStatus"
+            }
+          },
+          {
+            "description": "Filter findings by notification event.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            }
+          },
+          {
+            "description": "Filter findings by project scope.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFindingListResponse"
+                }
+              }
+            },
+            "description": "Alert findings visible to the caller"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/alerts/count": {
+      "get": {
+        "operationId": "get_alert_findings_count",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFindingCountResponse"
+                }
+              }
+            },
+            "description": "Current open alert findings count for the caller's authorized projects"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/alerts/{alert_finding_id}": {
+      "get": {
+        "operationId": "get_alert_finding",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/AlertFindingIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFinding"
+                }
+              }
+            },
+            "description": "Alert finding"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "notifications"
+        ]
+      },
+      "patch": {
+        "operationId": "update_alert_finding",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/AlertFindingIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAlertFindingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFinding"
+                }
+              }
+            },
+            "description": "Alert finding updated"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/notifications/deliveries": {
       "get": {
         "operationId": "list_notification_deliveries",
@@ -949,6 +1181,175 @@
   },
   "components": {
     "schemas": {
+      "AlertFinding": {
+        "description": "A stateful in-app alert finding recorded when a notification rule triggers.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/NotificationEvent"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "description": "Structured event-specific evidence captured when the finding triggered or recovered.",
+            "type": "object"
+          },
+          "first_triggered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incident_key": {
+            "type": "string"
+          },
+          "last_triggered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AlertFindingStatus"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "triaged_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triaged_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triaged_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "rule_name",
+          "event",
+          "project_id",
+          "project_name",
+          "subject",
+          "incident_key",
+          "status",
+          "evidence",
+          "etag",
+          "first_triggered_at",
+          "last_triggered_at",
+          "resolved_at",
+          "triaged_by",
+          "triaged_by_email",
+          "triaged_at",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "AlertFindingCountResponse": {
+        "properties": {
+          "open_count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open_count"
+        ],
+        "type": "object"
+      },
+      "AlertFindingListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlertFinding"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AlertFindingStatus": {
+        "description": "Triage state of an in-app alert finding.",
+        "enum": [
+          "open",
+          "resolved",
+          "dismissed"
+        ],
+        "type": "string"
+      },
+      "UpdateAlertFindingRequest": {
+        "description": "Transition an alert finding between open, resolved, and dismissed states; send the latest ETag with If-Match.",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AlertFindingStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "BudgetSubjectKind": {
         "description": "Whose spend a budget.threshold rule watches.",
         "enum": [
@@ -1102,8 +1503,12 @@
             "additionalProperties": true
           },
           "destination_id": {
+            "description": "Optional external destination; omit or null for an in-app-only alert rule.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "description": "Defaults to true.",
@@ -1146,8 +1551,7 @@
         },
         "required": [
           "name",
-          "event",
-          "destination_id"
+          "event"
         ],
         "type": "object"
       },
@@ -1555,10 +1959,16 @@
           },
           "destination_id": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "destination_name": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "type": "boolean"
@@ -1851,8 +2261,12 @@
             "additionalProperties": true
           },
           "destination_id": {
+            "description": "Attach an external destination, or send null to make the rule in-app only.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "type": "boolean"

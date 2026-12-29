@@ -132,9 +132,11 @@ type recordedDelivery struct {
 
 type fakeSignalTx struct {
 	pgx.Tx
-	states     map[string]signalState
-	deliveries []recordedDelivery
-	dedupSeen  map[string]bool
+	states           map[string]signalState
+	deliveries       []recordedDelivery
+	dedupSeen        map[string]bool
+	findingsUpserted int
+	findingsResolved int
 
 	stateReads     int
 	stateWrites    int
@@ -259,6 +261,14 @@ func (f *fakeSignalTx) Exec(_ context.Context, sql string, args ...any) (pgconn.
 			inserted++
 		}
 		return pgconn.NewCommandTag(fmt.Sprintf("INSERT 0 %d", inserted)), nil
+	case upsertAlertFindingsSQL:
+		ids := args[0].([]string)
+		f.findingsUpserted += len(ids)
+		return pgconn.NewCommandTag(fmt.Sprintf("INSERT 0 %d", len(ids))), nil
+	case resolveAlertFindingsSQL:
+		ruleIDs := args[0].([]string)
+		f.findingsResolved += len(ruleIDs)
+		return pgconn.NewCommandTag(fmt.Sprintf("UPDATE %d", len(ruleIDs))), nil
 	default:
 		return pgconn.CommandTag{}, fmt.Errorf("unexpected exec: %s", sql)
 	}
@@ -341,7 +351,7 @@ func TestSignalsBatchMixedTriggersAndRecoveries(t *testing.T) {
 		recoversMissing: true,
 		announce:        announcePolicy{recoveryEvent: EventProviderCircuitClosed},
 	}, 300)
-	claimed, err := eval(context.Background(), tx, signalRule{id: "rule-1", name: "mixed", event: EventProviderCircuitOpen}, testSignalEnv(now, nil))
+	claimed, err := eval(context.Background(), tx, signalRule{id: "rule-1", name: "mixed", event: EventProviderCircuitOpen, hasDestination: true}, testSignalEnv(now, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +398,7 @@ func TestSignalsBatchQueryCountDoesNotScaleWithSubjects(t *testing.T) {
 				return readings, nil
 			},
 		}, 300)
-		if _, err := eval(context.Background(), tx, signalRule{id: "rule-1", event: EventWorkerStale}, testSignalEnv(now, nil)); err != nil {
+		if _, err := eval(context.Background(), tx, signalRule{id: "rule-1", event: EventWorkerStale, hasDestination: true}, testSignalEnv(now, nil)); err != nil {
 			t.Fatal(err)
 		}
 		return tx.totalQueries()
@@ -416,7 +426,7 @@ func TestSignalsBatchDuplicateReadings(t *testing.T) {
 			return readings, nil
 		},
 	}, 0)
-	claimed, err := eval(context.Background(), tx, signalRule{id: "rule-1", event: EventWorkerStale}, testSignalEnv(now, nil))
+	claimed, err := eval(context.Background(), tx, signalRule{id: "rule-1", event: EventWorkerStale, hasDestination: true}, testSignalEnv(now, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +463,7 @@ func TestSignalsBatchRecoversMissingAndPreservesUnknown(t *testing.T) {
 		recoversMissing: true,
 		announce:        announcePolicy{recoveryEvent: EventProviderCircuitClosed},
 	}, 300)
-	claimed, err := eval(context.Background(), tx, signalRule{id: "rule-1", event: EventProviderCircuitOpen}, testSignalEnv(now, nil))
+	claimed, err := eval(context.Background(), tx, signalRule{id: "rule-1", event: EventProviderCircuitOpen, hasDestination: true}, testSignalEnv(now, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +497,7 @@ func TestSignalsBatchRecoveryScopeLimitWarnsAndContinues(t *testing.T) {
 		},
 		recoversMissing: true,
 	}, 300)
-	claimed, err := eval(context.Background(), tx, signalRule{id: "rule-1", event: EventBudgetExhausted}, testSignalEnv(now, &logs))
+	claimed, err := eval(context.Background(), tx, signalRule{id: "rule-1", event: EventBudgetExhausted, hasDestination: true}, testSignalEnv(now, &logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,10 +514,11 @@ func TestSignalsBatchRouteLatencySilenceWindow(t *testing.T) {
 	start := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 	end := start.Add(10 * time.Minute)
 	rule := signalRule{
-		id:      "rule-latency",
-		name:    "latency",
-		event:   EventRouteLatency,
-		silence: silenceWindow{startsAt: &start, endsAt: &end},
+		id:             "rule-latency",
+		name:           "latency",
+		event:          EventRouteLatency,
+		hasDestination: true,
+		silence:        silenceWindow{startsAt: &start, endsAt: &end},
 	}
 	tx := newFakeSignalTx(nil)
 	runAt := func(at time.Time, readings []notificationSignal) int {
@@ -618,7 +629,7 @@ func TestSignalsBatchErrorsAndPolicies(t *testing.T) {
 		},
 		announce: announcePolicy{recoveryOnly: true},
 	}, 300)
-	if c, err := evalRec(context.Background(), txRec, signalRule{id: "r", event: EventProviderCircuitClosed}, testSignalEnv(now, nil)); err != nil || c != 0 || txRec.deliveryWrites != 0 || !txRec.states["p1"].active {
+	if c, err := evalRec(context.Background(), txRec, signalRule{id: "r", event: EventProviderCircuitClosed, hasDestination: true}, testSignalEnv(now, nil)); err != nil || c != 0 || txRec.deliveryWrites != 0 || !txRec.states["p1"].active {
 		t.Fatalf("recoveryOnly trigger: claimed=%d err=%v deliveryWrites=%d state=%+v", c, err, txRec.deliveryWrites, txRec.states["p1"])
 	}
 	evalRec2 := signals(signalSource{
@@ -627,7 +638,40 @@ func TestSignalsBatchErrorsAndPolicies(t *testing.T) {
 		},
 		announce: announcePolicy{recoveryOnly: true},
 	}, 300)
-	if c, err := evalRec2(context.Background(), txRec, signalRule{id: "r", event: EventProviderCircuitClosed}, testSignalEnv(now.Add(time.Minute), nil)); err != nil || c != 1 || len(txRec.deliveries) != 1 || !txRec.deliveries[0].resolved {
+	if c, err := evalRec2(context.Background(), txRec, signalRule{id: "r", event: EventProviderCircuitClosed, hasDestination: true}, testSignalEnv(now.Add(time.Minute), nil)); err != nil || c != 1 || len(txRec.deliveries) != 1 || !txRec.deliveries[0].resolved {
 		t.Fatalf("recoveryOnly recovery: claimed=%d err=%v deliveries=%+v", c, err, txRec.deliveries)
+	}
+}
+
+func TestSignalsBatchInAppOnlyWithoutDestination(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
+	tx := newFakeSignalTx(nil)
+	rule := signalRule{id: "rule-in-app", name: "in-app latency", event: EventRouteLatency, hasDestination: false}
+	evalTrigger := signals(signalSource{
+		read: func(context.Context, pgx.Tx, signalRule, signalEnv) ([]notificationSignal, error) {
+			return []notificationSignal{{subject: "route-1", reading: observedReading(true)}}, nil
+		},
+	}, 300)
+	claimed, err := evalTrigger(context.Background(), tx, rule, testSignalEnv(now, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed != 1 || tx.findingsUpserted != 1 || tx.deliveryWrites != 0 || len(tx.deliveries) != 0 {
+		t.Fatalf("trigger without destination: claimed=%d findingsUpserted=%d deliveryWrites=%d deliveries=%d",
+			claimed, tx.findingsUpserted, tx.deliveryWrites, len(tx.deliveries))
+	}
+	evalRecover := signals(signalSource{
+		read: func(context.Context, pgx.Tx, signalRule, signalEnv) ([]notificationSignal, error) {
+			return []notificationSignal{{subject: "route-1", reading: observedReading(false)}}, nil
+		},
+	}, 300)
+	claimed, err = evalRecover(context.Background(), tx, rule, testSignalEnv(now.Add(time.Minute), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed != 1 || tx.findingsResolved != 1 || tx.deliveryWrites != 0 || len(tx.deliveries) != 0 {
+		t.Fatalf("recovery without destination: claimed=%d findingsResolved=%d deliveryWrites=%d deliveries=%d",
+			claimed, tx.findingsResolved, tx.deliveryWrites, len(tx.deliveries))
 	}
 }

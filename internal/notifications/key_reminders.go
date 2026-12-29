@@ -23,6 +23,27 @@ const cancelSupersededRemindersSQL = `WITH due AS (` + keyDueSQL + `)
  SELECT 1 FROM due JOIN olp.notification_rules r ON r.subject_id=due.id
  WHERE r.id=v.rule_id AND r.event=$1 AND due.id=v.api_key_id AND due.reason=v.reason AND due.due_at=v.due_at)`
 
+const resolveSupersededKeyFindingsSQL = `WITH due AS (` + keyDueSQL + `)
+ UPDATE olp.alert_findings f SET status='resolved',resolved_at=COALESCE(f.resolved_at,now()),etag=uuidv7(),updated_at=now()
+ WHERE f.event=$1 AND f.status='open' AND NOT EXISTS(
+ SELECT 1 FROM due JOIN olp.notification_rules r ON r.id=f.rule_id
+ WHERE r.event=$1 AND r.enabled AND r.subject_kind='api_key' AND r.subject_id=due.id
+ AND r.project_id IS NOT DISTINCT FROM due.project_id
+ AND f.incident_key=('key:'||r.id::text||':'||due.id::text||':'||due.reason||':'||to_char(due.due_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+ AND due.due_at<=now()+make_interval(secs=>COALESCE((r.configuration->>'lead_time_seconds')::integer,86400)))`
+
+const upsertDueKeyFindingsSQL = `WITH due AS (` + keyDueSQL + `)
+ INSERT INTO olp.alert_findings(id,rule_id,event,project_id,subject,incident_key,status,evidence,etag,first_triggered_at,last_triggered_at,created_at,updated_at)
+ SELECT uuidv7(),r.id,$1,due.project_id,due.id::text,
+ 'key:'||r.id::text||':'||due.id::text||':'||due.reason||':'||to_char(due.due_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+ 'open',
+ jsonb_build_object('api_key_id',due.id,'api_key_name',due.name,'project_id',due.project_id,'due_at',due.due_at,'reason',due.reason),
+ uuidv7(),now(),now(),now(),now()
+ FROM due JOIN olp.notification_rules r ON r.event=$1 AND r.subject_kind='api_key' AND r.subject_id=due.id AND r.project_id IS NOT DISTINCT FROM due.project_id
+ WHERE r.enabled AND due.due_at<=now()+make_interval(secs=>COALESCE((r.configuration->>'lead_time_seconds')::integer,86400))
+ ON CONFLICT(rule_id,incident_key) DO UPDATE
+ SET evidence=EXCLUDED.evidence,last_triggered_at=now(),etag=uuidv7(),updated_at=now()`
+
 const insertDueRemindersSQL = `WITH due AS (` + keyDueSQL + `)
  INSERT INTO olp.notification_deliveries(id,rule_id,api_key_id,due_at,reason,payload,status)
  SELECT uuidv7(),r.id,due.id,due.due_at,due.reason,
@@ -44,8 +65,16 @@ func claimKeyReminders(ctx context.Context, tx pgx.Tx) (int, error) {
 	if _, err := tx.Exec(ctx, cancelSupersededRemindersSQL, EventKeyExpiring); err != nil {
 		return 0, err
 	}
+	resolved, err := tx.Exec(ctx, resolveSupersededKeyFindingsSQL, EventKeyExpiring)
+	if err != nil {
+		return 0, err
+	}
+	findings, err := tx.Exec(ctx, upsertDueKeyFindingsSQL, EventKeyExpiring)
+	if err != nil {
+		return 0, err
+	}
 	tag, err := tx.Exec(ctx, insertDueRemindersSQL, EventKeyExpiring)
-	return int(tag.RowsAffected()), err
+	return int(resolved.RowsAffected() + findings.RowsAffected() + tag.RowsAffected()), err
 }
 
 func keyReminderCurrent(ctx context.Context, tx pgx.Tx, id string) (bool, error) {

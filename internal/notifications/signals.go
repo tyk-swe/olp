@@ -102,7 +102,7 @@ func readEvaluatedRules(ctx context.Context, tx pgx.Tx) ([]evaluatedRule, error)
 func scanEvaluatedRule(row pgx.CollectableRow) (evaluatedRule, error) {
 	var rule signalRule
 	var raw json.RawMessage
-	if err := row.Scan(&rule.id, &rule.event, &rule.name, &rule.project, &raw, &rule.createdAt, &rule.silence.startsAt, &rule.silence.endsAt); err != nil {
+	if err := row.Scan(&rule.id, &rule.event, &rule.name, &rule.project, &raw, &rule.createdAt, &rule.silence.startsAt, &rule.silence.endsAt, &rule.hasDestination); err != nil {
 		return evaluatedRule{}, err
 	}
 	makeEvaluator := events[rule.event].evaluator
@@ -154,6 +154,8 @@ func signals(source signalSource, cooldownSeconds int) evaluator {
 		}
 		dirty := make(map[string]struct{})
 		var deliveries []signalDelivery
+		var findings []alertFindingUpsert
+		var resolutions []alertFindingResolution
 		apply := func(signal notificationSignal) error {
 			if signal.reading.kind == readingUnknown {
 				return nil
@@ -167,7 +169,34 @@ func signals(source signalSource, cooldownSeconds int) evaluator {
 			if !signalStateEqual(next.state, current) || next.change != quiet {
 				dirty[signal.subject] = struct{}{}
 			}
-			if !source.announce.announces(next.change) {
+			if next.change == triggered && !source.announce.recoveryOnly {
+				ev, err := marshalEvidence(signal.evidence)
+				if err != nil {
+					return err
+				}
+				findings = append(findings, alertFindingUpsert{
+					id:          env.newID(),
+					ruleID:      rule.id,
+					event:       rule.event,
+					projectID:   findingProjectID(rule.project, signal.evidence),
+					subject:     signal.subject,
+					incidentKey: signalIncidentKey(rule.id, signal.subject, next.state.incident),
+					evidence:    ev,
+					triggeredAt: env.now,
+				})
+			} else if next.change == recovered && !source.announce.recoveryOnly {
+				ev, err := marshalEvidence(signal.evidence)
+				if err != nil {
+					return err
+				}
+				resolutions = append(resolutions, alertFindingResolution{
+					ruleID:      rule.id,
+					incidentKey: signalIncidentKey(rule.id, signal.subject, next.state.incident),
+					evidence:    ev,
+					resolvedAt:  env.now,
+				})
+			}
+			if !rule.hasDestination || !source.announce.announces(next.change) {
 				return nil
 			}
 			delivery, err := buildSignalDelivery(rule, source.announce, signal, next, env)
@@ -196,7 +225,19 @@ func signals(source signalSource, cooldownSeconds int) evaluator {
 		if err := upsertSignalStates(ctx, tx, rule.id, states, dirty); err != nil {
 			return 0, err
 		}
-		return insertSignalDeliveries(ctx, tx, rule.id, deliveries)
+		upserted, err := upsertAlertFindings(ctx, tx, findings)
+		if err != nil {
+			return 0, err
+		}
+		resolved, err := resolveAlertFindings(ctx, tx, resolutions)
+		if err != nil {
+			return 0, err
+		}
+		delivered, err := insertSignalDeliveries(ctx, tx, rule.id, deliveries)
+		if err != nil {
+			return 0, err
+		}
+		return max(delivered, upserted+resolved), nil
 	}
 }
 
@@ -339,11 +380,12 @@ func (s signalState) breachIncident() int64 {
 }
 
 type signalRule struct {
-	id, name  string
-	event     Event
-	project   *string
-	createdAt time.Time
-	silence   silenceWindow
+	id, name       string
+	event          Event
+	project        *string
+	createdAt      time.Time
+	silence        silenceWindow
+	hasDestination bool
 }
 
 type notificationSignal struct {
@@ -383,9 +425,13 @@ type signalDelivery struct {
 	payload  []byte
 }
 
+func signalIncidentKey(ruleID, subject string, incident int64) string {
+	digest := sha256.Sum256([]byte(ruleID + ":" + subject))
+	return "olp:" + hex.EncodeToString(digest[:]) + ":" + strconv.FormatInt(incident, 10)
+}
+
 func buildSignalDelivery(rule signalRule, policy announcePolicy, signal notificationSignal, next signalTransition, env signalEnv) (signalDelivery, error) {
-	digest := sha256.Sum256([]byte(rule.id + ":" + signal.subject))
-	incidentKey := "olp:" + hex.EncodeToString(digest[:]) + ":" + strconv.FormatInt(next.state.incident, 10)
+	incidentKey := signalIncidentKey(rule.id, signal.subject, next.state.incident)
 	dedupKey := next.change.dedupKey(incidentKey, env.now)
 	event := policy.event(rule.event, next.change)
 	resolved := next.change == recovered
@@ -467,9 +513,10 @@ type signalPayload struct {
 }
 
 const signalRulesSQL = `SELECT r.id::text,r.event,r.name,r.project_id::text,r.configuration,r.created_at,
- CASE WHEN d.type='webhook' THEN r.silence_starts_at END, CASE WHEN d.type='webhook' THEN r.silence_ends_at END
- FROM olp.notification_rules r JOIN olp.notification_destinations d ON d.id=r.destination_id
- WHERE r.enabled AND d.enabled AND r.event=ANY($1)
+ CASE WHEN d.type='webhook' THEN r.silence_starts_at END, CASE WHEN d.type='webhook' THEN r.silence_ends_at END,
+ COALESCE(d.enabled,false)
+ FROM olp.notification_rules r LEFT JOIN olp.notification_destinations d ON d.id=r.destination_id
+ WHERE r.enabled AND r.event=ANY($1)
  ORDER BY r.id LIMIT $2`
 
 const signalClockSQL = `SELECT now()`

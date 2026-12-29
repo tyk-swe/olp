@@ -85,6 +85,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
       item('Audit log', 'audit', 'audit', { route: 'GET /api/v1/audit' }),
       item('Notifications', 'notifications', 'bell', {
         tabs: [
+          tab('Alerts', 'notifications/alerts', 'GET /api/v1/notifications/alerts'),
           tab('Destinations', 'notifications/destinations', 'GET /api/v1/notifications/destinations'),
           tab('Rules', 'notifications/rules', 'GET /api/v1/notifications/rules'),
           tab('Delivery log', 'notifications/deliveries', 'GET /api/v1/notifications/deliveries')

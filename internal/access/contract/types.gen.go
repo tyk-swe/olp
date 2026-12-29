@@ -69,6 +69,27 @@ func (e AgentToolPinClassification) Valid() bool {
 	}
 }
 
+// Defines values for AlertFindingStatus.
+const (
+	AlertFindingStatusDismissed AlertFindingStatus = "dismissed"
+	AlertFindingStatusOpen      AlertFindingStatus = "open"
+	AlertFindingStatusResolved  AlertFindingStatus = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the AlertFindingStatus enum.
+func (e AlertFindingStatus) Valid() bool {
+	switch e {
+	case AlertFindingStatusDismissed:
+		return true
+	case AlertFindingStatusOpen:
+		return true
+	case AlertFindingStatusResolved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BatchJobGuardrailSummaryAction.
 const (
 	BatchJobGuardrailSummaryActionBlockBatch BatchJobGuardrailSummaryAction = "block_batch"
@@ -2752,6 +2773,38 @@ type AgentToolPin struct {
 
 // AgentToolPinClassification Operator classification of a published tool. Unclassified tools require approval.
 type AgentToolPinClassification string
+
+// AlertFinding A stateful in-app alert finding recorded when a notification rule triggers.
+type AlertFinding struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Etag      openapi_types.UUID `json:"etag"`
+
+	// Event What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
+	Event NotificationEvent `json:"event"`
+
+	// Evidence Structured event-specific evidence captured when the finding triggered or recovered.
+	Evidence         map[string]any                        `json:"evidence"`
+	FirstTriggeredAt time.Time                             `json:"first_triggered_at"`
+	Id               openapi_types.UUID                    `json:"id"`
+	IncidentKey      string                                `json:"incident_key"`
+	LastTriggeredAt  time.Time                             `json:"last_triggered_at"`
+	ProjectId        nullable.Nullable[openapi_types.UUID] `json:"project_id"`
+	ProjectName      nullable.Nullable[string]             `json:"project_name"`
+	ResolvedAt       nullable.Nullable[time.Time]          `json:"resolved_at"`
+	RuleId           openapi_types.UUID                    `json:"rule_id"`
+	RuleName         string                                `json:"rule_name"`
+
+	// Status Triage state of an in-app alert finding.
+	Status         AlertFindingStatus                    `json:"status"`
+	Subject        string                                `json:"subject"`
+	TriagedAt      nullable.Nullable[time.Time]          `json:"triaged_at"`
+	TriagedBy      nullable.Nullable[openapi_types.UUID] `json:"triaged_by"`
+	TriagedByEmail nullable.Nullable[string]             `json:"triaged_by_email"`
+	UpdatedAt      time.Time                             `json:"updated_at"`
+}
+
+// AlertFindingStatus Triage state of an in-app alert finding.
+type AlertFindingStatus string
 
 // AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
 type AttributionBudgets map[string]map[string]BudgetPolicy

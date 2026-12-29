@@ -8,8 +8,10 @@
   import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import Sidebar from '#lib/shell/Sidebar.svelte';
+  import AlertBell from '#lib/features/notifications/AlertBell.svelte';
   import { notify, toasts } from '#lib/components/toasts.svelte.js';
   import { breadcrumbs, paletteEntries } from '#lib/shell/navigation.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
 
   let {
     children,
@@ -26,6 +28,8 @@
   } = $props();
 
   const services = useServiceCapabilities();
+  const access = useRole();
+  const canViewAlerts = $derived(access.allows('GET /api/v1/notifications/alerts/count'));
   const capabilityVisibility = $derived({
     agentsActive: services.agentsActive,
     codeModeActive: services.codeModeActive
@@ -74,7 +78,7 @@
   <div class="rail-cell"><aside class="rail">{@render sidebar()}</aside></div>
 
   <div class="column">
-    <header class="topbar" class:bare={crumbs.length < 2}>
+    <header class="topbar" class:bare={crumbs.length < 2 && !canViewAlerts}>
       <Button
         class="menu-button"
         variant="quiet"
@@ -114,9 +118,12 @@
           </ol>
         </nav>
       {/if}
-      <Button class="search-button" variant="quiet" icon aria-label="Search the console" onclick={openSearch}>
-        <NavIcon name="search" />
-      </Button>
+      <div class="topbar-actions">
+        <AlertBell />
+        <Button class="search-button" variant="quiet" icon aria-label="Search the console" onclick={openSearch}>
+          <NavIcon name="search" />
+        </Button>
+      </div>
     </header>
 
     <main id="main-content" tabindex="-1">
@@ -252,7 +259,10 @@
   .mobile-brand {
     display: none;
   }
-  .topbar :global(.search-button) {
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
     margin-left: auto;
   }
   main {
