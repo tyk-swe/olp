@@ -812,6 +812,61 @@
           "weekly": {
             "$ref": "#/components/schemas/BudgetGroupBudgetWindowResponse"
           },
+          "total": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "accrued",
+                  "limit",
+                  "remaining",
+                  "reset_at"
+                ],
+                "properties": {
+                  "accrued": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "remaining": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reset_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "window_ends_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "budget_duration": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime or custom-duration total spend window when total_cost_limit is configured."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -980,6 +1035,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -992,9 +1062,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "required": [
@@ -1109,6 +1195,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -1121,9 +1222,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "required": [
@@ -1205,6 +1322,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -1217,9 +1349,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "./shared.json#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "./shared.json#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "type": "object"

@@ -3,15 +3,21 @@ package limits
 import "github.com/google/uuid"
 
 type CostBudget struct {
-	Owner          Owner
-	Daily          *string
-	Weekly         *string
-	Monthly        *string
-	Total          *string
-	BudgetDuration *string
-	Increases      string
-	Estimate       *Estimate
-	Soft           bool
+	Owner                     Owner
+	Daily                     *string
+	Weekly                    *string
+	Monthly                   *string
+	Total                     *string
+	BudgetDuration            *string
+	Increases                 string
+	Estimate                  *Estimate
+	Soft                      bool
+	EnforcementMode           string
+	ThrottlePercent           int
+	ThrottleRequestsPerMinute *int64
+	ThrottleTokensPerMinute   *int64
+	RolloverOverspend         bool
+	RolloverUnusedCap         *string
 }
 
 type Estimate struct {
@@ -85,7 +91,13 @@ func (b *CostBudget) Holding(amount, requestID string) *CostBudget {
 	return &CostBudget{
 		Owner: b.Owner, Daily: b.Daily, Weekly: b.Weekly, Monthly: b.Monthly,
 		Total: b.Total, BudgetDuration: b.BudgetDuration, Increases: b.Increases,
-		Estimate: &Estimate{Amount: amount, RequestID: requestID},
-		Soft:     b.Soft,
+		Estimate:                  &Estimate{Amount: amount, RequestID: requestID},
+		Soft:                      b.Soft,
+		EnforcementMode:           b.EnforcementMode,
+		ThrottlePercent:           b.ThrottlePercent,
+		ThrottleRequestsPerMinute: b.ThrottleRequestsPerMinute,
+		ThrottleTokensPerMinute:   b.ThrottleTokensPerMinute,
+		RolloverOverspend:         b.RolloverOverspend,
+		RolloverUnusedCap:         b.RolloverUnusedCap,
 	}
 }

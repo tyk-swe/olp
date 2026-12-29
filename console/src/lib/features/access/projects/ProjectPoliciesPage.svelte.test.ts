@@ -74,6 +74,7 @@ function projectFixtures(role: 'manager' | 'viewer' = 'manager') {
     [`GET /api/v1/projects/${projectId}/catalog`]: { enabled: false, prices_public: false, etag: 'pub-etag' },
     [`GET /api/v1/projects/${projectId}/route-groups`]: { groups: { chat: ['alpha'] }, etag: 'rg-etag' },
     [`GET /api/v1/projects/${projectId}/end-user-policy`]: { policy: {}, etag: 'eu-etag' },
+    [`GET /api/v1/projects/${projectId}/end-users`]: { items: [], next_cursor: null },
     [`GET /api/v1/projects/${projectId}/attribution-policy`]: { policy: {}, etag: 'attr-etag' },
     [`GET /api/v1/projects/${projectId}/budget`]: {
       policy: null,

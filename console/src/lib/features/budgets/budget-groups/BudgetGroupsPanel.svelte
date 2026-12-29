@@ -73,6 +73,7 @@
   function createdGroupSnapshot(id: string, etag: string, input: CreateBudgetGroupInput): BudgetGroup {
     const now = new Date().toISOString();
     return {
+      ...input,
       id,
       etag,
       name: input.name,
@@ -89,6 +90,8 @@
       daily_cost_limit: input.daily_cost_limit ?? null,
       weekly_cost_limit: input.weekly_cost_limit ?? null,
       monthly_cost_limit: input.monthly_cost_limit ?? null,
+      total_cost_limit: input.total_cost_limit ?? null,
+      budget_duration: input.budget_duration ?? null,
       cost_basis: input.cost_basis ?? 'cost',
       enforcement_mode: input.enforcement_mode ?? 'hard',
       budget: {
@@ -155,6 +158,7 @@
         if (editingGroup?.id === payload.group.id) {
           editingGroup = {
             ...editingGroup,
+            ...payload.input,
             etag: updated.etag,
             name: payload.input.name ?? editingGroup.name,
             limit_template:
@@ -183,6 +187,14 @@
               payload.input.monthly_cost_limit !== undefined
                 ? payload.input.monthly_cost_limit
                 : editingGroup.monthly_cost_limit,
+            total_cost_limit:
+              payload.input.total_cost_limit !== undefined
+                ? payload.input.total_cost_limit
+                : editingGroup.total_cost_limit,
+            budget_duration:
+              payload.input.budget_duration !== undefined
+                ? payload.input.budget_duration
+                : editingGroup.budget_duration,
             cost_basis: payload.input.cost_basis ?? editingGroup.cost_basis,
             enforcement_mode: payload.input.enforcement_mode ?? editingGroup.enforcement_mode
           };
@@ -261,6 +273,7 @@
       'Daily',
       'Weekly',
       'Monthly',
+      'Total',
       'Basis',
       'Mode',
       'Unpriced',
@@ -301,12 +314,28 @@
           resets {formatDate(group.budget.monthly.reset_at)}
         </small>
       </td><td>
+        {#if group.budget.total}{formatBudget(group.budget.total.accrued)} / {group.budget.total.limit === null
+            ? 'No limit'
+            : formatBudget(group.budget.total.limit)}<br /><small>
+            {#if group.budget.total.window_ends_at}
+              resets {formatDate(group.budget.total.window_ends_at)}{#if group.budget.total.budget_duration}
+                ({group.budget.total.budget_duration}){/if}
+            {:else}
+              Lifetime
+            {/if}
+          </small>{:else}—{/if}
+      </td><td>
         {group.budget.cost_basis === 'charge' ? 'Charge' : 'Cost'}
       </td><td>
         {#if group.enforcement_mode === 'soft'}
           <StatusBadge label="Soft cap" tone="warning" />
+        {:else if group.enforcement_mode === 'throttle'}
+          <StatusBadge label="Throttle" tone="warning" />
         {:else}
           Hard cap
+        {/if}
+        {#if group.rollover_overspend || group.rollover_unused_cap != null}
+          <small>Rollover enabled</small>
         {/if}
       </td><td>
         {formatInteger(group.budget.unpriced_attempts)}

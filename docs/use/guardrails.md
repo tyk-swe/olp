@@ -192,6 +192,27 @@ The OpenAI surface scans `purpose=batch` JSONL uploads with `input` checks and b
 
 Use `X-OLP-Batch-Guardrail-Action` to request the same or a stricter action. From least to most restrictive, the choices are `monitor`, `redact_line`, `drop_line` and `block_batch`. A weaker action returns HTTP 400 `guardrail_action_downgrade_forbidden`. Dropping every line of an upload returns HTTP 400 `guardrail_blocked`.
 
+| Action | Effect |
+| --- | --- |
+| `monitor` | Record findings and keep the original lines. |
+| `redact_line` | Apply the configured text substitutions. A blocking verdict without usable redactions stops the batch. |
+| `drop_line` | Remove affected records and retain the remaining lines in order. |
+| `block_batch` | Refuse the file on an enforcing block or required transformation. |
+
+An unknown header value returns 400 `invalid_request`. Each JSONL line may
+contain up to 1 MiB before its LF or CRLF delimiter. Clean files keep their
+original bytes. When an input line changes, strict uploads bind the new
+size and SHA-256 digest to the retained source. A digest or length mismatch
+fails strict validation.
+
+The `guardrail_summary` records the action, phase and counts of scanned,
+flagged, blocked, dropped and redacted lines. Up to 25 sample triggers
+identify the line, custom ID, guardrail revision, outcome and categories
+without storing matching text. For [management previews and downloads](../operate/automation.md#batch-jobs-management),
+the active policy applies to the output stream. Error files bypass output
+scanning. Retry submissions recheck the selected lines against current
+input rules.
+
 ## Apply API, evidence, CI fixtures, and promotion
 
 - **Standalone Apply**: `POST /v1/guardrails/apply` requires the `guardrails` API-key scope and evaluates `{policy_revision_id, phase, segments}` synchronously, including for `output_async`. Use a policy revision from the key’s project and unique segment IDs. Authenticate with `Authorization: Bearer` or `Api-Key`. With both headers absent, `X-Api-Key` also works. The result is HTTP 200 with `{blocked, segments, decisions}` even for a blocked verdict. Evaluation runs under the key's [attribution](access.md#attribution-requirements-and-pinned-labels) and [end-user](access.md#end-user-identity) policies (OpenAPI and SDKs in [`guardrails/`](../../guardrails)).

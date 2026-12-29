@@ -314,6 +314,7 @@ Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace e
 | `olp_cache_requests_total` | Counter | `route`, `result` (plus opt-in tenant labels) | Response cache lookup counts by result |
 | `olp_cache_bytes_stored_total` | Counter | `route` (plus opt-in tenant labels) | Response payload bytes written to the response cache |
 | `olp_cache_errors_total` | Counter | `route` (plus opt-in tenant labels) | Response cache operations that encountered backend failures |
+| `olp_cache_writes_dropped_total` | Counter | `route` (plus opt-in tenant labels) | Eligible writes skipped when all eight background slots are busy or the gateway is shutting down |
 | `olp_metrics_series_active` | Gauge | None | Business metric sample series currently admitted under `OLP_METRICS_SERIES_CAP` |
 | `olp_metrics_series_overflow_total` | Counter | None | Observations refused because admitting new series would exceed the series cap |
 
@@ -392,6 +393,7 @@ The private `/health/ready` and `/metrics` responses include `X-Olp-Observabilit
 | `olp_distributed_limiter_available` | Gauge | None | `1` when a healthy Valkey distributed limiter connection is installed, `0` otherwise |
 | `olp_limits_fail_open_total` | Counter | None | Rate- or concurrency-limited requests admitted without a lease under the fail-open outage policy |
 | `olp_key_budget_rejections_total` | Counter | `window` | Hard budget rejections and soft cost exhaustion events when a cost budget (`daily`, `weekly`, or `monthly`) was exhausted or could not hold the request's estimated cost |
+| `olp_key_budget_throttled_total` | Counter | `window` | Requests admitted under a throttled cost budget (`daily`, `weekly`, `monthly`, or `total`) after cost exhaustion in `throttle` enforcement mode |
 | `olp_open_target_circuits` | Gauge | None | Number of upstream target circuits currently open or half-open |
 
 #### Media spool and reconciliation metrics

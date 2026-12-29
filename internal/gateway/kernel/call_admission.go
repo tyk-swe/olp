@@ -41,7 +41,7 @@ func (s *Admission) reserveSystemBudgets(ctx context.Context, x *Run) *fault.Err
 		}
 	}
 	var failure *fault.Error
-	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, applicable, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, applicable), costChecked)
+	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, applicable, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, applicable), x.Input.estimate, costChecked)
 	return failure
 }
 

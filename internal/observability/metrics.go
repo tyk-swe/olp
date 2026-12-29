@@ -43,6 +43,7 @@ var (
 	limiterAvailable = metric.Gauge("olp_distributed_limiter_available", "Whether a Valkey limiter connection is installed.")
 	limitsFailOpen   = metric.Counter("olp_limits_fail_open_total", "Rate- or concurrency-limited requests admitted without a lease under the fail-open outage policy.")
 	budgetRejections = metric.Counter("olp_key_budget_rejections_total", "API-key requests rejected because a cost budget was exhausted or could not hold the request's estimated cost.", "window")
+	budgetThrottled  = metric.Counter("olp_key_budget_throttled_total", "Requests admitted under throttled rate limits after a cost budget was exhausted.", "window")
 	openCircuits     = metric.Gauge("olp_open_target_circuits", "Number of target circuits currently open or half-open.")
 	shadowRequests   = metric.Counter("olp_shadow_requests_total", "Shadow attempts mirrored, or dropped because the shadow pool was full.", "outcome")
 
@@ -186,9 +187,10 @@ func metadataMetrics(s *Sources, consumer *completeness.ConsumerStatus, epochs *
 }
 
 func gatewayMetrics(gateway gatewayCounters) []prometheus.Metric {
-	var failOpen, daily, weekly, monthly, circuits, mirrored, shadowDropped int64
+	var failOpen, daily, weekly, monthly, throttleDaily, throttleWeekly, throttleMonthly, throttleTotal, circuits, mirrored, shadowDropped int64
 	if gateway != nil {
 		failOpen, daily, weekly, monthly = gateway.LimiterCounts()
+		throttleDaily, throttleWeekly, throttleMonthly, throttleTotal = gateway.BudgetThrottleCounts()
 		circuits = gateway.OpenCircuits()
 		mirrored, shadowDropped = gateway.ShadowCounts()
 	}
@@ -197,6 +199,10 @@ func gatewayMetrics(gateway gatewayCounters) []prometheus.Metric {
 		budgetRejections.Sample(float64(daily), "daily"),
 		budgetRejections.Sample(float64(weekly), "weekly"),
 		budgetRejections.Sample(float64(monthly), "monthly"),
+		budgetThrottled.Sample(float64(throttleDaily), "daily"),
+		budgetThrottled.Sample(float64(throttleWeekly), "weekly"),
+		budgetThrottled.Sample(float64(throttleMonthly), "monthly"),
+		budgetThrottled.Sample(float64(throttleTotal), "total"),
 		openCircuits.Sample(float64(circuits)),
 		shadowRequests.Sample(float64(mirrored), "mirrored"),
 		shadowRequests.Sample(float64(shadowDropped), "dropped"),

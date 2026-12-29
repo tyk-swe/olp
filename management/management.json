@@ -20312,6 +20312,460 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/end-users": {
+      "get": {
+        "operationId": "list_project_end_users",
+        "tags": [
+          "projects"
+        ],
+        "summary": "List project end-user registry entries",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search by raw end-user identifier (hashed server-side) or 64-character lowercase SHA-256 digest.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "limit_template",
+            "in": "query",
+            "description": "Filter by assigned project limit template name.",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "blocked",
+            "in": "query",
+            "description": "Filter by blocked status.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated project end-user registry records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEndUserListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        }
+      },
+      "post": {
+        "operationId": "upsert_project_end_user",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Create or update a project end-user assignment by raw ID or digest",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "keys"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectEndUserUpsertRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated project end-user record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEndUser"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created project end-user record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEndUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/end-users/bulk": {
+      "post": {
+        "operationId": "bulk_upsert_project_end_users",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Bulk create or update project end-user assignments",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "keys"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectEndUserBulkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Upserted project end-user records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEndUserBulkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/end-users/{end_user_digest}": {
+      "get": {
+        "operationId": "get_project_end_user",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Read a project end-user registry record",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "name": "end_user_digest",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project end-user record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEndUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_project_end_user",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Replace or create a project end-user registry record by digest",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "name": "end_user_digest",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "keys"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectEndUserPutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated project end-user record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEndUser"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created project end-user record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEndUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_project_end_user",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Delete a project end-user registry record",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "name": "end_user_digest",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "keys"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Project end-user record deleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/limit-templates": {
       "get": {
         "operationId": "get_project_limit_templates",
@@ -37443,6 +37897,46 @@
               }
             }
           },
+          "total": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "accrued",
+                  "window_ends_at"
+                ],
+                "properties": {
+                  "accrued": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "window_ends_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "budget_duration": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime or custom-duration total spend window when total_cost_limit is configured."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -38149,9 +38643,10 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
           },
           "forbid_response_cache": {
             "type": "boolean",
@@ -38189,6 +38684,21 @@
               "string",
               "null"
             ]
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "required": [
@@ -39039,7 +39549,7 @@
             "$ref": "#/components/schemas/BudgetPolicy"
           }
         },
-        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
+        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
       },
       "AttributionPolicy": {
         "type": "object",
@@ -39909,6 +40419,61 @@
           "weekly": {
             "$ref": "#/components/schemas/BudgetGroupBudgetWindowResponse"
           },
+          "total": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "accrued",
+                  "limit",
+                  "remaining",
+                  "reset_at"
+                ],
+                "properties": {
+                  "accrued": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "remaining": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reset_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "window_ends_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "budget_duration": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[1-9][0-9]*(m|h|d|w)$"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime or custom-duration total spend window when total_cost_limit is configured."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -40077,6 +40642,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -40089,9 +40669,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "required": [
@@ -40486,6 +41082,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -40498,11 +41109,40 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         }
+      },
+      "BudgetRolloverOverspend": {
+        "type": "boolean",
+        "default": false,
+        "description": "Carry overspend forward as opening spend in the next budget window. Requires a recurring budget."
+      },
+      "BudgetRolloverUnusedCap": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[0-9]{1,12}(?:\\.[0-9]{1,12})?$",
+        "description": "Maximum unused budget amount carried into the next window. Requires a daily, weekly, monthly or custom-duration budget. Null disables unused carryover."
       },
       "BudgetSubjectKind": {
         "description": "Whose spend a budget.threshold rule watches.",
@@ -40578,6 +41218,35 @@
           "currency"
         ],
         "type": "object"
+      },
+      "BudgetThrottlePercent": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 99,
+        "description": "Required in throttle mode. After budget exhaustion each configured request and token rate is reduced to this percentage of its base value, with a minimum of one."
+      },
+      "BudgetThrottleRequestsPerMinute": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 2147483647,
+        "description": "Fallback requests per minute after budget exhaustion if no base request rate is configured. Only valid in throttle mode."
+      },
+      "BudgetThrottleTokensPerMinute": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "int64",
+        "minimum": 1,
+        "maximum": 9007199254740991,
+        "description": "Fallback tokens per minute after budget exhaustion if no base token rate is configured. Only valid in throttle mode."
       },
       "BudgetWindowKind": {
         "description": "The UTC window a budget.threshold rule watches.",
@@ -48435,9 +49104,10 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
           },
           "forbid_response_cache": {
             "type": "boolean",
@@ -48468,6 +49138,21 @@
                 "type": "null"
               }
             ]
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "required": [
@@ -48564,6 +49249,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -48576,9 +49276,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "required": [
@@ -50615,6 +51331,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -50627,9 +51358,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         }
       },
@@ -54749,30 +55496,10 @@
         ]
       },
       "KeyScopedLimits": {
-        "description": "Per-route or per-model limits on one API key. Total budgets apply only to key-scoped accounts.",
+        "description": "Per-route or per-model limits on one API key.",
         "allOf": [
           {
             "$ref": "#/components/schemas/EndUserLimits"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "total_cost_limit": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
-              },
-              "budget_duration": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "pattern": "^[1-9][0-9]*(m|h|d|w)$",
-                "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
-              }
-            }
           }
         ]
       },
@@ -62678,6 +63405,102 @@
         ],
         "type": "object"
       },
+      "ProjectEndUser": {
+        "type": "object",
+        "required": [
+          "end_user_digest",
+          "limit_template",
+          "limits",
+          "effective_limits",
+          "blocked",
+          "etag",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "end_user_digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "limit_template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/EndUserLimits"
+          },
+          "effective_limits": {
+            "$ref": "#/components/schemas/EndUserLimits"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ProjectEndUserBulkRequest": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/ProjectEndUserUpsertRequest"
+            }
+          }
+        }
+      },
+      "ProjectEndUserBulkResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectEndUser"
+            }
+          }
+        }
+      },
+      "ProjectEndUserListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectEndUser"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ProjectEndUserPolicy": {
         "type": "object",
         "required": [
@@ -62698,6 +63521,51 @@
           "etag": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ProjectEndUserPutRequest": {
+        "type": "object",
+        "properties": {
+          "limit_template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/EndUserLimits"
+          },
+          "blocked": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProjectEndUserUpsertRequest": {
+        "type": "object",
+        "properties": {
+          "end_user_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Raw end-user identifier. Hashed server-side with the installation AuthKey and never stored."
+          },
+          "end_user_digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "64-character lowercase SHA-256 project-scoped end-user digest."
+          },
+          "limit_template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/EndUserLimits"
+          },
+          "blocked": {
+            "type": "boolean"
           }
         }
       },
@@ -67864,9 +68732,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "type": "object"
@@ -73276,9 +74160,10 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
           },
           "forbid_response_cache": {
             "type": "boolean",
@@ -73309,6 +74194,21 @@
                 "type": "null"
               }
             ]
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "type": "object"
@@ -73370,6 +74270,21 @@
             ],
             "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
           },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset."
+          },
+          "budget_duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*(m|h|d|w)$",
+            "description": "Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit."
+          },
           "cost_basis": {
             "type": "string",
             "enum": [
@@ -73382,9 +74297,25 @@
             "type": "string",
             "enum": [
               "hard",
-              "soft"
+              "soft",
+              "throttle"
             ],
-            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
+          },
+          "throttle_percent": {
+            "$ref": "#/components/schemas/BudgetThrottlePercent"
+          },
+          "throttle_requests_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleRequestsPerMinute"
+          },
+          "throttle_tokens_per_minute": {
+            "$ref": "#/components/schemas/BudgetThrottleTokensPerMinute"
+          },
+          "rollover_overspend": {
+            "$ref": "#/components/schemas/BudgetRolloverOverspend"
+          },
+          "rollover_unused_cap": {
+            "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
           }
         },
         "type": "object"

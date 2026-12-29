@@ -21,16 +21,40 @@ type AdmissionLimits struct {
 	WeeklyCostLimit   *string `json:"weekly_cost_limit"`
 	TotalCostLimit    *string `json:"total_cost_limit,omitempty"`
 	BudgetDuration    *string `json:"budget_duration,omitempty"`
-	// CostBasis is "cost" (the provider-billed amount, the default) or
+	// CostBasis is "cost" (the default, the provider-billed amount) or
 	// "charge" (what the consumer owes under its rate card).
 	CostBasis string `json:"cost_basis,omitempty"`
-	// EnforcementMode is "hard" (the default, rejects with HTTP 429) or
-	// "soft" (alert-only, accrues spend without blocking).
+	// EnforcementMode is "hard" (the default, rejects with HTTP 429),
+	// "soft" (alert-only, accrues spend without blocking), or
+	// "throttle" (scales rate limits or applies fallback rate limits after exhaustion).
 	EnforcementMode string `json:"enforcement_mode,omitempty"`
+	// ThrottlePercent scales base RPM and TPM limits (1..99) when EnforcementMode is "throttle".
+	ThrottlePercent *int `json:"throttle_percent,omitempty"`
+	// ThrottleRequestsPerMinute is an optional fallback RPM limit enforced after
+	// budget exhaustion when the boundary has no base RequestsPerMinute.
+	ThrottleRequestsPerMinute *int64 `json:"throttle_requests_per_minute,omitempty"`
+	// ThrottleTokensPerMinute is an optional fallback TPM limit enforced after
+	// budget exhaustion when the boundary has no base TokensPerMinute.
+	ThrottleTokensPerMinute *int64 `json:"throttle_tokens_per_minute,omitempty"`
+	// RolloverOverspend carries prior-window overspend debt into the next window's opening balance.
+	RolloverOverspend bool `json:"rollover_overspend,omitempty"`
+	// RolloverUnusedCap is a non-negative decimal ceiling on unused budget carried into the next window's cap.
+	RolloverUnusedCap *string `json:"rollover_unused_cap,omitempty"`
 }
 
 func (p AdmissionLimits) IsSoft() bool {
 	return p.EnforcementMode == "soft"
+}
+
+func (p AdmissionLimits) IsThrottle() bool {
+	return p.EnforcementMode == "throttle"
+}
+
+func (p AdmissionLimits) EffectiveEnforcementMode() string {
+	if p.EnforcementMode == "" {
+		return "hard"
+	}
+	return p.EnforcementMode
 }
 
 func (p AdmissionLimits) Limited() bool {
@@ -80,11 +104,11 @@ const (
 
 func (a *Authority) endUserStatus(digest string) EndUserStatus {
 	switch {
-	case a.Policy.EndUserPolicy == nil && a.ProjectEndUserPolicy == nil:
+	case !a.HasEndUserPolicy():
 		return EndUserAllowed
 	case digest == "":
 		return EndUserRequired
-	case a.Policy.EndUserPolicy.Blocks(digest) || a.ProjectEndUserPolicy.Blocks(digest):
+	case a.Policy.EndUserPolicy.Blocks(digest) || a.ProjectEndUserPolicy.Blocks(digest) || a.ProjectEndUsers.Blocks(digest):
 		return EndUserBlocked
 	default:
 		return EndUserAllowed
@@ -108,6 +132,17 @@ func normalizeCostLimit(field string, value *string) (*string, error) {
 	return &amount, nil
 }
 
+func normalizeNonNegativeAmount(field string, value *string) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	amount := strings.TrimSpace(*value)
+	if !pricing.ValidAmount(amount) {
+		return nil, invalid(field, "Use a non-negative decimal amount with at most 12 integer and 12 fractional digits.")
+	}
+	return &amount, nil
+}
+
 func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	if !limits.ValidRequestLimit(policy.RequestsPerMinute) {
 		return AdmissionLimits{}, invalid("requests_per_minute", "Use a positive integer of at most 2147483647.")
@@ -118,11 +153,38 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	if !limits.ValidTokenLimit(policy.TokensPerMinute) {
 		return AdmissionLimits{}, invalid("tokens_per_minute", "Use a positive integer of at most 9007199254740991.")
 	}
+	if !limits.ValidRequestLimit(policy.ThrottleRequestsPerMinute) {
+		return AdmissionLimits{}, invalid("throttle_requests_per_minute", "Use a positive integer of at most 2147483647.")
+	}
+	if !limits.ValidTokenLimit(policy.ThrottleTokensPerMinute) {
+		return AdmissionLimits{}, invalid("throttle_tokens_per_minute", "Use a positive integer of at most 9007199254740991.")
+	}
 	if policy.CostBasis != "" && policy.CostBasis != "cost" && policy.CostBasis != "charge" {
 		return AdmissionLimits{}, invalid("cost_basis", `The cost basis must be "cost" or "charge".`)
 	}
-	if policy.EnforcementMode != "" && policy.EnforcementMode != "hard" && policy.EnforcementMode != "soft" {
-		return AdmissionLimits{}, invalid("enforcement_mode", `The enforcement mode must be "hard" or "soft".`)
+	if policy.EnforcementMode != "" && policy.EnforcementMode != "hard" && policy.EnforcementMode != "soft" && policy.EnforcementMode != "throttle" {
+		return AdmissionLimits{}, invalid("enforcement_mode", `The enforcement mode must be "hard", "soft", or "throttle".`)
+	}
+	if policy.ThrottlePercent != nil && (*policy.ThrottlePercent < 1 || *policy.ThrottlePercent > 99) {
+		return AdmissionLimits{}, invalid("throttle_percent", "Use an integer from 1 to 99.")
+	}
+	if policy.EnforcementMode != "throttle" {
+		if policy.ThrottlePercent != nil {
+			return AdmissionLimits{}, invalid("throttle_percent", `throttle_percent requires enforcement_mode "throttle".`)
+		}
+		if policy.ThrottleRequestsPerMinute != nil {
+			return AdmissionLimits{}, invalid("throttle_requests_per_minute", `throttle_requests_per_minute requires enforcement_mode "throttle".`)
+		}
+		if policy.ThrottleTokensPerMinute != nil {
+			return AdmissionLimits{}, invalid("throttle_tokens_per_minute", `throttle_tokens_per_minute requires enforcement_mode "throttle".`)
+		}
+	} else {
+		if policy.ThrottlePercent == nil {
+			return AdmissionLimits{}, invalid("throttle_percent", "Throttle mode requires throttle_percent between 1 and 99.")
+		}
+		if policy.RequestsPerMinute == nil && policy.TokensPerMinute == nil && policy.ThrottleRequestsPerMinute == nil && policy.ThrottleTokensPerMinute == nil {
+			return AdmissionLimits{}, invalid("enforcement_mode", "Throttle mode requires at least one base or fallback RPM or TPM rate limit.")
+		}
 	}
 	daily, err := normalizeCostLimit("daily_cost_limit", policy.DailyCostLimit)
 	if err != nil {
@@ -153,26 +215,37 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 			duration = &trimmed
 		}
 	}
-	return AdmissionLimits{
-		RequestsPerMinute: policy.RequestsPerMinute,
-		TokensPerMinute:   policy.TokensPerMinute,
-		MaxConcurrency:    policy.MaxConcurrency,
-		DailyCostLimit:    daily,
-		MonthlyCostLimit:  monthly,
-		WeeklyCostLimit:   weekly,
-		TotalCostLimit:    total,
-		BudgetDuration:    duration,
-		CostBasis:         policy.CostBasis,
-		EnforcementMode:   policy.EnforcementMode,
-	}, nil
-}
-
-// Shared policies also apply to accounts whose ledgers have calendar windows only.
-func (policy AdmissionLimits) normalizedShared() (AdmissionLimits, error) {
-	if policy.TotalCostLimit != nil || policy.BudgetDuration != nil {
-		return AdmissionLimits{}, invalid("total_cost_limit", "Total budgets require an API key, route, or upstream model.")
+	rolloverUnusedCap, err := normalizeNonNegativeAmount("rollover_unused_cap", policy.RolloverUnusedCap)
+	if err != nil {
+		return AdmissionLimits{}, err
 	}
-	return policy.Normalized()
+	if policy.RolloverOverspend || rolloverUnusedCap != nil {
+		hasRecurring := daily != nil || weekly != nil || monthly != nil || (total != nil && duration != nil)
+		if !hasRecurring {
+			field := "rollover_overspend"
+			if !policy.RolloverOverspend {
+				field = "rollover_unused_cap"
+			}
+			return AdmissionLimits{}, invalid(field, "Rollover requires a recurring daily, weekly, monthly, or custom-duration budget.")
+		}
+	}
+	return AdmissionLimits{
+		RequestsPerMinute:         policy.RequestsPerMinute,
+		TokensPerMinute:           policy.TokensPerMinute,
+		MaxConcurrency:            policy.MaxConcurrency,
+		DailyCostLimit:            daily,
+		MonthlyCostLimit:          monthly,
+		WeeklyCostLimit:           weekly,
+		TotalCostLimit:            total,
+		BudgetDuration:            duration,
+		CostBasis:                 policy.CostBasis,
+		EnforcementMode:           policy.EnforcementMode,
+		ThrottlePercent:           ptr.Clone(policy.ThrottlePercent),
+		ThrottleRequestsPerMinute: ptr.Clone(policy.ThrottleRequestsPerMinute),
+		ThrottleTokensPerMinute:   ptr.Clone(policy.ThrottleTokensPerMinute),
+		RolloverOverspend:         policy.RolloverOverspend,
+		RolloverUnusedCap:         rolloverUnusedCap,
+	}, nil
 }
 
 func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
@@ -185,7 +258,7 @@ func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 	if len(p.Overrides) > 256 || len(p.Blocked) > 256 {
 		return nil, invalid("end_user_policy", "At most 256 overrides and 256 blocked digests are supported.")
 	}
-	defaults, err := p.Defaults.normalizedShared()
+	defaults, err := p.Defaults.Normalized()
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +266,7 @@ func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 		if !attribution.ValidEndUserDigest(digest) {
 			return AdmissionLimits{}, invalid("end_user_policy.overrides", "Use project-scoped SHA-256 digests as override keys.")
 		}
-		return policy.normalizedShared()
+		return policy.Normalized()
 	})
 	if err != nil {
 		return nil, err

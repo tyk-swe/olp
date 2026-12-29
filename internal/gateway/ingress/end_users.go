@@ -26,7 +26,7 @@ func (g *Gate) IdentifyEndUser(r *http.Request, authority keyauthority.Authority
 		return authority, nil
 	}
 	if authority.Policy.EndUserSource == nil {
-		if authority.ProjectEndUserPolicy != nil || authority.Policy.EndUserPolicy != nil {
+		if authority.HasEndUserPolicy() {
 			return keyauthority.Authority{}, fault.InvalidRequest("end_user_source_required", "This key must configure an end-user identifier source before using an end-user policy.", nil)
 		}
 		return authority, nil

@@ -758,6 +758,7 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
 
     const budgetDisclosures = [...limitsSection.querySelectorAll('details')];
     expect(budgetDisclosures.map((d) => d.querySelector('summary')?.textContent?.trim())).toEqual([
+      'Budget rollover',
       'Additional rate & budget limits',
       'Workflow run limits',
       'Templates, scoped limits & alerts'

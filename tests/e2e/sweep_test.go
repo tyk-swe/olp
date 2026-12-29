@@ -39,7 +39,7 @@ func sweepPath(pattern string, known map[string]string) string {
 			return "sweep"
 		case "provider_kind":
 			return "openai_compatible"
-		case "plugin_digest":
+		case "plugin_digest", "end_user_digest":
 			return strings.Repeat("0", 64)
 		case "trace_id":
 			return strings.ReplaceAll(uuid.NewString(), "-", "")

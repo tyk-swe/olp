@@ -11,6 +11,7 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { formatDate } from '#lib/format.js';
   import { notificationQueries } from '#lib/features/notifications/api.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { getBudget, putBudget, type AggregateBudget, type BudgetPolicy } from './api';
@@ -22,7 +23,8 @@
     type AggregateBudgetField
   } from './aggregateBudgetDraft';
   import { aggregateBudgetKeys } from './api';
-  import { costBasisLabels, enforcementModeLabels } from './limitForm';
+  import BudgetBehaviorFields from './BudgetBehaviorFields.svelte';
+  import { costBasisLabels } from './limitForm';
   import InlineThresholdAlerts from './InlineThresholdAlerts.svelte';
   import {
     formatAlertSyncFailure,
@@ -147,6 +149,8 @@
     <h2>{title}</h2>
     {#if draft.enforcement_mode === 'soft'}
       <StatusBadge label="Soft cap active" tone="warning" />
+    {:else if draft.enforcement_mode === 'throttle'}
+      <StatusBadge label="Throttle" tone="warning" />
     {/if}
   </div>
   <QueryView
@@ -172,14 +176,11 @@
             options={costBasisLabels}
             bind:value={draft.cost_basis}
           />
-          <SelectField
-            label="Enforcement mode"
-            error={action.fieldErrors.enforcement_mode}
-            hint={draft.enforcement_mode === 'soft'
-              ? 'Requests proceed past the limit; spend still accrues and alerts fire.'
-              : 'Requests are rejected with HTTP 429 once the limit is reached.'}
-            options={enforcementModeLabels}
-            bind:value={draft.enforcement_mode}
+          <BudgetBehaviorFields
+            bind:form={draft}
+            bind:mode={draft.enforcement_mode}
+            errors={action.fieldErrors}
+            modeError={action.fieldErrors.enforcement_mode}
           />
         </div>
         <div class="budget-limits-row">
@@ -206,6 +207,23 @@
             inputmode="decimal"
             placeholder="Unlimited"
             bind:value={draft.monthly_cost_limit}
+          />
+          <InputField
+            label="Total / lifetime cost limit (USD)"
+            error={action.fieldErrors.total_cost_limit}
+            hint={query.data?.usage.total
+              ? `${query.data.usage.total.accrued} USD accrued${query.data.usage.total.window_ends_at ? ` (resets ${formatDate(query.data.usage.total.window_ends_at)})` : ' (lifetime)'}.`
+              : 'Non-resetting lifetime cap unless budget duration is set.'}
+            inputmode="decimal"
+            placeholder="Unlimited"
+            bind:value={draft.total_cost_limit}
+          />
+          <InputField
+            label="Budget duration"
+            error={action.fieldErrors.budget_duration}
+            hint="Optional rolling interval (e.g. 1h, 10d, 30d; 1m–3650d). Leave blank for lifetime."
+            placeholder="Lifetime"
+            bind:value={draft.budget_duration}
           />
         </div>
       </fieldset>

@@ -57,6 +57,8 @@ it('reports each refused budget limit at the input that holds it', async () => {
       daily_cost_limit: '10',
       weekly_cost_limit: null,
       monthly_cost_limit: '20',
+      total_cost_limit: null,
+      budget_duration: null,
       cost_basis: 'cost',
       enforcement_mode: 'hard'
     }

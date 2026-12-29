@@ -55,6 +55,7 @@ type gatewayCounters interface {
 	OpenCircuits() int64
 	ShadowCounts() (mirrored, dropped int64)
 	LimiterCounts() (failOpen, daily, weekly, monthly int64)
+	BudgetThrottleCounts() (daily, weekly, monthly, total int64)
 }
 
 type metadataBuffer interface {

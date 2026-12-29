@@ -294,10 +294,25 @@ func snapshotArgs(s limits.Snapshot, durable *Durable) []string {
 		args = append(args, "", "", "", "")
 	}
 	args = append(args, switchArg(s.ForceReset))
+	revision := ""
 	if w.HasTotal && !w.TotalReconciledAt.IsZero() {
-		args = append(args, strconv.FormatInt(w.TotalReconciledAt.UnixMicro(), 10))
+		revision = strconv.FormatInt(w.TotalReconciledAt.UnixMicro(), 10)
 	}
+	args = append(args,
+		revision,
+		rolloverCreditArg(s.DailyRolloverCredit),
+		rolloverCreditArg(s.MonthlyRolloverCredit),
+		rolloverCreditArg(s.WeeklyRolloverCredit),
+		rolloverCreditArg(s.TotalRolloverCredit),
+	)
 	return args
+}
+
+func rolloverCreditArg(raw string) string {
+	if raw == "" {
+		return "0"
+	}
+	return raw
 }
 
 type SupplyQuery struct {

@@ -2,6 +2,7 @@ package budgets
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -110,6 +111,21 @@ func projectBudgetTarget(ctx context.Context, tx pgx.Tx, p authz.Principal, t Bu
 		v := labels[t.Label][t.Value]
 		return limits.AttributionBudgetID(t.ID, t.Label, t.Value), project, &v, nil
 	default:
+		var template *string
+		var custom keyauthority.AdmissionLimits
+		var blocked bool
+		err := tx.QueryRow(ctx, "SELECT limit_template,limits,blocked FROM olp.project_end_users WHERE project_id=$1 AND end_user_digest=$2", t.ID, t.EndUserDigest).Scan(&template, &custom, &blocked)
+		if err == nil {
+			entry, compileErr := keyauthority.CompileProjectEndUserEntry(templates, template, custom, blocked)
+			if compileErr != nil {
+				return "", nil, nil, compileErr
+			}
+			if entry.HasLimits {
+				return limits.EndUserProjectID(t.ID, t.EndUserDigest), project, costs(entry.Limits), nil
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return "", nil, nil, err
+		}
 		resolved, err := templates.EndUser(endUser)
 		if err != nil {
 			return "", nil, nil, err
