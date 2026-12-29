@@ -1,6 +1,5 @@
 import { flushSync } from 'svelte';
 import { beforeEach, expect, it, onTestFinished } from 'vitest';
-import { PROVIDER_RESOURCE_STATES } from '#lib/management/enums.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -51,7 +50,7 @@ it('blocks settlement writes on resources from the previous filters', async () =
   });
 });
 
-it('renders inventory primary with a State dropdown backed by PROVIDER_RESOURCE_STATES', async () => {
+it('suggests lifecycle states and accepts provider-specific resource filters', async () => {
   const seenUrls: URL[] = [];
   serve(
     (request) => {
@@ -74,14 +73,18 @@ it('renders inventory primary with a State dropdown backed by PROVIDER_RESOURCE_
   expect(target.textContent).not.toContain('Native resources');
 
   const filters = target.querySelector<HTMLFormElement>('form[aria-label="Provider resource filters"]')!;
-  const stateSelect = findControl(filters, 'State', HTMLSelectElement);
-  const optionValues = [...stateSelect.options].map((opt) => opt.value).filter(Boolean);
-  expect(optionValues).toEqual([...PROVIDER_RESOURCE_STATES]);
-
-  setFieldValue(stateSelect, 'active');
+  const stateInput = findControl(filters, 'State', HTMLInputElement);
+  const states = [...filters.querySelectorAll<HTMLOptionElement>('datalist#resource-states option')].map(
+    (opt) => opt.value
+  );
+  expect(states).toEqual(expect.arrayContaining(['active', 'uncertain', 'conflict']));
+  expect(stateInput.getAttribute('list')).toBe('resource-states');
+  setFieldValue(stateInput, ' upstream_pending ');
   filters.requestSubmit();
 
-  await eventually(() => expect(seenUrls.some((url) => url.searchParams.get('state') === 'active')).toBe(true));
+  await eventually(() =>
+    expect(seenUrls.some((url) => url.searchParams.get('state') === 'upstream_pending')).toBe(true)
+  );
 });
 
 it('opens row drawer pre-filled, persists session key across agent and native rows, and clears on principal change', async () => {

@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
@@ -11,7 +12,7 @@
   import { apiKeyOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import { PROVIDER_RESOURCE_KINDS, PROVIDER_RESOURCE_STATES } from '#lib/management/enums.js';
+  import { PROVIDER_RESOURCE_KINDS } from '#lib/management/enums.js';
   import { errorMessage } from '#lib/management/http.js';
   import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
@@ -20,12 +21,38 @@
   import { useSectionHeaderActions } from './sectionHeader';
 
   type ResourceKind = NonNullable<ProviderResourceFilters['kind']>;
-  type ResourceState = NonNullable<ProviderResourceFilters['state']>;
+  // Provider states are open-ended. Offer common values without excluding
+  // native states or unresolved batch submissions.
+  const stateSuggestions = [
+    'active',
+    'created',
+    'ready',
+    'processed',
+    'queued',
+    'validating',
+    'in_progress',
+    'running',
+    'finalizing',
+    'completed',
+    'succeeded',
+    'failed',
+    'cancelling',
+    'cancelled',
+    'expired',
+    'deleted',
+    'submitting',
+    'submission_unknown',
+    'conflict',
+    'uncertain',
+    'not_accepted',
+    'dispatching',
+    'outcome_unknown'
+  ];
 
   let drawer = $state<{ resourceId: string | null; mode: ResourceDrawerMode } | null>(null);
   let kind = $state<ResourceKind | ''>('');
   let route = $state('');
-  let resourceState = $state<ResourceState | ''>('');
+  let resourceState = $state('');
   let apiKeyId = $state('');
   let providerId = $state('');
 
@@ -62,7 +89,7 @@
       limit: DEFAULT_PAGE_SIZE,
       kind: kind || undefined,
       route: route.trim() || undefined,
-      state: resourceState || undefined,
+      state: resourceState.trim() || undefined,
       api_key_id: apiKeyId.trim() || undefined,
       provider_id: providerId.trim() || undefined
     };
@@ -104,12 +131,12 @@
       <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="All routes" bind:value={route} />
     {/snippet}
   </FormField>
-  <SelectField
-    label="State"
-    placeholder="All states"
-    options={PROVIDER_RESOURCE_STATES.map((value) => ({ value, label: stateTitle(value) }))}
-    bind:value={resourceState}
-  />
+  <InputField label="State" list="resource-states" placeholder="All states" bind:value={resourceState} />
+  <datalist id="resource-states">
+    {#each stateSuggestions as value (value)}
+      <option {value}>{stateTitle(value)}</option>
+    {/each}
+  </datalist>
   <FormField label="API key">
     {#snippet control(attributes)}
       <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All keys" bind:value={apiKeyId} />
