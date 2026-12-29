@@ -74,8 +74,10 @@ func AddEndUserDelta(ctx context.Context, tx pgx.Tx, keyID, digest string, d Del
 }
 
 func addEndUserAccountDelta(ctx context.Context, tx pgx.Tx, accountID string, keyID, projectID *string, digest string, d Delta) ([]limits.Snapshot, error) {
-	tag, err := tx.Exec(ctx, `INSERT INTO olp.end_user_accounts (id,api_key_id,project_id,end_user_digest)
-			VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO NOTHING`, accountID, keyID, projectID, digest)
+	// Ingestion can occur after the first charged attempt. Its observation
+	// must fall inside the new account's first total window.
+	tag, err := tx.Exec(ctx, `INSERT INTO olp.end_user_accounts (id,api_key_id,project_id,end_user_digest,created_at)
+            VALUES ($1,$2,$3,$4,LEAST(now(),$5::timestamptz)) ON CONFLICT (id) DO NOTHING`, accountID, keyID, projectID, digest, d.ObservedAt)
 	if err != nil {
 		return nil, err
 	}

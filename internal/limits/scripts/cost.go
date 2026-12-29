@@ -298,8 +298,13 @@ func snapshotArgs(s limits.Snapshot, durable *Durable) []string {
 	if w.HasTotal && !w.TotalReconciledAt.IsZero() {
 		revision = strconv.FormatInt(w.TotalReconciledAt.UnixMicro(), 10)
 	}
+	args = append(args, revision)
+	// Debit refreshes and event deltas only project accrued spend. An
+	// omitted adjustment must leave a current window's credit intact.
+	if !s.ForceReset && s.DailyRolloverCredit == "" && s.WeeklyRolloverCredit == "" && s.MonthlyRolloverCredit == "" && s.TotalRolloverCredit == "" {
+		return args
+	}
 	args = append(args,
-		revision,
 		rolloverCreditArg(s.DailyRolloverCredit),
 		rolloverCreditArg(s.MonthlyRolloverCredit),
 		rolloverCreditArg(s.WeeklyRolloverCredit),

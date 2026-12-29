@@ -404,6 +404,10 @@
             {/snippet}
           </FormField>
         {:else}
+          <p class="section-help">
+            Before adding the first end user, configure an end-user identifier source on every serving key in this project.
+            Requests without an identifier will be rejected.
+          </p>
           <InputField
             label="End-user ID or SHA-256 hash"
             hint="Enter a raw customer ID (hashed server-side, never stored) or a 64-character lowercase SHA-256 hash."

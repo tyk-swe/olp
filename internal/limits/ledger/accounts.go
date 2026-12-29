@@ -47,21 +47,6 @@ func AnchorAggregateTotal(ctx context.Context, tx pgx.Tx, accountID string, enab
 	return err
 }
 
-// AnchorEndUserTotal sets total_anchor_at on existing end-user accounts for a
-// key or project that do not yet have an explicit anchor when total_cost_limit
-// is first enabled.
-func AnchorEndUserTotal(ctx context.Context, tx pgx.Tx, keyID, projectID *string) error {
-	if keyID != nil {
-		_, err := tx.Exec(ctx, `UPDATE olp.end_user_accounts SET total_anchor_at=now() WHERE api_key_id=$1 AND total_anchor_at IS NULL`, *keyID)
-		return err
-	}
-	if projectID != nil {
-		_, err := tx.Exec(ctx, `UPDATE olp.end_user_accounts SET total_anchor_at=now() WHERE project_id=$1 AND total_anchor_at IS NULL`, *projectID)
-		return err
-	}
-	return nil
-}
-
 func EnsureEndUserAccounts(ctx context.Context, tx pgx.Tx, keyID string, projectID *string, digest string) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO olp.end_user_accounts (id,api_key_id,project_id,end_user_digest) VALUES ($1,$2,NULL,$3) ON CONFLICT (id) DO NOTHING`, limits.EndUserKeyID(keyID, digest), keyID, digest); err != nil {
 		return err

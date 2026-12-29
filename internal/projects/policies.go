@@ -95,9 +95,6 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 	if err := ensureAttributionBudgetAccounts(ctx, tx, id, current.AttributionBudgets, desired.AttributionBudgets); err != nil {
 		return "", err
 	}
-	if err := anchorProjectTotalPolicies(ctx, tx, id, current, desired); err != nil {
-		return "", err
-	}
 	routeGroups, err := desired.RouteGroups.JSON()
 	if err != nil {
 		return "", err
@@ -105,6 +102,11 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 	templates, err := desired.Templates.JSON()
 	if err != nil {
 		return "", err
+	}
+	if !reflect.DeepEqual(current.EndUser, desired.EndUser) || !reflect.DeepEqual(current.Templates, desired.Templates) {
+		if err := anchorProjectTotalPolicies(ctx, tx, id, endUser, templates); err != nil {
+			return "", err
+		}
 	}
 	attributionBudgets, err := desired.AttributionBudgets.JSON()
 	if err != nil {
@@ -222,42 +224,32 @@ func ensureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project str
 	return nil
 }
 
-func endUserHasTotal(p *authority.EndUserPolicy, templates authority.LimitTemplates) bool {
-	if p == nil {
-		return false
+// An individual tier or override may activate a total while other members
+// already have one. Retain each continuing member's window and calendar spend.
+func anchorProjectTotalPolicies(ctx context.Context, tx pgx.Tx, projectID string, endUser, templates []byte) error {
+	_, err := tx.Exec(ctx, `WITH changed AS (
+        SELECT a.id,
+          olp.end_user_limits(CASE WHEN k.id IS NULL THEN p.end_user_policy ELSE k.policy->'end_user_policy' END,
+            a.end_user_digest,p.limit_templates,u.limit_template,u.limits)->>'total_cost_limit' IS NOT NULL AS had_total,
+          olp.end_user_limits(CASE WHEN k.id IS NULL THEN $2::jsonb ELSE k.policy->'end_user_policy' END,
+            a.end_user_digest,$3::jsonb,u.limit_template,u.limits)->>'total_cost_limit' IS NOT NULL AS has_total
+        FROM olp.end_user_accounts a
+        LEFT JOIN olp.api_keys k ON k.id=a.api_key_id
+        JOIN olp.projects p ON p.id=COALESCE(a.project_id,k.project_id)
+        LEFT JOIN olp.project_end_users u ON u.project_id=a.project_id AND u.end_user_digest=a.end_user_digest
+        WHERE p.id=$1
+    )
+    UPDATE olp.end_user_accounts a SET total_anchor_at=CASE WHEN c.has_total THEN now() END
+    FROM changed c WHERE c.id=a.id AND c.had_total<>c.has_total`, projectID, endUser, templates)
+	if err != nil {
+		return err
 	}
-	if p.Defaults.TotalCostLimit != nil {
-		return true
-	}
-	for _, ov := range p.Overrides {
-		if ov.TotalCostLimit != nil {
-			return true
-		}
-	}
-	if p.LimitTemplate != nil {
-		if tpl, ok := templates[*p.LimitTemplate]; ok && tpl.TotalCostLimit != nil {
-			return true
-		}
-	}
-	return false
-}
-
-func anchorProjectTotalPolicies(ctx context.Context, tx pgx.Tx, projectID string, current, desired Policies) error {
-	if !endUserHasTotal(current.EndUser, current.Templates) && endUserHasTotal(desired.EndUser, desired.Templates) {
-		if err := ledger.AnchorEndUserTotal(ctx, tx, nil, &projectID); err != nil {
-			return err
-		}
-	}
-	var newlyTotalTemplates []string
-	for name, lim := range desired.Templates {
-		if lim.TotalCostLimit != nil && current.Templates[name].TotalCostLimit == nil {
-			newlyTotalTemplates = append(newlyTotalTemplates, name)
-		}
-	}
-	if len(newlyTotalTemplates) > 0 {
-		if _, err := tx.Exec(ctx, `UPDATE olp.budget_groups SET total_anchor_at=now() WHERE project_id=$1 AND retired_at IS NULL AND total_cost_limit IS NULL AND total_anchor_at IS NULL AND limit_template=ANY($2::text[])`, projectID, newlyTotalTemplates); err != nil {
-			return err
-		}
-	}
-	return nil
+	// An inline total remains active regardless of template changes.
+	_, err = tx.Exec(ctx, `UPDATE olp.budget_groups g
+      SET total_anchor_at=CASE WHEN $2::jsonb->g.limit_template->>'total_cost_limit' IS NOT NULL THEN now() END
+      FROM olp.projects p WHERE p.id=$1 AND g.project_id=p.id AND g.retired_at IS NULL
+      AND g.limit_template IS NOT NULL AND g.total_cost_limit IS NULL
+      AND (p.limit_templates->g.limit_template->>'total_cost_limit' IS NULL)
+        <> ($2::jsonb->g.limit_template->>'total_cost_limit' IS NULL)`, projectID, templates)
+	return err
 }

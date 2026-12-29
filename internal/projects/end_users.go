@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
@@ -385,6 +386,9 @@ func (s *Server) deleteProjectEndUser(r *http.Request, _ authz.Principal) (httpk
 		if err := httpkit.Match(r, existing.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
+		if err := prepareProjectEndUserAccount(r.Context(), tx, projectID, digest, nil, nil); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
 		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.project_end_users WHERE project_id=$1 AND end_user_digest=$2", projectID, digest); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -508,6 +512,9 @@ func writeProjectEndUser(ctx context.Context, tx pgx.Tx, projectID string, canon
 	if err != nil {
 		return projectEndUserRecord{}, err
 	}
+	if err := prepareProjectEndUserAccount(ctx, tx, projectID, canonical.EndUserDigest, canonical.LimitTemplate, limitsJSON); err != nil {
+		return projectEndUserRecord{}, err
+	}
 	etag := ids.New()
 	var rec projectEndUserRecord
 	var rawLimits []byte
@@ -532,4 +539,25 @@ func writeProjectEndUser(ctx context.Context, tx pgx.Tx, projectID string, canon
 	}
 	rec.EffectiveLimits = compileEffectiveLimits(templates, rec.LimitTemplate, rec.Limits, rec.Blocked)
 	return rec, nil
+}
+
+// Provision the owner before its first request. A monetary boundary cannot
+// admit a request until reconciliation sees the owner, and ingestion runs
+// only after admission. Compare the old and new effective policy before
+// changing the registry row, including the fallback used on deletion.
+func prepareProjectEndUserAccount(ctx context.Context, tx pgx.Tx, projectID, digest string, tier *string, custom []byte) error {
+	_, err := tx.Exec(ctx, `WITH transition AS MATERIALIZED (
+        SELECT
+          olp.end_user_limits(p.end_user_policy,$3,p.limit_templates,u.limit_template,u.limits)->>'total_cost_limit' IS NOT NULL AS had_total,
+          olp.end_user_limits(p.end_user_policy,$3,p.limit_templates,$4,$5::jsonb)->>'total_cost_limit' IS NOT NULL AS has_total
+        FROM olp.projects p LEFT JOIN olp.project_end_users u
+          ON u.project_id=p.id AND u.end_user_digest=$3
+        WHERE p.id=$2
+    )
+    INSERT INTO olp.end_user_accounts(id,project_id,end_user_digest,total_anchor_at)
+    SELECT $1,$2,$3,CASE WHEN has_total THEN now() END FROM transition
+    ON CONFLICT (id) DO UPDATE SET total_anchor_at=EXCLUDED.total_anchor_at
+    WHERE (SELECT had_total <> has_total FROM transition)`,
+		limits.EndUserProjectID(projectID, digest), projectID, digest, tier, custom)
+	return err
 }

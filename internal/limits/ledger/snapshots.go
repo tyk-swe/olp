@@ -24,6 +24,12 @@ type windowTotals struct {
 func (t windowTotals) snapshots() ([]limits.Snapshot, error) {
 	costSnap := limits.Snapshot{OwnerID: t.owner, Basis: limits.BasisCost, Windows: t.windows, DailyAccrued: t.dailyCost, WeeklyAccrued: t.weeklyCost, MonthlyAccrued: t.monthCost, TotalAccrued: t.totalCost, UnpricedAttempts: t.unpriced}
 	chargeSnap := limits.Snapshot{OwnerID: t.owner, Basis: limits.BasisCharge, Windows: t.windows, DailyAccrued: t.dailyCharge, WeeklyAccrued: t.weeklyCharge, MonthlyAccrued: t.charge, TotalAccrued: t.totalCharge, UnpricedAttempts: t.uncharged}
+	// Reconciled pairs explicitly clear credits on the other basis when
+	// enforcement changes. Delta-only pairs have no credit projection.
+	if t.dailyCredit != "" {
+		costSnap.DailyRolloverCredit = "0"
+		chargeSnap.DailyRolloverCredit = "0"
+	}
 	if t.costBasis == string(limits.BasisCharge) {
 		chargeSnap.DailyRolloverCredit = t.dailyCredit
 		chargeSnap.WeeklyRolloverCredit = t.weeklyCredit
