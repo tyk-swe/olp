@@ -557,3 +557,35 @@ func TestCustomBudgetRolloverAndNamedTier(t *testing.T) {
 		}
 	}
 }
+
+func TestBudgetRolloverDebtIsAppliedOnce(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	now := time.Now().UTC()
+	f.observedAt = now.Add(-time.Hour)
+	mustExec(t, pool, `UPDATE olp.api_keys SET created_at=$2,policy='{"total_cost_limit":"0.000000000001","budget_duration":"1h","rollover_overspend":true}' WHERE id=$1`, f.keyID, now.Add(-90*time.Minute))
+	mustExec(t, pool, `UPDATE olp.pricing_revisions SET effective_at=$1`, f.observedAt.Add(-time.Hour))
+	event, err := usage.NewAccountingEvent(f.event(f.attempt(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.PersistEvent(ctx, pool, event); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := ledger.Snapshots(ctx, pool, now); err != nil {
+			t.Fatal(err)
+		}
+		var balanced bool
+		err := pool.QueryRow(ctx, `SELECT cw.accrued > 0 AND cw.accrued=rw.rollover_debt
+		 AND rw.rollover_credit=0 AND cw.accrued+0.000000000001=(SELECT SUM(estimated_cost) FROM olp.attempt_usage_facts WHERE api_key_id=$1)
+		 FROM olp.api_key_cost_windows cw JOIN olp.budget_window_rollovers rw
+		 ON rw.owner_id=cw.api_key_id AND rw.window_kind=cw.window_kind AND rw.window_id=cw.window_id
+		 WHERE cw.window_kind='total' AND cw.api_key_id=$1`, f.keyID).Scan(&balanced)
+		if err != nil || !balanced {
+			t.Fatalf("rollover debt and previous window spend differ: %v", err)
+		}
+	}
+}
