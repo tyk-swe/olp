@@ -169,6 +169,25 @@ export const pricingRevisionOptions = (params?: EntitySourceParams) =>
     params
   );
 
+async function listMCPServerPage(cursor?: string, signal?: AbortSignal, limit = PICKER_PAGE_SIZE) {
+  return unwrapPage(await apiClient.GET('/api/v1/mcp-servers', { params: { query: { limit, cursor } }, signal }));
+}
+
+export const mcpServerOptions = (params?: EntitySourceParams) =>
+  paginatedEntityOptions(
+    {
+      queryKey: () => ['mcp-servers', 'picker'] as const,
+      queryFn: ({ cursor, signal }) => listMCPServerPage(cursor, signal, PICKER_PAGE_SIZE),
+      route: 'GET /api/v1/mcp-servers',
+      format: (server) => ({
+        value: server.id,
+        label: server.name,
+        detail: server.retired_at ? 'retired' : server.id.slice(0, 8)
+      })
+    },
+    params
+  );
+
 export function routeGroupOptions(projectId: string | (() => string)): EntitySource {
   return (params?: EntitySourceParams) => {
     const readProjectId = () => (typeof projectId === 'function' ? projectId() : projectId).trim();

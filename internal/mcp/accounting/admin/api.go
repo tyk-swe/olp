@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -26,18 +29,92 @@ func NewAPI(server *access.Server) *API { return &API{server: server} }
 
 func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/mcp-tool-calls", a.list)
+	a.server.Route(mux, "GET /api/v1/mcp-tool-calls/analytics", a.analytics)
+	a.server.Route(mux, "GET /api/v1/mcp-tool-calls/analytics/breakdown", a.analyticsBreakdown)
 	a.server.Route(mux, "GET /api/v1/mcp-tool-calls/{call_id}", a.get)
 	a.server.Route(mux, "POST /api/v1/mcp-tool-calls/{call_id}/resolve", a.resolve)
 }
 
-func validateToolCallFilters(apiKeyID, toolsetID string) error {
-	if apiKeyID != "" && !ids.Valid(apiKeyID) {
-		return problem.Invalid("api_key_id", "Use a canonical UUID.")
+type commonToolCallQuery struct {
+	apiKey    string
+	toolset   string
+	server    string
+	toolAlias string
+	status    string
+	isError   *bool
+}
+
+func invalidFilter(detail string) error {
+	return problem.Fail(http.StatusBadRequest, "invalid_filter", detail)
+}
+
+func parseOptionalBool(query url.Values, name string) (*bool, error) {
+	raw := strings.TrimSpace(query.Get(name))
+	if raw == "" {
+		return nil, nil
 	}
-	if toolsetID != "" && !ids.Valid(toolsetID) {
-		return problem.Invalid("toolset_id", "Use a canonical UUID.")
+	switch strings.ToLower(raw) {
+	case "true":
+		return new(true), nil
+	case "false":
+		return new(false), nil
+	default:
+		return nil, invalidFilter("Use true or false for " + name + ".")
 	}
-	return nil
+}
+
+func parseOptionalTime(query url.Values, name string) (*time.Time, error) {
+	raw := strings.TrimSpace(query.Get(name))
+	if raw == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return nil, invalidFilter("Use an RFC 3339 timestamp for " + name + ".")
+	}
+	utc := parsed.UTC()
+	return &utc, nil
+}
+
+func parseRequiredTime(query url.Values, name string) (time.Time, error) {
+	parsed, err := parseOptionalTime(query, name)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if parsed == nil {
+		return time.Time{}, invalidFilter("Provide an RFC 3339 timestamp for " + name + ".")
+	}
+	return *parsed, nil
+}
+
+func parseCommonToolCallQuery(query url.Values) (commonToolCallQuery, error) {
+	q := commonToolCallQuery{
+		apiKey:    strings.TrimSpace(query.Get("api_key_id")),
+		toolset:   strings.TrimSpace(query.Get("toolset_id")),
+		server:    strings.TrimSpace(query.Get("server_id")),
+		toolAlias: strings.TrimSpace(query.Get("tool_alias")),
+		status:    strings.TrimSpace(query.Get("status")),
+	}
+	if q.apiKey != "" && !ids.Valid(q.apiKey) {
+		return commonToolCallQuery{}, invalidFilter("Use a canonical UUID for api_key_id.")
+	}
+	if q.toolset != "" && !ids.Valid(q.toolset) {
+		return commonToolCallQuery{}, invalidFilter("Use a canonical UUID for toolset_id.")
+	}
+	if q.server != "" && !ids.Valid(q.server) {
+		return commonToolCallQuery{}, invalidFilter("Use a canonical UUID for server_id.")
+	}
+	if len(q.toolAlias) > 128 {
+		return commonToolCallQuery{}, invalidFilter("Use a tool_alias of at most 128 characters.")
+	}
+	if q.status != "" && !accounting.ValidStatus(q.status) {
+		return commonToolCallQuery{}, invalidFilter("Use a valid tool call status.")
+	}
+	var err error
+	if q.isError, err = parseOptionalBool(query, "is_error"); err != nil {
+		return commonToolCallQuery{}, err
+	}
+	return q, nil
 }
 
 type ResolveOutcome string
@@ -179,20 +256,115 @@ func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	key := r.URL.Query().Get("api_key_id")
-	toolset := r.URL.Query().Get("toolset_id")
-	if err := validateToolCallFilters(key, toolset); err != nil {
+	query := r.URL.Query()
+	common, err := parseCommonToolCallQuery(query)
+	if err != nil {
 		return httpkit.Reply{}, err
+	}
+	startedAfter, err := parseOptionalTime(query, "started_after")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	startedBefore, err := parseOptionalTime(query, "started_before")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if startedAfter != nil && startedBefore != nil && !startedAfter.Before(*startedBefore) {
+		return httpkit.Reply{}, invalidFilter("started_after must be before started_before.")
 	}
 	project, err := p.ProjectFilter(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	calls, err := listToolCalls(r.Context(), a.server.Pool, toolCallFilter{principal: p, page: page, apiKey: key, toolset: toolset, project: project})
+	calls, err := listToolCalls(r.Context(), a.server.Pool, toolCallFilter{
+		principal:     p,
+		page:          page,
+		apiKey:        common.apiKey,
+		toolset:       common.toolset,
+		project:       project,
+		server:        common.server,
+		toolAlias:     common.toolAlias,
+		status:        common.status,
+		isError:       common.isError,
+		startedAfter:  startedAfter,
+		startedBefore: startedBefore,
+	})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(calls, page, func(call ToolCall) string { return call.ID }), nil
+}
+
+func parseAnalyticsFilter(r *http.Request, p authz.Principal) (analyticsFilter, error) {
+	query := r.URL.Query()
+	start, err := parseRequiredTime(query, "start")
+	if err != nil {
+		return analyticsFilter{}, err
+	}
+	end, err := parseRequiredTime(query, "end")
+	if err != nil {
+		return analyticsFilter{}, err
+	}
+	if err := validateAnalyticsWindow(start, end); err != nil {
+		return analyticsFilter{}, err
+	}
+	common, err := parseCommonToolCallQuery(query)
+	if err != nil {
+		return analyticsFilter{}, err
+	}
+	project, err := p.ProjectFilter(r)
+	if err != nil {
+		return analyticsFilter{}, err
+	}
+	return analyticsFilter{
+		principal: p,
+		start:     start,
+		end:       end,
+		project:   project,
+		apiKey:    common.apiKey,
+		toolset:   common.toolset,
+		server:    common.server,
+		toolAlias: common.toolAlias,
+		status:    common.status,
+		isError:   common.isError,
+	}, nil
+}
+
+func (a *API) analytics(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filter, err := parseAnalyticsFilter(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	granularity, err := parseAnalyticsGranularity(r.URL.Query().Get("granularity"))
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := readToolCallAnalytics(r.Context(), a.server.Pool, filter, granularity)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (a *API) analyticsBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filter, err := parseAnalyticsFilter(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	query := r.URL.Query()
+	dimension, err := parseAnalyticsDimension(query.Get("dimension"))
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	limit, err := parseAnalyticsLimit(query.Get("limit"))
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := readToolCallBreakdown(r.Context(), a.server.Pool, filter, dimension, limit)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
 }
 
 func (a *API) get(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

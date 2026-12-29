@@ -140,6 +140,8 @@
     "GET /api/v1/mcp-servers/{server_id}": "YYYYYYYYYYYY--",
     "GET /api/v1/mcp-servers/{server_id}/revisions/{revision_id}": "YYYYYYYYYYYY--",
     "GET /api/v1/mcp-tool-calls": "YYYYYYYYYYYY--",
+    "GET /api/v1/mcp-tool-calls/analytics": "YYYYYYYYYYYY--",
+    "GET /api/v1/mcp-tool-calls/analytics/breakdown": "YYYYYYYYYYYY--",
     "GET /api/v1/mcp-tool-calls/{call_id}": "YYYYYYYYYYYY--",
     "GET /api/v1/mcp-user-grants": "YYYYYYYY------",
     "GET /api/v1/media-jobs": "YYYYYYYYYYYY--",

@@ -4,6 +4,40 @@ import { unwrap, unwrapPage, createHeaders } from '#lib/management/http.js';
 import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 
 export type ToolCall = components['schemas']['MCPToolCallResponse'];
+export type ToolCallStatus = ToolCall['status'];
+export type ToolCallAnalytics = components['schemas']['MCPToolCallAnalyticsResponse'];
+export type ToolCallAnalyticsPoint = components['schemas']['MCPToolCallAnalyticsPoint'];
+export type ToolCallBreakdown = components['schemas']['MCPToolCallBreakdownResponse'];
+export type ToolCallBreakdownItem = components['schemas']['MCPToolCallBreakdownItem'];
+export type ToolCallBreakdownDimension = ToolCallBreakdown['dimension'];
+
+export interface ToolCallListFilters {
+  project?: string;
+  key?: string;
+  server?: string;
+  toolAlias?: string;
+  status?: ToolCallStatus | '';
+  isError?: boolean;
+  startedAfter?: string;
+  startedBefore?: string;
+}
+
+export interface ToolCallAnalyticsQuery {
+  start: string;
+  end: string;
+  granularity?: 'hour' | 'day';
+  project?: string;
+  key?: string;
+  server?: string;
+  toolAlias?: string;
+  status?: ToolCallStatus | '';
+  isError?: boolean;
+}
+
+export interface ToolCallBreakdownQuery extends Omit<ToolCallAnalyticsQuery, 'granularity'> {
+  dimension: ToolCallBreakdownDimension;
+  limit?: number;
+}
 
 export const listRuns = async (project?: string, cursor?: string, signal?: AbortSignal) =>
   unwrapPage(
@@ -58,11 +92,63 @@ export const listExposures = async (key?: string, cursor?: string, signal?: Abor
     })
   );
 
-export const listToolCalls = async (project?: string, key?: string, cursor?: string, signal?: AbortSignal) =>
+export const listToolCalls = async (filters: ToolCallListFilters = {}, cursor?: string, signal?: AbortSignal) =>
   unwrapPage(
     await apiClient.GET('/api/v1/mcp-tool-calls', {
       params: {
-        query: { project_id: project || undefined, api_key_id: key || undefined, cursor, limit: DEFAULT_PAGE_SIZE }
+        query: {
+          project_id: filters.project || undefined,
+          api_key_id: filters.key || undefined,
+          server_id: filters.server || undefined,
+          tool_alias: filters.toolAlias || undefined,
+          status: filters.status || undefined,
+          is_error: filters.isError ? true : undefined,
+          started_after: filters.startedAfter || undefined,
+          started_before: filters.startedBefore || undefined,
+          cursor,
+          limit: DEFAULT_PAGE_SIZE
+        }
+      },
+      signal
+    })
+  );
+
+export const getToolCallAnalytics = async (query: ToolCallAnalyticsQuery, signal?: AbortSignal) =>
+  unwrap(
+    await apiClient.GET('/api/v1/mcp-tool-calls/analytics', {
+      params: {
+        query: {
+          start: query.start,
+          end: query.end,
+          granularity: query.granularity,
+          project_id: query.project || undefined,
+          api_key_id: query.key || undefined,
+          server_id: query.server || undefined,
+          tool_alias: query.toolAlias || undefined,
+          status: query.status || undefined,
+          is_error: query.isError ? true : undefined
+        }
+      },
+      signal
+    })
+  );
+
+export const getToolCallAnalyticsBreakdown = async (query: ToolCallBreakdownQuery, signal?: AbortSignal) =>
+  unwrap(
+    await apiClient.GET('/api/v1/mcp-tool-calls/analytics/breakdown', {
+      params: {
+        query: {
+          start: query.start,
+          end: query.end,
+          dimension: query.dimension,
+          limit: query.limit,
+          project_id: query.project || undefined,
+          api_key_id: query.key || undefined,
+          server_id: query.server || undefined,
+          tool_alias: query.toolAlias || undefined,
+          status: query.status || undefined,
+          is_error: query.isError ? true : undefined
+        }
       },
       signal
     })
