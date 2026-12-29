@@ -32,6 +32,9 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 	seen := map[string]struct{}{}
 	endpoint := ""
 	for scanner.Scan() {
+		if len(scanner.Bytes()) > batches.MaxLineBytes {
+			return "", 0, resources.ErrContract
+		}
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
 			continue
@@ -39,7 +42,7 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 		if len(seen) >= 50000 {
 			return "", 0, resources.ErrContract
 		}
-		doc, err := ingress.ParseObjectRequest(line, oif.Limits{MaxBytes: 1 << 20})
+		doc, err := ingress.ParseObjectRequest(line, oif.Limits{MaxBytes: batches.MaxLineBytes})
 		if err != nil || doc.Root().Kind() != oif.Object {
 			return "", 0, resources.ErrContract
 		}

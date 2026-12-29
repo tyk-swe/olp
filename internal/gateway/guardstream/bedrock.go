@@ -22,6 +22,10 @@ func (g *Stream) collectBedrock(data []byte, root map[string]json.RawMessage) (b
 	if json.Unmarshal(data, &event) != nil {
 		return false, guardrails.ErrSurface
 	}
+	if event.Index == nil && (event.Start.Tool != nil || event.Delta.Tool != nil) {
+		// Unindexed tool data cannot be associated with an inspected block.
+		return false, guardrails.ErrSurface
+	}
 	if event.Index == nil {
 		return false, nil
 	}

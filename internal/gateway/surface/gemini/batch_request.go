@@ -232,6 +232,9 @@ func qualifyJSONL(input io.Reader, slug string, digest func(string) ([]byte, boo
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 64<<10), batches.MaxLineBytes+2)
 	for scanner.Scan() {
+		if len(scanner.Bytes()) > batches.MaxLineBytes {
+			return managedbatch.Manifest{}, batches.ErrLineTooLarge
+		}
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
 			continue

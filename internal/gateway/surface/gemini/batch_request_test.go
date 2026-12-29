@@ -87,6 +87,11 @@ func TestQualifyJSONLLineSizeBoundaries(t *testing.T) {
 			input: makeLine(batches.MaxLineBytes) + "\r\n",
 		},
 		{
+			name:    "MaxLineBytes plus padding before LF",
+			input:   makeLine(batches.MaxLineBytes) + " \n",
+			wantErr: true,
+		},
+		{
 			name:    "MaxLineBytes+1 with LF",
 			input:   makeLine(batches.MaxLineBytes+1) + "\n",
 			wantErr: true,

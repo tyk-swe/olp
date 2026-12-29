@@ -230,6 +230,19 @@ func TestBedrockToolStreamEmptyArgsAndNonBlockEvents(t *testing.T) {
 		})
 	}
 
+	t.Run("unindexed_tool_is_refused", func(t *testing.T) {
+		t.Parallel()
+		for _, frame := range [][]byte{
+			bedrock(t, "contentBlockStart", `{"start":{"toolUse":{"name":"lookup"}}}`),
+			bedrock(t, "contentBlockDelta", `{"contentBlockIndex":null,"delta":{"toolUse":{"input":"forbidden"}}}`),
+		} {
+			got := play(t, guardrail.Block, false, exchange{family: wire.Bedrock, frames: [][]byte{frame}})
+			if !errors.Is(got.err, guardrails.ErrSurface) || len(got.all()) != 0 {
+				t.Fatalf("unindexed tool: error = %v, output %q", got.err, got.all())
+			}
+		}
+	})
+
 	t.Run("blocked_tool_with_non_block_events_during_block_0", func(t *testing.T) {
 		t.Parallel()
 		got := play(t, guardrail.Block, false, exchange{family: wire.Bedrock, frames: [][]byte{

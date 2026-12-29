@@ -123,8 +123,10 @@ values return `400 invalid_cache_control`. A `namespace` value must be 1 to 128
 characters using `A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, `/`, or `-`, and is
 case-sensitive. Namespaces partition both exact and semantic hits within the
 route's configured `scope` (`key`, `project`, or `route`) and never widen
-access across scopes; requests without `namespace` remain isolated from
-namespaced entries. Project and route purges still invalidate all namespaces
+access across scopes. Requests without `namespace` remain isolated from
+namespaced entries. Callers can choose any namespace. When tenants share
+a key, set this directive in a trusted application using the authenticated
+tenant identity and remove any caller-supplied namespace. Project and route purges still invalidate all namespaces
 under that project or route. The `no-store` directive takes precedence over
 other directives, and `ttl=0` disables storage. In route configuration,
 `requests` is mandatory in `count_hits_against`.
