@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tyk-swe/olp/internal/domain/jsonstr"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"golang.org/x/sys/unix"
 )
@@ -203,27 +204,15 @@ func (k *KeyRing) aead(version int) (cipher.AEAD, error) {
 	}
 	return a, nil
 }
-func appendJSONString(dst []byte, s string) []byte {
-	for i := 0; i < len(s); i++ {
-		b := s[i]
-		if b < 0x20 || b >= 0x80 || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
-			encoded, _ := json.Marshal(s)
-			return append(dst, encoded...)
-		}
-	}
-	dst = append(dst, '"')
-	dst = append(dst, s...)
-	return append(dst, '"')
-}
 func appendJSONTuple4(dst []byte, a, b, c, d string) []byte {
 	dst = append(dst, '[')
-	dst = appendJSONString(dst, a)
+	dst = jsonstr.Append(dst, a)
 	dst = append(dst, ',')
-	dst = appendJSONString(dst, b)
+	dst = jsonstr.Append(dst, b)
 	dst = append(dst, ',')
-	dst = appendJSONString(dst, c)
+	dst = jsonstr.Append(dst, c)
 	dst = append(dst, ',')
-	dst = appendJSONString(dst, d)
+	dst = jsonstr.Append(dst, d)
 	return append(dst, ']')
 }
 func (k *KeyRing) Seal(installation string, purpose SealPurpose, id string, data []byte) ([]byte, error) {
