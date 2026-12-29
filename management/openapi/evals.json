@@ -524,7 +524,7 @@
           "evals"
         ],
         "summary": "curate filtered request logs into evaluation dataset",
-        "description": "Read non-expired captured payloads matching Request Explorer filters and append them as test cases with source provenance metadata.",
+        "description": "Read non-expired captured payloads from the dataset project matching Request Explorer filters. Save cases with source metadata and audit each payload read. Dataset readers retain access to saved cases after the capture expires.",
         "security": [
           {
             "sessionCookie": [

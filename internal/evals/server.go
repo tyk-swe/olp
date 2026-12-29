@@ -254,8 +254,10 @@ func (s *Server) importItems(r *http.Request, p authz.Principal) (httpkit.Reply,
 		return httpkit.Reply{}, err
 	}
 	format := strings.TrimSpace(r.URL.Query().Get("format"))
-	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil && r.Header.Get("Content-Type") != "" {
+		return httpkit.Reply{}, problem.Fail(415, "unsupported_media_type", "Send JSON, JSONL or CSV.")
+	}
 	var raw []byte
 	switch mediaType {
 	case "", "application/json":
@@ -267,36 +269,22 @@ func (s *Server) importItems(r *http.Request, p authz.Principal) (httpkit.Reply,
 			format = in.Format
 		}
 		raw = []byte(in.Content)
-	case "application/x-ndjson", "application/jsonl", "application/jsonlines":
+	case "application/x-ndjson", "application/jsonl", "application/jsonlines", "text/csv":
 		if format == "" {
 			format = ImportFormatJSONL
+			if mediaType == "text/csv" {
+				format = ImportFormatCSV
+			}
 		}
 		raw, err = io.ReadAll(io.LimitReader(r.Body, (16<<20)+1))
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		if len(raw) > 16<<20 {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge || len(raw) > 16<<20 {
 			return httpkit.Reply{}, problem.Fail(http.StatusRequestEntityTooLarge, "body_too_large", "Import payload exceeds 16 MiB limit.")
 		}
-	case "text/csv":
-		if format == "" {
-			format = ImportFormatCSV
-		}
-		raw, err = io.ReadAll(io.LimitReader(r.Body, (16<<20)+1))
 		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		if len(raw) > 16<<20 {
-			return httpkit.Reply{}, problem.Fail(http.StatusRequestEntityTooLarge, "body_too_large", "Import payload exceeds 16 MiB limit.")
+			return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_body", "Could not read import payload.")
 		}
 	default:
-		raw, err = io.ReadAll(io.LimitReader(r.Body, (16<<20)+1))
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		if len(raw) > 16<<20 {
-			return httpkit.Reply{}, problem.Fail(http.StatusRequestEntityTooLarge, "body_too_large", "Import payload exceeds 16 MiB limit.")
-		}
+		return httpkit.Reply{}, problem.Fail(415, "unsupported_media_type", "Send JSON, JSONL or CSV.")
 	}
 
 	items, err := ParseBulkItems(format, raw)
@@ -326,20 +314,29 @@ func (s *Server) exportItemsJSONL(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return err
 	}
-	items, err := ListDatasetItems(r.Context(), s.access.Pool, d.ID, HardMaxItems)
+	// Stream one native JSON object per row. Avoid storing an entire dataset
+	// in memory, truncating older datasets, or rounding numeric metadata.
+	rows, err := s.access.Pool.Query(r.Context(), `SELECT jsonb_build_object(
+        'input',input,'variables',variables,'expected_output',expected_output,'metadata',metadata)::text
+        FROM olp.eval_dataset_items WHERE dataset_id=$1 ORDER BY created_at,id`, d.ID)
 	if err != nil {
 		return err
 	}
-	data, err := EncodeDatasetItemsJSONL(items)
-	if err != nil {
-		return err
-	}
+	defer rows.Close()
 	filename := "dataset-" + d.ID + ".jsonl"
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Vary", "Accept-Encoding")
-	return httpwire.Compress(data, httpwire.ResponseCoding(r)).Write(w, r, http.StatusOK)
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, line+"\n"); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func (s *Server) importItemsFromLogs(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -366,6 +363,14 @@ func (s *Server) importItemsFromLogs(r *http.Request, p authz.Principal) (httpki
 		return httpkit.Reply{}, err
 	}
 
+	// Match the API key ownership checks used by individual payload reads.
+	// Even installation-wide operators should never copy an unfiltered
+	// mix of other projects' captured content into a project dataset.
+	if filters.ProjectID != nil && *filters.ProjectID != d.ProjectID {
+		return httpkit.Reply{}, problem.Invalid("project_id", "Choose a dataset in the source project.")
+	}
+	filters.Projects = reports.OnlyProjects(d.ProjectID)
+
 	remaining := HardMaxItems - d.ItemCount
 	if remaining <= 0 {
 		return httpkit.Reply{}, problem.Invalid("items", fmt.Sprintf("Dataset already has %d items, reaching the limit of %d.", d.ItemCount, HardMaxItems))
@@ -374,21 +379,15 @@ func (s *Server) importItemsFromLogs(r *http.Request, p authz.Principal) (httpki
 
 	scanLimit := min(max(targetCap*4, 200), 2000)
 
-	rows, err := reports.ReadCapturedRequests(r.Context(), s.access.Pool, filters, scanLimit)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-
 	toInsert := make([]DatasetItemWrite, 0, targetCap)
+	audits := make([]access.AuditItem, 0, targetCap)
 	skipped := 0
-	for _, row := range rows {
-		if len(toInsert) >= targetCap {
-			break
-		}
+	err = reports.VisitCapturedRequests(r.Context(), s.access.Pool, filters, scanLimit, func(row reports.CapturedRequestRow) bool {
 		if !row.PayloadAvailable {
 			skipped++
-			continue
+			return true
 		}
+		audits = append(audits, access.AuditItem{Action: "request.payload.read", Resource: "request", ID: row.RequestID, Outcome: "success", ProjectID: &d.ProjectID})
 		expected := ""
 		if row.Output != nil {
 			expected = *row.Output
@@ -406,22 +405,24 @@ func (s *Server) importItemsFromLogs(r *http.Request, p authz.Principal) (httpki
 			ExpectedOutput: expected,
 			Metadata:       meta,
 		}
-		if err := candidate.Validate(); err != nil {
+		if err := candidate.Validate(); err != nil || (candidate.Input == "" && expected == "") {
 			skipped++
-			continue
+			return true
 		}
 		toInsert = append(toInsert, candidate)
-	}
-
-	if len(toInsert) == 0 {
-		return httpkit.OK(ImportFromLogsResponse{
-			CreatedCount: 0,
-			SkippedCount: skipped,
-			ItemCount:    d.ItemCount,
-		}), nil
+		return len(toInsert) < targetCap
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
 	}
 
 	res, err := database.WithTxValue(r.Context(), s.access.Pool, func(tx pgx.Tx) (ImportFromLogsResponse, error) {
+		if err := access.AuditBatch(r.Context(), tx, r, p.Actor(), audits); err != nil {
+			return ImportFromLogsResponse{}, err
+		}
+		if len(toInsert) == 0 {
+			return ImportFromLogsResponse{SkippedCount: skipped, ItemCount: d.ItemCount}, nil
+		}
 		created, total, err := CreateDatasetItemsBulk(r.Context(), tx, d.ID, toInsert)
 		if err != nil {
 			return ImportFromLogsResponse{}, err

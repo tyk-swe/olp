@@ -170,6 +170,14 @@ func encodeDatasetItemMaps(in DatasetItemWrite) (map[string]json.RawMessage, map
 }
 
 func CreateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in DatasetItemWrite) (DatasetItem, error) {
+	created, _, err := CreateDatasetItemsBulk(ctx, tx, datasetID, []DatasetItemWrite{in})
+	if err != nil {
+		return DatasetItem{}, err
+	}
+	return created[0], nil
+}
+
+func insertDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in DatasetItemWrite) (DatasetItem, error) {
 	id := ids.New()
 	now := time.Now().UTC()
 	vars, meta, varsJSON, metaJSON, err := encodeDatasetItemMaps(in)
@@ -216,7 +224,7 @@ func CreateDatasetItemsBulk(ctx context.Context, tx pgx.Tx, datasetID string, it
 	}
 	created := make([]DatasetItem, 0, len(items))
 	for _, in := range items {
-		item, err := CreateDatasetItem(ctx, tx, datasetID, in)
+		item, err := insertDatasetItem(ctx, tx, datasetID, in)
 		if err != nil {
 			return nil, existing, err
 		}

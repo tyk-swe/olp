@@ -82,7 +82,10 @@
   });
 
   const datasetOptions = $derived(
-    datasets.map((ds) => ({ value: ds.id, label: `${ds.name} (${ds.item_count} items)` }))
+    datasets.map((ds) => {
+      const project = projects.find((item) => item.id === ds.project_id);
+      return { value: ds.id, label: `${project ? project.name + ' / ' : ''}${ds.name} (${ds.item_count} items)` };
+    })
   );
   const projectOptions = $derived(projects.map((proj) => ({ value: proj.id, label: proj.name })));
   const isDirty = $derived(!saved && (Boolean(newDatasetName.trim()) || maxItems !== '50'));
@@ -155,7 +158,7 @@
       saved = true;
       saving = false;
       const skippedNote =
-        result.skipped_count > 0 ? ` (${result.skipped_count} skipped without captured payloads)` : '';
+        result.skipped_count > 0 ? ` (${result.skipped_count} skipped because payloads were missing or invalid)` : '';
       notify(`Saved ${result.created_count} request${result.created_count === 1 ? '' : 's'} to dataset${skippedNote}.`);
       onSaved?.(result);
       await tick();
@@ -170,7 +173,7 @@
 
 <FormDialog
   title="Save matching requests to dataset"
-  description="Curate non-expired captured payloads matching the active filters into an evaluation dataset."
+  description="Only matching requests in the dataset project are included. Dataset readers can see saved cases after the captured payloads expire."
   busy={saving}
   dirty={isDirty}
   {onClose}

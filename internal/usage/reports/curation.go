@@ -20,12 +20,11 @@ type CapturedRequestRow struct {
 	PayloadAvailable bool
 	Input            json.RawMessage
 	Output           *string
-	ToolCalls        json.RawMessage
 }
 
-// ReadCapturedRequests returns requests matching filters newest first alongside
-// their non-expired locally retained redacted payloads, bounded by maxScan rows.
-func ReadCapturedRequests(ctx context.Context, q database.Queryer, filters RequestFilters, maxScan int) ([]CapturedRequestRow, error) {
+// VisitCapturedRequests yields matching requests newest first and stops when
+// visit returns false, so curation need not buffer up to 2,000 payloads.
+func VisitCapturedRequests(ctx context.Context, q database.Queryer, filters RequestFilters, maxScan int, visit func(CapturedRequestRow) bool) error {
 	if maxScan < 1 {
 		maxScan = 1
 	}
@@ -33,8 +32,8 @@ func ReadCapturedRequests(ctx context.Context, q database.Queryer, filters Reque
 		maxScan = 2000
 	}
 	var query filterQuery
-	query.push(`SELECT r.id::text, encode(r.trace_id, 'hex'), r.route_slug, (cp.request_id IS NOT NULL), cp.input, cp.output, cp.tool_calls` +
-		` FROM olp.requests r` + requestFeedbackAggregateJoin +
+	query.push(`SELECT r.id::text, encode(r.trace_id, 'hex'), r.route_slug, (cp.request_id IS NOT NULL), cp.input, cp.output` +
+		` FROM olp.requests r` +
 		` LEFT JOIN olp.request_captured_payloads cp ON cp.request_id = r.id AND cp.expires_at > now()` +
 		` WHERE true`)
 	filters.push(&query)
@@ -42,30 +41,28 @@ func ReadCapturedRequests(ctx context.Context, q database.Queryer, filters Reque
 
 	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
-		return nil, fmt.Errorf("read captured requests: %w", err)
+		return fmt.Errorf("read captured requests: %w", err)
 	}
 	defer rows.Close()
 
-	results := []CapturedRequestRow{}
 	for rows.Next() {
 		var item CapturedRequestRow
 		var inputRaw []byte
-		var toolCallsRaw []byte
-		if err := rows.Scan(&item.RequestID, &item.TraceID, &item.Route, &item.PayloadAvailable, &inputRaw, &item.Output, &toolCallsRaw); err != nil {
-			return nil, fmt.Errorf("scan captured request: %w", err)
+
+		if err := rows.Scan(&item.RequestID, &item.TraceID, &item.Route, &item.PayloadAvailable, &inputRaw, &item.Output); err != nil {
+			return fmt.Errorf("scan captured request: %w", err)
 		}
 		if len(inputRaw) > 0 {
 			item.Input = json.RawMessage(inputRaw)
 		}
-		if len(toolCallsRaw) > 0 {
-			item.ToolCalls = json.RawMessage(toolCallsRaw)
+		if !visit(item) {
+			break
 		}
-		results = append(results, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read captured requests: %w", err)
+		return fmt.Errorf("read captured requests: %w", err)
 	}
-	return results, nil
+	return nil
 }
 
 // RenderMessageContent flattens a message content value (string, content-part

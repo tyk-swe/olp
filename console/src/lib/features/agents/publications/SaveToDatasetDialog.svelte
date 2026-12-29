@@ -15,7 +15,7 @@
 
   let {
     title = 'Save to evaluation dataset',
-    description = 'Save this request as a regression test case with source provenance metadata.',
+    description = 'Dataset readers can see this test case and its source details after the captured payload expires.',
     projectId = '',
     initialInput = '',
     initialExpectedOutput = '',
@@ -117,7 +117,7 @@
 
   async function handleSubmit(event: SubmitEvent, close: () => void) {
     event.preventDefault();
-    if (saving || loadingPayload) return;
+    if (saving || loadingPayload || payloadError) return;
     saving = true;
     error = '';
     try {

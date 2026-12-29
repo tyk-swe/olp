@@ -13,9 +13,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
@@ -68,50 +70,25 @@ type ImportFromLogsRequest struct {
 	Filters  ImportLogFilters `json:"filters,omitzero"`
 }
 
+// Unknown filters must not silently broaden a bulk import.
+func (in *ImportFromLogsRequest) UnmarshalJSON(raw []byte) error {
+	type request ImportFromLogsRequest
+	return oif.DecodeStrictUseNumber(raw, (*request)(in))
+}
+
 type ImportFromLogsResponse struct {
 	CreatedCount int `json:"created_count"`
 	SkippedCount int `json:"skipped_count"`
 	ItemCount    int `json:"item_count"`
 }
 
-type datasetExportLine struct {
-	Input          string                     `json:"input"`
-	Variables      map[string]json.RawMessage `json:"variables"`
-	ExpectedOutput string                     `json:"expected_output"`
-	Metadata       map[string]any             `json:"metadata"`
-}
-
-// EncodeDatasetItemsJSONL serializes dataset items as OLP native NDJSON lines
-// suitable for lossless re-import.
-func EncodeDatasetItemsJSONL(items []DatasetItem) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	for _, item := range items {
-		vars := item.Variables
-		if vars == nil {
-			vars = map[string]json.RawMessage{}
-		}
-		meta := item.Metadata
-		if meta == nil {
-			meta = map[string]any{}
-		}
-		if err := enc.Encode(datasetExportLine{
-			Input:          item.Input,
-			Variables:      vars,
-			ExpectedOutput: item.ExpectedOutput,
-			Metadata:       meta,
-		}); err != nil {
-			return nil, err
-		}
-	}
-	return buf.Bytes(), nil
-}
-
 // ParseBulkItems parses JSONL (OLP native, eval_record, or openai_messages) or
 // CSV payloads into validated DatasetItemWrite records, reporting 1-based line
 // numbers on parse or validation errors.
 func ParseBulkItems(format string, raw []byte) ([]DatasetItemWrite, error) {
+	if !utf8.Valid(raw) {
+		return nil, problem.Invalid("import", "Use UTF-8 text.")
+	}
 	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, problem.Invalid("import", "Import payload is empty.")
@@ -219,16 +196,13 @@ func isEvalRecordRow(fields map[string]json.RawMessage) bool {
 	if hasKey(fields, "request_id") && (hasKey(fields, "output") || hasKey(fields, "input")) {
 		return true
 	}
-	if hasKey(fields, "output") {
-		return true
-	}
-	return false
+	return hasKey(fields, "output")
 }
 
 func parseOpenAIMessagesRow(fields map[string]json.RawMessage, rawMsgs json.RawMessage, lineNum int) (DatasetItemWrite, error) {
 	if rawAvail, ok := fields["payload_available"]; ok {
 		var avail bool
-		if err := json.Unmarshal(rawAvail, &avail); err == nil && !avail {
+		if err := json.Unmarshal(rawAvail, &avail); err != nil || !avail {
 			return DatasetItemWrite{}, fmt.Errorf("line %d: openai_messages record has payload_available=false", lineNum)
 		}
 	}
@@ -244,6 +218,9 @@ func parseOpenAIMessagesRow(fields map[string]json.RawMessage, rawMsgs json.RawM
 	}
 	var inputText, expectedText string
 	for _, msg := range slices.Backward(msgs) {
+		if strings.EqualFold(msg.Role, "user") {
+			break
+		}
 		if strings.EqualFold(msg.Role, "assistant") {
 			expectedText = reports.RenderMessageContent(msg.Content)
 			break
@@ -276,7 +253,7 @@ func parseOpenAIMessagesRow(fields map[string]json.RawMessage, rawMsgs json.RawM
 func parseEvalRecordRow(fields map[string]json.RawMessage, lineNum int) (DatasetItemWrite, error) {
 	if rawAvail, ok := fields["payload_available"]; ok {
 		var avail bool
-		if err := json.Unmarshal(rawAvail, &avail); err == nil && !avail {
+		if err := json.Unmarshal(rawAvail, &avail); err != nil || !avail {
 			return DatasetItemWrite{}, fmt.Errorf("line %d: eval_record has payload_available=false", lineNum)
 		}
 	}
@@ -319,7 +296,7 @@ func parseNativeItemRow(fields map[string]json.RawMessage, lineNum int) (Dataset
 		}
 	}
 	if rawMeta, ok := fields["metadata"]; ok && !bytes.Equal(bytes.TrimSpace(rawMeta), []byte("null")) {
-		if err := json.Unmarshal(rawMeta, &item.Metadata); err != nil {
+		if err := oif.DecodeStrictUseNumber(rawMeta, &item.Metadata); err != nil {
 			return DatasetItemWrite{}, fmt.Errorf("line %d: metadata must be a JSON object", lineNum)
 		}
 	}
@@ -330,7 +307,7 @@ func extractProvenanceMetadata(fields map[string]json.RawMessage, defaultSource 
 	meta := map[string]any{"source": defaultSource}
 	if rawMeta, ok := fields["metadata"]; ok && !bytes.Equal(bytes.TrimSpace(rawMeta), []byte("null")) {
 		var existing map[string]any
-		if json.Unmarshal(rawMeta, &existing) == nil {
+		if oif.DecodeStrictUseNumber(rawMeta, &existing) == nil {
 			maps.Copy(meta, existing)
 		}
 	}
@@ -357,6 +334,9 @@ func parseCSVItems(raw []byte) ([]DatasetItemWrite, error) {
 	for idx, col := range header {
 		name := strings.ToLower(strings.TrimSpace(col))
 		if name != "" {
+			if _, dup := colIndex[name]; dup {
+				return nil, problem.Invalid("import", "line 1: duplicate CSV column")
+			}
 			colIndex[name] = idx
 		}
 	}
@@ -373,13 +353,14 @@ func parseCSVItems(raw []byte) ([]DatasetItemWrite, error) {
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		lineNum, _ := reader.FieldPos(0)
-		if lineNum == 0 {
-			lineNum = len(items) + 2
-		}
 		if err != nil {
+			lineNum := len(items) + 2
+			if parseErr, ok := errors.AsType[*csv.ParseError](err); ok {
+				lineNum = parseErr.Line
+			}
 			return nil, problem.Invalid("import", fmt.Sprintf("line %d: invalid CSV row: %v", lineNum, err))
 		}
+		lineNum, _ := reader.FieldPos(0)
 		if len(record) != len(header) {
 			return nil, problem.Invalid("import", fmt.Sprintf("line %d: expected %d columns, got %d", lineNum, len(header), len(record)))
 		}
@@ -401,7 +382,7 @@ func parseCSVItems(raw []byte) ([]DatasetItemWrite, error) {
 		if idx, ok := colIndex["metadata"]; ok {
 			rawMeta := strings.TrimSpace(record[idx])
 			if rawMeta != "" {
-				if err := json.Unmarshal([]byte(rawMeta), &item.Metadata); err != nil {
+				if err := oif.DecodeStrictUseNumber([]byte(rawMeta), &item.Metadata); err != nil {
 					return nil, problem.Invalid("import", fmt.Sprintf("line %d: metadata must be a JSON object", lineNum))
 				}
 			}
@@ -491,13 +472,6 @@ func (f ImportLogFilters) ToRequestFilters(p authz.Principal) (reports.RequestFi
 			return rf, problem.Invalid("started_before", "Use an RFC 3339 timestamp for started_before.")
 		}
 		rf.StartedBefore = &ts
-	}
-	if rf.StatusClass != nil {
-		switch *rf.StatusClass {
-		case "2xx", "4xx", "5xx", "errors":
-		default:
-			return rf, problem.Invalid("status_class", "Use a status_class of 2xx, 4xx, 5xx, or errors.")
-		}
 	}
 	if rf.StatusCode != nil && (*rf.StatusCode < 100 || *rf.StatusCode > 599) {
 		return rf, problem.Invalid("status_code", "Use an HTTP status code between 100 and 599.")

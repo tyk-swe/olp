@@ -26,6 +26,7 @@
   let format = $state<ImportFormat>('jsonl');
   let content = $state('');
   let fileName = $state('');
+  let reading = $state(false);
   let importing = $state(false);
   let imported = $state(false);
   let error = $state('');
@@ -42,7 +43,13 @@
     const file = input.files?.[0];
     if (!file) return;
     error = '';
+    content = '';
     fileName = file.name;
+    if (file.size > 16 * 1024 * 1024) {
+      error = 'Choose a file smaller than 16 MiB.';
+      return;
+    }
+    reading = true;
     const lower = file.name.toLowerCase();
     if (lower.endsWith('.csv')) {
       format = 'csv';
@@ -53,12 +60,18 @@
       content = await file.text();
     } catch (cause) {
       error = errorMessage(cause, 'Could not read the selected file.');
+    } finally {
+      reading = false;
     }
   }
 
   async function handleSubmit(event: SubmitEvent, close: () => void) {
     event.preventDefault();
-    if (importing || !content.trim()) return;
+    if (importing || reading || !content.trim()) return;
+    if (new Blob([JSON.stringify({ format, content })]).size > 16 * 1024 * 1024) {
+      error = 'The encoded upload exceeds 16 MiB. Split it into smaller files.';
+      return;
+    }
     importing = true;
     error = '';
     try {
@@ -98,7 +111,7 @@
           id="dataset-import-file"
           type="file"
           accept=".jsonl,.ndjson,.csv,application/x-ndjson,text/csv"
-          disabled={importing}
+          disabled={importing || reading}
           onchange={(event) => void handleFileChange(event)}
         />
         {#if fileName}
@@ -106,7 +119,7 @@
         {/if}
       </div>
 
-      <SelectField label="Format" options={formatOptions} bind:value={format} disabled={importing} />
+      <SelectField label="Format" options={formatOptions} bind:value={format} disabled={importing || reading} />
 
       <TextareaField
         label="Payload content"
@@ -117,14 +130,14 @@
           ? 'input,expected_output,variables,metadata\n"Hello","Hi there","{}","{}"'
           : '{"input":"Hello","expected_output":"Hi there","variables":{}}'}
         bind:value={content}
-        disabled={importing}
+        disabled={importing || reading}
       />
 
       <div class="page-actions">
-        <Button type="submit" variant="primary" busy={importing} disabled={importing || !content.trim()}>
+        <Button type="submit" variant="primary" busy={importing} disabled={importing || reading || !content.trim()}>
           Import items
         </Button>
-        <Button variant="quiet" disabled={importing} onclick={close}>Cancel</Button>
+        <Button variant="quiet" disabled={importing || reading} onclick={close}>Cancel</Button>
       </div>
     </form>
   {/snippet}

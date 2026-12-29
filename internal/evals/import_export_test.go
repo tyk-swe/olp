@@ -1,6 +1,7 @@
 package evals
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -34,12 +35,14 @@ func TestParseBulkItemsJSONLNativeAndRoundTrip(t *testing.T) {
 		},
 	}
 
-	encoded, err := EncodeDatasetItemsJSONL(original)
-	if err != nil {
-		t.Fatalf("EncodeDatasetItemsJSONL failed: %v", err)
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	for _, item := range original {
+		if err := encoder.Encode(DatasetItemWrite{Input: item.Input, Variables: item.Variables, ExpectedOutput: item.ExpectedOutput, Metadata: item.Metadata}); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	parsed, err := ParseBulkItems(ImportFormatJSONL, encoded)
+	parsed, err := ParseBulkItems(ImportFormatJSONL, encoded.Bytes())
 	if err != nil {
 		t.Fatalf("ParseBulkItems round-trip failed: %v", err)
 	}
@@ -130,7 +133,7 @@ func TestParseBulkItemsLineNumberedErrors(t *testing.T) {
 			wantMatch: "line 2:",
 		},
 		{
-			name:      "oversized input on line 3",
+			name: "broken first CSV column", format: ImportFormatCSV, payload: "input\n\"unterminated", wantMatch: "line 2:"}, {name: "duplicate CSV header", format: ImportFormatCSV, payload: "input,input\na,b", wantMatch: "line 1:"}, {name: "oversized input on line 3",
 			format:    ImportFormatJSONL,
 			payload:   "{\"input\":\"a\"}\n\n{\"input\":\"" + strings.Repeat("x", 65537) + "\"}\n",
 			wantMatch: "line 3:",
