@@ -545,7 +545,7 @@ describe('UsageReport', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a loading badge and inline skeletons in breakdown and detail telemetry cells while telemetryBreakdown is pending', () => {
+  it('shows a loading badge and inline skeletons in breakdown and detail telemetry cells while telemetryBreakdown is pending', async () => {
     serveEmptyUnpriced();
     const telemetryBreakdown = {
       data: undefined,
@@ -591,6 +591,13 @@ describe('UsageReport', () => {
     expect(detailValues[1]!.querySelector('.skeleton.inline')).not.toBeNull();
     expect(detailValues[2]!.querySelector('.skeleton.inline')).not.toBeNull();
     expect(detailRow!.textContent).toContain('16.2M');
+    expect(breakdownSection!.querySelectorAll('.skeleton[aria-hidden="true"]')).toHaveLength(6);
+    expect(breakdownSection!.querySelector('.skeleton[role="status"]')).toBeNull();
+    await eventually(() =>
+      expect(breakdownSection!.querySelector('.breakdown-badges [role="status"]')?.textContent).toBe(
+        'Loading telemetry…'
+      )
+    );
   });
 
   it('renders a retryable danger callout above the breakdown table and marks empty telemetry cells Unavailable on initial error', () => {

@@ -18,7 +18,7 @@
       view === 'telemetry' ? 'POST /api/v1/observability/sinks' : 'POST /api/v1/observability/capture-policies'
     )
   );
-  const memberships = createQuery(projectQueries.memberships);
+  const memberships = createQuery(() => ({ ...projectQueries.memberships(), notifyOnChangeProps: 'all' }));
   const writableProjects = $derived((memberships.data ?? []).filter((m) => m.role === 'manager').map((m) => m.id));
 
   function canMutate(resourceProject: string | null | undefined) {
@@ -38,5 +38,11 @@
 {#if view === 'telemetry'}
   <ExportSinksPanel {canManageInstallation} {canManageProjects} {canMutate} memberships={memberships.data ?? []} />
 {:else}
-  <CapturePoliciesPanel {canManageInstallation} {canManageProjects} {canMutate} {ownerOnly} />
+  <CapturePoliciesPanel
+    {canManageInstallation}
+    {canManageProjects}
+    {canMutate}
+    {ownerOnly}
+    memberships={memberships.data ?? []}
+  />
 {/if}

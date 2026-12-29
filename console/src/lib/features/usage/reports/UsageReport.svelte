@@ -7,6 +7,7 @@
   import { createQuery, type CreateQueryResult } from '@tanstack/svelte-query';
   import EntityLink from '#lib/components/EntityLink.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusAnnouncer from '#lib/components/StatusAnnouncer.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { errorMessage } from '#lib/management/http.js';
@@ -509,8 +510,9 @@
     </h2>
     <div class="breakdown-badges">
       <StatusBadge label={`Top ${report.breakdown.length}`} />
+      <StatusAnnouncer message={telemetryBreakdownPending ? 'Loading telemetry…' : ''} />
       {#if telemetryBreakdownPending}
-        <StatusBadge label="Loading telemetry…" />
+        <span aria-hidden="true"><StatusBadge label="Loading telemetry…" /></span>
       {/if}
       {#if feedbackBreakdownPending}
         <StatusBadge label="Loading feedback…" />
@@ -655,7 +657,7 @@
       {#if showTelemetryColumns}
         <td class="num">
           {#if telemetryBreakdownPending}
-            <div class="telemetry-skeleton"><Skeleton inline label="Loading p95 latency…" /></div>
+            <div class="telemetry-skeleton"><Skeleton inline silent label="Loading p95 latency…" /></div>
           {:else if telemetryBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else}
@@ -664,7 +666,7 @@
         </td>
         <td class="num">
           {#if telemetryBreakdownPending}
-            <div class="telemetry-skeleton"><Skeleton inline label="Loading error rate…" /></div>
+            <div class="telemetry-skeleton"><Skeleton inline silent label="Loading error rate…" /></div>
           {:else if telemetryBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else}
@@ -673,7 +675,7 @@
         </td>
         <td class="num">
           {#if telemetryBreakdownPending}
-            <div class="telemetry-skeleton"><Skeleton inline label="Loading output TPS…" /></div>
+            <div class="telemetry-skeleton"><Skeleton inline silent label="Loading output TPS…" /></div>
           {:else if telemetryBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else}
@@ -753,7 +755,7 @@
                   <dt>Mean latency</dt>
                   <dd>
                     {#if telemetryBreakdownPending}
-                      <div class="telemetry-skeleton"><Skeleton inline label="Loading mean latency…" /></div>
+                      <div class="telemetry-skeleton"><Skeleton inline silent label="Loading mean latency…" /></div>
                     {:else if telemetryBreakdownUnavailable}
                       <span class="muted">Unavailable</span>
                     {:else}
@@ -765,7 +767,7 @@
                   <dt>p50 latency</dt>
                   <dd>
                     {#if telemetryBreakdownPending}
-                      <div class="telemetry-skeleton"><Skeleton inline label="Loading p50 latency…" /></div>
+                      <div class="telemetry-skeleton"><Skeleton inline silent label="Loading p50 latency…" /></div>
                     {:else if telemetryBreakdownUnavailable}
                       <span class="muted">Unavailable</span>
                     {:else}
@@ -777,7 +779,7 @@
                   <dt>p95 TTFT</dt>
                   <dd>
                     {#if telemetryBreakdownPending}
-                      <div class="telemetry-skeleton"><Skeleton inline label="Loading p95 TTFT…" /></div>
+                      <div class="telemetry-skeleton"><Skeleton inline silent label="Loading p95 TTFT…" /></div>
                     {:else if telemetryBreakdownUnavailable}
                       <span class="muted">Unavailable</span>
                     {:else}
@@ -1064,21 +1066,6 @@
   @media (max-width: 40rem) {
     .dimension-cell-content {
       max-width: 100%;
-    }
-  }
-  .requests-link {
-    font-size: var(--text-control-sm);
-    font-weight: 500;
-    color: var(--foreground-muted);
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 3px;
-    white-space: nowrap;
-  }
-  @media (hover: hover) {
-    .requests-link:hover {
-      color: var(--foreground);
-      text-decoration-color: currentColor;
     }
   }
 </style>

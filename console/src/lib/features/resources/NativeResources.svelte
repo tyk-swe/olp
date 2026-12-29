@@ -9,7 +9,6 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { routeQueries } from '#lib/domain/routes/api.js';
   import { formatInteger, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -25,6 +24,8 @@
   } from './nativeLifecycle';
   import { resourceKeys } from './api';
 
+  import { useResourceSessionKey } from './sessionKey.svelte.js';
+
   const contracts = createQuery(() => ({
     queryKey: resourceKeys.contracts(),
     queryFn: ({ signal }) => listNativeEndpoints(signal)
@@ -33,7 +34,6 @@
   const action = useMutation();
   let operation = $state('');
   let endpointKey = $state('');
-  let apiKey = $state('');
   let route = $state('');
   let id = $state('');
   let parents = $state<string[]>(['', '']);
@@ -48,24 +48,24 @@
   let downloadBytes = $state(0);
   let controller: AbortController | undefined;
 
-  const apiKeyMissing = $derived(!apiKey.trim());
-
   function clearDownload() {
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = downloadName = '';
     downloadBytes = 0;
   }
 
-  usePrincipalLifetime(() => {
+  const sessionKey = useResourceSessionKey(() => {
     controller?.abort();
     controller = undefined;
     clearDownload();
-    apiKey = route = id = result = '';
+    route = id = result = '';
     parents = ['', ''];
     body = query = '{}';
     files = [];
     filePickerKey += 1;
   });
+
+  const apiKeyMissing = $derived(!sessionKey.value.trim());
 
   const operations = $derived([...new Set((contracts.data ?? []).map((item) => item.operation))]);
   const available = $derived((contracts.data ?? []).filter((item) => item.operation === operation));
@@ -115,7 +115,7 @@
     const requestedId = id.trim();
     const prepared = prepareNativeResourceRequest({
       endpoint: selected,
-      apiKey,
+      apiKey: sessionKey.value,
       route,
       id,
       parents: [...parents],
@@ -212,7 +212,13 @@
             bind:value={endpointKey}
             onchange={selectEndpoint}
           />
-          <InputField label="Inference API key" type="password" autocomplete="off" bind:value={apiKey} required />
+          <InputField
+            label="Inference API key"
+            type="password"
+            autocomplete="off"
+            bind:value={sessionKey.value}
+            required
+          />
         </div>
         {#if endpoint}
           <NativeResourceFields
