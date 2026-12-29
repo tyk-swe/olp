@@ -697,6 +697,18 @@ func TestInvokeAdmission(t *testing.T) {
 	}
 }
 
+// dispatchedDeadline simulates a deadline that expires only after the test
+// provider receives the POST. A short wall clock timer can instead expire
+// during credential setup or dialing on a loaded builder.
+type dispatchedDeadline struct{ context.Context }
+
+func (d dispatchedDeadline) Err() error {
+	if d.Context.Err() != nil {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 func TestInvokeUpstreamErrorMapping(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -758,9 +770,12 @@ func TestInvokeUpstreamErrorMapping(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			deadline, expire := context.WithCancel(t.Context())
+			defer expire()
 			block := make(chan struct{})
 			k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
 				if tc.postTimeout {
+					expire()
 					select {
 					case <-block:
 					case <-r.Context().Done():
@@ -786,9 +801,7 @@ func TestInvokeUpstreamErrorMapping(t *testing.T) {
 				ctx, cancel = context.WithDeadline(ctx, time.Now().Add(-time.Second))
 				defer cancel()
 			case tc.postTimeout:
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, 25*time.Millisecond)
-				defer cancel()
+				ctx = dispatchedDeadline{deadline}
 			}
 			tr.answer(ctx, pin, []byte(`{"input":"hello"}`))
 			if w.Code != tc.wantStatus {
