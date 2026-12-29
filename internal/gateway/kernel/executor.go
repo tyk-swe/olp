@@ -291,7 +291,11 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 		err.RetryAfter = f.retryAfter
 		return err
 	case ClassUpstreamServer:
-		return fault.ServerError(http.StatusBadGateway, "upstream_unavailable", "The upstream provider failed with HTTP "+strconv.Itoa(f.Status)+".")
+		err := fault.ServerError(http.StatusBadGateway, "upstream_unavailable", "The upstream provider failed with HTTP "+strconv.Itoa(f.Status)+".")
+		if f.Status == http.StatusServiceUnavailable {
+			err.RetryAfter = f.retryAfter
+		}
+		return err
 	case ClassCredential:
 		code := "upstream_authentication_failed"
 		if f.Status == http.StatusForbidden {

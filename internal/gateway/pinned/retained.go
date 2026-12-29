@@ -44,12 +44,24 @@ func (s *Service) RetainedResponseLimit() int64 {
 }
 
 func RetainedPublicError(err *fault.Error, status int) *fault.Error {
+	if err == nil {
+		return fault.ServerError(http.StatusBadGateway, "provider_resource_error", "The provider could not complete this resource operation.")
+	}
 	out := *err
-	if status >= http.StatusBadRequest && status <= 599 {
+	out.Param = nil
+	if out.Code == "upstream_authentication_failed" || out.Code == "upstream_permission_denied" {
+		if out.Status == 0 || out.Status == http.StatusUnauthorized || out.Status == http.StatusForbidden {
+			out.Status = http.StatusBadGateway
+		}
+		return &out
+	}
+	if status >= http.StatusBadRequest && status <= 599 && status != http.StatusUnauthorized && status != http.StatusForbidden {
 		out.Status = status
 	}
+	if out.Status == 0 || out.Status == http.StatusUnauthorized || out.Status == http.StatusForbidden {
+		out.Status = http.StatusBadGateway
+	}
 	out.Message = "The provider could not complete this resource operation."
-	out.Param = nil
 	out.Code = "provider_resource_error"
 	out.Type = "provider_error"
 	return &out

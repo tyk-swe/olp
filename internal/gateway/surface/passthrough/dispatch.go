@@ -94,8 +94,13 @@ func (s surface) transportFailure(ctx context.Context, fact *events.AttemptFact,
 
 func (s surface) finish(ctx context.Context, x *kernel.Run, status int, readErr, copyErr error) {
 	providerSuccess := readErr == nil && (status >= 200 && status < 300 || status == http.StatusNotModified)
-	s.classify(ctx, x.Accounting.LastAttemptFact(), status, readErr, providerSuccess)
-	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: providerSuccess && copyErr == nil, Err: outcomeError(status, readErr, copyErr, providerSuccess)}, status)
+	fact := x.Accounting.LastAttemptFact()
+	s.classify(ctx, fact, status, readErr, providerSuccess)
+	var class string
+	if fact != nil {
+		class = fact.Class
+	}
+	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: providerSuccess && copyErr == nil, Err: outcomeError(class, status, readErr, copyErr, providerSuccess)}, status)
 }
 
 func (s surface) classify(ctx context.Context, fact *events.AttemptFact, status int, readErr error, providerSuccess bool) {
@@ -108,6 +113,8 @@ func (s surface) classify(ctx context.Context, fact *events.AttemptFact, status 
 		fact.ObserveUsage(&wire.Usage{}, true)
 		fact.TokenlessUsage = true
 		fact.RecordEvidence(false)
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		s.closeFact(fact, kernel.ClassCredential, true)
 	case status >= 500:
 		s.closeFact(fact, kernel.ClassUpstreamServer, true)
 	case status >= 400:
@@ -117,12 +124,12 @@ func (s surface) classify(ctx context.Context, fact *events.AttemptFact, status 
 	}
 }
 
-func outcomeError(status int, readErr, copyErr error, providerSuccess bool) *fault.Error {
+func outcomeError(class string, status int, readErr, copyErr error, providerSuccess bool) *fault.Error {
 	if readErr != nil || copyErr != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be delivered.")
 	}
 	if !providerSuccess {
-		return kernel.UpstreamError(&kernel.AttemptFailure{Status: status})
+		return kernel.UpstreamError(kernel.NewAttemptFailure(kernel.AttemptFailureSpec{Class: class, Status: status}))
 	}
 	return nil
 }

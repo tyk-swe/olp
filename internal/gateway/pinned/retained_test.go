@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -243,4 +245,78 @@ func TestRetainedWildcardBatchRequiresSameLiveModel(t *testing.T) {
 			t.Errorf("%s returned %v", tc.name, err)
 		}
 	}
+}
+
+func TestRetainedPublicError(t *testing.T) {
+	t.Parallel()
+	param := "secret_field"
+
+	t.Run("credential 401 and 403 keep mapped 502 status and code", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			rawStatus int
+			code      string
+		}{
+			{http.StatusUnauthorized, "upstream_authentication_failed"},
+			{http.StatusForbidden, "upstream_permission_denied"},
+		} {
+			in := &fault.Error{
+				Status:     http.StatusBadGateway,
+				Type:       "server_error",
+				Code:       tc.code,
+				Message:    "The upstream provider rejected the configured credential.",
+				Param:      &param,
+				RetryAfter: 3 * time.Second,
+				NoRetry:    true,
+			}
+			got := RetainedPublicError(in, tc.rawStatus)
+			if got.Status != http.StatusBadGateway || got.Code != tc.code || got.Param != nil || got.RetryAfter != 3*time.Second || !got.NoRetry {
+				t.Fatalf("RetainedPublicError(%d) = %+v", tc.rawStatus, got)
+			}
+		}
+	})
+
+	t.Run("non-credential fault never restores raw 401 or 403", func(t *testing.T) {
+		t.Parallel()
+		for _, rawStatus := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+			got := RetainedPublicError(fault.ServerError(http.StatusBadGateway, "upstream_rejected", "nope"), rawStatus)
+			if got.Status != http.StatusBadGateway || got.Code != "provider_resource_error" {
+				t.Fatalf("RetainedPublicError(%d) = %+v, want 502 provider_resource_error", rawStatus, got)
+			}
+		}
+	})
+
+	t.Run("preserves RetryAfter, NoRetry, timeout 504, and rate-limit 429", func(t *testing.T) {
+		t.Parallel()
+		rateLimited := RetainedPublicError(&fault.Error{
+			Status:     http.StatusTooManyRequests,
+			Type:       "rate_limit_error",
+			Code:       "upstream_rate_limit",
+			RetryAfter: 7 * time.Second,
+		}, http.StatusTooManyRequests)
+		if rateLimited.Status != http.StatusTooManyRequests || rateLimited.RetryAfter != 7*time.Second || rateLimited.Code != "provider_resource_error" {
+			t.Fatalf("rateLimited = %+v", rateLimited)
+		}
+
+		unavailable := RetainedPublicError(&fault.Error{
+			Status:     http.StatusBadGateway,
+			Type:       "server_error",
+			Code:       "upstream_unavailable",
+			RetryAfter: 4 * time.Second,
+			NoRetry:    true,
+		}, http.StatusServiceUnavailable)
+		if unavailable.Status != http.StatusServiceUnavailable || unavailable.RetryAfter != 4*time.Second || !unavailable.NoRetry {
+			t.Fatalf("unavailable = %+v", unavailable)
+		}
+
+		timeout := RetainedPublicError(fault.ServerError(http.StatusGatewayTimeout, "gateway_timeout", "timed out"), 0)
+		if timeout.Status != http.StatusGatewayTimeout || timeout.Code != "provider_resource_error" {
+			t.Fatalf("timeout = %+v", timeout)
+		}
+
+		nilErr := RetainedPublicError(nil, http.StatusUnauthorized)
+		if nilErr.Status != http.StatusBadGateway || nilErr.Code != "provider_resource_error" {
+			t.Fatalf("nilErr = %+v", nilErr)
+		}
+	})
 }

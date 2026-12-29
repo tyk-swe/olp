@@ -696,3 +696,116 @@ func TestInvokeAdmission(t *testing.T) {
 		}
 	}
 }
+
+func TestInvokeUpstreamErrorMapping(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		status         int
+		headers        http.Header
+		body           string
+		preTimeout     bool
+		postTimeout    bool
+		wantStatus     int
+		wantRetryAfter string
+		wantErrorType  string
+		wantCode       string
+		forbidSub      string
+	}{
+		{
+			name:           "429 preserves Retry-After and ThrottlingException",
+			status:         http.StatusTooManyRequests,
+			headers:        http.Header{"X-Amzn-Errortype": {"ThrottlingException"}, "Retry-After": {"7"}},
+			body:           `{"message":"Rate limit exceeded"}`,
+			wantStatus:     http.StatusTooManyRequests,
+			wantRetryAfter: "7",
+			wantErrorType:  "ThrottlingException",
+			wantCode:       "ThrottlingException",
+		},
+		{
+			name:          "403 credential error remaps to 502 upstream_permission_denied",
+			status:        http.StatusForbidden,
+			headers:       http.Header{"X-Amzn-Errortype": {"AccessDeniedException:"}},
+			body:          `{"message":"AWS credential expired for provider-secret"}`,
+			wantStatus:    http.StatusBadGateway,
+			wantErrorType: "InternalServerException",
+			wantCode:      "upstream_permission_denied",
+			forbidSub:     "AWS credential expired",
+		},
+		{
+			name:          "pre-dispatch timeout maps to 504 gateway_timeout and ModelTimeoutException",
+			preTimeout:    true,
+			wantStatus:    http.StatusGatewayTimeout,
+			wantErrorType: "ModelTimeoutException",
+			wantCode:      "gateway_timeout",
+		},
+		{
+			name:          "post-dispatch timeout on at-most-once POST maps to 502 ambiguous_upstream_result",
+			postTimeout:   true,
+			wantStatus:    http.StatusBadGateway,
+			wantErrorType: "InternalServerException",
+			wantCode:      "ambiguous_upstream_result",
+		},
+		{
+			name:          "400 ValidationException preserved",
+			status:        http.StatusBadRequest,
+			headers:       http.Header{"X-Amzn-Errortype": {"ValidationException:http://internal.amazon.com/coral/"}},
+			body:          `{"message":"Malformed payload"}`,
+			wantStatus:    http.StatusBadRequest,
+			wantErrorType: "ValidationException",
+			wantCode:      "ValidationException",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			block := make(chan struct{})
+			k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				if tc.postTimeout {
+					select {
+					case <-block:
+					case <-r.Context().Done():
+					}
+					return
+				}
+				for name, vals := range tc.headers {
+					for _, v := range vals {
+						w.Header().Add(name, v)
+					}
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			})
+			t.Cleanup(func() { close(block) })
+			w := deadlineRecorder{httptest.NewRecorder()}
+			x := k.Entry.SessionCall(w, httptest.NewRequest(http.MethodPost, "/bedrock/model/local/invoke", nil), wire.BedrockInvoke, "unary")
+			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "unary", upstream: "invoke"}
+			ctx := t.Context()
+			switch {
+			case tc.preTimeout:
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, time.Now().Add(-time.Second))
+				defer cancel()
+			case tc.postTimeout:
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 25*time.Millisecond)
+				defer cancel()
+			}
+			tr.answer(ctx, pin, []byte(`{"input":"hello"}`))
+			if w.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (body: %s)", w.Code, tc.wantStatus, w.Body.String())
+			}
+			if got := w.Header().Get("Retry-After"); got != tc.wantRetryAfter {
+				t.Fatalf("Retry-After = %q, want %q", got, tc.wantRetryAfter)
+			}
+			if got := w.Header().Get("X-Amzn-Errortype"); got != tc.wantErrorType {
+				t.Fatalf("X-Amzn-Errortype = %q, want %q", got, tc.wantErrorType)
+			}
+			if !strings.Contains(w.Body.String(), `"`+tc.wantCode+`"`) {
+				t.Fatalf("body = %s, want code %q", w.Body.String(), tc.wantCode)
+			}
+			if tc.forbidSub != "" && strings.Contains(w.Body.String(), tc.forbidSub) {
+				t.Fatalf("body leaked %q: %s", tc.forbidSub, w.Body.String())
+			}
+		})
+	}
+}

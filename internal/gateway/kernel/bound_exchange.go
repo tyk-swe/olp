@@ -103,6 +103,7 @@ func parseUpstreamRejection(resp *http.Response, cfg connectors.Config, x *Run, 
 	x.mu.Unlock()
 	failure := &AttemptFailure{Status: status, upstream: redacted}
 	class := state.rejected(status, failure.upstream)
+	failure.class = class
 	if class == classRateLimit || (class == ClassUpstreamServer && status == http.StatusServiceUnavailable) {
 		failure.retryAfter = upstream.RetryAfter(resp.Header.Get("Retry-After"), now())
 	}
