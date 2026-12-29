@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -30,34 +31,38 @@ type route struct {
 	localRetentionTTLSeconds *int
 }
 
-func (m *Manager) deliverLoop(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			m.drain()
-			return
-		case item := <-m.queue:
-			m.deliver(ctx, item)
-		}
-	}
-}
-
-func (m *Manager) drain() {
-	deadline := time.Now().Add(drainDeadline)
-	for {
-		select {
-		case item := <-m.queue:
-			if time.Now().After(deadline) {
-				m.drop(dropStale)
-				continue
+// Workers share the bounded queue. No locks are held across database or
+// destination I/O. All outstanding deliveries share one shutdown deadline.
+func (m *Manager) deliverLoop(ctx context.Context, workers int, deliver func(context.Context, queued)) {
+	deliveryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for item := range m.queue {
+				if deliveryCtx.Err() != nil {
+					m.drop(dropStale)
+					continue
+				}
+				if ctx.Err() != nil {
+					drainCtx, stop := context.WithTimeout(deliveryCtx, sendTimeout)
+					deliver(drainCtx, item)
+					stop()
+					continue
+				}
+				deliver(deliveryCtx, item)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), min(sendTimeout, time.Until(deadline)))
-			m.deliver(ctx, item)
-			cancel()
-		default:
-			return
-		}
+		})
 	}
+	<-ctx.Done()
+	timer := time.AfterFunc(drainDeadline, cancel)
+	defer timer.Stop()
+	// A collector finishing late must never send to the closed queue.
+	m.budget.mu.Lock()
+	m.stopped = true
+	close(m.queue)
+	m.budget.mu.Unlock()
+	wg.Wait()
 }
 
 func (m *Manager) deliver(ctx context.Context, item queued) {

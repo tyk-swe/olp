@@ -22,6 +22,7 @@ import (
 
 const (
 	queueSize          = 64
+	deliverWorkers     = 4
 	projectMinuteBytes = 4 << 20
 	maxProjects        = 4096
 	maxCollectors      = 256
@@ -43,6 +44,7 @@ type Manager struct {
 	engines    map[[32]byte]*guardrails.Engine
 	budget     budget
 	queue      chan queued
+	stopped    bool // protected by budget.mu, which serializes enqueue
 	collectors atomic.Int64
 
 	queued          atomic.Int64
@@ -227,7 +229,7 @@ func (m *Manager) drop(reason dropReason) {
 func (m *Manager) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.reloadLoop(ctx) })
-	wg.Go(func() { m.deliverLoop(ctx) })
+	wg.Go(func() { m.deliverLoop(ctx, deliverWorkers, m.deliver) })
 	wg.Go(func() { m.purgeLocalLoop(ctx) })
 	wg.Wait()
 }
@@ -384,6 +386,10 @@ func (m *Manager) enqueue(item queued, expiresAt *time.Time) bool {
 	reason := dropBudgetExceeded
 	if !m.budget.admit(item.projectID, len(item.record), item.at, func() bool {
 		if !beforeExpiry(expiresAt, time.Now()) {
+			return false
+		}
+		if m.stopped {
+			reason = dropStale
 			return false
 		}
 		select {
