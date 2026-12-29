@@ -62,16 +62,16 @@ func (x *Run) inspection() guardeval.Inspection {
 }
 
 func (x *Run) guardrailHeaders(h http.Header, streamed, trailers bool) {
-	if x.Accounting.guard.Engine == nil {
+	decisions := x.Accounting.guard.Evidence()
+	if x.Accounting.guard.Engine == nil && len(decisions) == 0 {
 		return
 	}
 	if !x.Identity.guardrailMetadata && !x.Accounting.responseMetadata {
 		return
 	}
-	if streamed && !trailers {
+	if streamed && !trailers && x.Accounting.guard.Engine != nil {
 		h.Add("Trailer", "X-OLP-Guardrails")
 	}
-	decisions := x.Accounting.guard.Evidence()
 	values := []string{}
 	for _, d := range decisions {
 		if d.Outcome != guardrail.Passed && d.Outcome != guardrail.Skipped {

@@ -303,7 +303,9 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, retry int, failure *AttemptFailure, callerCredential bool) routeStep[Result] {
 	s, x := r.server, r.call
 	if failure.overall || !failoverAllowed(failure.class, failure.committed) {
-		s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential))
+		if failure.class != classGuardrailBlocked && failure.class != classPolicy {
+			s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential))
+		}
 		out := AttemptOutcome[Result]{Err: failure.Fault(), Committed: failure.committed, Cancelled: failure.class == ClassCancelled}
 		if failure.class == classContentFilter && !failure.committed {
 			// A content filter refuses the request on every target of the
@@ -319,6 +321,9 @@ func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, 
 			return routeStep[Result]{then: leaveRoute}
 		}
 		return routeStep[Result]{then: retrySlot}
+	}
+	if failure.class == classGuardrailBlocked {
+		return routeStep[Result]{then: tryNextTarget, seen: refusedBy(failure)}
 	}
 	if s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential)) {
 		return routeStep[Result]{then: tryNextTarget, seen: refusedBy(failure)}
@@ -384,7 +389,7 @@ func failoverAllowed(class string, committed bool) bool {
 		return false
 	}
 	switch class {
-	case ClassConnect, ClassTimeout, classRateLimit, ClassUpstreamServer, ClassCredential, classContextWindow:
+	case ClassConnect, ClassTimeout, classRateLimit, ClassUpstreamServer, ClassCredential, classContextWindow, classGuardrailBlocked:
 		return true
 	}
 	return false

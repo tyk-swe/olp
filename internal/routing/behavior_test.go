@@ -162,3 +162,103 @@ func TestPredicateAttributionValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardrailBlockedBehaviorValidation(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		behavior Behavior
+		wantErr  string
+	}{
+		{
+			name: "valid guardrail_blocked fallback",
+			behavior: Behavior{
+				Fallbacks: []Fallback{{Route: "safe-backup", On: []string{FallbackGuardrailBlocked}}},
+			},
+		},
+		{
+			name: "valid guardrail_blocked combined with exhausted",
+			behavior: Behavior{
+				Fallbacks: []Fallback{{Route: "safe-backup", On: []string{FallbackGuardrailBlocked, FallbackExhausted}}},
+			},
+		},
+		{
+			name: "valid guardrail_blocked retry rule",
+			behavior: Behavior{
+				Retry: Retry{
+					FallbackGuardrailBlocked: {MaxRetries: 2, BaseBackoffMS: 10, MaxBackoffMS: 100},
+				},
+			},
+		},
+		{
+			name: "duplicate guardrail_blocked fallback condition",
+			behavior: Behavior{
+				Fallbacks: []Fallback{{Route: "safe-backup", On: []string{FallbackGuardrailBlocked, FallbackGuardrailBlocked}}},
+			},
+			wantErr: "fallbacks",
+		},
+		{
+			name: "self fallback with guardrail_blocked",
+			behavior: Behavior{
+				Fallbacks: []Fallback{{Route: "source", On: []string{FallbackGuardrailBlocked}}},
+			},
+			wantErr: "fallbacks",
+		},
+		{
+			name: "guardrail_surface_unavailable rejected as fallback condition",
+			behavior: Behavior{
+				Fallbacks: []Fallback{{Route: "safe-backup", On: []string{"guardrail_surface_unavailable"}}},
+			},
+			wantErr: "fallbacks",
+		},
+		{
+			name: "guardrail_surface_unavailable rejected as retry class",
+			behavior: Behavior{
+				Retry: Retry{"guardrail_surface_unavailable": {MaxRetries: 1, BaseBackoffMS: 1, MaxBackoffMS: 10}},
+			},
+			wantErr: "retry",
+		},
+		{
+			name: "policy_conflict rejected as retry class",
+			behavior: Behavior{
+				Retry: Retry{"policy_conflict": {MaxRetries: 1, BaseBackoffMS: 1, MaxBackoffMS: 10}},
+			},
+			wantErr: "retry",
+		},
+		{
+			name: "guardrail_blocked retry with invalid max_retries",
+			behavior: Behavior{
+				Retry: Retry{FallbackGuardrailBlocked: {MaxRetries: 0, BaseBackoffMS: 1, MaxBackoffMS: 10}},
+			},
+			wantErr: "retry",
+		},
+		{
+			name: "guardrail_blocked retry with base backoff exceeding max backoff",
+			behavior: Behavior{
+				Retry: Retry{FallbackGuardrailBlocked: {MaxRetries: 1, BaseBackoffMS: 100, MaxBackoffMS: 50}},
+			},
+			wantErr: "retry",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.behavior.Validate("source", nil)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Validate() unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("Validate() = nil, want validation error on field %q", tc.wantErr)
+			}
+			ve, ok := err.(*ValidationError)
+			if !ok {
+				t.Fatalf("Validate() error type = %T, want *ValidationError", err)
+			}
+			if ve.Field != tc.wantErr {
+				t.Fatalf("ValidationError.Field = %q, want %q (message=%q)", ve.Field, tc.wantErr, ve.Message)
+			}
+		})
+	}
+}

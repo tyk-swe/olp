@@ -168,6 +168,9 @@ func (run attemptRun) failed(reply attemptReply, status int, err error) (attempt
 	switch {
 	case errors.As(err, &guardFailure):
 		f.policyCode = string(guardFailure)
+		if guardFailure == guardrails.ErrBlocked && !reply.committed {
+			return reply, ended(classGuardrailBlocked, f)
+		}
 		f.overall = true
 		f.noRetry = true
 		return reply, ended(classPolicy, f)

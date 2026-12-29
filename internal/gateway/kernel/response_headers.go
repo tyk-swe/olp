@@ -201,6 +201,7 @@ func (x *Run) ResponseHeaders(h http.Header, streamed bool) {
 // WriteHeader runs. Pre-dispatch rejections where no attempt or fallback ran
 // add nothing.
 func (x *Run) ErrorHeaders(h http.Header) {
+	x.guardrailHeaders(h, false, false)
 	if !x.hasFailoverTelemetry() {
 		return
 	}

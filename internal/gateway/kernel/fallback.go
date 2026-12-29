@@ -243,7 +243,7 @@ func (s *Planner) keyAuthorizer(authority keyauthority.Authority) func(*routing.
 // fallbackCondition names the fallback condition a failure class meets.
 func fallbackCondition(class string) string {
 	switch class {
-	case classRateLimit, classContextWindow, classContentFilter, classBudget:
+	case classRateLimit, classContextWindow, classContentFilter, classBudget, classGuardrailBlocked:
 		return class
 	}
 	return ""

@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -139,6 +140,9 @@ func (run unaryRun) inspect(sent unarySent, result unary.Result) *attemptEnd {
 	}
 	if x.Accounting.guard.Engine.HasPhase(guardrail.Output) {
 		if guardErr := run.inspectOutput(sent.plan, result); guardErr != nil {
+			if errors.Is(guardErr, guardrails.ErrBlocked) {
+				return ended(classGuardrailBlocked, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code})
+			}
 			return ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code, noRetry: true, overall: true})
 		}
 	}

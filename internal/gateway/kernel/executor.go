@@ -37,6 +37,7 @@ const (
 	classContextWindow     = string(upstream.ContextWindow)
 	classContentFilter     = string(upstream.ContentFilter)
 	classBudget            = "budget"
+	classGuardrailBlocked  = routing.FallbackGuardrailBlocked
 )
 
 const operationGeneration = "generation"

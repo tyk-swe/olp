@@ -1008,13 +1008,14 @@
         "description": "Use a version ID to pin the secret. The aliases latest and AWSCURRENT resolve to the current version when the secret is fetched. Authentication uses process workload identity. References contain no credential values."
       },
       "FallbackCondition": {
-        "description": "exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.",
+        "description": "exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit, guardrail_blocked: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.",
         "enum": [
           "exhausted",
           "context_window",
           "content_filter",
           "rate_limit",
-          "budget"
+          "budget",
+          "guardrail_blocked"
         ],
         "type": "string"
       },
@@ -3606,7 +3607,8 @@
             "connect",
             "timeout",
             "rate_limit",
-            "upstream_server"
+            "upstream_server",
+            "guardrail_blocked"
           ]
         },
         "type": "object"
