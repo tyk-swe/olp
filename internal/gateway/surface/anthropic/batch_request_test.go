@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -595,5 +596,63 @@ func BenchmarkAnthropicBatchPipeline(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestResolveBatchFiles(t *testing.T) {
+	t.Parallel()
+	if files, err := resolveBatchFiles(t.Context(), nil, "key", "route", nil); err != nil || len(files) != 0 {
+		t.Fatalf("no files: %v, %v", files, err)
+	}
+	for _, tc := range []struct {
+		name   string
+		status int
+	}{
+		{"ordered", 0}, {"lookup failure", 404}, {"unknown", 404}, {"wrong route", 404}, {"nil file", 404}, {"different slot", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			ids := []string{"second", "first"}
+			getMany := func(ctx context.Context, key string, lookups []resources.LocalLookup) ([]*resources.Resource, []error, error) {
+				calls++
+				if ctx != t.Context() || key != "key" || len(lookups) != len(ids) {
+					t.Fatal("unexpected lookup context, key or count")
+				}
+				files := make([]*resources.Resource, len(ids))
+				errs := make([]error, len(ids))
+				for i, lookup := range lookups {
+					if lookup.Kind != resources.KindAnthropicFile || lookup.LocalID != ids[i] {
+						t.Fatalf("lookup[%d] = %+v", i, lookup)
+					}
+					files[i] = &resources.Resource{ID: ids[i], RouteSlug: "route", SlotID: "slot"}
+				}
+				switch tc.name {
+				case "lookup failure":
+					return nil, nil, resources.ErrNotFound
+				case "unknown":
+					errs[1] = resources.ErrNotFound
+				case "wrong route":
+					files[1].RouteSlug = "hidden"
+				case "nil file":
+					files[1] = nil
+				case "different slot":
+					files[1].SlotID = "other"
+				}
+				return files, errs, nil
+			}
+			files, err := resolveBatchFiles(t.Context(), getMany, "key", "route", ids)
+			if calls != 1 {
+				t.Fatalf("GetMany called %d times", calls)
+			}
+			if tc.status != 0 {
+				if err == nil || err.Status != tc.status || files != nil {
+					t.Fatalf("want status %d, got %v, files %v", tc.status, err, files)
+				}
+				return
+			}
+			if err != nil || len(files) != 2 || files[0].ID != "second" || files[1].ID != "first" {
+				t.Fatalf("wrong order: %v, %v", files, err)
+			}
+		})
 	}
 }
