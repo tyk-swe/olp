@@ -257,7 +257,8 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 	scanSSEFrame(
 		frame,
 		func(name []byte) {
-			if bytes.Equal(name, []byte("response.failed")) || bytes.Equal(name, []byte("error")) {
+			event := string(name)
+			if wire.IsTerminalResponseEvent(event) || event == "error" {
 				sw.terminalDelivered = true
 			}
 		},
@@ -267,7 +268,7 @@ func (sw *StreamWriter) trackResponsesFrame(frame []byte) {
 				SequenceNumber *int   `json:"sequence_number"`
 			}
 			if err := json.Unmarshal(data, &envelope); err == nil {
-				if envelope.Type == "response.failed" || envelope.Type == "error" {
+				if wire.IsTerminalResponseEvent(envelope.Type) || envelope.Type == "error" {
 					sw.terminalDelivered = true
 				}
 				if envelope.SequenceNumber != nil {

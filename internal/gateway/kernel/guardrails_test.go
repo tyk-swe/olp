@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -250,4 +251,461 @@ func TestGuardedProbe(t *testing.T) {
 	if host.calls != 1 || !result.Reached || result.Failed {
 		t.Fatalf("guardrail calls=%d, probe=%+v", host.calls, result)
 	}
+}
+
+func configureGuardedFallbackRoutes(
+	t *testing.T,
+	h *harness,
+	primaryPhase guardrail.Phase,
+	primaryRetry routing.Retry,
+	primaryFallbacks []routing.Fallback,
+	fallbackGuardrail *guardrails.Entry,
+	edit ...func(*routing.Snapshot),
+) (primaryRev, fallbackRev, providerAID string) {
+	t.Helper()
+	h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
+		a.VendorID = "openai"
+		b.VendorID = "openai"
+		base := snapshot.Routes[routeSlug]
+		primary := base
+		primary.ID = uuid.NewString()
+		primary.RevisionID = uuid.NewString()
+		primary.Slug = "guarded-primary"
+		primary.MaxAttempts = 6
+		primary.Targets = []routing.Target{base.Targets[0]}
+		primary.Retry = primaryRetry
+		primary.Fallbacks = primaryFallbacks
+
+		fallback := base
+		fallback.ID = uuid.NewString()
+		fallback.RevisionID = uuid.NewString()
+		fallback.Slug = "safe-backup"
+		fallback.MaxAttempts = 2
+		fallback.Targets = []routing.Target{base.Targets[1]}
+
+		defs := map[string]guardrails.Revision{
+			"rev-primary": {
+				ID: "rev-primary", Revision: 1, GuardrailID: "primary-guard", ProjectID: "installation",
+				Name: "Primary Guard", Type: "builtin.regex",
+				Configuration: json.RawMessage(`{"rules":[{"id":"forbidden","pattern":"FORBIDDEN"}]}`),
+				TimeoutMS:     1000, OnError: guardrail.FailClosed,
+			},
+		}
+		policies := map[string]guardrails.PolicyRevision{
+			"pol-primary": {
+				ID: "pol-primary", PolicyID: "policy-primary", ProjectID: "installation",
+				Entries: []guardrails.Entry{{GuardrailID: "primary-guard", RevisionID: "rev-primary", Phase: primaryPhase, Action: guardrail.Block}},
+			},
+		}
+		attachments := []guardrails.Attachment{
+			{ID: "att-primary", Scope: "route", ScopeID: primary.ID, PolicyRevisionID: "pol-primary"},
+		}
+		if fallbackGuardrail == nil {
+			attachments = append(attachments, guardrails.Attachment{ID: "att-backup", Scope: "route", ScopeID: fallback.ID, PolicyRevisionID: "pol-primary"})
+		} else if fallbackGuardrail.GuardrailID != "" {
+			defs["rev-fallback"] = guardrails.Revision{
+				ID: "rev-fallback", Revision: 2, GuardrailID: fallbackGuardrail.GuardrailID, ProjectID: "installation",
+				Name: "Fallback Guard", Type: "builtin.regex",
+				Configuration: json.RawMessage(`{"rules":[{"id":"annotate","pattern":"ANNOTATE_ME"}]}`),
+				TimeoutMS:     1000, OnError: guardrail.FailClosed,
+			}
+			policies["pol-fallback"] = guardrails.PolicyRevision{
+				ID: "pol-fallback", PolicyID: "policy-fallback", ProjectID: "installation",
+				Entries: []guardrails.Entry{*fallbackGuardrail},
+			}
+			attachments = append(attachments, guardrails.Attachment{
+				ID: "att-fallback", Scope: "route", ScopeID: fallback.ID, PolicyRevisionID: "pol-fallback",
+			})
+		}
+
+		snapshot.Guardrails = &guardrails.Registry{
+			Definitions: defs,
+			Policies:    policies,
+			Attachments: attachments,
+		}
+		snapshot.Routes[primary.Slug] = primary
+		snapshot.Routes[fallback.Slug] = fallback
+		snapshot.Providers[a.ID] = a
+		snapshot.Providers[b.ID] = b
+		for _, change := range edit {
+			change(snapshot)
+		}
+		primaryRev, fallbackRev, providerAID = primary.RevisionID, fallback.RevisionID, a.ID
+	})
+	return primaryRev, fallbackRev, providerAID
+}
+
+func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
+	t.Parallel()
+
+	t.Run("non-streaming retries on primary and succeeds", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, Config{})
+		configureGuardedFallbackRoutes(
+			t, h, guardrail.Output,
+			routing.Retry{routing.FallbackGuardrailBlocked: {MaxRetries: 2, BaseBackoffMS: 1, MaxBackoffMS: 1}},
+			nil, nil,
+		)
+		var calls atomic.Int32
+		h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) == 1 {
+				completion(modelA, "FORBIDDEN content")(w, r)
+				return
+			}
+			completion(modelA, "safe answer")(w, r)
+		})
+
+		resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey,
+			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
+			map[string]string{"X-OLP-Guardrails": "true"},
+		)
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, body)
+		}
+		if !strings.Contains(string(body), "safe answer") {
+			t.Fatalf("body = %s, want safe answer", body)
+		}
+		if h.mock.count("a") != 2 {
+			t.Fatalf("provider a calls = %d, want 2", h.mock.count("a"))
+		}
+		if got := resp.Header.Get("X-Olp-Attempts"); got != "2" {
+			t.Fatalf("X-Olp-Attempts = %q, want 2", got)
+		}
+		if got := resp.Header.Get("X-Olp-Retries"); got != "1" {
+			t.Fatalf("X-Olp-Retries = %q, want 1", got)
+		}
+		if got := resp.Header.Get("X-OLP-Guardrails"); !strings.Contains(got, "primary-guard@rev-primary:blocked") {
+			t.Fatalf("X-OLP-Guardrails = %q, want primary-guard@rev-primary:blocked", got)
+		}
+		envs := h.sink.await(t, 1)
+		env := envs[0]
+		if len(env.Attempts) != 2 {
+			t.Fatalf("attempts = %d, want 2", len(env.Attempts))
+		}
+		if env.Attempts[0].Class != classGuardrailBlocked || len(env.Attempts[0].GuardrailDecisions) != 1 || env.Attempts[0].GuardrailDecisions[0].Outcome != guardrail.Blocked {
+			t.Fatalf("attempt[0] = %+v, want class=%s with blocked decision", env.Attempts[0], classGuardrailBlocked)
+		}
+		if env.Attempts[1].Class != ClassSuccess || env.Attempts[1].Retry != 1 {
+			t.Fatalf("attempt[1] = %+v, want success with retry=1", env.Attempts[1])
+		}
+	})
+
+	t.Run("non-streaming exhausts retries and falls back under the same policy", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, Config{})
+		_, fallbackRev, _ := configureGuardedFallbackRoutes(
+			t, h, guardrail.Output,
+			routing.Retry{routing.FallbackGuardrailBlocked: {MaxRetries: 1, BaseBackoffMS: 1, MaxBackoffMS: 1}},
+			[]routing.Fallback{{Route: "safe-backup", On: []string{routing.FallbackGuardrailBlocked}}},
+			nil,
+		)
+		setResponseMetadata(h, fullKey, true)
+		h.mock.set("a", completion(modelA, "FORBIDDEN content"))
+		h.mock.set("b", completion(modelB, "safe fallback answer"))
+
+		resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey,
+			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
+			map[string]string{"X-OLP-Guardrails": "true"},
+		)
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, body)
+		}
+		if !strings.Contains(string(body), "safe fallback answer") {
+			t.Fatalf("body = %s, want safe fallback answer", body)
+		}
+		if h.mock.count("a") != 2 || h.mock.count("b") != 1 {
+			t.Fatalf("calls a=%d b=%d, want a=2 b=1", h.mock.count("a"), h.mock.count("b"))
+		}
+		if got := resp.Header.Get("X-Olp-Attempts"); got != "3" {
+			t.Fatalf("X-Olp-Attempts = %q, want 3", got)
+		}
+		if got := resp.Header.Get("X-Olp-Retries"); got != "1" {
+			t.Fatalf("X-Olp-Retries = %q, want 1", got)
+		}
+		if got := resp.Header.Get("X-Olp-Fallbacks"); got != "1" {
+			t.Fatalf("X-Olp-Fallbacks = %q, want 1", got)
+		}
+		if got := resp.Header.Get("X-Olp-Fallback-Reason"); got != routing.FallbackGuardrailBlocked {
+			t.Fatalf("X-Olp-Fallback-Reason = %q, want %q", got, routing.FallbackGuardrailBlocked)
+		}
+		if got := resp.Header.Get("X-Olp-Route-Revision"); got != fallbackRev {
+			t.Fatalf("X-Olp-Route-Revision = %q, want %q", got, fallbackRev)
+		}
+		if got := resp.Header.Get("X-OLP-Guardrails"); !strings.Contains(got, "primary-guard@rev-primary:blocked") {
+			t.Fatalf("X-OLP-Guardrails = %q, want primary-guard@rev-primary:blocked", got)
+		}
+		envs := h.sink.await(t, 1)
+		env := envs[0]
+		if len(env.Attempts) != 3 {
+			t.Fatalf("attempts = %d, want 3", len(env.Attempts))
+		}
+		if env.Attempts[0].Class != classGuardrailBlocked || env.Attempts[1].Class != classGuardrailBlocked || env.Attempts[2].Class != ClassSuccess {
+			t.Fatalf("attempt classes = [%s, %s, %s], want [guardrail_blocked, guardrail_blocked, success]",
+				env.Attempts[0].Class, env.Attempts[1].Class, env.Attempts[2].Class)
+		}
+		if len(env.GuardrailDecisions) == 0 || env.GuardrailDecisions[0].Outcome != guardrail.Blocked {
+			t.Fatalf("envelope guardrail decisions = %+v, want blocked decision", env.GuardrailDecisions)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, condition string
+		backup          *guardrails.Entry
+		wantCalls       int
+	}{
+		{"no implicit fallback on exhausted", routing.FallbackExhausted, nil, 0},
+		{"unguarded backup is skipped", routing.FallbackGuardrailBlocked, &guardrails.Entry{}, 0},
+		{"weaker backup is skipped", routing.FallbackGuardrailBlocked, &guardrails.Entry{GuardrailID: "fallback-guard", RevisionID: "rev-fallback", Phase: guardrail.Output, Action: guardrail.Annotate}, 0},
+		{"backup output is inspected", routing.FallbackGuardrailBlocked, nil, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, Config{})
+			configureGuardedFallbackRoutes(t, h, guardrail.Output, nil, []routing.Fallback{{Route: "safe-backup", On: []string{tc.condition}}}, tc.backup)
+			h.mock.set("a", completion(modelA, "FORBIDDEN content"))
+			h.mock.set("b", completion(modelB, "FORBIDDEN backup"))
+			resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey,
+				[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
+				map[string]string{"X-OLP-Guardrails": "true"})
+			defer func() { _ = resp.Body.Close() }()
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusBadRequest || strings.Contains(string(body), "FORBIDDEN") || !strings.Contains(string(body), "guardrail_blocked") {
+				t.Fatalf("expected safe block, status=%d body=%s", resp.StatusCode, body)
+			}
+			if h.mock.count("a") != 1 || h.mock.count("b") != tc.wantCalls {
+				t.Fatalf("provider calls a=%d b=%d", h.mock.count("a"), h.mock.count("b"))
+			}
+			if !strings.Contains(resp.Header.Get("X-OLP-Guardrails"), "primary-guard@rev-primary:blocked") {
+				t.Fatalf("missing blocking evidence: %v", resp.Header)
+			}
+		})
+	}
+
+	for _, scenario := range []string{"no opt-in with multiple targets", "selector to unprotected route", "later failure to unprotected route"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, Config{})
+			configureGuardedFallbackRoutes(t, h, guardrail.Output, nil, []routing.Fallback{{Route: "safe-backup", On: []string{routing.FallbackGuardrailBlocked}}}, nil, func(snapshot *routing.Snapshot) {
+				primary := snapshot.Routes["guarded-primary"]
+				backup := snapshot.Routes["safe-backup"]
+				switch scenario {
+				case "no opt-in with multiple targets":
+					primary.Targets = snapshot.Routes[routeSlug].Targets
+					primary.Fallbacks = nil
+				case "selector to unprotected route":
+					backup.Selectors = []routing.Selector{{ID: "delegate", Route: routeSlug}}
+				case "later failure to unprotected route":
+					backup.Fallbacks = []routing.Fallback{{Route: routeSlug, On: []string{routing.FallbackExhausted}}}
+				}
+				snapshot.Routes[primary.Slug] = primary
+				snapshot.Routes[backup.Slug] = backup
+			})
+			h.mock.set("a", completion(modelA, "FORBIDDEN content"))
+			h.mock.set("b", status(http.StatusInternalServerError, `{}`))
+			resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`), nil)
+			defer func() { _ = resp.Body.Close() }()
+			body, _ := io.ReadAll(resp.Body)
+			wantB := 0
+			if scenario == "later failure to unprotected route" {
+				wantB = 1
+			}
+			if resp.StatusCode < 400 || strings.Contains(string(body), "FORBIDDEN") || h.mock.count("a") != 1 || h.mock.count("b") != wantB {
+				t.Fatalf("status=%d body=%s calls a=%d b=%d", resp.StatusCode, body, h.mock.count("a"), h.mock.count("b"))
+			}
+		})
+	}
+
+	t.Run("input and failed closed decisions never recover", func(t *testing.T) {
+		t.Parallel()
+		for _, decision := range []guardrail.Evidence{
+			{Phase: guardrail.Input, Outcome: guardrail.Blocked},
+			{Phase: guardrail.InputParallel, Outcome: guardrail.Blocked},
+			{Phase: guardrail.Output, Outcome: guardrail.FailedClosed},
+			{Phase: guardrail.OutputStream, Outcome: guardrail.FailedClosed},
+		} {
+			x := &Run{}
+			x.Identity.operation = operationGeneration
+			x.Plan.Leg.Route = &routing.Route{Behavior: routing.Behavior{Retry: routing.Retry{routing.FallbackGuardrailBlocked: {MaxRetries: 1}}}}
+			x.Accounting.guard.StartAttempt([]guardrail.Evidence{decision})
+			if x.canRecoverOutputBlock() {
+				t.Errorf("recoverable decision %+v", decision)
+			}
+		}
+	})
+
+	t.Run("streaming pre-commit guardrail block falls back cleanly", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, Config{})
+		configureGuardedFallbackRoutes(
+			t, h, guardrail.OutputStream, nil,
+			[]routing.Fallback{{Route: "safe-backup", On: []string{routing.FallbackGuardrailBlocked}}},
+			nil,
+		)
+		h.mock.set("a", streamedChat("FORBIDDEN"))
+		h.mock.set("b", streamedChat("safe ", "stream"))
+
+		resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey,
+			[]byte(`{"model":"guarded-primary","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
+			map[string]string{"X-OLP-Guardrails": "true"},
+		)
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, body)
+		}
+		if !strings.Contains(string(body), "safe ") || !strings.Contains(string(body), "stream") {
+			t.Fatalf("stream body = %s, want safe stream", body)
+		}
+		if strings.Contains(string(body), "FORBIDDEN") || strings.Contains(string(body), "guardrail_blocked") {
+			t.Fatalf("stream body leaked blocked content: %s", body)
+		}
+		if h.mock.count("a") != 1 || h.mock.count("b") != 1 {
+			t.Fatalf("calls a=%d b=%d, want a=1 b=1", h.mock.count("a"), h.mock.count("b"))
+		}
+		if got := resp.Header.Get("X-Olp-Fallbacks"); got != "1" {
+			t.Fatalf("X-Olp-Fallbacks = %q, want 1", got)
+		}
+		if got := resp.Header.Get("X-Olp-Fallback-Reason"); got != routing.FallbackGuardrailBlocked {
+			t.Fatalf("X-Olp-Fallback-Reason = %q, want %q", got, routing.FallbackGuardrailBlocked)
+		}
+		if got := resp.Header.Get("X-OLP-Guardrails"); !strings.Contains(got, "primary-guard@rev-primary:blocked") {
+			t.Fatalf("X-OLP-Guardrails = %q, want primary-guard@rev-primary:blocked", got)
+		}
+	})
+
+	t.Run("streaming post-commit guardrail block terminates without retry or fallback", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, Config{})
+		configureGuardedFallbackRoutes(
+			t, h, guardrail.OutputStream,
+			routing.Retry{routing.FallbackGuardrailBlocked: {MaxRetries: 2, BaseBackoffMS: 1, MaxBackoffMS: 1}},
+			[]routing.Fallback{{Route: "safe-backup", On: []string{routing.FallbackGuardrailBlocked}}},
+			nil,
+		)
+		// Exceed the default stream guard window across small deltas so early frames commit
+		// to the client before the later delta triggers the output guardrail block.
+		deltas := make([]string, 0, guardrails.DefaultWindowBytes/50+4)
+		for range guardrails.DefaultWindowBytes/50 + 3 {
+			deltas = append(deltas, strings.Repeat("safe ", 10))
+		}
+		deltas = append(deltas, "FORBIDDEN")
+		h.mock.set("a", streamedChat(deltas...))
+		h.mock.set("b", streamedChat("should not be called"))
+
+		resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey,
+			[]byte(`{"model":"guarded-primary","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
+			nil,
+		)
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		if h.mock.count("a") != 1 || h.mock.count("b") != 0 {
+			t.Fatalf("post-commit block must not retry or fall back: calls a=%d b=%d", h.mock.count("a"), h.mock.count("b"))
+		}
+		if !strings.Contains(string(body), "safe ") || !strings.Contains(string(body), "guardrail_blocked") {
+			t.Fatalf("expected committed prefix followed by in-band guardrail_blocked error, got: %s", body)
+		}
+	})
+
+	t.Run("guardrail_surface_unavailable and policy_conflict remain terminal", func(t *testing.T) {
+		t.Parallel()
+		run := attemptRun{x: &Run{}, state: &attemptState{}}
+		_, surfaceEnd := run.failed(attemptReply{committed: false}, http.StatusOK, guardrails.ErrSurface)
+		if surfaceEnd == nil || surfaceEnd.class != classPolicy || !surfaceEnd.failure.overall || !surfaceEnd.failure.noRetry {
+			t.Fatalf("ErrSurface end = %+v (failure=%+v), want terminal classPolicy", surfaceEnd, surfaceEnd.failure)
+		}
+		if failoverAllowed(surfaceEnd.class, surfaceEnd.failure.committed) {
+			t.Fatalf("failoverAllowed(%q, false) = true, want false", surfaceEnd.class)
+		}
+		if cond := fallbackCondition(surfaceEnd.class); cond != "" {
+			t.Fatalf("fallbackCondition(%q) = %q, want empty", surfaceEnd.class, cond)
+		}
+
+		// Verify policy_conflict via unary_dispatch classification stays classPolicy and non-recoverable.
+		policyConflict := &AttemptFailure{class: classPolicy, policyCode: "policy_conflict"}
+		if failoverAllowed(policyConflict.class, false) {
+			t.Fatalf("policy_conflict must not allow failover")
+		}
+		if cond := fallbackCondition(policyConflict.class); cond != "" {
+			t.Fatalf("policy_conflict must not trigger fallback condition, got %q", cond)
+		}
+	})
+
+	t.Run("repeated guardrail blocks never open provider circuit or cool down slot", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, Config{})
+		_, _, providerAID := configureGuardedFallbackRoutes(
+			t, h, guardrail.Output,
+			routing.Retry{routing.FallbackGuardrailBlocked: {MaxRetries: 5, BaseBackoffMS: 1, MaxBackoffMS: 1}},
+			nil, nil,
+		)
+		h.mock.set("a", completion(modelA, "FORBIDDEN content"))
+
+		resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey,
+			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
+			map[string]string{"X-OLP-Guardrails": "true"},
+		)
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", resp.StatusCode)
+		}
+		// Default circuit breaker threshold is 5 failures; 6 guardrail blocks must not open it.
+		if h.mock.count("a") != 6 {
+			t.Fatalf("provider a calls = %d, want 6 (1 initial + 5 retries)", h.mock.count("a"))
+		}
+		if h.gateway.Execute.health.Open(providerAID) {
+			t.Fatalf("provider circuit opened after guardrail blocks, want closed")
+		}
+		for id, provider := range h.rt.Release().Snapshot().Providers() {
+			if id != providerAID {
+				continue
+			}
+			for i := range provider.Slots {
+				if h.gateway.Execute.health.Cooling(t.Context(), providerAID, &provider.Slots[i]) {
+					t.Fatalf("slot %s entered cooldown after guardrail blocks", provider.Slots[i].ID)
+				}
+			}
+		}
+
+		// Next compliant response on the same provider must succeed immediately.
+		h.mock.set("a", completion(modelA, "compliant response"))
+		resp2 := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey,
+			[]byte(`{"model":"guarded-primary","messages":[{"role":"user","content":"hi"}]}`),
+			nil,
+		)
+		defer func() { _ = resp2.Body.Close() }()
+		if resp2.StatusCode != http.StatusOK {
+			t.Fatalf("subsequent status = %d, want 200", resp2.StatusCode)
+		}
+	})
+
+	t.Run("pinned route stays on bound route without fallback", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, Config{})
+		configureGuardedFallbackRoutes(
+			t, h, guardrail.Output, nil,
+			[]routing.Fallback{{Route: "safe-backup", On: []string{routing.FallbackGuardrailBlocked}}},
+			nil,
+		)
+		// Verify Planner.fallBack refuses to leave a fixed (pinned/continuation/provider-state) route.
+		snap := h.rt.Release().Snapshot()
+		primary := snap.Route("guarded-primary")
+		x := &Run{
+			Plan: RoutePlan{
+				primary: &primary,
+				Leg:     RouteLeg{Route: &primary},
+				Budget: attemptBudget{
+					allowance: 4,
+					fixed:     true,
+					walk:      routing.NewRouteWalk(&primary),
+				},
+			},
+		}
+		if h.gateway.Plan.fallBack(t.Context(), x, fallbackTrigger{conditions: []string{routing.FallbackGuardrailBlocked}}) {
+			t.Fatalf("fallBack returned true for fixed/pinned route, want false")
+		}
+	})
 }

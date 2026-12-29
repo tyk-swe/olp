@@ -70,7 +70,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		copy.NoRetry = true
 		x.Accounting.Failure = &copy
 		status = err.Status
-		fault.WriteSurfaceError(w, &copy, "openai")
+		x.WriteSurfaceError(w, &copy, "openai")
 	}
 	operation, idempotency, valErr := s.validateRetainedUpload(r, a, route, file, purpose)
 	if valErr != nil {

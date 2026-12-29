@@ -37,107 +37,92 @@ const (
 	maxPreviewExcerptLen = 280
 )
 
-func (a *API) refresh(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := parseJobID(r)
+func (a *API) mutateJob(r *http.Request, p authz.Principal, mutate func(batchJobRecord) error) (httpkit.Reply, error) {
+	rec, err := a.loadJobFromRequest(r, p, authz.Change)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rec, err := a.loadJob(r.Context(), id)
-	if err != nil {
+	if err := mutate(rec); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := checkJobProjectScope(rec, p, authz.Change); err != nil {
-		return httpkit.Reply{}, err
-	}
-	adapter := connectors.BatchAdapter(rec.adapter)
-	reader, ok := a.Readers.For(adapter)
-	if !ok {
-		return httpkit.Reply{}, problem.Fail(http.StatusConflict, "batch_adapter_unsupported", "This batch adapter does not support live refresh.")
-	}
-	target, err := a.resolveTarget(r.Context(), rec)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	settlement, err := batches.NewStore(a.Access.Pool).Load(r.Context(), id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	snapshot, err := reader.Poll(r.Context(), settlement, target)
-	if err != nil {
-		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "upstream_error", "Could not refresh batch status from the upstream provider.")
-	}
-	adoption, adoptErr := reader.Adopt(settlement, snapshot)
-	newState := snapshot.Status
-	if adoptErr == nil && adoption.State != "" {
-		newState = adoption.State
-	}
-	if _, err := access.Run(a.Access, r, access.Row("provider_resources", id.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
-		if adoptErr == nil && len(adoption.Metadata) > 0 && rec.kind != resources.KindStrictBatch {
-			_, execErr := tx.Exec(r.Context(), `UPDATE olp.provider_resources SET state=$2, metadata=$3, updated_at=now() WHERE id=$1`, id, newState, adoption.Metadata)
-			if execErr != nil {
-				return struct{}{}, access.Event{}, execErr
-			}
-		} else if newState != "" {
-			_, execErr := tx.Exec(r.Context(), `UPDATE olp.provider_resources SET state=$2, updated_at=now() WHERE id=$1`, id, newState)
-			if execErr != nil {
-				return struct{}{}, access.Event{}, execErr
-			}
-		}
-		if snapshot.Expected != nil && (snapshot.Terminal || *snapshot.Expected != 0) {
-			if _, err := tx.Exec(r.Context(), `UPDATE olp.batch_settlements SET expected_results=COALESCE(expected_results,$2), updated_at=now() WHERE resource_id=$1`, id, *snapshot.Expected); err != nil {
-				return struct{}{}, access.Event{}, err
-			}
-		}
-		return struct{}{}, a.auditEvent("batch_job.refresh", rec), nil
-	}); err != nil {
-		return httpkit.Reply{}, err
-	}
-	updated, err := a.loadJob(r.Context(), id)
+	updated, err := a.loadJob(r.Context(), rec.id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(toBatchJobItem(updated)), nil
 }
 
+func (a *API) refresh(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	return a.mutateJob(r, p, func(rec batchJobRecord) error {
+		adapter := connectors.BatchAdapter(rec.adapter)
+		reader, ok := a.Readers.For(adapter)
+		if !ok {
+			return problem.Fail(http.StatusConflict, "batch_adapter_unsupported", "This batch adapter does not support live refresh.")
+		}
+		target, err := a.resolveTarget(r.Context(), rec)
+		if err != nil {
+			return err
+		}
+		settlement, err := batches.NewStore(a.Access.Pool).Load(r.Context(), rec.id)
+		if err != nil {
+			return err
+		}
+		snapshot, err := reader.Poll(r.Context(), settlement, target)
+		if err != nil {
+			return problem.Fail(http.StatusBadGateway, "upstream_error", "Could not refresh batch status from the upstream provider.")
+		}
+		adoption, adoptErr := reader.Adopt(settlement, snapshot)
+		newState := snapshot.Status
+		if adoptErr == nil && adoption.State != "" {
+			newState = adoption.State
+		}
+		_, err = access.Run(a.Access, r, access.Row("provider_resources", rec.id.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+			if adoptErr == nil && len(adoption.Metadata) > 0 && rec.kind != resources.KindStrictBatch {
+				_, execErr := tx.Exec(r.Context(), `UPDATE olp.provider_resources SET state=$2, metadata=$3, updated_at=now() WHERE id=$1`, rec.id, newState, adoption.Metadata)
+				if execErr != nil {
+					return struct{}{}, access.Event{}, execErr
+				}
+			} else if newState != "" {
+				_, execErr := tx.Exec(r.Context(), `UPDATE olp.provider_resources SET state=$2, updated_at=now() WHERE id=$1`, rec.id, newState)
+				if execErr != nil {
+					return struct{}{}, access.Event{}, execErr
+				}
+			}
+			if snapshot.Expected != nil && (snapshot.Terminal || *snapshot.Expected != 0) {
+				if _, err := tx.Exec(r.Context(), `UPDATE olp.batch_settlements SET expected_results=COALESCE(expected_results,$2), updated_at=now() WHERE resource_id=$1`, rec.id, *snapshot.Expected); err != nil {
+					return struct{}{}, access.Event{}, err
+				}
+			}
+			return struct{}{}, a.auditEvent("batch_job.refresh", rec), nil
+		})
+		return err
+	})
+}
+
 func (a *API) cancel(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := parseJobID(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	rec, err := a.loadJob(r.Context(), id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := checkJobProjectScope(rec, p, authz.Change); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if !isCancellable(rec.state, rec.upstreamID) {
-		return httpkit.Reply{}, problem.Fail(http.StatusConflict, "batch_not_cancellable", "This batch job is already cancelling or has reached a terminal state.")
-	}
-	target, err := a.resolveTarget(r.Context(), rec)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	adapter := connectors.BatchAdapter(rec.adapter)
-	if _, err := a.Readers.Cancel(r.Context(), adapter, rec.upstreamID, target); err != nil {
-		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "upstream_error", "Could not cancel batch job at the upstream provider.")
-	}
-	if _, err := access.Run(a.Access, r, access.Row("provider_resources", id.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
-		if _, execErr := tx.Exec(r.Context(), `UPDATE olp.provider_resources SET state='cancelling', updated_at=now() WHERE id=$1`, id); execErr != nil {
-			return struct{}{}, access.Event{}, execErr
+	return a.mutateJob(r, p, func(rec batchJobRecord) error {
+		if !isCancellable(rec.state, rec.upstreamID) {
+			return problem.Fail(http.StatusConflict, "batch_not_cancellable", "This batch job is already cancelling or has reached a terminal state.")
 		}
-		if _, err := tx.Exec(r.Context(), `UPDATE olp.batch_settlements SET next_attempt_at=now(), updated_at=now() WHERE resource_id=$1`, id); err != nil {
-			return struct{}{}, access.Event{}, err
+		target, err := a.resolveTarget(r.Context(), rec)
+		if err != nil {
+			return err
 		}
-		return struct{}{}, a.auditEvent("batch_job.cancel", rec), nil
-	}); err != nil {
-		return httpkit.Reply{}, err
-	}
-	updated, err := a.loadJob(r.Context(), id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.OK(toBatchJobItem(updated)), nil
+		adapter := connectors.BatchAdapter(rec.adapter)
+		if _, err := a.Readers.Cancel(r.Context(), adapter, rec.upstreamID, target); err != nil {
+			return problem.Fail(http.StatusBadGateway, "upstream_error", "Could not cancel batch job at the upstream provider.")
+		}
+		_, err = access.Run(a.Access, r, access.Row("provider_resources", rec.id.String()), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+			if _, execErr := tx.Exec(r.Context(), `UPDATE olp.provider_resources SET state='cancelling', updated_at=now() WHERE id=$1`, rec.id); execErr != nil {
+				return struct{}{}, access.Event{}, execErr
+			}
+			if _, err := tx.Exec(r.Context(), `UPDATE olp.batch_settlements SET next_attempt_at=now(), updated_at=now() WHERE resource_id=$1`, rec.id); err != nil {
+				return struct{}{}, access.Event{}, err
+			}
+			return struct{}{}, a.auditEvent("batch_job.cancel", rec), nil
+		})
+		return err
+	})
 }
 
 func parseStreamParam(r *http.Request) (string, error) {
@@ -173,42 +158,67 @@ func streamFileID(rec batchJobRecord, streamName string) (string, error) {
 	return *rec.errorFileID, nil
 }
 
-func (a *API) preview(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+type preparedJobStream struct {
+	rec        batchJobRecord
+	streamName string
+	fileID     string
+	target     upstream.Target
+	engine     *guardrails.Engine
+}
+
+func (a *API) prepareJobStream(r *http.Request, p authz.Principal, need authz.Need, validate func(*http.Request) error) (preparedJobStream, error) {
 	id, err := parseJobID(r)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return preparedJobStream{}, err
 	}
 	streamName, err := parseStreamParam(r)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return preparedJobStream{}, err
 	}
-	limit, err := parsePreviewLimit(r)
+	if validate != nil {
+		if err := validate(r); err != nil {
+			return preparedJobStream{}, err
+		}
+	}
+	rec, err := a.loadAuthorizedJob(r.Context(), id, p, need)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	rec, err := a.loadJob(r.Context(), id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := checkJobProjectScope(rec, p, authz.View); err != nil {
-		return httpkit.Reply{}, err
+		return preparedJobStream{}, err
 	}
 	fileID, err := streamFileID(rec, streamName)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return preparedJobStream{}, err
 	}
 	target, err := a.resolveTarget(r.Context(), rec)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return preparedJobStream{}, err
 	}
 	var engine *guardrails.Engine
 	if streamName == "output" {
 		engine = a.guardrailEngine(rec.route, rec.apiKeyID.String())
 	}
+	return preparedJobStream{
+		rec:        rec,
+		streamName: streamName,
+		fileID:     fileID,
+		target:     target,
+		engine:     engine,
+	}, nil
+}
+
+func (a *API) preview(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	var limit int
+	prep, err := a.prepareJobStream(r, p, authz.View, func(r *http.Request) error {
+		var parseErr error
+		limit, parseErr = parsePreviewLimit(r)
+		return parseErr
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
 	var resp contract.BatchJobPreviewResponse
-	err = a.Readers.StreamFile(r.Context(), connectors.BatchAdapter(rec.adapter), target, fileID, func(body io.Reader) error {
+	err = a.Readers.StreamFile(r.Context(), connectors.BatchAdapter(prep.rec.adapter), prep.target, prep.fileID, func(body io.Reader) error {
 		var buildErr error
-		resp, buildErr = buildBoundedPreview(r.Context(), body, streamName, limit, engine, rec.route)
+		resp, buildErr = buildBoundedPreview(r.Context(), body, prep.streamName, limit, prep.engine, prep.rec.route)
 		return buildErr
 	})
 	if err != nil {
@@ -221,38 +231,14 @@ func (a *API) preview(r *http.Request, p authz.Principal) (httpkit.Reply, error)
 }
 
 func (a *API) content(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
-	id, err := parseJobID(r)
+	prep, err := a.prepareJobStream(r, p, authz.Change, nil)
 	if err != nil {
 		return err
 	}
-	streamName, err := parseStreamParam(r)
-	if err != nil {
-		return err
-	}
-	rec, err := a.loadJob(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	if err := checkJobProjectScope(rec, p, authz.Change); err != nil {
-		return err
-	}
-	fileID, err := streamFileID(rec, streamName)
-	if err != nil {
-		return err
-	}
-	target, err := a.resolveTarget(r.Context(), rec)
-	if err != nil {
-		return err
-	}
-	if _, err := access.Run(a.Access, r, access.Row("provider_resources", id.String()), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
-		return struct{}{}, a.auditEvent("batch_job.content_download", rec), nil
+	if _, err := access.Run(a.Access, r, access.Row("provider_resources", prep.rec.id.String()), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+		return struct{}{}, a.auditEvent("batch_job.content_download", prep.rec), nil
 	}); err != nil {
 		return err
-	}
-
-	var engine *guardrails.Engine
-	if streamName == "output" {
-		engine = a.guardrailEngine(rec.route, rec.apiKeyID.String())
 	}
 
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute)); err != nil {
@@ -260,27 +246,27 @@ func (a *API) content(w http.ResponseWriter, r *http.Request, p authz.Principal)
 	}
 	var outBuf bytes.Buffer
 	var headersWritten bool
-	err = a.Readers.StreamFile(r.Context(), connectors.BatchAdapter(rec.adapter), target, fileID, func(body io.Reader) error {
-		if engine != nil && engine.HasPhase(guardrail.Output) {
-			action := batch.DefaultGuardrailAction(engine, guardrail.Output)
+	err = a.Readers.StreamFile(r.Context(), connectors.BatchAdapter(prep.rec.adapter), prep.target, prep.fileID, func(body io.Reader) error {
+		if prep.engine != nil && prep.engine.HasPhase(guardrail.Output) {
+			action := batch.DefaultGuardrailAction(prep.engine, guardrail.Output)
 			if action == batch.GuardrailActionBlockBatch {
 				// Scan into bounded buffer before writing status 200 so a block
 				// verdict can cleanly return HTTP 422.
-				_, scanErr := batch.ScanJSONLOutput(r.Context(), body, &outBuf, engine, batch.ScanOptions{
-					Route:  rec.route,
+				_, scanErr := batch.ScanJSONLOutput(r.Context(), body, &outBuf, prep.engine, batch.ScanOptions{
+					Route:  prep.rec.route,
 					Action: action,
 				})
 				return scanErr
 			}
-			writeContentHeaders(w, rec.id.String(), streamName)
+			writeContentHeaders(w, prep.rec.id.String(), prep.streamName)
 			headersWritten = true
-			_, scanErr := batch.ScanJSONLOutput(r.Context(), body, w, engine, batch.ScanOptions{
-				Route:  rec.route,
+			_, scanErr := batch.ScanJSONLOutput(r.Context(), body, w, prep.engine, batch.ScanOptions{
+				Route:  prep.rec.route,
 				Action: action,
 			})
 			return scanErr
 		}
-		writeContentHeaders(w, rec.id.String(), streamName)
+		writeContentHeaders(w, prep.rec.id.String(), prep.streamName)
 		headersWritten = true
 		_, copyErr := io.Copy(w, body)
 		return copyErr
@@ -292,11 +278,11 @@ func (a *API) content(w http.ResponseWriter, r *http.Request, p authz.Principal)
 			}
 			return problem.Fail(http.StatusBadGateway, "upstream_error", "Could not download batch content from the upstream provider.")
 		}
-		a.logger().Warn("batch job content stream interrupted", "job_id", rec.id, "error", err)
+		a.logger().Warn("batch job content stream interrupted", "job_id", prep.rec.id, "error", err)
 		return nil
 	}
 	if !headersWritten {
-		writeContentHeaders(w, rec.id.String(), streamName)
+		writeContentHeaders(w, prep.rec.id.String(), prep.streamName)
 		_, _ = io.Copy(w, &outBuf)
 	}
 	return nil
@@ -321,11 +307,8 @@ func (a *API) retry(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 		return httpkit.Reply{}, problem.Invalid("Idempotency-Key", "Idempotency-Key must be at most 256 characters.")
 	}
 
-	rec, err := a.loadJob(r.Context(), id)
+	rec, err := a.loadAuthorizedJob(r.Context(), id, p, authz.Change)
 	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := checkJobProjectScope(rec, p, authz.Change); err != nil {
 		return httpkit.Reply{}, err
 	}
 

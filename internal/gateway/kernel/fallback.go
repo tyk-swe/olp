@@ -132,6 +132,9 @@ func (s *Planner) adopt(ctx context.Context, x *Run, slug string, via usage.LegV
 	if x.Plan.authorize(&route) != nil {
 		return routing.FallbackForbidden, nil
 	}
+	if required := x.Plan.Budget.requiredGuards; required != nil && !required.SamePolicy(x.Snapshot().GuardrailEngine(route.Slug, x.Caller.keyID)) {
+		return routing.FallbackForbidden, nil
+	}
 	x.useRoute(&route, suffix, via)
 	if e := x.planCurrentRoute(ctx); e != nil {
 		return e.Code, e
@@ -149,6 +152,11 @@ func (s *Planner) fallBack(ctx context.Context, x *Run, trigger fallbackTrigger)
 		x.Plan.Budget.walk = next
 		if !ok {
 			return false
+		}
+		if slices.Contains(trigger.conditions, routing.FallbackGuardrailBlocked) && !slices.Contains(step.Conditions, routing.FallbackGuardrailBlocked) {
+			// Discard pending failovers from earlier legs. They did not opt in
+			// to recovering from a blocked result.
+			continue
 		}
 		step.Outcome, _ = s.adopt(ctx, x, step.Route, usage.ViaFallback)
 		x.Plan.Budget.fallbacks = append(x.Plan.Budget.fallbacks, step)
@@ -243,7 +251,7 @@ func (s *Planner) keyAuthorizer(authority keyauthority.Authority) func(*routing.
 // fallbackCondition names the fallback condition a failure class meets.
 func fallbackCondition(class string) string {
 	switch class {
-	case classRateLimit, classContextWindow, classContentFilter, classBudget:
+	case classRateLimit, classContextWindow, classContentFilter, classBudget, classGuardrailBlocked:
 		return class
 	}
 	return ""

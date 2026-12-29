@@ -126,6 +126,16 @@ func jsonToolSegments(segments []Segment) ([]Segment, error) {
 }
 
 func NativeSurface(document oif.Document, output bool) (*Surface, error) {
+	return NativeSurfaceAt(document, "", output)
+}
+
+// NativeSurfaceAt inspects a nested request or response. Transformation
+// pointers stay rooted in the full document so Apply preserves its envelope.
+func NativeSurfaceAt(document oif.Document, pointer string, output bool) (*Surface, error) {
+	root, ok := document.Lookup(pointer)
+	if !ok || root.Kind() != oif.Object {
+		return nil, ErrSurface
+	}
 	s := &Surface{document: document}
 	fields := []string{"messages", "input", "inputs", "prompt", "contents", "system", "systemInstruction", "instructions", "tools", "functions", "toolConfig", "tool_choice", "response_format", "generationConfig", "inferenceConfig", "text", "query", "documents", "instances", "inputText", "generateContentRequest"}
 	if output {
@@ -133,7 +143,7 @@ func NativeSurface(document oif.Document, output bool) (*Surface, error) {
 	}
 	recognized := false
 	for _, field := range fields {
-		if v, ok := document.Root().Lookup(field); ok {
+		if v, ok := root.Lookup(field); ok {
 			if !output && field == "prompt" && v.Kind() != oif.String {
 				if v.Kind() != oif.Array {
 					return nil, ErrSurface
@@ -145,7 +155,7 @@ func NativeSurface(document oif.Document, output bool) (*Surface, error) {
 				}
 			}
 			recognized = true
-			s.walk(v, oif.Pointer("", field), "", Text, "", "")
+			s.walk(v, oif.Pointer(pointer, field), "", Text, "", "")
 		}
 	}
 	if !recognized || s.unavailable {

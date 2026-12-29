@@ -38,6 +38,12 @@ the model is unlisted or has no token rates.
 
 `GET /api/v1/provider-vendors` lists the reviewed vendor contracts in [`internal/domain/vendors/catalog.go`](../../internal/domain/vendors/catalog.go), defining each vendor's documented operations, generation dialects, refused parameters, and renamed fields. A vendor that documents only Chat Completions receives Chat Completions (including lossless translation of supported Responses requests). On transformed routes, OLP omits [explicit client defaults](compatibility.md#explicit-client-defaults) that the vendor cannot accept. Other unsupported controls fail before selection. OLP rewrites renamed fields automatically (for example `max_completion_tokens` -> `max_tokens` where required, `seed` -> `random_seed` on Mistral, `dimensions` -> `output_dimension` on Voyage; setting both names to non-null values fails).
 
+The catalog's `ErrorFormat` tells the connector how to interpret provider
+rejections. The default is OpenAI. The exceptions are `aws_smithy`
+(`amazon-bedrock`, `amazon-sagemaker`), `cohere` (`cohere`, `cohere-native-v2`),
+`mistral` (`mistral`) and `voyage` (`voyage`). A caller receives the
+[error envelope for its own surface](compatibility.md#unary-timeouts-and-conflicts).
+
 ## Provider lifecycle
 
 Provider creation, activation, disabling, restoration and deletion accept an optional `Idempotency-Key` for replay. Draft edits with `PATCH /api/v1/providers/{provider_id}` do not store a replay. Send the observed ETag in `If-Match` to reject stale changes.
@@ -123,6 +129,20 @@ In the provider's **Settings** tab, expand **Billing, commitments & credential p
 
 ![Validated priority-one standby slot alongside the active default slot](../images/provider-credential-pool.png)
 
+### Reset a provider circuit
+
+After correcting the upstream failure, use **Reset circuit** on the provider's
+**Health** card or send `POST /api/v1/provider-health/{provider_id}/reset-circuit`.
+The caller needs `configure` and change authority for the provider's project.
+Browser sessions also require `X-CSRF-Token`.
+
+A successful request returns HTTP 200 `ProviderCircuitResetResponse` with
+`provider_id` and `reset: true`. This clears the shared circuit and credential
+cooldowns. Slot rate-limit cooldowns remain active. Gateways poll every two
+seconds and preserve newer failures and active half-open probes. HTTP 503
+`fleet_health_unavailable` means shared health state is unconfigured or
+unavailable. Check [provider health](../operate/operations.md) before resuming traffic.
+
 ## Scoped routing policies
 
 `GET`, `PUT`, and `DELETE /api/v1/routing-policies/{scope}/{id}` manage policies at `installation` (nil UUID, `settings` authority), `api-key` (`keys` authority), and `route-draft` (`configure` + project authority). `PUT` and `DELETE` accept optional `Idempotency-Key` and `If-Match` headers. Installation and key changes publish immediately; draft changes publish on activation. `DELETE` removes an override so reads return inherited defaults with a fresh ETag.
@@ -190,7 +210,37 @@ The following replacement body for `PUT /api/v1/routes/{route_id}` assumes the n
 
 ### Fallbacks
 
-`fallbacks` lists up to four routes in order, triggered on `exhausted`, `context_window`, `content_filter` (typed upstream refusal, terminal within the route without health penalty), `rate_limit`, or `budget` (supply cap). The caller still sees the named route in `model`, must be authorized for the fallback route, and shares the named route's overall deadline and attempt budget. Requests never fall back after stream commitment, ambiguous resource creation, or pinned/stateful calls. Publication refuses route graphs (fallbacks plus selector delegation) that cycle (`route_graph_cycle`), cross projects (`route_graph_project_mismatch`), exceed depth 3 (`route_graph_too_deep`), allow a strict route to delegate to a transformed route (`route_graph_fidelity_mismatch`), or reference an inactive route (`route_reference_unknown`).
+`fallbacks` lists up to four routes in order, triggered on `exhausted`, `context_window`, `content_filter` (typed upstream refusal, terminal within the route without health penalty), `rate_limit`, `guardrail_blocked`, or `budget` (supply cap). The caller still sees the named route in `model`, must be authorized for the fallback route, and shares the named route's overall deadline and attempt budget. Requests never fall back after stream commitment, ambiguous resource creation, or pinned/stateful calls. Publication refuses route graphs (fallbacks plus selector delegation) that cycle (`route_graph_cycle`), cross projects (`route_graph_project_mismatch`), exceed depth 3 (`route_graph_too_deep`), allow a strict route to delegate to a transformed route (`route_graph_fidelity_mismatch`), or reference an inactive route (`route_reference_unknown`).
+
+A route can explicitly retry a blocked generation once and then try a backup
+by including these fields in its behavior.
+
+```json
+{
+  "retry": {
+    "guardrail_blocked": {
+      "max_retries": 1,
+      "base_backoff_ms": 100,
+      "max_backoff_ms": 500,
+      "respect_retry_after": false
+    }
+  },
+  "fallbacks": [{"route": "safe-backup", "on": ["guardrail_blocked"]}]
+}
+```
+
+Recovery applies only when a guardrail positively blocks stateless generation
+output before any response bytes reach the caller. Each retry uses the same
+credential slot and consumes the shared attempt and time budgets. The backup
+and every subsequent route or selector delegate must have the same effective
+guardrail entries for this key, in the same order, with identical revisions,
+actions and enforcement settings. The gateway checks the replacement output
+again. A block alone never triggers `exhausted` or automatic target rotation.
+
+Input blocks, failed-closed checks, pinned calls, retained writes, gateway
+tool workflows and already committed streams remain terminal. Every provider
+attempt can incur costs. Set `max_attempts` high enough to cover the initial
+call, retries and any fallback.
 
 A key’s `budget_fallbacks` can route around an exhausted [per-model cost limit](access.md#limits-by-model). For example, `"budget_fallbacks": {"vendor/model": ["assistant-backup", "team/assistant"]}` tries those destinations in order before the route’s own fallbacks. Use up to 100 upstream model identifiers, each with 1 to 4 distinct concrete route names in the key’s project. A concrete name can match a wildcard route. The gateway skips unauthorized destinations. A soft limit that allows the request to proceed does not trigger a fallback.
 
@@ -206,7 +256,7 @@ An `attribution` predicate tests the labels resolved by project and API key poli
 
 ### Retry policy, session affinity, shadow targets, and route spend caps
 
-- **Retry policy**: `retry` configures per-class (`connect`, `timeout`, `rate_limit`, `upstream_server`) same-slot retries (`max_retries` up to 10, `base_backoff_ms`/`max_backoff_ms` up to 60s with full jitter, `respect_retry_after`). Stops on circuit open, stream commit, or ambiguous creation; slot cools down only after retries exhaust.
+- **Retry policy**: `retry` configures per-class (`connect`, `timeout`, `rate_limit`, `upstream_server`, `guardrail_blocked`) same-slot retries (`max_retries` up to 10, `base_backoff_ms`/`max_backoff_ms` up to 60s with full jitter, `respect_retry_after`). Stops on circuit open, stream commit, or ambiguous creation; slot cools down only after retries exhaust.
 - **Session affinity**: `affinity` hashes an attribution label (`{"source": "label", "label": "session"}`) or dialect cache key (`{"source": "cache_key"}`, e.g. `prompt_cache_key`) into the rendezvous seed to improve provider prompt-cache hit rates without gateway session state.
 - **Shadow targets**: `{"shadow": {"sample_rate": 0.05}}` mirrors sampled stateless generation, embeddings and rerank requests after caller completion. Requests with reasoning history are excluded. Mirrors count toward the route and are dropped when `OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS` is full. Compare attempts via `GET /api/v1/usage/shadow-experiments`. Every route needs at least one serving target.
 - **Route spend caps**: `budget` sets route-wide `daily_cost_limit` and `monthly_cost_limit`; exhaustion excludes the route (`route_budget_exhausted`), can trigger a `budget` fallback, or returns `503 supply_budget_exhausted`.

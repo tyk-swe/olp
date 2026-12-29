@@ -198,11 +198,12 @@ func (s surface) batchOutputGuardrailTransform(routeSlug string, engine *guardra
 			Size: raw.ContentLength, Limit: limit,
 		}
 		var summary batch.GuardrailSummary
-		scanned, openFailed, spoolErr, scanErr := s.transformSpool(tctx, part, part.Limit, raw.ContentType, "batch output guardrail scan", nil, func(in io.Reader, out *io.PipeWriter) error {
+		scanned, openFailed, spoolErr, scanErr := s.transformSpool(tctx, part, part.Limit, raw.ContentType, "batch output guardrail scan", nil, func(in io.Reader, start startSpool) error {
 			var err error
-			summary, err = batch.ScanJSONLOutput(tctx, in, out, engine, batch.ScanOptions{
-				Route:  routeSlug,
-				Action: action,
+			summary, err = batch.ScanJSONLOutput(tctx, in, nil, engine, batch.ScanOptions{
+				StartRewrite: func(n int64) io.Writer { return start(n) },
+				Route:        routeSlug,
+				Action:       action,
 			})
 			return err
 		})
@@ -216,7 +217,6 @@ func (s surface) batchOutputGuardrailTransform(routeSlug string, engine *guardra
 			return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The batch output file could not be scanned.")
 		}
 		if summary.DroppedLines == 0 && summary.RedactedLines == 0 {
-			_ = s.spool.Remove(scanned.Handle)
 			return raw, nil
 		}
 		return scanned, nil

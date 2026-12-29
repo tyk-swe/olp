@@ -24,6 +24,7 @@ import (
 
 type Service struct {
 	backend      *cache.Store
+	writes       *writePool
 	fingerprints atomic.Pointer[snapshotFingerprints]
 }
 

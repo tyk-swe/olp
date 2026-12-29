@@ -74,7 +74,7 @@ func (b Behavior) Validate(slug string, tagged func(string) bool) error {
 		return invalidValue("fallbacks", "A route declares at most "+strconv.Itoa(maxFallbacks)+" fallbacks")
 	}
 	fallbackConditions := []string{
-		FallbackExhausted, FallbackContextWindow, FallbackContentFilter, FallbackRateLimit, FallbackBudget,
+		FallbackExhausted, FallbackContextWindow, FallbackContentFilter, FallbackRateLimit, FallbackBudget, FallbackGuardrailBlocked,
 	}
 	seen := map[string]bool{}
 	for _, f := range b.Fallbacks {
@@ -94,7 +94,7 @@ func (b Behavior) Validate(slug string, tagged func(string) bool) error {
 		return err
 	}
 	retryClasses := []string{
-		string(upstream.Connect), string(upstream.Timeout), string(upstream.RateLimit), string(upstream.ServerError),
+		string(upstream.Connect), string(upstream.Timeout), string(upstream.RateLimit), string(upstream.ServerError), FallbackGuardrailBlocked,
 	}
 	for class, rule := range b.Retry {
 		if !slices.Contains(retryClasses, class) {

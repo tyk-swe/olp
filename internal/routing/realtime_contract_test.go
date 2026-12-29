@@ -3,6 +3,7 @@ package routing
 import (
 	"errors"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -144,6 +145,21 @@ func TestRealtimeTemplateAdmitHandshakeHeaders(t *testing.T) {
 		}
 	})
 
+	raw, err := os.ReadFile("../../docs/use/compatibility.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, handshake, _ := strings.Cut(string(raw), "#### Realtime handshake headers")
+	handshake, _, _ = strings.Cut(handshake, "\n## ")
+	checkHeader := func(t *testing.T, header string, repeated bool) {
+		t.Helper()
+		for line := range strings.Lines(handshake) {
+			if strings.HasPrefix(line, "| ") && strings.Contains(line, "`"+header+"`") && strings.Contains(line, "One value per supplied header") != repeated {
+				return
+			}
+		}
+		t.Errorf("docs/use/compatibility.md missing handshake rule for %s (repeated=%t)", header, repeated)
+	}
 	for _, tc := range []struct {
 		header string
 		values []string
@@ -163,6 +179,7 @@ func TestRealtimeTemplateAdmitHandshakeHeaders(t *testing.T) {
 	} {
 		t.Run("accepts multi-line list header "+tc.header, func(t *testing.T) {
 			t.Parallel()
+			checkHeader(t, tc.header, true)
 			h := baseHeaders()
 			h[tc.header] = tc.values
 			if err := tmpl.AdmitHandshake(rawQuery, h, route); err != nil {
@@ -191,6 +208,7 @@ func TestRealtimeTemplateAdmitHandshakeHeaders(t *testing.T) {
 	} {
 		t.Run("rejects repeated single-valued header "+tc.header, func(t *testing.T) {
 			t.Parallel()
+			checkHeader(t, tc.header, false)
 			h := baseHeaders()
 			h[tc.header] = tc.values
 			err := tmpl.AdmitHandshake(rawQuery, h, route)

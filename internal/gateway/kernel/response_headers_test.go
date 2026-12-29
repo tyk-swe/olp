@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -11,7 +12,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -434,5 +438,230 @@ func TestCORSExposesFailoverHeadersOnError(t *testing.T) {
 		if !strings.Contains(exposed, want) {
 			t.Errorf("Access-Control-Expose-Headers missing %q: %q", want, exposed)
 		}
+	}
+}
+
+func TestRunWriteSurfaceError(t *testing.T) {
+	t.Parallel()
+
+	allTelemetry := []string{
+		"X-Olp-Attempts",
+		"X-Olp-Retries",
+		"X-Olp-Fallbacks",
+		"X-Olp-Fallback-Reason",
+		"X-Olp-Overhead-Duration-Ms",
+		"X-Olp-Provider",
+		"X-Olp-Upstream-Model",
+		"X-Olp-Route-Revision",
+		"X-Olp-Cost",
+	}
+
+	t.Run("nil run writes error safely without panicking or emitting telemetry", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		var x *Run
+		err := &fault.Error{
+			Status:     http.StatusTooManyRequests,
+			Type:       "rate_limit_error",
+			Code:       "upstream_rate_limit",
+			Message:    "slow down",
+			RetryAfter: 5 * time.Second,
+		}
+		x.WriteSurfaceError(rec, err, "bedrock")
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("status = %d, want 429", rec.Code)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "application/json" {
+			t.Errorf("Content-Type = %q, want application/json", got)
+		}
+		if got := rec.Header().Get("Retry-After"); got != "5" {
+			t.Errorf("Retry-After = %q, want 5", got)
+		}
+		if got := rec.Header().Get("X-Amzn-Errortype"); got != "ThrottlingException" {
+			t.Errorf("X-Amzn-Errortype = %q, want ThrottlingException", got)
+		}
+		for _, hdr := range allTelemetry {
+			if got := rec.Header().Get(hdr); got != "" {
+				t.Errorf("nil run unexpectedly emitted %s = %q", hdr, got)
+			}
+		}
+	})
+
+	t.Run("pre-dispatch run omits all telemetry headers", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		x := &Run{
+			Accounting: Accounting{responseMetadata: true},
+			Plan:       RoutePlan{Leg: RouteLeg{Route: &routing.Route{RevisionID: "rev-1"}}},
+		}
+		x.WriteSurfaceError(rec, fault.InvalidRequest("invalid_request", "bad input", nil), "openai")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", rec.Code)
+		}
+		for _, hdr := range allTelemetry {
+			if got := rec.Header().Get(hdr); got != "" {
+				t.Errorf("pre-dispatch run unexpectedly emitted %s = %q", hdr, got)
+			}
+		}
+	})
+
+	t.Run("post-attempt run emits telemetry and response metadata without cost", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)
+		now := start.Add(150 * time.Millisecond)
+		rec := httptest.NewRecorder()
+		x := &Run{
+			Identity: Identity{
+				startedAt: start,
+				now:       func() time.Time { return now },
+			},
+			Plan: RoutePlan{
+				Leg: RouteLeg{Route: &routing.Route{RevisionID: "rev-post"}},
+			},
+			Accounting: Accounting{
+				responseMetadata: true,
+				attemptCount:     1,
+				attemptVendor:    "openai",
+				attemptModel:     "gpt-5",
+				facts: []events.AttemptFact{
+					{Ordinal: 1, Duration: 100 * time.Millisecond, VendorID: "openai", UpstreamModel: "gpt-5"},
+				},
+			},
+		}
+		x.WriteSurfaceError(rec, &fault.Error{
+			Status:  http.StatusBadGateway,
+			Type:    "server_error",
+			Code:    "upstream_error",
+			Message: "upstream failed",
+			NoRetry: true,
+		}, "openai")
+
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", rec.Code)
+		}
+		if got := rec.Header().Get("X-Should-Retry"); got != "false" {
+			t.Errorf("X-Should-Retry = %q, want false", got)
+		}
+		if got := rec.Header().Get("X-Olp-Attempts"); got != "1" {
+			t.Errorf("X-Olp-Attempts = %q, want 1", got)
+		}
+		if got := rec.Header().Get("X-Olp-Retries"); got != "0" {
+			t.Errorf("X-Olp-Retries = %q, want 0", got)
+		}
+		if got := rec.Header().Get("X-Olp-Fallbacks"); got != "0" {
+			t.Errorf("X-Olp-Fallbacks = %q, want 0", got)
+		}
+		if got := rec.Header().Get("X-Olp-Overhead-Duration-Ms"); got != "50" {
+			t.Errorf("X-Olp-Overhead-Duration-Ms = %q, want 50", got)
+		}
+		if got := rec.Header().Get("X-Olp-Provider"); got != "openai" {
+			t.Errorf("X-Olp-Provider = %q, want openai", got)
+		}
+		if got := rec.Header().Get("X-Olp-Upstream-Model"); got != "gpt-5" {
+			t.Errorf("X-Olp-Upstream-Model = %q, want gpt-5", got)
+		}
+		if got := rec.Header().Get("X-Olp-Route-Revision"); got != "rev-post" {
+			t.Errorf("X-Olp-Route-Revision = %q, want rev-post", got)
+		}
+		if got := rec.Header().Get("X-Olp-Cost"); got != "" {
+			t.Errorf("X-Olp-Cost = %q, want empty on error response", got)
+		}
+	})
+}
+
+func TestAdmissionRefuseAfterBeginPinnedEmitsHeaders(t *testing.T) {
+	t.Parallel()
+
+	for _, responseMetadata := range []bool{false, true} {
+		name := "response_metadata=false"
+		if responseMetadata {
+			name = "response_metadata=true"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, Config{})
+			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
+				a.VendorID = "openai"
+				snapshot.Providers[a.ID] = a
+				snapshot.Providers[b.ID] = b
+			})
+			setResponseMetadata(h, fullKey, responseMetadata)
+			h.mock.set("a", rateLimitedProvider)
+
+			snapshot := h.rt.Release().Snapshot()
+			route := snapshot.Route(routeSlug)
+			target := route.Targets[0]
+			provider := snapshot.Provider(target.ProviderID)
+			slot := provider.Slots[0]
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/bedrock/model/"+routeSlug+"/invoke", nil)
+			req.Header.Set("Authorization", "Bearer "+fullKey)
+			x, _, ok := h.gateway.Entry.Enter(rec, req, wire.BedrockInvoke, "unary", false, nil)
+			if !ok {
+				t.Fatalf("Enter failed with status %d", rec.Code)
+			}
+			defer h.gateway.Entry.Gate.Release(req.Context())
+			x.Plan.Leg.BindRoute(&route, "")
+
+			pin := &Pin{
+				Binding: pinned.Binding{
+					Provider: provider,
+					Slot:     slot,
+					Model:    target.ProviderModel,
+					Target:   target,
+					Attempt: routing.Attempt{
+						ProviderID:         provider.ID,
+						ProviderRevisionID: provider.RevisionID,
+						VendorID:           provider.VendorID,
+						TargetID:           target.ID,
+						UpstreamModel:      target.ProviderModel,
+					},
+				},
+			}
+			_, failure := h.gateway.Retained.PinnedPost(t.Context(), x, pin, provider.Endpoint+"/v1/chat/completions", []byte(`{}`), "application/json", "application/json")
+			if failure == nil {
+				t.Fatal("expected upstream failure from rate-limited provider")
+			}
+			h.gateway.Entry.Refuse(x, rec, UpstreamError(failure))
+
+			if rec.Code != http.StatusTooManyRequests {
+				t.Fatalf("status = %d, want 429", rec.Code)
+			}
+			if got := rec.Header().Get("X-Amzn-Errortype"); got != "ThrottlingException" {
+				t.Errorf("X-Amzn-Errortype = %q, want ThrottlingException", got)
+			}
+			if got := rec.Header().Get("X-Olp-Attempts"); got != "1" {
+				t.Errorf("X-Olp-Attempts = %q, want 1", got)
+			}
+			if got := rec.Header().Get("X-Olp-Retries"); got != "0" {
+				t.Errorf("X-Olp-Retries = %q, want 0", got)
+			}
+			if got := rec.Header().Get("X-Olp-Fallbacks"); got != "0" {
+				t.Errorf("X-Olp-Fallbacks = %q, want 0", got)
+			}
+			assertNonNegativeIntHeader(t, rec.Header(), "X-Olp-Overhead-Duration-Ms")
+
+			if responseMetadata {
+				if got := rec.Header().Get("X-Olp-Provider"); got != "openai" {
+					t.Errorf("X-Olp-Provider = %q, want openai", got)
+				}
+				if got := rec.Header().Get("X-Olp-Upstream-Model"); got != target.ProviderModel {
+					t.Errorf("X-Olp-Upstream-Model = %q, want %q", got, target.ProviderModel)
+				}
+				if got := rec.Header().Get("X-Olp-Route-Revision"); got != route.RevisionID {
+					t.Errorf("X-Olp-Route-Revision = %q, want %q", got, route.RevisionID)
+				}
+				if got := rec.Header().Get("X-Olp-Cost"); got != "" {
+					t.Errorf("X-Olp-Cost = %q, want empty on error response", got)
+				}
+			} else {
+				for _, gated := range []string{"X-Olp-Provider", "X-Olp-Upstream-Model", "X-Olp-Route-Revision", "X-Olp-Cost"} {
+					if got := rec.Header().Get(gated); got != "" {
+						t.Errorf("gated header %s = %q, want empty when response_metadata is disabled", gated, got)
+					}
+				}
+			}
+		})
 	}
 }

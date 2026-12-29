@@ -91,9 +91,9 @@ Responses carry a safe `X-Request-Id` (and Anthropic `request-id`), `no-store` a
 
 `X-OLP-Routing` is one local JSON object, for example `{"strategy":"price","allow_fallbacks":false,"max_attempts":1,"max_cost":"0.25"}`. It may narrow published constraints or budgets, never increase authority or deadlines. `max_cost` caps the worst-case attempt cost the reservation would hold. A request that every non-shadow candidate excludes for `max_cost` fails with `400` `cost_limit_exceeded` and `param: max_cost` before dispatch. `priority` is bounded by the key ceiling. Raw controls are neither persisted nor forwarded. `X-OLP-Attribution` accepts one object of at most 4096 bytes and four labels with bounded machine-token values and key allowlist permission. Project and key requirements and pins apply, and [end-user policy](../use/access.md#end-user-identity) stores only HMAC identity.
 
-Attempts use priority and preferred-order tiers, selected strategy and key-stable weighted ordering. Each consumes the shared attempt and deadline budget and selected slot credential. Native calls preserve unknown fields, while translation refuses unrepresentable extensions. Eligible pre-commit connection, timeout, rate, credential and server failures may retry or fail over. Typed context-window errors may move to a larger target, and raw message text never triggers that decision. Typed content filtering ends attempts on that route without a health penalty and can trigger a configured `content_filter` fallback. Other client, protocol and cancellation failures are terminal. Fallbacks share the original budget, and no committed stream restarts. Retained resources, realtime and native Bedrock pin one provider and credential.
+Attempts use priority and preferred-order tiers, selected strategy and key-stable weighted ordering. Each consumes the shared attempt and deadline budget and selected slot credential. Native calls preserve unknown fields, while translation refuses unrepresentable extensions. Eligible pre-commit connection, timeout, rate, credential and server failures may retry or fail over. Typed context-window errors may move to a larger target, and raw message text never triggers that decision. Typed content filtering ends attempts on that route without a health penalty and can trigger a configured `content_filter` fallback. Separately, an explicit [`guardrail_blocked` policy](../use/routing.md) can retry a stateless generation or fall back under the same effective checks after a pre-commit output block. Other client, protocol and cancellation failures are terminal. Fallbacks share the original budget, and no committed stream restarts. Retained resources, realtime and native Bedrock pin one provider and credential.
 
-Upstream rejections preserve 400, 404, 405, 409, 413, 415 and 422 or return 502 with credential-redacted messages. Committed failures end in-band without success. Event bounds cover retained tool and text state, native Chat choices and Bedrock advertised lengths, while Bedrock SDK CRC checks still apply.
+For normalized client rejections, the gateway can preserve HTTP 400, 404, 405, 409, 413, 415 and 422 with credential-redacted messages. Provider credential rejections return 502 `upstream_authentication_failed` or `upstream_permission_denied`. Upstream rate limits return 429 `upstream_rate_limit`. Upstream server errors normally return 502 `upstream_unavailable`. Committed failures end in-band without success. Event bounds cover retained tool and text state, native Chat choices and Bedrock advertised lengths, while Bedrock SDK CRC checks still apply.
 
 By default, five counted failures in a rolling 30-second window open a circuit for 30 seconds. Connection, timeout, protocol, server and strict or plugin ambiguous failures count. After the open duration one half-open probe may run. A successful probe closes the circuit. A late success from an earlier request cannot close it. A counted probe failure starts another circuit-open cooldown (default 30 seconds). Credential-only failure does not penalize siblings. By default, credential rejection cools its version for 60 seconds, while rate limiting cools the logical slot across rotation for `Retry-After` (default 10 seconds when omitted, capped at 60 seconds). All six thresholds are configurable through `health.*` installation settings and optional per-provider `options.health_policy` overrides; see [health policy and failover thresholds](../use/routing.md#health-policy-and-failover-thresholds). Fleet circuits refresh through Valkey every two seconds, and local evidence remains available during outages.
 
@@ -101,6 +101,8 @@ By default, five counted failures in a rolling 30-second window open a circuit f
 | --- | --- |
 | 400 | Invalid controls, oversized token estimate, local content block |
 | 401/403 | Invalid key, denied scope, project, network or identity |
+| 408 | Multipart parser timeout (`multipart_parser_timeout`) |
+| 409 | Resource state conflict or replay of an operation with uncertain acceptance |
 | 413/422 | Body or response bound, unsupported semantics or surface |
 | 429 | Key rate, concurrency or known cost exhaustion |
 | 502 | Upstream or protocol failure |
@@ -128,7 +130,17 @@ Headers are produced from existing admission and attempt evidence before commitm
 | OpenAI | `x-ratelimit-limit-requests`, `-remaining-requests`, `-reset-requests` | `x-ratelimit-limit-tokens`, `-remaining-tokens`, `-reset-tokens` |
 | Anthropic | `anthropic-ratelimit-requests-limit`, `-remaining`, `-reset` | `anthropic-ratelimit-tokens-limit`, `-remaining`, `-reset` |
 
-Only key-limited dimensions appear. Concurrency-only and cost-only keys, failed-open reservations, and Gemini, Bedrock and native endpoints receive none. Values describe the admission's Valkey UTC-minute window after reservation rather than a fresh read at delivery. Dispatched token allowance is never refunded for smaller usage, and larger usage increases it. OpenAI reset is a duration rounded up to milliseconds, while Anthropic reset is UTC RFC 3339. Key rate and concurrency refusals can include the applicable allowance headers. `Retry-After` is independent of these headers. A positive retry delay is rounded up to whole seconds and can accompany key, upstream, supply, budget or overload failures. A failure marked non-retryable sends `X-Should-Retry: false` instead.
+Only key-limited dimensions appear. Concurrency-only and cost-only keys, failed-open reservations, and Gemini, Bedrock and native endpoints receive none. Values describe the admission's Valkey UTC-minute window after reservation rather than a fresh read at delivery. Dispatched token allowance is never refunded for smaller usage, and larger usage increases it. OpenAI reset is a duration rounded up to milliseconds, while Anthropic reset is UTC RFC 3339. Key rate and concurrency refusals can include the applicable allowance headers. See [surface error envelopes](../use/compatibility.md#unary-timeouts-and-conflicts) for HTTP 408 and 409.
+
+### Retry guidance
+
+`Retry-After` is independent of the allowance headers. The gateway rounds a
+positive delay up to whole seconds.
+
+- Key rate and concurrency limits, provider quotas, and resetting cost or charge budgets can include a delay. In-flight holds can produce `Retry-After: 1`.
+- HTTP 503 `request_admission_overloaded` carries `Retry-After: 1`. HTTP 503 `supply_budget_exhausted` can include the delay until a supply cap resets.
+- A valid upstream delay can survive an HTTP 429 `upstream_rate_limit` or an upstream HTTP 503 mapped to gateway HTTP 502. Check the header even when the status changed.
+- Respect `X-Should-Retry: false`. It takes precedence over a delay and suppresses `Retry-After`, including for exhausted [non-resetting lifetime budgets](accounting.md).
 
 ### Failover telemetry
 
@@ -153,7 +165,7 @@ Key `response_metadata` defaults off. When enabled, attempted operations, cache 
 | `X-OLP-Upstream-Model` | Upstream model when known |
 | `X-OLP-Cost` | Successful unary pinned-price cost in installation currency, only with complete priced usage, with explicit zero and unary cache hits reported as `0` |
 
-Streaming headers describe the serving attempt but cannot report final cost. Cache hits emit `X-OLP-Attempts: 0`, `X-OLP-Route-Revision`, and for unary responses `X-OLP-Cost: 0`. Video lists count refresh polls and name a vendor only if all items agree. Opt-in does not scrub vendor or model names from credential-redacted upstream errors.
+Pre-commit unary and stream errors can include opt-in provider, model and revision metadata, but omit `X-OLP-Cost`. Streaming headers cannot report final cost. With `response_metadata` enabled, cache hits emit `X-OLP-Attempts: 0`, `X-OLP-Route-Revision`, and for unary responses `X-OLP-Cost: 0`. Video lists count refresh polls and name a vendor only if all items agree. Opt-in does not scrub vendor or model names from credential-redacted upstream errors.
 
 ### Which responses carry them
 

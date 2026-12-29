@@ -333,18 +333,7 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 			return result, err
 		}
 	}
-	var deadlineCtx syncDeadlineContext
-	for r := range e.all {
-		if r.entry.Phase != request.Phase {
-			continue
-		}
-		var ev guardrail.Evidence
-		result, ev = e.evaluateEntry(ctx, r, request, result, masks, &deadlineCtx)
-		if blocks(ev.Outcome) {
-			return result, ErrBlocked
-		}
-	}
-	return result, nil
+	return e.evaluatePhase(ctx, request, masks, false)
 }
 
 // EvaluateInlineStream evaluates only inline OutputStream entries (excluding
@@ -386,20 +375,7 @@ func (e *Engine) EvaluatePostStream(ctx context.Context, request Evaluation, mas
 			return result, err
 		}
 	}
-	var deadlineCtx syncDeadlineContext
-	for r := range e.all {
-		if !r.postStream() {
-			continue
-		}
-		entryReq := request
-		entryReq.Phase = r.entry.Phase
-		var ev guardrail.Evidence
-		result, ev = e.evaluateEntry(ctx, r, entryReq, result, masks, &deadlineCtx)
-		if blocks(ev.Outcome) {
-			return result, ErrBlocked
-		}
-	}
-	return result, nil
+	return e.evaluatePhase(ctx, request, masks, true)
 }
 
 // PostStreamOverflow records fail-closed or fail-open decisions for post-stream

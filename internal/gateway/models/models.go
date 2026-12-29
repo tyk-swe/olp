@@ -2,10 +2,16 @@ package models
 
 import (
 	"context"
+	"encoding/base64"
+	"iter"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -87,13 +93,187 @@ type anthropicModelList struct {
 
 type geminiModel struct {
 	Name                       string       `json:"name"`
+	Version                    string       `json:"version,omitempty"`
 	DisplayName                string       `json:"displayName"`
+	InputTokenLimit            *int64       `json:"inputTokenLimit,omitempty"`
+	OutputTokenLimit           *int64       `json:"outputTokenLimit,omitempty"`
 	SupportedGenerationMethods []string     `json:"supportedGenerationMethods"`
 	Capabilities               capabilities `json:"capabilities"`
 }
 
 type geminiModelList struct {
-	Models []geminiModel `json:"models"`
+	Models        []geminiModel `json:"models"`
+	NextPageToken string        `json:"nextPageToken,omitempty"`
+}
+
+const (
+	defaultAnthropicListLimit = 20
+	defaultGeminiPageSize     = 50
+	maxCatalogPageSize        = 1000
+)
+
+// Keep ordinary entries small. Clone only routes in the requested page.
+type catalogEntry struct {
+	id       string
+	wildcard *routing.Route
+	suffix   string
+}
+
+func (e catalogEntry) materialize(view *routing.View) routing.Route {
+	if e.wildcard == nil {
+		return view.Route(e.id)
+	}
+	if e.suffix != "" {
+		return routing.BindRouteTargets(*e.wildcard, e.suffix)
+	}
+	return *e.wildcard
+}
+
+func visibleRouteSlugs(snapshot *routing.View, authority keyauthority.Authority, now time.Time) iter.Seq[string] {
+	allowed, ok := authority.ModelRouteAllowlist(now)
+	if !ok {
+		return slices.Values([]string(nil))
+	}
+	return snapshot.ProjectRouteSlugs(authority.ProjectID, allowed)
+}
+
+func collectCatalogEntries(snapshot *routing.View, authority keyauthority.Authority, now time.Time) []catalogEntry {
+	var entries []catalogEntry
+	needsSort := false
+	for slug := range visibleRouteSlugs(snapshot, authority, now) {
+		if !ids.IsWildcardRouteSlug(slug) {
+			entries = append(entries, catalogEntry{id: slug})
+			continue
+		}
+		route := snapshot.Route(slug)
+		entries = append(entries, catalogEntry{id: slug, wildcard: &route})
+		for _, item := range expandWildcardModels(snapshot, route) {
+			needsSort = true
+			entries = append(entries, catalogEntry{id: item.id, wildcard: &route, suffix: item.suffix})
+		}
+	}
+	if needsSort {
+		slices.SortFunc(entries, func(a, b catalogEntry) int { return strings.Compare(a.id, b.id) })
+	}
+	return entries
+}
+
+type anthropicListParams struct {
+	limit    int
+	beforeID string
+	afterID  string
+}
+
+func parseAnthropicListParams(query url.Values) (anthropicListParams, *fault.Error) {
+	before, after := query.Get("before_id"), query.Get("after_id")
+	if before != "" && after != "" {
+		return anthropicListParams{}, fault.InvalidRequest("invalid_request", "before_id and after_id cannot be used together.", nil)
+	}
+	limit := defaultAnthropicListLimit
+	if raw := query.Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > maxCatalogPageSize {
+			param := "limit"
+			return anthropicListParams{}, fault.InvalidRequest("invalid_value", "limit must be an integer between 1 and 1000.", &param)
+		}
+		limit = parsed
+	}
+	return anthropicListParams{limit: limit, beforeID: before, afterID: after}, nil
+}
+
+func paginateAnthropic(entries []catalogEntry, params anthropicListParams) ([]catalogEntry, bool, *fault.Error) {
+	switch {
+	case params.afterID != "":
+		idx, found := slices.BinarySearchFunc(entries, params.afterID, func(e catalogEntry, target string) int {
+			return strings.Compare(e.id, target)
+		})
+		if !found {
+			param := "after_id"
+			return nil, false, fault.InvalidRequest("invalid_value", "after_id must identify an accessible model.", &param)
+		}
+		start := idx + 1
+		end := min(len(entries), start+params.limit)
+		return entries[start:end], end < len(entries), nil
+	case params.beforeID != "":
+		idx, found := slices.BinarySearchFunc(entries, params.beforeID, func(e catalogEntry, target string) int {
+			return strings.Compare(e.id, target)
+		})
+		if !found {
+			param := "before_id"
+			return nil, false, fault.InvalidRequest("invalid_value", "before_id must identify an accessible model.", &param)
+		}
+		end := idx
+		start := max(0, end-params.limit)
+		return entries[start:end], start > 0, nil
+	default:
+		end := min(len(entries), params.limit)
+		return entries[:end], end < len(entries), nil
+	}
+}
+
+type geminiListParams struct {
+	pageSize int
+	afterID  string
+}
+
+func encodeGeminiPageToken(lastID string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(lastID))
+}
+
+func decodeGeminiPageToken(raw string) (string, bool) {
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(raw)
+	if err != nil || len(decoded) == 0 || !utf8.Valid(decoded) {
+		return "", false
+	}
+	id := string(decoded)
+	for _, r := range id {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return "", false
+		}
+	}
+	return id, true
+}
+
+func parseGeminiListParams(query url.Values) (geminiListParams, *fault.Error) {
+	pageSize := defaultGeminiPageSize
+	if raw := query.Get("pageSize"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > maxCatalogPageSize {
+			param := "pageSize"
+			return geminiListParams{}, fault.InvalidRequest("invalid_value", "pageSize must be an integer between 1 and 1000.", &param)
+		}
+		pageSize = parsed
+	}
+	var afterID string
+	if raw := query.Get("pageToken"); raw != "" {
+		decoded, ok := decodeGeminiPageToken(raw)
+		if !ok {
+			param := "pageToken"
+			return geminiListParams{}, fault.InvalidRequest("invalid_value", "pageToken is invalid.", &param)
+		}
+		afterID = decoded
+	}
+	return geminiListParams{pageSize: pageSize, afterID: afterID}, nil
+}
+
+func paginateGemini(entries []catalogEntry, params geminiListParams) ([]catalogEntry, string) {
+	start := 0
+	if params.afterID != "" {
+		idx, found := slices.BinarySearchFunc(entries, params.afterID, func(e catalogEntry, target string) int {
+			return strings.Compare(e.id, target)
+		})
+		start = idx
+		if found {
+			start = idx + 1
+		}
+	}
+	end := min(len(entries), start+params.pageSize)
+	page := entries[start:end]
+	nextToken := ""
+	if end < len(entries) && len(page) > 0 {
+		nextToken = encodeGeminiPageToken(page[len(page)-1].id)
+	}
+	return page, nextToken
 }
 
 type expandedWildcardModel struct {
@@ -164,14 +344,9 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	now := h.now()
 	snapshot := rel.Snapshot()
-	slugs := snapshot.RouteSlugs()
 	data := []openAIModel{}
-	for _, slug := range slugs {
-		rv, ok := snapshot.LookupRoute(slug)
-		if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
-			continue
-		}
-		route := rv.Clone()
+	for slug := range visibleRouteSlugs(snapshot, authority, now) {
+		route := snapshot.Route(slug)
 		data = append(data, h.object(r.Context(), rel, authority, &route, route.Slug, false))
 		if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
 			for _, item := range expandWildcardModels(snapshot, route) {
@@ -303,11 +478,21 @@ func (h *Handler) gemini(ctx context.Context, rel *release.Release, authority ke
 	if batch {
 		methods = append(methods, "batchEmbedContents")
 	}
+	caps := h.capabilities(ctx, rel, authority, route, surface, dynamic)
+	version := ""
+	if route.Revision > 0 {
+		version = strconv.Itoa(route.Revision)
+	} else if route.RevisionID != "" {
+		version = route.RevisionID
+	}
 	return geminiModel{
 		Name:                       "models/" + id,
+		Version:                    version,
 		DisplayName:                id,
+		InputTokenLimit:            caps.ContextLength,
+		OutputTokenLimit:           caps.MaxOutputTokens,
 		SupportedGenerationMethods: methods,
-		Capabilities:               h.capabilities(ctx, rel, authority, route, surface, dynamic),
+		Capabilities:               caps,
 	}
 }
 
@@ -341,45 +526,42 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 	}
 	now := h.now()
 	snapshot := rel.Snapshot()
-	slugs := snapshot.RouteSlugs()
 	if surface == "anthropic" {
-		rows := []anthropicModel{}
-		for _, slug := range slugs {
-			rv, ok := snapshot.LookupRoute(slug)
-			if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
-				continue
-			}
-			route := rv.Clone()
-			rows = append(rows, h.anthropic(r.Context(), rel, authority, route, route.Slug, false))
-			if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
-				for _, item := range expandWildcardModels(snapshot, route) {
-					bound := routing.BindRouteTargets(route, item.suffix)
-					rows = append(rows, h.anthropic(r.Context(), rel, authority, bound, item.id, true))
-				}
-			}
+		params, paramErr := parseAnthropicListParams(r.URL.Query())
+		if paramErr != nil {
+			fault.WriteSurfaceError(w, paramErr, surface)
+			return
+		}
+		entries := collectCatalogEntries(snapshot, authority, now)
+		page, hasMore, pageErr := paginateAnthropic(entries, params)
+		if pageErr != nil {
+			fault.WriteSurfaceError(w, pageErr, surface)
+			return
+		}
+		rows := make([]anthropicModel, 0, len(page))
+		for _, entry := range page {
+			route := entry.materialize(snapshot)
+			rows = append(rows, h.anthropic(r.Context(), rel, authority, route, entry.id, entry.suffix != ""))
 		}
 		var first, last *string
 		if len(rows) > 0 {
 			first = &rows[0].ID
 			last = &rows[len(rows)-1].ID
 		}
-		fault.WriteJSON(w, anthropicModelList{Data: rows, HasMore: false, FirstID: first, LastID: last})
+		fault.WriteJSON(w, anthropicModelList{Data: rows, HasMore: hasMore, FirstID: first, LastID: last})
 		return
 	}
-	rows := []geminiModel{}
-	for _, slug := range slugs {
-		rv, ok := snapshot.LookupRoute(slug)
-		if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
-			continue
-		}
-		route := rv.Clone()
-		rows = append(rows, h.gemini(r.Context(), rel, authority, route, surface, route.Slug, false))
-		if route.ExposeUpstreamModels && ids.IsWildcardRouteSlug(route.Slug) {
-			for _, item := range expandWildcardModels(snapshot, route) {
-				bound := routing.BindRouteTargets(route, item.suffix)
-				rows = append(rows, h.gemini(r.Context(), rel, authority, bound, surface, item.id, true))
-			}
-		}
+	params, paramErr := parseGeminiListParams(r.URL.Query())
+	if paramErr != nil {
+		fault.WriteSurfaceError(w, paramErr, surface)
+		return
 	}
-	fault.WriteJSON(w, geminiModelList{Models: rows})
+	entries := collectCatalogEntries(snapshot, authority, now)
+	page, nextPageToken := paginateGemini(entries, params)
+	rows := make([]geminiModel, 0, len(page))
+	for _, entry := range page {
+		route := entry.materialize(snapshot)
+		rows = append(rows, h.gemini(r.Context(), rel, authority, route, surface, entry.id, entry.suffix != ""))
+	}
+	fault.WriteJSON(w, geminiModelList{Models: rows, NextPageToken: nextPageToken})
 }
