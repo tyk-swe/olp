@@ -1398,6 +1398,15 @@ func TestExposedHeadersIncludesFailoverTelemetry(t *testing.T) {
 		"X-OLP-Upstream-Model",
 		"X-OLP-Cost",
 	}
+	guide, err := os.ReadFile("../../../docs/develop/gateway.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, header := range required {
+		if !bytes.Contains(guide, []byte("`"+header+"`")) {
+			t.Errorf("docs/develop/gateway.md missing %s", header)
+		}
+	}
 	for _, path := range []string{"/v1/chat/completions", "/v1/messages"} {
 		req := httptest.NewRequest(http.MethodPost, path, nil)
 		got := ExposedHeaders(req)
@@ -1666,5 +1675,31 @@ func TestWriteSurfaceErrorNonResettingAndSupplyRetryHeaders(t *testing.T) {
 				t.Fatalf("Retry-After = %q, want %q", got, "45")
 			}
 		})
+	}
+}
+
+func TestUnaryErrorGuideFollowsSurfaceBodies(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../../docs/use/compatibility.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{http.StatusRequestTimeout, http.StatusConflict} {
+		failure := ServerError(status, "example", "example")
+		row := "| " + strconv.Itoa(status) + " |"
+		for _, surface := range []string{"openai", "anthropic", "gemini"} {
+			var body struct{ Error struct{ Type, Status string } }
+			if err := json.Unmarshal(failure.SurfaceBody(surface), &body); err != nil {
+				t.Fatal(err)
+			}
+			value := body.Error.Type
+			if surface == "gemini" {
+				value = body.Error.Status
+			}
+			row += " `" + value + "` |"
+		}
+		if !strings.Contains(string(raw), row) {
+			t.Errorf("docs/use/compatibility.md missing %s", row)
+		}
 	}
 }

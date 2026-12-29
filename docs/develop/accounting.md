@@ -139,8 +139,9 @@ enabled budgets.
 These controls are admission checks rather than invoice caps. Heuristic counts,
 multiple billed attempts, lag, unpriced work and unreserved operations can still
 overspend. Known pending native work can return `503 cost_accounting_incomplete`
-even at zero displayed spend. A hold-based refusal uses `Retry-After: 1`.
-If a non-resetting lifetime cap would still refuse the request without those
+even at zero displayed spend. A resetting cost or charge budget can return `Retry-After` with the
+seconds until its next window. A hold-based refusal uses `Retry-After: 1`.
+If a non-resetting lifetime cap (`total_cost` or `total_cost_estimate`) would still refuse the request without those
 holds, the gateway sends `X-Should-Retry: false` and omits `Retry-After`.
 A request too large even alone needs a smaller reply bound or larger budget.
 
