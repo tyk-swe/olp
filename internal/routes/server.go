@@ -483,8 +483,29 @@ func (s *Server) createDraft(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	})
 }
 
+func loadDraftForChange(ctx context.Context, id string) access.Load[*draft] {
+	return func(tx pgx.Tx, p authz.Principal) (*draft, error) {
+		current, err := loadDraft(ctx, tx, id, true)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.Project(current.ProjectID, authz.Change); err != nil {
+			return nil, err
+		}
+		return current, nil
+	}
+}
+
+func (s *Server) transactMatchedDraft(r *http.Request, id string, plan access.WritePlan, apply access.Apply[*draft]) (httpkit.Reply, error) {
+	return access.Transact(s.Access, r, plan, loadDraftForChange(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, current.ETag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		return apply(tx, p, current)
+	})
+}
+
 func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	a := s.Access
 	id, err := httpkit.IDParam(r, "draft_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -493,16 +514,8 @@ func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, access.ProjectRow("route_drafts", id).And(access.Create("routes", nil, input.Slug)), func(tx pgx.Tx, p authz.Principal) (*draft, error) {
-		current, err := loadDraft(r.Context(), tx, id, true)
-		if err != nil {
-			return nil, err
-		}
-		return current, p.Project(current.ProjectID, authz.Change)
-	}, func(tx pgx.Tx, _ authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
-		if err = httpkit.Match(r, current.ETag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+	plan := access.ProjectRow("route_drafts", id).And(access.Create("routes", nil, input.Slug))
+	return s.transactMatchedDraft(r, id, plan, func(tx pgx.Tx, _ authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
 		updated, err := replaceLockedDraft(r.Context(), tx, current, input)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -547,22 +560,12 @@ func replaceLockedDraft(ctx context.Context, tx pgx.Tx, current *draft, input Dr
 }
 
 func (s *Server) deleteDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	a := s.Access
 	id, err := httpkit.IDParam(r, "draft_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, access.ProjectRow("route_drafts", id), func(tx pgx.Tx, p authz.Principal) (*draft, error) {
-		current, err := loadDraft(r.Context(), tx, id, true)
-		if err != nil {
-			return nil, err
-		}
-		return current, p.Project(current.ProjectID, authz.Change)
-	}, func(tx pgx.Tx, _ authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
-		if err = httpkit.Match(r, current.ETag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if _, err = tx.Exec(r.Context(), "DELETE FROM olp.route_drafts WHERE id=$1", id); err != nil {
+	return s.transactMatchedDraft(r, id, access.ProjectRow("route_drafts", id), func(tx pgx.Tx, _ authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
+		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.route_drafts WHERE id=$1", id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Reply{Status: 204}, access.Event{
