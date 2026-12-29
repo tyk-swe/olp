@@ -13,8 +13,8 @@ func TestHealthPolicyDefaultsAndInheritance(t *testing.T) {
 	if defaults.FailureThreshold != 5 ||
 		defaults.FailureWindow() != 30*time.Second ||
 		defaults.CircuitOpenDuration() != 30*time.Second ||
-		defaults.RateLimitCooldown() != 10*time.Second ||
-		defaults.MaxCooldown() != 60*time.Second ||
+		defaults.CooldownDuration(0) != 10*time.Second ||
+		defaults.CooldownDuration(2*time.Minute) != 60*time.Second ||
 		defaults.CredentialCooldown() != 60*time.Second {
 		t.Fatalf("unexpected default health policy: %+v", defaults)
 	}

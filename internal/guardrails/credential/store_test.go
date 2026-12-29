@@ -3,7 +3,6 @@ package credential
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -29,30 +28,9 @@ type fakeCredentialDB struct {
 	secrets map[string]fakeSecret
 }
 
-func (db *fakeCredentialDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+func (db *fakeCredentialDB) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
 	db.queries.Add(1)
-	switch {
-	case strings.Contains(sql, "FROM olp.guardrail_credentials WHERE id=$1"):
-		id := args[0].(string)
-		owner, ok := db.owners[id]
-		if !ok {
-			return fakeRow{err: pgx.ErrNoRows}
-		}
-		if owner == nil {
-			return fakeRow{err: errors.New("cannot scan NULL into string")}
-		}
-		return fakeRow{values: []any{*owner}}
-	case strings.Contains(sql, "FROM olp.secrets WHERE id=$1"):
-		id := args[0].(string)
-		purpose := args[1].(secrets.SealPurpose)
-		row, ok := db.secrets[id]
-		if !ok || row.purpose != purpose || row.expired {
-			return fakeRow{err: pgx.ErrNoRows}
-		}
-		return fakeRow{values: []any{row.keyVersion, row.ciphertext}}
-	default:
-		return fakeRow{err: fmt.Errorf("unexpected QueryRow SQL: %s", sql)}
-	}
+	return fakeRow{err: fmt.Errorf("unexpected QueryRow SQL: %s", sql)}
 }
 
 func (db *fakeCredentialDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
@@ -85,15 +63,11 @@ func (db *fakeCredentialDB) Query(_ context.Context, sql string, args ...any) (p
 }
 
 type fakeRow struct {
-	values []any
-	err    error
+	err error
 }
 
-func (r fakeRow) Scan(dest ...any) error {
-	if r.err != nil {
-		return r.err
-	}
-	return assignScan(r.values, dest)
+func (r fakeRow) Scan(_ ...any) error {
+	return r.err
 }
 
 type fakeRows struct {
@@ -195,12 +169,6 @@ func TestLoadBatchQueriesAndParity(t *testing.T) {
 			t.Fatalf("secret %s = %q, want %q", id, got[id], want)
 		}
 	}
-
-	// Single-item Load remains intact and returns matching secrets.
-	single, err := Load(t.Context(), db, keys, installation, refs[0].ProjectID, refs[0].ID)
-	if err != nil || !bytes.Equal(single, expected[refs[0].ID]) {
-		t.Fatalf("Load = (%q, %v), want (%q, nil)", single, err, expected[refs[0].ID])
-	}
 }
 
 func TestLoadBatchErrorParityWithLoad(t *testing.T) {
@@ -229,20 +197,23 @@ func TestLoadBatchErrorParityWithLoad(t *testing.T) {
 	}
 
 	cases := []struct {
-		name   string
-		mutate func(*fakeCredentialDB, []guardrails.CredentialRef)
+		name    string
+		mutate  func(*fakeCredentialDB, []guardrails.CredentialRef)
+		wantErr string
 	}{
 		{
 			name: "missing owner row",
 			mutate: func(db *fakeCredentialDB, refs []guardrails.CredentialRef) {
 				delete(db.owners, refs[1].ID)
 			},
+			wantErr: "guardrail credential boundary mismatch",
 		},
 		{
 			name: "null project_id",
 			mutate: func(db *fakeCredentialDB, refs []guardrails.CredentialRef) {
 				db.owners[refs[1].ID] = nil
 			},
+			wantErr: "guardrail credential boundary mismatch",
 		},
 		{
 			name: "mismatched project owner",
@@ -250,12 +221,14 @@ func TestLoadBatchErrorParityWithLoad(t *testing.T) {
 				other := uuid.NewString()
 				db.owners[refs[1].ID] = &other
 			},
+			wantErr: "guardrail credential boundary mismatch",
 		},
 		{
 			name: "missing secret row",
 			mutate: func(db *fakeCredentialDB, refs []guardrails.CredentialRef) {
 				delete(db.secrets, refs[1].ID)
 			},
+			wantErr: "guardrail credential unavailable",
 		},
 		{
 			name: "expired secret row",
@@ -264,6 +237,7 @@ func TestLoadBatchErrorParityWithLoad(t *testing.T) {
 				row.expired = true
 				db.secrets[refs[1].ID] = row
 			},
+			wantErr: "guardrail credential unavailable",
 		},
 	}
 
@@ -271,10 +245,9 @@ func TestLoadBatchErrorParityWithLoad(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db, refs := makeDB()
 			tc.mutate(db, refs)
-			_, wantErr := Load(t.Context(), db, keys, installation, refs[1].ProjectID, refs[1].ID)
 			_, gotErr := LoadBatch(t.Context(), db, keys, installation, refs)
-			if wantErr == nil || gotErr == nil || gotErr.Error() != wantErr.Error() {
-				t.Fatalf("LoadBatch err = %v, want %v", gotErr, wantErr)
+			if gotErr == nil || gotErr.Error() != tc.wantErr {
+				t.Fatalf("LoadBatch err = %v, want %q", gotErr, tc.wantErr)
 			}
 		})
 	}

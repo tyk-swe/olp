@@ -16,10 +16,9 @@ const (
 	Reconciliation
 	GrantRefresh
 	PersonalGrant
-	NotificationDiscard
 )
 
-var detachedPurposes = [...]string{"maintenance", "reconciliation", "grant_refresh", "personal_grant", "notification_discard"}
+var detachedPurposes = [...]string{"maintenance", "reconciliation", "grant_refresh", "personal_grant"}
 
 var sessions = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 	Name: "olp_db_sessions",
