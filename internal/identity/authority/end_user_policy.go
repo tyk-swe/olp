@@ -80,11 +80,11 @@ const (
 
 func (a *Authority) endUserStatus(digest string) EndUserStatus {
 	switch {
-	case a.Policy.EndUserPolicy == nil && a.ProjectEndUserPolicy == nil:
+	case !a.HasEndUserPolicy():
 		return EndUserAllowed
 	case digest == "":
 		return EndUserRequired
-	case a.Policy.EndUserPolicy.Blocks(digest) || a.ProjectEndUserPolicy.Blocks(digest):
+	case a.Policy.EndUserPolicy.Blocks(digest) || a.ProjectEndUserPolicy.Blocks(digest) || a.ProjectEndUsers.Blocks(digest):
 		return EndUserBlocked
 	default:
 		return EndUserAllowed
@@ -167,10 +167,6 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	}, nil
 }
 
-func (policy AdmissionLimits) normalizedShared() (AdmissionLimits, error) {
-	return policy.Normalized()
-}
-
 func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 	if p == nil {
 		return nil, nil
@@ -181,7 +177,7 @@ func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 	if len(p.Overrides) > 256 || len(p.Blocked) > 256 {
 		return nil, invalid("end_user_policy", "At most 256 overrides and 256 blocked digests are supported.")
 	}
-	defaults, err := p.Defaults.normalizedShared()
+	defaults, err := p.Defaults.Normalized()
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +185,7 @@ func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 		if !attribution.ValidEndUserDigest(digest) {
 			return AdmissionLimits{}, invalid("end_user_policy.overrides", "Use project-scoped SHA-256 digests as override keys.")
 		}
-		return policy.normalizedShared()
+		return policy.Normalized()
 	})
 	if err != nil {
 		return nil, err

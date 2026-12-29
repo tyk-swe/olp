@@ -20,7 +20,7 @@ func (t LimitTemplates) Normalized() (LimitTemplates, error) {
 		if !ids.ValidRouteSlug(name) {
 			return AdmissionLimits{}, invalid("templates", "Use valid route-style names for templates.")
 		}
-		return limits.normalizedShared()
+		return limits.Normalized()
 	})
 }
 
@@ -50,7 +50,7 @@ func (t LimitTemplates) Resolve(name *string, local AdmissionLimits) (AdmissionL
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
-	base, err = base.normalizedShared()
+	base, err = base.Normalized()
 	if err != nil {
 		return AdmissionLimits{}, err
 	}

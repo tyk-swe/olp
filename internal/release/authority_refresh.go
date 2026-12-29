@@ -45,6 +45,7 @@ type authorityState struct {
 	organizationBudgets       map[string]*authority.BudgetPolicy
 	projectBudgets            map[string]*authority.BudgetPolicy
 	projectAttributionBudgets map[string]authority.AttributionBudgets
+	projectEndUsers           map[string]*authority.ProjectEndUsers
 	loaded                    bool
 	readAt                    time.Time
 	id                        string
@@ -111,6 +112,9 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 		if err = loadAuthorityBudgets(ctx, tx, &state); err != nil {
 			return err
 		}
+		if err = loadAuthorityProjectEndUsers(ctx, tx, &state); err != nil {
+			return err
+		}
 		if err = m.loadWorkloadAuthority(ctx, tx, &state); err != nil {
 			return err
 		}
@@ -172,6 +176,61 @@ func loadAuthorityBudgets(ctx context.Context, tx pgx.Tx, state *authorityState)
 	budgetRows.Close()
 	if err = budgetRows.Err(); err != nil {
 		return err
+	}
+	return nil
+}
+
+func loadAuthorityProjectEndUsers(ctx context.Context, tx pgx.Tx, state *authorityState) error {
+	rows, err := tx.Query(ctx, `SELECT u.project_id::text, u.end_user_digest, u.limit_template, u.limits, u.blocked, COALESCE(p.limit_templates, '{}'::jsonb)
+		FROM olp.project_end_users u
+		JOIN olp.projects p ON p.id = u.project_id`)
+	if err != nil {
+		return fmt.Errorf("authority project end users: %w", err)
+	}
+	defer rows.Close()
+	byProject := map[string]map[string]authority.ProjectEndUserEntry{}
+	templatesByProject := map[string]authority.LimitTemplates{}
+	for rows.Next() {
+		var projectID, digest string
+		var template *string
+		var rawLimits []byte
+		var blocked bool
+		var rawTemplates []byte
+		if err = rows.Scan(&projectID, &digest, &template, &rawLimits, &blocked, &rawTemplates); err != nil {
+			return fmt.Errorf("authority project end users: %w", err)
+		}
+		templates, loaded := templatesByProject[projectID]
+		if !loaded {
+			if len(rawTemplates) > 0 {
+				if err = json.Unmarshal(rawTemplates, &templates); err != nil {
+					return fmt.Errorf("authority project %s limit templates: %w", projectID, err)
+				}
+			}
+			templatesByProject[projectID] = templates
+		}
+		var custom authority.AdmissionLimits
+		if len(rawLimits) > 0 {
+			if err = json.Unmarshal(rawLimits, &custom); err != nil {
+				return fmt.Errorf("authority project %s end user limits: %w", projectID, err)
+			}
+		}
+		compiled, err := authority.CompileProjectEndUserEntry(templates, template, custom, blocked)
+		if err != nil {
+			return fmt.Errorf("authority project %s end user: %w", projectID, err)
+		}
+		entries := byProject[projectID]
+		if entries == nil {
+			entries = map[string]authority.ProjectEndUserEntry{}
+			byProject[projectID] = entries
+		}
+		entries[digest] = compiled
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("authority project end users: %w", err)
+	}
+	state.projectEndUsers = make(map[string]*authority.ProjectEndUsers, len(byProject))
+	for projectID, entries := range byProject {
+		state.projectEndUsers[projectID] = authority.NewProjectEndUsers(entries)
 	}
 	return nil
 }
@@ -263,6 +322,7 @@ func (m *Manager) loadAuthorityKeys(ctx context.Context, tx pgx.Tx, state *autho
 			}
 			record.authority.ProjectBudget = state.projectBudgets[*record.authority.ProjectID]
 			record.authority.ProjectAttributionBudgets = state.projectAttributionBudgets[*record.authority.ProjectID]
+			record.authority.ProjectEndUsers = state.projectEndUsers[*record.authority.ProjectID]
 		}
 		state.keys[record.authority.LookupID] = &record
 	}

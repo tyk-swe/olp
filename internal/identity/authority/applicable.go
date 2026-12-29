@@ -93,7 +93,11 @@ func (a *Authority) LimitsFor(route string) ApplicableLimits {
 	if route != "" {
 		l.policies[Route] = a.excluded.apply(a.Policy.RouteLimits[route])
 	}
-	l.policies[ProjectUser] = shared.apply(a.ProjectEndUserPolicy.Limits(a.EndUserDigest))
+	projectUserLimits := a.ProjectEndUserPolicy.Limits(a.EndUserDigest)
+	if resolved, ok := a.ProjectEndUsers.Lookup(a.EndUserDigest); ok {
+		projectUserLimits = resolved
+	}
+	l.policies[ProjectUser] = shared.apply(projectUserLimits)
 	l.policies[KeyUser] = shared.apply(a.Policy.EndUserPolicy.Limits(a.EndUserDigest))
 	l.endUser = a.endUserStatus(a.EndUserDigest)
 	l.aggregates = a.aggregateLimits()

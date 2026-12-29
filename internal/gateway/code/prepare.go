@@ -94,7 +94,7 @@ func (f *Forwarder) reconcileCodePermit(req codeRequest, permit *sessions.Permit
 	if permit.Pin.AccountID != permit.Account.ID || permit.Pin.Principal != permit.Account.Principal || permit.Authority.ID != authority.ID {
 		return lease, quota.TokenDemand{}, code.Refuse(503, "code_binding_invalid")
 	}
-	changed := !reflect.DeepEqual(authority.Policy, permit.Authority.Policy) || !reflect.DeepEqual(authority.ProjectEndUserPolicy, permit.Authority.ProjectEndUserPolicy) || !reflect.DeepEqual(authority.BudgetGroup.ID, permit.Authority.BudgetGroup.ID) || !reflect.DeepEqual(authority.BudgetGroup.Limits, permit.Authority.BudgetGroup.Limits)
+	changed := !reflect.DeepEqual(authority.Policy, permit.Authority.Policy) || !reflect.DeepEqual(authority.ProjectEndUserPolicy, permit.Authority.ProjectEndUserPolicy) || !authority.ProjectEndUsers.Equal(permit.Authority.ProjectEndUsers) || !reflect.DeepEqual(authority.BudgetGroup.ID, permit.Authority.BudgetGroup.ID) || !reflect.DeepEqual(authority.BudgetGroup.Limits, permit.Authority.BudgetGroup.Limits)
 	rateAuthority, err := f.codeRateAuthority(req.r, authority, permit.Authority, changed)
 	if err != nil {
 		return lease, quota.TokenDemand{}, err
