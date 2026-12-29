@@ -97,10 +97,15 @@
     scroll-padding-inline-start: 45vw;
   }
 
-  .table-shell .data-table :is(th, td):first-child:not(:only-child, [colspan]) {
+  .table-shell .data-table {
+    min-width: 42rem;
+  }
+
+  .table-shell .data-table :is(th, td):first-child:not(:only-child, [colspan], .select-col) {
     position: sticky;
     z-index: 1;
     left: 0;
+    min-width: min(11rem, 45vw);
     max-width: 45vw;
     background: var(--surface);
   }
