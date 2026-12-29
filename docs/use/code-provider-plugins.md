@@ -12,7 +12,7 @@ As an installation owner, open **Plugins**, choose **Discover** and search by pr
 
 You can use the same browser from **Code mode** under **Accounts** by choosing **Add plugin account**, or from **Set up a client** by choosing **Connect a Magpie / community provider**. You can install several plugins without leaving setup.
 
-For a custom package, open **Custom +**. Enter an npm package or HTTPS Git URL with a ref, or upload a JS, MJS, TS or TGZ file. Pin a version or commit so you can identify the code you reviewed. Select **Advanced** to include the pi runtime for a pi extension. If staging fails, expand the logs, check the source and dependencies, then retry or edit the source.
+For a custom package, open **Custom +**. Choose **npm / Git URL** for an npm package or HTTPS Git URL with a ref, or **Upload JS/TS/tgz** for a JS, MJS, TS or TGZ file. Pin a version or commit so you can identify the code you reviewed. Select **Advanced** to include the pi runtime for a pi extension. If staging fails, expand the logs, check the source and dependencies, then retry or edit the source.
 
 **Provider code can read prompts, tool results, replies and sign-in data.** Review the package and its dependencies, and check that the upstream terms permit your use. A successful stage only shows that OLP could prepare and inspect the package.
 
@@ -27,7 +27,11 @@ Review each suggested origin and the reason OLP found it. A provider might use s
 
 For example, if discovery uses `https://api.example.org` and sign-in uses `https://login.example.org`, approve those two origins. If renewal later fails, check the blocked origins and verify the destination with the provider before expanding access.
 
-Check the version and expand **Build details** to verify the resolved source, exports and digest. Choose **Approve installation** to return to the same search. **Installed** identifies approved community builds. A custom package with the same name does not count as a community install.
+Check the version and expand **Build details** to verify the resolved source, exports and digest. Choose **Approve installation** for a community provider or **Approve build** for a custom package. **Installed** identifies approved community builds. A custom package with the same name does not count as a community install.
+
+To change network access for a staged bundle, open **Installed**, choose **Permissions** beside the build and select **Save permissions**. Accounts on that build share its permissions. The console displays CLI build permissions as read-only.
+
+The console uses `PATCH /api/v1/code/plugin-builds/{id}/permissions` with an installation owner's browser session and `X-CSRF-Token`. Send the build's current ETag in `If-Match` and both `egress_mode` and `allowed_origins` in the body. Use an empty array for no origins. Omitting the header returns `428 precondition_required`. A stale ETag returns `412 etag_mismatch`.
 
 ## Pair and activate
 
@@ -66,9 +70,9 @@ To permanently disable a build and stop its active work, choose **Revoke** in **
 
 ## Pair a local computer
 
-Choose **Connect Local Computer** in **Accounts** when sign-in must stay on your computer. Install the matching Linux `olp-runner` binary, Bun 1.5.0, Bubblewrap at `/usr/bin/bwrap` and system CA certificates. The sandbox needs unprivileged user namespaces and a writable private directory.
+Choose **Connect Local Computer** in **Accounts** when sign-in must stay on your computer. Local pairing requires an explicit origin allowlist. For a build using `public_https`, change its permissions to **Strict origin allowlist** or use a managed container. Install the matching Linux `olp-runner` binary, Bun 1.5.0, Bubblewrap at `/usr/bin/bwrap` and system CA certificates. The sandbox needs unprivileged user namespaces and a writable private directory.
 
-Copy the single-use command from the wizard and run it on that computer. Keep the code private. In a split deployment, use the HTTPS control origin and allow WebSocket upgrades for `/code-runners/v1/connect`.
+Choose **Generate connect command** and run the command on that computer. The single-use code expires after 10 minutes. Keep the code private. In a split deployment, use the HTTPS control origin and allow WebSocket upgrades for `/code-runners/v1/connect`.
 
 ```sh
 olp-runner connect --server https://olp.example.org --code "$CONNECT_CODE"

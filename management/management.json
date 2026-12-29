@@ -513,9 +513,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -577,9 +574,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -720,9 +714,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -790,9 +781,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -858,9 +846,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -930,9 +915,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -1055,9 +1037,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -1219,7 +1198,7 @@
         "operationId": "bulk_api_keys",
         "parameters": [
           {
-            "description": "Unique mutation key",
+            "description": "Unique mutation key of 1 to 200 bytes. A missing or blank key returns HTTP 400.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -2608,7 +2587,8 @@
             "schema": {
               "maximum": 100,
               "minimum": 1,
-              "type": "integer"
+              "type": "integer",
+              "default": 20
             }
           }
         ],
@@ -2717,7 +2697,15 @@
             "$ref": "#/components/parameters/JobIdPath"
           },
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Use 1 to 256 bytes after trimming whitespace. Reusing the key for the same parent batch returns its linked retry job. A missing or blank key returns HTTP 422.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           }
         ],
         "responses": {
@@ -2789,6 +2777,11 @@
           "branding"
         ],
         "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Current installation branding",
@@ -2799,6 +2792,14 @@
                 }
               }
             },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "304": {
+            "description": "The resource matches If-None-Match.",
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
@@ -2858,6 +2859,15 @@
                 "$ref": "#/components/headers/ETag"
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           }
         }
       }
@@ -2935,6 +2945,9 @@
             },
             "description": "Budget group created",
             "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
               "Location": {
                 "$ref": "#/components/headers/Location"
               }
@@ -3447,8 +3460,11 @@
                 }
               }
             },
-            "description": "Budget group created",
+            "description": "Budget increase created",
             "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
               "Location": {
                 "$ref": "#/components/headers/Location"
               }
@@ -5144,7 +5160,14 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           },
           {
-            "$ref": "#/components/parameters/IfMatch"
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "Current build ETag",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "requestBody": {
@@ -5166,7 +5189,12 @@
                 }
               }
             },
-            "description": "Code-mode management result"
+            "description": "Code-mode management result",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -7859,7 +7887,7 @@
         ],
         "parameters": [
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "requestBody": {
@@ -7885,6 +7913,9 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
               }
             }
           },
@@ -7980,10 +8011,16 @@
             "$ref": "#/components/parameters/EvalDatasetIdPath"
           },
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           },
           {
-            "$ref": "#/components/parameters/IfMatch"
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Ignored. The update issues a new ETag without comparing the previous value.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -7991,7 +8028,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EvalDatasetWrite"
+                "$ref": "#/components/schemas/EvalDatasetUpdate"
               }
             }
           }
@@ -8022,16 +8059,10 @@
             "description": "Not visible"
           },
           "409": {
-            "description": "Conflicting dataset name"
-          },
-          "412": {
-            "description": "Stale ETag"
+            "description": "Conflicting dataset name or change of owning project"
           },
           "422": {
             "description": "Invalid dataset"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -8060,7 +8091,7 @@
             "$ref": "#/components/parameters/EvalDatasetIdPath"
           },
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "responses": {
@@ -8086,7 +8117,7 @@
           "evals"
         ],
         "summary": "list evaluation dataset items",
-        "description": "List test cases in an evaluation dataset.",
+        "description": "Return up to 500 test cases in ascending creation time and ID order. There is no next page.",
         "security": [
           {
             "sessionCookie": [
@@ -8104,10 +8135,22 @@
             "$ref": "#/components/parameters/EvalDatasetIdPath"
           },
           {
-            "$ref": "#/components/parameters/PageCursor"
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Ignored. The server returns the first 500 items at most.",
+            "schema": {
+              "type": "string"
+            }
           },
           {
-            "$ref": "#/components/parameters/PageLimit"
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Ignored. The server returns the first 500 items at most.",
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -8157,7 +8200,7 @@
             "$ref": "#/components/parameters/EvalDatasetIdPath"
           },
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "requestBody": {
@@ -8225,7 +8268,7 @@
             "$ref": "#/components/parameters/EvalDatasetItemIdPath"
           },
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "requestBody": {
@@ -8291,7 +8334,7 @@
             "$ref": "#/components/parameters/EvalDatasetItemIdPath"
           },
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "responses": {
@@ -8317,7 +8360,7 @@
           "evals"
         ],
         "summary": "list evaluation runs",
-        "description": "List evaluation runs visible to the caller, optionally filtered by prompt_id or dataset_id.",
+        "description": "List visible evaluation runs, optionally filtered by project_id, prompt_id or dataset_id.",
         "security": [
           {
             "sessionCookie": [
@@ -8336,6 +8379,9 @@
           },
           {
             "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
           },
           {
             "name": "prompt_id",
@@ -8372,6 +8418,9 @@
           },
           "403": {
             "description": "Outside caller authority"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           }
         }
       },
@@ -8381,7 +8430,7 @@
           "evals"
         ],
         "summary": "start evaluation run",
-        "description": "Start a bounded background evaluation run for a prompt revision against a dataset and route.",
+        "description": "Start a background evaluation run for a published prompt revision. Requires playground in addition to configure and project change authority. The dataset must be nonempty and belong to the same project as the active prompt.",
         "security": [
           {
             "sessionCookie": [
@@ -8397,7 +8446,7 @@
         ],
         "parameters": [
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "requestBody": {
@@ -8411,13 +8460,18 @@
           }
         },
         "responses": {
-          "202": {
-            "description": "Evaluation run accepted",
+          "201": {
+            "description": "Evaluation run created and queued",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EvalRun"
                 }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
               }
             }
           },
@@ -8428,10 +8482,10 @@
             "description": "Outside caller authority"
           },
           "404": {
-            "description": "Dataset or prompt revision not visible"
+            "description": "Dataset not visible or prompt not found"
           },
           "422": {
-            "description": "Invalid evaluation run configuration"
+            "description": "Invalid run configuration, empty dataset, inactive or cross-project prompt, or revision not published for this prompt"
           }
         }
       }
@@ -8510,12 +8564,12 @@
             "$ref": "#/components/parameters/EvalRunIdPath"
           },
           {
-            "$ref": "#/components/parameters/IdempotencyKey"
+            "$ref": "#/components/parameters/EvalIdempotencyKey"
           }
         ],
         "responses": {
           "200": {
-            "description": "Cancelled evaluation run",
+            "description": "Current run, marked cancelled if it was queued or running",
             "content": {
               "application/json": {
                 "schema": {
@@ -8600,9 +8654,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -8884,6 +8935,9 @@
           "404": {
             "description": "Not found"
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "422": {
             "description": "Invalid or incompatible guardrail"
           }
@@ -8984,6 +9038,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "422": {
             "description": "Invalid or incompatible guardrail"
@@ -9255,14 +9312,8 @@
           "409": {
             "description": "Credential is referenced by a retained definition"
           },
-          "412": {
-            "description": "Stale credential ETag"
-          },
           "422": {
             "description": "Invalid or incompatible guardrail"
-          },
-          "428": {
-            "description": "If-Match is required"
           }
         },
         "parameters": [
@@ -9273,7 +9324,13 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           },
           {
-            "$ref": "#/components/parameters/IfMatch"
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Included in the replay fingerprint. Deletion checks retained references without comparing the ETag.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -9375,6 +9432,14 @@
                   "$ref": "#/components/schemas/GuardrailPolicy"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
             }
           },
           "401": {
@@ -9434,6 +9499,11 @@
                   "$ref": "#/components/schemas/GuardrailPolicy"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
             }
           },
           "401": {
@@ -9474,13 +9544,18 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "Success",
+          "200": {
+            "description": "Updated guardrail policy",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GuardrailPolicy"
                 }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             }
           },
@@ -9492,6 +9567,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "422": {
             "description": "Invalid or incompatible guardrail"
@@ -9550,6 +9628,9 @@
           "404": {
             "description": "Not found"
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "422": {
             "description": "Invalid or incompatible guardrail"
           }
@@ -9598,6 +9679,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "422": {
             "description": "Invalid or incompatible guardrail"
@@ -9652,6 +9736,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/GuardrailPolicy"
                 }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             }
           },
@@ -9722,11 +9811,6 @@
                   "$ref": "#/components/schemas/GuardrailListResponse"
                 }
               }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
-              }
             }
           },
           "401": {
@@ -9786,6 +9870,9 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
               }
             }
           },
@@ -9798,14 +9885,8 @@
           "409": {
             "description": "Definition conflict"
           },
-          "412": {
-            "description": "Stale observation"
-          },
           "422": {
             "description": "Invalid definition"
-          },
-          "428": {
-            "description": "Missing observation"
           }
         }
       }
@@ -10199,9 +10280,6 @@
           },
           "422": {
             "description": "Invalid definition"
-          },
-          "428": {
-            "description": "Missing observation"
           }
         }
       },
@@ -10252,9 +10330,6 @@
           },
           "422": {
             "description": "Invalid definition"
-          },
-          "428": {
-            "description": "Missing observation"
           }
         }
       }
@@ -10290,6 +10365,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "422": {
             "description": "Invalid or incompatible guardrail"
@@ -11681,9 +11759,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -11745,9 +11820,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -11820,9 +11892,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -11890,9 +11959,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -11958,9 +12024,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -12030,9 +12093,6 @@
           },
           "422": {
             "description": "Invalid approval or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -12230,9 +12290,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -13589,7 +13646,7 @@
             "$ref": "#/components/parameters/IfMatch"
           },
           {
-            "description": "Required when setting or canceling a silence",
+            "description": "Enables replay only when the patch includes silence, including null to cancel a silence.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -14738,7 +14795,7 @@
         "operationId": "put_configuration",
         "parameters": [
           {
-            "description": "Required UUID ETag when updating",
+            "description": "Send the observed ETag to detect concurrent updates.",
             "in": "header",
             "name": "If-Match",
             "required": false,
@@ -15055,6 +15112,11 @@
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "openapi",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -15062,7 +15124,20 @@
                 "schema": {}
               }
             },
-            "description": "OpenAPI document for the management API"
+            "description": "OpenAPI document for the management API",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "304": {
+            "description": "The resource matches If-None-Match.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
           }
         },
         "security": []
@@ -19296,9 +19371,6 @@
           },
           "412": {
             "description": "Observed version is stale"
-          },
-          "428": {
-            "description": "If-Match required"
           }
         }
       }
@@ -20085,9 +20157,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -20149,9 +20218,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -20224,9 +20290,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -20294,9 +20357,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -20362,9 +20422,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -20446,9 +20503,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -20609,9 +20663,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -20734,9 +20785,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -24523,14 +24571,7 @@
             "$ref": "#/components/parameters/OperationQuery"
           },
           {
-            "in": "query",
-            "name": "status_code",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
-            }
+            "$ref": "#/components/parameters/RequestStatusCode"
           },
           {
             "in": "query",
@@ -24654,23 +24695,10 @@
             }
           },
           {
-            "description": "Full-text search query (PostgreSQL websearch syntax) across locally retained non-expired captured payloads. Requires read_payloads. Capped at 200 characters.",
-            "in": "query",
-            "name": "search",
-            "required": false,
-            "schema": {
-              "maxLength": 200,
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/RequestPayloadSearch"
           },
           {
-            "description": "Filter requests by whether a non-expired locally retained redacted payload is available.",
-            "in": "query",
-            "name": "has_payload",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
+            "$ref": "#/components/parameters/RequestHasPayload"
           },
           {
             "description": "Filter requests that evaluated the specified guardrail check identifier.",
@@ -24777,14 +24805,7 @@
             "$ref": "#/components/parameters/OperationQuery"
           },
           {
-            "in": "query",
-            "name": "status_code",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
-            }
+            "$ref": "#/components/parameters/RequestStatusCode"
           },
           {
             "in": "query",
@@ -24906,6 +24927,12 @@
               "minimum": -10,
               "type": "number"
             }
+          },
+          {
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
           }
         ],
         "responses": {
@@ -24919,6 +24946,15 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "422": {
             "description": "Export exceeds the bounded record or byte limit."
@@ -24976,14 +25012,7 @@
             "$ref": "#/components/parameters/OperationQuery"
           },
           {
-            "in": "query",
-            "name": "status_code",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
-            }
+            "$ref": "#/components/parameters/RequestStatusCode"
           },
           {
             "in": "query",
@@ -25105,6 +25134,12 @@
               "minimum": -10,
               "type": "number"
             }
+          },
+          {
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
           }
         ],
         "responses": {
@@ -25351,9 +25386,6 @@
           },
           "422": {
             "description": "Invalid binding, target, field mapping or key grants"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -25415,9 +25447,6 @@
           },
           "422": {
             "description": "Invalid binding, target, field mapping or key grants"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -25490,9 +25519,6 @@
           },
           "422": {
             "description": "Invalid binding, target, field mapping or key grants"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -25560,9 +25586,6 @@
           },
           "422": {
             "description": "Invalid binding, target, field mapping or key grants"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -25628,9 +25651,6 @@
           },
           "422": {
             "description": "Invalid binding, target, field mapping or key grants"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -25696,9 +25716,6 @@
           },
           "422": {
             "description": "Invalid binding, target, field mapping or key grants"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -26313,9 +26330,6 @@
           },
           "422": {
             "description": "Target or policy validation failed"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -26425,9 +26439,6 @@
           },
           "412": {
             "description": "Observed version is stale"
-          },
-          "428": {
-            "description": "If-Match required"
           }
         }
       }
@@ -26906,9 +26917,6 @@
           },
           "412": {
             "description": "Stale observed policy ETag"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -27255,7 +27263,7 @@
         },
         "parameters": [
           {
-            "description": "Required UUID ETag when updating",
+            "description": "Send the observed ETag to detect concurrent updates.",
             "in": "header",
             "name": "If-Match",
             "required": false,
@@ -27277,7 +27285,7 @@
             }
           }
         },
-        "description": "Import one IdP metadata descriptor. Only solicited POST responses with one independently signed assertion are accepted. Private SP signing material stays sealed under saml_key. Existing browser flows are invalidated on every update. An ETag is required after initial creation. Unsigned assertions, artifacts, encrypted assertions and IdP-initiated login are refused."
+        "description": "Import one IdP metadata descriptor. Only solicited POST responses with one independently signed assertion are accepted. Private SP signing material stays sealed under saml_key. Existing browser flows are invalidated on every update. Omit If-Match on initial creation. Supplying it when no configuration exists returns HTTP 412. Unsigned assertions, artifacts, encrypted assertions and IdP-initiated login are refused."
       }
     },
     "/api/v1/saml/import": {
@@ -28099,7 +28107,7 @@
       "get": {
         "operationId": "get_session_summary",
         "summary": "Get full-session rollup summary",
-        "description": "Aggregate request count, latency, token counts, estimated cost, charge, and error count across all matching requests for one session within the caller's authorized projects.",
+        "description": "Aggregate request count, latency, token counts, estimated cost, charge, and error count across all matching requests for one session within the caller's authorized projects. The path session_id is applied after query validation. When combining search with a broad filter such as status_code, supply both time bounds or a selective query filter.",
         "parameters": [
           {
             "in": "path",
@@ -28126,14 +28134,7 @@
             "$ref": "#/components/parameters/OperationQuery"
           },
           {
-            "in": "query",
-            "name": "status_code",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
-            }
+            "$ref": "#/components/parameters/RequestStatusCode"
           },
           {
             "in": "query",
@@ -28146,6 +28147,24 @@
                 "4xx",
                 "5xx"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
               "type": "string"
             }
           },
@@ -28234,6 +28253,12 @@
               "minimum": -10,
               "type": "number"
             }
+          },
+          {
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
           }
         ],
         "responses": {
@@ -28419,7 +28444,7 @@
         "operationId": "setup",
         "parameters": [
           {
-            "description": "One-time bootstrap token from OLP_BOOTSTRAP_TOKEN_FILE",
+            "description": "First-owner token from OLP_BOOTSTRAP_TOKEN_FILE or OLP_BOOTSTRAP_TOKEN (32 to 256 bytes).",
             "in": "header",
             "name": "X-OLP-Setup-Token",
             "required": true,
@@ -28536,11 +28561,6 @@
                   "$ref": "#/components/schemas/SinkListResponse"
                 }
               }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
-              }
             }
           },
           "401": {
@@ -28555,14 +28575,8 @@
           "409": {
             "description": "Conflicting retained state"
           },
-          "412": {
-            "description": "Stale resource ETag"
-          },
           "422": {
-            "description": "Invalid sink definition"
-          },
-          "428": {
-            "description": "Observed If-Match required"
+            "$ref": "#/components/responses/UnprocessableEntity"
           }
         }
       },
@@ -28627,6 +28641,9 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
               }
             }
           },
@@ -28642,14 +28659,8 @@
           "409": {
             "description": "Conflicting retained state"
           },
-          "412": {
-            "description": "Stale resource ETag"
-          },
           "422": {
             "description": "Invalid sink definition"
-          },
-          "428": {
-            "description": "Observed If-Match required"
           }
         }
       }
@@ -28707,14 +28718,8 @@
           "409": {
             "description": "Conflicting retained state"
           },
-          "412": {
-            "description": "Stale resource ETag"
-          },
           "422": {
             "description": "Invalid sink definition"
-          },
-          "428": {
-            "description": "Observed If-Match required"
           }
         }
       },
@@ -28805,9 +28810,6 @@
           },
           "422": {
             "description": "Invalid sink definition"
-          },
-          "428": {
-            "description": "Observed If-Match required"
           }
         }
       },
@@ -28876,9 +28878,6 @@
           },
           "422": {
             "description": "Invalid sink definition"
-          },
-          "428": {
-            "description": "Observed If-Match required"
           }
         }
       }
@@ -29012,9 +29011,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -29076,9 +29072,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -29151,9 +29144,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       },
@@ -29221,9 +29211,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         },
         "requestBody": {
@@ -29289,9 +29276,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -29361,9 +29345,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -29486,9 +29467,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -31095,8 +31073,11 @@
                 }
               }
             },
-            "description": "Budget group created",
+            "description": "Workload issuer created",
             "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
               "Location": {
                 "$ref": "#/components/headers/Location"
               }
@@ -34254,6 +34235,15 @@
           "format": "uuid"
         }
       },
+      "EvalIdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Ignored by evaluation handlers. Repeating a request can create a second dataset, item or run.",
+        "schema": {
+          "type": "string"
+        }
+      },
       "EvalRunIdPath": {
         "name": "run_id",
         "in": "path",
@@ -34312,7 +34302,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "Unique mutation key",
+        "description": "Unique mutation key of at most 200 bytes. For operations that support replay, retry within 24 hours with the same actor, key, method, path, If-Match value and input. Omitting the key disables replay.",
         "schema": {
           "maxLength": 200,
           "minLength": 1,
@@ -34323,7 +34313,7 @@
         "name": "If-Match",
         "in": "header",
         "required": false,
-        "description": "Observed resource ETag",
+        "description": "Send the observed resource ETag to detect stale edits. Omitting the header or sending * skips the version check.",
         "schema": {
           "type": "string"
         }
@@ -34333,6 +34323,15 @@
         "in": "header",
         "required": false,
         "description": "Observed individual credential-slot or collection ETag",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "IfNoneMatch": {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "description": "Send a previously returned ETag to receive HTTP 304 if the resource is unchanged.",
         "schema": {
           "type": "string"
         }
@@ -34416,7 +34415,8 @@
           "format": "int32",
           "maximum": 200,
           "minimum": 1,
-          "type": "integer"
+          "type": "integer",
+          "default": 50
         }
       },
       "PluginDigestPath": {
@@ -34500,6 +34500,15 @@
           "type": "string"
         }
       },
+      "RequestHasPayload": {
+        "description": "Filter requests by whether a non-expired locally retained redacted payload is available.",
+        "in": "query",
+        "name": "has_payload",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        }
+      },
       "RequestIdPath": {
         "name": "request_id",
         "in": "path",
@@ -34508,6 +34517,28 @@
           "format": "uuid",
           "type": "string"
         }
+      },
+      "RequestPayloadSearch": {
+        "description": "Full-text search of unexpired local payloads using PostgreSQL websearch syntax. Requires read_payloads. Incompatible with has_payload=false. If both time bounds are supplied, the interval cannot exceed 31 days. When filtering by status, error class, cache result, operation, provider, model or feedback, include both started_after and started_before or narrow the query by route, project, API key, session, request or trace ID.",
+        "in": "query",
+        "name": "search",
+        "required": false,
+        "schema": {
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "RequestStatusCode": {
+        "in": "query",
+        "name": "status_code",
+        "required": false,
+        "schema": {
+          "format": "int32",
+          "minimum": 100,
+          "maximum": 599,
+          "type": "integer"
+        },
+        "description": "Use either status_code or status_class."
       },
       "RequiredEndQuery": {
         "name": "end",
@@ -36574,9 +36605,13 @@
           },
           "allowed_routes": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
             },
-            "type": "array"
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true
           },
           "budget": {
             "$ref": "#/components/schemas/ApiKeyBudgetResponse"
@@ -36655,7 +36690,7 @@
             ]
           },
           "response_metadata": {
-            "description": "Opts this key into the X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost response headers on inference responses (X-OLP-Cost on unary responses only). The gateway names the serving provider in a header only with this opt-in; the message of an upstream rejection is relayed after credential redaction whatever the policy. Defaults to false.",
+            "description": "Defaults to false. Enable to include X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Upstream-Model when known, plus X-OLP-Cost on priced unary successes. Attempts, retries and fallbacks are reported after an attempt or fallback regardless of this setting. Upstream errors can identify the vendor after credential redaction.",
             "type": "boolean"
           },
           "revoked_at": {
@@ -36781,7 +36816,7 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
               "maxLength": 256
             },
             "maxItems": 64,
@@ -36907,8 +36942,9 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference.",
+            "maxLength": 256
           },
           "workload_issuer_id": {
             "type": [
@@ -46965,9 +47001,13 @@
           },
           "allowed_routes": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
             },
-            "type": "array"
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true
           },
           "budget_group_id": {
             "description": "Shared budget group; must belong to the same project as the key (both may be null).",
@@ -47057,7 +47097,7 @@
             ]
           },
           "response_metadata": {
-            "description": "Opts this key into the X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost response headers on inference responses (X-OLP-Cost on unary responses only). The gateway names the serving provider in a header only with this opt-in; the message of an upstream rejection is relayed after credential redaction whatever the policy. Defaults to false.",
+            "description": "Defaults to false. Enable to include X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Upstream-Model when known, plus X-OLP-Cost on priced unary successes. Attempts, retries and fallbacks are reported after an attempt or fallback regardless of this setting. Upstream errors can identify the vendor after credential redaction.",
             "type": "boolean"
           },
           "scopes": {
@@ -47171,7 +47211,7 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
               "maxLength": 256
             },
             "maxItems": 64,
@@ -47202,8 +47242,9 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference.",
+            "maxLength": 256
           },
           "weekly_cost_limit": {
             "type": [
@@ -47617,7 +47658,11 @@
               ],
               "type": "string"
             },
-            "type": "array"
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true,
+            "description": "OTLP traces accept only requests, attempts, guardrail_decisions and trace_spans. CloudEvents and Stripe require metering alone. The focus stream and csv_gzip format require each other and cannot be combined with other streams."
           },
           "format": {
             "enum": [
@@ -48209,15 +48254,21 @@
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allowed_route_groups": {
             "type": "array",
             "maxItems": 64,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allow_all_routes": {
             "type": "boolean"
@@ -48229,7 +48280,8 @@
             ],
             "format": "date-time"
           }
-        }
+        },
+        "description": "Requires an enabled project self-service policy. With no route selection, the key inherits the policy’s route lists or, when both are empty, its permission to use all project routes. Personal keys start with inference and models_read scopes."
       },
       "CreatePricingSourceRequest": {
         "properties": {
@@ -49439,8 +49491,9 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference.",
+            "maxLength": 256
           }
         }
       },
@@ -49552,18 +49605,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EvalDatasetItem"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ]
+            },
+            "maxItems": 500
           }
         },
         "required": [
-          "items",
-          "next_cursor"
+          "items"
         ]
       },
       "EvalDatasetItemWrite": {
@@ -49605,6 +49652,28 @@
           "items",
           "next_cursor"
         ]
+      },
+      "EvalDatasetUpdate": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "description": "Omit project_id to keep the current project. The dataset cannot move to a different project."
       },
       "EvalDatasetWrite": {
         "type": "object",
@@ -49839,25 +49908,31 @@
             "format": "uuid"
           },
           "route_slug": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           },
           "graders": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EvalGraderConfig"
             },
-            "maxItems": 16
+            "maxItems": 16,
+            "description": "An omitted or empty list uses one exact_match grader."
           },
           "max_items": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 500
+            "minimum": 0,
+            "maximum": 500,
+            "default": 100,
+            "description": "Zero also selects the default of 100 items."
           },
           "max_cost_usd": {
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "exclusiveMinimum": 0
           }
         },
         "required": [
@@ -50213,7 +50288,10 @@
               ],
               "type": "string"
             },
-            "type": "array"
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true
           },
           "format": {
             "enum": [
@@ -50416,8 +50494,7 @@
         "type": "object",
         "required": [
           "store",
-          "secret_id",
-          "version"
+          "secret_id"
         ],
         "properties": {
           "store": {
@@ -50436,8 +50513,9 @@
           },
           "version": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": false
           },
           "region": {
             "type": "string",
@@ -50448,7 +50526,7 @@
             "maxLength": 128
           }
         },
-        "description": "Use a version ID to pin the secret. The aliases latest and AWSCURRENT resolve to the current version when the secret is fetched. Authentication uses process workload identity. References contain no credential values."
+        "description": "Use a version ID to pin the secret. An omitted or empty version, latest or AWSCURRENT selects the current version when the secret is fetched. AWS requires region. Vault KV v2 requires field. Authentication uses process workload identity. References contain no credential values."
       },
       "FallbackCondition": {
         "description": "exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.",
@@ -51028,7 +51106,7 @@
             "items": {
               "$ref": "#/components/schemas/GuardrailEvidence"
             },
-            "maxItems": 512
+            "maxItems": 128
           },
           "blocked": {
             "type": "boolean"
@@ -51156,7 +51234,7 @@
             "items": {
               "$ref": "#/components/schemas/GuardrailEvidence"
             },
-            "maxItems": 512
+            "maxItems": 128
           },
           "segments": {
             "type": "array",
@@ -51911,21 +51989,29 @@
         "properties": {
           "id": {
             "type": "string",
+            "description": "Unique within the submitted segments.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/-]*$",
             "minLength": 1,
             "maxLength": 128
           },
           "role": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 32 UTF-8 bytes.",
+            "maxLength": 32
           },
           "text": {
             "type": "string",
             "maxLength": 8388608
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 32 UTF-8 bytes.",
+            "maxLength": 32
           },
           "tool_name": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 128 UTF-8 bytes.",
+            "maxLength": 128
           },
           "untrusted": {
             "type": "boolean"
@@ -53218,7 +53304,8 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+          "maxLength": 256
         },
         "additionalProperties": {
           "$ref": "#/components/schemas/EndUserLimits"
@@ -66545,7 +66632,7 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
           "maxLength": 256
         },
         "additionalProperties": {
@@ -66554,7 +66641,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
             "maxLength": 256
           }
         },
@@ -69323,15 +69410,21 @@
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allowed_route_groups": {
             "type": "array",
             "maxItems": 64,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allow_all_routes": {
             "type": "boolean"
@@ -69365,7 +69458,8 @@
             "minimum": 1,
             "maximum": 1000
           }
-        }
+        },
+        "description": "An enabled policy requires at least one allowed route or existing project route group, or allow_all_routes set to true. Daily, weekly and monthly defaults cannot exceed their respective caps. Paused keys count toward the active key limit until revoked or expired."
       },
       "SessionDetailResponse": {
         "properties": {
@@ -69707,16 +69801,24 @@
       "SetupRequest": {
         "properties": {
           "display_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Nonblank display name of the first owner."
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "description": "Email address of the first owner. OLP trims whitespace, lowercases the address and limits it to 254 bytes."
           },
           "installation_name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "description": "Omit or send an empty string to use OpenLLMProxy. A nonempty name must contain a non-whitespace character."
           },
           "password": {
             "type": "string",
+            "minLength": 12,
+            "maxLength": 1024,
             "writeOnly": true
           }
         },
@@ -70909,11 +71011,15 @@
             "description": "Set true to explicitly grant all current and future routes in scope. Required when creating or editing route grants with both lists empty. Cannot be combined with named routes or groups."
           },
           "allowed_routes": {
-            "description": "Omit to keep the stored allowlist. Send `[]` to clear it; an empty\nallowlist places no route restriction on the key.",
+            "description": "Omit to keep the stored route list. Send [] to clear it. If both route lists will be empty, also set allow_all_routes to true.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
             },
-            "type": "array"
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true
           },
           "budget_group_id": {
             "description": "Omit to keep the stored group; send null to clear it.",
@@ -70995,7 +71101,7 @@
             ]
           },
           "response_metadata": {
-            "description": "Opts this key into the X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost response headers on inference responses (X-OLP-Cost on unary responses only). The gateway names the serving provider in a header only with this opt-in; the message of an upstream rejection is relayed after credential redaction whatever the policy. Defaults to false.",
+            "description": "Defaults to false. Enable to include X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Upstream-Model when known, plus X-OLP-Cost on priced unary successes. Attempts, retries and fallbacks are reported after an attempt or fallback regardless of this setting. Upstream errors can identify the vendor after credential redaction.",
             "type": "boolean"
           },
           "scopes": {
@@ -71108,7 +71214,7 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
               "maxLength": 256
             },
             "maxItems": 64,
@@ -71139,8 +71245,9 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference.",
+            "maxLength": 256
           },
           "weekly_cost_limit": {
             "type": [
@@ -71670,7 +71777,7 @@
             "type": "string"
           },
           "silence": {
-            "description": "Set or replace a project-scoped route.latency webhook rule's silence. The end must be in the future. Send null to cancel or omit to leave unchanged unless switching to a non-webhook destination. Including this field requires Idempotency-Key.",
+            "description": "Set or replace a project-scoped route.latency webhook rule's silence. The end must be in the future. Send null to cancel or omit to leave unchanged unless switching to a non-webhook destination.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NotificationSilence"
@@ -71729,15 +71836,21 @@
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allowed_route_groups": {
             "type": "array",
             "maxItems": 64,
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}(/[*])?$",
+              "maxLength": 256
+            },
+            "uniqueItems": true
           },
           "allow_all_routes": {
             "type": "boolean"
@@ -71749,7 +71862,8 @@
             ],
             "format": "date-time"
           }
-        }
+        },
+        "description": "Project self-service limits apply on edits. Clearing both route lists requires explicit allow_all_routes and permission under the project policy."
       },
       "UpdatePricingSourceRequest": {
         "properties": {
