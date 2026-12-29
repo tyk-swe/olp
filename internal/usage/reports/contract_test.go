@@ -105,6 +105,25 @@ func TestTelemetryOpenAPIContract(t *testing.T) {
 	assertStructMatchesSchema(t, doc.Components.Schemas, "UsageTelemetryBreakdownResponse", reflect.TypeFor[TelemetryBreakdownReport]())
 }
 
+func TestFeedbackOpenAPIContract(t *testing.T) {
+	var doc struct {
+		Components struct {
+			Schemas map[string]openAPISchema `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(management.Document, &doc); err != nil {
+		t.Fatalf("unmarshal management.Document: %v", err)
+	}
+
+	assertStructMatchesSchema(t, doc.Components.Schemas, "FeedbackMetrics", reflect.TypeFor[FeedbackMetrics]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "FeedbackDistributionBucket", reflect.TypeFor[FeedbackDistributionBucket]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "FeedbackDistribution", reflect.TypeFor[FeedbackDistribution]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "FeedbackPointResponse", reflect.TypeFor[FeedbackPoint]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "UsageFeedbackResponse", reflect.TypeFor[FeedbackReport]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "FeedbackBreakdownItemResponse", reflect.TypeFor[FeedbackBreakdownItem]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "UsageFeedbackBreakdownResponse", reflect.TypeFor[FeedbackBreakdownReport]())
+}
+
 func assertStructMatchesSchema(t *testing.T, schemas map[string]openAPISchema, schemaName string, typ reflect.Type) {
 	t.Helper()
 	schema, ok := schemas[schemaName]

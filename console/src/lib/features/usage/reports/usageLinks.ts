@@ -19,7 +19,12 @@ export function isUsageDimensionSentinel(dimension: UsageDimension, value: strin
  * Builds a `/requests` URL pre-filtered to the active usage time window,
  * active compatible usage filters, and the selected breakdown row dimension.
  */
-export function usageRowRequestsHref(dimension: UsageDimension, value: string, applied: UsageState): string {
+export function usageRowRequestsHref(
+  dimension: UsageDimension,
+  value: string,
+  applied: UsageState,
+  options: { ratedOnly?: boolean } = {}
+): string {
   const params = new URLSearchParams();
   const { filters } = applied;
 
@@ -78,6 +83,25 @@ export function usageRowRequestsHref(dimension: UsageDimension, value: string, a
     }
   }
 
+  if (options.ratedOnly) params.set('has_feedback', 'true');
+
+  const search = requestUrl.search(params);
+  return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
+}
+
+/**
+ * Builds a `/requests` URL pre-filtered to the active usage time window,
+ * active compatible usage filters, and rated requests only (`has_feedback=true`).
+ */
+export function usageFeedbackRequestsHref(applied: UsageState): string {
+  const params = new URLSearchParams();
+  const { filters } = applied;
+
+  if (filters.start) params.set('started_after', filters.start);
+  if (filters.end) params.set('started_before', filters.end);
+  appendRequestFilters(params, filters);
+  params.set('has_feedback', 'true');
+
   const search = requestUrl.search(params);
   return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
 }
@@ -111,7 +135,7 @@ export function usageBucketRequestsHref(
   bucket: string,
   granularity: 'hour' | 'day',
   applied: UsageState,
-  options: { errorsOnly?: boolean } = {}
+  options: { errorsOnly?: boolean; ratedOnly?: boolean } = {}
 ): string {
   const params = new URLSearchParams();
   const { filters } = applied;
@@ -135,6 +159,7 @@ export function usageBucketRequestsHref(
 
   appendRequestFilters(params, filters);
   if (options.errorsOnly) params.set('status_class', 'errors');
+  if (options.ratedOnly) params.set('has_feedback', 'true');
 
   const search = requestUrl.search(params);
   return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
