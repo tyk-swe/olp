@@ -55,8 +55,9 @@ the digest as `profile_revision` in the `configuration` of a project-owned provi
 }
 ```
 
-1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments` with the
-   current provider draft ETag in `If-Match`. The response gives the key
+1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments`. Optionally
+   send the current provider draft ETag in `If-Match` to reject stale changes.
+   The response gives the key
    page as `authorization_url` with `input` set to `"secret"`.
 2. Create a key on the vendor page, then call
    `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue`

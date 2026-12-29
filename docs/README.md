@@ -33,7 +33,7 @@ The guides describe this checkout. For an existing installation, check `olp vers
 | Understand list prices, commitments, discounts, and consumer charges | [Pricing](operate/pricing.md) |
 | Export FOCUS and metering data and reconcile provider invoices | [FinOps](operate/finops.md) |
 | Bind external secret versions, configure [Azure Key Vault](operate/external-secrets.md#azure-key-vault-urls) or wrap master keys | [External secrets](operate/external-secrets.md) |
-| Automate with the CLI, configuration promotion, management MCP or CI, and check Terraform provider status | [Management automation](operate/automation.md) |
+| Automate with the CLI, configuration promotion, management MCP or CI, and check Terraform integration guidance | [Management automation](operate/automation.md) |
 
 ## Develop and qualify changes
 
@@ -44,6 +44,7 @@ See the OpenAPI documents for [management](../management/management.json), [OLP 
 | Task | Guide |
 | --- | --- |
 | Find feature owners, package layering rules, process modes, and runtime publication | [Architecture](develop/architecture.md) |
+| Reproduce console accessibility issues and verify proposed fixes against WCAG 2.2 | [Console accessibility audit](develop/accessibility.md) |
 | Work on gateway packages, request admission, headers, and execution models | [Gateway](develop/gateway.md) |
 | Add a management endpoint and update OpenAPI contract fragments | [Management features](develop/management.md) |
 | Change limits, budgets, retained accounting, or caller-supplied credentials | [Limits and accounting](develop/accounting.md) |

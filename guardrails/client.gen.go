@@ -20,6 +20,7 @@ const (
 	GuardrailApplyInputPhaseInput         GuardrailApplyInputPhase = "input"
 	GuardrailApplyInputPhaseInputParallel GuardrailApplyInputPhase = "input_parallel"
 	GuardrailApplyInputPhaseOutput        GuardrailApplyInputPhase = "output"
+	GuardrailApplyInputPhaseOutputAsync   GuardrailApplyInputPhase = "output_async"
 	GuardrailApplyInputPhaseOutputStream  GuardrailApplyInputPhase = "output_stream"
 )
 
@@ -31,6 +32,8 @@ func (e GuardrailApplyInputPhase) Valid() bool {
 	case GuardrailApplyInputPhaseInputParallel:
 		return true
 	case GuardrailApplyInputPhaseOutput:
+		return true
+	case GuardrailApplyInputPhaseOutputAsync:
 		return true
 	case GuardrailApplyInputPhaseOutputStream:
 		return true
@@ -107,6 +110,7 @@ const (
 	GuardrailEvidencePhaseInput         GuardrailEvidencePhase = "input"
 	GuardrailEvidencePhaseInputParallel GuardrailEvidencePhase = "input_parallel"
 	GuardrailEvidencePhaseOutput        GuardrailEvidencePhase = "output"
+	GuardrailEvidencePhaseOutputAsync   GuardrailEvidencePhase = "output_async"
 	GuardrailEvidencePhaseOutputStream  GuardrailEvidencePhase = "output_stream"
 )
 
@@ -118,6 +122,8 @@ func (e GuardrailEvidencePhase) Valid() bool {
 	case GuardrailEvidencePhaseInputParallel:
 		return true
 	case GuardrailEvidencePhaseOutput:
+		return true
+	case GuardrailEvidencePhaseOutputAsync:
 		return true
 	case GuardrailEvidencePhaseOutputStream:
 		return true
@@ -165,10 +171,17 @@ type GuardrailEvidencePhase string
 
 // GuardrailSegment defines model for GuardrailSegment.
 type GuardrailSegment struct {
-	Id        string  `json:"id"`
-	Kind      *string `json:"kind,omitempty"`
-	Role      *string `json:"role,omitempty"`
-	Text      string  `json:"text"`
+	// Id Unique within the submitted segments.
+	Id string `json:"id"`
+
+	// Kind At most 32 UTF-8 bytes.
+	Kind *string `json:"kind,omitempty"`
+
+	// Role At most 32 UTF-8 bytes.
+	Role *string `json:"role,omitempty"`
+	Text string  `json:"text"`
+
+	// ToolName At most 128 UTF-8 bytes.
 	ToolName  *string `json:"tool_name,omitempty"`
 	Untrusted *bool   `json:"untrusted,omitempty"`
 }
@@ -252,12 +265,16 @@ type ClientInterface interface {
 
 	// ApplyGuardrailsWithBody Evaluate a pinned guardrail policy without a model request
 	//
+	// Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /v1/guardrails/apply (the `ApplyGuardrails` operationId).
 	ApplyGuardrailsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ApplyGuardrails Evaluate a pinned guardrail policy without a model request
+	//
+	// Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -266,6 +283,8 @@ type ClientInterface interface {
 }
 
 // ApplyGuardrailsWithBody Evaluate a pinned guardrail policy without a model request
+//
+// Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
 //
 // Takes any type of body and a specified content type.
 //
@@ -283,6 +302,8 @@ func (c *Client) ApplyGuardrailsWithBody(ctx context.Context, contentType string
 }
 
 // ApplyGuardrails Evaluate a pinned guardrail policy without a model request
+//
+// Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -385,12 +406,16 @@ type ClientWithResponsesInterface interface {
 
 	// ApplyGuardrailsWithBodyWithResponse Evaluate a pinned guardrail policy without a model request
 	//
+	// Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /v1/guardrails/apply (the `ApplyGuardrails` operationId).
 	ApplyGuardrailsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ApplyGuardrailsResponse, error)
 
 	// ApplyGuardrailsWithResponse Evaluate a pinned guardrail policy without a model request
+	//
+	// Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -441,6 +466,8 @@ func (r ApplyGuardrailsResponse) ContentType() string {
 
 // ApplyGuardrailsWithBodyWithResponse Evaluate a pinned guardrail policy without a model request
 //
+// Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /v1/guardrails/apply (the `ApplyGuardrails` operationId).
@@ -453,6 +480,8 @@ func (c *ClientWithResponses) ApplyGuardrailsWithBodyWithResponse(ctx context.Co
 }
 
 // ApplyGuardrailsWithResponse Evaluate a pinned guardrail policy without a model request
+//
+// Evaluates the selected phase synchronously, including output_async. The API key and policy must belong to the same project. The request body is limited to 8 MiB.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -486,6 +515,9 @@ func ParseApplyGuardrailsResponse(rsp *http.Response) (*ApplyGuardrailsResponse,
 		}
 		response.JSON200 = &dest
 
+	case rsp.StatusCode == 400:
+		break // No content-type
+
 	case rsp.StatusCode == 401:
 		break // No content-type
 
@@ -496,6 +528,9 @@ func ParseApplyGuardrailsResponse(rsp *http.Response) (*ApplyGuardrailsResponse,
 		break // No content-type
 
 	case rsp.StatusCode == 429:
+		break // No content-type
+
+	case rsp.StatusCode == 503:
 		break // No content-type
 
 	}

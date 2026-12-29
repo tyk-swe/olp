@@ -1,11 +1,60 @@
 package authz
 
 import (
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/identity/authority"
 )
+
+func TestDocumentedOperations(t *testing.T) {
+	t.Parallel()
+	doc, err := os.ReadFile("../../../docs/develop/security.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(doc), "<!-- operations -->")
+	table, _, _ = strings.Cut(table, "<!-- /operations -->")
+	seen := make(map[Operation]bool)
+	for line := range strings.Lines(table) {
+		if !strings.HasPrefix(strings.TrimSpace(line), "| `") {
+			continue
+		}
+		row := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|")
+		for i := range row {
+			row[i] = strings.TrimSpace(row[i])
+		}
+		op, ok := ParseOperation(strings.Trim(row[0], "`"))
+		if !ok || seen[op] || len(row) != 7 {
+			t.Errorf("unexpected operations row in security.md: %s", line)
+			continue
+		}
+		seen[op] = true
+		check := func(column int, allowed bool) {
+			t.Helper()
+			want := ""
+			if allowed {
+				want = "yes"
+			}
+			if row[column] != want {
+				t.Errorf("security.md: %s column %d = %q, want %q", op, column+1, row[column], want)
+			}
+		}
+		for i, role := range []string{RoleOwner, RoleOperator, RoleDeveloper, RoleViewer} {
+			user := Principal{Kind: "user", User: User{Role: role}, AllProjects: true}
+			check(i+1, user.Authorize(op) == nil)
+		}
+		check(5, op.InstallationWide())
+		check(6, op.Delegable())
+	}
+	for _, op := range Operations() {
+		if !seen[op] {
+			t.Errorf("missing %s in security.md operations table", op)
+		}
+	}
+}
 
 func TestRoleAndDelegationMatrix(t *testing.T) {
 	t.Parallel()

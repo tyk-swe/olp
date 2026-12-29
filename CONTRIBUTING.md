@@ -77,7 +77,7 @@ Five filters run `test-unit-go` for documentation changes. They cover
 `docs/operate/observability.md` and `deploy/helm/templates/monitoring.yaml`
 (`metrics_docs`), `docs/use/guardrails.md` (`guardrails_docs`),
 `docs/operate/configuration.md` (`config_docs`) and `docs/operate/operations.md`
-(`operations_docs`). The `api_docs` filter covers `docs/operate/automation.md`,
+(`operations_docs`). The `api_docs` filter covers `docs/develop/security.md`, `docs/operate/automation.md`,
 `docs/use/access.md`, `docs/use/agents.md`, `docs/use/caching.md`,
 `docs/use/compatibility.md` and `docs/use/routing.md`.
 Check links, examples and the documented workflow directly. CI runs Helm,

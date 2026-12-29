@@ -45,8 +45,9 @@ Use the digest as `profile_revision` in the `configuration` of a project-owned p
 }
 ```
 
-1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments` with the
-   current provider draft ETag in `If-Match`. The response gives the OpenCode
+1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments`. Optionally
+   send the current provider draft ETag in `If-Match` to reject stale changes.
+   The response gives the OpenCode
    console as `authorization_url` with `input` set to `"secret"`.
 2. Subscribe to Go there and copy the key, then call
    `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue`
