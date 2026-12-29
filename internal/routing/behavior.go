@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
@@ -31,6 +32,9 @@ const (
 	// FallbackBudget means a supply-side cost cap removed the route or every
 	// target it could have used.
 	FallbackBudget = "budget"
+	// FallbackGuardrailBlocked means an output guardrail blocked the response
+	// before anything was committed to the client.
+	FallbackGuardrailBlocked = string(guardrails.ErrBlocked)
 )
 
 // Session affinity sources.

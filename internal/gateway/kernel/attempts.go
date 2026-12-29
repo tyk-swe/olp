@@ -302,8 +302,27 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 
 func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, retry int, failure *AttemptFailure, callerCredential bool) routeStep[Result] {
 	s, x := r.server, r.call
+	if failure.class == classGuardrailBlocked {
+		out := AttemptOutcome[Result]{Err: failure.Fault(), Committed: failure.committed}
+		if failure.committed || failure.overall || failure.noRetry || x.Plan.Budget.fixed || x.Accounting.guard.Engine == nil {
+			return r.finish(out)
+		}
+		// Once a block occurs, every later route, including selector delegates
+		// and fallbacks after a different retry failure, must retain the checks.
+		x.Plan.Budget.requiredGuards = x.Accounting.guard.Engine
+		if wait, ok := s.retryWait(x, provider.ID, failure, retry, r.deadline); ok {
+			if !pause(r.ctx, wait) {
+				return routeStep[Result]{then: leaveRoute}
+			}
+			return routeStep[Result]{then: retrySlot}
+		}
+		// Never rotate credentials, try another target, or match exhausted.
+		return r.finish(out, routing.FallbackGuardrailBlocked)
+	}
 	if failure.overall || !failoverAllowed(failure.class, failure.committed) {
-		s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential))
+		if failure.class != classPolicy {
+			s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential))
+		}
 		out := AttemptOutcome[Result]{Err: failure.Fault(), Committed: failure.committed, Cancelled: failure.class == ClassCancelled}
 		if failure.class == classContentFilter && !failure.committed {
 			// A content filter refuses the request on every target of the

@@ -1076,11 +1076,12 @@ func (e ExternalCredentialReferenceStore) Valid() bool {
 
 // Defines values for FallbackCondition.
 const (
-	FallbackConditionBudget        FallbackCondition = "budget"
-	FallbackConditionContentFilter FallbackCondition = "content_filter"
-	FallbackConditionContextWindow FallbackCondition = "context_window"
-	FallbackConditionExhausted     FallbackCondition = "exhausted"
-	FallbackConditionRateLimit     FallbackCondition = "rate_limit"
+	FallbackConditionBudget           FallbackCondition = "budget"
+	FallbackConditionContentFilter    FallbackCondition = "content_filter"
+	FallbackConditionContextWindow    FallbackCondition = "context_window"
+	FallbackConditionExhausted        FallbackCondition = "exhausted"
+	FallbackConditionGuardrailBlocked FallbackCondition = "guardrail_blocked"
+	FallbackConditionRateLimit        FallbackCondition = "rate_limit"
 )
 
 // Valid indicates whether the value is a known member of the FallbackCondition enum.
@@ -1093,6 +1094,8 @@ func (e FallbackCondition) Valid() bool {
 	case FallbackConditionContextWindow:
 		return true
 	case FallbackConditionExhausted:
+		return true
+	case FallbackConditionGuardrailBlocked:
 		return true
 	case FallbackConditionRateLimit:
 		return true
@@ -3904,7 +3907,7 @@ type ExternalCredentialReference struct {
 // ExternalCredentialReferenceStore defines model for ExternalCredentialReference.Store.
 type ExternalCredentialReferenceStore string
 
-// FallbackCondition exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.
+// FallbackCondition exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit, guardrail_blocked: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.
 type FallbackCondition string
 
 // FocusDataset defines model for FocusDataset.
