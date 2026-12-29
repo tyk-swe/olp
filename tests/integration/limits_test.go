@@ -589,3 +589,34 @@ func TestBudgetRolloverDebtIsAppliedOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestDurableRefreshPreservesCalendarCredit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	mustExec(t, pool, `UPDATE olp.api_keys SET created_at=now()-interval '2 days',
+		policy='{"daily_cost_limit":"10","rollover_unused_cap":"5"}' WHERE id=$1`, f.keyID)
+	snapshots, err := ledger.Snapshots(ctx, pool, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := newRunner(t)
+	for _, s := range snapshots {
+		if s.OwnerID == f.keyID && s.Basis == limits.BasisCost {
+			if _, err := runner.InstallSnapshot(ctx, s, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := debits.NewSyncer(debits.NewStore(pool), runner).SyncOwner(ctx, f.keyID); err != nil {
+		t.Fatal(err)
+	}
+	caps := scripts.CostCaps{Owner: limits.Owner{ID: f.keyID, Kind: limits.OwnerKey, Basis: limits.BasisCost}, Daily: "10"}
+	if err := runner.ReserveCost(ctx, caps, "12", uuid.NewString(), time.Minute); err != nil {
+		t.Fatalf("refresh discarded unused credit: %v", err)
+	}
+	if err := runner.ReserveCost(ctx, caps, "4", uuid.NewString(), time.Minute); err == nil {
+		t.Fatal("exceeded daily limit plus rollover credit")
+	}
+}
