@@ -175,8 +175,7 @@
           "installation_name": {
             "type": "string",
             "maxLength": 100,
-            "default": "OpenLLMProxy",
-            "description": "Omit or send an empty string to use the default. A supplied name must contain a non-whitespace character."
+            "description": "Omit or send an empty string to use OpenLLMProxy. A nonempty name must contain a non-whitespace character."
           },
           "password": {
             "type": "string",
