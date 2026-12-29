@@ -48,11 +48,16 @@ export async function unpricedBreakdown(filters: UsageFilters, signal?: AbortSig
   );
 }
 
-export async function exportUsageCsv(filters: UsageFilters, dimension: UsageDimension): Promise<string> {
+export async function exportUsageCsv(
+  filters: UsageFilters,
+  dimension: UsageDimension,
+  signal?: AbortSignal
+): Promise<string> {
   return unwrap(
     await apiClient.GET('/api/v1/usage/export.csv', {
       params: { query: compactQuery({ ...filters, dimension }) },
-      parseAs: 'text'
+      parseAs: 'text',
+      signal
     })
   ) as string;
 }
@@ -90,6 +95,8 @@ export const usageKeys = {
   report: (applied: string) => ['usage', applied] as const,
   telemetry: (applied: string) => ['usage', 'telemetry', applied] as const,
   telemetryBreakdown: (applied: string) => ['usage', 'telemetry-breakdown', applied] as const,
+  feedback: (applied: string) => ['usage', 'feedback', applied] as const,
+  feedbackBreakdown: (applied: string) => ['usage', 'feedback-breakdown', applied] as const,
   cacheStatistics: (filters: CacheStatisticsFilters) => ['usage', 'cache-statistics', filters] as const,
   comparison: (filters: UsageFilters | null) => ['usage', 'comparison', filters] as const,
   unpriced: (filters: UsageFilters) => ['usage', 'unpriced', filters] as const,

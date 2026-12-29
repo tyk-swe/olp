@@ -170,7 +170,9 @@ describe('AuditPage structured pickers and resource links', () => {
         const diffViewport = diffCell?.querySelector('.diff-viewport');
         const diffRegion = diffViewport?.querySelector('[role="region"][aria-label="Change diff"]');
         expect(diffRegion).not.toBeNull();
-        expect(diffRegion?.querySelectorAll('.diff-entry')).toHaveLength(2);
+        expect(diffRegion?.querySelectorAll('table.diff-table tbody tr th[scope=row]')).toHaveLength(2);
+        expect(diffRegion?.querySelectorAll('th[scope=col]')).toHaveLength(4);
+        expect(diffRegion?.querySelector('.badge')?.textContent).toBe('Changed');
         const sideLabels = [...(diffRegion?.querySelectorAll('.diff-side-label') ?? [])].map((el) =>
           el.textContent?.trim()
         );
@@ -224,5 +226,98 @@ describe('AuditPage structured pickers and resource links', () => {
       expect(regions[0].textContent).toContain('Old Provider');
       expect(regions[1].textContent).toContain('retention_days');
     });
+  });
+
+  it('isolates concurrent CSV and JSONL export errors, aborts on unmount, and clears errors on filter reset', async () => {
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:audit-export');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const jsonlPending = Promise.withResolvers<Response>();
+    let abortSignal!: AbortSignal;
+    let csvCalls = 0;
+
+    try {
+      serve(
+        routes({
+          'GET /api/v1/audit': { items: auditEvents },
+          'GET /api/v1/audit/export.csv': (request) => {
+            csvCalls += 1;
+            abortSignal = request.signal;
+            if (csvCalls === 1) {
+              return new Response(JSON.stringify({ title: 'CSV export failed upstream', status: 500 }), {
+                status: 500,
+                headers: { 'Content-Type': 'application/json' }
+              });
+            }
+            return new Promise<Response>((_resolve, reject) => {
+              request.signal.addEventListener(
+                'abort',
+                () => {
+                  const err = new Error('aborted');
+                  err.name = 'AbortError';
+                  reject(err);
+                },
+                { once: true }
+              );
+            });
+          },
+          'GET /api/v1/audit/export.jsonl': () => jsonlPending.promise,
+          'GET /api/v1/users': { items: [] },
+          'GET /api/v1/management-tokens': { items: [] }
+        }),
+        ['read', 'access_read']
+      );
+
+      const { target, unmount } = mountWithState(AuditPage, {}, { attach: true });
+
+      await eventually(() => {
+        expect(target.textContent).toContain('View diff');
+      });
+
+      const buttons = () => [...target.querySelectorAll('button')];
+      const exportCsvBtn = () => buttons().find((b) => b.textContent?.trim() === 'Export CSV')!;
+      const exportJsonlBtn = () => buttons().find((b) => b.textContent?.trim() === 'Export JSONL')!;
+      const resetBtn = () => buttons().find((b) => b.textContent?.trim() === 'Reset')!;
+
+      exportCsvBtn().click();
+      exportJsonlBtn().click();
+
+      // CSV fails while JSONL is still in flight; CSV error remains visible after JSONL succeeds.
+      await eventually(() => {
+        expect(target.textContent).toContain('CSV export failed');
+        expect(target.textContent).toContain('CSV export failed upstream');
+      });
+
+      jsonlPending.resolve(
+        new Response('{"id":"evt-1"}\n', {
+          status: 200,
+          headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' }
+        })
+      );
+      await eventually(() => {
+        expect(createUrl).toHaveBeenCalledTimes(1);
+      });
+      expect(target.textContent).toContain('CSV export failed upstream');
+
+      // Resetting filters clears stale export errors.
+      resetBtn().click();
+      flushSync();
+      await eventually(() => {
+        expect(target.textContent).not.toContain('CSV export failed upstream');
+      });
+
+      // Unmounting during an in-flight export aborts the request and does not trigger another download.
+      exportCsvBtn().click();
+      await eventually(() => {
+        expect(csvCalls).toBe(2);
+        expect(abortSignal.aborted).toBe(false);
+      });
+
+      await unmount();
+      expect(abortSignal.aborted).toBe(true);
+      expect(createUrl).toHaveBeenCalledTimes(1);
+    } finally {
+      createUrl.mockRestore();
+      revokeUrl.mockRestore();
+    }
   });
 });

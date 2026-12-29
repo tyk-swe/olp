@@ -14,11 +14,16 @@
   const DRAFT_VALUE = '__draft__';
 
   let {
+    id,
     publicationId,
     revisions,
     draftPrompt
-  }: { publicationId: string; revisions: readonly RevisionSummary[]; draftPrompt: PromptDefinition | undefined } =
-    $props();
+  }: {
+    id?: string;
+    publicationId: string;
+    revisions: readonly RevisionSummary[];
+    draftPrompt: PromptDefinition | undefined;
+  } = $props();
 
   const headingID = $props.id();
 
@@ -76,7 +81,7 @@
   }
 </script>
 
-<section class="diff-panel stack" aria-labelledby={headingID}>
+<section {id} class="diff-panel stack" aria-labelledby={headingID}>
   <div class="diff-header">
     <h4 id={headingID}>Compare prompt versions</h4>
     {#if productionRevision || stagingRevision}
@@ -84,6 +89,7 @@
         {#if productionRevision}
           <Button
             small
+            aria-pressed={leftId === productionRevision.id && rightId === DRAFT_VALUE}
             variant={leftId === productionRevision.id && rightId === DRAFT_VALUE ? 'primary' : 'secondary'}
             onclick={() => selectPreset(productionRevision.id)}
           >
@@ -93,6 +99,7 @@
         {#if stagingRevision}
           <Button
             small
+            aria-pressed={leftId === stagingRevision.id && rightId === DRAFT_VALUE}
             variant={leftId === stagingRevision.id && rightId === DRAFT_VALUE ? 'primary' : 'secondary'}
             onclick={() => selectPreset(stagingRevision.id)}
           >

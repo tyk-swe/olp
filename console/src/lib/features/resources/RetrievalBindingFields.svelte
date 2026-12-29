@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
@@ -8,6 +9,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { apiKeyOptions, projectOptions, routeSlugOptions } from '#lib/domain/options.js';
+  import { lookupRoute, routeKeys } from '#lib/domain/routes/api.js';
   import { isJsonObject, parseJsonObject } from '#lib/editing/json.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { RetrievalBindingForm } from './lifecycle';
@@ -26,6 +28,26 @@
   let searchField = $state('');
   let metadataJson = $state('');
   let lastSyncedJson = '';
+
+  const selectedRoute = $derived(draft.route.trim());
+  const routeDetail = createQuery(() => ({
+    queryKey: routeKeys.lookup(selectedRoute),
+    queryFn: ({ signal }) => lookupRoute(selectedRoute, signal),
+    enabled: Boolean(selectedRoute)
+  }));
+  const routeTargets = $derived(routeDetail.data?.latest_revision.targets ?? []);
+  const targetOptions = $derived.by(() => {
+    const options = routeTargets.map((target) => ({
+      value: target.id,
+      label: `${target.provider_name} · ${target.provider_model}${target.available ? '' : ' (unavailable)'}`
+    }));
+    const currentTarget = draft.target.trim();
+    if (currentTarget && !options.some((option) => option.value === currentTarget)) {
+      options.unshift({ value: currentTarget, label: currentTarget });
+    }
+    return options;
+  });
+  const useTargetPicker = $derived(Boolean(selectedRoute) && routeTargets.length > 0);
 
   const requiresTextAndId = $derived(draft.backend === 'azure_ai_search');
   const parsedFields = $derived(parseJsonObject(draft.fields));
@@ -130,7 +152,27 @@
       <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="Choose a route" bind:value={draft.route} />
     {/snippet}
   </FormField>
-  <InputField label="Target ID" error={errors.target} class="mono" bind:value={draft.target} required />
+  {#if useTargetPicker}
+    <SelectField
+      label="Target ID"
+      placeholder="Choose a route target"
+      options={targetOptions}
+      error={errors.target}
+      bind:value={draft.target}
+      required
+    />
+  {:else}
+    <InputField
+      label="Target ID"
+      error={errors.target}
+      class="mono"
+      hint={selectedRoute && routeDetail.isPending
+        ? 'Loading targets for the selected route…'
+        : 'Choose a route to pick from its targets, or enter a target ID.'}
+      bind:value={draft.target}
+      required
+    />
+  {/if}
   <SelectField label="Backend" options={retrievalBackendLabels} bind:value={draft.backend} />
   <InputField label="Backend resource" error={errors.resource} class="mono" bind:value={draft.resource} required />
 </div>

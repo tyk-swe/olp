@@ -685,3 +685,43 @@ it('commits custom input on blur when multiple and allowCustom are enabled witho
     outsideButton.remove();
   }
 });
+
+it('reorders multi-select chips with left/right buttons and preserves focus when reorderable is enabled', async () => {
+  const valuesChanged = vi.fn<(values: string[]) => void>();
+  const source = staticOptions(() => [
+    { value: 'vendor:anthropic', label: 'Anthropic', detail: 'Vendor' },
+    { value: 'provider:eu-1', label: 'Anthropic EU', detail: 'Provider connection' },
+    { value: 'provider:us-1', label: 'OpenAI Production', detail: 'Provider connection' }
+  ]);
+  const { target } = render([], {
+    source,
+    multiple: true,
+    reorderable: true,
+    values: ['vendor:anthropic', 'provider:eu-1', 'provider:us-1'],
+    emptyLabel: 'Search vendors or connections…',
+    onvalueschange: valuesChanged
+  });
+
+  const firstLeft = target.querySelector<HTMLButtonElement>('button[aria-label="Move Anthropic left"]')!;
+  const firstRight = target.querySelector<HTMLButtonElement>('button[aria-label="Move Anthropic right"]')!;
+  const lastRight = target.querySelector<HTMLButtonElement>('button[aria-label="Move OpenAI Production right"]')!;
+  expect(firstLeft.disabled).toBe(true);
+  expect(firstRight.disabled).toBe(false);
+  expect(lastRight.disabled).toBe(true);
+
+  firstRight.click();
+  await tick();
+  flushSync();
+
+  expect(valuesChanged).toHaveBeenLastCalledWith(['provider:eu-1', 'vendor:anthropic', 'provider:us-1']);
+  expect(document.activeElement).toBe(
+    target.querySelector<HTMLButtonElement>('button[aria-label="Move Anthropic right"]')
+  );
+
+  // Move OpenAI Production left to second place
+  target.querySelector<HTMLButtonElement>('button[aria-label="Move OpenAI Production left"]')!.click();
+  await tick();
+  flushSync();
+
+  expect(valuesChanged).toHaveBeenLastCalledWith(['provider:eu-1', 'provider:us-1', 'vendor:anthropic']);
+});

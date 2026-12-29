@@ -26,20 +26,29 @@ export async function getRequestPayload(requestId: string, signal?: AbortSignal)
   );
 }
 
-export async function exportRequestsCsv(filters: Omit<RequestFilters, 'cursor' | 'limit'>): Promise<string> {
+export async function exportRequestsCsv(
+  filters: Omit<RequestFilters, 'cursor' | 'limit'>,
+  signal?: AbortSignal
+): Promise<string> {
   return unwrap(
-    await apiClient.GET('/api/v1/requests/export.csv', { params: { query: compactQuery(filters) }, parseAs: 'text' })
+    await apiClient.GET('/api/v1/requests/export.csv', {
+      params: { query: compactQuery(filters) },
+      parseAs: 'text',
+      signal
+    })
   ) as string;
 }
 
 export async function exportRequestsJsonl(
   filters: Omit<RequestFilters, 'cursor' | 'limit'>,
-  format: JsonlExportFormat = 'eval_record'
+  format: JsonlExportFormat = 'eval_record',
+  signal?: AbortSignal
 ): Promise<string> {
   return unwrap(
     await apiClient.GET('/api/v1/requests/export.jsonl', {
       params: { query: compactQuery({ ...filters, format }) },
-      parseAs: 'text'
+      parseAs: 'text',
+      signal
     })
   ) as string;
 }

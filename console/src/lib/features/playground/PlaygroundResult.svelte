@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
@@ -28,6 +29,7 @@
   let { playground }: { playground: PlaygroundState } = $props();
   let showRawFrames = $state(false);
   const access = useRole();
+  const saveDatasetPanelId = $props.id();
   let saveDatasetOpen = $state(false);
   let saveEpoch = 0;
   let inputDraft = $state('');
@@ -389,6 +391,8 @@
           disabled={savingDataset}
           onclick={() => void openSaveToDataset()}
           data-testid="save-to-dataset-btn"
+          aria-expanded={saveDatasetOpen}
+          aria-controls={saveDatasetOpen ? saveDatasetPanelId : undefined}
         >
           {saveDatasetOpen ? 'Close dataset save' : 'Save to dataset'}
         </Button>
@@ -400,7 +404,12 @@
   </div>
 
   {#if saveDatasetOpen}
-    <div class="stack dataset-save-box" data-testid="save-to-dataset-panel">
+    <div
+      class="stack dataset-save-box"
+      data-testid="save-to-dataset-panel"
+      id={saveDatasetPanelId}
+      use:handoffFocusOnUnmount={{ target: '[data-testid="save-to-dataset-btn"]' }}
+    >
       <strong>Save run as evaluation test case</strong>
       {#if saveDatasetError}
         <Callout tone="danger">{saveDatasetError}</Callout>

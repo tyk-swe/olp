@@ -9,7 +9,13 @@
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { ERROR_CLASS_LABELS } from '#lib/copy/glossary.js';
-  import { apiKeyOptions, projectOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
+  import {
+    apiKeyOptions,
+    guardrailOptions,
+    projectOptions,
+    providerOptions,
+    routeSlugOptions
+  } from '#lib/domain/options.js';
   import { stateTitle } from '#lib/format.js';
   import { timeInputType, UUID } from '#lib/listing/filters.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
@@ -47,6 +53,18 @@
 
   const ERROR_CLASS_OPTIONS = Object.entries(ERROR_CLASS_LABELS).map(([value, label]) => ({ value, label }));
 
+  const GUARDRAIL_OUTCOME_OPTIONS = [
+    { value: 'monitored', label: 'Monitored' },
+    { value: 'blocked', label: 'Blocked' },
+    { value: 'redacted', label: 'Redacted' },
+    { value: 'masked', label: 'Masked' },
+    { value: 'annotated', label: 'Annotated' },
+    { value: 'failed_open', label: 'Failed open' },
+    { value: 'failed_closed', label: 'Failed closed' },
+    { value: 'passed', label: 'Passed' },
+    { value: 'skipped', label: 'Skipped' }
+  ] as const;
+
   let {
     listState = $bindable(),
     onApply,
@@ -76,6 +94,8 @@
       listState.feedbackMin ||
       listState.feedbackMax ||
       listState.hasPayload ||
+      listState.guardrailId ||
+      listState.guardrailOutcome ||
       listState.attributions.some((row) => row.key.trim() || row.value.trim())
     )
   );
@@ -290,6 +310,25 @@
         placeholder="Any capture state"
         options={PAYLOAD_OPTIONS}
         bind:value={listState.hasPayload}
+      />
+      <FormField label="Guardrail check">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            name="guardrail_id"
+            source={guardrailOptions}
+            emptyLabel="All guardrail checks"
+            placeholder="Any guardrail check"
+            bind:value={listState.guardrailId}
+          />
+        {/snippet}
+      </FormField>
+      <SelectField
+        label="Guardrail outcome"
+        name="guardrail_outcome"
+        placeholder="Any outcome"
+        options={GUARDRAIL_OUTCOME_OPTIONS}
+        bind:value={listState.guardrailOutcome}
       />
     </div>
   </Advanced>

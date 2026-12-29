@@ -249,6 +249,37 @@ describe('LiveRefreshControl', () => {
     expect(liveRegion.textContent).toBe('Live updates turned off.');
   });
 
+  it('announces each automatic pause and resume without overwriting the Off action', () => {
+    const props = $state({
+      intervalOptions: [
+        { value: false, label: 'Off' },
+        { value: 30_000, label: '30s' }
+      ] as const,
+      selectedInterval: 30_000 as number | false,
+      onIntervalChange: vi.fn(),
+      pauseReason: undefined as string | undefined,
+      onRefresh: vi.fn()
+    });
+    const { target } = mountWithState(LiveRefreshControl, props, { attach: true });
+    const status = target.querySelector('[role="status"]')!;
+    expect(status.textContent).toBe('');
+    for (const reason of ['Older page', ' Older page. ']) {
+      props.pauseReason = reason;
+      flushSync();
+      expect(status.textContent).toBe('Older page.');
+      if (reason === 'Older page') {
+        props.pauseReason = ' ';
+        flushSync();
+        expect(status.textContent).toBe('Refreshes every 30 seconds.');
+      }
+    }
+    target.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
+    props.selectedInterval = false;
+    props.pauseReason = undefined;
+    flushSync();
+    expect(status.textContent).toBe('Live updates turned off.');
+  });
+
   it('displays pauseReason alongside Last checked and keeps manual refresh working', async () => {
     const onRefresh = vi.fn().mockResolvedValue(undefined);
     const props = $state({
@@ -267,6 +298,7 @@ describe('LiveRefreshControl', () => {
 
     const visualStatus = target.querySelector('.inline-status')!;
     const liveRegion = target.querySelector('[role="status"]')!;
+    expect(liveRegion.textContent).toBe('');
     expect(visualStatus.textContent).toContain('Live paused on older page.');
     expect(visualStatus.textContent).toContain('Last checked');
     expect(visualStatus.textContent).not.toContain('Refreshes every');
