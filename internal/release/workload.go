@@ -136,6 +136,7 @@ func (m *Manager) compileWorkloadBindings(issuer workloadIssuer, state *authorit
 			return nil, fmt.Errorf("workload mapping project is unavailable")
 		}
 		a.ProjectEndUserPolicy = p.users
+		a.ProjectEndUsers = state.projectEndUsers[project]
 		a.ProjectAttributionPolicy = p.attribution
 		if err := a.BindRouteGroups(p.groups); err != nil {
 			return nil, err

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -31,6 +32,7 @@
   let draft = $state(issuerDraft());
   let baseline = $state.raw(issuerDraft());
   let pending = $state<IssuerWrite>();
+  let formEl = $state<HTMLFormElement>();
   const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const saveWrite = useMutation<IssuerField>();
   const disableWrite = useMutation();
@@ -50,6 +52,14 @@
     if (!saveWrite.check(checked)) return;
     pending = checked.value;
     return checked.value;
+  }
+  async function editConfiguration() {
+    pending = undefined;
+    saveWrite.reset();
+    await tick();
+    formEl
+      ?.querySelector<HTMLElement>('input:not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly])')
+      ?.focus();
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -169,7 +179,7 @@
     }}
   >
     {#snippet children(close)}
-      <form novalidate onsubmit={submit}>
+      <form bind:this={formEl} novalidate onsubmit={submit}>
         <IssuerFields
           bind:draft
           existing={Boolean(editing)}
@@ -177,7 +187,7 @@
           errors={saveWrite.fieldErrors}
         />
         {#if pending}<Callout>
-            The submitted configuration is locked for a safe retry. Reopen the issuer to change it.
+            The submitted configuration is locked for a safe retry. Retry the same request or unlock the fields to edit.
           </Callout>{/if}
         <FormErrorSummary message={saveWrite.error} />
         <FormActions
@@ -186,6 +196,9 @@
           busy={saveWrite.busy}
           disabled={disableWrite.busy || !editable}
         >
+          {#if pending}
+            <Button busy={false} disabled={busy} onclick={() => void editConfiguration()}>Edit configuration</Button>
+          {/if}
           <Button disabled={busy} onclick={close}>Close editor</Button>
         </FormActions>
       </form>

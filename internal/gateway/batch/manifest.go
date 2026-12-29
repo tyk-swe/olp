@@ -230,11 +230,14 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 	endpoint := ""
 	count := 0
 	for lineNumber := 1; scanner.Scan(); lineNumber++ {
+		if len(scanner.Bytes()) > LineLimit {
+			return fail(batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber))
+		}
 		raw := bytes.TrimSpace(scanner.Bytes())
 		if len(raw) == 0 {
 			continue
 		}
-		if count >= MaxLines || len(raw) > LineLimit {
+		if count >= MaxLines {
 			return fail(batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber))
 		}
 		customID, lineURL, encoded, err := translator.translate(raw, lineNumber)
@@ -351,7 +354,7 @@ func (s *lineTranslator) bindOpenAILine(document oif.Document, url string, model
 
 func (s *lineTranslator) encodeLine(customID, url string, bodyVal oif.Value, bodyModel string, operation wire.LineOperation, family, encodedWire wire.Format, lineNumber int) ([]byte, error) {
 	untranslatable := batchFileError("Batch file line %d cannot be translated.", lineNumber)
-	bodyDocument, err := oif.ParseValidJSONString(bodyVal.Raw(), oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
+	bodyDocument, err := bodyVal.Subdocument()
 	if err != nil {
 		return nil, err
 	}

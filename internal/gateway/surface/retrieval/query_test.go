@@ -239,6 +239,21 @@ func TestRetrievalProjection(t *testing.T) {
 				if w.Code != status || !strings.Contains(string(body), tc.code) || strings.Contains(string(body), "private") {
 					t.Fatalf("projection %d %s", w.Code, body)
 				}
+				if got := w.Header().Get("X-Olp-Attempts"); got != "1" {
+					t.Errorf("X-Olp-Attempts = %q, want 1", got)
+				}
+				if got := w.Header().Get("X-Olp-Retries"); got != "0" {
+					t.Errorf("X-Olp-Retries = %q, want 0", got)
+				}
+				if got := w.Header().Get("X-Olp-Fallbacks"); got != "0" {
+					t.Errorf("X-Olp-Fallbacks = %q, want 0", got)
+				}
+				if got := w.Header().Get("X-Olp-Overhead-Duration-Ms"); got == "" {
+					t.Errorf("missing X-Olp-Overhead-Duration-Ms header")
+				}
+				if got := w.Header().Get("X-Olp-Cost"); got != "" {
+					t.Errorf("X-Olp-Cost = %q, want empty on error", got)
+				}
 				return
 			}
 			var got struct {

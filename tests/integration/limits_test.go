@@ -5,6 +5,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"testing"
@@ -469,4 +470,153 @@ func TestLifetimeTotalCostRetrySemantics(t *testing.T) {
 			t.Fatalf("resetting total_cost refusal = %+v, want DimensionTotalCost NoRetry=false RetryAfter in (30m, 1h]", ex)
 		}
 	})
+}
+
+func TestCustomBudgetRolloverAndNamedTier(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	now := time.Now().UTC()
+	anchor := now.Add(-30 * time.Minute)
+	group, digest := uuid.NewString(), fmt.Sprintf("%064x", 123)
+	projectOwner := limits.AggregateBudgetID("project", f.projectID)
+	endUserOwner := limits.EndUserProjectID(f.projectID, digest)
+	const policy = `{"total_cost_limit":"10","budget_duration":"1h","rollover_unused_cap":"3"}`
+	mustExec(t, pool, `UPDATE olp.projects SET budget_policy=$2,limit_templates=jsonb_build_object('gold',$2::jsonb) WHERE id=$1`, f.projectID, policy)
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,project_id,created_at,initialized) VALUES($1,$2,$3,true)`, projectOwner, f.projectID, anchor)
+	mustExec(t, pool, `INSERT INTO olp.budget_groups(id,name,project_id,limit_template,etag,created_by,created_at) VALUES($1,'test',$2,'gold',gen_random_uuid(),$3,$4)`, group, f.projectID, f.ownerID, anchor)
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy=$2,created_at=$3,budget_group_id=$4 WHERE id=$1`, f.keyID, policy, anchor, group)
+	mustExec(t, pool, `INSERT INTO olp.project_end_users(project_id,end_user_digest,limit_template,etag) VALUES($1,$2,'gold',gen_random_uuid())`, f.projectID, digest)
+	mustExec(t, pool, `INSERT INTO olp.end_user_accounts(id,project_id,end_user_digest,created_at) VALUES($1,$2,$3,$4)`, endUserOwner, f.projectID, digest, anchor)
+	owners := []string{f.keyID, group, projectOwner, endUserOwner}
+	check := func(when time.Time, credit float64) []limits.Snapshot {
+		t.Helper()
+		snapshots, err := ledger.Snapshots(ctx, pool, when)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range owners {
+			i := slices.IndexFunc(snapshots, func(s limits.Snapshot) bool { return s.OwnerID == id && s.Basis == limits.BasisCost })
+			if i < 0 || !snapshots[i].Windows.HasTotal {
+				t.Fatalf("missing total window for %s", id)
+			}
+			got, err := strconv.ParseFloat(snapshots[i].TotalRolloverCredit, 64)
+			if err != nil || got != credit {
+				t.Fatalf("owner %s at %v got credit %q, want %v (%v)", id, when, snapshots[i].TotalRolloverCredit, credit, err)
+			}
+		}
+		return snapshots
+	}
+	// Reconciliation in the initial window must never grant credit from itself.
+	check(now, 0)
+	check(now, 0)
+	for _, table := range []string{"api_keys", "budget_groups", "aggregate_budget_accounts", "end_user_accounts"} {
+		mustExec(t, pool, "UPDATE olp."+table+" SET created_at=$1", anchor.Add(-time.Hour))
+	}
+	snapshots := check(now, 3)
+	check(now, 3)
+	for _, q := range []struct{ sql, id string }{
+		{"SELECT olp.budget_allowances(g.id,g.effective_limits," + ledger.GroupBudgetSQL("g") + ") FROM olp.budget_groups_with_limits g WHERE g.id=$1", group},
+		{"SELECT olp.budget_allowances($2,p.budget_policy," + ledger.ProjectBudgetSQL("p") + ") FROM olp.projects p WHERE p.id=$1", f.projectID},
+	} {
+		var report struct {
+			Total struct {
+				EffectiveLimit string `json:"effective_limit"`
+				Adjustment     string `json:"rollover_adjustment"`
+			} `json:"total"`
+		}
+		args := []any{q.id}
+		if q.id == f.projectID {
+			args = append(args, projectOwner)
+		}
+		if err := pool.QueryRow(ctx, q.sql, args...).Scan(&report); err != nil {
+			t.Fatal(err)
+		}
+		capValue, err := strconv.ParseFloat(report.Total.EffectiveLimit, 64)
+		credit, creditErr := strconv.ParseFloat(report.Total.Adjustment, 64)
+		if err != nil || creditErr != nil || capValue != 13 || credit != 3 {
+			t.Fatalf("report for %s: %+v", q.id, report)
+		}
+	}
+	runner := newRunner(t)
+	for _, s := range snapshots {
+		if s.OwnerID != f.keyID || s.Basis != limits.BasisCost {
+			continue
+		}
+		if _, err := runner.InstallSnapshot(ctx, s, &scripts.Durable{Open: "0"}); err != nil {
+			t.Fatal(err)
+		}
+		owner := limits.Owner{Kind: limits.OwnerKey, ID: f.keyID, Basis: limits.BasisCost}
+		caps := scripts.BudgetCaps(*limits.BudgetWithTotal(owner, nil, nil, nil, new("10"), new("1h"), ""))
+		if err := runner.ReserveCost(ctx, caps, "12", uuid.NewString(), time.Minute); err != nil {
+			t.Fatalf("rollover credit missing in admission: %v", err)
+		}
+		if err := runner.ReserveCost(ctx, caps, "2", uuid.NewString(), time.Minute); err == nil {
+			t.Fatal("reserved more than the rollover cap")
+		}
+	}
+}
+
+func TestBudgetRolloverDebtIsAppliedOnce(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	now := time.Now().UTC()
+	f.observedAt = now.Add(-time.Hour)
+	mustExec(t, pool, `UPDATE olp.api_keys SET created_at=$2,policy='{"total_cost_limit":"0.000000000001","budget_duration":"1h","rollover_overspend":true}' WHERE id=$1`, f.keyID, now.Add(-90*time.Minute))
+	mustExec(t, pool, `UPDATE olp.pricing_revisions SET effective_at=$1`, f.observedAt.Add(-time.Hour))
+	event, err := usage.NewAccountingEvent(f.event(f.attempt(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.PersistEvent(ctx, pool, event); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := ledger.Snapshots(ctx, pool, now); err != nil {
+			t.Fatal(err)
+		}
+		var balanced bool
+		err := pool.QueryRow(ctx, `SELECT cw.accrued > 0 AND cw.accrued=rw.rollover_debt
+		 AND rw.rollover_credit=0 AND cw.accrued+0.000000000001=(SELECT SUM(estimated_cost) FROM olp.attempt_usage_facts WHERE api_key_id=$1)
+		 FROM olp.api_key_cost_windows cw JOIN olp.budget_window_rollovers rw
+		 ON rw.owner_id=cw.api_key_id AND rw.window_kind=cw.window_kind AND rw.window_id=cw.window_id
+		 WHERE cw.window_kind='total' AND cw.api_key_id=$1`, f.keyID).Scan(&balanced)
+		if err != nil || !balanced {
+			t.Fatalf("rollover debt and previous window spend differ: %v", err)
+		}
+	}
+}
+
+func TestDurableRefreshPreservesCalendarCredit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	mustExec(t, pool, `UPDATE olp.api_keys SET created_at=now()-interval '2 days',
+		policy='{"daily_cost_limit":"10","rollover_unused_cap":"5"}' WHERE id=$1`, f.keyID)
+	snapshots, err := ledger.Snapshots(ctx, pool, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := newRunner(t)
+	for _, s := range snapshots {
+		if s.OwnerID == f.keyID && s.Basis == limits.BasisCost {
+			if _, err := runner.InstallSnapshot(ctx, s, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := debits.NewSyncer(debits.NewStore(pool), runner).SyncOwner(ctx, f.keyID); err != nil {
+		t.Fatal(err)
+	}
+	caps := scripts.CostCaps{Owner: limits.Owner{ID: f.keyID, Kind: limits.OwnerKey, Basis: limits.BasisCost}, Daily: "10"}
+	if err := runner.ReserveCost(ctx, caps, "12", uuid.NewString(), time.Minute); err != nil {
+		t.Fatalf("refresh discarded unused credit: %v", err)
+	}
+	if err := runner.ReserveCost(ctx, caps, "4", uuid.NewString(), time.Minute); err == nil {
+		t.Fatal("exceeded daily limit plus rollover credit")
+	}
 }

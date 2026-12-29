@@ -7,7 +7,7 @@ type Schemas = components['schemas'];
 export type ApiKeyBudget = Schemas['ApiKeyBudgetResponse'];
 export type BudgetWindowName = 'daily' | 'weekly' | 'monthly' | 'total';
 
-export type BudgetState = 'policy' | 'unlimited' | 'within' | 'exhausted' | 'unknown';
+export type BudgetState = 'policy' | 'unlimited' | 'within' | 'exhausted' | 'reached' | 'unknown';
 
 function split(value: string): [string, string] | null {
   if (value.trim() !== value || !isDecimal(value)) return null;
@@ -37,11 +37,13 @@ export function budgetWindowState(budget: ApiKeyBudget, name: BudgetWindowName):
   if (limit === null) return 'unlimited';
   const order = compareDecimalStrings(window.accrued, limit);
   if (order === null) return 'unknown';
-  // Gateway rejects once accrued reaches limit, so equality is exhausted.
-  return order < 0 ? 'within' : 'exhausted';
+  if (order < 0) return 'within';
+  // The server decides whether a reached limit actually blocks requests.
+  if (budget.enforcement_state) return budget.enforcement_state === 'exhausted' ? 'exhausted' : 'reached';
+  return budget.enforcement_mode && budget.enforcement_mode !== 'hard' ? 'reached' : 'exhausted';
 }
 
-const WORST_FIRST: BudgetState[] = ['policy', 'exhausted', 'unknown', 'within'];
+const WORST_FIRST: BudgetState[] = ['policy', 'exhausted', 'reached', 'unknown', 'within'];
 
 export function budgetState(budget: ApiKeyBudget): BudgetState {
   const windows = [
@@ -59,6 +61,8 @@ export function budgetStateLabel(state: BudgetState): string {
       return 'Saved policy · not enforced';
     case 'exhausted':
       return 'Budget exhausted';
+    case 'reached':
+      return 'Budget limit reached';
     case 'unknown':
       return 'Budget state unknown';
     case 'within':
@@ -73,7 +77,9 @@ export function budgetStateNote(state: BudgetState): string | null {
     case 'policy':
       return 'Budget enforcement is inactive on this installation. Accrued amounts may omit traffic sent without accounting.';
     case 'exhausted':
-      return 'Requests with this key are refused until the window resets.';
+      return 'Requests with this key are refused while this budget is exhausted.';
+    case 'reached':
+      return 'Window limit reached.';
     case 'unknown':
       return 'The server reported an amount this console cannot compare, so remaining budget is unknown.';
     default:

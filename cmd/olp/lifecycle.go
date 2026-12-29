@@ -417,6 +417,9 @@ func (r *running) drainShadows(shutdown context.Context) {
 	if r.serving.gateway == nil {
 		return
 	}
+	if err := r.serving.gateway.DrainCacheWrites(shutdown); err != nil {
+		r.log.Warn("shutdown budget reached before cache writes drained", "error", err)
+	}
 	if err := r.serving.gateway.DrainShadows(shutdown); err != nil {
 		r.log.Warn("shutdown budget reached before shadows drained", "error", err)
 		if r.serving.accounting != nil {

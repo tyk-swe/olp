@@ -42,7 +42,7 @@ func (m *Manager) authenticateTaskCapability(ctx context.Context, digest []byte)
 	if err != nil {
 		return nil, err
 	}
-	if record.EndUser == "" && (currentPolicy.Policy.EndUserSource != nil || currentPolicy.Policy.EndUserPolicy != nil || currentPolicy.ProjectEndUserPolicy != nil) {
+	if record.EndUser == "" && (currentPolicy.Policy.EndUserSource != nil || currentPolicy.HasEndUserPolicy()) {
 		return nil, ErrInvalidKey
 	}
 	if !currentPolicy.AllowsEndUser(record.EndUser) {

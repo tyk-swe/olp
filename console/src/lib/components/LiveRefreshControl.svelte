@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import { formatTime } from '#lib/format.js';
@@ -103,6 +103,21 @@
       : (intervalMs ?? 0)
   );
   const normalizedPauseReason = $derived(formatSentence(pauseReason ?? ''));
+  let previousPauseReason: string | undefined;
+  $effect(() => {
+    const reason = normalizedPauseReason;
+    const previous = previousPauseReason;
+    previousPauseReason = reason;
+    if (previous === undefined || previous === reason) return;
+    // Keep polling ticks silent and preserve explicit actions such as turning live updates off.
+    untrack(() => {
+      if (reason) announcement = reason;
+      else if (active && !paused && effectiveIntervalMs > 0) {
+        announcement = `Refreshes every ${formatInterval(effectiveIntervalMs)}.`;
+      } else if (announcement === previous) announcement = '';
+    });
+  });
+
   const statusSummary = $derived.by(() => {
     const parts: string[] = [];
     if (normalizedPauseReason) {

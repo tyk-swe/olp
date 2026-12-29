@@ -173,6 +173,12 @@ type Services struct {
 	health      *health.Coordinator
 	shadows     *shadowing
 	asyncGuards *asyncGuardrails
+	cacheWrites *respcache.Service
+}
+
+// DrainCacheWrites stops best-effort cache intake and waits for active writes.
+func (s *Services) DrainCacheWrites(ctx context.Context) error {
+	return s.cacheWrites.Drain(ctx)
 }
 
 const UpstreamHeaderTimeout = 5 * time.Minute
@@ -210,14 +216,16 @@ func New(deps Options, cfg Config) Assembly {
 	}
 	shadows := newShadowing(config.MaxShadowInFlight)
 	asyncGuards := newAsyncGuardrails(config.MaxAsyncGuardrailInFlight)
+	responseCache := deps.Cache.WithBackgroundWrites(log, deps.Business)
 	services := &Services{
-		Digester: deps.Digester, Sink: sink, Business: deps.Business,
+		cacheWrites: responseCache,
+		Digester:    deps.Digester, Sink: sink, Business: deps.Business,
 		Admission: deps.Admission, Egress: policy, Log: log, Now: now, Runtime: deps.Runtime,
 		auth: auth, client: policy.Client(UpstreamHeaderTimeout), connections: egress.NewConnectionClientCache(128),
 		health: tracker, shadows: shadows, asyncGuards: asyncGuards,
 	}
 	settle := &Settlement{
-		Log: log, Now: now, Refs: references, Runtime: deps.Runtime, business: deps.Business, cache: deps.Cache,
+		Log: log, Now: now, Refs: references, Runtime: deps.Runtime, business: deps.Business, cache: responseCache,
 		recorder: events.NewRecorder(sink, deps.Business, stores.completion(), log), health: tracker,
 	}
 	plan := &Planner{
@@ -272,6 +280,14 @@ func (s *Services) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
 		return 0, 0, 0, 0
 	}
 	return admission.FailOpenTotal(), admission.BudgetRejections(limits.DimensionDailyCost), admission.BudgetRejections(limits.DimensionWeeklyCost), admission.BudgetRejections(limits.DimensionMonthlyCost)
+}
+
+func (s *Services) BudgetThrottleCounts() (daily, weekly, monthly, total int64) {
+	admission := s.Admission
+	if admission == nil {
+		return 0, 0, 0, 0
+	}
+	return admission.BudgetThrottles(limits.DimensionDailyCost), admission.BudgetThrottles(limits.DimensionWeeklyCost), admission.BudgetThrottles(limits.DimensionMonthlyCost), admission.BudgetThrottles(limits.DimensionTotalCost)
 }
 
 func (s *Inference) InlineMediaLimits() protocols.InlineMediaLimits {

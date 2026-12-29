@@ -83,8 +83,9 @@ local function read_state(key, expected_fields, current_window)
 end
 
 
-local has_durable = (#KEYS == 6 and #ARGV == 17) or (#KEYS == 7 and (#ARGV == 22 or #ARGV == 23))
-local has_total_args = (#KEYS == 6 and (#ARGV == 19 or #ARGV == 20)) or (#KEYS == 7 and (#ARGV == 22 or #ARGV == 23))
+local has_durable = (#KEYS == 6 and #ARGV == 17) or (#KEYS == 7 and (#ARGV == 22 or #ARGV == 23 or #ARGV == 27))
+local has_total_args = (#KEYS == 6 and (#ARGV == 19 or #ARGV == 20 or #ARGV == 24)) or (#KEYS == 7 and (#ARGV == 22 or #ARGV == 23 or #ARGV == 27))
+local has_rollover_credits = (#KEYS == 6 and #ARGV == 24) or (#KEYS == 7 and #ARGV == 27)
 if not ((#KEYS == 5 and #ARGV == 14) or has_durable or has_total_args) then
   return failure("invalid_arguments")
 end
@@ -186,7 +187,22 @@ if day_window == nil or month_window == nil or week_window == nil then return fa
 
 local total_window, total_ttl, total_active
 local revision = ARGV[total_arg_base + 5]
+if revision == "" then
+  revision = nil
+end
 if revision and not is_safe_unsigned_integer(revision) then return failure("invalid_arguments") end
+
+local daily_credit, monthly_credit, weekly_credit, total_credit = "0", "0", "0", "0"
+if has_rollover_credits then
+  daily_credit = normalize_decimal(ARGV[total_arg_base + 6])
+  monthly_credit = normalize_decimal(ARGV[total_arg_base + 7])
+  weekly_credit = normalize_decimal(ARGV[total_arg_base + 8])
+  total_credit = normalize_decimal(ARGV[total_arg_base + 9])
+  if daily_credit == nil or monthly_credit == nil or weekly_credit == nil or total_credit == nil then
+    return failure("invalid_arguments")
+  end
+end
+
 if has_total then
   total_window, total_ttl, total_active = interval(total_key, total_arg_base + 2, snapshot_total, tonumber(revision))
   if total_window == nil then return failure("invalid_arguments") end
@@ -194,6 +210,17 @@ end
 
 local function record_interval(key)
   redis.call("HSET", key, "starts_at", bounds[key][1], "ends_at", bounds[key][2])
+end
+
+local function apply_rollover_credit(key, credit)
+  if not has_rollover_credits or (request_id ~= "" and not force_reset) then
+    return
+  end
+  if credit ~= "0" then
+    redis.call("HSET", key, "rollover_credit", credit)
+  else
+    redis.call("HDEL", key, "rollover_credit")
+  end
 end
 
 local daily_state, current_daily = read_state(KEYS[1], {"window", "accrued"}, day_window)
@@ -216,6 +243,7 @@ if day_active then
     redis.call("HSET", KEYS[1], "accrued", daily_accrued)
   end
   record_interval(KEYS[1])
+  apply_rollover_credit(KEYS[1], daily_credit)
   redis.call("PEXPIRE", KEYS[1], day_ttl)
   reconciled_daily = 1
 end
@@ -237,6 +265,7 @@ if month_active then
     end
   end
   record_interval(KEYS[2])
+  apply_rollover_credit(KEYS[2], monthly_credit)
   redis.call("PEXPIRE", KEYS[2], month_ttl)
   reconciled_monthly = 1
 end
@@ -250,6 +279,7 @@ if week_active then
     redis.call("HSET", KEYS[5], "accrued", weekly_accrued)
   end
   record_interval(KEYS[5])
+  apply_rollover_credit(KEYS[5], weekly_credit)
   redis.call("PEXPIRE", KEYS[5], week_ttl)
 end
 
@@ -262,6 +292,7 @@ if has_total and total_active then
     redis.call("HSET", total_key, "accrued", total_accrued)
   end
   record_interval(total_key)
+  apply_rollover_credit(total_key, total_credit)
   if revision then redis.call("HSET", total_key, "reconciled_at", revision) end
   if total_ttl <= 3650 * 86400 * 1000 then
     redis.call("PEXPIRE", total_key, total_ttl)

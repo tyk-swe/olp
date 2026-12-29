@@ -2,10 +2,10 @@ package canonical
 
 import (
 	"bytes"
-	"encoding/json"
 	"slices"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/jsonstr"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
@@ -39,23 +39,9 @@ func encode(v, target oif.Value, replacement string, hasTarget bool) []byte {
 	return out.Bytes()
 }
 
-func writeCanonicalString(out *bytes.Buffer, s string) {
-	for i := range len(s) {
-		b := s[i]
-		if b < 0x20 || b >= 0x80 || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
-			encoded, _ := json.Marshal(s)
-			out.Write(encoded)
-			return
-		}
-	}
-	out.WriteByte('"')
-	out.WriteString(s)
-	out.WriteByte('"')
-}
-
 func writeCanonical(out *bytes.Buffer, v, target oif.Value, replacement string, hasTarget bool) {
 	if hasTarget && v == target {
-		writeCanonicalString(out, replacement)
+		jsonstr.Write(out, replacement)
 		return
 	}
 	switch v.Kind() {
@@ -64,7 +50,7 @@ func writeCanonical(out *bytes.Buffer, v, target oif.Value, replacement string, 
 		out.WriteByte('{')
 		if n == 1 {
 			m := v.MemberAt(0)
-			writeCanonicalString(out, m.Name)
+			jsonstr.Write(out, m.Name)
 			out.WriteByte(':')
 			writeCanonical(out, m.Value, target, replacement, hasTarget)
 		} else if n > 1 {
@@ -90,7 +76,7 @@ func writeCanonical(out *bytes.Buffer, v, target oif.Value, replacement string, 
 				if i > 0 {
 					out.WriteByte(',')
 				}
-				writeCanonicalString(out, m.Name)
+				jsonstr.Write(out, m.Name)
 				out.WriteByte(':')
 				writeCanonical(out, m.Value, target, replacement, hasTarget)
 			}
@@ -107,7 +93,7 @@ func writeCanonical(out *bytes.Buffer, v, target oif.Value, replacement string, 
 		out.WriteByte(']')
 	case oif.String:
 		s, _ := v.Chars()
-		writeCanonicalString(out, s)
+		jsonstr.Write(out, s)
 	default:
 		out.WriteString(v.Raw())
 	}

@@ -188,7 +188,7 @@ func TestFetchAndDeliverStaged(t *testing.T) {
 			upstreamStatus: http.StatusInternalServerError,
 			upstreamBody:   "private",
 			wantStatus:     http.StatusBadGateway,
-			wantCode:       "upstream_error",
+			wantCode:       "upstream_unavailable",
 		},
 		{
 			name:           "default not found",
@@ -414,7 +414,7 @@ func TestPinnedResourceFailures(t *testing.T) {
 		{"missing", `{"error":{"code":"remote","message":"private"}}`, 404, 404, "file_not_found"},
 		{"refused", `{"error":{"code":"rejected","message":"invalid provider-secret","type":"invalid_request_error"}}`, 400, 400, "rejected"},
 		{"unreadable", strings.Repeat("x", 4097), 200, 502, "upstream_error"},
-		{"unstructured", "private", 500, 502, "upstream_error"},
+		{"unstructured", "private", 500, 502, "upstream_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -186,4 +186,30 @@ describe('request history filters', () => {
     expect(serialized).toContain('has_payload=true');
     expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
   });
+
+  it('round trips guardrail_id and guardrail_outcome in URL search parameters and rejects invalid values', () => {
+    for (const outcome of [
+      'monitored',
+      'redacted',
+      'masked',
+      'annotated',
+      'failed_open',
+      'failed_closed',
+      'blocked',
+      'passed',
+      'skipped'
+    ]) {
+      const source = new URLSearchParams({ guardrail_id: 'pii-check:v1', guardrail_outcome: outcome.toUpperCase() });
+      const state = requestUrl.state(source);
+      expect(state.applied).toMatchObject({ guardrail_id: 'pii-check:v1', guardrail_outcome: outcome });
+      expect(requestProblem(state, true)).toBeNull();
+      const serialized = requestSearch(state.applied);
+      expect(serialized).toContain('guardrail_id=pii-check%3Av1');
+      expect(serialized).toContain(`guardrail_outcome=${outcome}`);
+      expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
+    }
+
+    expect(requestProblem({ ...blank, guardrailId: 'bad check!' })).toBe('Invalid guardrail ID: bad check!');
+    expect(requestProblem({ ...blank, guardrailOutcome: 'unknown' })).toBe('Unknown guardrail outcome: unknown');
+  });
 });

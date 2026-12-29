@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 
@@ -927,4 +928,32 @@ func TestCompileDurableTargetUsesPrecomputedCapabilitiesAndFallback(t *testing.T
 	if tmpl, keep, err := compileDurableTarget(target, otherProvider); err != nil || keep || tmpl != nil {
 		t.Fatalf("compileDurableTarget(anthropic) = (%+v, %v, %v), want (nil, false, nil)", tmpl, keep, err)
 	}
+}
+
+func TestProjectRouteSlugsCompiledAndDerived(t *testing.T) {
+	t.Parallel()
+	a, b := "a", "b"
+	snapshot := &Snapshot{Routes: map[string]Route{
+		"shared": {Slug: "shared"},
+		"beta":   {Slug: "beta", ProjectID: &a},
+		"alpha":  {Slug: "alpha", ProjectID: &a},
+		"other":  {Slug: "other", ProjectID: &b},
+	}}
+	snapshot.compileRouteArtifacts()
+	view := snapshot.ReadOnly()
+	check := func(v *View, project *string, allowed []string, want ...string) {
+		t.Helper()
+		got := slices.Collect(v.ProjectRouteSlugs(project, allowed))
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	check(view, nil, nil, "shared")
+	check(view, &a, nil, "alpha", "beta")
+	check(view, &a, []string{})
+	check(view, &a, []string{"other", "shared", "beta"}, "beta")
+	derived := view.WithRoute(Route{Slug: "new", ProjectID: &b})
+	check(derived, &a, nil)
+	check(derived, &b, nil, "new")
+	check(view, &b, nil, "other")
 }

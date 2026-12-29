@@ -256,6 +256,30 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 	return buildHarness(t, cfg, wrap, SurfaceStores{}, extra...)
 }
 
+// A client can finish reading a known-length reply before the handler has
+// scheduled mirrors and background guardrails. Tests of those side effects
+// synchronize on handler completion instead of the network read.
+func harnessWithCompletion(t *testing.T, cfg Config, options Options) (*harness, func()) {
+	done := make(chan struct{}, 1)
+	h := newHarnessWrapped(t, cfg, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r)
+			select {
+			case done <- struct{}{}:
+			case <-t.Context().Done():
+			}
+		})
+	}, options)
+	return h, func() {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("handler did not finish")
+		}
+	}
+}
+
 func newStoredHarness(t testing.TB, cfg Config, stores SurfaceStores, extra ...Options) *harness {
 	return buildHarness(t, cfg, func(h http.Handler) http.Handler { return h }, stores, extra...)
 }

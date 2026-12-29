@@ -28,6 +28,8 @@ The `export_delivery` worker task delivers transactional fact snapshots from Pos
 
 Failed deliveries retry with exponential backoff and never block inference or accounting. Retention holds pending snapshots until all subscribed sinks acknowledge them or the retention period expires, recording an export gap if expiry happens first. Exported records preserve the content-free schema of durable facts so audit exports can feed security tools over OTLP collectors or HTTPS. Monitor export backlog and delivery outcomes through the `olp_export_*` and `olp_focus_*` series described under [Business and operational metrics](#business-metrics) alongside task checkpoint readiness.
 
+The `otlp_traces` sink sends request spans as **server** spans and provider attempts as **client** spans. Guardrail decisions and client-supplied trace spans become **internal** spans. Request and attempt spans include available GenAI attributes such as the operation, provider, model and token counts. For captured prompt and response content use the separate [payload capture](#payload-capture) flow with an eligible destination.
+
 ### Delivery bounds and credentials
 
 Observability object exports write stable `stream/YYYY-MM-DD/event_id.jsonl` keys. Two-minute claim leases commit before network calls, retries back off from one minute to one hour, and rotating 20-second passes prevent sink starvation. Expiry creates `olp.export_gaps` rows and increments `olp_export_gap_total`, which records retention expiry rather than proving the receiver never got the event. Receivers should deduplicate immutable event IDs. Neither delivery path adds remote waits to inference.
@@ -103,6 +105,10 @@ Each test posts a synthetic JSON envelope with `test: true` and `data.event: "ol
 Promotion artifacts carry logical scope and name, destination, streams, enabled state, and an opaque `credential_ref`, without local sink, delivery, or secret IDs or raw signing bytes. Supply destination signing secrets through `secret_bindings`, noting that external provider-credential bindings do not apply to sink signing material. An unbound reference blocks apply, existing matching credentials can be reused, unchanged definitions preserve ETags, and removing `credential_ref` removes destination signing material. Queued deliveries, counters, and history remain local.
 
 Promoting sinks requires both configuration authority and the normal sink scope's write permission, sharing endpoint and stream validation with direct API writes. See [configuration promotion](automation.md#configuration-promotion) and [Terraform integration guidance](automation.md#terraform-and-opentofu). For FOCUS datasets, CloudEvents metering, and Stripe meter sinks under `/api/v1/observability/sinks`, see [FinOps](finops.md).
+
+## Audit exports
+
+Use `GET /api/v1/audit/export.csv` or `GET /api/v1/audit/export.jsonl` with the same filters as `GET /api/v1/audit`. Each download includes redacted `before_value` and `after_value` fields when recorded. An export exceeding 10,000 events or 32 MiB returns HTTP 422. Narrow the date range or filters and retry. The [Console audit log](../use/console.md#check-an-unexpected-result) also shows individual diffs.
 
 ## Payload capture
 
@@ -304,6 +310,7 @@ Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace e
 | `olp_cache_requests_total` | Counter | `route`, `result` (plus opt-in tenant labels) | Response cache lookup counts by result |
 | `olp_cache_bytes_stored_total` | Counter | `route` (plus opt-in tenant labels) | Response payload bytes written to the response cache |
 | `olp_cache_errors_total` | Counter | `route` (plus opt-in tenant labels) | Response cache operations that encountered backend failures |
+| `olp_cache_writes_dropped_total` | Counter | `route` (plus opt-in tenant labels) | Eligible writes skipped when all eight background slots are busy or the gateway is shutting down |
 | `olp_metrics_series_active` | Gauge | None | Business metric sample series currently admitted under `OLP_METRICS_SERIES_CAP` |
 | `olp_metrics_series_overflow_total` | Counter | None | Observations refused because admitting new series would exceed the series cap |
 
@@ -382,6 +389,7 @@ The private `/health/ready` and `/metrics` responses include `X-Olp-Observabilit
 | `olp_distributed_limiter_available` | Gauge | None | `1` when a healthy Valkey distributed limiter connection is installed, `0` otherwise |
 | `olp_limits_fail_open_total` | Counter | None | Rate- or concurrency-limited requests admitted without a lease under the fail-open outage policy |
 | `olp_key_budget_rejections_total` | Counter | `window` | Hard budget rejections and soft cost exhaustion events when a cost budget (`daily`, `weekly`, or `monthly`) was exhausted or could not hold the request's estimated cost |
+| `olp_key_budget_throttled_total` | Counter | `window` | Requests admitted under a throttled cost budget (`daily`, `weekly`, `monthly`, or `total`) after cost exhaustion in `throttle` enforcement mode |
 | `olp_open_target_circuits` | Gauge | None | Number of upstream target circuits currently open or half-open |
 
 #### Media spool and reconciliation metrics

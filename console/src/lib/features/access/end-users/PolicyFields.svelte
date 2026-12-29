@@ -16,8 +16,15 @@
     form = $bindable(),
     prefix,
     projectId = '',
-    disabled = false
-  }: { form: PolicyForm; prefix: string; projectId?: string; disabled?: boolean } = $props();
+    disabled = false,
+    hideInlineOverrides = false
+  }: {
+    form: PolicyForm;
+    prefix: string;
+    projectId?: string;
+    disabled?: boolean;
+    hideInlineOverrides?: boolean;
+  } = $props();
 
   const trimmedProjectId = $derived(projectId.trim());
   let policyEl = $state<HTMLFieldSetElement>();
@@ -64,44 +71,46 @@
     {/if}
     <p class="section-help">Blank = unlimited.</p>
     <LimitFields allowInheritedBasis bind:form={form.defaults} {prefix} />
-    <Advanced label="End-user hash overrides and blocking">
-      {#each form.overrides as override, index (override.id)}
-        <fieldset class="override">
-          <legend>Override {index + 1}</legend>
-          <InputField
-            label={FIELDS.endUserHash.label}
-            hint={FIELDS.endUserHash.hint}
-            bind:value={override.digest}
-            spellcheck="false"
-            autocomplete="off"
-          />
-          <LimitFields allowInheritedBasis bind:form={override.limits} prefix={`${prefix}-${override.id}`} />
-          <Button
-            variant="quiet"
-            small
-            data-remove-override
-            onclick={(event) => removeOverride(override.id, index, event.currentTarget)}
-          >
-            Remove override {index + 1}
-          </Button>
-        </fieldset>
-      {/each}
-      <Button
-        small
-        class="add-override"
-        disabled={form.overrides.length >= 256}
-        onclick={() => form.overrides.push({ id: crypto.randomUUID(), digest: '', limits: limitForm(undefined, '') })}
-      >
-        Add end-user hash override
-      </Button>
-      <TextareaField
-        label="Blocked end-user hashes"
-        bind:value={form.blocked}
-        rows={3}
-        spellcheck={false}
-        hint="One lowercase SHA-256 hash per line (max 256); look them up in Usage or Requests."
-      />
-    </Advanced>
+    {#if !hideInlineOverrides}
+      <Advanced label="End-user hash overrides and blocking">
+        {#each form.overrides as override, index (override.id)}
+          <fieldset class="override">
+            <legend>Override {index + 1}</legend>
+            <InputField
+              label={FIELDS.endUserHash.label}
+              hint={FIELDS.endUserHash.hint}
+              bind:value={override.digest}
+              spellcheck="false"
+              autocomplete="off"
+            />
+            <LimitFields allowInheritedBasis bind:form={override.limits} prefix={`${prefix}-${override.id}`} />
+            <Button
+              variant="quiet"
+              small
+              data-remove-override
+              onclick={(event) => removeOverride(override.id, index, event.currentTarget)}
+            >
+              Remove override {index + 1}
+            </Button>
+          </fieldset>
+        {/each}
+        <Button
+          small
+          class="add-override"
+          disabled={form.overrides.length >= 256}
+          onclick={() => form.overrides.push({ id: crypto.randomUUID(), digest: '', limits: limitForm(undefined, '') })}
+        >
+          Add end-user hash override
+        </Button>
+        <TextareaField
+          label="Blocked end-user hashes"
+          bind:value={form.blocked}
+          rows={3}
+          spellcheck={false}
+          hint="One lowercase SHA-256 hash per line (max 256); look them up in Usage or Requests."
+        />
+      </Advanced>
+    {/if}
   {/if}
 </fieldset>
 

@@ -36,6 +36,17 @@ func EnsureAttributionBudget(ctx context.Context, tx pgx.Tx, project, key, value
 	return err
 }
 
+// AnchorAggregateTotal sets or clears the total_anchor_at activation timestamp
+// on an aggregate budget account without affecting existing calendar windows.
+func AnchorAggregateTotal(ctx context.Context, tx pgx.Tx, accountID string, enable bool) error {
+	if enable {
+		_, err := tx.Exec(ctx, `UPDATE olp.aggregate_budget_accounts SET total_anchor_at=now() WHERE id=$1`, accountID)
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE olp.aggregate_budget_accounts SET total_anchor_at=NULL WHERE id=$1`, accountID)
+	return err
+}
+
 func EnsureEndUserAccounts(ctx context.Context, tx pgx.Tx, keyID string, projectID *string, digest string) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO olp.end_user_accounts (id,api_key_id,project_id,end_user_digest) VALUES ($1,$2,NULL,$3) ON CONFLICT (id) DO NOTHING`, limits.EndUserKeyID(keyID, digest), keyID, digest); err != nil {
 		return err

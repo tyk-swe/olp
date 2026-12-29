@@ -28,8 +28,8 @@
     };
     projects: readonly { id: string; name: string }[];
     emptyTitle: string;
-    onCreate: () => void;
-    onOpen: (id: string) => void;
+    onCreate: (trigger: HTMLButtonElement) => void;
+    onOpen: (trigger: HTMLButtonElement, id: string) => void;
   } = $props();
   const emptyText: Record<PublicationKind, string> = {
     toolsets: 'Create a toolset draft to curate MCP server tools for agent workloads.',
@@ -40,7 +40,12 @@
 
 {#snippet emptyAction()}
   {#if canCreate}
-    <Button variant="primary" disabled={busy} busy={busyKey === 'create'} onclick={onCreate}>
+    <Button
+      variant="primary"
+      disabled={busy}
+      busy={busyKey === 'create'}
+      onclick={(event) => onCreate(event.currentTarget)}
+    >
       New {kind.slice(0, -1)}
     </Button>
   {/if}
@@ -48,7 +53,12 @@
 
 <section class="section" aria-label="Publications">
   <div class="page-actions">
-    <Button variant="primary" disabled={busy || !canCreate} busy={busyKey === 'create'} onclick={onCreate}>
+    <Button
+      variant="primary"
+      disabled={busy || !canCreate}
+      busy={busyKey === 'create'}
+      onclick={(event) => onCreate(event.currentTarget)}
+    >
       New {kind.slice(0, -1)}
     </Button>
   </div>
@@ -76,7 +86,7 @@
           disabled={busy}
           busy={busyKey === `open:${item.id}`}
           srContext={item.name}
-          onclick={() => onOpen(item.id)}
+          onclick={(event) => onOpen(event.currentTarget, item.id)}
         >
           Open
         </Button>

@@ -16,17 +16,18 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "model_limits", "budget_fallbacks", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "cost_basis", "enforcement_mode", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
+var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "model_limits", "budget_fallbacks", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "cost_basis", "enforcement_mode", "throttle_percent", "throttle_requests_per_minute", "throttle_tokens_per_minute", "rollover_overspend", "rollover_unused_cap", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
 
 var keyPatchNonNullFields = []string{"name", "scopes", "allowed_routes"}
 
-var keyRotationFields = []string{"cost_basis", "enforcement_mode", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "budget_group_id", "overlap_seconds"}
+var keyRotationFields = []string{"cost_basis", "enforcement_mode", "throttle_percent", "throttle_requests_per_minute", "throttle_tokens_per_minute", "rollover_overspend", "rollover_unused_cap", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "budget_group_id", "overlap_seconds"}
 
 type storedKey struct {
 	id, etag, name   string
@@ -168,6 +169,9 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err := ensureModelBudgetAccounts(r.Context(), tx, id, input.ModelLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
+	if err := ensureOverrideAccounts(r.Context(), tx, id, input.EndUserPolicy); err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
 	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -288,6 +292,24 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 	}
 	if err := ensureModelBudgetAccounts(r.Context(), tx, key.id, input.ModelLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
+	}
+	if _, changed := patch["end_user_policy"]; changed {
+		if err := ensureOverrideAccounts(r.Context(), tx, key.id, input.EndUserPolicy); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		// Compare each digest's effective policy, including its template. One
+		// user gaining a total must not restart another user's active window.
+		if _, err := tx.Exec(r.Context(), `WITH changed AS (
+		 SELECT a.id,
+		  olp.end_user_limits($2::jsonb->'end_user_policy', a.end_user_digest, p.limit_templates, NULL, NULL)->>'total_cost_limit' IS NOT NULL had_total,
+		  olp.end_user_limits(k.policy->'end_user_policy', a.end_user_digest, p.limit_templates, NULL, NULL)->>'total_cost_limit' IS NOT NULL has_total
+		 FROM olp.end_user_accounts a JOIN olp.api_keys k ON k.id=a.api_key_id
+		 LEFT JOIN olp.projects p ON p.id=k.project_id WHERE k.id=$1
+		)
+		UPDATE olp.end_user_accounts a SET total_anchor_at=CASE WHEN c.has_total THEN now() END
+		FROM changed c WHERE c.id=a.id AND c.had_total<>c.has_total`, key.id, key.policy); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
 	}
 	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, key.id)
 	if err != nil {
@@ -462,4 +484,20 @@ func endUserTemplate(p *authority.EndUserPolicy) *string {
 		return nil
 	}
 	return p.LimitTemplate
+}
+
+func ensureOverrideAccounts(ctx context.Context, tx pgx.Tx, id string, policy *authority.EndUserPolicy) error {
+	if policy == nil {
+		return nil
+	}
+	// A predefined cost owner needs a balance before its first request.
+	for digest, custom := range policy.Overrides {
+		if !custom.CostBudgeted() && policy.LimitTemplate == nil {
+			continue
+		}
+		if err := ledger.EnsureEndUserAccounts(ctx, tx, id, nil, digest); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -21,8 +21,9 @@
   import { groupError, groupForm, groupInput } from '../route-groups/policy';
   import AttributionFields from '../attribution/AttributionFields.svelte';
   import { attributionError, attributionForm, attributionInput } from '../attribution/policy';
-  import EndUserPolicyFields from '../end-users/PolicyFields.svelte';
+  import EndUserDefaultsPolicyFields from '../end-users/ProjectDefaultsPolicyFields.svelte';
   import { policyError, policyForm, policyInput } from '../end-users/policy';
+  import ProjectEndUsersPanel from './ProjectEndUsersPanel.svelte';
   import PersonalKeysPolicyFields from './PersonalKeysPolicyFields.svelte';
   import { selfServiceKeysError, selfServiceKeysForm, selfServiceKeysInput } from './selfServiceKeysPolicy';
   import { goto } from '$app/navigation';
@@ -252,6 +253,7 @@
       {:else if activeTab === 'end-users'}
         <section class="group" aria-labelledby="project-end-users">
           <h2 id="project-end-users" class="sr-only">End users</h2>
+          <ProjectEndUsersPanel projectId={selected.id} {editable} />
           <ProjectPolicyEditor
             name="end-user policy"
             savedMessage="End-user policy saved."
@@ -272,7 +274,7 @@
             toForm={(doc?: ProjectEndUserPolicy) => policyForm(doc?.policy)}
             toInput={policyInput}
             validate={policyError}
-            fields={EndUserPolicyFields}
+            fields={EndUserDefaultsPolicyFields}
             prefix={`project-${selected.id}-end-user`}
             projectId={selected.id}
             {editable}

@@ -2,7 +2,17 @@
 
 Guardrails inspect requests, responses, and tool content under project-owned policy. A guardrail definition supplies typed evaluator configuration, a timeout, and an `on_error` policy; an ordered guardrail policy pins immutable definition revisions and sets actions (`block`, `redact`, `mask`, `annotate`, or `monitor: true`). Definitions and policies move through drafts and explicit activation so draft edits never affect serving traffic.
 
-In the console, **Guardrails** has three tabs for definitions (**Checks**), policies (**Policies**) and attachments (**Where they apply**). Choose **Test guardrails → Try a policy** (`/guardrails/policies?test=try`) to evaluate sample text in memory without storing it. External evaluators still receive the submitted text.
+In the console, **Guardrails** has tabs for definitions (**Checks**), policies (**Policies**), attachments (**Where they apply**) and **Analytics**. Choose **Test guardrails → Try a policy** (`/guardrails/policies?test=try`) to evaluate sample text in memory without storing it. External evaluators still receive the submitted text.
+
+To start from a policy template, open **Policies → Use template** and select the project. Review the checks and actions in the draft before publishing and attaching the policy.
+
+Use **Test guardrails** to compare up to eight active checks or policies on the same sample. With `playground` permission, send `POST /api/v1/guardrails/compare` with a `phase`, an array of `segments` and one to eight `targets`. Each target names either a `policy_revision_id` or a `guardrail_revision_id`. Only a standalone check accepts an `action`, which defaults to `block`. Inspect each target's result separately because one evaluation can fail while others succeed.
+
+## Review guardrail outcomes
+
+Open **Analytics** (`/guardrails/analytics`) to compare checks over the selected time range. The trigger rate counts distinct evaluated requests with at least one blocked, redacted, masked, annotated or monitored decision. A request with several matches counts once toward that rate. Decision counts and latency percentiles describe individual evaluations. A monitored match alone does not establish a false positive.
+
+Use `GET /api/v1/usage/guardrails` for the summary and time series. The `/api/v1/usage/guardrails/breakdown` endpoint groups results by check, outcome, phase, action or category. Both read retained request evidence within the caller's project scope. In **Requests**, combine `guardrail_id` and `guardrail_outcome` to find requests where a single decision matches both filters.
 
 ## Preview before dispatch
 
@@ -81,7 +91,7 @@ Whole-message checks such as `builtin.schema` and external evaluators can run af
 
 Background `output_async` checks cannot change the response. The gateway records evidence on a linked child request and drops excess evaluations if the worker pool is full. Use a synchronous phase for enforcement.
 
-Streaming returns `422 guardrail_surface_unavailable` for whole-message redaction or an enforcing inline rule that exceeds the holdback window. Other incompatible combinations include opaque media, provider references with enforcing input rules, pre-tokenized completion prompts or embeddings, and `logprobs` or stored or background Responses with output rules or masking. A policy block returns `400 guardrail_blocked` before commitment or a native in-band error afterward.
+Streaming returns `422 guardrail_surface_unavailable` for whole-message redaction or an enforcing inline rule that exceeds the holdback window. Other incompatible combinations include opaque media, provider references with enforcing input rules, pre-tokenized completion prompts or embeddings, and `logprobs` or stored or background Responses with output rules or masking. By default a policy block returns `400 guardrail_blocked` before commitment or a native in-band error afterward. A [route retry or fallback policy](routing.md) can recover from a blocked stateless generation output before commitment. Recovery preserves the effective guardrail entries for the key and checks each replacement response.
 
 Shared limits: at most 128 effective entries, 2,048 text segments, 8 MiB of text, 4,096 findings, 256 KiB of evidence, 1 MiB external HTTP response body, 4,096-byte UTF-8 verdict redaction replacement text (configured top-level `replacement` strings on `builtin.pii`, `builtin.secrets`, and `builtin.keywords` are capped at 512 bytes; per-rule `replacement` strings in `builtin.regex` `rules` and custom `patterns` are capped at 128 runes), and timeouts from 1 to 300,000 ms (capped by remaining route deadline). `on_error` (`fail_open` or `fail_closed`) governs timeouts, service errors, and invalid verdicts for enforcing actions (`block`, `redact`, and `mask`); `annotate` and `monitor` entries never block responses on evaluator errors and record `failed_open`. When an enforcing rule cannot inspect the surface, OLP returns 422 even with `fail_open`. Unavailable monitoring and annotation checks record `failed_open`, while unavailable `output_async` checks record `skipped`. Each external definition revision has an independent circuit breaker (5 consecutive failures open for 30s, then 1 probe).
 
@@ -181,6 +191,27 @@ Inside gateway agent workflows, `headroom` and `compresr` keep pre-compression s
 The OpenAI surface scans `purpose=batch` JSONL uploads with `input` checks and batch output downloads with `output` checks. The default action for each phase is `block_batch` if any enforcing rule blocks, `redact_line` if an enforcing rule redacts or masks, and `monitor` otherwise.
 
 Use `X-OLP-Batch-Guardrail-Action` to request the same or a stricter action. From least to most restrictive, the choices are `monitor`, `redact_line`, `drop_line` and `block_batch`. A weaker action returns HTTP 400 `guardrail_action_downgrade_forbidden`. Dropping every line of an upload returns HTTP 400 `guardrail_blocked`.
+
+| Action | Effect |
+| --- | --- |
+| `monitor` | Record findings and keep the original lines. |
+| `redact_line` | Apply the configured text substitutions. A blocking verdict without usable redactions stops the batch. |
+| `drop_line` | Remove affected records and retain the remaining lines in order. |
+| `block_batch` | Refuse the file on an enforcing block or required transformation. |
+
+An unknown header value returns 400 `invalid_request`. Each JSONL line may
+contain up to 1 MiB before its LF or CRLF delimiter. Clean files keep their
+original bytes. When an input line changes, strict uploads bind the new
+size and SHA-256 digest to the retained source. A digest or length mismatch
+fails strict validation.
+
+The `guardrail_summary` records the action, phase and counts of scanned,
+flagged, blocked, dropped and redacted lines. Up to 25 sample triggers
+identify the line, custom ID, guardrail revision, outcome and categories
+without storing matching text. For [management previews and downloads](../operate/automation.md#batch-jobs-management),
+the active policy applies to the output stream. Error files bypass output
+scanning. Retry submissions recheck the selected lines against current
+input rules.
 
 ## Apply API, evidence, CI fixtures, and promotion
 

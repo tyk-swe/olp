@@ -57,6 +57,33 @@ describe('SegmentedRadioGroup disabled prop', () => {
     flushSync();
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('marks .segmented-root with icons-only only when iconsOnly is true', () => {
+    const textGroup = mountWithState(SegmentedRadioGroup, {
+      label: 'Route scope mode',
+      name: 'scope',
+      value: 'all',
+      items: [
+        { value: 'all', label: 'All routes in scope' },
+        { value: 'selected', label: 'Selected routes and groups' }
+      ],
+      onChange: vi.fn()
+    });
+    expect(textGroup.target.querySelector('.segmented-root')?.classList.contains('icons-only')).toBe(false);
+
+    const iconGroup = mountWithState(SegmentedRadioGroup, {
+      label: 'Theme',
+      name: 'theme',
+      value: 'system',
+      iconsOnly: true,
+      items: [
+        { value: 'system', label: 'System', icon: 'monitor' },
+        { value: 'light', label: 'Light', icon: 'sun' }
+      ],
+      onChange: vi.fn()
+    });
+    expect(iconGroup.target.querySelector('.segmented-root')?.classList.contains('icons-only')).toBe(true);
+  });
 });
 
 describe('InputField id forwarding', () => {

@@ -2,10 +2,10 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
-  import { currentBudgetLimit } from '../budgetLimit.js';
+  import BudgetStatus from '#lib/features/budgets/BudgetStatus.svelte';
+  import { currentBudgetLimit, rolloverText } from '../budgetLimit.js';
   import { limitFields } from '../limitForm.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -73,6 +73,7 @@
   function createdGroupSnapshot(id: string, etag: string, input: CreateBudgetGroupInput): BudgetGroup {
     const now = new Date().toISOString();
     return {
+      ...input,
       id,
       etag,
       name: input.name,
@@ -89,6 +90,8 @@
       daily_cost_limit: input.daily_cost_limit ?? null,
       weekly_cost_limit: input.weekly_cost_limit ?? null,
       monthly_cost_limit: input.monthly_cost_limit ?? null,
+      total_cost_limit: input.total_cost_limit ?? null,
+      budget_duration: input.budget_duration ?? null,
       cost_basis: input.cost_basis ?? 'cost',
       enforcement_mode: input.enforcement_mode ?? 'hard',
       budget: {
@@ -155,6 +158,7 @@
         if (editingGroup?.id === payload.group.id) {
           editingGroup = {
             ...editingGroup,
+            ...payload.input,
             etag: updated.etag,
             name: payload.input.name ?? editingGroup.name,
             limit_template:
@@ -183,6 +187,14 @@
               payload.input.monthly_cost_limit !== undefined
                 ? payload.input.monthly_cost_limit
                 : editingGroup.monthly_cost_limit,
+            total_cost_limit:
+              payload.input.total_cost_limit !== undefined
+                ? payload.input.total_cost_limit
+                : editingGroup.total_cost_limit,
+            budget_duration:
+              payload.input.budget_duration !== undefined
+                ? payload.input.budget_duration
+                : editingGroup.budget_duration,
             cost_basis: payload.input.cost_basis ?? editingGroup.cost_basis,
             enforcement_mode: payload.input.enforcement_mode ?? editingGroup.enforcement_mode
           };
@@ -223,6 +235,23 @@
   }
 </script>
 
+{#snippet period(window: BudgetGroup['budget']['daily'] | NonNullable<BudgetGroup['budget']['total']>, total = false)}
+  {@const limit = currentBudgetLimit(window)}
+  {@const adjustment = rolloverText(window.rollover_adjustment)}
+  {@const duration = 'budget_duration' in window ? window.budget_duration : null}
+  {@const end = 'window_ends_at' in window ? window.window_ends_at : window.reset_at}
+  {formatBudget(window.accrued)} / {limit === null ? 'No limit' : formatBudget(limit)}
+  <small>
+    {#if total && !duration}
+      Lifetime
+    {:else if end}
+      resets {formatDate(end)}{#if duration}
+        ({duration}){/if}
+    {/if}
+  </small>
+  {#if adjustment}<small>{adjustment}</small>{/if}
+{/snippet}
+
 <section aria-labelledby="budget-groups-heading">
   <div class="toolbar">
     <h2 id="budget-groups-heading" class="sr-only">Budget groups</h2>
@@ -261,8 +290,9 @@
       'Daily',
       'Weekly',
       'Monthly',
+      'Total',
       'Basis',
-      'Mode',
+      'Enforcement',
       'Unpriced',
       ...(canManage ? [{ label: 'Actions', hidden: true }] : [])
     ]}
@@ -281,32 +311,23 @@
               {label}: {group.effective_limits?.[key]}
             </small>{/if}{/each}
       </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
-        {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(group.budget.daily) === null
-          ? 'No limit'
-          : formatBudget(currentBudgetLimit(group.budget.daily))}<br /><small>
-          resets {formatDate(group.budget.daily.reset_at)}
-        </small>
+        {@render period(group.budget.daily)}
       </td><td>
-        {#if group.budget.weekly}{formatBudget(group.budget.weekly.accrued)} / {currentBudgetLimit(
-            group.budget.weekly
-          ) === null
-            ? 'No limit'
-            : formatBudget(currentBudgetLimit(group.budget.weekly))}<br /><small>
-            resets {formatDate(group.budget.weekly.reset_at)}
-          </small>{:else}—{/if}
+        {#if group.budget.weekly}{@render period(group.budget.weekly)}{:else}—{/if}
       </td><td>
-        {formatBudget(group.budget.monthly.accrued)} / {currentBudgetLimit(group.budget.monthly) === null
-          ? 'No limit'
-          : formatBudget(currentBudgetLimit(group.budget.monthly))}<br /><small>
-          resets {formatDate(group.budget.monthly.reset_at)}
-        </small>
+        {@render period(group.budget.monthly)}
+      </td><td>
+        {#if group.budget.total}{@render period(group.budget.total, true)}{:else}—{/if}
       </td><td>
         {group.budget.cost_basis === 'charge' ? 'Charge' : 'Cost'}
       </td><td>
-        {#if group.enforcement_mode === 'soft'}
-          <StatusBadge label="Soft cap" tone="warning" />
-        {:else}
-          Hard cap
+        <BudgetStatus
+          report={group.budget}
+          configuredMode={group.enforcement_mode ?? 'hard'}
+          enabled={services.limitsEnforced}
+        />
+        {#if group.rollover_overspend || group.rollover_unused_cap != null}
+          <small>Rollover enabled</small>
         {/if}
       </td><td>
         {formatInteger(group.budget.unpriced_attempts)}

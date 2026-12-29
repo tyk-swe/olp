@@ -114,17 +114,17 @@
 {:else}
   {#if playground.replayLoading}
     <div class="replay-banner">
-      <Callout tone="info">
+      <Callout tone="info" live="polite">
         Loading redacted payload from request <code class="mono">{playground.replayRequestId}</code>…
       </Callout>
     </div>
   {:else if playground.replayError}
     <div class="replay-banner">
-      <Callout tone="warning">{playground.replayError}</Callout>
+      <Callout tone="warning" live="assertive">{playground.replayError}</Callout>
     </div>
   {:else if playground.replayLoaded && playground.replayRequestId}
     <div class="replay-banner">
-      <Callout tone="info">
+      <Callout tone="info" live="polite">
         Loaded redacted payload from request
         <a class="mono" href={resolve(`requests/${encodeURIComponent(playground.replayRequestId)}`)}>
           {playground.replayRequestId}

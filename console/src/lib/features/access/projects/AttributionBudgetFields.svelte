@@ -2,7 +2,9 @@
   import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
-  import { limitForm } from '#lib/features/budgets/limitForm.js';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import BudgetBehaviorFields from '#lib/features/budgets/BudgetBehaviorFields.svelte';
+  import { limitForm, costBasisLabels } from '#lib/features/budgets/limitForm.js';
   import { costFields, type BudgetForm } from './attributionBudgetPolicy';
   let { form = $bindable(), disabled = false }: { form: BudgetForm; disabled?: boolean } = $props();
   let fieldsetEl = $state<HTMLFieldSetElement>();
@@ -33,6 +35,13 @@
           placeholder="Unlimited"
         />
       {/each}
+      <InputField
+        label="Budget duration"
+        bind:value={row.limits.budget_duration}
+        placeholder="Lifetime (e.g. 1h, 10d, 30d)"
+      />
+      <SelectField label="Budget basis" options={costBasisLabels} bind:value={row.limits.cost_basis} />
+      <BudgetBehaviorFields bind:form={row.limits} bind:mode={row.limits.enforcement_mode} />
       <Button
         variant="quiet"
         small

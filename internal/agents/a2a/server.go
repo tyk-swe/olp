@@ -166,7 +166,7 @@ func (s *Server) resolve(r *http.Request) (keyauthority.Authority, agent.Revisio
 	}
 	if authority.EndUserDigest == "" {
 		if authority.Policy.EndUserSource == nil {
-			if authority.ProjectEndUserPolicy != nil || authority.Policy.EndUserPolicy != nil {
+			if authority.HasEndUserPolicy() {
 				return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusBadRequest
 			}
 		} else {

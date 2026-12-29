@@ -179,6 +179,93 @@ func TestExactCacheReplay(t *testing.T) {
 	}
 }
 
+func TestExactCacheNamespaceIsolation(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	store, req := exactCacheRequest(t, &now)
+	s := New(store)
+
+	lookup := func(x Request) *State {
+		t.Helper()
+		c, e := s.Initialize(&x)
+		if e != nil || c == nil {
+			t.Fatal(c, e)
+		}
+		if _, failure := s.Admit(t.Context(), c, &x, x.Authority.LimitsFor(x.Named.Slug), quota.KeyRequest{}, nil); failure != nil {
+			t.Fatal(failure)
+		}
+		return c
+	}
+
+	fact := events.AttemptFact{
+		Class:              events.ClassSuccess,
+		TargetID:           "t",
+		ProviderID:         "p",
+		ProviderRevisionID: "rev",
+		UpstreamModel:      "upstream",
+		Usage:              &wire.Usage{InputTokens: 8, OutputTokens: 4},
+		UsageComplete:      true,
+	}
+
+	// Store under default (no namespace), tenant-a, and Tenant-A (case-sensitive).
+	baseMiss := lookup(req)
+	s.Store(baseMiss, "generation", []events.AttemptFact{fact}, &wire.Completion{Body: []byte("default-reply")}, nil, 200)
+
+	tenantA := req
+	tenantA.Directives = "namespace=tenant-a"
+	if got := lookup(tenantA); got.Hit() {
+		t.Fatal("namespaced request hit un-namespaced entry")
+	}
+	missA := lookup(tenantA)
+	s.Store(missA, "generation", []events.AttemptFact{fact}, &wire.Completion{Body: []byte("tenant-a-reply")}, nil, 200)
+
+	tenantUpperA := req
+	tenantUpperA.Directives = "namespace=Tenant-A"
+	if got := lookup(tenantUpperA); got.Hit() {
+		t.Fatal("case-distinct namespace collided with tenant-a")
+	}
+	missUpperA := lookup(tenantUpperA)
+	s.Store(missUpperA, "generation", []events.AttemptFact{fact}, &wire.Completion{Body: []byte("Tenant-A-reply")}, nil, 200)
+
+	tenantB := req
+	tenantB.Directives = "namespace=tenant-b"
+	if got := lookup(tenantB); got.Hit() {
+		t.Fatal("distinct namespace hit another namespace's entry")
+	}
+
+	// Verify each namespace replays its own entry.
+	if got := lookup(req); !got.Hit() || string(got.Completion().Body) != "default-reply" {
+		t.Fatalf("default replay: hit=%v completion=%v", got.Hit(), got.Completion())
+	}
+	if got := lookup(tenantA); !got.Hit() || string(got.Completion().Body) != "tenant-a-reply" {
+		t.Fatalf("tenant-a replay: hit=%v completion=%v", got.Hit(), got.Completion())
+	}
+	if got := lookup(tenantUpperA); !got.Hit() || string(got.Completion().Body) != "Tenant-A-reply" {
+		t.Fatalf("Tenant-A replay: hit=%v completion=%v", got.Hit(), got.Completion())
+	}
+
+	// Namespace must never widen isolation across key scope.
+	otherKey := tenantA
+	otherKey.KeyID = "other-key"
+	if got := lookup(otherKey); got.Hit() {
+		t.Fatal("shared namespace widened access across key scope")
+	}
+
+	// Invalid namespace returns 400 invalid_cache_control both with and without route cache policy.
+	bad := req
+	bad.Directives = "namespace=bad value"
+	if _, failure := s.Initialize(&bad); failure == nil || failure.Status != http.StatusBadRequest || failure.Code != "invalid_cache_control" {
+		t.Fatalf("invalid namespace with cache policy: got %+v, want 400 invalid_cache_control", failure)
+	}
+	noPolicy := bad
+	routeNoCache := *req.Route
+	routeNoCache.Cache = nil
+	noPolicy.Route = &routeNoCache
+	if _, failure := s.Initialize(&noPolicy); failure == nil || failure.Status != http.StatusBadRequest || failure.Code != "invalid_cache_control" {
+		t.Fatalf("invalid namespace without cache policy: got %+v, want 400 invalid_cache_control", failure)
+	}
+}
+
 func TestCacheEligibility(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{

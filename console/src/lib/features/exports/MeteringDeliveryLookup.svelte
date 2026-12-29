@@ -6,7 +6,7 @@
   import { formatDate } from '#lib/format.js';
   import { getMeteringDelivery } from './api';
   import { observabilityKeys } from './api';
-  import { meteringDeliveryLabel } from './presentation';
+  import { exportErrorLabel, meteringDeliveryLabel } from './presentation';
   let { sinkId }: { sinkId: string } = $props();
   const queryClient = useQueryClient();
   let attemptInput = $state('');
@@ -59,7 +59,7 @@
         {#if delivery.attempts != null}<dt>Delivery claims</dt>
           <dd>{delivery.attempts}</dd>{/if}
         {#if delivery.last_error_code}<dt>Last error</dt>
-          <dd class="mono">{delivery.last_error_code}</dd>{/if}
+          <dd>{exportErrorLabel(delivery.last_error_code)}</dd>{/if}
         {#if delivery.occurred_at}<dt>Observed</dt>
           <dd>{formatDate(delivery.occurred_at)}</dd>{/if}
         {#if delivery.queued_at}<dt>Queued</dt>

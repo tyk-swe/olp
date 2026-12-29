@@ -232,38 +232,30 @@ func (s *Snapshot) compileRoutingCache() {
 	s.policies = s.policyIndex()
 }
 
+func attachCompiledProviders(dst, src map[string]Provider) {
+	for id, provider := range dst {
+		orig := src[id]
+		provider.metadata = orig.metadata
+		provider.capabilitySet = orig.capabilitySet
+		provider.modelOps = orig.modelOps
+		provider.compiledProfile = orig.compiledProfile
+		for i := range provider.Slots {
+			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
+				provider.Slots[i].idUUID = orig.Slots[i].idUUID
+			}
+		}
+		dst[id] = provider
+	}
+}
+
 func (s *Snapshot) attachCompiled(src *Snapshot) {
 	s.contracts = src.contracts
 	s.artifacts = src.artifacts
 	if src.policies != nil {
 		s.policies = s.policyIndex()
 	}
-	for id, provider := range s.Providers {
-		orig := src.Providers[id]
-		provider.metadata = orig.metadata
-		provider.capabilitySet = orig.capabilitySet
-		provider.modelOps = orig.modelOps
-		provider.compiledProfile = orig.compiledProfile
-		for i := range provider.Slots {
-			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
-				provider.Slots[i].idUUID = orig.Slots[i].idUUID
-			}
-		}
-		s.Providers[id] = provider
-	}
-	for id, provider := range s.CodePaidConnections {
-		orig := src.CodePaidConnections[id]
-		provider.metadata = orig.metadata
-		provider.capabilitySet = orig.capabilitySet
-		provider.modelOps = orig.modelOps
-		provider.compiledProfile = orig.compiledProfile
-		for i := range provider.Slots {
-			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
-				provider.Slots[i].idUUID = orig.Slots[i].idUUID
-			}
-		}
-		s.CodePaidConnections[id] = provider
-	}
+	attachCompiledProviders(s.Providers, src.Providers)
+	attachCompiledProviders(s.CodePaidConnections, src.CodePaidConnections)
 	for slug, route := range s.Routes {
 		orig := src.Routes[slug]
 		route.routingUUID = orig.routingUUID

@@ -33,7 +33,7 @@ func (req KeyRequest) endUserBoundaries(l *keyauthority.ApplicableLimits) []call
 		boundary := newCallerBoundary(request, owner, "This request exceeds the end-user token limit.", func(ex *limits.ExceededError) *fault.Error {
 			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry), b.name, b.param)
 		})
-		boundary.softCost = policy.IsSoft()
+		boundary.setEnforcement(policy)
 		boundary.missingOwner = b.project && l.ProjectID() == nil
 		boundaries = append(boundaries, boundary)
 	}

@@ -189,7 +189,7 @@ func (s *Server) identifyEndUser(r *http.Request, authority keyauthority.Authori
 		return authority, nil
 	}
 	if authority.Policy.EndUserSource == nil {
-		if authority.ProjectEndUserPolicy != nil || authority.Policy.EndUserPolicy != nil {
+		if authority.HasEndUserPolicy() {
 			return keyauthority.Authority{}, fail(http.StatusBadRequest, "end_user_source_required", "invalid_request_error", "This key must configure an end-user identifier source before using an end-user policy.")
 		}
 		return authority, nil

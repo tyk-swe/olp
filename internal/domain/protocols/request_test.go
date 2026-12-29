@@ -234,3 +234,40 @@ func TestValidateAnthropicValueParity(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateGeminiValueParity(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ config, param string }{
+		{`null`, ""},
+		{`{"maxOutputTokens":1e3,"candidateCount":65535,"topK":0,"topP":1,"temperature":2,"extension":true}`, ""},
+		{`{"topP":null,"candidateCount":null}`, ""},
+		{`[]`, "generationConfig"},
+		{`{"maxOutputTokens":0}`, "generationConfig.maxOutputTokens"},
+		{`{"candidateCount":65536}`, "generationConfig.candidateCount"},
+		{`{"topK":1.5}`, "generationConfig.topK"},
+		{`{"temperature":"1"}`, "generationConfig.temperature"},
+		{`{"topP":1.1}`, "generationConfig.topP"},
+	} {
+		for _, family := range []wire.Format{wire.Gemini, wire.GeminiCount, wire.GeminiStream} {
+			raw := `{` + geminiRequestContents + `,"generationConfig":` + tc.config + `}`
+			if family == wire.GeminiCount {
+				raw = `{"generateContentRequest":` + raw + `}`
+			}
+			doc, err := oif.ParseJSONString(`{"request":`+raw+`}`, oif.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			item, _ := doc.Lookup("/request")
+			_, parseErr := Parse(family, []byte(raw), "route")
+			for _, got := range []error{parseErr, ValidateGeminiValue(family, item, "route")} {
+				if tc.param == "" && got == nil {
+					continue
+				}
+				var refusal *wire.RequestError
+				if tc.param == "" || !errors.As(got, &refusal) || refusal.Param != tc.param {
+					t.Errorf("%s config %s: got %v, want param %q", family, tc.config, got, tc.param)
+				}
+			}
+		}
+	}
+}

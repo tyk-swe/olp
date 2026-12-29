@@ -1,8 +1,10 @@
 package vendors
 
 import (
+	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -141,6 +143,27 @@ func TestErrorFormatFor(t *testing.T) {
 	for _, c := range All() {
 		if got := ErrorFormatFor(c.ID); got != c.ErrorFormat {
 			t.Errorf("ErrorFormatFor(%q) = %q, want contract value %q", c.ID, got, c.ErrorFormat)
+		}
+	}
+}
+
+func TestVendorErrorFormatDocs(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"../../../docs/operate/configuration.md", "../../../docs/use/routing.md"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guide := string(raw)
+		for _, vendor := range All() {
+			if vendor.ErrorFormat == ErrorFormatOpenAI {
+				continue
+			}
+			for _, name := range []string{vendor.ID, string(vendor.ErrorFormat)} {
+				if !strings.Contains(guide, "`"+name+"`") {
+					t.Errorf("%s missing %s for %s", path, name, vendor.ID)
+				}
+			}
 		}
 	}
 }

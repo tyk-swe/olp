@@ -7,16 +7,13 @@
   import { page } from '$app/state';
   import Button from '#lib/components/Button.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { notify } from '#lib/components/toasts.svelte.js';
-  import { getProvider, providerKeys, providerQueries } from '#lib/domain/providers/api.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { overviewKeys } from '#lib/features/overview/api.js';
-  import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { discoverProviderModels } from '../models/models.js';
   import ModelInventoryWorkspace from './ModelInventoryWorkspace.svelte';
   import RefreshProviderModelsDialog from './RefreshProviderModelsDialog.svelte';
+  import { refreshProviderModels } from './refreshProviderModels.js';
 
   const queryClient = useQueryClient();
   const access = useRole();
@@ -77,25 +74,13 @@
     }
     const targetId = providerId;
     const current = capture();
-    await refreshAction.run(
-      async () => {
-        const provider = await getProvider(targetId);
-        if (!current()) return;
-        return discoverProviderModels(provider);
-      },
-      async (updated) => {
-        if (!updated || !current()) return;
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
-          queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog }),
-          queryClient.invalidateQueries({ queryKey: providerKeys.modelsOf(targetId) }),
-          queryClient.invalidateQueries({ queryKey: overviewKeys.root })
-        ]);
-        if (!current()) return;
-        notify(updated.model_count ? 'Models refreshed.' : 'No models found. Add models manually.');
-      },
-      { key: 'refresh-models', failure: (error) => errorMessage(error, 'Models could not be refreshed.') }
-    );
+    await refreshProviderModels({
+      action: refreshAction,
+      queryClient,
+      providerId: targetId,
+      isCurrent: current,
+      key: 'refresh-models'
+    });
   }
 </script>
 

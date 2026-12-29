@@ -169,6 +169,11 @@ Compose supplies the generated password for its bundled database URL, while a cu
 
 ## OpenAI-compatible provider presets
 
+Provider error decoding follows the [reviewed vendor contracts](../use/routing.md#reviewed-vendor-contracts).
+The catalog declares `ErrorFormat` as `aws_smithy` for `amazon-bedrock` and
+`amazon-sagemaker`, `cohere` for `cohere` and `cohere-native-v2`, `mistral` for
+`mistral`, and `voyage` for `voyage`. An empty value selects the OpenAI default.
+
 The release-owned wizard catalog resolves a reviewed HTTPS endpoint and `api_key` authentication into ordinary `openai_compatible` fields. Self-hosted runtimes (`tgi`, `vllm`, `ollama`, `lmstudio`, `llamacpp`, `infinity`, and `docker-model-runner`) are the exception and start unauthenticated at a placeholder endpoint that the operator replaces with their server address. Account-scoped platforms (`azure-document-intelligence`, `databricks`, `snowflake-cortex`, and `cloudflare-workers-ai`) also start with a placeholder endpoint whose host or path identifies the operator's account. The saved provider record keeps the vendor ID separately from its editable connection fields.
 
 Each preset encodes a reviewed vendor contract in [`internal/domain/vendors`](../../internal/domain/vendors/catalog.go), covering supported operations, generation dialects, request fields the vendor refuses or renames, and the upstream documentation reviewed. Presets whose vendors implement Chat Completions faithfully select the `compatible-chat` profile so they can serve strict routes, while specialized search, OCR, decision, and Cohere v2 presets pin their dedicated profiles. For a custom connection, choose a [provider profile](../use/providers.md) that matches the upstream API.

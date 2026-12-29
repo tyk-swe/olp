@@ -1,10 +1,19 @@
 <script lang="ts">
-  let { label, rows, inline = false }: { label: string; rows?: number; inline?: boolean } = $props();
+  let {
+    label,
+    rows,
+    inline = false,
+    silent = false
+  }: { label: string; rows?: number; inline?: boolean; silent?: boolean } = $props();
   const count = $derived(rows ?? (inline ? 1 : 5));
 </script>
 
-<div class={['skeleton', inline && 'inline']} role="status">
-  <span class="sr-only">{label}</span>
+<div
+  class={['skeleton', inline && 'inline']}
+  role={silent ? undefined : 'status'}
+  aria-hidden={silent ? 'true' : undefined}
+>
+  {#if !silent}<span class="sr-only">{label}</span>{/if}
   {#each { length: count }, row (row)}
     <span class="bar" aria-hidden="true"></span>
   {/each}

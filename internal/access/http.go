@@ -127,6 +127,12 @@ func (s *Server) LocalLoginDisabled() bool { return s.localLoginDisabled }
 
 func (s *Server) IdentityClient() *http.Client { return s.oidcClient }
 
+// DigestEndUser computes the installation- and project-scoped HMAC-SHA256
+// digest for a raw end-user identifier without retaining the raw value.
+func (s *Server) DigestEndUser(projectID *string, identifier string) string {
+	return secrets.DigestEndUser(s.auth, projectID, identifier)
+}
+
 func (s *Server) checkBrowser(r *http.Request, policy browserPolicy) error {
 	if err := checkCookies(r); err != nil {
 		return err

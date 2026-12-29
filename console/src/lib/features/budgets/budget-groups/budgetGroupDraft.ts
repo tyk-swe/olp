@@ -1,3 +1,4 @@
+import { behaviorServerFields } from '../budgetBehavior.js';
 import type { BudgetGroup } from '#lib/domain/budget-groups/api.js';
 import { formProblem, validated } from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
@@ -8,10 +9,13 @@ export type BudgetGroupDraft = LimitForm & { name: string; project_id: string; l
 export type BudgetGroupField = Exclude<keyof BudgetGroupDraft, 'project_id'>;
 
 export const budgetGroupRowServerFields: Readonly<Record<string, BudgetGroupField>> = {
+  ...behaviorServerFields,
   name: 'name',
   daily_cost_limit: 'daily_cost_limit',
   weekly_cost_limit: 'weekly_cost_limit',
   monthly_cost_limit: 'monthly_cost_limit',
+  total_cost_limit: 'total_cost_limit',
+  budget_duration: 'budget_duration',
   enforcement_mode: 'enforcement_mode'
 };
 
@@ -39,8 +43,8 @@ function setsNoLimit(draft: BudgetGroupDraft) {
   return !draft.limit_template.trim() && !limitFields.some(({ key }) => draft[key].trim());
 }
 
-function changes(draft: BudgetGroupDraft) {
-  return { ...limitsInput(draft), name: draft.name.trim(), limit_template: draft.limit_template.trim() || null };
+function changes(draft: BudgetGroupDraft, patch = false) {
+  return { ...limitsInput(draft, patch), name: draft.name.trim(), limit_template: draft.limit_template.trim() || null };
 }
 
 function templateError({ limit_template, project_id }: BudgetGroupDraft) {
@@ -52,7 +56,7 @@ function templateError({ limit_template, project_id }: BudgetGroupDraft) {
 
 export function validateBudgetGroupChange(draft: BudgetGroupDraft) {
   if (setsNoLimit(draft)) return formProblem(NO_LIMIT);
-  return validated({ ...limitErrors(draft), limit_template: templateError(draft) }, () => changes(draft));
+  return validated({ ...limitErrors(draft), limit_template: templateError(draft) }, () => changes(draft, true));
 }
 
 export function validateNewBudgetGroup(draft: BudgetGroupDraft) {

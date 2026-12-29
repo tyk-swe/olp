@@ -24,8 +24,9 @@
   let {
     resource,
     stale = false,
+    working = $bindable(false),
     changed
-  }: { resource: ProviderResource; stale?: boolean; changed: () => void } = $props();
+  }: { resource: ProviderResource; stale?: boolean; working?: boolean; changed: () => void } = $props();
   const access = useRole();
   const canReconcile = $derived(access.allows('POST /api/v1/provider-resources/{id}/reconcile'));
   const canEvidence = $derived(access.allows('POST /api/v1/provider-resources/{id}/usage-evidence'));
@@ -34,6 +35,12 @@
   const controlAction = useAction<RetainedField>();
   let section = $state<HTMLElement>();
   const busy = $derived(controlAction.busy || stale);
+  $effect(() => {
+    working = controlAction.busy;
+    return () => {
+      working = false;
+    };
+  });
 
   function draftEvidence() {
     evidence = draftRetainedEvidence(resource);

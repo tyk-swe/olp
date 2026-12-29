@@ -1,4 +1,5 @@
 import type { components } from '#lib/management/schema.js';
+import { behaviorInput } from '#lib/features/budgets/budgetBehavior.js';
 import { normalizeDecimal } from '#lib/editing/validation.js';
 import { validAttributionKey, validAttributionValue } from '../attribution/policy';
 import { limitFields, limitForm, limitsError, type LimitForm } from '#lib/features/budgets/limitForm.js';
@@ -24,7 +25,13 @@ export function budgetInput(form: BudgetForm): Budgets {
       row.value.trim(),
       {
         ...Object.fromEntries(costFields.map(({ key }) => [key, normalizeDecimal(row.limits[key]) || null])),
-        cost_basis: row.limits.cost_basis === 'charge' ? 'charge' : 'cost'
+        budget_duration: row.limits.budget_duration.trim() || null,
+        cost_basis: row.limits.cost_basis === 'charge' ? 'charge' : 'cost',
+        enforcement_mode:
+          row.limits.enforcement_mode === 'throttle' || row.limits.enforcement_mode === 'soft'
+            ? row.limits.enforcement_mode
+            : 'hard',
+        ...behaviorInput(row.limits, row.limits.enforcement_mode)
       }
     ]);
     groups.set(label, entries);

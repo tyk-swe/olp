@@ -94,9 +94,8 @@ func (a Authority) RouteAllowlist() []string {
 	routes := make([]string, 0, len(a.Policy.AllowedRoutes)+len(a.allowedGroupRoutes))
 	routes = append(routes, a.Policy.AllowedRoutes...)
 	for route := range a.allowedGroupRoutes {
-		if !slices.Contains(routes, route) {
-			routes = append(routes, route)
-		}
+		routes = append(routes, route)
 	}
-	return routes
+	slices.Sort(routes)
+	return slices.Compact(routes)
 }

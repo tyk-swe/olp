@@ -12,8 +12,10 @@ describe('PolicyFields end-user hash copy', () => {
 
     const { target } = mountWithState(PolicyFields, { form, prefix: 'test-policy' });
 
-    const details = target.querySelector<HTMLDetailsElement>('details')!;
-    expect(details.querySelector('summary')?.textContent?.trim()).toBe('End-user hash overrides and blocking');
+    const details = [...target.querySelectorAll('details')].find(
+      (item) => item.querySelector('summary')?.textContent?.trim() === 'End-user hash overrides and blocking'
+    )!;
+    expect(details).toBeDefined();
     details.open = true;
     details.dispatchEvent(new Event('toggle'));
     flushSync();
@@ -23,8 +25,8 @@ describe('PolicyFields end-user hash copy', () => {
     expect(target.textContent).toContain(FIELDS.endUserHash.label);
     expect(target.textContent).toContain(FIELDS.endUserHash.hint);
     expect(target.textContent).toContain('Blocked end-user hashes');
-    expect(target.textContent).not.toContain('Total / lifetime budget');
-    expect(target.textContent).not.toContain('Budget duration');
+    expect(target.textContent).toContain('Total / lifetime budget');
+    expect(target.textContent).toContain('Budget duration');
     expect(target.textContent?.toLowerCase()).not.toContain('digest');
   });
 });

@@ -437,6 +437,11 @@ func (m *Manager) HasHardLimits() bool {
 			return true
 		}
 	}
+	for _, users := range a.projectEndUsers {
+		if users.HasLimitedEntries() {
+			return true
+		}
+	}
 	for _, record := range a.keys {
 		if record.authority.Policy.RouteLimits.Limited() {
 			return true
