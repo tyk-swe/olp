@@ -12,7 +12,7 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
+  import { focusAfterRemoval, handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import { downloadBlob } from '#lib/download.js';
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { parseJsonObject } from '#lib/editing/json.js';
@@ -55,6 +55,10 @@
   let selectedDatasetId = $state('');
   let inspectedRunId = $state('');
   let compareRunId = $state('');
+  const panelId = $props.id();
+  const newDatasetFormId = `${panelId}-new-dataset`;
+  const newItemFormId = `${panelId}-new-item`;
+  let panel = $state<HTMLDivElement>();
   let itemsContainer = $state<HTMLDivElement | null>(null);
   let gradersContainer = $state<HTMLDivElement | null>(null);
 
@@ -254,7 +258,7 @@
     );
   }
 
-  async function handleDeleteItem(itemId: string, idx: number) {
+  async function handleDeleteItem(itemId: string, idx: number, origin: HTMLButtonElement) {
     const datasetId = selectedDatasetId;
     if (!datasetId || busyAction) return;
     busyAction = `delete-item:${itemId}`;
@@ -275,7 +279,9 @@
       );
       void focusAfterRemoval({
         index: idx,
-        container: itemsContainer,
+        origin,
+        container: panel,
+        fallback: ['[data-add-item]', '[data-eval-refresh]'],
         getItems: () => itemsContainer?.querySelectorAll<HTMLElement>('[data-item-delete]') ?? null
       });
     } catch (cause) {
@@ -289,11 +295,13 @@
     graders = [...graders, { name: `grader_${graders.length + 1}`, type: 'exact_match' }];
   }
 
-  function removeGrader(index: number) {
+  function removeGrader(index: number, origin: HTMLButtonElement) {
     graders = graders.filter((_, i) => i !== index);
     void focusAfterRemoval({
       index,
       container: gradersContainer,
+      origin,
+      fallback: '[data-add-grader]',
       getItems: () => gradersContainer?.querySelectorAll<HTMLElement>('[data-grader-remove]') ?? null
     });
   }
@@ -500,10 +508,12 @@
   }
 </script>
 
-<div class="stack eval-panel" data-testid="prompt-eval-panel">
+<div class="stack eval-panel" data-testid="prompt-eval-panel" bind:this={panel}>
   <div class="eval-head">
     <h3>Evaluation runner</h3>
-    <Button variant="quiet" busy={refreshing} disabled={refreshing} onclick={() => void refreshAll()}>Refresh</Button>
+    <Button variant="quiet" data-eval-refresh busy={refreshing} disabled={refreshing} onclick={() => void refreshAll()}>
+      Refresh
+    </Button>
   </div>
   <p class="section-help">
     Run project evaluation datasets against any published prompt revision (or compare two revisions side-by-side) using
@@ -511,19 +521,27 @@
   </p>
 
   {#if error}
-    <Callout tone="danger">
-      {error}
-      {#snippet actions()}
-        <Button small variant="quiet" onclick={() => (error = '')}>Dismiss</Button>
-      {/snippet}
-    </Callout>
+    <div use:handoffFocusOnUnmount={{ target: '[data-eval-refresh]' }}>
+      <Callout tone="danger">
+        {error}
+        {#snippet actions()}
+          <Button small variant="quiet" onclick={() => (error = '')}>Dismiss</Button>
+        {/snippet}
+      </Callout>
+    </div>
   {/if}
 
   <div class="eval-section stack">
     <div class="section-bar">
       <h4>1. Dataset &amp; test cases</h4>
       {#if canManage}
-        <Button variant="quiet" onclick={() => (showNewDataset = !showNewDataset)}>
+        <Button
+          variant="quiet"
+          data-new-dataset
+          aria-expanded={showNewDataset}
+          aria-controls={showNewDataset ? newDatasetFormId : undefined}
+          onclick={() => (showNewDataset = !showNewDataset)}
+        >
           {showNewDataset ? 'Cancel' : 'New dataset'}
         </Button>
       {/if}
@@ -534,7 +552,7 @@
     {/if}
 
     {#if showNewDataset}
-      <div class="subcard stack">
+      <div class="subcard stack" id={newDatasetFormId} use:handoffFocusOnUnmount={{ target: '[data-new-dataset]' }}>
         <InputField label="Dataset name" required bind:value={newDatasetName} />
         <InputField label="Description" bind:value={newDatasetDesc} />
         <div class="page-actions">
@@ -562,7 +580,13 @@
         />
       </div>
       {#if selectedDatasetId && canManage}
-        <Button variant="quiet" onclick={() => (showNewItem = !showNewItem)}>
+        <Button
+          variant="quiet"
+          data-add-item
+          aria-expanded={showNewItem}
+          aria-controls={showNewItem ? newItemFormId : undefined}
+          onclick={() => (showNewItem = !showNewItem)}
+        >
           {showNewItem ? 'Close' : 'Add test case'}
         </Button>
         <Button variant="quiet" disabled={!!busyAction} onclick={() => (showImportDialog = true)}>Import items</Button>
@@ -589,7 +613,7 @@
     {/if}
 
     {#if showNewItem && selectedDatasetId}
-      <div class="subcard stack">
+      <div class="subcard stack" id={newItemFormId} use:handoffFocusOnUnmount={{ target: '[data-add-item]' }}>
         <TextareaField label="Input prompt / message" rows={2} bind:value={newItemInput} />
         <TextareaField label="Variables (JSON object)" rows={2} bind:value={newItemVariables} />
         <TextareaField label="Expected output" rows={2} bind:value={newItemExpected} />
@@ -628,7 +652,7 @@
                   srContext={`test case ${idx + 1}`}
                   busy={busyAction === `delete-item:${item.id}`}
                   disabled={!!busyAction}
-                  onclick={() => void handleDeleteItem(item.id, idx)}
+                  onclick={(event) => void handleDeleteItem(item.id, idx, event.currentTarget)}
                 >
                   Delete
                 </Button>
@@ -676,7 +700,7 @@
     <div class="stack" bind:this={gradersContainer}>
       <div class="section-bar">
         <strong>Graders</strong>
-        <Button variant="quiet" disabled={graders.length >= 16} onclick={addGrader}>Add grader</Button>
+        <Button variant="quiet" disabled={graders.length >= 16} data-add-grader onclick={addGrader}>Add grader</Button>
       </div>
       {#each graders as grader, idx (idx)}
         <div class="grader-row">
@@ -723,7 +747,7 @@
               variant="quiet"
               data-grader-remove
               srContext={`grader ${grader.name || idx + 1}`}
-              onclick={() => removeGrader(idx)}
+              onclick={(event) => removeGrader(idx, event.currentTarget)}
             >
               Remove
             </Button>
@@ -796,6 +820,7 @@
           <Button
             variant="quiet"
             srContext={`${datasetLabel(run.dataset_id)} run ${run.id.slice(0, 8)}`}
+            aria-pressed={inspectedRunId === run.id}
             busy={inspectedRunId === run.id && inspectedRunQuery.isFetching}
             onclick={() => inspectRun(run.id, false)}
           >
@@ -804,6 +829,7 @@
           <Button
             variant="quiet"
             srContext={`${datasetLabel(run.dataset_id)} run ${run.id.slice(0, 8)}`}
+            aria-pressed={compareRunId === run.id}
             busy={compareRunId === run.id && compareRunQuery.isFetching}
             onclick={() => inspectRun(run.id, true)}
           >

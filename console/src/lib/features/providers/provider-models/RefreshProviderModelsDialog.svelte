@@ -6,13 +6,11 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { notify } from '#lib/components/toasts.svelte.js';
-  import { getProvider, providerKeys, providerQueries } from '#lib/domain/providers/api.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { overviewKeys } from '#lib/features/overview/api.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { discoverProviderModels } from '../models/models.js';
+  import { refreshProviderModels } from './refreshProviderModels.js';
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -37,26 +35,14 @@
     const providerId = selectedProviderId;
     if (!providerId || refreshAction.busy) return;
     const current = capture();
-    await refreshAction.run(
-      async () => {
-        const provider = await getProvider(providerId);
-        if (!current()) return;
-        return discoverProviderModels(provider);
-      },
-      async (updated) => {
-        if (!updated || !current()) return;
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
-          queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog }),
-          queryClient.invalidateQueries({ queryKey: providerKeys.modelsOf(providerId) }),
-          queryClient.invalidateQueries({ queryKey: overviewKeys.root })
-        ]);
-        if (!current()) return;
-        notify(updated.model_count ? 'Models refreshed.' : 'No models found. Add models manually.');
-        onClose();
-      },
-      { key: 'refresh-provider-models', failure: (error) => errorMessage(error, 'Models could not be refreshed.') }
-    );
+    await refreshProviderModels({
+      action: refreshAction,
+      queryClient,
+      providerId,
+      isCurrent: current,
+      key: 'refresh-provider-models',
+      onSuccess: onClose
+    });
   }
 </script>
 

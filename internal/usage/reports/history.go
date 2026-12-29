@@ -44,6 +44,8 @@ type RequestFilters struct {
 	FeedbackMax      *float64
 	Search           *string
 	HasPayload       *bool
+	GuardrailID      *string
+	GuardrailOutcome *string
 	Projects         ProjectScope
 	ProjectID        *string
 }
@@ -395,6 +397,7 @@ func (f RequestFilters) push(q *filterQuery) {
 		}
 	}
 	appendAttributionFilters(q, "r.attribution", f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
+	appendGuardrailContainment(q, f.GuardrailID, f.GuardrailOutcome, nil, nil)
 	if f.StartedAfter != nil {
 		q.pushBind(" AND r.started_at >= ", *f.StartedAfter)
 	}
@@ -602,13 +605,16 @@ func (f RequestFilters) Validate() error {
 		}
 		hasBroadFilter := f.StatusCode != nil || f.StatusClass != nil || f.ErrorClass != nil ||
 			f.CacheResult != nil || f.Operation != nil || f.ProviderID != nil || f.Model != nil ||
-			f.HasFeedback != nil || f.FeedbackMin != nil || f.FeedbackMax != nil
+			f.HasFeedback != nil || f.FeedbackMin != nil || f.FeedbackMax != nil || f.GuardrailOutcome != nil
 		hasSelectiveFilter := f.Route != nil || f.ProjectID != nil || f.APIKey != nil ||
-			f.SessionID != nil || f.RequestID != nil || len(f.TraceID) > 0
+			f.SessionID != nil || f.RequestID != nil || len(f.TraceID) > 0 || f.GuardrailID != nil
 		hasBoundedWindow := f.StartedAfter != nil && f.StartedBefore != nil
 		if hasBroadFilter && !hasSelectiveFilter && !hasBoundedWindow {
 			return problem.Fail(http.StatusBadRequest, "invalid_filter", "Combining search with broad filters requires a bounded started_after and started_before time window of at most 31 days.")
 		}
+	}
+	if err := validateGuardrailFilter(f.GuardrailID, f.GuardrailOutcome, nil, nil); err != nil {
+		return err
 	}
 	return validateAttributionFilters(f.AttributionKey, f.AttributionValue, f.Attributions, f.AttributionMatch, f.SessionID)
 }

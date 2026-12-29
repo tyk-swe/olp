@@ -64,6 +64,10 @@
   padding: var(--pad-card);
 }
 
+.stack-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 :where(.card, .section) h2 {
   margin: 0;
   font-size: var(--text-body);
@@ -389,11 +393,11 @@
   .form-card fieldset,
   .metric-grid,
   .fact-grid-4 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .detail-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
 

@@ -6,6 +6,7 @@ type Theme = 'light' | 'dark';
 const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
 const baseCss = readFileSync(new URL('./base.css', import.meta.url), 'utf8');
 const controlsCss = readFileSync(new URL('./controls.css', import.meta.url), 'utf8');
+const surfacesCss = readFileSync(new URL('./surfaces.css', import.meta.url), 'utf8');
 const segmentedSvelte = readFileSync(new URL('../lib/components/SegmentedRadioGroup.svelte', import.meta.url), 'utf8');
 const switchSvelte = readFileSync(new URL('../lib/components/Switch.svelte', import.meta.url), 'utf8');
 const pricingSourcesSvelte = readFileSync(
@@ -180,13 +181,20 @@ describe('semantic border token contrast', () => {
     expect(switchSvelte).toMatch(
       /@media \(forced-colors: active\)\s*\{[\s\S]*\.switch-track\.checked\s*\{[^}]*border-color:\s*Highlight;/
     );
-    expect(accountEnrollmentSvelte).toMatch(
+    for (const source of [accountEnrollmentSvelte, configurationPanelSvelte]) {
+      expect(source).toMatch(/<label class="[^"]*file-trigger[^"]*"[^>]*>[\s\S]*?<input[^>]*type="file"/);
+      expect(source).not.toMatch(/\.file-trigger:has|\.file-trigger:focus-within\s*\{[^}]*outline:/);
+    }
+    expect(controlsCss).toMatch(
+      /\.file-trigger:has\(input:disabled\)\s*\{[^}]*cursor: not-allowed;[^}]*opacity: 0\.45;/
+    );
+    expect(controlsCss).toMatch(
       /\.file-trigger:has\(input:focus-visible\)\s*\{[^}]*outline:\s*2px solid var\(--focus\);[^}]*outline-offset:\s*2px;/
     );
-    expect(accountEnrollmentSvelte).toMatch(
+    expect(controlsCss).toMatch(
       /@supports not selector\(:has\(\*\)\)\s*\{[\s\S]*\.file-trigger:focus-within\s*\{[^}]*outline:\s*2px solid var\(--focus\);[^}]*outline-offset:\s*2px;/
     );
-    expect(accountEnrollmentSvelte).toMatch(
+    expect(controlsCss).toMatch(
       /@media \(forced-colors: active\)\s*\{[\s\S]*\.file-trigger:has\(input:focus-visible\),[\s\S]*\.file-trigger:focus-within\s*\{[^}]*outline:\s*2px solid Highlight;/
     );
   });
@@ -301,6 +309,12 @@ describe('playground alignment, compare ellipsis, and elevated sticky card bars'
       /@media \(max-width: 40rem\),\s*\(hover: none\)\s*\{[\s\S]*\.shortcut-hint\s*\{[^}]*display:\s*none;/
     );
     expect(segmentedSvelte).toMatch(/\.segmented-root\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;/);
+    expect(segmentedSvelte).toMatch(
+      /@media \(max-width: 40rem\)\s*\{[\s\S]*\.segmented-root:where\(:not\(\.icons-only\)\)\s*\{[^}]*display:\s*flex;[^}]*width:\s*100%;[^}]*flex-wrap:\s*wrap;[^}]*overflow-x:\s*visible;/
+    );
+    expect(segmentedSvelte).toMatch(
+      /@media \(max-width: 40rem\)\s*\{[\s\S]*\.segmented-root:where\(:not\(\.icons-only\)\)\s+\.segment\s*\{[^}]*white-space:\s*normal;[^}]*text-align:\s*center;/
+    );
     expect(playgroundCompareViewSvelte).toMatch(
       /<input[\s\S]*class="lane-route-input mono"[\s\S]*title=\{lane\.model \|\| undefined\}/
     );
@@ -485,4 +499,93 @@ describe('prompt panel semantic tokens and primitives', () => {
       expect(styleBlock).not.toMatch(/border-radius:\s*\d/);
     }
   });
+});
+
+describe('bounded mobile card grids and narrow-screen segmented wrapping', () => {
+  it('bounds .stack-card and narrow-viewport single-column grids with minmax(0, 1fr)', () => {
+    expect(surfacesCss).toMatch(/\.stack-card\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s);
+    expect(surfacesCss).toMatch(
+      /@media \(max-width: 40rem\)\s*\{[\s\S]*\.form-card,\s*\.form-card fieldset,\s*\.metric-grid,\s*\.fact-grid-4\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s
+    );
+    expect(surfacesCss).toMatch(
+      /@media \(max-width: 40rem\)\s*\{[\s\S]*\.detail-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s
+    );
+    expect(configurationPanelSvelte).toMatch(/\.import-header\s*\{[^}]*min-width:\s*0;/s);
+  });
+
+  it('keeps icons-only segmented groups excluded from narrow-viewport wrapping while preserving coarse touch height', () => {
+    expect(segmentedSvelte).toContain('class:icons-only={iconsOnly}');
+    expect(segmentedSvelte).toMatch(
+      /@media \(pointer: coarse\)\s*\{[\s\S]*\.segment\s*\{[^}]*min-width:\s*var\(--control-height-touch\);[^}]*min-height:\s*var\(--control-height-touch\);/s
+    );
+  });
+});
+
+describe('shared requests-link utility', () => {
+  const responseCacheSummarySvelte = readFileSync(
+    new URL('../lib/features/usage/reports/ResponseCacheSummary.svelte', import.meta.url),
+    'utf8'
+  );
+  const usageReportSvelte = readFileSync(
+    new URL('../lib/features/usage/reports/UsageReport.svelte', import.meta.url),
+    'utf8'
+  );
+  const usageChartTableSvelte = readFileSync(
+    new URL('../lib/features/usage/reports/UsageChartTable.svelte', import.meta.url),
+    'utf8'
+  );
+  const providerHealthPanelSvelte = readFileSync(
+    new URL('../lib/features/health/ProviderHealthPanel.svelte', import.meta.url),
+    'utf8'
+  );
+
+  it('defines .requests-link and its hover rule in controls.css', () => {
+    expect(controlsCss).toMatch(
+      /\.requests-link\s*\{[^}]*color:\s*var\(--foreground-muted\);[^}]*font-size:\s*var\(--text-control-sm\);[^}]*font-weight:\s*500;[^}]*text-decoration:\s*underline;[^}]*text-decoration-color:\s*var\(--border-strong\);[^}]*text-underline-offset:\s*3px;[^}]*white-space:\s*nowrap;/s
+    );
+    expect(controlsCss).toMatch(
+      /@media \(hover: hover\)\s*\{[\s\S]*\.requests-link:hover\s*\{[^}]*color:\s*var\(--foreground\);[^}]*text-decoration-color:\s*currentColor;/s
+    );
+  });
+
+  it('reuses shared .requests-link in usage reports and limits ProviderHealthPanel to footer alignment', () => {
+    for (const source of [responseCacheSummarySvelte, usageReportSvelte, usageChartTableSvelte]) {
+      expect(source).toContain('class="requests-link"');
+      const styleBlock = source.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+      expect(styleBlock).not.toMatch(/\.requests-link\b/);
+    }
+
+    expect(usageChartTableSvelte).not.toContain('<style>');
+
+    expect(providerHealthPanelSvelte).toContain('class="requests-link"');
+    const healthStyleBlock = providerHealthPanelSvelte.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    expect(healthStyleBlock).toMatch(
+      /\.requests-link\s*\{\s*display:\s*inline-flex;\s*min-height:\s*var\(--control-height-sm\);\s*align-items:\s*center;\s*\}/s
+    );
+    expect(healthStyleBlock).not.toMatch(/\.requests-link:hover/);
+    expect(healthStyleBlock).toMatch(/\.provider-link:hover\s*\{/);
+  });
+});
+
+it('draws the shared focus ring around the complete wildcard model input', () => {
+  const composer = readFileSync(
+    new URL('../lib/features/playground/PlaygroundComposer.svelte', import.meta.url),
+    'utf8'
+  );
+  expect(composer).toMatch(
+    /\.wildcard-suffix-input-row:focus-within\s*\{[^}]*border-color: var\(--focus\);[^}]*outline: 2px solid var\(--focus\);/
+  );
+});
+
+it('keeps icon and text popovers and linked entities at the minimum target size', () => {
+  const popover = readFileSync(new URL('../lib/components/InfoPopover.svelte', import.meta.url), 'utf8');
+  const entity = readFileSync(new URL('../lib/components/EntityLink.svelte', import.meta.url), 'utf8');
+  for (const source of [popover, entity]) {
+    expect(source).toMatch(
+      /\.(?:info-popover-trigger|entity-link)\s*\{[^}]*min-width: var\(--target-min\);[^}]*min-height: var\(--target-min\);/
+    );
+  }
+  expect(popover).toMatch(
+    /\.info-popover-icon-trigger\s*\{[^}]*width: var\(--target-min\);[^}]*height: var\(--target-min\);/
+  );
 });

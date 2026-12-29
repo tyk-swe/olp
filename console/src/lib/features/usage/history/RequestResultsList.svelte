@@ -12,6 +12,7 @@
   import { errorMessage, type CursorPage } from '#lib/management/http.js';
   import { cursorPaginationProps } from '#lib/listing/pagination.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
+  import type { ExportError } from '#lib/editing/exportController.svelte.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
   import type { JsonlExportFormat } from '#lib/features/usage/history/api.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
@@ -29,7 +30,8 @@
     queryProblem,
     exporting,
     exportingJsonl = false,
-    exportError,
+    exportError = '',
+    exportErrors = [],
     pollInterval,
     onPollChange,
     onClearSession,
@@ -42,7 +44,8 @@
     queryProblem: string | null;
     exporting: boolean;
     exportingJsonl?: boolean;
-    exportError: string;
+    exportError?: string;
+    exportErrors?: readonly ExportError[];
     pollInterval: RequestPollInterval;
     onPollChange: (interval: RequestPollInterval) => void;
     onClearSession?: () => void;
@@ -50,6 +53,10 @@
     onExportJsonl?: (format?: JsonlExportFormat) => void;
     onSaveToDataset?: () => void;
   } = $props();
+
+  const activeExportErrors = $derived(
+    exportErrors.length > 0 ? exportErrors : exportError ? [{ slot: 'export', label: '', message: exportError }] : []
+  );
 
   const empty = $derived(requests.data?.items.length === 0 && listState.history.length === 0);
   const resultsShown = $derived(!requests.isPending && !requests.isError && !empty);
@@ -255,8 +262,12 @@
       {/if}
     </div>
   </div>
-  {#if exportError}<div class="export-problem">
-      <Callout tone="danger">{exportError}</Callout>
+  {#if activeExportErrors.length > 0}<div class="export-problem stack">
+      {#each activeExportErrors as problem (problem.slot)}
+        <Callout tone="danger" title={problem.label ? `${problem.label} export failed` : undefined}>
+          {problem.message}
+        </Callout>
+      {/each}
     </div>{/if}
 
   <div class="desktop-results">

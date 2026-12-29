@@ -5,7 +5,7 @@ import { page, type ReadonlyURLSearchParams } from '$app/state';
 import type { Path } from '$app/types';
 import type { TestDrawerMode } from './GuardrailTestDrawer.svelte';
 
-export type GuardrailsTab = 'attachments' | 'checks' | 'policies';
+export type GuardrailsTab = 'analytics' | 'attachments' | 'checks' | 'policies';
 
 export function parseTestDrawerMode(searchParams: URLSearchParams | ReadonlyURLSearchParams): TestDrawerMode | null {
   const testParam = searchParams.get('test');

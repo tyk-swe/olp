@@ -519,7 +519,7 @@ describe('PlaygroundComposer wildcard suffix picker', () => {
 });
 
 describe('PlaygroundComposer tool builder, response format, and tool thread', () => {
-  it('adds and removes tools synchronized with toolsJson and resets tool_choice when a selected tool is removed', () => {
+  it('adds and removes tools synchronized with toolsJson and resets tool_choice when a selected tool is removed', async () => {
     const playground = makePlayground([]);
     (playground as unknown as { mode: string }).mode = 'tools';
     const { target } = mountWithState(
@@ -528,8 +528,13 @@ describe('PlaygroundComposer tool builder, response format, and tool thread', ()
       { attach: true }
     );
 
-    findButton(target, 'Add tool')!.click();
+    const trigger = findButton(target, 'Add tool')!;
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.hasAttribute('aria-controls')).toBe(false);
+    trigger.click();
     flushSync();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('aria-controls')).toBe(target.querySelector('[data-testid=add-tool-form]')?.id);
 
     setFieldValue(findControl(target, 'Tool name', HTMLInputElement), 'lookup_order');
     setFieldValue(findControl(target, 'Description (optional)', HTMLInputElement), 'Look up an order');
@@ -538,8 +543,12 @@ describe('PlaygroundComposer tool builder, response format, and tool thread', ()
       '{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}'
     );
 
-    findButton(target, 'Save tool')!.click();
-    flushSync();
+    const save = findButton(target, 'Save tool')!;
+    save.focus();
+    save.click();
+    await eventually(() => expect(document.activeElement).toBe(trigger));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.hasAttribute('aria-controls')).toBe(false);
 
     expect(playground.toolsJson).toContain('"lookup_order"');
     expect(target.querySelector('[data-testid="configured-tool-0"]')?.textContent).toContain('lookup_order');
@@ -824,4 +833,21 @@ describe('PlaygroundComposer collapsed disclosures, muted hints, and Agents link
     expect(grantWarning.classList.contains('grant-warning')).toBe(true);
     expect(grantWarning.classList.contains('policy-note')).toBe(true);
   });
+});
+
+it.each(['Cancel', 'Clear'])('returns focus to Run test after %s disappears', async (label) => {
+  const playground = makePlayground([]);
+  playground.canCancel = label === 'Cancel';
+  playground.hasOutput = label === 'Clear';
+  const { target } = mountWithState(
+    PlaygroundComposer,
+    { playground: playground as unknown as PlaygroundState },
+    { attach: true }
+  );
+  const button = findButton(target, label)!;
+  button.focus();
+  button.click();
+  playground.canCancel = false;
+  playground.hasOutput = false;
+  await eventually(() => expect(document.activeElement).toBe(findButton(target, 'Run test')));
 });

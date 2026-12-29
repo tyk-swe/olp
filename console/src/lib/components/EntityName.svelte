@@ -7,12 +7,14 @@
     lookup,
     name,
     inline = false,
+    interactive = true,
     fallback = 'None'
   }: {
     id: string | null | undefined;
     lookup?: EntityLookup;
     name?: string;
     inline?: boolean;
+    interactive?: boolean;
     fallback?: string;
   } = $props();
 
@@ -26,7 +28,7 @@
   {fallback}
 {:else if resolvedName && resolvedName !== id}
   <span class="entity-name" class:is-inline={inline}>
-    {#if inline}
+    {#if inline && interactive}
       <TruncatedValue
         value={id}
         display={resolvedName}
@@ -36,7 +38,7 @@
       />
     {:else}
       <span class="entity-name-label">{resolvedName}</span>
-      <code class="entity-name-id">{id}</code>
+      {#if !inline}<code class="entity-name-id">{id}</code>{/if}
     {/if}
   </span>
 {:else}

@@ -17,7 +17,15 @@ export async function confirmDiscardChanges(isDirty: boolean): Promise<boolean> 
   return requestDiscardConfirmation();
 }
 
-export function guardUnsavedChanges(isDirty: () => boolean, options?: { readonly includeSearch?: boolean }) {
+export function guardUnsavedChanges(
+  isDirty: () => boolean,
+  options?: {
+    readonly includeSearch?: boolean;
+    readonly title?: string;
+    readonly body?: string;
+    readonly confirmLabel?: string;
+  }
+) {
   beforeNavigate((navigation) => {
     if (allowedNavigation === navigation) return;
     if (bypassHref !== null && navigation.to?.url.href === bypassHref) {
@@ -43,9 +51,9 @@ export function guardUnsavedChanges(isDirty: () => boolean, options?: { readonly
 
     const target = navigation.to?.url;
     void requestDiscardConfirmation({
-      title: 'Discard unsaved changes?',
-      body: 'You have unsaved edits on this page. Leave without saving?',
-      confirmLabel: 'Discard and leave'
+      title: options?.title ?? 'Discard unsaved changes?',
+      body: options?.body ?? 'You have unsaved edits on this page. Leave without saving?',
+      confirmLabel: options?.confirmLabel ?? 'Discard and leave'
     }).then((confirmed) => {
       if (pendingNavigation === navigation) pendingNavigation = null;
       if (!confirmed || !target) return;

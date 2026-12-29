@@ -1,9 +1,11 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -23,10 +25,12 @@
   import { buildRetrievalBindingInput } from './lifecycle';
   import { resourceKeys } from './api';
   import {
+    retrievalBackendLabels,
     retrievalBindingForm,
     retrievalBindingServerFields,
     type RetrievalBindingField
   } from './retrievalBindingDraft';
+  import { useSectionHeaderActions } from './sectionHeader';
 
   const access = useRole();
   const client = useQueryClient();
@@ -39,11 +43,14 @@
   const conflict = $derived(writeAction.conflict);
   const error = $derived(readAction.error || writeAction.error);
 
+  type InspectedRevision = Awaited<ReturnType<typeof getRetrievalRevision>>;
+
   let current = $state<RetrievalBinding | null>(null);
   let editor = $state(false);
   let draft = $state(retrievalBindingForm(null));
   let revision = $state('');
   let inspected = $state('');
+  let inspectedRevision = $state<InspectedRevision | null>(null);
   let panel = $state<HTMLElement>();
 
   function populate(value: RetrievalBinding | null) {
@@ -51,6 +58,7 @@
     draft = retrievalBindingForm(value);
     revision = value?.revision_id ?? '';
     inspected = '';
+    inspectedRevision = null;
     writeAction.reset();
     readAction.reset();
     editor = true;
@@ -60,6 +68,7 @@
     current = null;
     editor = false;
     inspected = '';
+    inspectedRevision = null;
     writeAction.reset();
     readAction.reset();
   }
@@ -130,19 +139,28 @@
     await readAction.run(
       () => getRetrievalRevision(binding.id, revisionId),
       (value) => {
+        inspectedRevision = value;
         inspected = JSON.stringify(value, null, 2);
       },
       { key: 'inspect' }
     );
   }
+
+  const inSectionLayout = useSectionHeaderActions(headerActions);
 </script>
+
+{#snippet headerActions()}
+  <Button variant="primary" busy={false} onclick={() => void edit()} disabled={busy || !canManage}>Add binding</Button>
+{/snippet}
 
 <section class="card stack-card" aria-labelledby="retrieval-bindings-title" bind:this={panel}>
   <div class="binding-header">
     <div>
       <h2 id="retrieval-bindings-title">Cloud retrieval bindings</h2>
     </div>
-    <Button busy={false} onclick={() => void edit()} disabled={busy || !canManage}>Add binding</Button>
+    {#if !inSectionLayout}
+      <Button busy={false} onclick={() => void edit()} disabled={busy || !canManage}>Add binding</Button>
+    {/if}
   </div>
   <RetrievalBindingList {bindings} {busy} {canManage} {edit} />
   {#if editor}
@@ -180,18 +198,51 @@
         />
       {/if}
     </form>
-    {#if current}<div class="revision-lookup">
-        <InputField label="Revision ID" class="mono" bind:value={revision} disabled={busy} />
-        <Button busy={readAction.key === 'inspect'} onclick={inspect} disabled={busy || !revision.trim()}>
-          Inspect revision
-        </Button>
-      </div>{/if}
+    {#if current}
+      <Advanced label="Inspect revision" defer={false}>
+        <div class="revision-lookup">
+          <InputField label="Revision ID" class="mono" bind:value={revision} disabled={busy} />
+          <Button busy={readAction.key === 'inspect'} onclick={inspect} disabled={busy || !revision.trim()}>
+            Inspect revision
+          </Button>
+        </div>
+        {#if inspectedRevision}
+          <dl class="detail-list revision-metadata">
+            <dt>Revision</dt>
+            <dd>#{inspectedRevision.revision} · <code class="mono">{inspectedRevision.id}</code></dd>
+            <dt>Status</dt>
+            <dd>
+              <StatusBadge
+                label={inspectedRevision.definition.enabled ? 'Enabled' : 'Disabled'}
+                tone={inspectedRevision.definition.enabled ? 'success' : 'neutral'}
+              />
+            </dd>
+            <dt>Route</dt>
+            <dd>{inspectedRevision.definition.route}</dd>
+            <dt>Target ID</dt>
+            <dd><code class="mono">{inspectedRevision.definition.target_id}</code></dd>
+            <dt>Backend</dt>
+            <dd>
+              {retrievalBackendLabels[inspectedRevision.definition.backend]} ·
+              <code class="mono">{inspectedRevision.definition.backend_resource}</code>
+            </dd>
+            <dt>API-key grants</dt>
+            <dd>
+              {inspectedRevision.definition.key_grants.length}
+              {inspectedRevision.definition.key_grants.length === 1 ? 'grant' : 'grants'}
+            </dd>
+          </dl>
+        {/if}
+        {#if inspected}
+          <Advanced label="Raw revision JSON">
+            <CodeBlock label="Retrieval binding revision">{inspected}</CodeBlock>
+          </Advanced>
+        {/if}
+      </Advanced>
+    {/if}
   {/if}
   {#if busy}<p class="inline-status" role="status">Waiting for the binding operation…</p>{/if}
   <FormErrorSummary message={error} />
-  {#if inspected}
-    <CodeBlock label="Retrieval binding revision">{inspected}</CodeBlock>
-  {/if}
 </section>
 
 <style>
