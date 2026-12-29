@@ -250,3 +250,30 @@ func TestPassthroughReadAndDeliveryErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestPassthroughOutcomeErrorClassification(t *testing.T) {
+	t.Parallel()
+	s := surface{kernel: Dependencies{Entry: &kernel.Admission{Now: time.Now}}}
+	for _, tc := range []struct {
+		status     int
+		wantClass  string
+		wantStatus int
+		wantCode   string
+	}{
+		{http.StatusUnauthorized, kernel.ClassCredential, http.StatusBadGateway, "upstream_authentication_failed"},
+		{http.StatusForbidden, kernel.ClassCredential, http.StatusBadGateway, "upstream_permission_denied"},
+		{http.StatusUnprocessableEntity, kernel.ClassUpstreamClient, http.StatusUnprocessableEntity, "upstream_rejected"},
+		{http.StatusServiceUnavailable, kernel.ClassUpstreamServer, http.StatusBadGateway, "upstream_unavailable"},
+		{http.StatusFound, kernel.ClassProtocol, http.StatusBadGateway, "provider_protocol_error"},
+	} {
+		fact := &events.AttemptFact{StartedAt: time.Now()}
+		s.classify(t.Context(), fact, tc.status, nil, false)
+		if fact.Class != tc.wantClass {
+			t.Fatalf("status %d classified as %q, want %q", tc.status, fact.Class, tc.wantClass)
+		}
+		err := outcomeError(fact.Class, tc.status, nil, nil, false)
+		if err == nil || err.Status != tc.wantStatus || err.Code != tc.wantCode {
+			t.Fatalf("status %d outcomeError = %+v, want %d %s", tc.status, err, tc.wantStatus, tc.wantCode)
+		}
+	}
+}

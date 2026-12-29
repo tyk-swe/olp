@@ -48,7 +48,13 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 	if applyErr != nil {
 		return codePayload{}, refused
 	}
-	request, requestErr := protocols.ParseForModel(client, prepared.Bytes(), a.model)
+	// Keep the transport cap on caller edits, then use the protocol codec's
+	// normal transformation limit for the translated and restored envelopes.
+	prepared, applyErr = prepared.WithDefaultByteLimit()
+	if applyErr != nil {
+		return codePayload{}, refused
+	}
+	request, requestErr := protocols.ParseDocumentForModel(client, prepared, a.model)
 	if requestErr != nil {
 		return codePayload{}, refused
 	}
@@ -76,7 +82,7 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 	if restoreErr != nil {
 		return codePayload{}, refused
 	}
-	envelope, query, envelopeErr := upstreamEnvelope(a, request, target, restored.Bytes())
+	envelope, query, envelopeErr := upstreamEnvelope(a, request, target, restored)
 	if envelopeErr != nil {
 		return codePayload{}, refused
 	}

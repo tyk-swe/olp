@@ -173,7 +173,11 @@ func decodeAnthropicToolChoice(v json.RawMessage, c *Generation) error {
 	case "none":
 		c.Parameters["tool_choice"] = raw("none")
 	case "tool":
-		c.Parameters["tool_choice"] = raw(map[string]any{"type": "function", "function": map[string]any{"name": str(t.take("name"))}})
+		name := str(t.take("name"))
+		if name == "" {
+			return unsupported("/tool_choice/name")
+		}
+		c.Parameters["tool_choice"] = raw(map[string]any{"type": "function", "function": map[string]any{"name": name}})
 	default:
 		c.Extensions = append(c.Extensions, "/tool_choice/type")
 	}
@@ -264,7 +268,9 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 	}
 	if len(c.Tools) > 0 {
 		tools := make([]anthToolDef, len(c.Tools))
+		toolNames := make(map[string]struct{}, len(c.Tools))
 		for i, t := range c.Tools {
+			toolNames[t.Name] = struct{}{}
 			schema := t.Schema
 			if !present(schema) {
 				schema = emptyObjectSchema
@@ -272,7 +278,7 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 			tools[i] = anthToolDef{Strict: t.Strict, Description: t.Description, InputSchema: schema, Name: t.Name}
 		}
 		f["tools"] = raw(tools)
-		choice, err := encodeAnthropicToolChoice(c.Parameters)
+		choice, err := encodeAnthropicToolChoice(c.Parameters, toolNames)
 		if err != nil {
 			return nil, err
 		}
@@ -298,7 +304,7 @@ func validateAnthropicToolChoiceWithoutTools(params Object) error {
 	return nil
 }
 
-func encodeAnthropicToolChoice(params Object) (Object, error) {
+func encodeAnthropicToolChoice(params Object, toolNames map[string]struct{}) (Object, error) {
 	if v := params["tool_choice"]; present(v) {
 		choice := Object{}
 		switch str(v) {
@@ -309,14 +315,24 @@ func encodeAnthropicToolChoice(params Object) (Object, error) {
 		default:
 			o, e := object(v)
 			if e != nil {
-				return nil, e
+				return nil, unsupported("tool_choice")
+			}
+			if str(o["type"]) != "function" {
+				return nil, unsupported("tool_choice")
 			}
 			fun, e := object(o["function"])
 			if e != nil {
-				return nil, e
+				return nil, unsupported("tool_choice")
+			}
+			name := str(fun["name"])
+			if name == "" {
+				return nil, unsupported("tool_choice")
+			}
+			if _, ok := toolNames[name]; !ok {
+				return nil, unsupported("unknown named tool")
 			}
 			choice["type"] = raw("tool")
-			choice["name"] = fun["name"]
+			choice["name"] = raw(name)
 		}
 		if v := params["parallel_tool_calls"]; present(v) {
 			var parallel bool

@@ -12,7 +12,8 @@ const fallbackLabels: Record<FallbackCondition, string> = {
   context_window: 'Context window exceeded',
   content_filter: 'Content filter refusal',
   rate_limit: 'Rate limited',
-  budget: 'Spend cap exhausted'
+  budget: 'Spend cap exhausted',
+  guardrail_blocked: 'Guardrail blocked'
 };
 export const fallbackConditions = Object.entries(fallbackLabels) as [FallbackCondition, string][];
 
@@ -20,7 +21,8 @@ const retryLabels: Record<RetryClass, string> = {
   connect: 'Connection failures',
   timeout: 'Timeouts',
   rate_limit: 'Rate limits',
-  upstream_server: 'Upstream server errors'
+  upstream_server: 'Upstream server errors',
+  guardrail_blocked: 'Guardrail blocks'
 };
 export const retryClasses = Object.entries(retryLabels) as [RetryClass, string][];
 

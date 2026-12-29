@@ -630,3 +630,42 @@ func TestBatchUploadGuardrailPolicyFloorEnforcement(t *testing.T) {
 		}
 	})
 }
+
+func TestLazyBatchSpool(t *testing.T) {
+	t.Parallel()
+	spool, err := staging.NewSpool(t.TempDir(), staging.MinCapacityBytes, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = spool.Close() })
+	s := surface{spool: spool, kernel: Dependencies{Log: slog.Default()}}
+	const prefix = "  first\r\n\r\n"
+	_, fields := stageBatchForm(t, spool, prefix+"second\n")
+	// A zero output limit would fail any attempt to create an artifact.
+	got, openFail, writeErr, scanErr := s.transformSpool(t.Context(), fields.file, 0, "", "scan", nil, func(in io.Reader, _ startSpool) error {
+		_, err := io.Copy(io.Discard, in)
+		return err
+	})
+	if got != nil || openFail || writeErr != nil || scanErr != nil {
+		t.Fatalf("clean: %+v %v %v %v", got, openFail, writeErr, scanErr)
+	}
+	got, openFail, writeErr, scanErr = s.transformSpool(t.Context(), fields.file, fields.file.Limit, "", "scan", nil, func(in io.Reader, start startSpool) error {
+		if _, err := io.Copy(io.Discard, in); err != nil {
+			return err
+		}
+		_, err := io.WriteString(start(int64(len(prefix))), "changed\n")
+		return err
+	})
+	if got == nil || openFail || writeErr != nil || scanErr != nil {
+		t.Fatalf("rewrite: %+v %v %v %v", got, openFail, writeErr, scanErr)
+	}
+	opened, err := spool.Open(got.Handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = opened.File.Close() }()
+	body, err := io.ReadAll(opened.File)
+	if err != nil || string(body) != prefix+"changed\n" {
+		t.Fatalf("rewritten = %q, error %v", body, err)
+	}
+}

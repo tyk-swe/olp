@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const (
@@ -120,15 +122,7 @@ func (s *Server) createRoutesBatch(r *http.Request, _ authz.Principal) (httpkit.
 
 		promotedIDs := make([]string, 0, len(prepared))
 		for _, item := range prepared {
-			draftID, draftETag := ids.New(), ids.New()
-			if err := StageDraft(r.Context(), tx, NewDraft{ID: draftID, CreatedBy: p.UserID(), ProjectID: item.input.ProjectID}, draftETag, item.content); err != nil {
-				return httpkit.Reply{}, access.Event{}, err
-			}
-			current, err := loadDraft(r.Context(), tx, draftID, false)
-			if err != nil {
-				return httpkit.Reply{}, access.Event{}, err
-			}
-			promoted, err := s.promote(r.Context(), tx, current, p.UserID())
+			promoted, err := s.stageAndPromoteDraft(r.Context(), tx, p.UserID(), item.input.ProjectID, item.content, nil)
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
@@ -149,11 +143,7 @@ func (s *Server) createRoutesBatch(r *http.Request, _ authz.Principal) (httpkit.
 
 		created := make([]routeView, 0, len(promotedIDs))
 		for _, routeID := range promotedIDs {
-			row, err := scanRoute(tx.QueryRow(r.Context(), "SELECT "+routeColumns+routeFrom+" WHERE r.id=$1", routeID))
-			if err != nil {
-				return httpkit.Reply{}, access.Event{}, err
-			}
-			body, err := s.routeJSON(r.Context(), tx, row)
+			_, body, err := s.hydrateRoute(r.Context(), tx, routeID)
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
@@ -232,24 +222,13 @@ func (s *Server) writePublished(r *http.Request, id string) (httpkit.Reply, erro
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		draftID, draftETag := ids.New(), ids.New()
 		project := input.ProjectID
+		var policy *routing.Policy
 		if previous != nil {
 			project = previous.ProjectID
+			policy = policyOrDefault(previous.Latest.Policy)
 		}
-		if err = StageDraft(r.Context(), tx, NewDraft{ID: draftID, CreatedBy: p.UserID(), ProjectID: project}, draftETag, content); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if previous != nil {
-			if err = StageDraftPolicy(r.Context(), tx, draftID, draftETag, p.UserID(), policyOrDefault(previous.Latest.Policy)); err != nil {
-				return httpkit.Reply{}, access.Event{}, err
-			}
-		}
-		current, err := loadDraft(r.Context(), tx, draftID, false)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		promoted, err := s.promote(r.Context(), tx, current, p.UserID())
+		promoted, err := s.stageAndPromoteDraft(r.Context(), tx, p.UserID(), project, content, policy)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -260,11 +239,7 @@ func (s *Server) writePublished(r *http.Request, id string) (httpkit.Reply, erro
 		if previous == nil {
 			action = "route.create"
 		}
-		row, err := scanRoute(tx.QueryRow(r.Context(), "SELECT "+routeColumns+routeFrom+" WHERE r.id=$1", promoted.routeID))
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		body, err := s.routeJSON(r.Context(), tx, row)
+		row, body, err := s.hydrateRoute(r.Context(), tx, promoted.routeID)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -274,6 +249,35 @@ func (s *Server) writePublished(r *http.Request, id string) (httpkit.Reply, erro
 		}
 		return reply, access.Event{Action: action, Resource: "route", ID: promoted.routeID}, nil
 	})
+}
+
+func (s *Server) stageAndPromoteDraft(ctx context.Context, tx pgx.Tx, actor string, projectID *string, content DraftContent, policy *routing.Policy) (promotion, error) {
+	draftID, draftETag := ids.New(), ids.New()
+	if err := StageDraft(ctx, tx, NewDraft{ID: draftID, CreatedBy: actor, ProjectID: projectID}, draftETag, content); err != nil {
+		return promotion{}, err
+	}
+	if policy != nil {
+		if err := StageDraftPolicy(ctx, tx, draftID, draftETag, actor, policy); err != nil {
+			return promotion{}, err
+		}
+	}
+	current, err := loadDraft(ctx, tx, draftID, false)
+	if err != nil {
+		return promotion{}, err
+	}
+	return s.promote(ctx, tx, current, actor)
+}
+
+func (s *Server) hydrateRoute(ctx context.Context, tx pgx.Tx, routeID string) (*routeRow, routeView, error) {
+	row, err := scanRoute(tx.QueryRow(ctx, "SELECT "+routeColumns+routeFrom+" WHERE r.id=$1", routeID))
+	if err != nil {
+		return nil, routeView{}, err
+	}
+	body, err := s.routeJSON(ctx, tx, row)
+	if err != nil {
+		return nil, routeView{}, err
+	}
+	return row, body, nil
 }
 
 func publishedPlan(id string, input DraftInput) access.WritePlan {

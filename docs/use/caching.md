@@ -115,12 +115,21 @@ Send comma-separated directives in the `X-OLP-Cache` request header:
 | `no-store` | Skip both lookup and storage. |
 | `max-age=30` | Accept entries no older than 30 seconds. |
 | `ttl=60` | Store for at most 60 seconds, capped by the route lifetime. |
+| `namespace=tenant-a` | Partition exact and semantic entries by caller namespace within the route scope. |
 
-Directive input is limited to 512 bytes. Unknown or duplicate directives and
-values outside 0 to 604,800 seconds return `400 invalid_cache_control`. The
-`no-store` directive takes precedence over other directives, and `ttl=0`
-disables storage. In route configuration, `requests` is mandatory in
-`count_hits_against`.
+Directive input is limited to 512 bytes. Unknown or duplicate directives,
+`max-age` or `ttl` values outside 0 to 604,800 seconds, and invalid `namespace`
+values return `400 invalid_cache_control`. A `namespace` value must be 1 to 128
+characters using `A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, `/`, or `-`, and is
+case-sensitive. Namespaces partition both exact and semantic hits within the
+route's configured `scope` (`key`, `project`, or `route`) and never widen
+access across scopes. Requests without `namespace` remain isolated from
+namespaced entries. Callers can choose any namespace. When tenants share
+a key, set this directive in a trusted application using the authenticated
+tenant identity and remove any caller-supplied namespace. Project and route purges still invalidate all namespaces
+under that project or route. The `no-store` directive takes precedence over
+other directives, and `ttl=0` disables storage. In route configuration,
+`requests` is mandatory in `count_hits_against`.
 
 Even on a route without a `cache` policy configured, sending `X-OLP-Cache` on a
 cache-eligible operation still validates the header. An invalid directive
@@ -196,6 +205,12 @@ cache-read and cache-write token dimensions.
 ## Deploy and operate
 
 Point `OLP_CACHE_VALKEY_URL` (or `OLP_CACHE_VALKEY_URL_FILE`, plus optional `OLP_CACHE_VALKEY_TLS_CA_FILE` with `rediss://`) at a separate evicting Valkey instance from `OLP_VALKEY_URL` (see [configuration](../operate/configuration.md#runtime-variables) and [deployment](../operate/deployment.md#prerequisites-and-secrets)). OLP rejects identical endpoints and bypasses caching on cache outages without affecting coordination or limits. The optional Compose `cache` profile runs Valkey Bundle with Search (256 MiB, `allkeys-lru`, persistence disabled; set `OLP_CACHE_VALKEY_URL=redis://cache:6379`).
+
+Cache writes run in the background. A request arriving immediately after
+a miss may reach the provider again before storage completes. Each gateway
+allows up to eight concurrent writes, with a 100 ms timeout per write.
+When all slots are busy or shutdown has started, the gateway skips storage
+and increments `olp_cache_writes_dropped_total`.
 
 Purge a route or project namespace in constant time from the route editor or via `POST /api/v1/cache/purge` (`route_id` or `project_id`, `configure` + project authority). Monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total`, and `olp_cache_errors_total` (see [operations](../operate/operations.md#response-cache)).
 

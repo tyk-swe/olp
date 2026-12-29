@@ -120,18 +120,9 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 		return httpkit.Reply{}, err
 	}
 	draftPlan := access.ProjectRow("route_drafts", id).And(access.Create("routes", nil, slug)).Publish()
-	return access.Mutate(a, r, draftPlan, input, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
-		// The stored reply discloses the draft, so the caller must still reach
-		// its project before a replay is served.
-		current, err := loadDraft(r.Context(), tx, id, true)
-		if err != nil {
-			return nil, err
-		}
-		if err := p.Project(current.ProjectID, authz.Change); err != nil {
-			return nil, err
-		}
-		return current, nil
-	}, func(tx pgx.Tx, p authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
+	// The stored reply discloses the draft, so the caller must still reach
+	// its project before a replay is served.
+	return access.Mutate(a, r, draftPlan, input, loadDraftForChange(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
 		candidate, err := activationDraft(r, tx, current, input, slug)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

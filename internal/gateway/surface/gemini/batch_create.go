@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -29,7 +28,7 @@ func (s stateSurface) createBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.kernel.Entry.Gate.Release(r.Context())
-	requested, body, input, err := s.batchRequest(w, r, x, authority)
+	requested, input, err := s.batchRequest(w, r, x, authority)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
@@ -51,7 +50,7 @@ func (s stateSurface) createBatch(w http.ResponseWriter, r *http.Request) {
 		Limits:     s.kernel.Limits,
 		Guardrails: true,
 	}, func(ctx context.Context) *fault.Error {
-		reply, exchange, err := s.submit(ctx, x, authority, p, body, bound, file)
+		reply, exchange, err := s.submit(ctx, x, authority, p, bound, file)
 		if err != nil {
 			return err
 		}
@@ -60,21 +59,21 @@ func (s stateSurface) createBatch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s stateSurface) batchRequest(w http.ResponseWriter, r *http.Request, x *kernel.Run, authority keyauthority.Authority) (*routing.Route, []byte, batchInput, *fault.Error) {
+func (s stateSurface) batchRequest(w http.ResponseWriter, r *http.Request, x *kernel.Run, authority keyauthority.Authority) (*routing.Route, batchInput, *fault.Error) {
 	slug := r.PathValue("model")
 	if header := strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader)); header != "" && header != slug {
-		return nil, nil, batchInput{}, fault.InvalidRequest("invalid_request", "The Gemini batch model path must match X-OLP-Route.", nil)
+		return nil, batchInput{}, fault.InvalidRequest("invalid_request", "The Gemini batch model path must match X-OLP-Route.", nil)
 	}
 	route, err := s.pinned.NativeStateRoute(x, authority, r, slug, stateRouteWording)
 	if err != nil {
-		return nil, nil, batchInput{}, err
+		return nil, batchInput{}, err
 	}
 	body, err := s.pinned.ReadResourceBody(w, r)
 	if err != nil {
-		return nil, nil, batchInput{}, err
+		return nil, batchInput{}, err
 	}
 	input, err := validateBatch(body, route.Slug)
-	return route, body, input, err
+	return route, input, err
 }
 
 func bindInputFile(input batchInput, file *resources.Resource) (batchInput, *fault.Error) {
@@ -92,17 +91,13 @@ func bindInputFile(input batchInput, file *resources.Resource) (batchInput, *fau
 	if err != nil {
 		return batchInput{}, fault.InvalidRequest("invalid_request", "The input file name could not be bound.", nil)
 	}
-	return batchInput{
-		Body: input.Body, Upstream: rewritten, Expected: new(int64(metadata.Manifest.LineCount)), Keys: input.Keys,
-		LocalFileID: input.LocalFileID, UpstreamFile: upstreamFile, DisplayName: input.DisplayName,
-	}, nil
+	input.Upstream = rewritten
+	input.Expected = new(int64(metadata.Manifest.LineCount))
+	input.UpstreamFile = upstreamFile
+	return input, nil
 }
 
-func (s stateSurface) submit(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, body []byte, input batchInput, file *resources.Resource) ([]byte, *kernel.PinnedExchange, *fault.Error) {
-	source, sourceErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
-	if sourceErr != nil {
-		return nil, nil, fault.InvalidRequest("invalid_request", "The Gemini batch request is invalid.", nil)
-	}
+func (s stateSurface) submit(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, input batchInput, file *resources.Resource) ([]byte, *kernel.PinnedExchange, *fault.Error) {
 	localInputFile, upstreamFile := inputFiles(file)
 	endpoint, endpointErr := p.Provider.Connector().ResourceURL(p.Model, "models/"+url.PathEscape(p.Provider.Connector().Model(p.Model))+":batchGenerateContent", nil)
 	if endpointErr != nil {
@@ -111,7 +106,7 @@ func (s stateSurface) submit(ctx context.Context, x *kernel.Run, authority keyau
 	submission, err := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
 		Kind: resources.KindGeminiBatch, Adapter: connectors.BatchGemini, Surface: batches.SurfaceGemini,
 		Operation: wire.LineGeneration, Window: 48 * time.Hour, Expected: input.Expected,
-		Submission: batchSubmission(localInputFile, upstreamFile), Source: source, Body: input.Body, Effective: input.Upstream,
+		Submission: batchSubmission(localInputFile, upstreamFile), Source: input.Source, Body: input.Body, Effective: input.Upstream,
 	})
 	if err != nil {
 		return nil, nil, err

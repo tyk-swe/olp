@@ -339,3 +339,9 @@ func (e *Engine) entriesList() []Entry {
 		}
 	})
 }
+
+// SamePolicy compares the ordered, effective entries for two engines in the
+// same immutable release. Revision IDs bind the exact detector configuration.
+func (e *Engine) SamePolicy(other *Engine) bool {
+	return e == other || slices.Equal(e.entriesList(), other.entriesList())
+}

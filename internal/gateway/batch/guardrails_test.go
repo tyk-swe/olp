@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -185,6 +186,45 @@ func TestGuardrailActionWeakerThan(t *testing.T) {
 		}
 		if !GuardrailAction("unknown").WeakerThan(candidate) {
 			t.Errorf("unknown action should be weaker than %q", candidate)
+		}
+	}
+}
+
+func TestScanJSONLLazyRewrite(t *testing.T) {
+	t.Parallel()
+	const clean = `{"body":{"prompt":"hello"}}`
+	const bad = `{"body":{"prompt":"secret"}}`
+	const prefix = " \r\n  " + clean + "  \r\n"
+	engine := compileKeywordEngine(t, guardrail.Input, guardrail.Redact, false, "secret")
+	for _, tc := range []struct {
+		action  GuardrailAction
+		input   string
+		rewrite bool
+	}{
+		{GuardrailActionMonitor, prefix + bad, false},
+		{GuardrailActionBlockBatch, prefix, false},
+		{GuardrailActionDropLine, prefix, false},
+		{GuardrailActionRedactLine, prefix, false},
+		{GuardrailActionDropLine, prefix + bad + "\n" + clean, true},
+		{GuardrailActionRedactLine, prefix + bad + "\n" + clean, true},
+	} {
+		calls := 0
+		var suffix bytes.Buffer
+		summary, err := ScanJSONLInput(t.Context(), strings.NewReader(tc.input), nil, engine, ScanOptions{
+			Action: tc.action,
+			StartRewrite: func(n int64) io.Writer {
+				calls++
+				if n != int64(len(prefix)) {
+					t.Fatalf("prefix = %d, want %d", n, len(prefix))
+				}
+				return &suffix
+			},
+		})
+		if err != nil || (calls == 1) != tc.rewrite || calls > 1 {
+			t.Fatalf("calls=%d summary=%+v err=%v", calls, summary, err)
+		}
+		if tc.rewrite && (strings.Contains(suffix.String(), "secret") || !strings.HasSuffix(suffix.String(), clean+"\n")) {
+			t.Fatalf("bad suffix %q", suffix.String())
 		}
 	}
 }

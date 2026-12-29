@@ -3,6 +3,7 @@ package management
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -182,6 +183,34 @@ func TestOperationSchemaBundle(t *testing.T) {
 	} {
 		if _, err := operationsFromDocument([]byte(strings.Replace(document, change[0], change[1], 1))); err == nil {
 			t.Error(change)
+		}
+	}
+}
+
+func TestOperatorGuidesCoverBatchJobsAndCircuitReset(t *testing.T) {
+	t.Parallel()
+	for _, guide := range []struct{ path, prefix string }{
+		{"../docs/operate/automation.md", "/api/v1/batch-jobs"},
+		{"../docs/use/routing.md", "/api/v1/provider-health/{provider_id}/reset-circuit"},
+		{"../docs/operate/operations.md", "/api/v1/provider-health/{provider_id}/reset-circuit"},
+	} {
+		raw, err := os.ReadFile(guide.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, op := range Operations() {
+			if !strings.HasPrefix(op.Path, guide.prefix) {
+				continue
+			}
+			found = true
+			endpoint := op.Method + " " + op.Path
+			if !strings.Contains(string(raw), "`"+endpoint+"`") {
+				t.Errorf("%s missing %s", guide.path, endpoint)
+			}
+		}
+		if !found {
+			t.Errorf("no operation for %s", guide.prefix)
 		}
 	}
 }

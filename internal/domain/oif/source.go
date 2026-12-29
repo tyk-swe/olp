@@ -191,6 +191,26 @@ func (d Document) Limits() Limits {
 	}
 	return d.data.limits
 }
+
+// WithDefaultByteLimit shares the parsed source while switching from a
+// transport-specific byte cap to the default cap for subsequent transformations.
+// The source must already fit the new limit. Depth and node limits are unchanged.
+func (d Document) WithDefaultByteLimit() (Document, error) {
+	if d.data == nil {
+		return Document{}, &SourceError{Code: "missing_source"}
+	}
+	limit := (Limits{}).effective().MaxBytes
+	if d.Len() > limit {
+		return Document{}, &SourceError{Code: "byte_limit"}
+	}
+	if d.data.limits.MaxBytes == limit {
+		return d, nil
+	}
+	next := *d.data
+	next.limits.MaxBytes = limit
+	return Document{data: &next}, nil
+}
+
 func (v Value) Kind() Kind {
 	if v.data == nil {
 		return Absent
