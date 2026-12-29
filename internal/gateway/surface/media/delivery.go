@@ -150,7 +150,7 @@ func (s surface) failMediaOutcome(x *kernel.Run, w http.ResponseWriter, failure 
 	cancelled := failure.Class() == kernel.ClassCancelled
 	defer s.kernel.Settle.Finish(x, &kernel.Outcome{Err: e, Committed: failure.Committed(), Cancelled: cancelled}, e.Status)
 	if !cancelled {
-		fault.WriteSurfaceError(w, e, "openai")
+		x.WriteSurfaceError(w, e, "openai")
 	}
 }
 
@@ -184,7 +184,7 @@ func (s surface) writeMediaResult(w http.ResponseWriter, x *kernel.Run, request 
 		}
 		body, failure := media.EncodeTranscriptionJSON(payload.TranscriptionResult)
 		if failure != nil {
-			return writeEncodingFailure(w, failure)
+			return writeEncodingFailure(w, x, failure)
 		}
 		return s.deliverMediaJSON(w, x, status, true, body)
 	case transport.Video:
@@ -200,16 +200,16 @@ func (s surface) writeMediaResult(w http.ResponseWriter, x *kernel.Run, request 
 			body, failure = media.EncodeVideoObject(payload.VideoJobResult, jobID, request.Route())
 		}
 		if failure != nil {
-			return writeEncodingFailure(w, failure)
+			return writeEncodingFailure(w, x, failure)
 		}
 		return s.deliverMediaJSON(w, x, status, true, body)
 	}
 	return delivery{outcome: kernel.Outcome{Committed: true}, status: status}
 }
 
-func writeEncodingFailure(w http.ResponseWriter, failure *media.Error) delivery {
+func writeEncodingFailure(w http.ResponseWriter, x *kernel.Run, failure *media.Error) delivery {
 	e := fault.ServerError(http.StatusBadGateway, failure.Code, failure.Message)
-	fault.WriteSurfaceError(w, e, "openai")
+	x.WriteSurfaceError(w, e, "openai")
 	return delivery{outcome: kernel.Outcome{Err: e}, status: e.Status}
 }
 
@@ -225,7 +225,7 @@ func (s surface) deliverMedia(w http.ResponseWriter, x *kernel.Run, status int, 
 	if err := rc.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
 		e := fault.ServerError(http.StatusInternalServerError, "internal_error", "The response could not be written.")
 		w.Header().Del("Content-Length")
-		fault.WriteSurfaceError(w, e, "openai")
+		x.WriteSurfaceError(w, e, "openai")
 		return delivery{outcome: kernel.Outcome{Err: e}, status: e.Status}
 	}
 	w.Header().Set("Content-Type", contentType)
@@ -266,7 +266,7 @@ func (s surface) writeImageResult(w http.ResponseWriter, x *kernel.Run, status i
 	defer s.removeImages(images)
 	body, markers, failure := media.EncodeImageResponse(images)
 	if failure != nil {
-		return writeEncodingFailure(w, failure)
+		return writeEncodingFailure(w, x, failure)
 	}
 	handles := map[string]staging.Handle{}
 	index := 0
@@ -315,7 +315,7 @@ func (s surface) streamMediaArtifact(w http.ResponseWriter, x *kernel.Run, statu
 	if err != nil {
 		_ = s.spool.Remove(artifact.Handle)
 		e := fault.ServerError(http.StatusBadGateway, "media_content_unavailable", "The staged media could not be read.")
-		fault.WriteSurfaceError(w, e, "openai")
+		x.WriteSurfaceError(w, e, "openai")
 		return delivery{outcome: kernel.Outcome{Err: e}, status: e.Status}
 	}
 	defer func() { _ = s.spool.Remove(artifact.Handle) }()

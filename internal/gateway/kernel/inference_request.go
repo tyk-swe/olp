@@ -119,8 +119,7 @@ func (q inferenceRequest) writeError(e *fault.Error) {
 		copy.NoRetry = true
 		e = &copy
 	}
-	q.x.ErrorHeaders(q.w.Header())
-	fault.WriteSurfaceError(q.w, e, q.x.Identity.clientSurface())
+	q.x.WriteSurfaceError(q.w, e, q.x.Identity.clientSurface())
 }
 
 func (q inferenceRequest) refuse(e *fault.Error) {

@@ -234,8 +234,7 @@ func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Run) (
 		}
 		// A cancelled client has no status to receive and nothing to read.
 		if e.Status > 0 {
-			x.ErrorHeaders(w.Header())
-			fault.WriteSurfaceError(w, e, x.Identity.clientSurface())
+			x.WriteSurfaceError(w, e, x.Identity.clientSurface())
 		}
 		return &Outcome{Err: e, Cancelled: e.Status == 0}, e.Status
 	}

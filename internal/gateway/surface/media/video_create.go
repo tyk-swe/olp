@@ -115,7 +115,7 @@ func (s surface) submitVideo(ctx context.Context, w http.ResponseWriter, x *kern
 	}
 	if attachErr := s.attachCreated(commitCtx, x, reserved, result); attachErr != nil {
 		defer s.kernel.Settle.Finish(x, &kernel.Outcome{Err: attachErr, Committed: true}, attachErr.Status)
-		fault.WriteSurfaceError(w, attachErr, "openai")
+		x.WriteSurfaceError(w, attachErr, "openai")
 		return
 	}
 	delivered := s.writeMediaResult(w, x, request, result, http.StatusCreated, reserved.ID)

@@ -86,14 +86,13 @@ func (s interactionsSurface) runTurn(w http.ResponseWriter, r *http.Request, sto
 
 func (t turn) refuse(e *fault.Error) {
 	t.x.Accounting.Failure, t.end.status = e, e.Status
-	t.x.ErrorHeaders(t.w.Header())
 	if !t.x.Caller.ResourceCall() && t.x.Accounting.Dispatched() && t.x.Plan.Strict() && e.Status >= 500 {
 		final := *e
 		final.NoRetry = true
-		fault.WriteSurfaceError(t.w, &final, "gemini")
+		t.x.WriteSurfaceError(t.w, &final, "gemini")
 		return
 	}
-	fault.WriteSurfaceError(t.w, e, "gemini")
+	t.x.WriteSurfaceError(t.w, e, "gemini")
 }
 
 func (t turn) supports(provider *routing.Provider, model string) bool {
