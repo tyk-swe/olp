@@ -602,3 +602,47 @@ func TestNativeMessagesStripsCarrier(t *testing.T) {
 		t.Fatalf("paid body %s rewritten %t, err %v", paid, rewritten, err)
 	}
 }
+
+func BenchmarkCodeTranslateResponses(b *testing.B) {
+	attempt := &codeAttempt{attemptSpec: attemptSpec{model: "route", endpoint: adapter.Endpoint{Protocol: code.ProtocolResponses}}}
+	request := httptest.NewRequest("POST", "/code/route/chat/completions", nil)
+	body := []byte(`{"model":"route","messages":[{"role":"system","content":"help"}` +
+		strings.Repeat(`,{"role":"user","content":"`+strings.Repeat("x", 2048)+`"},{"role":"assistant","content":"ok"}`, 128) +
+		`,{"role":"user","content":"next"}]}`)
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := codeTranslate(attempt, request, wire.Chat, body); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestCodeTranslationDocumentValidation(t *testing.T) {
+	t.Parallel()
+	for _, family := range []wire.Format{wire.Chat, wire.Anthropic, wire.Responses} {
+		for _, raw := range []string{`[]`, `{"model":"other","messages":[{"role":"user","content":"hi"}],"input":"hi","max_tokens":20}`} {
+			doc, err := oif.ParseJSONString(raw, oif.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := protocols.ParseDocumentForModel(family, doc, "route"); err == nil {
+				t.Fatalf("%s accepted %s", family, raw)
+			}
+		}
+	}
+	// Test using a small source cap instead of allocating a maximum-size request.
+	const raw = `{"input":[{"role":"system","content":"hi"}]}`
+	doc, err := oif.ParseJSONString(raw, oif.Limits{MaxBytes: len(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	codecDoc, err := doc.WithDefaultByteLimit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, err := upstreamEnvelope(&codeAttempt{}, nil, wire.Responses, codecDoc)
+	if err != nil || !strings.Contains(string(body), `"role":"developer"`) || len(body) <= len(raw) || doc.Limits().MaxBytes != len(raw) {
+		t.Fatalf("envelope %s, original cap %d, error %v", body, doc.Limits().MaxBytes, err)
+	}
+}

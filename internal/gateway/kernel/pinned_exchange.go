@@ -241,6 +241,7 @@ func (s *Retained) beginPinned(ctx context.Context, x *Run, p *Pin, method strin
 	}
 	exchange.bound = s.services.bindExchange(x, &p.Provider, p.Slot, p.Model, p.Provider.Connector(), &exchange.state)
 	x.Accounting.facts = append(x.Accounting.facts, fact)
+	x.Accounting.attemptCount, x.Accounting.attemptVendor, x.Accounting.attemptModel = fact.Ordinal, fact.VendorID, fact.UpstreamModel
 	x.Bindings.pinned = append(x.Bindings.pinned, exchange)
 	if exchange.hold != nil {
 		exchange.hold.pinned = append(exchange.hold.pinned, exchange)

@@ -159,7 +159,7 @@ func (run attemptRun) fail(fact events.AttemptFact, parallel *guardeval.Parallel
 		failed.Interaction.UpstreamState = f.Acceptance
 	}
 	failed.Class = f.class
-	if failed.LocalRefusal || f.class == classPolicy {
+	if failed.LocalRefusal || f.class == classPolicy || f.class == classGuardrailBlocked {
 		failed.ProviderRequestID = ""
 	}
 	if end.delivered != "" {

@@ -47,6 +47,7 @@ type State struct {
 	size                     int
 	storedBytes              int
 	target                   string
+	route                    string
 	metadata                 entryMetadata
 	budgetCost, budgetCharge string
 }
@@ -308,15 +309,23 @@ func (s *Service) Store(c *State, operation string, facts []events.AttemptFact, 
 		return
 	}
 	metadata, _ := json.Marshal(entryMetadata{Usage: f.Usage, ProviderID: f.ProviderID, ProviderRevisionID: f.ProviderRevisionID, UpstreamModel: f.UpstreamModel, UsageComplete: f.UsageComplete})
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	if err := s.backend.Put(ctx, c.ticket, cache.Entry{Body: c.body, Frames: c.frames, Metadata: metadata}, c.policy, c.controls, c.vector); err != nil {
-		if !errors.Is(err, cache.ErrNotStored) {
-			c.backendIssue = true
-		}
-	} else {
-		c.storedBytes = len(c.body) + c.size
+	if len(c.body)+c.size > c.policy.MaxEntryBytes {
+		return
 	}
+	if s.writes != nil {
+		s.writes.submit(s.backend, c, metadata)
+		return
+	}
+	c.storedBytes, c.backendIssue = storeEntry(context.Background(), s.backend, c, metadata)
+}
+
+func storeEntry(parent context.Context, backend *cache.Store, c *State, metadata []byte) (int, bool) {
+	ctx, cancel := context.WithTimeout(parent, 100*time.Millisecond)
+	defer cancel()
+	if err := backend.Put(ctx, c.ticket, cache.Entry{Body: c.body, Frames: c.frames, Metadata: metadata}, c.policy, c.controls, c.vector); err != nil {
+		return 0, !errors.Is(err, cache.ErrNotStored)
+	}
+	return len(c.body) + c.size, false
 }
 
 // Semantic matching varies only the final user text; everything else, including

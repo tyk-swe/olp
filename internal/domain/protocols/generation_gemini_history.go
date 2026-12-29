@@ -75,7 +75,9 @@ func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMs
 		if i+1 < len(messages) && sameGeminiStep(m, messages[i+1]) {
 			continue
 		}
-		contents = append(contents, gemContentMsg{Role: role, Parts: pending})
+		if len(pending) > 0 {
+			contents = append(contents, gemContentMsg{Role: role, Parts: pending})
+		}
 		pending = nil
 	}
 	return contents, system, nil

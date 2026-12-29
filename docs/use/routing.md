@@ -190,7 +190,37 @@ The following replacement body for `PUT /api/v1/routes/{route_id}` assumes the n
 
 ### Fallbacks
 
-`fallbacks` lists up to four routes in order, triggered on `exhausted`, `context_window`, `content_filter` (typed upstream refusal, terminal within the route without health penalty), `rate_limit`, or `budget` (supply cap). The caller still sees the named route in `model`, must be authorized for the fallback route, and shares the named route's overall deadline and attempt budget. Requests never fall back after stream commitment, ambiguous resource creation, or pinned/stateful calls. Publication refuses route graphs (fallbacks plus selector delegation) that cycle (`route_graph_cycle`), cross projects (`route_graph_project_mismatch`), exceed depth 3 (`route_graph_too_deep`), allow a strict route to delegate to a transformed route (`route_graph_fidelity_mismatch`), or reference an inactive route (`route_reference_unknown`).
+`fallbacks` lists up to four routes in order, triggered on `exhausted`, `context_window`, `content_filter` (typed upstream refusal, terminal within the route without health penalty), `rate_limit`, `guardrail_blocked`, or `budget` (supply cap). The caller still sees the named route in `model`, must be authorized for the fallback route, and shares the named route's overall deadline and attempt budget. Requests never fall back after stream commitment, ambiguous resource creation, or pinned/stateful calls. Publication refuses route graphs (fallbacks plus selector delegation) that cycle (`route_graph_cycle`), cross projects (`route_graph_project_mismatch`), exceed depth 3 (`route_graph_too_deep`), allow a strict route to delegate to a transformed route (`route_graph_fidelity_mismatch`), or reference an inactive route (`route_reference_unknown`).
+
+A route can explicitly retry a blocked generation once and then try a backup
+by including these fields in its behavior.
+
+```json
+{
+  "retry": {
+    "guardrail_blocked": {
+      "max_retries": 1,
+      "base_backoff_ms": 100,
+      "max_backoff_ms": 500,
+      "respect_retry_after": false
+    }
+  },
+  "fallbacks": [{"route": "safe-backup", "on": ["guardrail_blocked"]}]
+}
+```
+
+Recovery applies only when a guardrail positively blocks stateless generation
+output before any response bytes reach the caller. Each retry uses the same
+credential slot and consumes the shared attempt and time budgets. The backup
+and every subsequent route or selector delegate must have the same effective
+guardrail entries for this key, in the same order, with identical revisions,
+actions and enforcement settings. The gateway checks the replacement output
+again. A block alone never triggers `exhausted` or automatic target rotation.
+
+Input blocks, failed-closed checks, pinned calls, retained writes, gateway
+tool workflows and already committed streams remain terminal. Every provider
+attempt can incur costs. Set `max_attempts` high enough to cover the initial
+call, retries and any fallback.
 
 A key’s `budget_fallbacks` can route around an exhausted [per-model cost limit](access.md#limits-by-model). For example, `"budget_fallbacks": {"vendor/model": ["assistant-backup", "team/assistant"]}` tries those destinations in order before the route’s own fallbacks. Use up to 100 upstream model identifiers, each with 1 to 4 distinct concrete route names in the key’s project. A concrete name can match a wildcard route. The gateway skips unauthorized destinations. A soft limit that allows the request to proceed does not trigger a fallback.
 
@@ -206,7 +236,7 @@ An `attribution` predicate tests the labels resolved by project and API key poli
 
 ### Retry policy, session affinity, shadow targets, and route spend caps
 
-- **Retry policy**: `retry` configures per-class (`connect`, `timeout`, `rate_limit`, `upstream_server`) same-slot retries (`max_retries` up to 10, `base_backoff_ms`/`max_backoff_ms` up to 60s with full jitter, `respect_retry_after`). Stops on circuit open, stream commit, or ambiguous creation; slot cools down only after retries exhaust.
+- **Retry policy**: `retry` configures per-class (`connect`, `timeout`, `rate_limit`, `upstream_server`, `guardrail_blocked`) same-slot retries (`max_retries` up to 10, `base_backoff_ms`/`max_backoff_ms` up to 60s with full jitter, `respect_retry_after`). Stops on circuit open, stream commit, or ambiguous creation; slot cools down only after retries exhaust.
 - **Session affinity**: `affinity` hashes an attribution label (`{"source": "label", "label": "session"}`) or dialect cache key (`{"source": "cache_key"}`, e.g. `prompt_cache_key`) into the rendezvous seed to improve provider prompt-cache hit rates without gateway session state.
 - **Shadow targets**: `{"shadow": {"sample_rate": 0.05}}` mirrors sampled stateless generation, embeddings and rerank requests after caller completion. Requests with reasoning history are excluded. Mirrors count toward the route and are dropped when `OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS` is full. Compare attempts via `GET /api/v1/usage/shadow-experiments`. Every route needs at least one serving target.
 - **Route spend caps**: `budget` sets route-wide `daily_cost_limit` and `monthly_cost_limit`; exhaustion excludes the route (`route_budget_exhausted`), can trigger a `budget` fallback, or returns `503 supply_budget_exhausted`.

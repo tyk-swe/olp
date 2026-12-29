@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/resources/adminlist"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -218,6 +219,179 @@ func TestBuildBoundedPreview(t *testing.T) {
 	_, err = buildBoundedPreview(context.Background(), strings.NewReader(oversized), "output", 5, nil, "gpt-batch")
 	if !errors.Is(err, batches.ErrLineTooLarge) {
 		t.Fatalf("expected ErrLineTooLarge for unterminated oversized line, got %v", err)
+	}
+}
+
+func TestHandlerErrorPrecedence(t *testing.T) {
+	t.Parallel()
+	// Nil Access ensures any unexpected database lookup panics instead of passing silently.
+	a := &API{}
+	p := authz.Principal{AllProjects: true}
+	validID := uuid.New().String()
+
+	newReq := func(method, target, jobID string, headers map[string]string) *http.Request {
+		req := httptest.NewRequest(method, target, nil)
+		req.SetPathValue("job_id", jobID)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		return req
+	}
+
+	cases := []struct {
+		name       string
+		call       func() error
+		wantStatus int
+		wantCode   string
+		wantField  string
+	}{
+		{
+			name: "get invalid job_id",
+			call: func() error {
+				_, err := a.get(newReq(http.MethodGet, "/api/v1/batch-jobs/bad", "bad", nil), p)
+				return err
+			},
+			wantStatus: http.StatusNotFound, wantCode: "not_found",
+		},
+		{
+			name: "refresh invalid job_id",
+			call: func() error {
+				_, err := a.refresh(newReq(http.MethodPost, "/api/v1/batch-jobs/bad/refresh", "bad", nil), p)
+				return err
+			},
+			wantStatus: http.StatusNotFound, wantCode: "not_found",
+		},
+		{
+			name: "cancel invalid job_id",
+			call: func() error {
+				_, err := a.cancel(newReq(http.MethodPost, "/api/v1/batch-jobs/bad/cancel", "bad", nil), p)
+				return err
+			},
+			wantStatus: http.StatusNotFound, wantCode: "not_found",
+		},
+		{
+			name: "preview invalid job_id precedes invalid stream and limit",
+			call: func() error {
+				_, err := a.preview(newReq(http.MethodGet, "/api/v1/batch-jobs/bad/preview?stream=nope&limit=999", "bad", nil), p)
+				return err
+			},
+			wantStatus: http.StatusNotFound, wantCode: "not_found",
+		},
+		{
+			name: "preview invalid stream precedes invalid limit and db lookup",
+			call: func() error {
+				_, err := a.preview(newReq(http.MethodGet, "/api/v1/batch-jobs/"+validID+"/preview?stream=nope&limit=999", validID, nil), p)
+				return err
+			},
+			wantStatus: http.StatusUnprocessableEntity, wantCode: "validation_failed", wantField: "stream",
+		},
+		{
+			name: "preview invalid limit precedes db lookup",
+			call: func() error {
+				_, err := a.preview(newReq(http.MethodGet, "/api/v1/batch-jobs/"+validID+"/preview?stream=output&limit=999", validID, nil), p)
+				return err
+			},
+			wantStatus: http.StatusUnprocessableEntity, wantCode: "validation_failed", wantField: "limit",
+		},
+		{
+			name: "content invalid job_id precedes invalid stream",
+			call: func() error {
+				return a.content(httptest.NewRecorder(), newReq(http.MethodGet, "/api/v1/batch-jobs/bad/content?stream=nope", "bad", nil), p)
+			},
+			wantStatus: http.StatusNotFound, wantCode: "not_found",
+		},
+		{
+			name: "content invalid stream precedes db lookup",
+			call: func() error {
+				return a.content(httptest.NewRecorder(), newReq(http.MethodGet, "/api/v1/batch-jobs/"+validID+"/content?stream=nope", validID, nil), p)
+			},
+			wantStatus: http.StatusUnprocessableEntity, wantCode: "validation_failed", wantField: "stream",
+		},
+		{
+			name: "retry invalid job_id precedes missing Idempotency-Key",
+			call: func() error {
+				_, err := a.retry(newReq(http.MethodPost, "/api/v1/batch-jobs/bad/retry", "bad", nil), p)
+				return err
+			},
+			wantStatus: http.StatusNotFound, wantCode: "not_found",
+		},
+		{
+			name: "retry missing Idempotency-Key precedes db lookup",
+			call: func() error {
+				_, err := a.retry(newReq(http.MethodPost, "/api/v1/batch-jobs/"+validID+"/retry", validID, nil), p)
+				return err
+			},
+			wantStatus: http.StatusUnprocessableEntity, wantCode: "validation_failed", wantField: "Idempotency-Key",
+		},
+		{
+			name: "retry oversized Idempotency-Key precedes db lookup",
+			call: func() error {
+				req := newReq(http.MethodPost, "/api/v1/batch-jobs/"+validID+"/retry", validID, map[string]string{
+					"Idempotency-Key": strings.Repeat("k", 257),
+				})
+				_, err := a.retry(req, p)
+				return err
+			},
+			wantStatus: http.StatusUnprocessableEntity, wantCode: "validation_failed", wantField: "Idempotency-Key",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := tc.call()
+			var prob *problem.Problem
+			if !errors.As(err, &prob) {
+				t.Fatalf("expected *problem.Problem, got %T (%v)", err, err)
+			}
+			if prob.Status != tc.wantStatus || prob.Code != tc.wantCode || prob.Field != tc.wantField {
+				t.Fatalf("got problem{status=%d code=%q field=%q}, want {status=%d code=%q field=%q}",
+					prob.Status, prob.Code, prob.Field, tc.wantStatus, tc.wantCode, tc.wantField)
+			}
+		})
+	}
+}
+
+func TestCheckJobProjectScope(t *testing.T) {
+	t.Parallel()
+	projA := uuid.New()
+	projB := uuid.New()
+
+	cases := []struct {
+		name       string
+		projectID  *uuid.UUID
+		principal  authz.Principal
+		need       authz.Need
+		wantStatus int
+		wantCode   string
+	}{
+		{name: "all projects allows unassigned view", principal: authz.Principal{AllProjects: true}, need: authz.View},
+		{name: "all projects allows unassigned change", principal: authz.Principal{AllProjects: true}, need: authz.Change},
+		{name: "viewer allows assigned view", projectID: &projA, principal: authz.Principal{Projects: map[string]string{projA.String(): "viewer"}}, need: authz.View},
+		{name: "viewer denied assigned change", projectID: &projA, principal: authz.Principal{Projects: map[string]string{projA.String(): "viewer"}}, need: authz.Change, wantStatus: http.StatusForbidden, wantCode: "permission_denied"},
+		{name: "manager allows assigned change", projectID: &projA, principal: authz.Principal{Projects: map[string]string{projA.String(): "manager"}}, need: authz.Change},
+		{name: "other project returns not_found", projectID: &projB, principal: authz.Principal{Projects: map[string]string{projA.String(): "manager"}}, need: authz.View, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+		{name: "unassigned job returns not_found for scoped principal", principal: authz.Principal{Projects: map[string]string{projA.String(): "manager"}}, need: authz.View, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := checkJobProjectScope(batchJobRecord{projectID: tc.projectID}, tc.principal, tc.need)
+			if tc.wantStatus == 0 {
+				if err != nil {
+					t.Fatalf("expected nil error, got %v", err)
+				}
+				return
+			}
+			var prob *problem.Problem
+			if !errors.As(err, &prob) {
+				t.Fatalf("expected *problem.Problem, got %T (%v)", err, err)
+			}
+			if prob.Status != tc.wantStatus || prob.Code != tc.wantCode {
+				t.Fatalf("got problem{status=%d code=%q}, want {status=%d code=%q}", prob.Status, prob.Code, tc.wantStatus, tc.wantCode)
+			}
+		})
 	}
 }
 

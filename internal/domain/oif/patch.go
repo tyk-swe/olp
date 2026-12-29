@@ -326,6 +326,26 @@ func (p *patcher) objectMembers(v Value, path string, touched map[string]string)
 	}
 }
 
+// Subdocument makes this value the root of a document. It shares immutable
+// source text and rebases byte offsets and child indexes without parsing again.
+func (v Value) Subdocument() (Document, error) {
+	if v.data == nil {
+		return Document{}, errors.New("missing source")
+	}
+	start, end := v.Bounds()
+	src := v.data
+	p := patcher{
+		limits:   src.limits,
+		nodes:    make([]node, 0, min(len(src.nodes), end-start)),
+		members:  make([]member, 0, min(len(src.members), (end-start)/4)),
+		elements: make([]int32, 0, min(len(src.elements), (end-start)/2)),
+	}
+	if _, err := p.copySubtree(src, v.index, -start, 0); err != nil {
+		return Document{}, err
+	}
+	return Document{data: &document{raw: src.raw[start:end], nodes: p.nodes, members: p.members, elements: p.elements, limits: src.limits}}, nil
+}
+
 func (p *patcher) copySubtree(src *document, srcIdx, byteDelta, depth int) (int, error) {
 	if depth > p.limits.MaxDepth {
 		return 0, &SourceError{Code: "depth_limit"}

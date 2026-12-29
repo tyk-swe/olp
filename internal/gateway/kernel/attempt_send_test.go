@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
@@ -532,7 +533,7 @@ func TestRealtimeDialConnectorRejectionParsing(t *testing.T) {
 			status:     http.StatusBadRequest,
 			headers:    http.Header{"X-Amzn-Errortype": {"com.amazonaws.bedrock#ThrottlingException"}, "Retry-After": {"6"}},
 			body:       `{"message":"Throttled duplex-secret-token"}`,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusTooManyRequests,
 			wantClass:  classRateLimit,
 			wantCode:   "ThrottlingException",
 			wantRetry:  6 * time.Second,
@@ -544,9 +545,9 @@ func TestRealtimeDialConnectorRejectionParsing(t *testing.T) {
 			status:     http.StatusForbidden,
 			headers:    http.Header{"X-Amzn-Errortype": {"AccessDeniedException:"}},
 			body:       `{"Message":"Denied duplex-secret-token"}`,
-			wantStatus: http.StatusForbidden,
+			wantStatus: http.StatusBadGateway,
 			wantClass:  ClassCredential,
-			wantCode:   "AccessDeniedException",
+			wantCode:   "upstream_permission_denied",
 		},
 		{
 			name:       "bedrock ValidationException",
@@ -602,8 +603,13 @@ func TestRealtimeDialConnectorRejectionParsing(t *testing.T) {
 			if fact == nil || fact.Class != tc.wantClass {
 				t.Fatalf("fact = %+v, want class %q", fact, tc.wantClass)
 			}
-			if tc.wantRetry > 0 && (fact.RetryAfter == nil || *fact.RetryAfter != tc.wantRetry) {
-				t.Fatalf("fact.RetryAfter = %v, want %v", fact.RetryAfter, tc.wantRetry)
+			if tc.wantRetry > 0 {
+				if fact.RetryAfter == nil || *fact.RetryAfter != tc.wantRetry {
+					t.Fatalf("fact.RetryAfter = %v, want %v", fact.RetryAfter, tc.wantRetry)
+				}
+				if faultErr.RetryAfter != tc.wantRetry {
+					t.Fatalf("faultErr.RetryAfter = %v, want %v", faultErr.RetryAfter, tc.wantRetry)
+				}
 			}
 		})
 	}
@@ -768,4 +774,249 @@ func TestAttemptAcceptVendorErrorEnvelopeRejections(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpstreamErrorUnifiesAttemptFailureFault(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil failure defaults to 502", func(t *testing.T) {
+		t.Parallel()
+		got := UpstreamError(nil)
+		if got.Status != http.StatusBadGateway || got.Code != "upstream_error" {
+			t.Fatalf("UpstreamError(nil) = %+v, want 502 upstream_error", got)
+		}
+	})
+
+	t.Run("rate limit preserves RetryAfter and writes header", func(t *testing.T) {
+		t.Parallel()
+		got := UpstreamError(&AttemptFailure{
+			class:      classRateLimit,
+			Status:     http.StatusTooManyRequests,
+			retryAfter: 9 * time.Second,
+		})
+		if got.Status != http.StatusTooManyRequests || got.RetryAfter != 9*time.Second {
+			t.Fatalf("UpstreamError(rate_limit) = %+v, want 429 with 9s RetryAfter", got)
+		}
+		rec := httptest.NewRecorder()
+		fault.WriteSurfaceError(rec, got, "bedrock")
+		if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "9" || rec.Header().Get("X-Amzn-Errortype") != "ThrottlingException" {
+			t.Fatalf("WriteSurfaceError = status %d headers %v", rec.Code, rec.Header())
+		}
+	})
+
+	t.Run("bodyless 503 preserves RetryAfter and maps to Bedrock ServiceUnavailableException", func(t *testing.T) {
+		t.Parallel()
+		failure := &AttemptFailure{
+			class:      ClassUpstreamServer,
+			Status:     http.StatusServiceUnavailable,
+			retryAfter: 12 * time.Second,
+		}
+		if direct := failure.Fault(); direct.RetryAfter != 12*time.Second {
+			t.Fatalf("Fault().RetryAfter = %v, want 12s", direct.RetryAfter)
+		}
+		got := UpstreamError(failure)
+		if got.Status != http.StatusBadGateway || got.Code != "upstream_unavailable" || got.RetryAfter != 12*time.Second {
+			t.Fatalf("UpstreamError(503) = %+v, want 502 upstream_unavailable RetryAfter=12s", got)
+		}
+		rec := httptest.NewRecorder()
+		fault.WriteSurfaceError(rec, got, "bedrock")
+		if rec.Header().Get("Retry-After") != "12" || rec.Header().Get("X-Amzn-Errortype") != "ServiceUnavailableException" {
+			t.Fatalf("WriteSurfaceError(503) headers = %v", rec.Header())
+		}
+	})
+
+	t.Run("500 ClassUpstreamServer does not carry RetryAfter", func(t *testing.T) {
+		t.Parallel()
+		got := (&AttemptFailure{
+			class:      ClassUpstreamServer,
+			Status:     http.StatusInternalServerError,
+			retryAfter: 5 * time.Second,
+		}).Fault()
+		if got.RetryAfter != 0 {
+			t.Fatalf("500 Fault().RetryAfter = %v, want 0", got.RetryAfter)
+		}
+	})
+
+	t.Run("credential 401 and 403 isolate provider auth errors", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			status   int
+			wantCode string
+		}{
+			{http.StatusUnauthorized, "upstream_authentication_failed"},
+			{http.StatusForbidden, "upstream_permission_denied"},
+		} {
+			got := UpstreamError(&AttemptFailure{
+				class:  ClassCredential,
+				Status: tc.status,
+				upstream: &wire.UpstreamError{
+					Type:    "authentication_error",
+					Code:    "AccessDeniedException",
+					Message: "provider key expired",
+				},
+			})
+			if got.Status != http.StatusBadGateway || got.Code != tc.wantCode || strings.Contains(got.Message, "provider key") {
+				t.Fatalf("status %d -> %+v, want 502 %s without upstream message", tc.status, got, tc.wantCode)
+			}
+			rec := httptest.NewRecorder()
+			fault.WriteSurfaceError(rec, got, "bedrock")
+			if rec.Header().Get("X-Amzn-Errortype") != "InternalServerException" {
+				t.Fatalf("status %d Bedrock header = %q, want InternalServerException", tc.status, rec.Header().Get("X-Amzn-Errortype"))
+			}
+		}
+	})
+
+	t.Run("timeout maps to 504 gateway_timeout and Bedrock ModelTimeoutException", func(t *testing.T) {
+		t.Parallel()
+		got := UpstreamError(&AttemptFailure{class: ClassTimeout})
+		if got.Status != http.StatusGatewayTimeout || got.Code != "gateway_timeout" {
+			t.Fatalf("UpstreamError(timeout) = %+v, want 504 gateway_timeout", got)
+		}
+		rec := httptest.NewRecorder()
+		fault.WriteSurfaceError(rec, got, "bedrock")
+		if rec.Code != http.StatusGatewayTimeout || rec.Header().Get("X-Amzn-Errortype") != "ModelTimeoutException" {
+			t.Fatalf("WriteSurfaceError(timeout) = %d headers %v", rec.Code, rec.Header())
+		}
+	})
+
+	t.Run("forwardable 4xx preserves safe upstream metadata and guards status 0", func(t *testing.T) {
+		t.Parallel()
+		got := UpstreamError(&AttemptFailure{
+			class:  ClassUpstreamClient,
+			Status: http.StatusUnprocessableEntity,
+			upstream: &wire.UpstreamError{
+				Type:    "invalid_request_error",
+				Code:    "invalid_file",
+				Message: "file format unsupported",
+				Param:   "file",
+			},
+		})
+		if got.Status != http.StatusUnprocessableEntity || got.Type != "invalid_request_error" || got.Code != "invalid_file" || got.Message != "file format unsupported" || got.Param == nil || *got.Param != "file" {
+			t.Fatalf("UpstreamError(422) = %+v", got)
+		}
+
+		zeroClient := UpstreamError(&AttemptFailure{
+			class:    ClassUpstreamClient,
+			Status:   0,
+			upstream: &wire.UpstreamError{Code: "bad", Message: "bad"},
+		})
+		if zeroClient.Status != http.StatusBadGateway {
+			t.Fatalf("UpstreamError(client status 0) = %+v, want 502", zeroClient)
+		}
+
+		cancelled := UpstreamError(&AttemptFailure{class: ClassCancelled})
+		if cancelled.Status != http.StatusBadGateway {
+			t.Fatalf("UpstreamError(cancelled) = %+v, want non-zero 502", cancelled)
+		}
+	})
+
+	t.Run("preserves canonical PascalCase Bedrock exception code and NoRetry", func(t *testing.T) {
+		t.Parallel()
+		got := UpstreamError(&AttemptFailure{
+			class:   ClassUpstreamServer,
+			Status:  http.StatusInternalServerError,
+			noRetry: true,
+			upstream: &wire.UpstreamError{
+				Code:    "ModelErrorException",
+				Message: "model invocation failed",
+			},
+		})
+		if got.Status != http.StatusBadGateway || got.Code != "ModelErrorException" || got.Message != "model invocation failed" || !got.NoRetry {
+			t.Fatalf("UpstreamError(ModelErrorException) = %+v", got)
+		}
+		rec := httptest.NewRecorder()
+		fault.WriteSurfaceError(rec, got, "bedrock")
+		if rec.Header().Get("X-Amzn-Errortype") != "ModelErrorException" || rec.Header().Get("X-Should-Retry") != "false" {
+			t.Fatalf("WriteSurfaceError headers = %v", rec.Header())
+		}
+	})
+}
+
+func TestDuplexUpstreamErrorClassification(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1_700_000_000, 0).UTC()
+	awsSecret := []byte(`{"access_key_id":"TESTBEDROCKKEY123456","secret_access_key":"TESTBEDROCKSECRET123456","session_token":"duplex-secret-token"}`)
+
+	t.Run("RealtimeDial timeout maps to 504 gateway_timeout", func(t *testing.T) {
+		t.Parallel()
+		block := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-block:
+			case <-r.Context().Done():
+			}
+		}))
+		t.Cleanup(func() {
+			close(block)
+			srv.Close()
+		})
+		k, pin := newRejectionTestPin(t, connectors.KindBedrock, "bedrock-invoke", srv.URL, awsSecret, now)
+		x := k.Entry.SessionCall(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/realtime", nil), wire.Realtime, "realtime")
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+		_, faultErr := k.Sessions.RealtimeDial(ctx, x, pin, wsURL)
+		if faultErr == nil || faultErr.Status != http.StatusGatewayTimeout || faultErr.Code != "gateway_timeout" {
+			t.Fatalf("RealtimeDial timeout fault = %+v, want 504 gateway_timeout", faultErr)
+		}
+	})
+
+	t.Run("BeginSessionCreate maps 401 credential and 429 retry-after via parseUpstreamRejection class", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			status     int
+			headers    http.Header
+			body       string
+			wantStatus int
+			wantCode   string
+			wantRetry  time.Duration
+		}{
+			{
+				name:       "401 credential",
+				status:     http.StatusUnauthorized,
+				headers:    http.Header{"X-Amzn-Errortype": {"UnrecognizedClientException"}},
+				body:       `{"message":"bad key"}`,
+				wantStatus: http.StatusBadGateway,
+				wantCode:   "upstream_authentication_failed",
+			},
+			{
+				name:       "429 rate limit with Retry-After",
+				status:     http.StatusTooManyRequests,
+				headers:    http.Header{"X-Amzn-Errortype": {"ThrottlingException"}, "Retry-After": {"5"}},
+				body:       `{"message":"slow down"}`,
+				wantStatus: http.StatusTooManyRequests,
+				wantCode:   "ThrottlingException",
+				wantRetry:  5 * time.Second,
+			},
+			{
+				name:       "503 bodyless with Retry-After",
+				status:     http.StatusServiceUnavailable,
+				headers:    http.Header{"Retry-After": {"8"}},
+				wantStatus: http.StatusBadGateway,
+				wantCode:   "upstream_unavailable",
+				wantRetry:  8 * time.Second,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					for k, vals := range tc.headers {
+						for _, v := range vals {
+							w.Header().Add(k, v)
+						}
+					}
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.body)
+				}))
+				t.Cleanup(srv.Close)
+				k, pin := newRejectionTestPin(t, connectors.KindBedrock, "bedrock-invoke", srv.URL, awsSecret, now)
+				x := k.Entry.SessionCall(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/realtime/sessions", nil), wire.Realtime, "webrtc")
+				_, faultErr := k.Sessions.BeginSessionCreate(t.Context(), t.Context(), x, pin, "webrtc", srv.URL+"/v1/realtime/sessions", "application/json", "application/json", []byte(`{}`))
+				if faultErr == nil || faultErr.Status != tc.wantStatus || faultErr.Code != tc.wantCode || faultErr.RetryAfter != tc.wantRetry {
+					t.Fatalf("BeginSessionCreate fault = %+v, want status=%d code=%q retry=%v", faultErr, tc.wantStatus, tc.wantCode, tc.wantRetry)
+				}
+			})
+		}
+	})
 }

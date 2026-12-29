@@ -41,7 +41,7 @@ func (y retainedReply) fail(err *fault.Error) {
 	}
 	y.x.Accounting.Failure = refusal
 	y.end.status = refusal.Status
-	fault.WriteSurfaceError(y.w, refusal, y.surface)
+	y.x.WriteSurfaceError(y.w, refusal, y.surface)
 }
 
 type retainedInput struct {

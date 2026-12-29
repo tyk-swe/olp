@@ -409,3 +409,26 @@ func BenchmarkViewRealtimeTemplate(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkProjectRouteSlugs(b *testing.B) {
+	for _, otherRoutes := range []int{0, 100, 10000} {
+		b.Run(fmt.Sprintf("other_routes_%d", otherRoutes), func(b *testing.B) {
+			project, other := "mine", "other"
+			snapshot := &Snapshot{Routes: map[string]Route{"visible": {Slug: "visible", ProjectID: &project}}}
+			for i := range otherRoutes {
+				slug := fmt.Sprintf("route-%d", i)
+				snapshot.Routes[slug] = Route{Slug: slug, ProjectID: &other}
+			}
+			snapshot.compileRouteArtifacts()
+			view := snapshot.ReadOnly()
+			b.ReportAllocs()
+			for b.Loop() {
+				for slug := range view.ProjectRouteSlugs(&project, nil) {
+					if slug != "visible" {
+						b.Fatal(slug)
+					}
+				}
+			}
+		})
+	}
+}

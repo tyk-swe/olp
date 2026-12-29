@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,8 +120,7 @@ func (q inferenceRequest) writeError(e *fault.Error) {
 		copy.NoRetry = true
 		e = &copy
 	}
-	q.x.ErrorHeaders(q.w.Header())
-	fault.WriteSurfaceError(q.w, e, q.x.Identity.clientSurface())
+	q.x.WriteSurfaceError(q.w, e, q.x.Identity.clientSurface())
 }
 
 func (q inferenceRequest) refuse(e *fault.Error) {
@@ -513,6 +513,7 @@ func (q inferenceRequest) referenced(body []byte, doc oif.Document) ([]byte, oif
 func (x *Run) deliverJSON(w http.ResponseWriter, control *http.ResponseController, body []byte, out *Outcome, now func() time.Time) {
 	w.Header().Set("Content-Type", "application/json")
 	x.ResponseHeaders(w.Header(), false)
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)
 	out.Committed = true
 	fact := x.Accounting.LastAttemptFact()

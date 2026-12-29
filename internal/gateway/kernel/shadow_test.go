@@ -16,7 +16,7 @@ import (
 func TestShadowInputUsesRouteGuardrails(t *testing.T) {
 	t.Parallel()
 	metrics := telemetry.NewBusinessMetrics(1000, nil)
-	h := newHarness(t, Config{}, Options{Business: metrics})
+	h, wait := harnessWithCompletion(t, Config{}, Options{Business: metrics})
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		route := s.Routes[routeSlug]
 		route.Targets = slices.Clone(route.Targets)
@@ -38,6 +38,7 @@ func TestShadowInputUsesRouteGuardrails(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("primary response = %d %v", resp.StatusCode, body)
 	}
+	wait()
 	if err := h.gateway.Services.DrainShadows(t.Context()); err != nil {
 		t.Fatal(err)
 	}

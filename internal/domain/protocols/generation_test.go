@@ -1111,6 +1111,12 @@ func TestAnthropicToolChoiceEncoding(t *testing.T) {
 			want:      `{"type":"tool","name":"clock","disable_parallel_tool_use":false}`,
 		},
 		{
+			name:      "undeclared named function is rejected",
+			withTools: true,
+			extra:     `"tool_choice":{"type":"function","function":{"name":"weather"}}`,
+			wantParam: "unknown named tool",
+		},
+		{
 			name:      "omitted tool_choice with parallel_tool_calls false synthesizes auto",
 			withTools: true,
 			extra:     `"parallel_tool_calls":false`,
@@ -1193,6 +1199,162 @@ func TestAnthropicToolChoiceEncoding(t *testing.T) {
 				t.Fatalf("expected tool_choice %s, got absent in %s", tc.want, encoded)
 			}
 			requireMediaPart(t, got.Bytes(), tc.want)
+		})
+	}
+
+	// Direct encoder validation for malformed and invalid tool_choice values.
+	for _, tc := range []struct {
+		name      string
+		withTools bool
+		choice    string
+		wantParam string
+	}{
+		{
+			name:      "with tools wrong type is rejected",
+			withTools: true,
+			choice:    `{"type":"tool","function":{"name":"clock"}}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools missing type is rejected",
+			withTools: true,
+			choice:    `{"function":{"name":"clock"}}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools missing function object is rejected",
+			withTools: true,
+			choice:    `{"type":"function"}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools empty function name is rejected",
+			withTools: true,
+			choice:    `{"type":"function","function":{"name":""}}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools non-string function name is rejected",
+			withTools: true,
+			choice:    `{"type":"function","function":{"name":123}}`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools undeclared function name is rejected",
+			withTools: true,
+			choice:    `{"type":"function","function":{"name":"other"}}`,
+			wantParam: "unknown named tool",
+		},
+		{
+			name:      "with tools number tool_choice is rejected",
+			withTools: true,
+			choice:    `42`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools array tool_choice is rejected",
+			withTools: true,
+			choice:    `["clock"]`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "with tools unknown string tool_choice is rejected",
+			withTools: true,
+			choice:    `"bogus"`,
+			wantParam: "tool_choice",
+		},
+		{
+			name:      "no tools number tool_choice is rejected",
+			withTools: false,
+			choice:    `42`,
+			wantParam: "tool choice without tools",
+		},
+		{
+			name:      "no tools array tool_choice is rejected",
+			withTools: false,
+			choice:    `["clock"]`,
+			wantParam: "tool choice without tools",
+		},
+		{
+			name:      "no tools unknown string tool_choice is rejected",
+			withTools: false,
+			choice:    `"bogus"`,
+			wantParam: "tool choice without tools",
+		},
+	} {
+		for _, count := range []bool{false, true} {
+			name := tc.name
+			if count {
+				name += " on count"
+			}
+			t.Run(name, func(t *testing.T) {
+				gen := &Generation{
+					Messages:   []Message{{Role: "user", Parts: []Part{{Kind: PartText, Text: "hello"}}}},
+					Parameters: Object{"tool_choice": json.RawMessage(tc.choice)},
+				}
+				if tc.withTools {
+					gen.Tools = []Tool{{Name: "clock"}}
+				}
+				_, err := encodeAnthropicGeneration(gen, "served", count)
+				var refusal *wire.RequestError
+				if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != tc.wantParam {
+					t.Fatalf("want unsupported_parameter for %q, got %#v", tc.wantParam, err)
+				}
+			})
+		}
+	}
+
+	// Anthropic decoder validation for named tool_choice entries.
+	for _, tc := range []struct {
+		name      string
+		choice    string
+		want      string
+		wantParam string
+	}{
+		{
+			name:   "decode valid named tool choice",
+			choice: `{"type":"tool","name":"clock"}`,
+			want:   `{"type":"function","function":{"name":"clock"}}`,
+		},
+		{
+			name:      "decode rejects missing tool name",
+			choice:    `{"type":"tool"}`,
+			wantParam: "/tool_choice/name",
+		},
+		{
+			name:      "decode rejects empty tool name",
+			choice:    `{"type":"tool","name":""}`,
+			wantParam: "/tool_choice/name",
+		},
+		{
+			name:      "decode rejects null tool name",
+			choice:    `{"type":"tool","name":null}`,
+			wantParam: "/tool_choice/name",
+		},
+		{
+			name:      "decode rejects non-string tool name",
+			choice:    `{"type":"tool","name":123}`,
+			wantParam: "/tool_choice/name",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"model":"route","max_tokens":32,"messages":[{"role":"user","content":"hello"}],"tools":[{"name":"clock","input_schema":{"type":"object"}}],"tool_choice":` + tc.choice + `}`
+			fields, err := object(json.RawMessage(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			gen, err := decodeGeneration(wire.Anthropic, fields)
+			if tc.wantParam != "" {
+				var refusal *wire.RequestError
+				if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != tc.wantParam {
+					t.Fatalf("want unsupported_parameter for %q, got %#v", tc.wantParam, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			requireMediaPart(t, gen.Parameters["tool_choice"], tc.want)
 		})
 	}
 }
@@ -2024,5 +2186,179 @@ func TestAnthropicMessageNormalization(t *testing.T) {
 				}
 			})
 		}
+	})
+}
+
+func TestGeminiEmptyPartsAndContentValidation(t *testing.T) {
+	t.Parallel()
+
+	requireRequestErrorParam := func(t *testing.T, err error, wantParam string) {
+		t.Helper()
+		var reqErr *wire.RequestError
+		if !errors.As(err, &reqErr) || reqErr.Param != wantParam {
+			t.Fatalf("want RequestError for param %q, got %#v", wantParam, err)
+		}
+	}
+
+	t.Run("mixed empty-text turns drop empty turns on Gemini translation", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"model":"route","messages":[` +
+			`{"role":"system","content":"be concise"},` +
+			`{"role":"user","content":"one"},` +
+			`{"role":"assistant","content":""},` +
+			`{"role":"user","content":[{"type":"text","text":""}]},` +
+			`{"role":"user","content":"two"}` +
+			`]}`)
+		req, err := Parse(wire.Chat, body, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, _, err := EncodeTarget(req, wire.Gemini, "gemini", "gemini", "gemini-2.5-pro", nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		doc, err := oif.ParseJSON(encoded, oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents, ok := doc.Lookup("/contents")
+		if !ok {
+			t.Fatalf("missing /contents in %s", encoded)
+		}
+		requireMediaPart(t, contents.Bytes(), `[
+			{"role":"user","parts":[{"text":"one"}]},
+			{"role":"user","parts":[{"text":"two"}]}
+		]`)
+		sys, ok := doc.Lookup("/systemInstruction/parts")
+		if !ok {
+			t.Fatalf("missing /systemInstruction/parts in %s", encoded)
+		}
+		requireMediaPart(t, sys.Bytes(), `[{"text":"be concise"}]`)
+	})
+
+	t.Run("system-only prompts are rejected for Gemini and GeminiCount", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name   string
+			source wire.Format
+			target wire.Format
+			body   string
+		}{
+			{
+				name:   "chat to gemini",
+				source: wire.Chat,
+				target: wire.Gemini,
+				body:   `{"model":"route","messages":[{"role":"system","content":"be concise"}]}`,
+			},
+			{
+				name:   "responses to gemini",
+				source: wire.Responses,
+				target: wire.Gemini,
+				body:   `{"model":"route","input":[{"role":"system","content":"be concise"}]}`,
+			},
+			{
+				name:   "input_tokens to gemini_count",
+				source: wire.InputTokens,
+				target: wire.GeminiCount,
+				body:   `{"model":"route","input":[{"role":"system","content":"be concise"}]}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				req, err := Parse(tc.source, []byte(tc.body), "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _, err = EncodeTarget(req, tc.target, "gemini", "gemini", "gemini-2.5-pro", nil)
+				requireRequestErrorParam(t, err, "contents")
+			})
+		}
+	})
+
+	t.Run("all-empty-text messages are rejected for Gemini and GeminiCount", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name   string
+			source wire.Format
+			target wire.Format
+			body   string
+		}{
+			{
+				name:   "chat to gemini",
+				source: wire.Chat,
+				target: wire.Gemini,
+				body:   `{"model":"route","messages":[{"role":"user","content":""},{"role":"assistant","content":""}]}`,
+			},
+			{
+				name:   "input_tokens to gemini_count",
+				source: wire.InputTokens,
+				target: wire.GeminiCount,
+				body:   `{"model":"route","input":[{"role":"user","content":""}]}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				req, err := Parse(tc.source, []byte(tc.body), "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _, err = EncodeTarget(req, tc.target, "gemini", "gemini", "gemini-2.5-pro", nil)
+				requireRequestErrorParam(t, err, "contents")
+			})
+		}
+	})
+
+	t.Run("validateProfile checks Gemini, GeminiStream, and wrapped GeminiCount contents and parts", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name      string
+			family    wire.Format
+			fields    Object
+			wantParam string
+		}{
+			{
+				name:      "gemini empty contents",
+				family:    wire.Gemini,
+				fields:    Object{"contents": json.RawMessage(`[]`)},
+				wantParam: "contents",
+			},
+			{
+				name:      "gemini stream empty parts",
+				family:    wire.GeminiStream,
+				fields:    Object{"contents": json.RawMessage(`[{"role":"user","parts":[]}]`)},
+				wantParam: "contents.parts",
+			},
+			{
+				name:      "gemini count wrapped empty contents",
+				family:    wire.GeminiCount,
+				fields:    Object{"generateContentRequest": json.RawMessage(`{"model":"models/gemini-2.5-pro","contents":[]}`)},
+				wantParam: "contents",
+			},
+			{
+				name:      "gemini count wrapped empty parts",
+				family:    wire.GeminiCount,
+				fields:    Object{"generateContentRequest": json.RawMessage(`{"model":"models/gemini-2.5-pro","contents":[{"role":"user","parts":[]}]}`)},
+				wantParam: "contents.parts",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				err := validateProfile("gemini", tc.family, tc.fields)
+				requireRequestErrorParam(t, err, tc.wantParam)
+			})
+		}
+	})
+
+	t.Run("WorkflowDefinitions still serializes Gemini tool declarations with no messages", func(t *testing.T) {
+		t.Parallel()
+		rawTools, err := WorkflowDefinitions(wire.Gemini, []Tool{{
+			Name:        "lookup",
+			Description: "Look up a city",
+			Schema:      json.RawMessage(`{"type":"object","properties":{"city":{"type":"string"}}}`),
+		}})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		requireMediaPart(t, rawTools, `[{"functionDeclarations":[{"name":"lookup","description":"Look up a city","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}]`)
 	})
 }

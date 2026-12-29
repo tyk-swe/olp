@@ -39,13 +39,13 @@ func (s surface) apply(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.kernel.Settle.SettleAdmission(context.WithoutCancel(r.Context()), x)
 	applied, e := s.applyPolicy(r.Context(), w.Header(), x, in)
-	s.reply(w, applied, e)
+	s.reply(w, x, applied, e)
 	s.kernel.Settle.Finish(x, &kernel.Outcome{Err: e}, status(e))
 }
 
-func (s surface) reply(w http.ResponseWriter, applied guardrails.AppliedResult, e *fault.Error) {
+func (s surface) reply(w http.ResponseWriter, x *kernel.Run, applied guardrails.AppliedResult, e *fault.Error) {
 	if e != nil {
-		fault.WriteError(w, e)
+		x.WriteSurfaceError(w, e, "openai")
 		return
 	}
 	fault.WriteJSON(w, applied)
@@ -81,7 +81,7 @@ func (s surface) enter(w http.ResponseWriter, r *http.Request) (*kernel.Run, boo
 }
 
 func (s surface) refuse(w http.ResponseWriter, x *kernel.Run, failure *fault.Error) {
-	fault.WriteError(w, failure)
+	x.WriteSurfaceError(w, failure, "openai")
 	s.kernel.Settle.RecordRequestRejection(x, failure)
 }
 
