@@ -13,7 +13,7 @@ These two sink APIs are independent, and neither aliases or migrates the other's
 
 ## Observability sinks
 
-An observability sink defines a destination for durable facts scoped either to the installation or to a single project using the same authorization rules as notification destinations. Manage these sinks through `/api/v1/observability/sinks`.
+An observability sink defines a destination for durable facts scoped either to the installation or to a single project using the same authorization rules as notification destinations. Manage up to 1,000 of these sinks per installation through `/api/v1/observability/sinks`.
 
 | Field | Contract |
 | --- | --- |
@@ -36,7 +36,7 @@ Changing a sink destination requires explicitly replacing or removing its creden
 
 ### Test observability sink delivery
 
-Call `POST /api/v1/observability/sinks/{export_sink_id}/test` to verify connectivity and credentials synchronously against a saved observability sink without waiting for live traffic. Testing uses the same scope authorization as editing the sink (`settings` for installation-wide sinks, or `keys` plus project access for project-scoped sinks) and enforces a per-sink limit of 5 tests per minute, returning HTTP 429 (`sink_test_rate_limit`) when exceeded.
+Call `POST /api/v1/observability/sinks/{export_sink_id}/test` to verify connectivity and credentials synchronously against a saved observability sink without waiting for live traffic. Testing uses the same scope authorization as editing the sink (`settings` for installation-wide sinks, or `keys` plus project access for project-scoped sinks) and enforces a limit of 5 tests per minute per sink on each management process, returning HTTP 429 (`sink_test_rate_limit`) when exceeded.
 
 Each test sends a synthetic `olp.export_sink.test` event (`test: true`) with a 15-second delivery timeout (writing to `olp-test/YYYY-MM-DD/<event_id>.jsonl` on object stores) and leaves live delivery counters, stream cursors, and export gaps unchanged. The HTTP 200 response returns `ExportSinkTestResult` with `status` (`delivered` or `failed`), `duration_ms`, and an optional `error_code` when `status` is `failed`.
 
@@ -56,9 +56,9 @@ For browser vendor presets and interactive test controls, see [Exports in the co
 
 ## Managed export sinks
 
-A managed export sink delivers durable metadata to an operator-controlled HTTPS JSON endpoint. It supports `requests`, `attempts`, `guardrail_decisions`, `audit`, `runs`, and `trace_spans`, allowing each sink to subscribe to between 1 and 4 distinct streams. Manage these sinks through `/api/v1/sinks` or the generated management clients. An installation supports at most 64 active sinks, and active names must be unique inside their installation or project scope.
+A managed export sink delivers durable metadata to an operator-controlled HTTPS JSON endpoint. It supports `requests`, `attempts`, `guardrail_decisions`, `audit`, `runs`, and `trace_spans`, allowing each sink to subscribe to between 1 and 6 distinct streams. Manage these sinks through `/api/v1/sinks` or the generated management clients. An installation supports at most 1,024 managed sinks that have not been retired, including disabled sinks, and active names must be unique inside their installation or project scope.
 
-Managed export sinks keep their own durable delivery queue and signing credentials. Project sinks require the `keys` operation and project-change authority, installation sinks require `settings`, and reads require `read` plus project visibility. Project sinks receive only facts linked to keys belonging to that project, while keyless facts and `audit` exports are installation-only. Replacements (`PUT`) and retirement (`DELETE`) require the observed `If-Match` header and an `Idempotency-Key`, record audit entries, and replay completed retries idempotently. Project scope and sink type cannot change after creation.
+Managed export sinks keep their own durable delivery queue and signing credentials. Project sinks require the `keys` operation and project-change authority, installation sinks require `settings`, and reads require `read` plus project visibility. Project sinks receive only facts linked to keys belonging to that project, while keyless facts and `audit` exports are installation-only. Replacements (`PUT`) and retirement (`DELETE`) record audit entries. Two optional headers protect these writes. Send the observed `ETag` in `If-Match` to reject concurrent changes, and reuse the same `Idempotency-Key` on identical retries to replay a completed response for up to 24 hours. Project scope and sink type cannot change after creation.
 
 ```json
 {
@@ -86,7 +86,7 @@ Queued delivery payloads expire after seven days independently of source retenti
 
 ### Test managed sink delivery
 
-Call `POST /api/v1/sinks/{sink_id}/test` to send a synchronous test delivery to an active managed export sink. Testing requires write permission for the sink's scope (`settings` for installation sinks, or `keys` plus project-change authority for project sinks). Retired sinks cannot be tested and return HTTP 409 (`sink_retired`). A per-sink rate limit of 5 tests per minute returns HTTP 429 (`sink_test_rate_limit`) when exceeded.
+Call `POST /api/v1/sinks/{sink_id}/test` to send a synchronous test delivery to an active managed export sink. Testing requires write permission for the sink's scope (`settings` for installation sinks, or `keys` plus project-change authority for project sinks). Retired sinks cannot be tested and return HTTP 409 (`sink_retired`). A limit of 5 tests per minute per sink on each management process returns HTTP 429 (`sink_test_rate_limit`) when exceeded.
 
 Each test posts a synthetic JSON envelope with `test: true` and `data.event: "olp.sink.test"` under a 15-second delivery timeout without modifying live `delivered`, `failed`, or `expired` counters. The request includes `Idempotency-Key` and `X-OLP-Event-ID` matching the synthetic event ID, plus `X-OLP-Signature: sha256=<hex>` when a signing credential is configured. The HTTP 200 response returns `SinkTestResult` with `status` (`delivered` or `failed`), `duration_ms`, and an optional `error_code` when `status` is `failed`.
 
@@ -102,19 +102,30 @@ Each test posts a synthetic JSON envelope with `test: true` and `data.event: "ol
 
 Promotion artifacts carry logical scope and name, destination, streams, enabled state, and an opaque `credential_ref`, without local sink, delivery, or secret IDs or raw signing bytes. Supply destination signing secrets through `secret_bindings`, noting that external provider-credential bindings do not apply to sink signing material. An unbound reference blocks apply, existing matching credentials can be reused, unchanged definitions preserve ETags, and removing `credential_ref` removes destination signing material. Queued deliveries, counters, and history remain local.
 
-Promoting sinks requires both configuration authority and the normal sink scope's write permission, sharing endpoint and stream validation with direct API writes. See [configuration promotion](automation.md#configuration-promotion) and [Terraform provider status](automation.md#terraform-and-opentofu). For FOCUS datasets, CloudEvents metering, and Stripe meter sinks under `/api/v1/observability/sinks`, see [FinOps](finops.md).
+Promoting sinks requires both configuration authority and the normal sink scope's write permission, sharing endpoint and stream validation with direct API writes. See [configuration promotion](automation.md#configuration-promotion) and [Terraform integration guidance](automation.md#terraform-and-opentofu). For FOCUS datasets, CloudEvents metering, and Stripe meter sinks under `/api/v1/observability/sinks`, see [FinOps](finops.md).
 
 ## Payload capture
 
-Payload capture requires an installation-owner switch (`GET` and `PATCH /api/v1/observability/capture`) and an enabled, installation-owned `json`, `jsonl`, or `otlp` sink. List eligible sinks through `GET /api/v1/observability/capture-sinks`, which returns each eligible sink's `export_sink_id`, `name`, and `type`. Manage capture policies through `/api/v1/observability/capture-policies`. Project managers can manage policies for their own projects, whereas route-only policies require installation settings authority. Capture delivery runs best-effort from bounded memory, and `payload_captured` means queued rather than confirmed delivered. By default, captured payloads stay out of PostgreSQL. Capture never writes them to Valkey, durable export staging, logs or trace spans.
+Payload capture requires an installation-owner switch (`GET` and `PATCH /api/v1/observability/capture`) and an enabled, installation-owned sink in `json`, `jsonl` or `otlp` format. For `otlp`, only `otlp_logs` accepts captured payloads. List eligible sinks through `GET /api/v1/observability/capture-sinks`, which returns each eligible sink's `export_sink_id`, `name`, and `type`. Manage capture policies through `/api/v1/observability/capture-policies`. Project managers can manage policies for their own projects, whereas route-only policies require installation settings authority. Capture delivery runs best-effort from bounded memory, and `payload_captured` means queued rather than confirmed delivered. By default, captured payloads stay out of PostgreSQL. Capture never writes them to Valkey, durable export staging, logs or trace spans.
 
-To include redacted payloads in request exports, set `local_retention_enabled` to `true` on the capture policy, configure at least one redactor, and set `local_retention_ttl_seconds` to 60–2592000 seconds (up to 30 days). PostgreSQL stores a separate copy of the selected fields after redaction. Review who has usage access to the project before enabling this option. To stop storing new copies, set `local_retention_enabled` to `false` and `local_retention_ttl_seconds` to `null`. Previous copies keep their original expiration times.
-
-Callers with usage access can download matching requests from `GET /api/v1/requests/export.jsonl` in `eval_record` or `openai_messages` format. Exports omit missing and expired payloads and set `payload_available` to `false` for those rows. Background cleanup removes expired copies. Narrow the filters if the export exceeds 10,000 requests or 32 MiB.
+To retain redacted payloads for search, individual reads and JSONL export, set `local_retention_enabled` to `true` on the capture policy, configure at least one redactor, and set `local_retention_ttl_seconds` to 60–2592000 seconds (up to 30 days). PostgreSQL stores a separate copy of the selected fields after redaction. Review who has `usage` and `read_payloads` access to the project before enabling this option. To stop storing new copies, set `local_retention_enabled` to `false` and `local_retention_ttl_seconds` to `null`. Previous copies keep their original expiration times.
 
 Set `expires_at` to an RFC 3339 timestamp to bound how long a policy captures. The API normalizes and returns the deadline in UTC. At that timestamp, each replica stops matching the policy and discards in-flight payloads not yet queued without affecting inference. Expired payloads do not increment `olp_capture_dropped_total`, and records queued before the deadline may still be sent. Expiry never deletes previously delivered records or alters sink retention.
 
 Policies without `expires_at` stay active while enabled. Send `PATCH` with a new `expires_at` timestamp to change the deadline, send `null` to clear it, or omit the field to keep the stored deadline unchanged when toggling or editing other fields. Every `PATCH` records `capture_policy.update` in the audit log, and changing the stored deadline also records `capture_policy.expiry.update`.
+
+### Access to locally retained payloads
+
+Request detail reports `local_payload_available` and `local_payload_expires_at`. Use `GET /api/v1/requests/{request_id}/payload` with `read_payloads` access to the project to retrieve the retained redacted fields. Every successful read records a `request.payload.read` audit event. Missing or expired payloads return HTTP 404, even before background cleanup removes expired copies.
+
+The request list, CSV and JSONL exports and session summary accept two filters for locally retained payloads.
+
+- `has_payload=true` selects requests with an unexpired local copy. Use `false` to select requests without one.
+- `search` requires `read_payloads` in addition to `usage`. It accepts up to 200 characters of PostgreSQL web search syntax and matches string values in redacted input, output and tool calls. It cannot be combined with `has_payload=false`.
+
+A search window bounded by `started_after` and `started_before` can span at most 31 days. Supply both bounds when combining `search` with status, error, cache result, operation, provider, model or feedback filters unless the query also specifies `route`, `project_id`, `api_key_id`, `session_id`, `request_id` or `trace_id`. On a session summary, the session ID in the path does not satisfy this query check. For example, a search filtered only by status also needs both time bounds.
+
+**JSONL exports can include retained payloads with `usage` access alone.** `GET /api/v1/requests/export.jsonl` accepts `format=eval_record` (default) or `format=openai_messages`. Rows with missing or expired payloads have `payload_available` set to `false`. Narrow the filters if the export exceeds 10,000 requests or 32 MiB uncompressed.
 
 ### Publish and refresh redactors
 
@@ -149,7 +160,7 @@ Any policy or sink disable, deletion, revision refresh, or other ETag change mar
 
 ### Qualification
 
-Integration tests cover capture admission, delivery, and `capture.delivered` auditing against PostgreSQL, and end-to-end tests cover capture policy expiry lifecycle. See [capture qualification](../develop/qualification.md#guardrail-and-capture-qualification) for current status and validate other capture flows directly.
+Unit tests cover capture limits and redaction. The end-to-end capture journey checks policy expiry changes and their audit records. Verify sink delivery and the `capture.delivered` audit event separately. See [capture qualification](../develop/qualification.md#guardrail-and-capture-qualification) for current status and validate other capture flows directly.
 
 ## Distributed tracing
 
@@ -190,11 +201,11 @@ Set **Trace URL template** in Settings to an HTTPS URL such as `https://traces.e
 
 The inference gateway exposes `POST /v1/traces` (`internal/gateway/traces`) so agent runtimes and instrumented applications can send content-free OTLP trace batches directly into OLP for correlation with agent runs and downstream export.
 
-Callers authenticate with `Authorization: Bearer <api_key>` using a project-owned API key granted the `traces_write` scope for that project. Keys lacking `traces_write`, unassigned keys, or keys forbidden for the project receive HTTP 401 or 403. Ingestion requires both PostgreSQL and the Valkey limiter, returning HTTP 503 when either store is unavailable. In addition to the key's and budget group's configured RPM and concurrency limits, OLP enforces a built-in per-key ingestion cap of 60 requests per minute (returning HTTP 429 when exceeded).
+Callers authenticate with `Authorization: Bearer <api_key>` or `X-Api-Key: <api_key>` using a project-owned API key granted the `traces_write` scope for that project. Keys lacking `traces_write`, unassigned keys, or keys forbidden for the project receive HTTP 401 or 403. Ingestion requires both PostgreSQL and the Valkey limiter, returning HTTP 503 when either store is unavailable. In addition to the key's and budget group's configured RPM and concurrency limits, OLP enforces a built-in per-key ingestion cap of 60 requests per minute (returning HTTP 429 when exceeded).
 
-Send an OTLP `ExportTraceServiceRequest` with `Content-Type: application/x-protobuf` or `Content-Type: application/json`. Both accept identity or `gzip` content encoding. In OTLP/HTTP JSON, encode `traceId`, `spanId`, and any `parentSpanId` as hex strings. Success responses and `google.rpc.Status` errors use the request’s supported content type.
+Send an OTLP `ExportTraceServiceRequest` with `Content-Type: application/x-protobuf` or `Content-Type: application/json`. Both accept uncompressed bodies or a single compression encoding (`gzip`, `x-gzip`, `deflate`, `br` or `zstd`). In OTLP/HTTP JSON, encode `traceId`, `spanId`, and any `parentSpanId` as hex strings. Success responses and `google.rpc.Status` errors use the request’s supported content type.
 
-Decompressed bodies are capped at 1 MiB (HTTP 413 when exceeded) and batches at 256 spans (HTTP 400 when exceeded). Each span must carry a non-zero 16-byte `trace_id`, a non-zero 8-byte `span_id`, either an empty or 8-byte `parent_span_id`, and `end_time_unix_nano >= start_time_unix_nano`, with at most 32 allowlisted attributes and string values of at most 256 bytes.
+Decoded bodies are capped at 4 MiB (HTTP 413 when exceeded) and batches at 2,048 spans (HTTP 400 when exceeded). Each span must carry a non-zero 16-byte `trace_id`, a non-zero 8-byte `span_id`, either an empty or 8-byte `parent_span_id`, and `end_time_unix_nano >= start_time_unix_nano`, with at most 32 allowlisted attributes and string values of at most 256 bytes.
 
 OLP drops every attribute outside its content-free allowlist so prompts, outputs, and arbitrary tags are never stored.
 
@@ -257,7 +268,7 @@ Callers that need `attribution`, `guardrail_decisions`, or `container_sessions` 
 
 ### Session summary rollup (`GET /api/v1/sessions/{session_id}/summary`)
 
-`GET /api/v1/sessions/{session_id}/summary` requires the `usage` scope and aggregates all matching requests for one `session_id` within the caller's authorized projects. Its documented filters are a subset of those for `GET /api/v1/requests` (`route`, `provider_id`, `model`, `api_key_id`, `operation`, `status_code`, `status_class`, `error_class`, `started_after`, `started_before`, `project_id`, `attribution_key`, `attribution_value`, `attribution`, `attribution_match`, `cache_result`, `has_feedback`, `feedback_min`, and `feedback_max`).
+`GET /api/v1/sessions/{session_id}/summary` requires the `usage` scope and aggregates all matching requests for one `session_id` within the caller's authorized projects. The path determines the session. Use the same [payload filters](#access-to-locally-retained-payloads) and request filters as `GET /api/v1/requests` (`route`, `provider_id`, `model`, `api_key_id`, `operation`, `status_code`, `status_class`, `error_class`, `started_after`, `started_before`, `project_id`, `attribution_key`, `attribution_value`, `attribution`, `attribution_match`, `cache_result`, `request_id`, `trace_id`, `has_feedback`, `feedback_min`, and `feedback_max`).
 
 `SessionSummaryResponse` returns `session_id`, `request_count`, `error_count`, `total_latency_ms`, `avg_latency_ms`, `max_latency_ms`, `wall_duration_ms`, `first_started_at`, `last_completed_at`, `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_input_tokens`, `estimated_cost`, `charge`, `currency`, and `unpriced_count`.
 
@@ -344,6 +355,8 @@ Managed export, notification, and pending FOCUS dataset metrics report shared da
 | `olp_build_info` | Gauge | `version`, `mode`, `region`, `go_version` | Constant 1 identifying the running build and process |
 
 #### Readiness and runtime metrics
+
+The private `/health/ready` and `/metrics` responses include `X-Olp-Observability-Snapshot-Age-Seconds` and `X-Olp-Observability-Snapshot-Fresh` for their respective snapshots. The age is `unknown` before the first successful refresh and the corresponding age gauge reports `+Inf`. Freshness is `1` only when the latest refresh succeeded and is at most 30 seconds old. A failed refresh sets freshness to `0` immediately. Readiness returns HTTP 503 without a fresh snapshot. Metrics retain the last successful snapshot alongside live process metrics.
 
 | Metric | Type | Labels | Purpose |
 | --- | --- | --- | --- |
@@ -499,7 +512,7 @@ Example payload for creating a project-scoped `route.latency` rule through `POST
 }
 ```
 
-During planned maintenance, edit a project-scoped `route.latency` webhook rule via `PATCH /api/v1/notifications/rules/{notification_rule_id}` (with `If-Match`) or the **Notification silence** controls in the console to configure a UTC silence window. The start instant is inclusive and the end instant is exclusive, and sending `{"silence": null}` cancels a scheduled or active silence early.
+During planned maintenance, edit a project-scoped `route.latency` webhook rule via `PATCH /api/v1/notifications/rules/{notification_rule_id}` (optionally sending the current `ETag` in `If-Match` to detect concurrent edits) or the **Notification silence** controls in the console to configure a UTC silence window. The start instant is inclusive and the end instant is exclusive, and sending `{"silence": null}` cancels a scheduled or active silence early.
 
 ```json
 {

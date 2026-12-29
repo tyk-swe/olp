@@ -9,8 +9,9 @@ services commonly do. During enrollment, the operator creates an API key
 an access token. While serving, gateways send the access token as
 `Authorization: Bearer`. For refresh, OLP stores the API key encrypted as the
 grant's refresh token without ever handing it to a gateway, and exchanges it
-again before expiry. A refused key (`invalid_grant`) lapses the grant. The
-grant's principal is the account the authorization server reports, or a digest
+again before expiry. The template maps `invalid_grant`, HTTP 400 with
+`invalid_request` and HTTP 401 to `plugin.CodeInvalidGrant`, which lapses the
+grant on refresh. The grant's principal is the account the authorization server reports, or a digest
 of the key that reveals nothing of it.
 
 ## Adapt it
@@ -34,4 +35,5 @@ GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath 
 ## Before you install it
 
 List only the API and the authorization server as origins, and confirm the
-token's lifetime because OLP refreshes ahead of `expires_in`.
+token endpoint returns a positive `expires_in` in seconds. If omitted or zero,
+OLP does not schedule a refresh before expiry.

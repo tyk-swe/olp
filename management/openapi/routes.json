@@ -610,9 +610,6 @@
           },
           "422": {
             "description": "Target or policy validation failed"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }
@@ -1091,9 +1088,6 @@
           },
           "412": {
             "description": "Stale observed policy ETag"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }

@@ -32,7 +32,7 @@ Uploading a digest that is already installed changes nothing and returns the exi
 
 `GET /api/v1/plugins` and the **Plugins** page show each installed digest together with what its manifest declares. A manifest declares up to 16 canonical `scheme://host[:port]` **origins** (the only origins the plugin may ever reach), optional **capabilities** (`capabilities.guardrail` and `capabilities.route_predicate`), and up to 16 **profiles** (a plugin must declare at least one profile or at least one capability). Each profile names the built-in dialect it serves, whether providers using it authenticate with a static credential or a [grant](#grant-enrollment), the options its providers set, and its hosting adaptation. Hosting covers the upstream address at one of the plugin's origins, declared headers and query parameters, model listing and failure classification, body envelopes and rewrites, and whether its upstream serves only streaming requests. A profile whose manifest entry has `signing: true` also runs the plugin's signing hook on every request.
 
-An installed plugin cannot be used until an owner approves its origins. Approval covers exactly the declared origins. `POST /api/v1/plugins/{plugin_digest}/approve` takes the plugin's current ETag in `If-Match` and lists the origins being approved, and OLP refuses the approval with `plugin_origins_mismatch` unless the list matches the declaration. A digest's manifest never changes, so an approval never widens and a new digest of the same plugin needs its own approval.
+An installed plugin cannot be used until an owner approves its origins. Approval covers exactly the declared origins. `POST /api/v1/plugins/{plugin_digest}/approve` lists the origins being approved and accepts the plugin's current ETag in `If-Match`, and OLP refuses the approval with `plugin_origins_mismatch` unless the list matches the declaration. A digest's manifest never changes, so an approval never widens and a new digest of the same plugin needs its own approval.
 
 ## Reviewed plugin index
 
@@ -88,7 +88,7 @@ A grant binds upstream authorization to an immutable credential version. OAuth g
 
 | Operation | Request |
 | --- | --- |
-| Start | `POST /api/v1/providers/{provider_id}/grant-enrollments`, draft `If-Match` and optional `slot_id` |
+| Start | `POST /api/v1/providers/{provider_id}/grant-enrollments`, optional draft `If-Match` and optional `slot_id` |
 | Continue | `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue`, JSON `input` |
 | Poll | `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/poll` |
 | Cancel | `DELETE /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}` |
@@ -127,7 +127,7 @@ Artifacts carry digest, profile and options, never plugin bytes or grant materia
 
 ## Uninstalling
 
-`DELETE /api/v1/plugins/{plugin_digest}` requires `If-Match` and an owner browser session. It removes the stored module and approval. Any provider draft, published provider revision, code-mode route revision, `plugin` guardrail revision, route draft selector (`{when: {plugin: {digest}}}`) or published route revision selector pinning the digest blocks deletion with `409 plugin_pinned`, preserving restorability and retained resources. Reinstallation requires approval again. Unreferenced enrolled grants retire and discard refresh tokens without notification, and audit names the owner. Backups include stored modules and manifests.
+`DELETE /api/v1/plugins/{plugin_digest}` requires an owner browser session. Send the plugin ETag in `If-Match` to prevent deletion after a concurrent change. It removes the stored module and approval. Any provider draft, published provider revision, code-mode route revision, `plugin` guardrail revision, route draft selector (`{when: {plugin: {digest}}}`) or published route revision selector pinning the digest blocks deletion with `409 plugin_pinned`, preserving restorability and retained resources. Reinstallation requires approval again. Unreferenced enrolled grants retire and discard refresh tokens without notification, and audit names the owner. Backups include stored modules and manifests.
 
 ## Confinement and limits
 

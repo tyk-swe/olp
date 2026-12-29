@@ -47,8 +47,7 @@
           createOwner(
             {
               display_name: values.displayName.trim(),
-              // Omitted rather than sent blank: the API rejects an empty name and
-              // applies its own default when the field is absent.
+              // Let the server supply the default installation name.
               ...(installationName ? { installation_name: installationName } : {}),
               email: values.email.trim(),
               password: values.password
