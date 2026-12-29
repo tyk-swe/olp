@@ -4,7 +4,9 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import BudgetStatus from './BudgetStatus.svelte';
+  import { rolloverText } from './budgetLimit.js';
+  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { projectKeys } from '#lib/domain/projects/api.js';
@@ -39,6 +41,7 @@
     organizationId,
     editable = true
   }: { organizationId?: string; projectId?: string; editable?: boolean } = $props();
+  const services = useServiceCapabilities();
   const client = useQueryClient();
   const title = $derived(organizationId ? 'Organization budget' : projectId ? 'Project budget' : 'Installation budget');
   const subjectKind = $derived<BudgetSubjectKind>(
@@ -60,6 +63,14 @@
     requireSubjectId: () => true
   });
 
+  const usage = $derived(query.data?.usage);
+  function accrued(
+    window: AggregateBudget['usage']['daily'] | NonNullable<AggregateBudget['usage']['total']> | undefined,
+    period: string
+  ) {
+    const adjustment = rolloverText(window?.rollover_adjustment, 'USD');
+    return [`${window?.accrued ?? '0'} USD accrued ${period}.`, adjustment].filter(Boolean).join(' ');
+  }
   let draft = $state(aggregateBudgetDraft());
   let etag = $state('');
   let saved = $state.raw<BudgetPolicy | null>(null);
@@ -147,10 +158,12 @@
 <section class="section" aria-label={title}>
   <div class="budget-header">
     <h2>{title}</h2>
-    {#if draft.enforcement_mode === 'soft'}
-      <StatusBadge label="Soft cap active" tone="warning" />
-    {:else if draft.enforcement_mode === 'throttle'}
-      <StatusBadge label="Throttle" tone="warning" />
+    {#if usage && query.data?.policy}
+      <BudgetStatus
+        report={usage}
+        configuredMode={query.data.policy.enforcement_mode}
+        enabled={services.limitsEnforced}
+      />
     {/if}
   </div>
   <QueryView
@@ -187,7 +200,7 @@
           <InputField
             label="Daily cost limit (USD)"
             error={action.fieldErrors.daily_cost_limit}
-            hint={`${query.data?.usage.daily.accrued ?? '0'} USD accrued this day.`}
+            hint={accrued(usage?.daily, 'this day')}
             inputmode="decimal"
             placeholder="Unlimited"
             bind:value={draft.daily_cost_limit}
@@ -195,7 +208,7 @@
           <InputField
             label="Weekly cost limit (USD)"
             error={action.fieldErrors.weekly_cost_limit}
-            hint={`${query.data?.usage.weekly?.accrued ?? '0'} USD accrued this ISO week.`}
+            hint={accrued(usage?.weekly, 'this ISO week')}
             inputmode="decimal"
             placeholder="Unlimited"
             bind:value={draft.weekly_cost_limit}
@@ -203,7 +216,7 @@
           <InputField
             label="Monthly cost limit (USD)"
             error={action.fieldErrors.monthly_cost_limit}
-            hint={`${query.data?.usage.monthly.accrued ?? '0'} USD accrued this month.`}
+            hint={accrued(usage?.monthly, 'this month')}
             inputmode="decimal"
             placeholder="Unlimited"
             bind:value={draft.monthly_cost_limit}
@@ -211,8 +224,13 @@
           <InputField
             label="Total / lifetime cost limit (USD)"
             error={action.fieldErrors.total_cost_limit}
-            hint={query.data?.usage.total
-              ? `${query.data.usage.total.accrued} USD accrued${query.data.usage.total.window_ends_at ? ` (resets ${formatDate(query.data.usage.total.window_ends_at)})` : ' (lifetime)'}.`
+            hint={usage?.total
+              ? accrued(
+                  usage.total,
+                  usage.total.budget_duration && usage.total.window_ends_at
+                    ? `(resets ${formatDate(usage.total.window_ends_at)})`
+                    : '(lifetime)'
+                )
               : 'Non-resetting lifetime cap unless budget duration is set.'}
             inputmode="decimal"
             placeholder="Unlimited"

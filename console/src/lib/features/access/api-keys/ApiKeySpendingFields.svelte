@@ -2,8 +2,15 @@
   import Button from '#lib/components/Button.svelte';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
-  import { budgetStateNote, budgetWindowState, type ApiKeyBudget, type BudgetState } from './budgetPresentation.js';
+  import BudgetStatus from '#lib/features/budgets/BudgetStatus.svelte';
+  import { currentBudgetLimit, rolloverText } from '#lib/features/budgets/budgetLimit.js';
+  import {
+    budgetState,
+    budgetStateNote,
+    budgetWindowState,
+    type ApiKeyBudget,
+    type BudgetState
+  } from './budgetPresentation.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
 
   let {
@@ -24,6 +31,9 @@
     onResetSpend?: (model?: string) => void | Promise<void>;
   } = $props();
 
+  const duration = $derived(
+    budget.total?.budget_duration === undefined ? budgetDuration : budget.total.budget_duration
+  );
   let selectedModel = $state('');
   let confirmingReset = $state(false);
 
@@ -38,6 +48,7 @@
 
 {#snippet budgetWindow(label: string, window: ApiKeyBudget['daily'], state: BudgetState, windowCaption?: string)}
   {@const note = budgetStateNote(state)}
+  {@const adjustment = rolloverText(window.rollover_adjustment)}
   {@const limit = currentBudgetLimit(window)}
   <div>
     <span>{label} accrued / limit</span>
@@ -47,6 +58,7 @@
     <small>
       {windowCaption ?? `Window ends (local time) ${formatDate(window.window_ends_at)}`}
     </small>
+    {#if adjustment}<small>{adjustment}</small>{/if}
     {#if note}<small class:danger-text={state === 'exhausted'}>
         {note}
       </small>{/if}
@@ -54,6 +66,9 @@
 {/snippet}
 
 <div class="budget-detail" role="region" aria-label="Current spend budget">
+  {#if budget.enforcement_state && budgetState(budget) !== 'unlimited'}
+    <div><span>Enforcement</span><BudgetStatus report={budget} /></div>
+  {/if}
   {@render budgetWindow('Daily', budget.daily, budgetWindowState(budget, 'daily'))}
   {#if budget.weekly}
     {@render budgetWindow('Weekly', budget.weekly, budgetWindowState(budget, 'weekly'))}
@@ -61,10 +76,10 @@
   {@render budgetWindow('Monthly', budget.monthly, budgetWindowState(budget, 'monthly'))}
   {#if budget.total}
     {@render budgetWindow(
-      budgetDuration ? `Total (${budgetDuration})` : 'Lifetime',
+      duration ? `Total (${duration})` : 'Lifetime',
       budget.total,
       budgetWindowState(budget, 'total'),
-      budgetDuration
+      duration
         ? `Window ends (local time) ${formatDate(budget.total.window_ends_at)}`
         : spendResetAt
           ? `Non-resetting cap · last reset ${formatDate(spendResetAt)}`

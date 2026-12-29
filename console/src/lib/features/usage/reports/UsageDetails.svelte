@@ -3,7 +3,8 @@
   import { SECTION_COPY } from '#lib/copy/glossary.js';
   import { formatBudget, formatCompact, formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import { budgetStateNote, budgetWindowState } from '#lib/features/access/api-keys/budgetPresentation.js';
-  import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
+  import BudgetStatus from '#lib/features/budgets/BudgetStatus.svelte';
+  import { currentBudgetLimit, rolloverText } from '#lib/features/budgets/budgetLimit.js';
   import { presentUsageCompleteness } from './completenessPresentation.js';
   import type { getApiKey } from '#lib/domain/api-keys/api.js';
   import type { UsageSummary } from '#lib/domain/usage/api.js';
@@ -19,7 +20,7 @@
     summary: Pick<UsageSummary, 'currency'>;
   } = $props();
 
-  const budgetWindows = ['daily', 'weekly', 'monthly'] as const;
+  const budgetWindows = ['daily', 'weekly', 'monthly', 'total'] as const;
 </script>
 
 {#if apiKey}
@@ -30,6 +31,7 @@
       <p>API key budget</p>
       <strong>{apiKey.name}</strong>
       <span class="mono">{apiKey.id}</span>
+      {#if budget.enforcement_state}<BudgetStatus report={budget} />{/if}
     </div>
     {#each budgetWindows as name (name)}
       {@const window = budget[name]}
@@ -37,12 +39,16 @@
         {@const limit = currentBudgetLimit(window)}
         {@const state = budgetWindowState(budget, name)}
         {@const note = budgetStateNote(state)}
+        {@const adjustment = rolloverText(window.rollover_adjustment, currency)}
         <div>
-          <p>{stateTitle(name)} accrued / limit</p>
+          <p>{name === 'total' && !window.budget_duration ? 'Lifetime' : stateTitle(name)} accrued / limit</p>
           <strong class:danger-text={state === 'exhausted'}>
             {formatBudget(window.accrued, currency)} / {limit === null ? 'No limit' : formatBudget(limit, currency)}
           </strong>
-          <span>Window ends {formatDate(window.window_ends_at)}</span>
+          {#if name !== 'total' || window.budget_duration}<span>
+              Window ends {formatDate(window.window_ends_at)}
+            </span>{/if}
+          {#if adjustment}<span>{adjustment}</span>{/if}
           {#if note}<span class:danger-text={state === 'exhausted'}>
               {note}
             </span>{/if}
