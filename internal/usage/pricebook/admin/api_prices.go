@@ -79,29 +79,42 @@ func parseIncludePrices(r *http.Request) (bool, error) {
 	return parsed, nil
 }
 
-func (s *API) listPricingRevisions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	var err error
+type revisionListQuery struct {
+	limit         int
+	before        *int
+	includePrices bool
+}
+
+func parseRevisionListQuery(r *http.Request) (revisionListQuery, error) {
 	query := r.URL.Query()
 	limit, err := param.Limit(query)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return revisionListQuery{}, err
 	}
 	before, err := param.RevisionCursor(query)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return revisionListQuery{}, err
 	}
 	includePrices, err := parseIncludePrices(r)
 	if err != nil {
+		return revisionListQuery{}, err
+	}
+	return revisionListQuery{limit: limit, before: before, includePrices: includePrices}, nil
+}
+
+func (s *API) listPricingRevisions(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	q, err := parseRevisionListQuery(r)
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if includePrices {
-		items, next, err := pricebook.ListRevisions(r.Context(), s.Access.Pool, before, limit)
+	if q.includePrices {
+		items, next, err := pricebook.ListRevisions(r.Context(), s.Access.Pool, q.before, q.limit)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
 		return httpkit.OK(param.Page[pricebook.Revision]{Items: items, NextCursor: next}), nil
 	}
-	items, next, err := pricebook.ListRevisionSummaries(r.Context(), s.Access.Pool, before, limit)
+	items, next, err := pricebook.ListRevisionSummaries(r.Context(), s.Access.Pool, q.before, q.limit)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

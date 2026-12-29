@@ -53,6 +53,35 @@ func TestParseIncludePrices(t *testing.T) {
 	}
 }
 
+func TestParseRevisionListQuery(t *testing.T) {
+	t.Parallel()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/pricing/revisions?limit=10&cursor=7&include_prices=true", nil)
+	got, err := parseRevisionListQuery(req)
+	if err != nil {
+		t.Fatalf("parseRevisionListQuery valid query error: %v", err)
+	}
+	if got.limit != 10 || got.before == nil || *got.before != 7 || !got.includePrices {
+		t.Fatalf("parseRevisionListQuery = %+v, want limit=10 before=7 includePrices=true", got)
+	}
+
+	for _, tc := range []struct {
+		query    string
+		wantCode string
+	}{
+		{"?limit=0", "invalid_limit"},
+		{"?cursor=abc", "invalid_cursor"},
+		{"?include_prices=maybe", "invalid_query"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/pricing/revisions"+tc.query, nil)
+		_, err := parseRevisionListQuery(req)
+		p, ok := errors.AsType[*problem.Problem](err)
+		if !ok || p.Status != http.StatusBadRequest || p.Code != tc.wantCode {
+			t.Fatalf("parseRevisionListQuery(%q) error = %v, want 400 %s", tc.query, err, tc.wantCode)
+		}
+	}
+}
+
 func TestPricingRevisionsSummaryPayloadSize(t *testing.T) {
 	t.Parallel()
 
@@ -99,15 +128,8 @@ func TestPricingRevisionsSummaryPayloadSize(t *testing.T) {
 			Currency:         &currency,
 		}
 		full[i] = pricebook.Revision{
-			ID:               id,
-			Revision:         pageSize - i,
-			EffectiveAt:      now,
-			CreatedAt:        now,
-			SourceSnapshotID: &snapID,
-			SourceName:       &sourceName,
-			PriceCount:       pricesPerRev,
-			Currency:         &currency,
-			Prices:           templatePrices,
+			RevisionSummary: summaries[i],
+			Prices:          templatePrices,
 		}
 	}
 

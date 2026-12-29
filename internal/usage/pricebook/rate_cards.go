@@ -50,16 +50,22 @@ type CardRevisionSummary struct {
 // CardRevision is one immutable revision: a required markup plus optional
 // explicit rates in the price-entry shape.
 type CardRevision struct {
-	ID          string        `json:"id"`
-	RateCardID  string        `json:"rate_card_id"`
-	Revision    int           `json:"revision"`
-	Markup      string        `json:"markup"`
-	EffectiveAt time.Time     `json:"effective_at"`
-	PriceCount  int           `json:"price_count"`
-	Currency    *string       `json:"currency"`
-	Prices      []rates.Price `json:"prices"`
-	CreatedAt   time.Time     `json:"created_at"`
-	CreatedBy   string        `json:"created_by"`
+	CardRevisionSummary
+	Prices []rates.Price `json:"prices"`
+}
+
+func (r *CardRevision) setPrices(prices []rates.Price) {
+	if prices == nil {
+		prices = []rates.Price{}
+	}
+	r.Prices = prices
+	r.PriceCount = len(prices)
+	if len(prices) > 0 {
+		c := prices[0].Currency
+		r.Currency = &c
+	} else {
+		r.Currency = nil
+	}
 }
 
 // cardPrice validates a card's explicit rates with the price-entry rules,
@@ -152,6 +158,69 @@ func ScanCardRevision(row interface{ Scan(...any) error }) (CardRevision, error)
 	return r, err
 }
 
+func queryCardRevisionPage[T any](
+	ctx context.Context,
+	q database.Queryer,
+	columns string,
+	cardID string,
+	beforeRevision *int,
+	limit int,
+	scan func(interface{ Scan(...any) error }) (T, error),
+	revision func(T) int,
+) ([]T, *string, error) {
+	limit = clampRevisionLimit(limit)
+	rows, err := q.Query(ctx, columns+
+		" WHERE r.rate_card_id=$1::uuid AND ($2::int IS NULL OR r.revision < $2) ORDER BY r.revision DESC LIMIT $3",
+		cardID, beforeRevision, int64(limit)+1)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	items := []T{}
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		items = append(items, item)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	items, next := truncateRevisionPage(items, limit, revision)
+	return items, next, nil
+}
+
+// ListCardRevisionSummaries pages one rate card's revisions newest first
+// without loading explicit prices.
+func ListCardRevisionSummaries(ctx context.Context, q database.Queryer, cardID string, beforeRevision *int, limit int) ([]CardRevisionSummary, *string, error) {
+	return queryCardRevisionPage(ctx, q, CardRevisionSummaryColumns, cardID, beforeRevision, limit,
+		ScanCardRevisionSummary, func(r CardRevisionSummary) int { return r.Revision })
+}
+
+// ListCardRevisions pages one rate card's revisions newest first, each with
+// its explicit prices populated.
+func ListCardRevisions(ctx context.Context, q database.Queryer, cardID string, beforeRevision *int, limit int) ([]CardRevision, *string, error) {
+	items, next, err := queryCardRevisionPage(ctx, q, CardRevisionColumns, cardID, beforeRevision, limit,
+		ScanCardRevision, func(r CardRevision) int { return r.Revision })
+	if err != nil {
+		return nil, nil, err
+	}
+	revisionIDs := make([]string, len(items))
+	for i := range items {
+		revisionIDs[i] = items[i].ID
+	}
+	pricesByRevision, err := LoadCardPricesByRevisions(ctx, q, revisionIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range items {
+		items[i].setPrices(pricesByRevision[items[i].ID])
+	}
+	return items, next, nil
+}
+
 // GetCardRevision loads one rate card revision with its explicit prices,
 // returning pgx.ErrNoRows if no such revision belongs to the card.
 func GetCardRevision(ctx context.Context, q database.Queryer, cardID, revisionID string) (CardRevision, error) {
@@ -164,12 +233,7 @@ func GetCardRevision(ctx context.Context, q database.Queryer, cardID, revisionID
 	if err != nil {
 		return CardRevision{}, err
 	}
-	revision.Prices = prices
-	revision.PriceCount = len(prices)
-	if len(prices) > 0 {
-		c := prices[0].Currency
-		revision.Currency = &c
-	}
+	revision.setPrices(prices)
 	return revision, nil
 }
 
@@ -261,15 +325,11 @@ func createCardRevision(ctx context.Context, tx pgx.Tx, actor, cardID, markup st
 	if err != nil {
 		return revision, fmt.Errorf("store rate card revision: %w", err)
 	}
-	revision.Prices, err = loadCardPrices(ctx, tx, revision.ID)
+	prices, err = loadCardPrices(ctx, tx, revision.ID)
 	if err != nil {
 		return revision, fmt.Errorf("store rate card revision: %w", err)
 	}
-	revision.PriceCount = len(revision.Prices)
-	if len(revision.Prices) > 0 {
-		c := revision.Prices[0].Currency
-		revision.Currency = &c
-	}
+	revision.setPrices(prices)
 	return revision, nil
 }
 
