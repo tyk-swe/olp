@@ -228,6 +228,7 @@
   onBreakdownDimensionChange={(next) => (breakdownDimension = next)}
   granularity={analyticsGranularity}
   windowStart={applied.windowStart}
+  windowEnd={applied.windowEnd}
   windowLabel={analyticsWindowLabel}
   onFilterServer={filterByServer}
   onFilterToolAlias={filterByToolAlias}

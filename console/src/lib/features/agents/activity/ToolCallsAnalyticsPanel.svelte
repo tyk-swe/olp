@@ -4,7 +4,7 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import type { UsagePoint, UsageTelemetry, UsageTelemetryPoint } from '#lib/domain/usage/api.js';
+  import type { UsageTelemetryPoint } from '#lib/domain/usage/api.js';
   import UsageChart from '#lib/features/usage/reports/UsageChart.svelte';
   import type { UsageChartMetric } from '#lib/features/usage/reports/usageState.js';
   import { formatCompact, formatLatency, formatPercent } from '#lib/format.js';
@@ -27,6 +27,7 @@
     onBreakdownDimensionChange,
     granularity,
     windowStart,
+    windowEnd,
     windowLabel,
     onFilterServer,
     onFilterToolAlias
@@ -37,6 +38,7 @@
     onBreakdownDimensionChange: (dimension: BreakdownMode) => void;
     granularity: 'hour' | 'day';
     windowStart: string;
+    windowEnd: string;
     windowLabel: string;
     onFilterServer: (serverID: string) => void;
     onFilterToolAlias: (toolAlias: string) => void;
@@ -47,72 +49,30 @@
   const summary = $derived(analytics.data?.summary);
   const analyticsPoints = $derived(analytics.data?.items ?? []);
 
-  const usagePoints = $derived<UsagePoint[]>(
-    analyticsPoints.map((point) => ({
-      bucket: point.bucket,
-      request_count: point.call_count,
-      input_tokens: '0',
-      output_tokens: '0',
-      cached_input_tokens: '0',
-      cache_write_input_tokens: '0',
-      cache_write_5m_input_tokens: '0',
-      cache_write_1h_input_tokens: '0',
-      audio_input_tokens: '0',
-      cached_audio_input_tokens: '0',
-      audio_output_tokens: '0',
-      image_input_tokens: '0',
-      cached_image_input_tokens: '0',
-      image_output_tokens: '0',
-      media_units: '0',
-      allocated_commitment: '0',
-      estimated_cost: null,
-      charge: null,
-      currency: null,
-      uncharged_attempt_count: 0,
-      unpriced_count: 0,
-      incomplete_count: 0,
-      estimated_attempt_count: 0,
-      estimated_input_tokens: '0',
-      reported_input_tokens: '0',
-      training_tokens: '0',
-      storage_byte_seconds: '0',
-      cache_token_seconds: '0',
-      container_sessions: {}
-    }))
-  );
-
-  const telemetryData = $derived<UsageTelemetry | undefined>(
-    summary
-      ? {
-          summary: {
-            request_count: summary.call_count,
-            error_count: summary.error_count,
-            error_rate: summary.error_rate,
-            mean_latency_ms: summary.mean_latency_ms,
-            p50_latency_ms: summary.p50_latency_ms,
-            p95_latency_ms: summary.p95_latency_ms,
-            p95_ttft_ms: null,
-            mean_output_tps: null
-          },
-          items: analyticsPoints.map<UsageTelemetryPoint>((point) => ({
-            bucket: point.bucket,
-            request_count: point.call_count,
-            error_count: point.error_count,
-            error_rate: point.error_rate,
-            mean_latency_ms: point.mean_latency_ms,
-            p50_latency_ms: point.p50_latency_ms,
-            p95_latency_ms: point.p95_latency_ms,
-            p95_ttft_ms: null,
-            mean_output_tps: null
-          })),
-          coverage: { range_complete: true, retention_days: 30, retained_since: windowStart }
-        }
-      : undefined
-  );
-
-  const telemetryQuery = $derived.by(
-    () => ({ ...analytics, data: telemetryData }) as unknown as CreateQueryResult<UsageTelemetry>
-  );
+  // Keep the distance between time buckets accurate even during quiet periods.
+  const toolCallPoints = $derived.by<UsageTelemetryPoint[]>(() => {
+    if (!analyticsPoints.length) return [];
+    const step = granularity === 'day' ? 86_400_000 : 3_600_000;
+    const first = Math.floor(Date.parse(windowStart) / step) * step;
+    const end = Date.parse(windowEnd);
+    const byBucket = new Map(analyticsPoints.map((point) => [Date.parse(point.bucket), point]));
+    const points: UsageTelemetryPoint[] = [];
+    for (let at = first; at < end; at += step) {
+      const point = byBucket.get(at);
+      points.push({
+        bucket: new Date(at).toISOString(),
+        request_count: point?.call_count ?? 0,
+        error_count: point?.error_count ?? 0,
+        error_rate: point?.error_rate ?? 0,
+        mean_latency_ms: point?.mean_latency_ms ?? null,
+        p50_latency_ms: point?.p50_latency_ms ?? null,
+        p95_latency_ms: point?.p95_latency_ms ?? null,
+        p95_ttft_ms: null,
+        mean_output_tps: null
+      });
+    }
+    return points;
+  });
 
   const sortedBreakdownItems = $derived.by<ToolCallBreakdownItem[]>(() => {
     const items = [...(breakdown.data?.items ?? [])];
@@ -195,15 +155,16 @@
     {/if}
   {/if}
 
-  <UsageChart
-    points={usagePoints}
-    telemetry={telemetryQuery}
-    metric={chartMetric}
-    metrics={CHART_METRICS}
-    {granularity}
-    onMetricChange={(next) => (chartMetric = next)}
-  />
-
+  {#if summary}
+    <UsageChart
+      points={[]}
+      {toolCallPoints}
+      metric={chartMetric}
+      metrics={CHART_METRICS}
+      {granularity}
+      onMetricChange={(next) => (chartMetric = next)}
+    />
+  {/if}
   <section class="section" aria-labelledby="mcp-breakdown-title">
     <div class="breakdown-header">
       <h2 id="mcp-breakdown-title">
