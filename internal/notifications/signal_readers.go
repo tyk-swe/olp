@@ -381,36 +381,55 @@ const routedRetirementModelsSQL = `SELECT DISTINCT rt.slug,rt.project_id::text,p
  JOIN olp.provider_revisions pr ON pr.id=p.active_revision_id
  WHERE rt.state='active' AND ($2::uuid IS NULL OR rt.project_id=$2) ORDER BY rt.slug,p.id::text,t->>'provider_model' LIMIT $1`
 
-const exhaustedBudgetSignalsSQL = `WITH end_users AS (
- SELECT a.id,COALESCE(a.project_id,k.project_id) AS project_id,a.end_user_digest,
- CASE WHEN a.api_key_id IS NULL THEN p.end_user_policy ELSE k.policy->'end_user_policy' END AS policy,p.limit_templates
- FROM olp.end_user_accounts a LEFT JOIN olp.api_keys k ON k.id=a.api_key_id
- LEFT JOIN olp.projects p ON p.id=COALESCE(a.project_id,k.project_id)
+// Match ledger reconciliation for each existing subject type. Materialized
+// balances already include opening debt. Only credit increases the cap.
+const exhaustedBudgetSignalsSQL = `WITH calendar AS MATERIALIZED (
+ SELECT daily_id,weekly_id,monthly_id FROM olp.budget_windows(now())
  ), subjects AS (
- SELECT 'api_key'::text AS kind,k.id,k.id AS owner_id,k.project_id,k.name,k.effective_limits AS policy
+ SELECT 'api_key'::text AS kind,k.id,k.id AS owner_id,k.project_id,k.name,k.effective_limits AS policy,
+ COALESCE(k.spend_reset_at,k.created_at) AS anchor
  FROM olp.api_keys_with_limits k WHERE k.revoked_at IS NULL
- UNION ALL SELECT 'budget_group',g.id,g.id,g.project_id,g.name,g.effective_limits FROM olp.budget_groups_with_limits g
+ UNION ALL
+ SELECT 'budget_group',g.id,g.id,g.project_id,g.name,g.effective_limits,
+ COALESCE(GREATEST(g.spend_reset_at,g.total_anchor_at),g.created_at)
+ FROM olp.budget_groups_with_limits g
  UNION ALL
  SELECT CASE WHEN a.organization_id IS NOT NULL THEN 'organization' WHEN a.project_id IS NOT NULL THEN 'project' ELSE 'installation' END,
  COALESCE(a.organization_id,a.project_id,a.installation_id),a.id,a.project_id,COALESCE(o.name,p.name,'Installation'),
- COALESCE(o.budget_policy,p.budget_policy,i.budget_policy)
+ COALESCE(o.budget_policy,p.budget_policy,i.budget_policy),
+ COALESCE(GREATEST(a.spend_reset_at,a.total_anchor_at),a.created_at)
  FROM olp.aggregate_budget_accounts a LEFT JOIN olp.organizations o ON o.id=a.organization_id
  LEFT JOIN olp.projects p ON p.id=a.project_id LEFT JOIN olp.installation i ON i.id=a.installation_id
  WHERE a.api_key_id IS NULL AND a.attribution_key IS NULL
- UNION ALL SELECT 'end_user',e.id,e.id,e.project_id,e.end_user_digest,
- olp.effective_limits(COALESCE(e.policy->'overrides'->e.end_user_digest,e.policy->'defaults'),e.limit_templates->(e.policy->>'limit_template'))
- FROM end_users e
+ UNION ALL
+ SELECT 'end_user',a.id,a.id,COALESCE(a.project_id,k.project_id),a.end_user_digest,
+ olp.end_user_limits(CASE WHEN a.api_key_id IS NULL THEN p.end_user_policy ELSE k.policy->'end_user_policy' END,
+   a.end_user_digest,p.limit_templates,u.limit_template,u.limits),
+ COALESCE(GREATEST(a.spend_reset_at,a.total_anchor_at),a.created_at)
+ FROM olp.end_user_accounts a LEFT JOIN olp.api_keys k ON k.id=a.api_key_id
+ LEFT JOIN olp.projects p ON p.id=COALESCE(a.project_id,k.project_id)
+ LEFT JOIN olp.project_end_users u ON u.project_id=a.project_id AND u.end_user_digest=a.end_user_digest
+ WHERE k.revoked_at IS NULL
  ), current AS (
- SELECT s.*,k.window_kind,b.window_id,COALESCE(w.accrued,0) AS accrued,
- s.policy->>CASE k.window_kind WHEN 'day' THEN 'daily_cost_limit' WHEN 'week' THEN 'weekly_cost_limit' ELSE 'monthly_cost_limit' END AS base_limit
- FROM subjects s CROSS JOIN unnest(ARRAY['day','week','month']) AS k(window_kind)
- CROSS JOIN LATERAL olp.budget_window(k.window_kind,now()) b
+ SELECT s.*,b.window_kind,b.window_id,COALESCE(w.accrued,0) AS accrued,b.base_limit::numeric AS base_limit
+ FROM subjects s CROSS JOIN calendar c
+ LEFT JOIN LATERAL olp.custom_budget_window(s.anchor,olp.parse_budget_duration_secs(s.policy->>'budget_duration'),now()) tw
+ ON s.policy->>'total_cost_limit' IS NOT NULL
+ CROSS JOIN LATERAL (VALUES
+   ('day',c.daily_id,s.policy->>'daily_cost_limit'),
+   ('week',c.weekly_id,s.policy->>'weekly_cost_limit'),
+   ('month',c.monthly_id,s.policy->>'monthly_cost_limit'),
+   ('total',tw.window_id,s.policy->>'total_cost_limit')
+ ) b(window_kind,window_id,base_limit)
  LEFT JOIN LATERAL (
- SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END AS accrued FROM olp.api_key_cost_windows WHERE s.kind='api_key' AND api_key_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
- UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.budget_group_cost_windows WHERE s.kind='budget_group' AND budget_group_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
- UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.end_user_cost_windows WHERE s.kind='end_user' AND account_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
- UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.aggregate_cost_windows WHERE s.kind IN ('organization','project','installation') AND account_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
- ) w ON true WHERE ($2::uuid IS NULL OR s.project_id=$2)
+ SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END AS accrued FROM olp.api_key_cost_windows WHERE s.kind='api_key' AND api_key_id=s.owner_id AND window_kind=b.window_kind AND window_id=b.window_id
+ UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.budget_group_cost_windows WHERE s.kind='budget_group' AND budget_group_id=s.owner_id AND window_kind=b.window_kind AND window_id=b.window_id
+ UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.end_user_cost_windows WHERE s.kind='end_user' AND account_id=s.owner_id AND window_kind=b.window_kind AND window_id=b.window_id
+ UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.aggregate_cost_windows WHERE s.kind IN ('organization','project','installation') AND account_id=s.owner_id AND window_kind=b.window_kind AND window_id=b.window_id
+ ) w ON true WHERE ($2::uuid IS NULL OR s.project_id=$2) AND b.base_limit IS NOT NULL
  ) SELECT c.kind,c.id::text,c.project_id::text,c.name,c.window_kind,c.window_id,c.accrued::text,
- (c.base_limit::numeric+olp.active_budget_increase(c.owner_id,c.window_kind,c.window_id,now()))::text
- FROM current c WHERE c.base_limit IS NOT NULL AND c.base_limit::numeric>0 ORDER BY c.kind,c.id,c.window_kind LIMIT $1`
+ (c.base_limit+COALESCE(roll.rollover_credit,0)
+  +CASE WHEN c.window_kind='total' THEN 0 ELSE olp.active_budget_increase(c.owner_id,c.window_kind,c.window_id,now()) END)::text
+ FROM current c LEFT JOIN olp.budget_window_rollovers roll
+ ON roll.owner_id=c.owner_id AND roll.window_kind=c.window_kind AND roll.window_id=c.window_id
+ WHERE c.base_limit>0 ORDER BY c.kind,c.id,c.window_kind LIMIT $1`
