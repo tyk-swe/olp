@@ -44,6 +44,7 @@ type Transport interface{ transport() }
 type Stdio struct{ Binding routing.MCPStdioBinding }
 
 type HTTP struct {
+	OpenAPI    bool
 	Endpoint   string
 	OAuth      *routing.MCPOAuth
 	Delegation *routing.MCPDelegation
@@ -220,7 +221,7 @@ func transportOf(flat wire) Transport {
 	if flat.transport == routing.MCPStdio {
 		return Stdio{Binding: ptr.Value(flat.stdio)}
 	}
-	return HTTP{Endpoint: flat.endpoint, OAuth: flat.oauth, Delegation: flat.delegation, Bearer: flat.bearer}
+	return HTTP{OpenAPI: flat.transport == routing.MCPOpenAPI, Endpoint: flat.endpoint, OAuth: flat.oauth, Delegation: flat.delegation, Bearer: flat.bearer}
 }
 
 func flatten(transport Transport) wire {
@@ -228,7 +229,11 @@ func flatten(transport Transport) wire {
 	case Stdio:
 		return wire{transport: routing.MCPStdio, stdio: &transport.Binding}
 	case HTTP:
-		return wire{transport: routing.MCPStreamableHTTP, endpoint: transport.Endpoint, oauth: transport.OAuth, delegation: transport.Delegation, bearer: transport.Bearer}
+		kind := routing.MCPStreamableHTTP
+		if transport.OpenAPI {
+			kind = routing.MCPOpenAPI
+		}
+		return wire{transport: kind, endpoint: transport.Endpoint, oauth: transport.OAuth, delegation: transport.Delegation, bearer: transport.Bearer}
 	}
 	return wire{}
 }

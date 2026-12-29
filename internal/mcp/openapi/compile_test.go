@@ -296,3 +296,41 @@ func TestLoadFromSpecURLAndEgressBlock(t *testing.T) {
 		t.Fatalf("got %d operations, want 4", len(compiled.Binding.Operations))
 	}
 }
+
+func TestOpenAPIRejectsUnboundedAndUnsafeOperations(t *testing.T) {
+	const template = `{"openapi":"3.1.0","info":{"title":"Test","version":"1"},"servers":[{"url":"https://api.example.com"}],"paths":{"/items":{"post":{"operationId":"save","parameters":[{"name":"%s","in":"header","schema":{"type":"string"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":%s}}},"responses":{"200":{"description":"OK"}}}}}}`
+	for _, header := range []string{"Authorization", "X-Forwarded-Host", "Cookie", "Content-Length"} {
+		if _, err := CompileBytes([]byte(fmt.Sprintf(template, header, `{"type":"object"}`)), permissivePolicy(), Options{}); err == nil {
+			t.Errorf("accepted reserved header %s", header)
+		}
+	}
+	if _, err := CompileBytes([]byte(sampleOpenAPI30YAML), permissivePolicy(), Options{AllowOperations: []string{}}); err == nil {
+		t.Fatal("empty allowlist selected all operations")
+	}
+	if _, err := CompileBytes([]byte(sampleOpenAPI30YAML), permissivePolicy(), Options{BaseURL: "https://example.invalid/?key=value"}); err == nil {
+		t.Fatal("accepted a base URL with a query string")
+	}
+	schema := `{"type":"object","properties":{"const":{"type":"string","const":"exact"},"nullable":{"type":["string","null"]}}}`
+	compiled, err := CompileBytes([]byte(fmt.Sprintf(template, "X-Tenant", schema)), permissivePolicy(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputSchema := compiled.Binding.Operations[0].InputSchema
+	if err := routing.ValidateToolArguments(inputSchema, json.RawMessage(`{"const":"different"}`)); err == nil {
+		t.Fatal("3.1 constant was dropped")
+	}
+	if err := routing.ValidateToolArguments(inputSchema, json.RawMessage(`{"const":"exact","nullable":null}`)); err != nil {
+		t.Fatal(err)
+	}
+	// A small graph with many repeated local references must fail before
+	// materializing the complete expanded schema.
+	nested := strings.TrimSuffix(fmt.Sprintf(template, "X-Tenant", `{"$ref":"#/components/schemas/Node0"}`), "}")
+	nested += `,"components":{"schemas":{`
+	for i := range 18 {
+		nested += fmt.Sprintf(`"Node%d":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/Node%d"},"b":{"$ref":"#/components/schemas/Node%d"}}},`, i, i+1, i+1)
+	}
+	nested += `"Node18":{"type":"string"}}}}`
+	if _, err := CompileBytes([]byte(nested), permissivePolicy(), Options{}); err == nil || !strings.Contains(err.Error(), "expansion") {
+		t.Fatalf("expected bounded expansion failure, got %v", err)
+	}
+}

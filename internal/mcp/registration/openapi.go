@@ -12,6 +12,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/mcp/openapi"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
@@ -26,6 +27,12 @@ type OpenAPIInput struct {
 	AllowOperations []string                              `json:"allow_operations,omitempty"`
 	BlockOperations []string                              `json:"block_operations,omitempty"`
 	ToolOverrides   map[string]routing.MCPOpenAPIOverride `json:"tool_overrides,omitempty"`
+}
+
+// Reject misspelled allowlists instead of exposing the whole API.
+func (o *OpenAPIInput) UnmarshalJSON(raw []byte) error {
+	type input OpenAPIInput
+	return oif.DecodeStrictUseNumber(raw, (*input)(o))
 }
 
 func (o *OpenAPIInput) Clone() *OpenAPIInput {
@@ -96,76 +103,70 @@ func (s *Server) compileOpenAPIForWrite(ctx context.Context, in Input, previous 
 		return "", nil, nil, problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
 	}
 
-	// Updating an existing OpenAPI server without supplying a new openapi block keeps its saved binding & catalog.
-	if previous != nil && in.OpenAPI == nil {
-		endpoint := previous.Endpoint
-		if in.Present("endpoint") && strings.TrimSpace(in.Endpoint) != "" {
-			validated, err := s.egress.ValidateEndpoint(strings.TrimSpace(in.Endpoint))
-			if err != nil {
-				return "", nil, nil, problem.Invalid("endpoint", "The MCP endpoint is not permitted by provider egress policy.")
-			}
-			endpoint = strings.TrimRight(validated.String(), "/")
-		}
-		return endpoint, previous.OpenAPI.Clone(), previous.Catalog, nil
+	source := in.OpenAPI
+	if source == nil {
+		source = &OpenAPIInput{}
 	}
-
-	if in.OpenAPI == nil {
-		return "", nil, nil, problem.Invalid("openapi", "Supply an OpenAPI specification or spec_url for openapi transport.")
-	}
-
-	spec := strings.TrimSpace(in.OpenAPI.Spec)
-	specURL := strings.TrimSpace(in.OpenAPI.SpecURL)
-	baseURL := strings.TrimSpace(in.OpenAPI.BaseURL)
-	if baseURL == "" && strings.TrimSpace(in.Endpoint) != "" {
+	baseURL := strings.TrimSpace(source.BaseURL)
+	if baseURL == "" {
 		baseURL = strings.TrimSpace(in.Endpoint)
 	}
-
-	// On update, if neither spec nor spec_url is provided, either re-fetch the previous spec_url or update base_url in place.
+	spec, specURL := strings.TrimSpace(source.Spec), strings.TrimSpace(source.SpecURL)
+	var binding *routing.MCPOpenAPIBinding
 	if spec == "" && specURL == "" && previous != nil && previous.OpenAPI != nil {
-		if previous.OpenAPI.SpecURL != "" {
+		if in.OpenAPI != nil && previous.OpenAPI.SpecURL != "" {
 			specURL = previous.OpenAPI.SpecURL
 		} else {
+			binding = previous.OpenAPI.Clone()
 			if baseURL == "" {
 				baseURL = previous.Endpoint
 			}
 			validated, err := s.egress.ValidateEndpoint(baseURL)
-			if err != nil {
-				return "", nil, nil, problem.Invalid("openapi.base_url", "The OpenAPI base URL is not permitted by provider egress policy.")
+			if err != nil || validated.RawQuery != "" || validated.ForceQuery {
+				return "", nil, nil, problem.Invalid("openapi.base_url", "Use an egress-permitted base URL without a query string.")
 			}
-			endpoint := strings.TrimRight(validated.String(), "/")
-			binding := previous.OpenAPI.Clone()
-			binding.BaseURL = strings.TrimSpace(in.OpenAPI.BaseURL)
-			catalog, err := upstream.CertifyOptions(ctx, s.egress, endpoint, credential, upstream.TransportOptions{
-				Transport: routing.MCPOpenAPI,
-				OpenAPI:   binding,
-			})
-			if err != nil {
-				return "", nil, nil, problem.Fail(422, "mcp_certification_failed", "The OpenAPI tool catalog certification failed.")
+			baseURL = validated.String()
+			binding.BaseURL = baseURL
+			if source.ToolOverrides != nil && !maps.Equal(source.ToolOverrides, binding.ToolOverrides) {
+				return "", nil, nil, problem.Invalid("openapi.tool_overrides", "Upload the specification to edit tool overrides.")
 			}
-			return endpoint, binding, catalog, nil
+			if source.AllowOperations != nil || source.BlockOperations != nil {
+				if err := openapi.SelectSaved(binding, source.AllowOperations, source.BlockOperations); err != nil {
+					return "", nil, nil, mapCompileError(err)
+				}
+			}
 		}
 	}
-
-	compiled, err := openapi.LoadAndCompile(ctx, s.egress, openapi.Options{
-		Spec:            spec,
-		SpecURL:         specURL,
-		BaseURL:         baseURL,
-		AllowOperations: in.OpenAPI.AllowOperations,
-		BlockOperations: in.OpenAPI.BlockOperations,
-		ToolOverrides:   in.OpenAPI.ToolOverrides,
-		Credential:      credential,
-		Timeout:         15 * time.Second,
-	})
-	if err != nil {
-		return "", nil, nil, mapCompileError(err)
+	if binding == nil {
+		opts := openapi.Options{Spec: spec, SpecURL: specURL, BaseURL: baseURL,
+			AllowOperations: source.AllowOperations, BlockOperations: source.BlockOperations,
+			ToolOverrides: source.ToolOverrides, Credential: credential, Timeout: 15 * time.Second}
+		if previous != nil && previous.OpenAPI != nil && specURL != "" && specURL == previous.OpenAPI.SpecURL {
+			// An unrelated edit must not broaden a remote registration.
+			if opts.AllowOperations == nil {
+				opts.AllowOperations = previous.OpenAPI.AllowOperations
+			}
+			if opts.BlockOperations == nil {
+				opts.BlockOperations = previous.OpenAPI.BlockOperations
+			}
+			if opts.ToolOverrides == nil {
+				opts.ToolOverrides = previous.OpenAPI.ToolOverrides
+			}
+		}
+		if specURL != "" && baseURL == "" && in.OAuth != nil {
+			return "", nil, nil, problem.Invalid("openapi.base_url", "Set an explicit API base URL to use OAuth with a remote specification.")
+		}
+		compiled, err := openapi.LoadAndCompile(ctx, s.egress, opts)
+		if err != nil {
+			return "", nil, nil, mapCompileError(err)
+		}
+		baseURL, binding = compiled.BaseURL, compiled.Binding
 	}
-
-	catalog, err := upstream.CertifyOptions(ctx, s.egress, compiled.BaseURL, credential, upstream.TransportOptions{
-		Transport: routing.MCPOpenAPI,
-		OpenAPI:   compiled.Binding,
+	catalog, err := upstream.CertifyOptions(ctx, s.egress, baseURL, credential, upstream.TransportOptions{
+		Transport: routing.MCPOpenAPI, OpenAPI: binding,
 	})
 	if err != nil {
 		return "", nil, nil, problem.Fail(422, "mcp_certification_failed", "The compiled OpenAPI tool catalog failed certification.")
 	}
-	return compiled.BaseURL, compiled.Binding, catalog, nil
+	return baseURL, binding, catalog, nil
 }

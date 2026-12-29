@@ -482,6 +482,7 @@ func (e ConfigurationGuardrailPolicyEntryEntriesPhase) Valid() bool {
 
 // Defines values for ConfigurationMCPServerTransport.
 const (
+	ConfigurationMCPServerTransportOpenapi        ConfigurationMCPServerTransport = "openapi"
 	ConfigurationMCPServerTransportStdio          ConfigurationMCPServerTransport = "stdio"
 	ConfigurationMCPServerTransportStreamableHttp ConfigurationMCPServerTransport = "streamable_http"
 )
@@ -489,6 +490,8 @@ const (
 // Valid indicates whether the value is a known member of the ConfigurationMCPServerTransport enum.
 func (e ConfigurationMCPServerTransport) Valid() bool {
 	switch e {
+	case ConfigurationMCPServerTransportOpenapi:
+		return true
 	case ConfigurationMCPServerTransportStdio:
 		return true
 	case ConfigurationMCPServerTransportStreamableHttp:

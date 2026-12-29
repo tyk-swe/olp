@@ -22,6 +22,7 @@
   import MCPServerPricingFields from './MCPServerPricingFields.svelte';
   import {
     operationKey,
+    pricingTools,
     serverDraft,
     serverFields,
     transportLabels,
@@ -49,26 +50,36 @@
   let draft = $state(serverDraft(initial));
   let fetchingSpec = $state(false);
   let fetchError = $state<string | null>(null);
-  let discoveredBaseURL = $state(initial?.openapi?.base_url ?? '');
+  let previewEpoch = 0;
+  function resetPreview() {
+    previewEpoch++;
+    fetchingSpec = false;
+    fetchError = null;
+    draft.discoveredTools = [];
+    draft.selectedTools = [];
+  }
   const client = useQueryClient();
   const action = useMutation<ServerField>(() => client.invalidateQueries({ queryKey: agentKeys.servers() }));
 
   async function runSpecPreview(body: { spec?: string; spec_url?: string }) {
+    resetPreview();
+    const epoch = previewEpoch;
     fetchingSpec = true;
-    fetchError = null;
     try {
       const result = await previewOpenAPISpec({
         ...body,
         base_url: draft.baseURL.trim() || undefined,
         credential: draft.credential || undefined
       });
-      discoveredBaseURL = result.base_url;
+      if (epoch !== previewEpoch) return;
+      draft.baseURL = result.base_url;
       draft.discoveredTools = result.operations;
       draft.selectedTools = result.operations.map(operationKey);
     } catch (error) {
-      fetchError = error instanceof Error ? error.message : 'Unable to parse the OpenAPI specification.';
+      if (epoch === previewEpoch)
+        fetchError = error instanceof Error ? error.message : 'Unable to parse the OpenAPI specification.';
     } finally {
-      fetchingSpec = false;
+      if (epoch === previewEpoch) fetchingSpec = false;
     }
   }
 
@@ -84,10 +95,27 @@
   async function handleFileChange(event: Event & { currentTarget: HTMLInputElement }) {
     const file = event.currentTarget.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    draft.specContent = text;
-    draft.specFileName = file.name;
-    await runSpecPreview({ spec: text });
+    resetPreview();
+    const epoch = previewEpoch;
+    draft.specContent = '';
+    draft.specFileName = '';
+    if (file.size > 4 * 1024 * 1024) {
+      fetchError = 'Choose a specification no larger than 4 MiB.';
+      return;
+    }
+    fetchingSpec = true;
+    try {
+      const text = await file.text();
+      if (epoch !== previewEpoch) return;
+      draft.specContent = text;
+      draft.specFileName = file.name;
+      await runSpecPreview({ spec: text });
+    } catch {
+      if (epoch === previewEpoch) {
+        fetchError = 'Unable to read the specification file.';
+        fetchingSpec = false;
+      }
+    }
   }
 
   function toggleOperation(key: string, checked: boolean) {
@@ -102,9 +130,14 @@
 
   async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
+    if (action.busy || fetchingSpec) return;
     const form = event.currentTarget;
     const checked = validateServer($state.snapshot(draft), baseline);
     if (!action.check(checked)) return focusFormError(form);
+    if (draft.transport === 'openapi' && !draft.discoveredTools.length) {
+      fetchError = 'Preview the specification before saving to review the operations.';
+      return;
+    }
     const accepted = await action.submit(
       { current: baseline, ...checked.value },
       (input, requestId) =>
@@ -112,7 +145,6 @@
       async (server) => {
         baseline = server;
         draft = serverDraft(server);
-        discoveredBaseURL = server.openapi?.base_url ?? '';
         fetchError = null;
         await onsaved(server);
       },
@@ -174,7 +206,7 @@
           items={specSourceItems}
           onChange={(value) => {
             draft.specSource = value === 'file' ? 'file' : 'url';
-            fetchError = null;
+            resetPreview();
           }}
         />
       </div>
@@ -187,6 +219,7 @@
               type="url"
               required={!current}
               placeholder="https://api.internal.example/openapi.yaml"
+              oninput={resetPreview}
               bind:value={draft.specURL}
             />
           </div>
@@ -216,8 +249,9 @@
         label="Base URL override"
         error={action.fieldErrors.baseURL}
         type="url"
-        placeholder={discoveredBaseURL || 'https://api.internal.example/v2'}
-        hint="Optional"
+        placeholder="https://api.internal.example/v2"
+        hint="API credentials are sent only to this destination. Spec downloads are unauthenticated."
+        disabled={fetchingSpec}
         bind:value={draft.baseURL}
       />
       {#if draft.discoveredTools.length > 0}
@@ -265,7 +299,7 @@
   {/if}
   <MCPServerPricingFields
     bind:pricing={draft.pricing}
-    tools={baseline?.catalog.tools ?? []}
+    tools={pricingTools(draft, baseline)}
     errors={action.fieldErrors}
   />
   {#if draft.transport !== 'stdio'}
@@ -275,7 +309,7 @@
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
   <FormErrorSummary message={action.error} />
-  <FormActions sticky submit="Save and certify" busy={action.busy} />
+  <FormActions sticky submit="Save and certify" busy={action.busy} disabled={fetchingSpec} />
 </form>
 
 <style>

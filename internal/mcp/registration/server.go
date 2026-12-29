@@ -117,11 +117,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerExecutables(mux)
 	a := s.access
 	a.Route(mux, "GET /api/v1/mcp-servers", s.list)
-	a.Route(mux, "POST /api/v1/mcp-servers", s.create, access.Deadline(20*time.Second))
-	a.Route(mux, "POST /api/v1/mcp-servers/openapi-preview", s.previewOpenAPISpec, access.Deadline(20*time.Second))
+	a.Route(mux, "POST /api/v1/mcp-servers", s.create, access.MaxBody(8<<20), access.Deadline(20*time.Second))
+	a.Route(mux, "POST /api/v1/mcp-servers/openapi-preview", s.previewOpenAPISpec, access.MaxBody(8<<20), access.Deadline(20*time.Second))
 	a.Route(mux, "GET /api/v1/mcp-servers/{server_id}", s.get)
 	a.Route(mux, "GET /api/v1/mcp-servers/{server_id}/revisions/{revision_id}", s.revision)
-	a.Route(mux, "PUT /api/v1/mcp-servers/{server_id}", s.update, access.Deadline(20*time.Second))
+	a.Route(mux, "PUT /api/v1/mcp-servers/{server_id}", s.update, access.MaxBody(8<<20), access.Deadline(20*time.Second))
 	a.Route(mux, "POST /api/v1/mcp-servers/{server_id}/catalog-preview", s.previewCatalog, access.Deadline(20*time.Second))
 	a.Route(mux, "POST /api/v1/mcp-servers/{server_id}/catalog-approval", s.approveCatalog, access.Deadline(20*time.Second))
 	a.Route(mux, "POST /api/v1/mcp-servers/{server_id}/tool-tests", s.testTool, access.Deadline(20*time.Second))
@@ -375,6 +375,9 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string) (httpkit.R
 	}
 	defer clear(material)
 
+	// A resolved spec URL can differ from the submitted endpoint. Keep the
+	// idempotency input identical to preflight, before remote discovery.
+	requestInput := in
 	catalog := SavedCatalog(previous)
 	var openAPIBinding *routing.MCPOpenAPIBinding
 	if previous != nil {
@@ -399,7 +402,7 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string) (httpkit.R
 		catalog = certifiedCatalog
 	}
 
-	return access.Mutate(s.access, r, serverPlan(id, in).Authority().Publish(), in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
+	return access.Mutate(s.access, r, serverPlan(id, in).Authority().Publish(), requestInput, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
 		return s.loadForWrite(r.Context(), tx, principal, in, id)
 	}, func(tx pgx.Tx, principal authz.Principal, current *Definition) (httpkit.Reply, access.Event, error) {
 		if current != nil {

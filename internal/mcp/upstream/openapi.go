@@ -12,9 +12,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
+	"golang.org/x/net/http/httpguts"
 )
 
 var _ Upstream = (*openAPITransport)(nil)
@@ -34,7 +36,7 @@ func dialOpenAPI(policy *egress.Policy, endpoint string, credential []byte, opts
 		return nil, ErrTransport
 	}
 	u, err := policy.ValidateEndpoint(endpoint)
-	if err != nil {
+	if err != nil || u.RawQuery != "" || u.ForceQuery {
 		return nil, ErrTransport
 	}
 	binding := opts.OpenAPI.Clone()
@@ -42,9 +44,12 @@ func dialOpenAPI(policy *egress.Policy, endpoint string, credential []byte, opts
 	for _, op := range binding.Operations {
 		opsByKey[op.ToolName] = op
 	}
+	client := policy.Client(opts.Timeout)
+	client.Timeout = opts.Timeout
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &openAPITransport{
 		policy:   policy,
-		client:   policy.Client(opts.Timeout),
+		client:   client,
 		endpoint: strings.TrimRight(u.String(), "/"),
 		token:    string(credential),
 		protocol: messages.SupportedProtocols()[0],
@@ -90,7 +95,7 @@ func (c *openAPITransport) CallTool(ctx context.Context, name string, arguments 
 	args := map[string]any{}
 	trimmed := bytes.TrimSpace(arguments)
 	if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
-		if err := json.Unmarshal(trimmed, &args); err != nil {
+		if err := oif.DecodeStrictUseNumber(trimmed, &args); err != nil {
 			return ToolResult{}, &RPCError{Code: -32602, Message: "Tool arguments must be a JSON object."}
 		}
 	}
@@ -136,7 +141,13 @@ func (c *openAPITransport) CallTool(ctx context.Context, name string, arguments 
 		return ToolResult{}, ErrTransport
 	}
 
-	isError := resp.StatusCode >= 400
+	if c.token != "" {
+		var document any
+		if bytes.Contains(raw, []byte(c.token)) || json.Unmarshal(raw, &document) == nil && reflectsCredential(document, c.token) {
+			return ToolResult{}, ErrTransport
+		}
+	}
+	isError := resp.StatusCode < 200 || resp.StatusCode >= 300
 	text := string(raw)
 	if text == "" {
 		text = fmt.Sprintf("HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
@@ -175,12 +186,11 @@ func (c *openAPITransport) buildRequestTarget(op routing.MCPOpenAPIOperation, ar
 		case "query":
 			appendQueryValue(query, p.Name, val)
 		case "header":
-			if !isForbiddenHeader(p.Name) {
-				str := stringifyScalar(val)
-				if !strings.ContainsAny(str, "\r\n\x00") {
-					headers[p.Name] = str
-				}
+			str := stringifyScalar(val)
+			if !routing.ValidOpenAPIHeader(p.Name) || !httpguts.ValidHeaderFieldValue(str) {
+				return "", nil, nil, &RPCError{Code: -32602, Message: "Invalid header parameter."}
 			}
+			headers[p.Name] = str
 		}
 	}
 
@@ -209,9 +219,6 @@ func buildRequestBody(op routing.MCPOpenAPIOperation, args map[string]any, consu
 			if !consumed[k] {
 				bodyObj[k] = v
 			}
-		}
-		if len(bodyObj) == 0 {
-			return nil, "", nil
 		}
 		payload = bodyObj
 	} else if op.BodyProperty != "" {
@@ -271,15 +278,6 @@ func stringifyScalar(val any) string {
 			return fmt.Sprint(x)
 		}
 		return string(encoded)
-	}
-}
-
-func isForbiddenHeader(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "host", "content-length", "transfer-encoding", "connection", "proxy-authorization", "authorization":
-		return true
-	default:
-		return false
 	}
 }
 

@@ -45437,7 +45437,8 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "stdio"
+              "stdio",
+              "openapi"
             ]
           },
           "endpoint": {
@@ -54268,12 +54269,12 @@
           "spec_url": {
             "type": "string",
             "maxLength": 2048,
-            "description": "Egress-checked URL returning an OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 JSON or YAML specification."
+            "description": "Egress-checked URL returning an OpenAPI 3.0, OpenAPI 3.1, or Swagger 2.0 JSON or YAML specification. Use a public document without a query string. Fetches omit API credentials and reject redirects."
           },
           "base_url": {
             "type": "string",
             "maxLength": 2048,
-            "description": "Optional base URL override for upstream REST calls."
+            "description": "Absolute base URL for REST calls, without query parameters. Required for remote specifications using OAuth or a bearer at a different origin."
           },
           "allow_operations": {
             "type": "array",

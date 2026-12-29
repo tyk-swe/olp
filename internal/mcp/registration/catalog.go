@@ -164,7 +164,7 @@ func (s *Server) discoverSaved(ctx context.Context, saved *Definition) (*upstrea
 	if saved.Transport == string(routing.MCPOpenAPI) && openAPI != nil && openAPI.SpecURL != "" {
 		compiled, compileErr := openapi.LoadAndCompile(ctx, s.egress, openapi.Options{
 			SpecURL:         openAPI.SpecURL,
-			BaseURL:         openAPI.BaseURL,
+			BaseURL:         saved.Endpoint, // Catalog approval must never move credentials to a new origin.
 			AllowOperations: openAPI.AllowOperations,
 			BlockOperations: openAPI.BlockOperations,
 			ToolOverrides:   openAPI.ToolOverrides,

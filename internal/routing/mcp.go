@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"golang.org/x/net/http/httpguts"
 )
 
 type MCPTool struct {
@@ -157,8 +159,25 @@ func (b *MCPOpenAPIBinding) Clone() *MCPOpenAPIBinding {
 	return copied
 }
 
+// ValidOpenAPIHeader keeps argument-controlled headers separate from
+// transport framing, credential and proxy routing headers.
+func ValidOpenAPIHeader(name string) bool {
+	if !httpguts.ValidHeaderFieldName(name) {
+		return false
+	}
+	key := strings.ToLower(name)
+	if strings.HasPrefix(key, "x-forwarded-") || strings.HasPrefix(key, "proxy-") {
+		return false
+	}
+	switch key {
+	case "host", "authorization", "cookie", "connection", "transfer-encoding", "content-length", "content-type", "content-encoding", "upgrade", "trailer", "te", "forwarded", "x-http-method-override", "x-method-override", "x-original-url", "x-rewrite-url":
+		return false
+	}
+	return true
+}
+
 func (b *MCPOpenAPIBinding) Valid() bool {
-	if b == nil || len(b.SpecURL) > 2048 || len(b.BaseURL) > 2048 || len(b.Operations) > 128 {
+	if b == nil || len(b.SpecURL) > 2048 || len(b.BaseURL) > 2048 || len(b.Operations) == 0 || len(b.Operations) > 128 {
 		return false
 	}
 	seen := make(map[string]bool, len(b.Operations))
@@ -166,10 +185,32 @@ func (b *MCPOpenAPIBinding) Valid() bool {
 		if op.ToolName == "" || len(op.ToolName) > 128 || seen[op.ToolName] || op.Method == "" || op.Path == "" || len(op.Description) > 4096 || len(op.InputSchema) == 0 || len(op.InputSchema) > 64<<10 {
 			return false
 		}
+		switch op.Method {
+		case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
+		default:
+			return false
+		}
+		if !strings.HasPrefix(op.Path, "/") || strings.HasPrefix(op.Path, "//") || strings.ContainsAny(op.Path, "?#\\") || strings.Contains(op.Path, "..") {
+			return false
+		}
+		path := op.Path
 		for _, param := range op.Parameters {
+			if param.In == "header" && !ValidOpenAPIHeader(param.Name) {
+				return false
+			}
+			if param.In == "path" {
+				placeholder := "{" + param.Name + "}"
+				if !param.Required || !strings.Contains(path, placeholder) {
+					return false
+				}
+				path = strings.ReplaceAll(path, placeholder, "")
+			}
 			if param.PropertyName == "" || param.Name == "" || (param.In != "path" && param.In != "query" && param.In != "header") {
 				return false
 			}
+		}
+		if strings.ContainsAny(path, "{}") {
+			return false
 		}
 		seen[op.ToolName] = true
 	}

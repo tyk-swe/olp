@@ -97,11 +97,11 @@ func LoadAndCompile(ctx context.Context, policy *egress.Policy, opts Options) (*
 	var data []byte
 	if specURL != "" {
 		validatedURL, err := policy.ValidateEndpoint(specURL)
-		if err != nil {
-			return nil, fail("openapi.spec_url", "The OpenAPI spec URL is not permitted by provider egress policy.")
+		if err != nil || validatedURL.RawQuery != "" || validatedURL.ForceQuery {
+			return nil, fail("openapi.spec_url", "Use an egress-permitted specification URL without a query string.")
 		}
 		specURL = validatedURL.String()
-		fetched, err := fetchSpec(ctx, policy, specURL, opts.Credential, opts.Timeout)
+		fetched, err := fetchSpec(ctx, policy, specURL, opts.Timeout)
 		if err != nil {
 			return nil, err
 		}
@@ -123,7 +123,7 @@ func LoadAndCompile(ctx context.Context, policy *egress.Policy, opts Options) (*
 	})
 }
 
-func fetchSpec(ctx context.Context, policy *egress.Policy, specURL string, credential []byte, timeout time.Duration) ([]byte, error) {
+func fetchSpec(ctx context.Context, policy *egress.Policy, specURL string, timeout time.Duration) ([]byte, error) {
 	if timeout <= 0 {
 		timeout = defaultFetchTimeout
 	}
@@ -132,10 +132,10 @@ func fetchSpec(ctx context.Context, policy *egress.Policy, specURL string, crede
 		return nil, fail("openapi.spec_url", "The OpenAPI spec URL is invalid.")
 	}
 	req.Header.Set("Accept", "application/json, application/yaml, text/yaml, */*")
-	if len(credential) > 0 {
-		req.Header.Set("Authorization", "Bearer "+string(credential))
-	}
+	// The API bearer is scoped to tool calls, never to spec downloads.
 	client := policy.Client(timeout)
+	client.Timeout = timeout
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
@@ -174,6 +174,12 @@ func CompileBytes(data []byte, policy *egress.Policy, opts Options) (*Compiled, 
 		return nil, fail("openapi.spec", "The OpenAPI specification must be valid JSON or YAML: "+err.Error())
 	}
 
+	if len(opts.Credential) > 0 {
+		normalized, err := json.Marshal(rawDoc)
+		if err != nil || bytes.Contains(normalized, opts.Credential) || strings.Contains(opts.BaseURL, string(opts.Credential)) || strings.Contains(opts.SpecURL, string(opts.Credential)) {
+			return nil, fail("openapi.spec", "The specification contains the API credential.")
+		}
+	}
 	if err := rejectExternalRefs(rawDoc); err != nil {
 		return nil, fail("openapi.spec", err.Error())
 	}
@@ -188,6 +194,13 @@ func CompileBytes(data []byte, policy *egress.Policy, opts Options) (*Compiled, 
 		return nil, err
 	}
 
+	if opts.SpecURL != "" && opts.BaseURL == "" && len(opts.Credential) > 0 {
+		source, err := url.Parse(opts.SpecURL)
+		destination, _ := url.Parse(baseURL)
+		if err != nil || !strings.EqualFold(source.Host, destination.Host) || source.Scheme != destination.Scheme {
+			return nil, fail("openapi.base_url", "Specify an explicit API base URL before using a bearer with a specification from another origin.")
+		}
+	}
 	ops, err := compileOperations(doc, opts)
 	if err != nil {
 		return nil, err
@@ -195,11 +208,14 @@ func CompileBytes(data []byte, policy *egress.Policy, opts Options) (*Compiled, 
 
 	binding := &routing.MCPOpenAPIBinding{
 		SpecURL:         strings.TrimSpace(opts.SpecURL),
-		BaseURL:         strings.TrimSpace(opts.BaseURL),
+		BaseURL:         baseURL,
 		AllowOperations: cleanStringSlice(opts.AllowOperations),
 		BlockOperations: cleanStringSlice(opts.BlockOperations),
 		ToolOverrides:   cleanOverrides(opts.ToolOverrides),
 		Operations:      ops,
+	}
+	if encoded, err := json.Marshal(binding); err != nil || len(encoded) > MaxCatalogBytes || !binding.Valid() {
+		return nil, fail("openapi.spec", "Use valid operations with a compiled binding of at most 1 MiB.")
 	}
 	return &Compiled{BaseURL: baseURL, Binding: binding}, nil
 }
@@ -326,12 +342,8 @@ func loadOpenAPI3(raw map[string]any) (*openapi3.T, error) {
 		return nil, errors.New("missing \"openapi\" or \"swagger\" version field")
 	}
 	switch {
-	case strings.HasPrefix(openapiVer, "3.0."):
-		// Native OpenAPI 3.0.x
-	case strings.HasPrefix(openapiVer, "3.1."):
-		// Normalize OpenAPI 3.1.x JSON Schema idioms for kin-openapi loading.
-		normalizeOpenAPI31(raw)
-		raw["openapi"] = "3.0.3"
+	case strings.HasPrefix(openapiVer, "3.0."), strings.HasPrefix(openapiVer, "3.1."):
+		// kin-openapi natively handles both versions.
 	default:
 		return nil, fmt.Errorf("unsupported OpenAPI version %q; use Swagger 2.0, OpenAPI 3.0.x, or OpenAPI 3.1.x", openapiVer)
 	}
@@ -352,73 +364,6 @@ func loadOpenAPI3(raw map[string]any) (*openapi3.T, error) {
 	return doc, nil
 }
 
-func normalizeOpenAPI31(v any) {
-	switch x := v.(type) {
-	case map[string]any:
-		delete(x, "jsonSchemaDialect")
-		if rawType, ok := x["type"].([]any); ok {
-			var nonNull []string
-			hasNull := false
-			for _, item := range rawType {
-				if s, ok := item.(string); ok {
-					if s == "null" {
-						hasNull = true
-					} else {
-						nonNull = append(nonNull, s)
-					}
-				}
-			}
-			if len(nonNull) == 1 {
-				x["type"] = nonNull[0]
-				if hasNull {
-					x["nullable"] = true
-				}
-			} else if len(nonNull) > 1 {
-				delete(x, "type")
-				anyOf := make([]any, 0, len(nonNull))
-				for _, t := range nonNull {
-					anyOf = append(anyOf, map[string]any{"type": t})
-				}
-				x["anyOf"] = anyOf
-				if hasNull {
-					x["nullable"] = true
-				}
-			}
-		}
-		if exMin, ok := x["exclusiveMinimum"]; ok {
-			if _, isBool := exMin.(bool); !isBool {
-				x["minimum"] = exMin
-				x["exclusiveMinimum"] = true
-			}
-		}
-		if exMax, ok := x["exclusiveMaximum"]; ok {
-			if _, isBool := exMax.(bool); !isBool {
-				x["maximum"] = exMax
-				x["exclusiveMaximum"] = true
-			}
-		}
-		if cVal, ok := x["const"]; ok {
-			if _, hasEnum := x["enum"]; !hasEnum {
-				x["enum"] = []any{cVal}
-			}
-			delete(x, "const")
-		}
-		if examples, ok := x["examples"].([]any); ok && len(examples) > 0 {
-			if _, hasExample := x["example"]; !hasExample {
-				x["example"] = examples[0]
-			}
-			delete(x, "examples")
-		}
-		for _, val := range x {
-			normalizeOpenAPI31(val)
-		}
-	case []any:
-		for _, item := range x {
-			normalizeOpenAPI31(item)
-		}
-	}
-}
-
 func resolveBaseURL(doc *openapi3.T, override, specURL string, policy *egress.Policy) (string, error) {
 	candidate := override
 	field := "openapi.base_url"
@@ -436,7 +381,7 @@ func resolveBaseURL(doc *openapi3.T, override, specURL string, policy *egress.Po
 		return "", fail(field, "The resolved OpenAPI base URL is invalid.")
 	}
 	if !parsed.IsAbs() {
-		if specURL == "" {
+		if specURL == "" || override != "" {
 			return "", fail("openapi.base_url", "The OpenAPI server URL is relative; supply an absolute base_url override.")
 		}
 		base, err := url.Parse(specURL)
@@ -446,8 +391,8 @@ func resolveBaseURL(doc *openapi3.T, override, specURL string, policy *egress.Po
 		parsed = base.ResolveReference(parsed)
 	}
 	validated, err := policy.ValidateEndpoint(parsed.String())
-	if err != nil {
-		return "", fail(field, "The resolved OpenAPI base URL is not permitted by provider egress policy.")
+	if err != nil || validated.RawQuery != "" || validated.ForceQuery {
+		return "", fail(field, "Use an egress-permitted base URL without a query string.")
 	}
 	return strings.TrimRight(validated.String(), "/"), nil
 }
@@ -470,6 +415,9 @@ func compileOperations(doc *openapi3.T, opts Options) ([]routing.MCPOpenAPIOpera
 	slices.Sort(paths)
 
 	allowSet := makeFilterSet(opts.AllowOperations)
+	if opts.AllowOperations != nil && len(allowSet) == 0 {
+		return nil, fail("openapi.allow_operations", "Select at least one operation or omit the allowlist.")
+	}
 	blockSet := makeFilterSet(opts.BlockOperations)
 	overrideMap := makeOverrideMap(opts.ToolOverrides)
 
@@ -537,7 +485,7 @@ func compileOperations(doc *openapi3.T, opts Options) ([]routing.MCPOpenAPIOpera
 
 			if token != "" {
 				if strings.Contains(compiledOp.ToolName, token) || strings.Contains(compiledOp.Description, token) || bytes.Contains(compiledOp.InputSchema, opts.Credential) {
-					return nil, fail("openapi.spec", fmt.Sprintf("Tool %q reflects the stored credential and was rejected.", compiledOp.ToolName))
+					return nil, fail("openapi.spec", "A tool reflects the stored credential and was rejected.")
 				}
 			}
 
@@ -572,6 +520,7 @@ func compileOperations(doc *openapi3.T, opts Options) ([]routing.MCPOpenAPIOpera
 
 func compileSingleOperation(toolName, operationID, method, path, description string, pathParams openapi3.Parameters, op *openapi3.Operation) (routing.MCPOpenAPIOperation, error) {
 	mergedParams := mergeParameters(pathParams, op.Parameters)
+	expansion := schemaExpansion{remaining: MaxSchemaBytes, visiting: make(map[*openapi3.Schema]bool)}
 
 	properties := map[string]any{}
 	required := []string{}
@@ -583,14 +532,17 @@ func compileSingleOperation(toolName, operationID, method, path, description str
 			continue
 		}
 		propName := p.Name
-		if usedPropNames[propName] {
-			propName = p.In + "_" + p.Name
+		if p.In == "header" && !routing.ValidOpenAPIHeader(p.Name) {
+			return routing.MCPOpenAPIOperation{}, fail("openapi.spec", "Select operations without reserved or invalid header parameters.")
+		}
+		for usedPropNames[propName] {
+			propName = p.In + "_" + propName
 		}
 		usedPropNames[propName] = true
 
 		propSchema := map[string]any{"type": "string"}
 		if p.Schema != nil && p.Schema.Value != nil {
-			propSchema = schemaToJSON(p.Schema.Value, map[*openapi3.Schema]bool{})
+			propSchema = expansion.convert(p.Schema.Value)
 		}
 		if desc := strings.TrimSpace(p.Description); desc != "" {
 			if _, exists := propSchema["description"]; !exists {
@@ -620,11 +572,11 @@ func compileSingleOperation(toolName, operationID, method, path, description str
 			bodyMediaType = mediaType
 			var bodySchema map[string]any
 			if media.Schema != nil && media.Schema.Value != nil {
-				bodySchema = schemaToJSON(media.Schema.Value, map[*openapi3.Schema]bool{})
+				bodySchema = expansion.convert(media.Schema.Value)
 			} else {
 				bodySchema = map[string]any{"type": "object"}
 			}
-			if canFlattenBody(bodySchema, usedPropNames) {
+			if rb.Required && canFlattenBody(bodySchema, usedPropNames) {
 				bodyIsRoot = true
 				bodyProps, _ := bodySchema["properties"].(map[string]any)
 				for k, v := range bodyProps {
@@ -640,8 +592,8 @@ func compileSingleOperation(toolName, operationID, method, path, description str
 				}
 			} else {
 				bodyProperty = "body"
-				if usedPropNames[bodyProperty] {
-					bodyProperty = "request_body"
+				for usedPropNames[bodyProperty] {
+					bodyProperty = "request_" + bodyProperty
 				}
 				usedPropNames[bodyProperty] = true
 				if desc := strings.TrimSpace(rb.Description); desc != "" {
@@ -654,13 +606,19 @@ func compileSingleOperation(toolName, operationID, method, path, description str
 					required = append(required, bodyProperty)
 				}
 			}
+		} else if rb.Required {
+			return routing.MCPOpenAPIOperation{}, fail("openapi.spec", fmt.Sprintf("Tool %q requires an unsupported request body. Select a JSON, form, or plain-text operation.", toolName))
 		}
 	}
 
+	if expansion.remaining < 0 {
+		return routing.MCPOpenAPIOperation{}, fail("openapi.spec", "A tool schema exceeds the expansion or nesting limit.")
+	}
 	slices.Sort(required)
 	schemaObj := map[string]any{
-		"type":       "object",
-		"properties": properties,
+		"type":                 "object",
+		"properties":           properties,
+		"additionalProperties": false,
 	}
 	if len(required) > 0 {
 		schemaObj["required"] = required
@@ -758,12 +716,20 @@ func canFlattenBody(bodySchema map[string]any, usedPropNames map[string]bool) bo
 	return true
 }
 
-func schemaToJSON(s *openapi3.Schema, visiting map[*openapi3.Schema]bool) map[string]any {
-	if s == nil || visiting[s] {
+// Bound expansion before allocating the serialized schema. Repeated local
+// references can otherwise multiply a small document into a huge tree.
+type schemaExpansion struct {
+	remaining int
+	visiting  map[*openapi3.Schema]bool
+}
+
+func (e *schemaExpansion) convert(s *openapi3.Schema) map[string]any {
+	if s == nil || e.visiting[s] || len(e.visiting) >= 128 || e.remaining < 0 {
+		e.remaining = -1
 		return map[string]any{}
 	}
-	visiting[s] = true
-	defer delete(visiting, s)
+	e.visiting[s] = true
+	defer delete(e.visiting, s)
 
 	out := map[string]any{}
 	if s.Type != nil && len(*s.Type) > 0 {
@@ -786,6 +752,9 @@ func schemaToJSON(s *openapi3.Schema, visiting map[*openapi3.Schema]bool) map[st
 	}
 	if len(s.Enum) > 0 {
 		out["enum"] = s.Enum
+	}
+	if s.Const != nil {
+		out["const"] = s.Const
 	}
 	if s.Default != nil {
 		out["default"] = s.Default
@@ -826,14 +795,29 @@ func schemaToJSON(s *openapi3.Schema, visiting map[*openapi3.Schema]bool) map[st
 	if s.UniqueItems {
 		out["uniqueItems"] = true
 	}
+	if len(s.Required) > 0 {
+		req := slices.Clone(s.Required)
+		slices.Sort(req)
+		out["required"] = req
+	}
+	local, err := json.Marshal(out)
+	e.remaining -= len(local) + len(s.Properties) + len(s.AllOf) + len(s.OneOf) + len(s.AnyOf)
+	if err != nil || e.remaining < 0 {
+		e.remaining = -1
+		return map[string]any{}
+	}
 	if s.Items != nil && s.Items.Value != nil {
-		out["items"] = schemaToJSON(s.Items.Value, visiting)
+		out["items"] = e.convert(s.Items.Value)
 	}
 	if len(s.Properties) > 0 {
 		props := make(map[string]any, len(s.Properties))
 		for name, propRef := range s.Properties {
+			e.remaining -= len(name)
+			if e.remaining < 0 {
+				break
+			}
 			if propRef != nil && propRef.Value != nil {
-				props[name] = schemaToJSON(propRef.Value, visiting)
+				props[name] = e.convert(propRef.Value)
 			} else {
 				props[name] = map[string]any{}
 			}
@@ -843,21 +827,16 @@ func schemaToJSON(s *openapi3.Schema, visiting map[*openapi3.Schema]bool) map[st
 			out["type"] = "object"
 		}
 	}
-	if len(s.Required) > 0 {
-		req := slices.Clone(s.Required)
-		slices.Sort(req)
-		out["required"] = req
-	}
 	if s.AdditionalProperties.Has != nil {
 		out["additionalProperties"] = *s.AdditionalProperties.Has
 	} else if s.AdditionalProperties.Schema != nil && s.AdditionalProperties.Schema.Value != nil {
-		out["additionalProperties"] = schemaToJSON(s.AdditionalProperties.Schema.Value, visiting)
+		out["additionalProperties"] = e.convert(s.AdditionalProperties.Schema.Value)
 	}
 	if len(s.AnyOf) > 0 {
 		items := make([]any, 0, len(s.AnyOf))
 		for _, ref := range s.AnyOf {
 			if ref != nil && ref.Value != nil {
-				items = append(items, schemaToJSON(ref.Value, visiting))
+				items = append(items, e.convert(ref.Value))
 			}
 		}
 		if len(items) > 0 {
@@ -868,7 +847,7 @@ func schemaToJSON(s *openapi3.Schema, visiting map[*openapi3.Schema]bool) map[st
 		items := make([]any, 0, len(s.OneOf))
 		for _, ref := range s.OneOf {
 			if ref != nil && ref.Value != nil {
-				items = append(items, schemaToJSON(ref.Value, visiting))
+				items = append(items, e.convert(ref.Value))
 			}
 		}
 		if len(items) > 0 {
@@ -879,7 +858,7 @@ func schemaToJSON(s *openapi3.Schema, visiting map[*openapi3.Schema]bool) map[st
 		items := make([]any, 0, len(s.AllOf))
 		for _, ref := range s.AllOf {
 			if ref != nil && ref.Value != nil {
-				items = append(items, schemaToJSON(ref.Value, visiting))
+				items = append(items, e.convert(ref.Value))
 			}
 		}
 		if len(items) > 0 {
@@ -926,20 +905,20 @@ func makeFilterSet(entries []string) map[string]bool {
 	for _, entry := range entries {
 		trimmed := strings.TrimSpace(entry)
 		if trimmed != "" {
-			out[strings.ToLower(trimmed)] = true
+			out[trimmed] = true
 		}
 	}
 	return out
 }
 
 func matchesFilter(set map[string]bool, operationID, methodPath, toolName string) bool {
-	if operationID != "" && set[strings.ToLower(operationID)] {
+	if operationID != "" && set[operationID] {
 		return true
 	}
-	if set[strings.ToLower(methodPath)] {
+	if set[methodPath] {
 		return true
 	}
-	return set[strings.ToLower(toolName)]
+	return set[toolName]
 }
 
 func makeOverrideMap(overrides map[string]routing.MCPOpenAPIOverride) map[string]routing.MCPOpenAPIOverride {
@@ -947,7 +926,7 @@ func makeOverrideMap(overrides map[string]routing.MCPOpenAPIOverride) map[string
 	for k, v := range overrides {
 		trimmed := strings.TrimSpace(k)
 		if trimmed != "" {
-			out[strings.ToLower(trimmed)] = v
+			out[trimmed] = v
 		}
 	}
 	return out
@@ -955,14 +934,14 @@ func makeOverrideMap(overrides map[string]routing.MCPOpenAPIOverride) map[string
 
 func lookupOverride(overrides map[string]routing.MCPOpenAPIOverride, operationID, methodPath, toolName string) (routing.MCPOpenAPIOverride, bool) {
 	if operationID != "" {
-		if v, ok := overrides[strings.ToLower(operationID)]; ok {
+		if v, ok := overrides[operationID]; ok {
 			return v, true
 		}
 	}
-	if v, ok := overrides[strings.ToLower(methodPath)]; ok {
+	if v, ok := overrides[methodPath]; ok {
 		return v, true
 	}
-	v, ok := overrides[strings.ToLower(toolName)]
+	v, ok := overrides[toolName]
 	return v, ok
 }
 
@@ -996,4 +975,23 @@ func cleanOverrides(in map[string]routing.MCPOpenAPIOverride) map[string]routing
 		return nil
 	}
 	return out
+}
+
+// SelectSaved narrows an inline import when the original document is no longer
+// available. Adding operations or editing overrides requires re-uploading it.
+func SelectSaved(binding *routing.MCPOpenAPIBinding, allow, block []string) error {
+	allowed, blocked := makeFilterSet(allow), makeFilterSet(block)
+	if allow != nil && len(allowed) == 0 {
+		return fail("openapi.allow_operations", "Select at least one operation or omit the allowlist.")
+	}
+	binding.Operations = slices.DeleteFunc(binding.Operations, func(op routing.MCPOpenAPIOperation) bool {
+		key := op.Method + " " + op.Path
+		return len(allowed) > 0 && !matchesFilter(allowed, op.OperationID, key, op.ToolName) || matchesFilter(blocked, op.OperationID, key, op.ToolName)
+	})
+	if len(binding.Operations) == 0 {
+		return fail("openapi.allow_operations", "Select at least one saved operation or upload a new specification.")
+	}
+	binding.AllowOperations = cleanStringSlice(allow)
+	binding.BlockOperations = cleanStringSlice(block)
+	return nil
 }

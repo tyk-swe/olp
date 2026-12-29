@@ -27,6 +27,9 @@ func summarize(d Definition) serverSummary {
 }
 
 func prepareRevision(current *Definition, candidate Definition) (Definition, error) {
+	if candidate.Transport == string(routing.MCPOpenAPI) && !candidate.OpenAPI.Valid() || candidate.Transport != string(routing.MCPOpenAPI) && candidate.OpenAPI != nil {
+		return Definition{}, problem.Invalid("openapi", "An OpenAPI transport requires its certified binding.")
+	}
 	if candidate.Catalog == nil {
 		return Definition{}, problem.Invalid("catalog", "Certify a bounded tool catalog first.")
 	}
@@ -103,8 +106,8 @@ func persistServer(ctx context.Context, tx pgx.Tx, actor string, current *Defini
 
 const summaryColumns = `s.id::text,s.project_id::text,s.name,s.transport,s.endpoint,s.enabled,s.credential_id IS NOT NULL,
 	s.etag::text,s.retired_at,v.id::text,v.revision,v.certified_at,v.unit_price::text,v.tool_prices,
-	s.calls_per_minute,s.max_concurrency,s.per_key_calls_per_minute,s.per_key_max_concurrency,v.oauth,v.stdio,v.delegation,v.openapi`
-const columns = summaryColumns + ",v.protocol_version,v.tools,v.digest,s.credential_id,s.delegation_key_id::text,s.entra_client_secret_id::text"
+	s.calls_per_minute,s.max_concurrency,s.per_key_calls_per_minute,s.per_key_max_concurrency,v.oauth,v.stdio,v.delegation`
+const columns = summaryColumns + ",v.openapi,v.protocol_version,v.tools,v.digest,s.credential_id,s.delegation_key_id::text,s.entra_client_secret_id::text"
 const joined = " FROM olp.mcp_servers s JOIN olp.mcp_server_revisions v ON v.id=s.latest_revision_id"
 
 func scanDefinition(row pgx.Row, includeDetails bool) (*Definition, error) {
@@ -112,11 +115,11 @@ func scanDefinition(row pgx.Row, includeDetails bool) (*Definition, error) {
 	fields := []any{
 		&d.ID, &d.ProjectID, &d.Name, &d.Transport, &d.Endpoint, &d.Enabled, &d.HasCredential,
 		&d.ETag, &d.RetiredAt, &d.RevisionID, &d.Revision, &d.CertifiedAt, &d.UnitPrice, &d.ToolPrices,
-		&d.CallsPerMinute, &d.MaxConcurrency, &d.PerKeyCallsPerMinute, &d.PerKeyMaxConcurrency, &d.OAuth, &d.Stdio, &d.Delegation, &d.OpenAPI,
+		&d.CallsPerMinute, &d.MaxConcurrency, &d.PerKeyCallsPerMinute, &d.PerKeyMaxConcurrency, &d.OAuth, &d.Stdio, &d.Delegation,
 	}
 	if includeDetails {
 		d.Catalog = &upstream.Catalog{}
-		fields = append(fields, &d.Catalog.Protocol, &d.Catalog.Tools, &d.Catalog.Digest, &d.CredentialID, &d.DelegationKeyID, &d.EntraClientSecretID)
+		fields = append(fields, &d.OpenAPI, &d.Catalog.Protocol, &d.Catalog.Tools, &d.Catalog.Digest, &d.CredentialID, &d.DelegationKeyID, &d.EntraClientSecretID)
 	}
 	err := row.Scan(fields...)
 	if d.ToolPrices == nil {

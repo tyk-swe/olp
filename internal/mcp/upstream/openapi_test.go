@@ -121,3 +121,41 @@ func TestOpenAPITransportListAndCall(t *testing.T) {
 		t.Fatal("expected strict egress policy to block loopback OpenAPI endpoint")
 	}
 }
+
+func TestOpenAPIPinsRequestsAndRejectsCredentialReflection(t *testing.T) {
+	const token = "test-only-key"
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect":
+			http.Redirect(w, r, "/unreviewed", http.StatusTemporaryRedirect)
+		case "/reflect":
+			_, _ = io.WriteString(w, `{"value":"test-only-\u006bey"}`)
+		default:
+			t.Error("followed an unreviewed redirect")
+		}
+	}))
+	defer api.Close()
+	var previous string
+	for _, path := range []string{"/redirect", "/reflect"} {
+		binding := &routing.MCPOpenAPIBinding{Operations: []routing.MCPOpenAPIOperation{{
+			ToolName: "read", Method: http.MethodGet, Path: path, InputSchema: json.RawMessage(`{"type":"object"}`),
+		}}}
+		peer, err := dialOpenAPI(testOpenAPIPolicy(), api.URL, []byte(token), TransportOptions{OpenAPI: binding, Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		catalog, err := CertifyCatalog(t.Context(), peer, []byte(token))
+		if err != nil || catalog.Digest == previous {
+			t.Fatalf("dispatch target missing from digest: %v", err)
+		}
+		previous = catalog.Digest
+		res, err := peer.CallTool(t.Context(), "read", json.RawMessage(`{}`))
+		peer.Close(t.Context())
+		if path == "/redirect" && (err != nil || !res.IsError) {
+			t.Fatalf("redirect should fail the tool call: %v", err)
+		}
+		if path == "/reflect" && err == nil {
+			t.Fatal("reflected bearer returned to caller")
+		}
+	}
+}

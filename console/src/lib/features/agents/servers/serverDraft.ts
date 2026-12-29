@@ -108,7 +108,7 @@ export function serverDraft(server: MCPServer | null): ServerDraft {
     removeCredential: false,
     executable: server?.stdio?.executable ?? '',
     digest: server?.stdio?.digest ?? '',
-    specSource: 'url',
+    specSource: server?.openapi && !server.openapi.spec_url ? 'file' : 'url',
     specURL: server?.openapi?.spec_url ?? '',
     specContent: '',
     specFileName: '',
@@ -217,11 +217,21 @@ function oauthInput(draft: ServerDraft) {
   };
 }
 
-function openAPIInput(draft: ServerDraft): OpenAPIInput {
+function openAPIInput(draft: ServerDraft, current: MCPServer | null): OpenAPIInput | undefined {
   const specURL = draft.specSource === 'url' ? draft.specURL.trim() : '';
   const spec = draft.specSource === 'file' ? draft.specContent.trim() : '';
   const baseURL = draft.baseURL.trim();
-  const filterApplied = draft.discoveredTools.length > 0 && draft.selectedTools.length < draft.discoveredTools.length;
+  const saved = current?.openapi;
+  if (
+    saved &&
+    !spec &&
+    (saved.spec_url ?? '') === specURL &&
+    (saved.base_url ?? '') === baseURL &&
+    saved.operations.length === draft.selectedTools.length &&
+    saved.operations.every((operation) => draft.selectedTools.includes(operationKey(operation)))
+  )
+    return undefined;
+  const filterApplied = draft.discoveredTools.length > 0;
   return {
     ...(specURL ? { spec_url: specURL } : {}),
     ...(spec ? { spec } : {}),
@@ -230,12 +240,12 @@ function openAPIInput(draft: ServerDraft): OpenAPIInput {
   };
 }
 
-function connectionInput(draft: ServerDraft) {
+function connectionInput(draft: ServerDraft, current: MCPServer | null) {
   if (draft.transport === 'stdio') return { endpoint: undefined };
   const entra = draft.oauth && draft.entraIssuer.trim();
   return {
     endpoint: draft.transport === 'openapi' ? undefined : draft.endpoint.trim(),
-    ...(draft.transport === 'openapi' ? { openapi: openAPIInput(draft) } : {}),
+    ...(draft.transport === 'openapi' ? { openapi: openAPIInput(draft, current) } : {}),
     credential: draft.removeCredential ? null : draft.credential || undefined,
     oauth: draft.oauth ? oauthInput(draft) : null,
     delegation: draft.delegation
@@ -248,8 +258,25 @@ function connectionInput(draft: ServerDraft) {
 
 type ServerRequests = { create: CreateRequest; update: MCPServerUpdate };
 
+export function pricingTools(draft: ServerDraft, current: MCPServer | null) {
+  if (draft.transport !== 'openapi') return current?.catalog.tools ?? [];
+  return draft.discoveredTools
+    .filter((op) => draft.selectedTools.includes(operationKey(op)))
+    .map((op) => ({ name: op.tool_name }));
+}
+
 export function validateServer(draft: ServerDraft, current: MCPServer | null): Validation<ServerRequests, ServerField> {
-  const prices = validateServerPricing(current?.catalog.tools ?? [], draft.pricing);
+  const tools = pricingTools(draft, current);
+  const pricing =
+    draft.transport === 'openapi'
+      ? {
+          ...draft.pricing,
+          toolPrices: Object.fromEntries(
+            Object.entries(draft.pricing.toolPrices).filter(([name]) => tools.some((tool) => tool.name === name))
+          )
+        }
+      : draft.pricing;
+  const prices = validateServerPricing(tools, pricing);
   const fieldErrors = {
     name: blankError(draft.name, 'Enter a name.'),
     project: current ? undefined : blankError(draft.project, 'Choose a project.'),
@@ -257,7 +284,12 @@ export function validateServer(draft: ServerDraft, current: MCPServer | null): V
   };
   if (!prices.ok) return { ok: false, fieldErrors: { ...fieldErrors, ...prices.fieldErrors } };
   return validated<ServerRequests, ServerField>(fieldErrors, () => {
-    const update = { ...prices.value, name: draft.name.trim(), enabled: draft.enabled, ...connectionInput(draft) };
+    const update = {
+      ...prices.value,
+      name: draft.name.trim(),
+      enabled: draft.enabled,
+      ...connectionInput(draft, current)
+    };
     const executable = draft.executable.trim();
     const digest = draft.digest.trim().toLowerCase();
     return {
