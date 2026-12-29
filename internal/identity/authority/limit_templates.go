@@ -6,6 +6,7 @@ import (
 	"math/big"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/limits"
 )
 
 // LimitTemplates supplies independent ceilings at each referencing boundary.
@@ -20,7 +21,7 @@ func (t LimitTemplates) Normalized() (LimitTemplates, error) {
 		if !ids.ValidRouteSlug(name) {
 			return AdmissionLimits{}, invalid("templates", "Use valid route-style names for templates.")
 		}
-		return limits.normalizedShared()
+		return limits.Normalized()
 	})
 }
 
@@ -50,7 +51,7 @@ func (t LimitTemplates) Resolve(name *string, local AdmissionLimits) (AdmissionL
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
-	base, err = base.normalizedShared()
+	base, err = base.Normalized()
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
@@ -64,7 +65,11 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 	if a.EnforcementMode == "" {
 		a.EnforcementMode = b.EnforcementMode
 	}
-	if a.ThrottlePercent == nil {
+	if !a.IsThrottle() {
+		// An explicit local mode overrides a template's throttle mode.
+		a.ThrottlePercent, a.ThrottleRequestsPerMinute, a.ThrottleTokensPerMinute = nil, nil, nil
+		b.ThrottleRequestsPerMinute, b.ThrottleTokensPerMinute = nil, nil
+	} else if a.ThrottlePercent == nil || (b.ThrottlePercent != nil && *b.ThrottlePercent < *a.ThrottlePercent) {
 		a.ThrottlePercent = b.ThrottlePercent
 	}
 	minimum := func(a, b *int64) *int64 {
@@ -87,6 +92,24 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		}
 		return a
 	}
+	totalLimit := money(a.TotalCostLimit, b.TotalCostLimit)
+	// A faster reset would let the member exceed a shared ceiling. Use
+	// the longer interval when both limits apply. Lifetime has no reset.
+	budgetDuration := a.BudgetDuration
+	switch {
+	case a.TotalCostLimit == nil:
+		budgetDuration = b.BudgetDuration
+	case b.TotalCostLimit != nil:
+		if a.BudgetDuration == nil || b.BudgetDuration == nil {
+			budgetDuration = nil
+		} else {
+			local, _ := limits.ParseBudgetDuration(*a.BudgetDuration)
+			template, _ := limits.ParseBudgetDuration(*b.BudgetDuration)
+			if template > local {
+				budgetDuration = b.BudgetDuration
+			}
+		}
+	}
 	return AdmissionLimits{
 		RequestsPerMinute:         minimum(a.RequestsPerMinute, b.RequestsPerMinute),
 		TokensPerMinute:           minimum(a.TokensPerMinute, b.TokensPerMinute),
@@ -94,8 +117,8 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		DailyCostLimit:            money(a.DailyCostLimit, b.DailyCostLimit),
 		MonthlyCostLimit:          money(a.MonthlyCostLimit, b.MonthlyCostLimit),
 		WeeklyCostLimit:           money(a.WeeklyCostLimit, b.WeeklyCostLimit),
-		TotalCostLimit:            a.TotalCostLimit,
-		BudgetDuration:            a.BudgetDuration,
+		TotalCostLimit:            totalLimit,
+		BudgetDuration:            budgetDuration,
 		CostBasis:                 a.CostBasis,
 		EnforcementMode:           a.EnforcementMode,
 		ThrottlePercent:           a.ThrottlePercent,

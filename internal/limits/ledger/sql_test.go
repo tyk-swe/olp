@@ -90,8 +90,8 @@ func TestCostDeltaSQLParity(t *testing.T) {
 		withTotal bool
 	}{
 		{name: "key", kind: limits.OwnerKey, storage: keyWindows, withTotal: true},
-		{name: "group", kind: limits.OwnerGroup, storage: groupWindows, withTotal: false},
-		{name: "end_user", kind: limits.OwnerEndUser, storage: endUserWindows, withTotal: false},
+		{name: "group", kind: limits.OwnerGroup, storage: groupWindows, withTotal: true},
+		{name: "end_user", kind: limits.OwnerEndUser, storage: endUserWindows, withTotal: true},
 		{name: "aggregate", kind: limits.OwnerAggregate, storage: aggregateWindows, withTotal: true},
 	}
 
@@ -133,7 +133,7 @@ func TestCostDeltaSQLParity(t *testing.T) {
 					"total_meta AS MATERIALIZED (",
 					"CASE WHEN before_reset THEN 0 ELSE accrued END,",
 					"FROM deltas CROSS JOIN total_meta",
-					"SELECT 'total'::text,total_id,$2::text::numeric,0::bigint,$4::text::numeric,0::bigint FROM total_meta WHERE has_total",
+					"SELECT 'total'::text,total_id,CASE WHEN $6 >= total_start THEN $2::text::numeric ELSE 0 END",
 					"olp.custom_budget_window(",
 					"$6::timestamptz",
 				} {
@@ -180,9 +180,9 @@ func TestReconcileCostWindowsSQLParity(t *testing.T) {
 	}{
 		{name: "keys_all", query: reconciliationSnapshotsSQL, storage: keyWindows, scoped: false, withTotal: true},
 		{name: "keys_scoped", query: reconciliationKeySnapshotSQL, storage: keyWindows, scoped: true, withTotal: true},
-		{name: "groups_all", query: reconciliationGroupSnapshotsSQL, storage: groupWindows, scoped: false, withTotal: false},
+		{name: "groups_all", query: reconciliationGroupSnapshotsSQL, storage: groupWindows, scoped: false, withTotal: true},
 		{name: "aggregates_scoped", query: aggregateSnapshotsSQL, storage: aggregateWindows, scoped: true, withTotal: true},
-		{name: "end_users_scoped", query: endUserSnapshotsSQL, storage: endUserWindows, scoped: true, withTotal: false},
+		{name: "end_users_scoped", query: endUserSnapshotsSQL, storage: endUserWindows, scoped: true, withTotal: true},
 	}
 
 	for _, tc := range cases {
@@ -347,5 +347,34 @@ func TestCustomWindowLateralHelpers(t *testing.T) {
 	}
 	if !strings.Contains(aggregateSnapshotsSQL, aggReconcile) {
 		t.Error("aggregateSnapshotsSQL does not embed aggregateCustomWindowFromSQL($1)")
+	}
+	for _, want := range []string{"olp.installation", "olp.organizations", "olp.projects", "attribution_budgets", "total_anchor_at"} {
+		if !strings.Contains(aggReconcile, want) {
+			t.Errorf("aggregateCustomWindowFromSQL missing %q", want)
+		}
+	}
+
+	groupDelta := groupCustomWindowFromSQL("$6")
+	groupReconcile := groupCustomWindowFromSQL("$1")
+	if strings.ReplaceAll(groupDelta, "$6", "$1") != groupReconcile {
+		t.Fatalf("groupCustomWindowFromSQL differs beyond timestamp placeholder:\ndelta:\n%s\nreconcile:\n%s", groupDelta, groupReconcile)
+	}
+	if !strings.Contains(groupCostDeltaSQL, groupDelta) {
+		t.Error("groupCostDeltaSQL does not embed groupCustomWindowFromSQL($6)")
+	}
+	if !strings.Contains(reconciliationGroupSnapshotsSQL, groupReconcile) {
+		t.Error("reconciliationGroupSnapshotsSQL does not embed groupCustomWindowFromSQL($1)")
+	}
+
+	euDelta := endUserCustomWindowFromSQL("$6")
+	euReconcile := endUserCustomWindowFromSQL("$1")
+	if strings.ReplaceAll(euDelta, "$6", "$1") != euReconcile {
+		t.Fatalf("endUserCustomWindowFromSQL differs beyond timestamp placeholder:\ndelta:\n%s\nreconcile:\n%s", euDelta, euReconcile)
+	}
+	if !strings.Contains(endUserCostDeltaSQL, euDelta) {
+		t.Error("endUserCostDeltaSQL does not embed endUserCustomWindowFromSQL($6)")
+	}
+	if !strings.Contains(endUserSnapshotsSQL, euReconcile) {
+		t.Error("endUserSnapshotsSQL does not embed endUserCustomWindowFromSQL($1)")
 	}
 }

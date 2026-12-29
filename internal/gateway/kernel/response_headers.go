@@ -201,6 +201,10 @@ func (x *Run) ResponseHeaders(h http.Header, streamed bool) {
 // WriteHeader runs. Pre-dispatch rejections where no attempt or fallback ran
 // add nothing.
 func (x *Run) ErrorHeaders(h http.Header) {
+	if x == nil {
+		return
+	}
+	x.guardrailHeaders(h, false, false)
 	if !x.hasFailoverTelemetry() {
 		return
 	}
@@ -213,6 +217,15 @@ func (x *Run) ErrorHeaders(h http.Header) {
 		text = x.metadataHeaders(&list, text, false, true)
 	}
 	list.Apply(h, text)
+}
+
+// WriteSurfaceError applies pre-commit error headers from x when non-nil
+// before writing the surface-formatted error response.
+func (x *Run) WriteSurfaceError(w http.ResponseWriter, e *fault.Error, surface string) {
+	if x != nil {
+		x.ErrorHeaders(w.Header())
+	}
+	fault.WriteSurfaceError(w, e, surface)
 }
 
 // withCacheRequestAllowance reports the request counts a cache-aware admission

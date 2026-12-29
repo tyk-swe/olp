@@ -45,6 +45,7 @@ type authorityState struct {
 	organizationBudgets       map[string]*authority.BudgetPolicy
 	projectBudgets            map[string]*authority.BudgetPolicy
 	projectAttributionBudgets map[string]authority.AttributionBudgets
+	projectEndUsers           map[string]*authority.ProjectEndUsers
 	loaded                    bool
 	readAt                    time.Time
 	id                        string
@@ -109,6 +110,9 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 		state = *prev
 	} else {
 		if err = loadAuthorityBudgets(ctx, tx, &state); err != nil {
+			return err
+		}
+		if err = loadAuthorityProjectEndUsers(ctx, tx, &state); err != nil {
 			return err
 		}
 		if err = m.loadWorkloadAuthority(ctx, tx, &state); err != nil {
@@ -176,6 +180,61 @@ func loadAuthorityBudgets(ctx context.Context, tx pgx.Tx, state *authorityState)
 	return nil
 }
 
+func loadAuthorityProjectEndUsers(ctx context.Context, tx pgx.Tx, state *authorityState) error {
+	rows, err := tx.Query(ctx, `SELECT u.project_id::text, u.end_user_digest, u.limit_template, u.limits, u.blocked, COALESCE(p.limit_templates, '{}'::jsonb)
+		FROM olp.project_end_users u
+		JOIN olp.projects p ON p.id = u.project_id`)
+	if err != nil {
+		return fmt.Errorf("authority project end users: %w", err)
+	}
+	defer rows.Close()
+	byProject := map[string]map[string]authority.ProjectEndUserEntry{}
+	templatesByProject := map[string]authority.LimitTemplates{}
+	for rows.Next() {
+		var projectID, digest string
+		var template *string
+		var rawLimits []byte
+		var blocked bool
+		var rawTemplates []byte
+		if err = rows.Scan(&projectID, &digest, &template, &rawLimits, &blocked, &rawTemplates); err != nil {
+			return fmt.Errorf("authority project end users: %w", err)
+		}
+		templates, loaded := templatesByProject[projectID]
+		if !loaded {
+			if len(rawTemplates) > 0 {
+				if err = json.Unmarshal(rawTemplates, &templates); err != nil {
+					return fmt.Errorf("authority project %s limit templates: %w", projectID, err)
+				}
+			}
+			templatesByProject[projectID] = templates
+		}
+		var custom authority.AdmissionLimits
+		if len(rawLimits) > 0 {
+			if err = json.Unmarshal(rawLimits, &custom); err != nil {
+				return fmt.Errorf("authority project %s end user limits: %w", projectID, err)
+			}
+		}
+		compiled, err := authority.CompileProjectEndUserEntry(templates, template, custom, blocked)
+		if err != nil {
+			return fmt.Errorf("authority project %s end user: %w", projectID, err)
+		}
+		entries := byProject[projectID]
+		if entries == nil {
+			entries = map[string]authority.ProjectEndUserEntry{}
+			byProject[projectID] = entries
+		}
+		entries[digest] = compiled
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("authority project end users: %w", err)
+	}
+	state.projectEndUsers = make(map[string]*authority.ProjectEndUsers, len(byProject))
+	for projectID, entries := range byProject {
+		state.projectEndUsers[projectID] = authority.NewProjectEndUsers(entries)
+	}
+	return nil
+}
+
 // The index can share unchanged entries with older generations. Stamp
 // credentials with the generation that authorized this lookup.
 func (state *authorityState) agentPrincipal(id string) (authority.Authority, bool) {
@@ -236,14 +295,14 @@ func (m *Manager) refreshKeys(ctx context.Context, tx pgx.Tx, state *authoritySt
 }
 
 func (m *Manager) loadAuthorityKeys(ctx context.Context, tx pgx.Tx, state *authorityState, keyIDs []string) error {
-	rows, err := tx.Query(ctx, "SELECT k.id::text,k.lookup_id,k.created_by::text,k.project_id::text,k.digest,k.policy,k.expires_at,k.revoked_at,k.budget_group_id::text,g.daily_cost_limit::text,g.monthly_cost_limit::text,g.weekly_cost_limit::text,p.end_user_policy,COALESCE(p.attribution_policy,'{}'::jsonb),COALESCE(k.limit_lookup_id,k.lookup_id),g.limit_template,g.requests_per_minute,g.tokens_per_minute,g.max_concurrency,COALESCE(g.cost_basis,'cost'),COALESCE(g.enforcement_mode,'hard'),g.throttle_percent,g.throttle_requests_per_minute,g.throttle_tokens_per_minute,COALESCE(g.rollover_overspend,false),g.rollover_unused_cap::text,k.workload_issuer_id::text,COALESCE(k.workload_digest,''),COALESCE(k.workload_mapping,''),k.paused_at FROM olp.api_keys k LEFT JOIN olp.budget_groups g ON g.id=k.budget_group_id LEFT JOIN olp.projects p ON p.id=k.project_id WHERE ($1::uuid[] IS NULL OR k.id=ANY($1))", keyIDs)
+	rows, err := tx.Query(ctx, "SELECT k.id::text,k.lookup_id,k.created_by::text,k.project_id::text,k.digest,k.policy,k.expires_at,k.revoked_at,k.budget_group_id::text,g.daily_cost_limit::text,g.monthly_cost_limit::text,g.weekly_cost_limit::text,g.total_cost_limit::text,g.budget_duration,p.end_user_policy,COALESCE(p.attribution_policy,'{}'::jsonb),COALESCE(k.limit_lookup_id,k.lookup_id),g.limit_template,g.requests_per_minute,g.tokens_per_minute,g.max_concurrency,COALESCE(g.cost_basis,'cost'),COALESCE(g.enforcement_mode,'hard'),g.throttle_percent,g.throttle_requests_per_minute,g.throttle_tokens_per_minute,COALESCE(g.rollover_overspend,false),g.rollover_unused_cap::text,k.workload_issuer_id::text,COALESCE(k.workload_digest,''),COALESCE(k.workload_mapping,''),k.paused_at FROM olp.api_keys k LEFT JOIN olp.budget_groups g ON g.id=k.budget_group_id LEFT JOIN olp.projects p ON p.id=k.project_id WHERE ($1::uuid[] IS NULL OR k.id=ANY($1))", keyIDs)
 	if err != nil {
 		return fmt.Errorf("authority: %w", err)
 	}
 	for rows.Next() {
 		var policy []byte
 		record := keyRecord{}
-		if err = rows.Scan(&record.authority.ID, &record.authority.LookupID, &record.authority.Issuer, &record.authority.ProjectID, &record.digest, &policy, &record.authority.ExpiresAt, &record.authority.RevokedAt, &record.authority.BudgetGroup.ID, &record.authority.BudgetGroup.Limits.DailyCostLimit, &record.authority.BudgetGroup.Limits.MonthlyCostLimit, &record.authority.BudgetGroup.Limits.WeeklyCostLimit, &record.authority.ProjectEndUserPolicy, &record.authority.ProjectAttributionPolicy, &record.authority.LimitLookupID, &record.authority.BudgetGroup.LimitTemplate, &record.authority.BudgetGroup.Limits.RequestsPerMinute, &record.authority.BudgetGroup.Limits.TokensPerMinute, &record.authority.BudgetGroup.Limits.MaxConcurrency, &record.authority.BudgetGroup.Limits.CostBasis, &record.authority.BudgetGroup.Limits.EnforcementMode, &record.authority.BudgetGroup.Limits.ThrottlePercent, &record.authority.BudgetGroup.Limits.ThrottleRequestsPerMinute, &record.authority.BudgetGroup.Limits.ThrottleTokensPerMinute, &record.authority.BudgetGroup.Limits.RolloverOverspend, &record.authority.BudgetGroup.Limits.RolloverUnusedCap, &record.authority.WorkloadIssuerID, &record.authority.WorkloadDigest, &record.authority.WorkloadMapping, &record.authority.PausedAt); err != nil {
+		if err = rows.Scan(&record.authority.ID, &record.authority.LookupID, &record.authority.Issuer, &record.authority.ProjectID, &record.digest, &policy, &record.authority.ExpiresAt, &record.authority.RevokedAt, &record.authority.BudgetGroup.ID, &record.authority.BudgetGroup.Limits.DailyCostLimit, &record.authority.BudgetGroup.Limits.MonthlyCostLimit, &record.authority.BudgetGroup.Limits.WeeklyCostLimit, &record.authority.BudgetGroup.Limits.TotalCostLimit, &record.authority.BudgetGroup.Limits.BudgetDuration, &record.authority.ProjectEndUserPolicy, &record.authority.ProjectAttributionPolicy, &record.authority.LimitLookupID, &record.authority.BudgetGroup.LimitTemplate, &record.authority.BudgetGroup.Limits.RequestsPerMinute, &record.authority.BudgetGroup.Limits.TokensPerMinute, &record.authority.BudgetGroup.Limits.MaxConcurrency, &record.authority.BudgetGroup.Limits.CostBasis, &record.authority.BudgetGroup.Limits.EnforcementMode, &record.authority.BudgetGroup.Limits.ThrottlePercent, &record.authority.BudgetGroup.Limits.ThrottleRequestsPerMinute, &record.authority.BudgetGroup.Limits.ThrottleTokensPerMinute, &record.authority.BudgetGroup.Limits.RolloverOverspend, &record.authority.BudgetGroup.Limits.RolloverUnusedCap, &record.authority.WorkloadIssuerID, &record.authority.WorkloadDigest, &record.authority.WorkloadMapping, &record.authority.PausedAt); err != nil {
 			rows.Close()
 			return fmt.Errorf("authority: %w", err)
 		}
@@ -263,6 +322,7 @@ func (m *Manager) loadAuthorityKeys(ctx context.Context, tx pgx.Tx, state *autho
 			}
 			record.authority.ProjectBudget = state.projectBudgets[*record.authority.ProjectID]
 			record.authority.ProjectAttributionBudgets = state.projectAttributionBudgets[*record.authority.ProjectID]
+			record.authority.ProjectEndUsers = state.projectEndUsers[*record.authority.ProjectID]
 		}
 		state.keys[record.authority.LookupID] = &record
 	}

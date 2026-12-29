@@ -159,3 +159,22 @@ func parseJobID(r *http.Request) (uuid.UUID, error) {
 	}
 	return id, nil
 }
+
+func (a *API) loadAuthorizedJob(ctx context.Context, id uuid.UUID, p authz.Principal, need authz.Need) (batchJobRecord, error) {
+	rec, err := a.loadJob(ctx, id)
+	if err != nil {
+		return batchJobRecord{}, err
+	}
+	if err := checkJobProjectScope(rec, p, need); err != nil {
+		return batchJobRecord{}, err
+	}
+	return rec, nil
+}
+
+func (a *API) loadJobFromRequest(r *http.Request, p authz.Principal, need authz.Need) (batchJobRecord, error) {
+	id, err := parseJobID(r)
+	if err != nil {
+		return batchJobRecord{}, err
+	}
+	return a.loadAuthorizedJob(r.Context(), id, p, need)
+}

@@ -51,10 +51,6 @@ func budgetReportProjectionSQL(fromSQL string) string {
  'unpriced_attempts',t.unpriced_attempts,'uncharged_attempts',t.uncharged_attempts)` + fromSQL + `)`
 }
 
-func budgetReportSQL(owner budgetOwnership, basis string) string {
-	return budgetReportProjectionSQL(budgetTotalsSQL(owner, basis))
-}
-
 func materializedBudgetTotalsSQL(s storage, ownerID string, owner budgetOwnership, basis string) string {
 	return fmt.Sprintf(` FROM olp.budget_windows(now()) w,
  LATERAL (SELECT
@@ -107,7 +103,71 @@ func KeyTotalBudgetSQL(key string) string {
  LEFT JOIN olp.budget_window_rollovers rw ON rw.owner_id=` + key + `.id AND rw.window_kind='total' AND rw.window_id=tw.window_id)`
 }
 
+type totalBudgetSpec struct {
+	policyExpr   string
+	accountWhere string
+}
+
+func totalWindowJoinSQL(owner budgetOwnership, spec totalBudgetSpec) string {
+	return fmt.Sprintf(`
+ LEFT JOIN LATERAL (
+  SELECT tw.window_id,tw.start_at,tw.end_at
+  FROM (SELECT 1) _
+  LEFT JOIN olp.aggregate_budget_accounts a ON %[2]s
+  CROSS JOIN LATERAL olp.custom_budget_window(
+   COALESCE(GREATEST(a.spend_reset_at,a.total_anchor_at),a.created_at,now()),
+   olp.parse_budget_duration_secs(%[1]s->>'budget_duration'),now()
+  ) tw
+ ) tw ON (%[1]s->>'total_cost_limit' IS NOT NULL)
+ LEFT JOIN LATERAL (SELECT
+  COALESCE(SUM(u.cost),0) AS total_accrued,
+  COALESCE(SUM(u.charge),0) AS total_charged
+  FROM (SELECT (COALESCE(f.estimated_cost,0)+f.cache_budget_cost)::numeric AS cost,(COALESCE(f.charge,0)+f.cache_budget_charge)::numeric AS charge
+  FROM olp.attempt_usage_facts f WHERE NOT f.budget_exempt AND (%[3]s)
+  AND f.observed_at>=tw.start_at AND f.observed_at<tw.end_at
+  UNION ALL SELECT (COALESCE(h.estimated_cost,0)+h.cache_budget_cost)::numeric,(COALESCE(h.charge,0)+h.cache_budget_charge)::numeric
+  FROM olp.attempt_usage_hourly h WHERE NOT h.budget_exempt AND (%[4]s)
+  AND h.bucket>=date_trunc('hour',tw.start_at,'UTC')
+  AND h.budget_bucket>=tw.start_at AND h.budget_bucket<tw.end_at
+  UNION ALL SELECT d.observed_cost,d.observed_charge
+  FROM olp.execution_debits d WHERE d.kind IN ('tool','agent') AND d.state='settled' AND (%[5]s)
+  AND d.closed_at>=tw.start_at AND d.closed_at<tw.end_at) u) tt ON (%[1]s->>'total_cost_limit' IS NOT NULL)`,
+		spec.policyExpr, spec.accountWhere, owner.raw, owner.hourly, owner.tool)
+}
+
+func budgetReportWithTotalSQL(owner budgetOwnership, basis string, spec totalBudgetSpec) string {
+	return `(SELECT jsonb_build_object(
+ 'daily',jsonb_build_object('accrued',CASE WHEN basis.charged THEN t.daily_charged ELSE t.daily_accrued END::text,'window_ends_at',w.daily_end),
+ 'weekly',jsonb_build_object('accrued',CASE WHEN basis.charged THEN t.weekly_charged ELSE t.weekly_accrued END::text,'window_ends_at',w.weekly_end),
+ 'monthly',jsonb_build_object('accrued',CASE WHEN basis.charged THEN t.monthly_charged ELSE t.monthly_accrued END::text,'window_ends_at',w.monthly_end),
+ 'total',CASE WHEN ` + spec.policyExpr + `->>'total_cost_limit' IS NULL THEN NULL ELSE jsonb_build_object('accrued',CASE WHEN basis.charged THEN tt.total_charged ELSE tt.total_accrued END::text,'limit',(` + spec.policyExpr + `->>'total_cost_limit')::numeric::text,'window_ends_at',tw.end_at,'budget_duration',` + spec.policyExpr + `->>'budget_duration') END,
+ 'cost_basis',CASE WHEN basis.charged THEN 'charge' ELSE 'cost' END,
+ 'unpriced_attempts',t.unpriced_attempts,'uncharged_attempts',t.uncharged_attempts)` +
+		budgetTotalsSQL(owner, basis) + totalWindowJoinSQL(owner, spec) + `)`
+}
+
 func GroupBudgetSQL(group string) string {
+	owner := budgetOwnership{
+		"f.budget_group_id=" + group + ".id",
+		"h.budget_group_id=" + group + ".id",
+		"EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='group' AND o.owner_id=" + group + ".id)",
+	}
+	totalJoin := fmt.Sprintf(`
+ LEFT JOIN LATERAL olp.custom_budget_window(COALESCE(GREATEST(%[1]s.spend_reset_at,%[1]s.total_anchor_at),%[1]s.created_at),olp.parse_budget_duration_secs(%[1]s.effective_limits->>'budget_duration'),now()) tw ON %[1]s.effective_limits->>'total_cost_limit' IS NOT NULL
+ LEFT JOIN LATERAL (SELECT
+  CASE WHEN mat_t.ready THEN mat_t.accrued ELSE live_t.accrued END AS total_accrued,
+  CASE WHEN mat_t.ready THEN mat_t.charged ELSE live_t.charged END AS total_charged
+  FROM (SELECT count(*)=1 AS ready,COALESCE(MAX(cw.accrued),0) AS accrued,COALESCE(MAX(cw.charged),0) AS charged
+   FROM olp.budget_group_cost_windows cw WHERE cw.budget_group_id=%[1]s.id AND cw.window_kind='total' AND cw.window_id=tw.window_id) mat_t
+  LEFT JOIN LATERAL (SELECT COALESCE(SUM(u.cost),0) AS accrued,COALESCE(SUM(u.charge),0) AS charged FROM (
+   SELECT (COALESCE(f.estimated_cost,0)+f.cache_budget_cost)::numeric AS cost,(COALESCE(f.charge,0)+f.cache_budget_charge)::numeric AS charge
+   FROM olp.attempt_usage_facts f WHERE NOT mat_t.ready AND NOT f.budget_exempt AND (%[2]s) AND f.observed_at>=tw.start_at AND f.observed_at<tw.end_at
+   UNION ALL SELECT (COALESCE(h.estimated_cost,0)+h.cache_budget_cost)::numeric,(COALESCE(h.charge,0)+h.cache_budget_charge)::numeric
+   FROM olp.attempt_usage_hourly h WHERE NOT mat_t.ready AND NOT h.budget_exempt AND (%[3]s) AND h.budget_bucket>=tw.start_at AND h.budget_bucket<tw.end_at
+   UNION ALL SELECT d.observed_cost,d.observed_charge
+   FROM olp.execution_debits d WHERE NOT mat_t.ready AND d.kind IN ('tool','agent') AND d.state='settled' AND (%[4]s) AND d.closed_at>=tw.start_at AND d.closed_at<tw.end_at
+  ) u) live_t ON NOT mat_t.ready) tt ON %[1]s.effective_limits->>'total_cost_limit' IS NOT NULL`,
+		group, owner.raw, owner.hourly, owner.tool)
 	return `(SELECT jsonb_build_object(
  'daily',jsonb_build_object('accrued',CASE WHEN basis.charged THEN t.daily_charged ELSE t.daily_accrued END::text,'limit',(` + group + `.effective_limits->>'daily_cost_limit')::numeric::text,
  'remaining',CASE WHEN ` + group + `.effective_limits->>'daily_cost_limit' IS NULL THEN NULL ELSE GREATEST((` + group + `.effective_limits->>'daily_cost_limit')::numeric-(CASE WHEN basis.charged THEN t.daily_charged ELSE t.daily_accrued END),0)::text END,'reset_at',w.daily_end),
@@ -115,13 +175,11 @@ func GroupBudgetSQL(group string) string {
  'remaining',CASE WHEN ` + group + `.effective_limits->>'weekly_cost_limit' IS NULL THEN NULL ELSE GREATEST((` + group + `.effective_limits->>'weekly_cost_limit')::numeric-(CASE WHEN basis.charged THEN t.weekly_charged ELSE t.weekly_accrued END),0)::text END,'reset_at',w.weekly_end),
  'monthly',jsonb_build_object('accrued',CASE WHEN basis.charged THEN t.monthly_charged ELSE t.monthly_accrued END::text,'limit',(` + group + `.effective_limits->>'monthly_cost_limit')::numeric::text,
  'remaining',CASE WHEN ` + group + `.effective_limits->>'monthly_cost_limit' IS NULL THEN NULL ELSE GREATEST((` + group + `.effective_limits->>'monthly_cost_limit')::numeric-(CASE WHEN basis.charged THEN t.monthly_charged ELSE t.monthly_accrued END),0)::text END,'reset_at',w.monthly_end),
+ 'total',CASE WHEN ` + group + `.effective_limits->>'total_cost_limit' IS NULL THEN NULL ELSE jsonb_build_object('accrued',CASE WHEN basis.charged THEN tt.total_charged ELSE tt.total_accrued END::text,'limit',(` + group + `.effective_limits->>'total_cost_limit')::numeric::text,
+ 'remaining',GREATEST((` + group + `.effective_limits->>'total_cost_limit')::numeric-(CASE WHEN basis.charged THEN tt.total_charged ELSE tt.total_accrued END),0)::text,'reset_at',tw.end_at,'window_ends_at',tw.end_at,'budget_duration',` + group + `.effective_limits->>'budget_duration') END,
  'cost_basis',COALESCE(` + group + `.effective_limits->>'cost_basis','cost'),
  'unpriced_attempts',t.unpriced_attempts,'uncharged_attempts',t.uncharged_attempts)` +
-		materializedBudgetTotalsSQL(groupWindows, group+".id", budgetOwnership{
-			"f.budget_group_id=" + group + ".id",
-			"h.budget_group_id=" + group + ".id",
-			"EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='group' AND o.owner_id=" + group + ".id)",
-		}, "COALESCE("+group+".effective_limits->>'cost_basis','cost')") + `)`
+		materializedBudgetTotalsSQL(groupWindows, group+".id", owner, "COALESCE("+group+".effective_limits->>'cost_basis','cost')") + totalJoin + `)`
 }
 
 func budgetProjectSQL(key, provider, route string) string {
@@ -143,37 +201,51 @@ func aggregateFactLabelsSQL(alias string) string {
 }
 
 func InstallationBudgetSQL(installation string) string {
-	return budgetReportSQL(budgetOwnership{"true", "true", "true"}, "COALESCE("+installation+".budget_policy->>'cost_basis','cost')")
+	return budgetReportWithTotalSQL(
+		budgetOwnership{"true", "true", "true"},
+		"COALESCE("+installation+".budget_policy->>'cost_basis','cost')",
+		totalBudgetSpec{policyExpr: installation + ".budget_policy", accountWhere: "a.installation_id=" + installation + ".id"},
+	)
 }
 
 func ProjectBudgetSQL(project string) string {
-	return budgetReportSQL(budgetOwnership{
-		usageInProjectsSQL("f", project+".id"), usageInProjectsSQL("h", project+".id"), "d.project_id=" + project + ".id",
-	}, "COALESCE("+project+".budget_policy->>'cost_basis','cost')")
+	return budgetReportWithTotalSQL(
+		budgetOwnership{usageInProjectsSQL("f", project+".id"), usageInProjectsSQL("h", project+".id"), "d.project_id=" + project + ".id"},
+		"COALESCE("+project+".budget_policy->>'cost_basis','cost')",
+		totalBudgetSpec{policyExpr: project + ".budget_policy", accountWhere: "a.project_id=" + project + ".id AND a.attribution_key IS NULL"},
+	)
 }
 
 func AttributionBudgetsSQL(project string) string {
 	return `(SELECT COALESCE(jsonb_object_agg(label,pair_usage),'{}'::jsonb) FROM (
- SELECT b.key AS label,jsonb_object_agg(v.key,` + budgetReportSQL(budgetOwnership{
+ SELECT b.key AS label,jsonb_object_agg(v.key,` + budgetReportWithTotalSQL(budgetOwnership{
 		usageInProjectsSQL("f", project+".id") + " AND " + aggregateFactLabelsSQL("f") + "->>b.key=v.key",
 		usageInProjectsSQL("h", project+".id") + " AND " + aggregateFactLabelsSQL("h") + "->>b.key=v.key",
 		"EXISTS(SELECT 1 FROM olp.execution_debit_owners o JOIN olp.aggregate_budget_accounts a ON a.id=o.owner_id WHERE o.dispatch_id=d.id AND o.owner_kind='aggregate' AND a.project_id=" + project + ".id AND a.attribution_key=b.key AND a.attribution_value=v.key)",
-	}, "COALESCE(v.value->>'cost_basis','cost')") + `) AS pair_usage
+	}, "COALESCE(v.value->>'cost_basis','cost')", totalBudgetSpec{
+		policyExpr:   "v.value",
+		accountWhere: "a.project_id=" + project + ".id AND a.attribution_key=b.key AND a.attribution_value=v.key",
+	}) + `) AS pair_usage
  FROM jsonb_each(` + project + `.attribution_budgets) b CROSS JOIN LATERAL jsonb_each(b.value) v GROUP BY b.key
 ) grouped)`
 }
 
 func DelegationPairBudgetSQL(project, pair string) string {
-	return budgetReportSQL(budgetOwnership{
+	return budgetReportWithTotalSQL(budgetOwnership{
 		usageProjectSQL("f") + "=" + project + ".id AND f.delegation_pair_digest=" + pair + ".digest",
 		usageProjectSQL("h") + "=" + project + ".id AND h.delegation_pair_digest=" + pair + ".digest",
 		"EXISTS(SELECT 1 FROM olp.execution_debit_owners o JOIN olp.aggregate_budget_accounts a ON a.id=o.owner_id WHERE o.dispatch_id=d.id AND o.owner_kind='aggregate' AND a.project_id=" + project + ".id AND a.attribution_key='delegation_pair' AND a.attribution_value=" + pair + ".digest)",
-	}, "COALESCE("+project+".attribution_budgets->'delegation_pair'->"+pair+".digest->>'cost_basis','cost')")
+	}, "COALESCE("+project+".attribution_budgets->'delegation_pair'->"+pair+".digest->>'cost_basis','cost')", totalBudgetSpec{
+		policyExpr:   project + ".attribution_budgets->'delegation_pair'->" + pair + ".digest",
+		accountWhere: "a.project_id=" + project + ".id AND a.attribution_key='delegation_pair' AND a.attribution_value=" + pair + ".digest",
+	})
 }
 
 func OrganizationBudgetSQL(organization string) string {
 	projects := "SELECT id FROM olp.projects WHERE organization_id=" + organization + ".id"
-	return budgetReportSQL(budgetOwnership{
-		usageInProjectsSQL("f", projects), usageInProjectsSQL("h", projects), "d.project_id IN (" + projects + ")",
-	}, "COALESCE("+organization+".budget_policy->>'cost_basis','cost')")
+	return budgetReportWithTotalSQL(
+		budgetOwnership{usageInProjectsSQL("f", projects), usageInProjectsSQL("h", projects), "d.project_id IN (" + projects + ")"},
+		"COALESCE("+organization+".budget_policy->>'cost_basis','cost')",
+		totalBudgetSpec{policyExpr: organization + ".budget_policy", accountWhere: "a.organization_id=" + organization + ".id"},
+	)
 }

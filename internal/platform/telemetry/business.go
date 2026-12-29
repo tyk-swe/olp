@@ -49,7 +49,7 @@ type businessFamilies struct {
 	requests, requestDuration, attempts, attemptDuration, overhead *prometheus.Desc
 	tokens, tokenBreakdown, cost, firstToken, outputRate           *prometheus.Desc
 	guardrailDecisions, guardrailDuration                          *prometheus.Desc
-	cacheRequests, cacheBytesStored, cacheErrors                   *prometheus.Desc
+	cacheRequests, cacheBytesStored, cacheErrors, cacheWriteDrops  *prometheus.Desc
 	seriesActive, seriesOverflow                                   *prometheus.Desc
 }
 
@@ -76,6 +76,7 @@ func newBusinessFamilies(tenants []string) businessFamilies {
 		guardrailDuration:  desc("olp_guardrail_duration_seconds", "Guardrail evaluation duration by phase, action and outcome.", "phase", "action", "outcome"),
 		cacheRequests:      desc("olp_cache_requests_total", "Response cache lookups by result.", "result"),
 		cacheBytesStored:   desc("olp_cache_bytes_stored_total", "Response bytes written to the response cache."),
+		cacheWriteDrops:    desc("olp_cache_writes_dropped_total", "Response cache writes skipped due to saturation or shutdown."),
 		cacheErrors:        desc("olp_cache_errors_total", "Response cache operations that failed."),
 		seriesActive:       prometheus.NewDesc("olp_metrics_series_active", "Business metric sample series admitted under the cap.", nil, nil),
 		seriesOverflow:     prometheus.NewDesc("olp_metrics_series_overflow_total", "Observations refused because admitting new series would exceed the cap.", nil, nil),
@@ -163,6 +164,7 @@ const (
 	familyCacheRequests
 	familyCacheBytesStored
 	familyCacheErrors
+	familyCacheWriteDrops
 	familyRequests
 	familyAttempts
 	familyRequestDuration
@@ -335,6 +337,18 @@ func (m *BusinessMetrics) Cache(route, result string, storedBytes int, failed bo
 	}
 	l := BusinessLabels{Route: route}
 	m.add(familyCacheRequests, m.families.cacheRequests, l, 1, nil, result)
+	m.CacheWrite(route, storedBytes, failed, false)
+}
+
+// CacheWrite updates storage metrics independently of the request outcome.
+func (m *BusinessMetrics) CacheWrite(route string, storedBytes int, failed, dropped bool) {
+	if m == nil || route == "" {
+		return
+	}
+	l := BusinessLabels{Route: route}
+	if dropped {
+		m.add(familyCacheWriteDrops, m.families.cacheWriteDrops, l, 1, nil)
+	}
 	if storedBytes > 0 {
 		m.add(familyCacheBytesStored, m.families.cacheBytesStored, l, float64(storedBytes), nil)
 	}
@@ -351,7 +365,7 @@ func (m *BusinessMetrics) ReasoningDropped(route, reason string) {
 
 func (m *BusinessMetrics) Describe(ch chan<- *prometheus.Desc) {
 	f := m.families
-	for _, desc := range []*prometheus.Desc{f.reasoningDrops, f.requests, f.requestDuration, f.attempts, f.attemptDuration, f.overhead, f.tokens, f.tokenBreakdown, f.cost, f.firstToken, f.outputRate, f.guardrailDecisions, f.guardrailDuration, f.cacheRequests, f.cacheBytesStored, f.cacheErrors, f.seriesActive, f.seriesOverflow} {
+	for _, desc := range []*prometheus.Desc{f.reasoningDrops, f.requests, f.requestDuration, f.attempts, f.attemptDuration, f.overhead, f.tokens, f.tokenBreakdown, f.cost, f.firstToken, f.outputRate, f.guardrailDecisions, f.guardrailDuration, f.cacheRequests, f.cacheBytesStored, f.cacheErrors, f.cacheWriteDrops, f.seriesActive, f.seriesOverflow} {
 		ch <- desc
 	}
 }

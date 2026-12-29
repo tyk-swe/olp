@@ -35,8 +35,8 @@ func (d Delta) validate() error {
 
 var deltaSQL = map[limits.OwnerKind]string{
 	limits.OwnerKey:       keyCostDeltaSQL,
-	limits.OwnerGroup:     costDeltaSQL(groupWindows),
-	limits.OwnerEndUser:   costDeltaSQL(endUserWindows),
+	limits.OwnerGroup:     groupCostDeltaSQL,
+	limits.OwnerEndUser:   endUserCostDeltaSQL,
 	limits.OwnerAggregate: aggregateCostDeltaSQL,
 }
 
@@ -54,10 +54,7 @@ func AddDelta(ctx context.Context, tx pgx.Tx, kind limits.OwnerKind, ownerID str
 	if !ok {
 		return nil, fmt.Errorf("budget owner kind %q keeps no cost windows", kind)
 	}
-	if kind == limits.OwnerKey || kind == limits.OwnerAggregate {
-		return scanPairWithTotal(tx.QueryRow(ctx, query, ownerID, d.Cost, d.Unpriced, d.Charge, d.Uncharged, d.ObservedAt))
-	}
-	return scanPair(tx.QueryRow(ctx, query, ownerID, d.Cost, d.Unpriced, d.Charge, d.Uncharged, d.ObservedAt))
+	return scanPairWithTotal(tx.QueryRow(ctx, query, ownerID, d.Cost, d.Unpriced, d.Charge, d.Uncharged, d.ObservedAt))
 }
 
 func AddEndUserDelta(ctx context.Context, tx pgx.Tx, keyID, digest string, d Delta) ([]limits.Snapshot, error) {
@@ -77,13 +74,15 @@ func AddEndUserDelta(ctx context.Context, tx pgx.Tx, keyID, digest string, d Del
 }
 
 func addEndUserAccountDelta(ctx context.Context, tx pgx.Tx, accountID string, keyID, projectID *string, digest string, d Delta) ([]limits.Snapshot, error) {
-	tag, err := tx.Exec(ctx, `INSERT INTO olp.end_user_accounts (id,api_key_id,project_id,end_user_digest)
-			VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO NOTHING`, accountID, keyID, projectID, digest)
+	// Ingestion can occur after the first charged attempt. Its observation
+	// must fall inside the new account's first total window.
+	tag, err := tx.Exec(ctx, `INSERT INTO olp.end_user_accounts (id,api_key_id,project_id,end_user_digest,created_at)
+            VALUES ($1,$2,$3,$4,LEAST(now(),$5::timestamptz)) ON CONFLICT (id) DO NOTHING`, accountID, keyID, projectID, digest, d.ObservedAt)
 	if err != nil {
 		return nil, err
 	}
 	if tag.RowsAffected() > 0 {
-		return scanReconciledPair(tx.QueryRow(ctx, endUserSnapshotsSQL, d.ObservedAt, accountID))
+		return scanReconciledPairWithTotal(tx.QueryRow(ctx, endUserSnapshotsSQL, d.ObservedAt, accountID))
 	}
 	return AddDelta(ctx, tx, limits.OwnerEndUser, accountID, d)
 }

@@ -9,6 +9,8 @@ type BudgetPolicy struct {
 	DailyCostLimit   *string `json:"daily_cost_limit"`
 	MonthlyCostLimit *string `json:"monthly_cost_limit"`
 	WeeklyCostLimit  *string `json:"weekly_cost_limit"`
+	TotalCostLimit   *string `json:"total_cost_limit,omitempty"`
+	BudgetDuration   *string `json:"budget_duration,omitempty"`
 	// CostBasis is "cost" (the default) or "charge".
 	CostBasis string `json:"cost_basis,omitempty"`
 	// EnforcementMode is "hard" (the default), "soft" (alert-only), or "throttle".
@@ -36,7 +38,7 @@ func (p *BudgetPolicy) IsThrottle() bool {
 }
 
 func (p *BudgetPolicy) Limited() bool {
-	return p != nil && (p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil)
+	return p != nil && (p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil || p.TotalCostLimit != nil)
 }
 
 func (p *BudgetPolicy) Normalized() (*BudgetPolicy, error) {
@@ -47,6 +49,8 @@ func (p *BudgetPolicy) Normalized() (*BudgetPolicy, error) {
 		DailyCostLimit:            p.DailyCostLimit,
 		MonthlyCostLimit:          p.MonthlyCostLimit,
 		WeeklyCostLimit:           p.WeeklyCostLimit,
+		TotalCostLimit:            p.TotalCostLimit,
+		BudgetDuration:            p.BudgetDuration,
 		CostBasis:                 p.CostBasis,
 		EnforcementMode:           p.EnforcementMode,
 		ThrottlePercent:           p.ThrottlePercent,
@@ -62,6 +66,8 @@ func (p *BudgetPolicy) Normalized() (*BudgetPolicy, error) {
 		DailyCostLimit:            normalized.DailyCostLimit,
 		MonthlyCostLimit:          normalized.MonthlyCostLimit,
 		WeeklyCostLimit:           normalized.WeeklyCostLimit,
+		TotalCostLimit:            normalized.TotalCostLimit,
+		BudgetDuration:            normalized.BudgetDuration,
 		CostBasis:                 p.CostBasis,
 		EnforcementMode:           normalized.EnforcementMode,
 		ThrottlePercent:           normalized.ThrottlePercent,

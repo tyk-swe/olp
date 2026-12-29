@@ -250,3 +250,17 @@ func TestThrottleTemplateBindingAndBoundaryPropagation(t *testing.T) {
 		t.Fatalf("boundary missing throttle fields: %+v", b)
 	}
 }
+
+func TestTemplateModeAndResetCannotLeakAcrossOverrides(t *testing.T) {
+	t.Parallel()
+	template := LimitTemplates{"tier": {TotalCostLimit: new("20"), BudgetDuration: new("1w"), EnforcementMode: "throttle", ThrottlePercent: new(20), ThrottleRequestsPerMinute: new(int64(5))}}
+	for _, mode := range []string{"hard", "soft"} {
+		actual, err := template.Resolve(new("tier"), AdmissionLimits{TotalCostLimit: new("10"), EnforcementMode: mode})
+		if err != nil || actual.EnforcementMode != mode || actual.BudgetDuration != nil || actual.ThrottlePercent != nil || actual.ThrottleRequestsPerMinute != nil {
+			t.Fatalf("unexpected effective policy for %s: %+v, %v", mode, actual, err)
+		}
+		if _, err := actual.Normalized(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

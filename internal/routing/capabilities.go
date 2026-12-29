@@ -55,6 +55,19 @@ func (c RouteCapabilities) clone() RouteCapabilities {
 	}
 }
 
+// An installation route has no project, distinct from any project ID.
+type routeScope struct {
+	project string
+	scoped  bool
+}
+
+func scopeForProject(project *string) routeScope {
+	if project == nil {
+		return routeScope{}
+	}
+	return routeScope{project: *project, scoped: true}
+}
+
 func (s *Snapshot) compileRouteArtifacts() {
 	slugs := make([]string, 0, len(s.Routes))
 	caps := make(map[string]RouteCapabilities, len(s.Routes))
@@ -68,6 +81,11 @@ func (s *Snapshot) compileRouteArtifacts() {
 	}
 	slices.Sort(slugs)
 	s.artifacts.routeSlugs = slugs
+	s.artifacts.routesByScope = make(map[routeScope][]string)
+	for _, slug := range slugs {
+		scope := scopeForProject(s.Routes[slug].ProjectID)
+		s.artifacts.routesByScope[scope] = append(s.artifacts.routesByScope[scope], slug)
+	}
 	s.artifacts.wildcardByPrefix = wildcards
 	s.artifacts.routeCapabilities = caps
 }

@@ -60,5 +60,5 @@ func (s surface) begin(w http.ResponseWriter, r *http.Request) (turn, bool) {
 func (t turn) refuse(e *fault.Error) {
 	t.x.Accounting.Failure = e
 	t.end.status = e.Status
-	fault.WriteSurfaceError(t.w, e, "openai")
+	t.x.WriteSurfaceError(t.w, e, "openai")
 }

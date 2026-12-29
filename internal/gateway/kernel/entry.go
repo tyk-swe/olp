@@ -115,7 +115,7 @@ func (s *Admission) Refuse(x *Run, w http.ResponseWriter, e *fault.Error) {
 func (s *Admission) RefuseOn(x *Run, w http.ResponseWriter, e *fault.Error, surface string) {
 	x.Accounting.Failure = e
 	defer s.settle.Finish(x, nil, e.Status)
-	fault.WriteSurfaceError(w, e, surface)
+	x.WriteSurfaceError(w, e, surface)
 }
 
 func (s *Admission) Enter(w http.ResponseWriter, r *http.Request, family wire.Format, mode string, resource bool, validate func(*http.Request) *fault.Error) (*Run, keyauthority.Authority, bool) {

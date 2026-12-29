@@ -172,6 +172,74 @@ func TestStreamWriterResponsesFlatErrorAndUnaryEnvelope(t *testing.T) {
 		}
 	})
 
+	for _, terminalEvent := range []string{"response.completed", "response.incomplete", "response.cancelled"} {
+		t.Run("committed wire.Responses after "+terminalEvent+" by SSE event name omits event: error", func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			sw := &StreamWriter{W: rec, Family: wire.Responses}
+			frame := "event: " + terminalEvent + "\ndata: {\"sequence_number\":2}\n\n"
+			if err := sw.Emit([]byte(frame)); err != nil {
+				t.Fatal(err)
+			}
+			if status := sw.Finish(failure, false); status != http.StatusOK {
+				t.Fatalf("status = %d, want 200", status)
+			}
+			if strings.Contains(rec.Body.String(), "event: error\n") {
+				t.Fatalf("unexpected event: error after %s SSE event: %q", terminalEvent, rec.Body.String())
+			}
+		})
+
+		t.Run("committed wire.Responses after "+terminalEvent+" by JSON type omits event: error", func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			sw := &StreamWriter{W: rec, Family: wire.Responses}
+			frame := "data: {\"type\":\"" + terminalEvent + "\",\"sequence_number\":3}\n\n"
+			if err := sw.Emit([]byte(frame)); err != nil {
+				t.Fatal(err)
+			}
+			if status := sw.Finish(failure, false); status != http.StatusOK {
+				t.Fatalf("status = %d, want 200", status)
+			}
+			if strings.Contains(rec.Body.String(), "event: error\n") {
+				t.Fatalf("unexpected event: error after %s JSON type: %q", terminalEvent, rec.Body.String())
+			}
+		})
+
+		t.Run("committed wire.Responses after multi-event frame ending in "+terminalEvent+" omits event: error", func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			sw := &StreamWriter{W: rec, Family: wire.Responses}
+			multi := "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0}\n\n" +
+				"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":1}\n\n" +
+				"event: " + terminalEvent + "\ndata: {\"type\":\"" + terminalEvent + "\",\"sequence_number\":2}\n\n"
+			if err := sw.Emit([]byte(multi)); err != nil {
+				t.Fatal(err)
+			}
+			if status := sw.Finish(failure, false); status != http.StatusOK {
+				t.Fatalf("status = %d, want 200", status)
+			}
+			if strings.Contains(rec.Body.String(), "event: error\n") {
+				t.Fatalf("unexpected event: error after multi-event %s frame: %q", terminalEvent, rec.Body.String())
+			}
+		})
+	}
+
+	for _, nonTerminalEvent := range []string{"response.created", "response.queued", "response.in_progress", "response.output_text.delta"} {
+		t.Run("committed wire.Responses after non-terminal "+nonTerminalEvent+" still emits event: error", func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			sw := &StreamWriter{W: rec, Family: wire.Responses}
+			frame := "event: " + nonTerminalEvent + "\ndata: {\"type\":\"" + nonTerminalEvent + "\",\"sequence_number\":2}\n\n"
+			if err := sw.Emit([]byte(frame)); err != nil {
+				t.Fatal(err)
+			}
+			if status := sw.Finish(failure, false); status != http.StatusOK {
+				t.Fatalf("status = %d, want 200", status)
+			}
+			assertResponsesErrorEvent(t, rec.Body.String(), 3)
+		})
+	}
+
 	t.Run("unary WriteSurfaceError keeps nested OpenAI envelope", func(t *testing.T) {
 		t.Parallel()
 		rec := httptest.NewRecorder()
@@ -1330,6 +1398,15 @@ func TestExposedHeadersIncludesFailoverTelemetry(t *testing.T) {
 		"X-OLP-Upstream-Model",
 		"X-OLP-Cost",
 	}
+	guide, err := os.ReadFile("../../../docs/develop/gateway.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, header := range required {
+		if !bytes.Contains(guide, []byte("`"+header+"`")) {
+			t.Errorf("docs/develop/gateway.md missing %s", header)
+		}
+	}
 	for _, path := range []string{"/v1/chat/completions", "/v1/messages"} {
 		req := httptest.NewRequest(http.MethodPost, path, nil)
 		got := ExposedHeaders(req)
@@ -1598,5 +1675,31 @@ func TestWriteSurfaceErrorNonResettingAndSupplyRetryHeaders(t *testing.T) {
 				t.Fatalf("Retry-After = %q, want %q", got, "45")
 			}
 		})
+	}
+}
+
+func TestUnaryErrorGuideFollowsSurfaceBodies(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../../docs/use/compatibility.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{http.StatusRequestTimeout, http.StatusConflict} {
+		failure := ServerError(status, "example", "example")
+		row := "| " + strconv.Itoa(status) + " |"
+		for _, surface := range []string{"openai", "anthropic", "gemini"} {
+			var body struct{ Error struct{ Type, Status string } }
+			if err := json.Unmarshal(failure.SurfaceBody(surface), &body); err != nil {
+				t.Fatal(err)
+			}
+			value := body.Error.Type
+			if surface == "gemini" {
+				value = body.Error.Status
+			}
+			row += " `" + value + "` |"
+		}
+		if !strings.Contains(string(raw), row) {
+			t.Errorf("docs/use/compatibility.md missing %s", row)
+		}
 	}
 }

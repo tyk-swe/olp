@@ -257,6 +257,18 @@ func bedrockFilter(f Filter, fields Fields, depth int) (any, error) {
 		}
 		return map[string]any{op: children}, nil
 	}
+	switch f.Type {
+	case "gt", "gte", "lt", "lte":
+		if _, ok := term.value.(json.Number); !ok {
+			return nil, errors.New("Bedrock ordering filters require numeric values")
+		}
+	case "in", "nin":
+		for _, v := range term.members {
+			if _, ok := v.(bool); ok {
+				return nil, errors.New("Bedrock membership filters do not support boolean values")
+			}
+		}
+	}
 	op := map[string]string{"eq": "equals", "ne": "notEquals", "gt": "greaterThan", "gte": "greaterThanOrEquals", "lt": "lessThan", "lte": "lessThanOrEquals", "in": "in", "nin": "notIn"}[f.Type]
 	return map[string]any{op: map[string]any{"key": term.name, "value": term.value}}, nil
 }

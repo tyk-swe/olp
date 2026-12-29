@@ -103,12 +103,11 @@ it('keeps only the 3 core budget/limit controls outside disclosures and shows co
   expect(topLevelControls).toHaveLength(3);
 
   const disclosures = [...target.querySelectorAll('details')];
-  expect(disclosures).toHaveLength(2);
-  expect(disclosures[0]?.open).toBe(false);
-  expect(disclosures[0]?.querySelector('summary')?.textContent).toContain('Additional rate & budget limits');
-  expect(disclosures[0]?.querySelector('summary .badge')?.textContent?.trim()).toBe('2 configured');
-
-  expect(disclosures[1]?.open).toBe(false);
-  expect(disclosures[1]?.querySelector('summary')?.textContent).toContain('Workflow run limits');
-  expect(disclosures[1]?.querySelector('summary .badge')?.textContent?.trim()).toBe('2 configured');
+  expect(disclosures).toHaveLength(3);
+  expect(disclosures.every((field) => !field.open)).toBe(true);
+  expect(disclosures[0]?.querySelector('summary')?.textContent).toContain('Budget rollover');
+  for (const title of ['Additional rate & budget limits', 'Workflow run limits']) {
+    const field = disclosures.find((item) => item.querySelector('summary')?.textContent?.includes(title));
+    expect(field?.querySelector('summary .badge')?.textContent?.trim()).toBe('2 configured');
+  }
 });

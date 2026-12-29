@@ -351,7 +351,7 @@ func TestAsyncGuardrailPoolSaturationAndDrain(t *testing.T) {
 			return abi.GuardrailVerdict{}, ctx.Err()
 		}
 	}}
-	h := newHarness(t, Config{MaxAsyncGuardrailInFlight: 1}, Options{GuardrailPlugins: host})
+	h, wait := harnessWithCompletion(t, Config{MaxAsyncGuardrailInFlight: 1}, Options{GuardrailPlugins: host})
 	installPluginGuardrail(t, h, guardrail.OutputAsync, guardrail.Annotate, false, guardrail.FailOpen)
 
 	// First request occupies the single async slot.
@@ -359,6 +359,7 @@ func TestAsyncGuardrailPoolSaturationAndDrain(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("first status = %d", resp.StatusCode)
 	}
+	wait()
 	select {
 	case <-inFlight:
 	case <-time.After(2 * time.Second):
@@ -370,6 +371,7 @@ func TestAsyncGuardrailPoolSaturationAndDrain(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("second status = %d", resp.StatusCode)
 	}
+	wait()
 	evaluated, dropped := h.gateway.Services.AsyncGuardrailCounts()
 	if evaluated != 1 || dropped != 1 {
 		t.Fatalf("AsyncGuardrailCounts() = (%d, %d), want (1, 1)", evaluated, dropped)
@@ -390,6 +392,7 @@ func TestAsyncGuardrailPoolSaturationAndDrain(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("third status = %d", resp.StatusCode)
 	}
+	wait()
 	evaluated, dropped = h.gateway.Services.AsyncGuardrailCounts()
 	if evaluated != 1 || dropped != 2 {
 		t.Fatalf("after drain AsyncGuardrailCounts() = (%d, %d), want (1, 2)", evaluated, dropped)

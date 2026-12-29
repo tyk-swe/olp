@@ -53,6 +53,41 @@ func codeAuthorityDocument(ctx context.Context, tx pgx.Tx, in Admission, a *auth
 	if err = a.BindLimitTemplates(templates); err != nil {
 		return code.Route{}, err
 	}
+	if a.ProjectID != nil {
+		rows, err := tx.Query(ctx, `SELECT end_user_digest, limit_template, limits, blocked FROM olp.project_end_users WHERE project_id=$1`, *a.ProjectID)
+		if err != nil {
+			return code.Route{}, err
+		}
+		entries := map[string]authority.ProjectEndUserEntry{}
+		for rows.Next() {
+			var digest string
+			var template *string
+			var rawLimits []byte
+			var blocked bool
+			if err = rows.Scan(&digest, &template, &rawLimits, &blocked); err != nil {
+				rows.Close()
+				return code.Route{}, err
+			}
+			var custom authority.AdmissionLimits
+			if len(rawLimits) > 0 {
+				if err = json.Unmarshal(rawLimits, &custom); err != nil {
+					rows.Close()
+					return code.Route{}, err
+				}
+			}
+			compiled, err := authority.CompileProjectEndUserEntry(templates, template, custom, blocked)
+			if err != nil {
+				rows.Close()
+				return code.Route{}, err
+			}
+			entries[digest] = compiled
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return code.Route{}, err
+		}
+		a.ProjectEndUsers = authority.NewProjectEndUsers(entries)
+	}
 	if err = a.BindRouteGroups(groups); err != nil {
 		return code.Route{}, err
 	}

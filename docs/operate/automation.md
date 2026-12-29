@@ -259,6 +259,44 @@ CSV columns are sorted, and nested objects remain JSON in cells. Cells that
 spreadsheets could interpret as formulas get an apostrophe prefix. JSON output
 preserves the API's coverage and completeness metadata.
 
+### Batch jobs management
+
+Use a [management token](../use/access.md#management-tokens-and-provisioning)
+or a Console session. The table lists the required scope. The caller also
+needs view authority on the job's project for `read` operations and change
+authority for `configure` operations. Browser sessions must send
+`X-CSRF-Token` on POST requests. Use the management job's UUID from `items[].id`
+for `{job_id}`. The provider's `upstream_id` is a separate identifier.
+
+| Method and path | Scope | Result |
+| --- | --- | --- |
+| `GET /api/v1/batch-jobs` | `read` | List jobs. Filter with `api_key_id`, `provider_id`, `route` or `state`. Pass `limit` and follow `next_cursor` with `cursor`. |
+| `GET /api/v1/batch-jobs/{job_id}` | `read` | Read provider and settlement states, counts, file IDs, `guardrail_summary`, `parent_job_id` and `retry_job_ids`. |
+| `POST /api/v1/batch-jobs/{job_id}/refresh` | `configure` | Poll the provider and return the updated job. An unsupported adapter returns 409 `batch_adapter_unsupported`. |
+| `POST /api/v1/batch-jobs/{job_id}/cancel` | `configure` | Request cancellation when `cancellable` is true. A terminal or cancelling job returns 409 `batch_not_cancellable`. |
+| `GET /api/v1/batch-jobs/{job_id}/preview` | `read` | Preview the required `stream=output` or `stream=error`. The optional `limit` accepts 1–100 lines and defaults to 20. |
+| `GET /api/v1/batch-jobs/{job_id}/content` | `configure` | Download the requested `stream=output` or `stream=error` as JSONL. The gateway audits the download. |
+| `POST /api/v1/batch-jobs/{job_id}/retry` | `configure` | Submit failed lines with a required `Idempotency-Key`. Returns 201 for a new child or 200 on replay. |
+
+Check `truncated` before drawing conclusions from a preview. The preview
+stops at the line limit or 1 MiB of nonblank records and shortens excerpts
+to 280 bytes plus an ellipsis. A missing file returns 409
+`batch_stream_unavailable`. Active [output guardrails](../use/guardrails.md#batch-files)
+apply to output previews and downloads. The error stream can contain
+unfiltered provider diagnostics. Treat it as sensitive.
+
+#### Retry failed lines
+
+1. Check `retryable`. Only terminal or settled, non-strict jobs using the OpenAI, Together or Mistral adapter with both input and error files qualify.
+2. Send `POST /api/v1/batch-jobs/{job_id}/retry` with an `Idempotency-Key` of 1–256 bytes after trimming whitespace. The gateway matches failed `custom_id` values against the original input, applies current input guardrails, uploads the filtered JSONL and creates a linked job. Successful input lines stay out of the retry.
+3. Follow the child job's state and [billing settlement](operations.md#batch-settlement-recovery). Reuse the same key for the same parent if the response is lost. A new key can submit and bill a separate job.
+
+HTTP 409 `batch_not_retryable`, `no_failed_lines` and `no_matching_input_lines`
+indicate that no retry can be built. For 409 `retry_in_progress` or 502
+`submission_unknown`, check `retry_job_ids` before submitting anything else.
+A guardrail block before management response commitment returns HTTP 422
+`guardrail_blocked` for a preview, download or retry.
+
 ### Guardrail fixture runs
 
 `olp guardrails run-fixtures` evaluates a synthetic fixture suite against two

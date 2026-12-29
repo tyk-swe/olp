@@ -2,17 +2,16 @@
   import type { FieldErrors } from '#lib/editing/validation.js';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { costBasisLabels, keyScopedLimitFields, limitFields, type LimitForm, type LimitKey } from './limitForm';
+  import BudgetBehaviorFields from './BudgetBehaviorFields.svelte';
+  import { costBasisLabels, limitFields, type LimitForm, type LimitKey } from './limitForm';
   let {
     form = $bindable(),
-    keyScoped = false,
     allowInheritedBasis = false,
     errors = {},
     onchange
   }: {
     form: LimitForm;
     prefix: string;
-    keyScoped?: boolean;
     allowInheritedBasis?: boolean;
     errors?: FieldErrors<LimitKey>;
     onchange?: () => void;
@@ -20,7 +19,7 @@
 </script>
 
 <div class="limits-grid">
-  {#each keyScoped ? keyScopedLimitFields : limitFields as field (field.key)}
+  {#each limitFields as field (field.key)}
     <InputField
       label={field.label}
       type="text"
@@ -39,12 +38,19 @@
     bind:value={form.cost_basis}
     onchange={() => onchange?.()}
   />
+  <BudgetBehaviorFields
+    allowInheritedMode={allowInheritedBasis}
+    bind:form
+    bind:mode={form.enforcement_mode}
+    {errors}
+    {onchange}
+  />
 </div>
 
 <style>
   .limits-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
     gap: 1rem;
   }
 </style>

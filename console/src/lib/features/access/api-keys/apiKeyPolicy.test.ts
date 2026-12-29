@@ -1,3 +1,4 @@
+import { limitForm } from '#lib/features/budgets/limitForm.js';
 import { expect, it } from 'vitest';
 import { buildApiKeyPolicyInput, compileApiKeyPolicy, createApiKeyFormState, serverFields } from './apiKeyPolicy';
 import { validateApiKey } from './keyValidation';
@@ -96,6 +97,7 @@ it('compiles model_limits, total_cost_limit, and budget_duration into key policy
         id: '1',
         name: 'gpt-4o',
         limits: {
+          ...limitForm(),
           requests_per_minute: '30',
           tokens_per_minute: '',
           max_concurrency: '5',
@@ -172,6 +174,7 @@ it('reports limitTemplate and advanced errors alongside invalid named-limit rows
         id: 'row-1',
         name: 'openai/gpt-4o',
         limits: {
+          ...limitForm(),
           requests_per_minute: '',
           tokens_per_minute: '',
           max_concurrency: '',
@@ -207,6 +210,7 @@ it('keeps per-row named-limit errors off advanced while routing entry-count over
         id: 'row-1',
         name: 'openai/gpt-4o',
         limits: {
+          ...limitForm(),
           requests_per_minute: '',
           tokens_per_minute: '',
           max_concurrency: '',
@@ -236,6 +240,7 @@ it('keeps per-row named-limit errors off advanced while routing entry-count over
       id: `row-${index}`,
       name: `route-${index}`,
       limits: {
+        ...limitForm(),
         requests_per_minute: '',
         tokens_per_minute: '',
         max_concurrency: '',
